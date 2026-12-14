@@ -143,7 +143,9 @@ function loadLayout() {
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
 export function Workspace({ initial, open, settings }: Props) {
   const t = useT()
-  const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(initial)
+  const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(initial, () =>
+    fail({ code: "staleEdit" }),
+  )
   const { scenes, id, title } = project
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
   const [person, setPerson] = useState(""),

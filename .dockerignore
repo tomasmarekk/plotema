@@ -124,6 +124,7 @@
 !src/variables.css
 !src/workflow.ts
 !src/workspace.css
+!src/workspaceChange.ts
 !src/world-links.css
 !src/world-network.css
 !src/world-templates.css
@@ -150,6 +151,7 @@
 !tests/variables.spec.ts
 !tests/workflow.test.mjs
 !tests/workspace.spec.ts
+!tests/workspaceChange.test.mjs
 !tests/world.spec.ts
 !tests/world.test.mjs
 !tests/worldHistory.test.mjs

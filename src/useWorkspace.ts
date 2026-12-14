@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { trackChanges } from "./workflow"
+import { acknowledgeSave, localEdit, workspaceChange } from "./workspaceChange"
 import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
@@ -21,11 +21,11 @@ export async function initialProject(): Promise<Project | null> {
 
 // Only a single write may be outstanding. Edits made while waiting are rebased
 // on the acknowledged revision, never replaced with the older response body.
-export function useWorkspace(initial: Project) {
-  const [project, render] = useState(initial)
+export function useWorkspace(initial: Project, staleEdit?: () => void) {
+  const [view, render] = useState(() => localEdit(initial))
   const [state, setState] = useState<"saved" | "saving" | "unsaved">("saved")
   const [error, setError] = useState<unknown>(null)
-  const current = useRef(initial)
+  const current = useRef(view)
   const pending = useRef<Promise<Project> | null>(null)
   const dirty = useRef(false)
   const timer = useRef(0)
@@ -35,20 +35,20 @@ export function useWorkspace(initial: Project) {
   const flush = useCallback((): Promise<Project> => {
     clearTimeout(timer.current)
     if (pending.current) return pending.current
-    if (!dirty.current) return Promise.resolve(current.current)
+    if (!dirty.current) return Promise.resolve(current.current.project)
     setState("saving")
     pending.current = (async () => {
       try {
         while (dirty.current) {
           const snapshot = current.current
-          const { revision, updatedAt } = await call<Project>("save", { project: snapshot })
+          const saved = await call<Project>("save", { project: snapshot.project })
           dirty.current = current.current !== snapshot
-          current.current = { ...current.current, revision, updatedAt }
+          current.current = acknowledgeSave(current.current, saved)
           render(current.current)
         }
         setState("saved")
         setError(null)
-        return current.current
+        return current.current.project
       } catch (e) {
         setState("unsaved")
         setError(e)
@@ -59,30 +59,37 @@ export function useWorkspace(initial: Project) {
     })()
     return pending.current
   }, [])
-  const saveLater = (p: Project) => {
+  const saveLater = (next: typeof view) => {
     dirty.current = true
-    current.current = p
-    render(p)
+    current.current = next
+    render(next)
     setState("unsaved")
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => flush().catch(() => {}), 850)
   }
   function change(p: Project, key = "") {
+    // The callback captures the render that started a possibly asynchronous edit.
+    const next = workspaceChange(view, current.current, p)
+    if (!next) {
+      if (staleEdit) staleEdit()
+      else setError({ code: "staleEdit" })
+      return
+    }
     const now = Date.now()
     if (!key || key !== last.current.key || now - last.current.time > 1100) {
-      past.current = [...past.current.slice(-79), current.current]
+      past.current = [...past.current.slice(-79), current.current.project]
     }
     last.current = { key, time: now }
     future.current = []
-    saveLater(trackChanges(current.current, p))
+    saveLater(next)
   }
   function undo(redo = false) {
     const next = (redo ? future : past).current.pop()
     if (!next) return
-    const prev = current.current
+    const prev = current.current.project
     ;(redo ? past : future).current.push(prev)
     last.current.key = ""
-    saveLater({ ...next, revision: prev.revision, updatedAt: prev.updatedAt })
+    saveLater(localEdit({ ...next, revision: prev.revision, updatedAt: prev.updatedAt }))
   }
   useEffect(() => {
     localStorage.setItem("project", initial.id)
@@ -128,7 +135,7 @@ export function useWorkspace(initial: Project) {
     }
   }, [initial.id, flush])
   return {
-    project,
+    project: view.project,
     change,
     undo,
     canUndo: !!past.current.length,

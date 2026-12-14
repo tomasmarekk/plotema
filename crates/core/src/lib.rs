@@ -6,7 +6,9 @@ mod graph;
 mod interchange;
 mod logic;
 mod model;
+mod packet;
 mod project_media;
+mod recording;
 mod reviews;
 mod storage;
 mod world;
@@ -36,6 +38,10 @@ pub enum Error {
     ReviewConflict,
     #[error("Stored review could not be decoded")]
     CorruptReview,
+    #[error("This recording changed since it was opened")]
+    RecordingConflict,
+    #[error("Stored recording could not be decoded")]
+    CorruptRecording,
     #[error("Database operation failed")]
     Database(#[from] rusqlite::Error),
     #[error("Stored revision could not be decoded")]
@@ -50,10 +56,12 @@ impl Error {
             Self::Invalid(_) => "invalid",
             Self::Forbidden => "forbidden",
             Self::NotFound | Self::MissingAsset => "not_found",
-            Self::Conflict | Self::ReviewConflict => "conflict",
-            Self::Database(_) | Self::Corrupt | Self::CorruptMedia | Self::CorruptReview => {
-                "storage"
-            }
+            Self::Conflict | Self::ReviewConflict | Self::RecordingConflict => "conflict",
+            Self::Database(_)
+            | Self::Corrupt
+            | Self::CorruptMedia
+            | Self::CorruptReview
+            | Self::CorruptRecording => "storage",
         }
     }
 }
@@ -130,6 +138,10 @@ impl Store {
             | "reviewCreate"
             | "reviewReply"
             | "reviewUpdate"
+            | "recordingIssue"
+            | "recordingLog"
+            | "recordingDraftSave"
+            | "recordingDraftDelete"
             | "updateProjectAccess" => TransactionBehavior::Immediate,
             _ => TransactionBehavior::Deferred,
         };
@@ -146,6 +158,7 @@ impl Store {
 
     fn dispatch(&self, action: &str, payload: Value, actor: Option<&Account>) -> Result<Value> {
         match action {
+            action if recording::handles(action) => self.recording(action, payload),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

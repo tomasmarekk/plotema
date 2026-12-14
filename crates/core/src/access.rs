@@ -2,7 +2,7 @@
 //! principal and a directory of public identities, never credential material.
 use crate::{
     Error::{Conflict, Forbidden, Invalid, MissingAsset, NotFound},
-    Result, Store, assets, parse, project_media,
+    Result, Store, assets, parse, project_media, recording,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -411,6 +411,7 @@ impl Store {
             | "reviewList"
             | "projectAccess"
             | "updateProjectAccess" => false,
+            action if recording::handles(action) => false,
             _ => return Err(Forbidden),
         };
         let reference = if work { &payload["project"] } else { &payload };
@@ -469,6 +470,7 @@ impl Store {
                 return Ok(json!(self.snapshot(id, None, true)?));
             }
             "get" | "restore" | "history" if access != Access::Reviewer => {}
+            action if recording::handles(action) && access != Access::Reviewer => {}
             "archive" | "unarchive" if access == Access::Owner => {}
             _ if work && access != Access::Reviewer => {}
             _ => return Err(Forbidden),

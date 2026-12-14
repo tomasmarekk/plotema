@@ -22,6 +22,16 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `reviewCreate` | Review identity, `anchor`, `body`, `priority`, optional `assignee` | `threadId` |
 | `reviewReply` | Review identity, `threadId`, `body` | `threadId` |
 | `reviewUpdate` | Review identity, `threadId`, thread `version`, `action` and its arguments | `threadId` |
+| `recordingDraftList` | `id` | Recording drafts, most recently updated first |
+| `recordingDraftGet` | `id`, `draftId` | Draft `summary`, `speaker` and `plan` |
+| `recordingDraftSave` | `id`, `draftId`, `name`, draft `version`, current `revision`, `speaker`, `plan` | Saved draft |
+| `recordingDraftDelete` | `id`, `draftId`, draft `version` | `null` |
+| `recordingPreview` | `id`, current `revision`, `plan` | Performer packet, without saving a session |
+| `recordingIssue` | `id`, current `revision`, `sessionId`, `plan` | Issued session including private production data |
+| `recordingList` | `id` | Issued session summaries, newest first |
+| `recordingGet` | `id`, `sessionId` | Session including changes since issue |
+| `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
+| `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
@@ -48,7 +58,7 @@ Administrators have owner access to all projects. Projects that predate enrollme
 | Project access | Available operations |
 | --- | --- |
 | `reviewer` | List active assigned projects, read their current saved script, read comments, create threads and reply |
-| `editor` | Reviewer operations plus script edits, history, restoration, review updates, playback, analysis, translation tools and exports |
+| `editor` | Reviewer operations plus script edits, history, restoration, review updates, playback, analysis, translation tools, recording sessions and exports |
 | `owner` | Editor operations plus project membership, transfer, archive and unarchive |
 
 Workspace editors can create their own projects and can be reviewers on other projects. Workspace reviewers cannot create projects. A workspace downgrade to reviewer caps even a previously assigned owner or editor grant. Removing an account or changing its username leaves the old grant visible to an owner for cleanup. Names in grants and upload records match the exact stored username. Avoid recycling a username for a different person.
@@ -77,7 +87,7 @@ The new owner must be a known editor or administrator. Only an administrator can
 
 For managed uploads, the core records who supplied the actual file bytes, including a deduplicated upload. An editor or administrator can fetch or attach a file they uploaded or one referenced by a current or historical revision of a project they can edit. A project reviewer grant alone cannot grant file access. Checking a hash and saving the referencing revision share the same transaction. An inaccessible hash and a missing hash produce the same error.
 
-Back up the entire workspace database to preserve membership, upload records, media and review history. Restrict direct file access to trusted operators. Project permissions are enforced by the application and do not encrypt SQLite files. See the [access tests](tests/access.rs) and [media tests](tests/project_media.rs).
+Back up the entire workspace database to preserve membership, upload records, media, review history, recording drafts and issued sessions. Restrict direct file access to trusted operators. Project permissions are enforced by the application and do not encrypt SQLite files. See the [access tests](tests/access.rs) and [media tests](tests/project_media.rs).
 
 ## Editorial review
 
@@ -330,6 +340,57 @@ The optional scene field `section` groups scenes under a single-line name up to 
 | `translations` | Up to 128 language tags, each holding `text` up to 64 KiB and a required `status` using the same editorial values. |
 
 Language keys such as `ja`, `pt-BR` and `zh-Hant-TW` accept a two-to-eight-letter ASCII language code followed by optional hyphen-separated alphanumeric subtags of one to eight ASCII characters. Each tag may have at most 64 bytes. Case-only duplicates are rejected. This validates the shape of the key without checking a registry of languages.
+
+### Recording sessions
+
+Each recording command uses the active project's `id`. Managed workspaces require project editor or owner access, including for previews and downloads. Drafts, issued packets and take logs live in separate SQLite tables. They never enter the script, project exports, copies or revision history. Restoring a script leaves them intact. Archiving temporarily blocks all recording commands.
+
+Use fresh nonzero, hyphenated UUIDs for drafts, sessions, reads and takes. A read identifies one performance of a dialogue line. Multiple variants can use the same source `lineId`, each with a distinct `readId` and variant label. The following plan requests a timed English source line with a cue.
+
+```json
+{
+  "alias": "Night crossing",
+  "role": "Navigator",
+  "brief": "The engine has just stopped.",
+  "locale": "",
+  "fps": 24,
+  "picture": "Cut 4",
+  "reads": [
+    {
+      "readId": "2055860a-a352-4d5a-8d75-18be403afd53",
+      "lineId": "arrival",
+      "cueId": "distant_horn",
+      "direction": "Quietly, still listening.",
+      "listener": "Pilot",
+      "variant": "Near",
+      "sync": "timed",
+      "inTime": "01:02:06:04",
+      "outTime": "01:02:08:12"
+    }
+  ]
+}
+```
+
+All plan fields are required. An empty `locale` uses source words. Otherwise each line and cue needs a final dialogue translation in that locale. Omit a cue with `cueId: ""`. Source cues accept dialogue, action or a parenthetical. All issued lines must have the same assigned speaker. Use `free`, `timed` or `lip` for `sync`. Free reads may leave both timecodes empty. Otherwise supply ascending non-drop-frame `HH:MM:SS:FF` timecodes at 24, 25, 30, 48, 50 or 60 fps.
+
+1. Save work in progress with `recordingDraftSave`. Set `version` to 0 for creation and use the returned version for later updates or deletion. A draft can have empty reads, incomplete timing and a blank `speaker` or a project character ID. Nonempty line and cue IDs must resolve. Each draft summary has `draftId`, `name`, `version`, `revision`, `updatedAt` and `total`. Draft names are single lines of up to 1,024 UTF-8 bytes.
+2. Save the script, then preview and issue against its exact head revision. Preview resolves the selected words and cue, scene ordinal and filename. Review all explicit fields for sensitive information before sharing. Only the performer packet reaches HTML and delivery CSV. Those downloads exclude private line IDs, character IDs, working notes and takes.
+3. Keep the issued `sessionId` for later retrieval. Issuing freezes the packet without deleting the draft. Repeating the same request returns the current session, even after the script changes. Reusing the ID with a different plan or revision returns `conflict`.
+4. Read `recordingGet` after saving script changes. Each session includes `summary`, original `plan`, private original `speaker` ID, frozen `packet`, `currentRevision`, `changes` and `logs`. The summary gives `sessionId`, `alias`, `role`, `locale`, original `revision`, `createdAt`, `version`, `total`, `selected` and `pickups`. The last three fields count reads. The `changes` map compares saved revisions for each read ID. Reasons can include `missing`, `speaker`, `text`, `translation`, `cue`, `direction`, `listener` and `scene`. An empty array indicates no detected change. Changes leave pickup decisions to the director.
+
+#### Private take log
+
+Session versions begin at 1. Submit the latest version with every `recordingLog` mutation. On a conflict, retrieve the session and review changes before resubmitting. A read missing from `logs` has no takes, selection or pickup. Each present log holds `takes`, `chosen` and `pickup`. All timestamps use Unix milliseconds.
+
+| Action | Required fields | Effect |
+| --- | --- | --- |
+| `take` | `takeId`, `actual`, `note` | Append one take with server-assigned `createdAt`. Empty wording and notes are valid. Retrying the identical request with its original version returns the current session. |
+| `choose` | `takeId` | Select one existing take for this read. An empty string clears the selection. Pickup stays unchanged. |
+| `pickup` | `reason` | Set a trimmed reason for another recording. Blank clears the pickup while preserving the choice. |
+
+Use `recordingExport` with `format: "log"` only for the production team. This CSV retains the source line ID, delivery filename, every take's actual wording and note, and the selection. The pickup reason appears on the first row for each read. A read without takes receives one row. The same spreadsheet formula guard applies as for dialogue CSV.
+
+Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
 
 ## File exchange
 

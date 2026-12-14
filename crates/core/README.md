@@ -14,6 +14,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `projectAccess` | `id` | Current `version`, `owner`, `members` and public `accounts` for a managed project owner |
 | `updateProjectAccess` | `id`, access `version`, `owner`, complete `members` array | Updated permissions in the same shape as `projectAccess` |
 | `save` | `project` | Saved project with server-assigned revision and Unix timestamp in milliseconds |
+| `mergePreview` | Unsaved `project`, optional `latestRevision` and `resolutions` | Read-only three-way proposal with `revision`, `conflicts`, `notices`, `problem` and `result` |
+| `mergeApply` | Same unsaved `project`, reviewed `latestRevision` and all required `resolutions` | Validated saved project |
 | `validate` | `project` | `null` if the complete project meets model constraints. Leaves storage unchanged. |
 | `history` | `id` | Revision, title and timestamp for each snapshot, newest first |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
@@ -42,9 +44,22 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `putAsset` | `mime`, `base64` | Immutable file metadata with `hash`, `mime` and decoded `bytes` |
 | `getAsset` | `hash` | Verified file content with `mime` and `base64` |
 
-Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
+Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Merging concurrent edits
+
+1. Send the unsaved draft to `mergePreview` with its original saved `project.revision`. The workspace reads that base snapshot and the latest active revision from SQLite. Both commands require editing access. The draft must have a positive revision older than the current head.
+2. Keep the draft unchanged and use the returned `revision` as `latestRevision` on subsequent calls. Each conflict supplies an opaque `id`, a `kind` of `value`, `order`, `delete`, `add` or `dependency`, a string array `path`, three values named `base`, `local` and `latest` with `null` for absence, and an `editable` flag. Send decisions in the `resolutions` array. Each decision has an `id` and `side` of `local` or `latest`. For editable text only, `side` may be `custom` with a required `text` string.
+3. Preview accepts partial decisions and shows the latest side for unresolved conflicts. Resolved conflicts remain visible. Inspect the proposed `result` and approval `notices`. An invalid combination produces a `problem` and a null result. Change the decisions or edit the draft and start a fresh review.
+4. Call `mergeApply` with the original unsaved draft and the reviewed decisions. The core recomputes the merge, validates the combined project and checks media and permissions in one write transaction. Unknown, duplicate or missing decisions fail with `invalid`. A changed head returns `conflict` and requires a new preview. A successful merge uses the same history rules as `save`. Comments and recording sessions remain independent of revisions.
+
+The [merge engine](src/merge/mod.rs) matches records by ID. Moving a block or choice to another scene preserves concurrent edits to its contents. Translation locale keys compare case-insensitively. Anonymous sequences such as tests in a choice remain a single editable unit. Order decisions preserve separate insertions from both sides while choosing the order of common rows. Some decisions cover dependent references together to prevent a restored scene from losing its lines or an enum index from silently changing meaning.
+
+Paths use IDs in place of array offsets. For example, `["scenes","s","blocks","line","text"]` refers to a line's words. Synthetic path components identify placement (`$scene`, `$parent`), sequence (`$order`), related deletions (`$references`), typed choice logic (`$logic`), map and pin decisions (`$pins`), world field definitions and values (`$values`) and file identity (`$file`). The root outline parent is the empty string. Nested outline order uses tokens such as `scene:s` and `group:chapter`.
+
+The core rechecks approvals against the combined dialogue context. Each notice gives the `lineId`, whether a script approval was reset in `status`, whether the line now needs a `pickup`, and the affected translation `locales`. See [merge examples](tests/merge.rs) and [approval tests](tests/merge_approvals.rs).
 
 ## Managed project access
 

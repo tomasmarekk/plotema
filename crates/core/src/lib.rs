@@ -5,6 +5,7 @@ mod bible;
 mod graph;
 mod interchange;
 mod logic;
+mod merge;
 mod model;
 mod packet;
 mod project_media;
@@ -131,6 +132,7 @@ impl Store {
     fn begin(&self, action: &str) -> Result<Transaction<'_>> {
         let behavior = match action {
             "save"
+            | "mergeApply"
             | "archive"
             | "unarchive"
             | "restore"
@@ -159,6 +161,7 @@ impl Store {
 
     fn dispatch(&self, action: &str, payload: Value, actor: Option<&Account>) -> Result<Value> {
         match action {
+            "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, actor),
             action if recording::handles(action) => self.recording(action, payload, actor),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),

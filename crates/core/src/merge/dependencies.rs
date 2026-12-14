@@ -1,0 +1,596 @@
+//! Deletions and domain edits can affect otherwise independent records. Group
+//! each such decision with the fields whose meaning depends on that decision.
+use super::{Context, Doc, Key, Result, Side, Sides, Value, fields, order};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+// The membership of a list is resolved per reference. Choosing a scene
+// must not discard a second writer's edits to other beats in that arc.
+type Reference = (Key, &'static str, String);
+type Edges<'a> = BTreeMap<Key, BTreeMap<Reference, Option<&'a Value>>>;
+type Picks = BTreeMap<String, usize>;
+
+#[derive(Default)]
+pub(super) struct Rules {
+    fields: BTreeMap<Key, BTreeMap<&'static str, usize>>,
+    members: BTreeMap<Key, BTreeMap<&'static str, Picks>>,
+    pub incompatible: bool,
+}
+
+fn assign(target: &mut Value, source: &Value, path: &str) {
+    if let Some((parent, child)) = path.split_once('/') {
+        if target.get(parent).is_some() || source.get(parent).is_some() {
+            assign(&mut target[parent], &source[parent], child);
+        }
+    } else if let Some(value) = source.get(path) {
+        target[path] = value.clone();
+    } else if let Some(object) = target.as_object_mut() {
+        object.remove(path);
+    }
+}
+
+fn member_id(field: &str, item: &Value) -> String {
+    match field {
+        "beats" | "fields" => item["id"].as_str().unwrap().into(),
+        "links" => format!(
+            "{}:{}",
+            item["kind"].as_str().unwrap(),
+            item["target"].as_str().unwrap()
+        ),
+        _ => item.as_str().unwrap().into(),
+    }
+}
+
+fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
+    if field == "values" {
+        for (id, &index) in picks {
+            let donor = values[index]
+                .as_ref()
+                .and_then(|v| v[field].get(id))
+                .cloned();
+            for row in values.iter_mut().flatten() {
+                if let Some(value) = &donor {
+                    row[field][id] = value.clone();
+                } else if let Some(object) = row[field].as_object_mut() {
+                    object.remove(id);
+                }
+            }
+        }
+        return;
+    }
+    let path = format!("/{field}");
+    let orders = values.each_ref().map(|value| {
+        value
+            .as_ref()
+            .and_then(|v| v.pointer(&path))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|item| member_id(field, item))
+            .collect::<Vec<_>>()
+    });
+    let selected: HashMap<_, _> = values
+        .iter()
+        .enumerate()
+        .flat_map(|(i, row)| {
+            let items = row
+                .as_ref()
+                .and_then(|v| v.pointer(&path))
+                .and_then(Value::as_array);
+            orders[i]
+                .iter()
+                .zip(items.into_iter().flatten())
+                .filter(move |(id, _)| picks.get(*id) == Some(&i))
+        })
+        .map(|(id, v)| (id, v.clone()))
+        .collect();
+    for (i, row) in values.iter_mut().enumerate() {
+        let Some(row) = row else { continue };
+        if row.pointer(&path).is_none() && selected.is_empty() {
+            continue;
+        }
+        let (parent, name) = if let Some((parent, name)) = field.split_once('/') {
+            (&mut row[parent], name)
+        } else {
+            (row, field)
+        };
+        let items = parent
+            .get_mut(name)
+            .and_then(Value::as_array_mut)
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let mut current: HashMap<_, _> = orders[i].iter().zip(items).collect();
+        let mut order = orders[i].clone();
+        for other in &orders[1..] {
+            let donor = other
+                .iter()
+                .filter(|id| selected.contains_key(*id) || current.contains_key(*id))
+                .cloned()
+                .collect::<Vec<_>>();
+            order = order::weave(&order, &donor);
+        }
+        let mut out = Vec::new();
+        for id in order {
+            let mut item = current.remove(&id);
+            if picks.contains_key(&id) {
+                let Some(source) = selected.get(&id) else {
+                    continue;
+                };
+                if let Some(v) = &mut item
+                    && field == "beats"
+                {
+                    assign(v, source, "sceneId");
+                } else if let Some(v) = &mut item
+                    && field == "fields"
+                {
+                    assign(v, source, "kind");
+                    assign(v, source, "options");
+                } else {
+                    item = Some(source.clone());
+                }
+            }
+            if let Some(v) = item {
+                out.push(v);
+            }
+        }
+        parent[name] = Value::Array(out);
+    }
+}
+
+impl Rules {
+    fn reference(&mut self, reference: &Reference, chosen: usize) {
+        let (owner, field, member) = reference;
+        if !member.is_empty() {
+            let picks = self
+                .members
+                .entry(owner.clone())
+                .or_default()
+                .entry(field)
+                .or_default();
+            if picks
+                .insert(member.clone(), chosen)
+                .is_some_and(|other| other != chosen)
+            {
+                self.incompatible = true;
+            }
+        } else {
+            self.choose(owner, field, chosen);
+            match (owner.area, *field) {
+                ("scenes", "locationId") => self.choose(owner, "pin", chosen),
+                ("entries", "templateId") => self.choose(owner, "values", chosen),
+                _ => {}
+            }
+        }
+    }
+
+    fn choose(&mut self, key: &Key, field: &'static str, index: usize) {
+        let map = self.fields.entry(key.clone()).or_default();
+        if map.get("").is_some_and(|other| *other != index)
+            || field.is_empty() && map.values().any(|&v| v != index)
+            || map.insert(field, index).is_some_and(|other| other != index)
+        {
+            self.incompatible = true;
+        }
+    }
+
+    pub fn merge(
+        &self,
+        ctx: &mut Context,
+        key: &Key,
+        sides: Sides,
+        path: &mut Vec<String>,
+        moved: bool,
+    ) -> Result<Option<Value>> {
+        let picks = self.fields.get(key);
+        let members = self.members.get(key);
+        if picks.is_none() && members.is_none() {
+            return fields::entity(ctx, path, sides, moved);
+        };
+        // If a related row exists on only one side, membership itself is
+        // part of the decision (for example a new choice to a deleted scene).
+        if let Some(i) = picks.and_then(|m| m.get("")) {
+            return Ok(sides[*i].cloned());
+        }
+        let mut values = sides.map(|s| s.cloned());
+        for (&field, &i) in picks.into_iter().flatten() {
+            let donor = sides[i].unwrap_or(&Value::Null);
+            for row in values.iter_mut().flatten() {
+                assign(row, donor, field);
+            }
+        }
+        for (field, entries) in members.into_iter().flatten() {
+            assign_members(&mut values, field, entries);
+        }
+        fields::entity(ctx, path, values.each_ref().map(Option::as_ref), moved)
+    }
+}
+
+fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
+    let mut edges = Edges::new();
+    if watch.is_empty() {
+        return edges;
+    }
+    for (owner, row) in &doc.rows {
+        let mut reference =
+            |area: &'static str, id: &Value, field: &'static str, item: Option<&'a Value>| {
+                let Some(id) = id.as_str().filter(|s| !s.is_empty()) else {
+                    return;
+                };
+                let target = Key::new(area, id);
+                if watch.contains(&target) {
+                    edges.entry(target).or_default().insert(
+                        (
+                            owner.clone(),
+                            field,
+                            item.map(|v| member_id(field, v)).unwrap_or_default(),
+                        ),
+                        item,
+                    );
+                }
+            };
+        let mut link =
+            |area: &'static str, id: &Value, field: &'static str| reference(area, id, field, None);
+        match owner.area {
+            "project" => link("scenes", &row["startSceneId"], "startSceneId"),
+            "scenes" | "outline" => {
+                link("outline", &row["$parent"], "$parent");
+                link("locations", &row["locationId"], "locationId");
+                for (field, area) in [("castIds", "characters"), ("storylineIds", "storylines")] {
+                    for id in row[field].as_array().into_iter().flatten() {
+                        reference(area, id, field, Some(id));
+                    }
+                }
+            }
+            "blocks" => {
+                link("scenes", &row["$scene"], "$scene");
+                link("characters", &row["speaker"], "speaker");
+                link("characters", &row["meta"]["listener"], "meta/listener");
+            }
+            "choices" => {
+                link("scenes", &row["$scene"], "$scene");
+                link("scenes", &row["target"], "target");
+                for kind in ["tests", "effects"] {
+                    for clause in row["logic"][kind].as_array().into_iter().flatten() {
+                        link("variables", &clause["variable"], "logic");
+                    }
+                }
+            }
+            "relationships" => {
+                for field in ["from", "to"] {
+                    link("characters", &row[field], field);
+                }
+            }
+            "characters" => {
+                link("assets", &row["profile"]["portrait"], "profile/portrait");
+                for id in row["profile"]["assetIds"].as_array().into_iter().flatten() {
+                    reference("assets", id, "profile/assetIds", Some(id));
+                }
+            }
+            "locations" => link("assets", &row["mapId"], "mapId"),
+            "storylines" => {
+                for beat in row["beats"].as_array().into_iter().flatten() {
+                    reference("scenes", &beat["sceneId"], "beats", Some(beat));
+                }
+            }
+            "entries" => {
+                link("templates", &row["templateId"], "templateId");
+                link("assets", &row["cover"], "cover");
+                for item in row["links"].as_array().into_iter().flatten() {
+                    let area = match item["kind"].as_str() {
+                        Some("scene") => "scenes",
+                        Some("character") => "characters",
+                        Some("entry") => "entries",
+                        Some("location") => "locations",
+                        Some("storyline") => "storylines",
+                        Some("variable") => "variables",
+                        _ => continue,
+                    };
+                    reference(area, &item["target"], "links", Some(item));
+                }
+            }
+            _ => {}
+        }
+        for id in row["assetIds"].as_array().into_iter().flatten() {
+            reference("assets", id, "assetIds", Some(id));
+        }
+    }
+    edges
+}
+
+fn differs(a: &Value, b: &Value, fields: &[&str]) -> bool {
+    fields.iter().any(|field| a[*field] != b[*field])
+}
+
+fn dependent_fields(area: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match area {
+        "variables" => (&["kind", "min", "max", "options"], &["initial"]),
+        "locations" => (&["mapId"], &[]),
+        "templates" => (&["fields"], &[]),
+        _ => (&[], &[]),
+    }
+}
+
+fn decision(ctx: &mut Context, target: &Key, values: Sides, field: &str) -> Result<usize> {
+    let mut path = target.path(values[0].unwrap());
+    path.push(field.into());
+    Ok(
+        if ctx.decide("dependency", &path, values, false)?.side == Side::Local {
+            1
+        } else {
+            2
+        },
+    )
+}
+
+// A deleted parent and its deleted descendants have to survive or disappear
+// together. Include the same-side chain through removed outline ancestors,
+// scene content and references. A surviving owner only needs the reference
+// restored; its other edits still merge normally.
+fn deletions(
+    ctx: &mut Context,
+    rules: &mut Rules,
+    docs: &[Doc; 3],
+    edges: &[Edges; 3],
+    moved: &HashSet<Key>,
+) -> Result<()> {
+    for retained in [1, 2] {
+        let deleted = 3 - retained;
+        let mut neighbors = BTreeMap::<&Key, BTreeSet<&Key>>::new();
+        let mut changed = BTreeSet::new();
+        for (target, incoming) in &edges[retained] {
+            if docs[deleted].rows.contains_key(target) {
+                continue;
+            }
+            neighbors.entry(target).or_default();
+            if docs[0].rows.get(target) != docs[retained].rows.get(target) || moved.contains(target)
+            {
+                changed.insert(target);
+            }
+            for (reference, item) in incoming {
+                let (owner, field, member) = reference;
+                if !docs[deleted].rows.contains_key(owner) {
+                    neighbors.entry(target).or_default().insert(owner);
+                    neighbors.entry(owner).or_default().insert(target);
+                }
+                let edited = if !member.is_empty() {
+                    edges[0].get(target).and_then(|m| m.get(reference)) != Some(item)
+                } else if owner.area == "project" {
+                    docs[0].rows[owner][*field] != docs[retained].rows[owner][*field]
+                } else {
+                    moved.contains(owner)
+                        || docs[0].rows.get(owner) != docs[retained].rows.get(owner)
+                };
+                if edited {
+                    changed.insert(target);
+                }
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for key in changed {
+            if seen.contains(key) {
+                continue;
+            }
+            let values = docs.each_ref().map(|d| d.rows.get(key));
+            let chosen = decision(ctx, key, values, "$references")?;
+            let mut queue = vec![key];
+            while let Some(target) = queue.pop() {
+                if !seen.insert(target) {
+                    continue;
+                }
+                rules.choose(target, "", chosen);
+                queue.extend(neighbors[target].iter().copied());
+                if let Some(incoming) = edges[retained].get(target) {
+                    for reference in incoming.keys() {
+                        if docs[deleted].rows.contains_key(&reference.0) {
+                            rules.reference(reference, chosen);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// Label and order edits preserve world field identity. Only changed
+// domains can reinterpret stored values or invalidate an option ID.
+fn changed_fields(before: &Value, after: &Value) -> BTreeSet<String> {
+    let current: HashMap<_, _> = after["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|field| (field["id"].as_str().unwrap(), field))
+        .collect();
+    before["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|field| {
+            let id = field["id"].as_str().unwrap();
+            let changed = current.get(id).is_none_or(|other| {
+                other["kind"] != field["kind"]
+                    || field["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|option| {
+                            !other["options"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .any(|o| o["id"] == option["id"])
+                        })
+            });
+            changed.then(|| id.to_owned())
+        })
+        .collect()
+}
+
+pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> Result<Rules> {
+    let mut rules = Rules::default();
+    let mut watch = BTreeSet::new();
+    for (key, base) in &docs[0].rows {
+        match (docs[1].rows.get(key), docs[2].rows.get(key)) {
+            (Some(l), Some(r)) => {
+                if differs(l, r, dependent_fields(key.area).0) {
+                    watch.insert(key.clone());
+                }
+            }
+            (Some(_), None) | (None, Some(_)) if !matches!(key.area, "blocks" | "choices") => {
+                watch.insert(key.clone());
+            }
+            _ => {}
+        }
+        if key.area == "assets"
+            && let (Some(left), Some(right)) = (docs[1].rows.get(key), docs[2].rows.get(key))
+        {
+            let fields = ["hash", "mime", "bytes"];
+            if differs(left, right, &fields)
+                && differs(left, base, &fields)
+                && differs(right, base, &fields)
+            {
+                let chosen = decision(ctx, key, [Some(base), Some(left), Some(right)], "$file")?;
+                for field in fields {
+                    rules.choose(key, field, chosen);
+                }
+            }
+        }
+    }
+    // Independently created definitions may share an ID but assign different
+    // meanings to the same numeric literal. Resolve their uses together.
+    for (key, left) in &docs[1].rows {
+        if matches!(key.area, "templates" | "variables" | "locations")
+            && !docs[0].rows.contains_key(key)
+            && let Some(right) = docs[2].rows.get(key)
+            && differs(left, right, dependent_fields(key.area).0)
+        {
+            watch.insert(key.clone());
+        }
+    }
+    let edges = docs.each_ref().map(|d| collect(d, &watch));
+    deletions(ctx, &mut rules, docs, &edges, moved)?;
+    for target in watch {
+        let values = docs.each_ref().map(|d| d.rows.get(&target));
+        let base = values[0].unwrap_or(&Value::Null);
+        let both = |key: &Key| docs[1].rows.contains_key(key) && docs[2].rows.contains_key(key);
+        if values[1].is_none() || values[2].is_none() {
+            continue;
+        }
+        let (domain, related) = dependent_fields(target.area);
+        let incoming: BTreeSet<_> = edges
+            .iter()
+            .flat_map(|table| table.get(&target).into_iter().flat_map(|m| m.keys()))
+            .collect();
+        let mut owners = BTreeSet::new();
+        let mut trigger = values[0].is_none();
+        let mut affected = BTreeSet::new();
+        for (one, other) in [(1, 2), (2, 1)] {
+            if !differs(base, values[one].unwrap(), domain) {
+                continue;
+            }
+            let changed = if target.area == "templates" && values[0].is_some() {
+                let set = changed_fields(base, values[one].unwrap());
+                if set.is_empty() {
+                    continue;
+                }
+                for id in &set {
+                    let field = |i: usize| {
+                        values[i].unwrap()["fields"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .find(|f| f["id"] == *id)
+                    };
+                    if field(one).is_none() && field(other).is_some() && field(0) != field(other) {
+                        trigger = true;
+                    }
+                }
+                affected.extend(set.iter().cloned());
+                set
+            } else {
+                BTreeSet::new()
+            };
+            let opposite = values[other].unwrap();
+            trigger |= differs(base, opposite, related);
+            for (owner, field, _) in &incoming {
+                let linked = match (target.area, *field) {
+                    ("variables", "logic") => "logic",
+                    ("locations", "locationId") => "pin",
+                    ("templates", "templateId") => "values",
+                    _ => continue,
+                };
+                owners.insert((owner, *field, linked));
+                let Some(row) = docs[other].rows.get(owner) else {
+                    continue;
+                };
+                let old = docs[0].rows.get(owner).unwrap_or(&Value::Null);
+                trigger |= if target.area == "templates" {
+                    changed.iter().any(|id| old[linked][id] != row[linked][id])
+                } else {
+                    old[linked] != row[linked] || old[*field] != row[*field]
+                };
+            }
+        }
+        if !trigger {
+            continue;
+        }
+        let marker = match target.area {
+            "variables" => "$logic",
+            "locations" => "$pins",
+            _ => "$values",
+        };
+        let chosen = if values[0].is_none() {
+            let path = target.path(values[1].unwrap());
+            let side = ctx.decide("add", &path, values, false)?.side;
+            let chosen = if side == Side::Local { 1 } else { 2 };
+            rules.choose(&target, "", chosen);
+            chosen
+        } else {
+            let chosen = decision(ctx, &target, values, marker)?;
+            if target.area == "templates" {
+                for id in &affected {
+                    rules.reference(&(target.clone(), "fields", id.clone()), chosen);
+                }
+            } else {
+                for field in domain.iter().chain(related) {
+                    rules.choose(&target, field, chosen);
+                }
+            }
+            chosen
+        };
+        if target.area == "locations"
+            && let Some(map) = values[chosen].unwrap()["mapId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+        {
+            let file = Key::new("assets", map);
+            if !both(&file) {
+                rules.choose(&file, "", chosen);
+            }
+        }
+        for (owner, field, linked) in owners {
+            if target.area == "templates"
+                && !affected.is_empty()
+                && docs[1..]
+                    .iter()
+                    .filter_map(|d| d.rows.get(owner))
+                    .all(|v| v[field] == target.id)
+            {
+                for id in &affected {
+                    if docs.iter().any(|d| {
+                        d.rows
+                            .get(owner)
+                            .is_some_and(|row| row[linked].get(id).is_some())
+                    }) {
+                        rules.reference(&(owner.clone(), linked, id.clone()), chosen);
+                    }
+                }
+            } else if !both(owner) {
+                rules.choose(owner, "", chosen);
+            } else {
+                rules.choose(owner, field, chosen);
+                rules.choose(owner, linked, chosen);
+            }
+        }
+    }
+    Ok(rules)
+}

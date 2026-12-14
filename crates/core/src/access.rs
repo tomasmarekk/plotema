@@ -396,9 +396,8 @@ impl Store {
         // Never authorize one ID and dispatch another. The work commands take
         // their identity from the project, all references use the outer ID.
         let work = match action {
-            "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv" => {
-                true
-            }
+            "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
+            | "mergePreview" | "mergeApply" => true,
             "get"
             | "openProject"
             | "history"
@@ -419,7 +418,10 @@ impl Store {
             .as_str()
             .ok_or(Invalid("Missing project ID"))?;
         let Some(Scope { archived, access }) = scope(&self.0, actor, id)? else {
-            if work && reference["revision"].as_i64() == Some(0) {
+            if work
+                && !matches!(action, "mergePreview" | "mergeApply")
+                && reference["revision"].as_i64() == Some(0)
+            {
                 return self.dispatch(action, payload, Some(actor));
             }
             return Err(if actor.role == Role::Admin {

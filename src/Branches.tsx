@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from "react"
 import { Button, Disclosure } from "@heroui/react"
 import {
   ArrowDown,
+  History,
   ArrowUp,
   ArrowUpRight,
   ChevronDown,
@@ -19,11 +20,14 @@ import type { ScriptProps } from "./Script"
 import { Icon, Menu, WritingArea } from "./ui"
 import "./branches.css"
 
-type Props = Pick<ScriptProps, "scene" | "project" | "change" | "choice" | "go" | "update" | "character">
+type Props = Pick<
+  ScriptProps,
+  "lineHistory" | "scene" | "project" | "change" | "choice" | "go" | "update" | "character"
+>
 
 // Keep the source scene selected while the author compares the actual destination lines.
 // Render one hop only. Converging paths share their edits, loops cannot recurse.
-export function Branches({ project, scene, choice, update, change, go, character }: Props) {
+export function Branches({ lineHistory, project, scene, choice, update, change, go, character }: Props) {
   const t = useT()
   if (!scene.choices.length) return null
   const vars = variableIndex(project.variables)
@@ -79,6 +83,7 @@ export function Branches({ project, scene, choice, update, change, go, character
                     label={t("more") + " · " + label}
                     style="tool"
                     items={[
+                      { id: "history", label: t("revLine"), icon: <History /> },
                       { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
                       {
                         id: "down",
@@ -87,7 +92,11 @@ export function Branches({ project, scene, choice, update, change, go, character
                         icon: <ArrowDown />,
                       },
                     ]}
-                    select={(id) => update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })}
+                    select={(id) =>
+                      id === "history"
+                        ? lineHistory(c.id)
+                        : update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })
+                    }
                   >
                     <Ellipsis />
                   </Menu>

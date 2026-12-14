@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
 import {
   MapPin,
+  History,
   Layers3,
   Check,
   BookOpen,
@@ -73,6 +74,7 @@ export type ScriptProps = {
   showStory: (id: string) => void
   showGroup: (id: string) => void
   moveScene: () => void
+  lineHistory: (id: string, locale?: string) => void
   choice: (c?: Choice) => void
   character: (c?: Character, blockId?: string, attach?: boolean) => void
   go: (id: string) => void
@@ -93,6 +95,7 @@ export function Script({
   pick: set,
   update,
   choice,
+  lineHistory,
   character,
   go,
   command,
@@ -367,6 +370,7 @@ export function Script({
                     style="grip tool"
                     items={[
                       { id: "add", label: t("paragraph"), icon: <Plus /> },
+                      { id: "history", label: t("revLine"), icon: <History /> },
                       ...(reviews ? [{ id: "comment", label: t("noteAdd"), icon: <MessageSquare /> }] : []),
                       {
                         id: "split",
@@ -385,6 +389,7 @@ export function Script({
                     ]}
                     select={(id) => {
                       if (id === "delete") remove(i)
+                      else if (id === "history") lineHistory(b.id)
                       else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
                       else if (id === "split") {
                         name("")
@@ -463,7 +468,7 @@ export function Script({
               <Plus />
             </Icon>
           </div>
-          <Branches {...{ scene, project, change, choice, go, update, character }} />
+          <Branches {...{ lineHistory, scene, project, change, choice, go, update, character }} />
           {cut && (
             <Popup
               title={t("splitScene")}

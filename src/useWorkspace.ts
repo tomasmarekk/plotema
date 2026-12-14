@@ -4,6 +4,7 @@ import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
+import type { RestoreText } from "./historyModel"
 
 export async function initialProject(): Promise<Project | null> {
   const list = await call<Summary[]>("list")
@@ -135,23 +136,27 @@ export function useWorkspace(
     })()
     return pending.current
   }
-  // The server validates the take log and advances the project in one write.
-  // Treat the resulting revision as a single undo step, without autosaving it again.
-  async function applyRecording(sessionId: string, version: number, revision: number, lineIds: string[]) {
+  // Both commands check the expected head inside their transaction. Treat the
+  // resulting revision as a single undo step without another autosave.
+  function applyRecording(sessionId: string, version: number, revision: number, lineIds: string[]) {
+    return applyRevision("recordingApply", revision, { sessionId, version, lineIds })
+  }
+  const restoreText: RestoreText = (revision, lineId, fromRevision, locale) =>
+    applyRevision("restoreText", revision, { lineId, fromRevision, locale: locale || undefined })
+
+  async function applyRevision(
+    action: "recordingApply" | "restoreText",
+    revision: number,
+    data: Record<string, unknown>,
+  ) {
     const head = await flush()
     if (pending.current || dirty.current || head.revision !== revision || head !== current.current.project)
-      throw { code: "recConflict" }
+      throw { code: action === "recordingApply" ? "recConflict" : "conflict" }
     applying.current = true
     setState("saving")
     pending.current = (async () => {
       try {
-        const saved = await call<Project>("recordingApply", {
-          id: head.id,
-          sessionId,
-          version,
-          revision,
-          lineIds,
-        })
+        const saved = await call<Project>(action, { id: head.id, revision, ...data })
         past.current = [...past.current.slice(-79), head]
         future.current = []
         last.current.key = ""
@@ -215,6 +220,7 @@ export function useWorkspace(
     change,
     applyMerge,
     applyRecording,
+    restoreText,
     undo,
     canUndo: !!past.current.length,
     canRedo: !!future.current.length,

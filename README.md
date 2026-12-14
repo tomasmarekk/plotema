@@ -97,6 +97,18 @@ Each editor works on a local draft. If another writer saves first, Plotema keeps
 
 The comparison stays in memory until you save or leave it. Leaving keeps your original unsent project edits. A successful merge resets local undo history to the saved revision it was merged into. One undo removes the merge while preserving that revision's work. Comments, recording sessions and project permissions keep their own history outside the script.
 
+## Tracking versions and recovering a line
+
+Open **Version history** to see who saved a revision, when it was saved and what operation created it. Named accounts retain their display name at save time. Desktop saves, shared accounts and older versions without an author have separate labels. A save identifies the person who submitted it. It does not establish authorship of every word in a merged draft.
+
+1. Select a saved version and choose **Name this version**. Add a name, marker color and optional release notes for a table read, translation handoff or recording session. Each revision can have one permanent checkpoint. Filing one leaves the script unchanged and records who filed it.
+2. Select **Checkpoints** to hide ordinary saves. Search for a name, note, username or exact revision such as `#18`. Use the filter menu to narrow results by author or operation.
+3. Use **Compare with** to pick a second version. **Lines** highlights dialogue, choice and translation changes in chronological order. **All changes** also covers the cast, branching rules, world records and other project fields. **Script** shows the selected snapshot.
+4. Open **Line history** from a comparison, a paragraph or choice menu, or the clock in **Dialogue**. A line keeps its history across scene splits. **Wording changes only** separates text edits from moves and production changes. Select a language to see its earlier translations. **Inspect changes** shows which fields changed in that save.
+5. **Restore wording** copies the selected text into a new revision. Other dialogue, current speakers, links and rules stay in place. The preview identifies approvals to revisit. A changed parenthetical can also affect the next spoken line. Use Undo to reverse the operation as one edit.
+
+Use the separate **Restore** action at the bottom of a project comparison to bring back the entire selected snapshot. It creates a new revision and keeps the intervening versions. If another writer saves first, reopen the project to compare against the new head. The workspace database holds history and checkpoints. Back it up to preserve them.
+
 ## Reviewing a script
 
 1. Open **Comments** in the top bar. In the margin, choose the speech bubble beside a scene, paragraph or choice. To quote specific words, select them in the script and press **Ctrl+Alt+M**. In the desktop app and shared-password mode, enter a display name. Named server accounts use the signed-in identity.

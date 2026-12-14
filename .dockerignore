@@ -85,8 +85,11 @@
 !src/Find.tsx
 !src/Graph.tsx
 !src/GroupDialogs.tsx
+!src/History.tsx
 !src/IssueReport.tsx
 !src/Library.tsx
+!src/LineChange.tsx
+!src/LineHistory.tsx
 !src/Locations.tsx
 !src/ManagedStudio.tsx
 !src/MergeComparison.tsx
@@ -103,7 +106,9 @@
 !src/ReviewMark.tsx
 !src/ReviewPanel.tsx
 !src/Reviewer.tsx
+!src/RevisionBrowser.tsx
 !src/RevisionImpact.tsx
+!src/RevisionParts.tsx
 !src/RuleEditor.tsx
 !src/Script.tsx
 !src/SessionBuilder.tsx
@@ -132,11 +137,14 @@
 !src/graph.css
 !src/grid.ts
 !src/groupMap.ts
+!src/history.css
+!src/historyModel.ts
 !src/i18n.ts
 !src/impact.css
 !src/impact.ts
 !src/issueRoutes.ts
 !src/layout.ts
+!src/lineChanges.ts
 !src/locations.css
 !src/main.tsx
 !src/media.ts
@@ -150,6 +158,7 @@
 !src/play-state.css
 !src/production.css
 !src/projectAccess.ts
+!src/projectChanges.ts
 !src/reading.css
 !src/reading.ts
 !src/recording.css
@@ -184,6 +193,8 @@
 !tests/desktop.windows.mjs
 !tests/grid.test.mjs
 !tests/groupMap.test.mjs
+!tests/history.spec.ts
+!tests/history.test.mjs
 !tests/impact.test.mjs
 !tests/issueRoutes.test.mjs
 !tests/languages.test.mjs

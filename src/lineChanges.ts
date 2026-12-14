@@ -1,0 +1,112 @@
+import type { Key, Translate } from "./i18n"
+import type { Block, Project } from "./model"
+import { choiceLabels, variableIndex } from "./stateModel.ts"
+
+type Value = { label: Key; value: string; ref?: string; locale?: string }
+
+// Use the snapshot directly for inspection so that the sparse index does not
+// have to duplicate translated text, production data or rule definitions.
+function lineFields(project: Project, id: string, t: Translate) {
+  const values = new Map<string, Value>()
+  const put = (label: Key, value?: string, ref?: string, locale?: string) => {
+    if (!value && !ref) return
+    values.set(label + "-" + (locale?.toLowerCase() ?? ""), { label, value: value ?? "", ref, locale })
+  }
+  for (const scene of project.scenes) {
+    const i = scene.blocks.findIndex((b) => b.id === id)
+    const j = i < 0 ? scene.choices.findIndex((c) => c.id === id) : -1
+    if (i < 0 && j < 0) continue
+    put("scene", scene.title, scene.id)
+    put("position", String(1 + Math.max(i, j)))
+    if (j >= 0) {
+      const choice = scene.choices[j]
+      const { condition, effect } = choiceLabels(choice, variableIndex(project.variables), t)
+      put("type", t("choices"))
+      put("text", choice.label || t("continue"), choice.label ? "label" : "auto")
+      put("target", project.scenes.find((s) => s.id === choice.target)?.title, choice.target)
+      put(
+        "condition",
+        condition,
+        choice.logic?.tests.length ? JSON.stringify([choice.logic.mode, choice.logic.tests]) : undefined,
+      )
+      put("effect", effect, choice.logic?.effects.length ? JSON.stringify(choice.logic.effects) : undefined)
+    } else {
+      const { kind, speaker, text, meta } = scene.blocks[i]
+      const cast = (name?: string) => project.characters.find((c) => c.id === name)?.name
+      put("type", t(kind))
+      put("text", text)
+      put("speakerLabel", cast(speaker), speaker)
+      put("listener", cast(meta?.listener), meta?.listener)
+      put("direction", meta?.direction)
+      if (kind === "dialogue" && scene.blocks[i - 1]?.kind === "parenthetical")
+        put("parenthetical", scene.blocks[i - 1].text)
+      put("assignee", meta?.assignee)
+      put("tags", meta?.tags)
+      put("status", t(meta?.status ?? scene.status), t(meta?.status ? "line" : "scene"))
+      if (kind === "dialogue" || meta?.voice) put("voice", t(meta?.voice ?? "pending"))
+      for (const [locale, translation] of Object.entries(meta?.translations ?? {})) {
+        put("translation", translation.text, undefined, locale)
+        put("status", t(translation.status), undefined, locale)
+      }
+    }
+    break
+  }
+  return values
+}
+
+export function inspectLine(before: Project, after: Project, id: string, t: Translate) {
+  const was = lineFields(before, id, t)
+  const now = lineFields(after, id, t)
+  return [...new Set([...was.keys(), ...now.keys()])].flatMap((key) => {
+    const a = was.get(key),
+      b = now.get(key)
+    if (a?.value === b?.value && a?.ref === b?.ref) return []
+    const display = (field?: Value) =>
+      !field ? undefined : a?.value === b?.value && field.ref ? field.value + " · " + field.ref : field.value
+    const { label, locale } = (b ?? a)!
+    return [{ key, label, locale, before: display(a), after: display(b) }]
+  })
+}
+
+// Preview the affected current approvals. Rust repeats the check against the
+// exact saved head inside the restore transaction.
+export function affectedApprovals(project: Project, id: string, replacement: string, locale: string) {
+  const changes: {
+    id: string
+    status: boolean
+    pickup: boolean
+    locales: string[]
+    kind: Block["kind"]
+    speaker: string
+  }[] = []
+  for (const scene of project.scenes) {
+    const i = scene.blocks.findIndex((b) => b.id === id)
+    if (i < 0) continue
+    const line = scene.blocks[i]
+    const affected = [line]
+    if (
+      !locale &&
+      line.kind === "parenthetical" &&
+      line.text.trim() !== replacement.trim() &&
+      scene.blocks[i + 1]?.kind === "dialogue"
+    )
+      affected.push(scene.blocks[i + 1])
+    for (const b of affected) {
+      const status = !locale && (b.meta?.status ?? scene.status) === "final"
+      const pickup = !locale && b.meta?.voice === "recorded"
+      const targets = b.meta?.translations ?? {}
+      const locales = locale ? [locale] : Object.keys(targets).filter((l) => targets[l].status === "final")
+      if (status || pickup || locales.length)
+        changes.push({
+          id: b.id,
+          kind: b.kind,
+          speaker: project.characters.find((c) => c.id === b.speaker)?.name ?? "",
+          status,
+          pickup,
+          locales,
+        })
+    }
+    break
+  }
+  return changes
+}

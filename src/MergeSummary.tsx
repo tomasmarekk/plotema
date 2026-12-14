@@ -55,7 +55,17 @@ export function MergeSummary({ review }: { review: MergeReview }) {
   )
 }
 
-function Comparison({ before, result, label }: { before: Project; result: Project; label: string }) {
+export function Comparison({
+  before,
+  result,
+  label,
+  resultLabel,
+}: {
+  before: Project
+  result: Project
+  label: string
+  resultLabel?: string
+}) {
   const language = useContext(Language)
   const t = useT()
   const [query, search] = useState("")
@@ -121,7 +131,7 @@ function Comparison({ before, result, label }: { before: Project; result: Projec
                   <Wording text={info.local} asset={info.localAsset} missing={false} />
                 </div>
                 <div>
-                  <small>{t("mergeResult")}</small>
+                  <small>{resultLabel ?? t("mergeResult")}</small>
                   <Wording
                     text={info.latest}
                     from={info.local}

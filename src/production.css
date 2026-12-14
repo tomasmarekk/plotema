@@ -167,7 +167,7 @@
   border-left: 2px solid var(--foreground);
   padding-left: 3px;
 }
-.production-grid .pg-table :is(th, td):is(.pg-mark, .pg-open) {
+.production-grid .pg-table :is(th, td):is(.pg-mark, .pg-history, .pg-open) {
   width: 33px;
   padding: 0 5px;
 }
@@ -258,7 +258,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.production-grid .pg-table .pg-open button {
+.production-grid .pg-table :is(.pg-history, .pg-open) button {
   justify-content: center;
   color: var(--muted);
 }

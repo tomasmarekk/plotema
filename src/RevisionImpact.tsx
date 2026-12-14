@@ -1,7 +1,8 @@
 import { useContext, useMemo, useState } from "react"
 import { Button, Chip, Pagination } from "@heroui/react"
-import { Languages, Mic, Minus, Plus } from "lucide-react"
+import { History, Languages, Mic, Minus, Plus } from "lucide-react"
 import { Language, useT } from "./i18n"
+import { wordChanges } from "./mergeModel"
 import { revisionImpact, type RevisionLine, type TranslationChange } from "./impact"
 import type { Project, RuleEffect, RuleTest } from "./model"
 import "./impact.css"
@@ -17,6 +18,11 @@ function references(steps: (RuleTest | RuleEffect)[], peers: (RuleTest | RuleEff
     return []
   })
   return details.length ? <code dir="ltr"> · {details.join(", ")}</code> : null
+}
+
+function ChangedWords({ text, peer }: { text: string; peer?: string }) {
+  const parts = useMemo(() => wordChanges(peer ?? text, text), [peer, text])
+  return parts.map((p, i) => (p.changed ? <mark key={i}>{p.text}</mark> : p.text))
 }
 
 function VersionLine({
@@ -60,7 +66,9 @@ function VersionLine({
           </div>
         )}
         <div className="impact-text" dir="auto">
-          {line.text || (
+          {line.text ? (
+            <ChangedWords text={line.text} peer={peer?.text} />
+          ) : (
             <em>{line.kind === "choices" ? t("auto") + " · " + t("continue") : t("emptyBlock")}</em>
           )}
         </div>
@@ -118,7 +126,7 @@ function LocaleDiff({ locale, before, after }: TranslationChange) {
             <div className="impact-line" data-previous="true">
               <Minus aria-hidden size={14} />
               <div className="impact-text" dir="auto">
-                {before.text || t("csvEmpty")}
+                {before.text ? <ChangedWords text={before.text} peer={after?.text} /> : t("csvEmpty")}
               </div>
             </div>
           )}
@@ -126,7 +134,7 @@ function LocaleDiff({ locale, before, after }: TranslationChange) {
             <div className="impact-line">
               <Plus aria-hidden size={14} />
               <div className="impact-text" dir="auto">
-                {after.text || t("csvEmpty")}
+                {after.text ? <ChangedWords text={after.text} peer={before?.text} /> : t("csvEmpty")}
               </div>
             </div>
           )}
@@ -136,7 +144,15 @@ function LocaleDiff({ locale, before, after }: TranslationChange) {
   )
 }
 
-export function RevisionImpact({ before, after }: { before: Project; after: Project }) {
+export function RevisionImpact({
+  before,
+  after,
+  inspect,
+}: {
+  before: Project
+  after: Project
+  inspect: (id: string) => void
+}) {
   const t = useT()
   const language = useContext(Language)
   const changes = useMemo(() => revisionImpact(before, after, t), [before, after, language])
@@ -147,7 +163,7 @@ export function RevisionImpact({ before, after }: { before: Project; after: Proj
   const rows = filter === "voice" ? voices : filter === "translation" ? translations : changes
   const start = page * pageSize
   const end = Math.min(start + pageSize, rows.length)
-  if (!changes.length) return null
+  if (!changes.length) return <p className="rev-meta">{t("revNoChanges")}</p>
 
   return (
     <section className="impact" aria-label={t("changes")}>
@@ -239,6 +255,10 @@ export function RevisionImpact({ before, after }: { before: Project; after: Proj
               </Chip>
             )}
             <code dir="ltr">{c.id}</code>
+            <Button size="sm" variant="ghost" onPress={() => inspect(c.id)}>
+              <History />
+              {t("revLine")}
+            </Button>
           </div>
           {c.before && c.sourceChanged && (
             <VersionLine previous line={c.before} peer={c.after} revision={before.revision} />

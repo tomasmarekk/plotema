@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "
 import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
 import {
   Upload,
+  History,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -37,6 +38,7 @@ import { Field, Icon, Menu, Popup, StatusIcon, SelectionMark } from "./ui"
 import "./production.css"
 
 interface ProductionProps {
+  lineHistory: (id: string, locale?: string) => void
   record: (ids: string[], locale: string, speaker: string) => void
   translations: () => void
   project: Project
@@ -116,6 +118,7 @@ export function Production(props: ProductionProps) {
 }
 
 function DialogueTable({
+  lineHistory,
   record,
   translations,
   project,
@@ -562,7 +565,7 @@ function DialogueTable({
             key={start}
             aria-label={t("dialogue")}
             sortDescriptor={sort}
-            style={{ minWidth: (locale ? 730 : compact ? 556 : 636) + columns.length * 102 }}
+            style={{ minWidth: (locale ? 763 : compact ? 589 : 669) + columns.length * 102 }}
             onSortChange={(v) => {
               setPage(0)
               setSort(v as LineSort)
@@ -598,6 +601,7 @@ function DialogueTable({
                   )}
                 </Table.Column>
               ))}
+              <Table.Column id="history" className="pg-history" aria-label={t("revLine")} />
               <Table.Column id="open" className="pg-open" aria-label={l("open")} />
             </Table.Header>
             <Table.Body
@@ -626,6 +630,17 @@ function DialogueTable({
                       {cell(row, key)}
                     </Table.Cell>
                   ))}
+                  <Table.Cell className="pg-history">
+                    <Button
+                      isIconOnly
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t("revLine") + " · " + row.id}
+                      onPress={() => lineHistory(row.id, locale)}
+                    >
+                      <History />
+                    </Button>
+                  </Table.Cell>
                   <Table.Cell className="pg-open">
                     <Button
                       isIconOnly

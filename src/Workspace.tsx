@@ -77,7 +77,7 @@ import { Icon, Popup, Menu, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
 import { CharacterDialog, ExportDialog, NameDialog, Settings } from "./dialogs"
 import { Library } from "./Library"
-import { History, Checks, Playback, Reading } from "./Review"
+import { Checks, Playback, Reading } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
@@ -125,6 +125,7 @@ type Dialog =
   | "settings"
   | "export"
   | "history"
+  | { kind: "lineHistory"; lineId: string; locale?: string }
   | "merge"
   | "shortcuts"
   | "discard"
@@ -165,6 +166,7 @@ const ProjectAccessDialog = lazy(() =>
   import("./ProjectAccessDialog").then((m) => ({ default: m.ProjectAccessDialog })),
 )
 const Recordings = lazy(() => import("./Recordings").then((m) => ({ default: m.Recordings })))
+const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 const MergeEditor = lazy(() => import("./MergeEditor").then((m) => ({ default: m.MergeEditor })))
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
 export function Workspace({ initial, open, settings, managed }: Props) {
@@ -185,8 +187,19 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
     if (!protectRecording(start)) start()
   }
-  const { project, change, undo, canUndo, canRedo, flush, applyRecording, applyMerge, error, state } =
-    useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
+  const {
+    project,
+    change,
+    undo,
+    canUndo,
+    canRedo,
+    flush,
+    restoreText,
+    applyRecording,
+    applyMerge,
+    error,
+    state,
+  } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
   const { scenes, id, title } = project
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
   const [person, setPerson] = useState(""),
@@ -531,7 +544,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     const b = scene.blocks.find((b) => b.id === selected)
     reviews.start(b && page === "script" ? selectedBlock(scene.id, b.id, b.text) : sceneAnchor(scene.id))
   }
+  const lineHistory = (lineId: string, locale?: string) => afterSave({ kind: "lineHistory", lineId, locale })
   const scriptProps = {
+    lineHistory,
     moveScene: () => editOutline({ mode: "moveTo", item: { type: "scene", id: scene.id } }),
     showGroup: (id: string) => {
       switchPage("structure")
@@ -598,6 +613,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   )
   const grid = (compact: boolean) => (
     <Production
+      lineHistory={lineHistory}
       record={prepare}
       translations={() => setDialog("translations")}
       compact={compact}
@@ -1314,7 +1330,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           </div>
         </>
       )}
-      {dialog === "history" && <History project={project} open={open} close={close} />}
+      {(dialog === "history" || (typeof dialog === "object" && dialog.kind === "lineHistory")) && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <History
+            project={project}
+            open={open}
+            close={close}
+            initial={typeof dialog === "object" ? dialog : undefined}
+            restoreText={restoreText}
+          />
+        </Suspense>
+      )}
       {dialog === "checks" && <Checks project={project} {...checkActions} close={close} />}
       {dialog === "shortcuts" && (
         <Popup title={t("shortcuts")} close={close}>

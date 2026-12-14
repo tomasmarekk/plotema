@@ -58,11 +58,11 @@ fn desktop_views_survive_reopen_without_becoming_project_history_or_export_data(
     let initial = db.call("get", id()).unwrap();
     let rows = db.call("history", id()).unwrap();
     let mut first = save("voice", false, 0);
-    first["name"] = json!("  Časování   ");
+    first["name"] = json!("  Café cues   ");
     let saved = db.call("viewSave", first.clone()).unwrap();
     assert_eq!(
         saved,
-        json!({"viewId":"voice","name":"Časování","version":1,"shared":false,
+        json!({"viewId":"voice","name":"Café cues","version":1,"shared":false,
         "author":"Desktop","canEdit":true,"settings":settings()})
     );
     drop(db);
@@ -73,7 +73,7 @@ fn desktop_views_survive_reopen_without_becoming_project_history_or_export_data(
         json!([])
     );
     let mut duplicate = save("other", true, 0);
-    duplicate["name"] = json!("ČASOVÁNÍ");
+    duplicate["name"] = json!("CAFÉ CUES");
     assert_eq!(
         db.call("viewSave", duplicate.clone()).unwrap_err().code(),
         "invalid"
@@ -121,7 +121,7 @@ fn desktop_views_survive_reopen_without_becoming_project_history_or_export_data(
         "conflict"
     );
     let mut reused = save("replacement", false, 0);
-    reused["name"] = json!("Časování");
+    reused["name"] = json!("Café cues");
     db.call("viewSave", reused).unwrap();
 }
 

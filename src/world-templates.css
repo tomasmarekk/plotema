@@ -1,0 +1,208 @@
+@media (max-height: 680px) {
+  .modal__container:has(.wt-builder) {
+    padding-block: 16px;
+  }
+}
+.wt-builder,
+.wt-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  flex: none;
+  min-width: 0;
+  container-type: inline-size;
+}
+.wt-builder .wt-title,
+.wt-colors,
+.wt-head,
+.wt-tools,
+.wt-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.wt-builder .wt-title > * {
+  flex: 1;
+  min-width: 0;
+}
+.wt-builder .wt-title .select {
+  max-width: 44%;
+}
+.wt-builder :is(input, .select__trigger),
+.wt-values :is(input, .select__trigger, textarea) {
+  height: 32px;
+  min-height: 32px;
+  min-width: 0;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 5px 9px;
+  border-radius: 7px;
+}
+:is(.wt-builder, .wt-values) .select__trigger {
+  align-items: center;
+  padding-right: 23px;
+}
+:is(.wt-builder, .wt-values) .select,
+:is(.wt-builder, .wt-values) .select__value {
+  min-width: 0;
+  font-size: inherit;
+}
+:is(.wt-builder, .wt-values) .select__value {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.wt-builder, .wt-values) .select__indicator {
+  width: 14px;
+  height: 14px;
+  right: 6px;
+}
+.wt-popover {
+  min-width: min(174px, 85vw);
+  max-width: min(330px, 90vw);
+}
+.wt-popover [role="option"] {
+  font-size: 13px;
+  min-height: 30px;
+  overflow-wrap: anywhere;
+}
+.wt-builder .label,
+.wt-head h3,
+.wt-colors > span {
+  font-weight: 560;
+  font-size: 13px;
+}
+.wt-colors {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wt-colors .color-field {
+  width: 99px;
+  margin-left: auto;
+}
+.wt-colors .color-input-group {
+  height: 31px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 7px;
+}
+.wt-colors .color-input-group input {
+  font:
+    12px ui-monospace,
+    monospace;
+  text-align: center;
+}
+.wt-head {
+  margin-top: 6px;
+  border-top: var(--edge);
+  padding-top: 11px;
+  justify-content: space-between;
+}
+.wt-head h3 span,
+.fields .wt-builder small {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.wt-head h3 span {
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.wt-builder button.button {
+  height: 28px;
+  border-radius: 6px;
+  font-size: 12px;
+  gap: 4px;
+}
+.wt-builder button.button .lucide {
+  width: 14px;
+  height: 14px;
+}
+.wt-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(102px, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.wt-tools {
+  gap: 0;
+}
+.wt-tools button.tool {
+  min-width: 26px;
+  width: 26px;
+  height: 26px;
+}
+.wt-tools button.tool:last-child:not([data-disabled]):hover {
+  color: var(--danger);
+}
+.wt-builder button.wt-expand {
+  padding: 0 5px;
+  color: var(--secondary-text);
+  margin-top: 3px;
+}
+.wt-items {
+  display: grid;
+  gap: 6px;
+  border-left: var(--edge);
+  margin-left: 11px;
+  padding: 3px 0 0 12px;
+}
+.wt-item input {
+  flex: 1;
+}
+.wt-items > button {
+  justify-self: start;
+}
+.wt-builder :is(p[role="alert"], small) {
+  line-height: 1.45;
+  font-size: 12.5px;
+}
+:is(.wt-builder, .wt-values) input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.wt-values .wt-value textarea {
+  height: auto;
+  resize: vertical;
+  min-height: 64px;
+}
+.wt-value {
+  min-width: 0;
+}
+.wt-value > span {
+  display: block;
+  font-size: 12px;
+  color: var(--secondary-text);
+  overflow-wrap: anywhere;
+  margin-bottom: 4px;
+  font-weight: 540;
+}
+.wt-value small {
+  color: var(--danger);
+  font-size: 11.5px;
+}
+.wt-value .toggle-button-group {
+  max-width: 100%;
+}
+.wt-value .toggle-button {
+  height: 28px;
+  min-width: 0;
+  padding-inline: 9px;
+  font-size: 12px;
+}
+.wt-value .toggle-button[data-selected] {
+  color: var(--background);
+  background: var(--foreground);
+}
+@container (max-width: 367px) {
+  .wt-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wt-line input {
+    grid-column: 1 / -1;
+  }
+  .wt-colors {
+    gap: 6px;
+  }
+}

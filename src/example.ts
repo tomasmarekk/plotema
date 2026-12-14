@@ -9,6 +9,8 @@ import {
   type Storyline,
   type OutlineGroup,
   type Variable,
+  type World,
+  type WorldKind,
 } from "./model"
 
 export const exampleId = "plotema-the-last-signal"
@@ -471,6 +473,7 @@ export function example(): Project {
         }
   return {
     outline,
+    world: islandWorld(),
     variables,
     storylines,
     locations,
@@ -481,5 +484,444 @@ export function example(): Project {
     characters,
     revision: 0,
     updatedAt: 0,
+  }
+}
+
+function islandWorld(): World {
+  const link = (kind: WorldKind, target: string, label: string) => ({ kind, target, label })
+  return {
+    templates: [
+      {
+        id: "object",
+        name: "Object",
+        color: palette[1],
+        fields: [
+          {
+            id: "use",
+            name: "Story function",
+            kind: "list",
+            options: [
+              { id: "keepsake", name: "Keepsake" },
+              { id: "record", name: "Record" },
+              { id: "equipment", name: "Equipment" },
+              { id: "wardrobe", name: "Wardrobe" },
+            ],
+          },
+          { id: "material", name: "Material", kind: "text" },
+          { id: "quantity", name: "Quantity", kind: "number" },
+          { id: "insert", name: "Close-up required", kind: "switch" },
+          { id: "continuity", name: "Continuity", kind: "paragraph" },
+        ],
+      },
+      {
+        id: "organization",
+        name: "Organization",
+        color: palette[0],
+        fields: [
+          { id: "duty", name: "Responsibility", kind: "text" },
+          { id: "mark", name: "Identifying mark", kind: "text" },
+          { id: "practice", name: "Working practice", kind: "paragraph" },
+        ],
+      },
+      {
+        id: "event",
+        name: "Event",
+        color: palette[2],
+        fields: [
+          {
+            id: "period",
+            name: "Timeline",
+            kind: "list",
+            options: [
+              { id: "past", name: "Before the story" },
+              { id: "tonight", name: "Tonight" },
+              { id: "possible", name: "Possible ending" },
+            ],
+          },
+          { id: "when", name: "Time cue", kind: "text" },
+          { id: "witness", name: "Point of view", kind: "text" },
+          { id: "limit", name: "What remains unknown", kind: "paragraph" },
+        ],
+      },
+      {
+        id: "vessel",
+        name: "Vessel",
+        color: palette[3],
+        fields: [
+          { id: "service", name: "Service", kind: "text" },
+          { id: "year", name: "Last confirmed year at sea", kind: "number" },
+          { id: "livery", name: "Livery", kind: "text" },
+          { id: "sound", name: "Sound signature", kind: "paragraph" },
+        ],
+      },
+      {
+        id: "belief",
+        name: "Local belief",
+        color: palette[4],
+        fields: [
+          { id: "saying", name: "Local saying", kind: "text" },
+          { id: "source", name: "Passed down by", kind: "text" },
+          { id: "reading", name: "Possible interpretation", kind: "paragraph" },
+        ],
+      },
+    ],
+    entries: [
+      {
+        id: "bus-fare",
+        templateId: "object",
+        name: "Bus fare",
+        aliases: "Two coins, Last bus fare",
+        tags: "Family, Memory, Dawn",
+        description:
+          "Eli slipped two coins into Mara’s pocket so she could catch the last bus from the quay. Twelve years later he still remembers that she walked home.",
+        status: "review",
+        values: {
+          use: "keepsake",
+          material: "Worn nickel, one smooth rim and one milled",
+          quantity: 2,
+          insert: true,
+          continuity:
+            "Keep both coins out of sight until dawn. Let Mara turn the ridged one under her thumb before she opens her hand. The warmth takes her by surprise.",
+        },
+        links: [
+          link("entry", "coat", "Kept in"),
+          link("character", "eli", "Left by"),
+          link("scene", "dawn", "Found at dawn in"),
+          link("storyline", "fare", "Recurring motif in"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "coat",
+        templateId: "object",
+        name: "Mara’s coat",
+        aliases: "Keeper’s coat, My coat",
+        tags: "Family, Wardrobe",
+        description:
+          "A blue work coat with the sleeves turned back. Mara has replaced the lining twice. Each time she has unpicked the old left pocket and sewn it into the new cloth.",
+        status: "final",
+        values: {
+          use: "wardrobe",
+          material: "Navy wool with a faded cotton pocket",
+          quantity: 1,
+          insert: false,
+          continuity: "The keeper reaches into the left pocket. Ida keeps her own folded paper on the right.",
+        },
+        links: [
+          link("character", "mara", "Worn by"),
+          link("scene", "answer", "Test of memory in"),
+          link("scene", "dawn", "Worn at sunrise in"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "lens",
+        templateId: "object",
+        name: "Lantern lens",
+        aliases: "Great lens, The lens",
+        tags: "Beacon, Light, Timing",
+        description:
+          "Every seven seconds a bar of gold crosses the room. Mara knows the length of the interval well enough to wind the clock in the dark between sweeps.",
+        status: "final",
+        values: {
+          use: "equipment",
+          material: "Stepped glass in a brass cradle",
+          quantity: 1,
+          insert: false,
+          continuity:
+            "When the power goes, the beam dies at once. Let the heavy glass turn a little farther.",
+        },
+        links: [
+          link("variable", "lamp", "Beam controlled by"),
+          link("location", "north-point", "Mounted at"),
+          link("scene", "reef", "Reveals the double in"),
+          link("scene", "dark", "Coasts to rest in"),
+          link("entry", "second-shore", "Figures in"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "receiver",
+        templateId: "object",
+        name: "Radio receiver",
+        aliases: "Battered receiver, Radio desk",
+        tags: "Sound, Radio, Watch",
+        description:
+          "Years of salt have lifted the paint around the dial. A pencil mark tells the keeper where to leave the volume when she goes to wind the clock.",
+        status: "review",
+        values: {
+          use: "equipment",
+          material: "Painted steel, cloudy meter glass",
+          quantity: 1,
+          insert: true,
+          continuity:
+            "The needle hits its stop before the first word. On the call route Mara turns the knob below the pencil mark to listen for water behind the voice.",
+        },
+        links: [
+          link("scene", "watch", "First heard in"),
+          link("entry", "open-channel", "Carries"),
+          link("variable", "evidence", "Source of radio evidence for"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "logbook",
+        templateId: "object",
+        name: "Watch logbook",
+        aliases: "Logbook, Watch register",
+        tags: "Archive, Handwriting, Evidence",
+        description:
+          "The missing ferry’s page opens flat under its own weight. The last line has the same cramped capitals Mara uses when her hands are cold. The date belongs to tomorrow.",
+        status: "review",
+        values: {
+          use: "record",
+          material: "Buckram boards and salt-stiffened paper",
+          quantity: 1,
+          insert: true,
+          continuity:
+            "Start with thirty-one crossed-out names. Leave room above the warning for one more. The new name appears only after Ida asks for a recount.",
+        },
+        links: [
+          link("entry", "meridian", "Records the loss of"),
+          link("scene", "log", "Opened in"),
+          link("scene", "list", "Changes in"),
+          link("variable", "evidence", "Provides written proof for"),
+          link("storyline", "manifest", "Central record in"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "key",
+        templateId: "object",
+        name: "Harbour key",
+        aliases: "Spare key, A key",
+        tags: "Access, Sound",
+        description:
+          "Ida carries the spare on a loop of red sail twine. One tooth catches halfway round. Mara can tell who is at the door by the scrape and the pause that follows.",
+        status: "final",
+        values: {
+          use: "equipment",
+          material: "Pitted brass, red twine",
+          quantity: 1,
+          insert: false,
+          continuity: "Hear the key from upstairs. Hold the silence until Ida reaches the last three steps.",
+        },
+        links: [
+          link("character", "ida", "Carried by"),
+          link("location", "north-point", "Unlocks"),
+          link("scene", "stairs", "Announces Ida in"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "pocket-list",
+        templateId: "object",
+        name: "Ida’s list",
+        aliases: "List of the drowned, Pocket list",
+        tags: "Archive, Grief, Witness",
+        description:
+          "A handwritten roll of the drowned, folded small enough for a coat pocket. Ida has reinforced each crease with a strip of transparent tape.",
+        status: "draft",
+        values: {
+          use: "record",
+          material: "Thin paper, yellowing tape",
+          quantity: 1,
+          insert: false,
+          continuity:
+            "Ida can feel for the fold through her coat. Keep the paper inside. The changing names belong to the page Mara brings up from the archive.",
+        },
+        links: [
+          link("character", "ida", "Copied by"),
+          link("entry", "logbook", "Private counterpart to"),
+          link("storyline", "manifest", "Second account in"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "harbour-office",
+        templateId: "organization",
+        name: "Harbour Office",
+        aliases: "Quay office, Harbour watch",
+        tags: "Port, Records, Duty",
+        description:
+          "The office above the landing keeps a ledger of departures. A narrow second column is reserved for the time each vessel makes it home.",
+        status: "final",
+        values: {
+          duty: "Keep the shipping lane open and account for returning vessels",
+          mark: "A black tide line across a blue stamp",
+          practice:
+            "At the end of a watch, copy every line with a blank arrival time onto a fresh sheet. The Meridian has made that journey on paper for twelve years.",
+        },
+        links: [
+          link("character", "ida", "Run by"),
+          link("entry", "key", "Issues"),
+          link("location", "north-point", "Oversees"),
+          link("entry", "last-sailing", "Keeps the record of"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "ferry-company",
+        templateId: "organization",
+        name: "Sound Ferry Company",
+        aliases: "Sound Ferries, Packet office",
+        tags: "Port, Passage, Work",
+        description:
+          "The company printed its winter timetable on the backs of bus tickets. The last connection allowed nine minutes to get from the gangway to the top of the hill.",
+        status: "draft",
+        values: {
+          duty: "Run the night crossing and arrange onward travel",
+          mark: "Two white chevrons on a green funnel",
+          practice:
+            "The purser hands a copy of the sailing list to the clerk on the quay. Once the gangway is up, changes go through by radio.",
+        },
+        links: [
+          link("entry", "meridian", "Operated"),
+          link("entry", "harbour-office", "Filed sailing lists with"),
+          link("character", "eli", "Employed"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "last-sailing",
+        templateId: "event",
+        name: "Last sailing",
+        aliases: "Final crossing, The day you sailed",
+        tags: "Family, Departure, 1986",
+        description:
+          "Eli was on the night watch. By the time Mara set off up the hill, the ferry had drawn away from the quay. She took the long road that kept the cabin lights in sight.",
+        status: "review",
+        values: {
+          period: "past",
+          when: "1986, twelve years before the call",
+          witness: "Mara on the road above the landing",
+          limit:
+            "Mara remembers losing sight of the lights at a bend in the road. She cannot say when the ferry disappeared.",
+        },
+        links: [
+          link("entry", "bus-fare", "Eli leaves behind"),
+          link("entry", "meridian", "Last departure of"),
+          link("scene", "answer", "Recalled in"),
+          link("variable", "trust", "Shared memory builds"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "open-channel",
+        templateId: "event",
+        name: "Open channel",
+        aliases: "Distress call, The call",
+        tags: "Radio, Witness, Anniversary",
+        description:
+          "Once a year Ida hears the same request. Tonight, for the first time, the man on the other end waits for Mara to answer.",
+        status: "review",
+        values: {
+          period: "tonight",
+          when: "Night watch, between sweeps of the beam",
+          witness: "Mara at the receiver, Ida recalling earlier calls",
+          limit:
+            "The familiar voice can hear Mara. Whether the two of them share the same night is still an open question.",
+        },
+        links: [
+          link("scene", "watch", "Begins in"),
+          link("scene", "stairs", "Pattern confirmed in"),
+          link("character", "ida", "Heard in earlier years by"),
+          link("storyline", "signal", "Starts"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "landfall",
+        templateId: "event",
+        name: "Landfall in darkness",
+        aliases: "Ship comes home, Black water",
+        tags: "Ending, Light, Return",
+        description:
+          "For a breath the sea and sky are one black surface. Then a row of lit windows picks out the curve of a ship where Mara expects the rocks.",
+        status: "draft",
+        values: {
+          period: "possible",
+          when: "After Mara cuts the power by either route",
+          witness: "Mara looking out from the point",
+          limit: "The audience hears Eli recognize her. No one steps ashore before the cut.",
+        },
+        links: [
+          link("scene", "dark", "Ending shown in"),
+          link("variable", "lamp", "Requires off state for"),
+          link("location", "north-point", "Seen from"),
+          link("entry", "second-shore", "May fulfil"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "meridian",
+        templateId: "vessel",
+        name: "Meridian",
+        aliases: "The Meridian, Lost ferry",
+        tags: "Ferry, Passage, 1986",
+        description:
+          "A night ferry with a long glazed saloon. Children on the hill used to count the yellow windows as she cleared the point. In fog they counted by the gaps between them.",
+        status: "final",
+        values: {
+          service: "Overnight passenger crossing",
+          year: 1986,
+          livery: "Green funnel, white chevrons and a cream band below the saloon",
+          sound:
+            "A low engine pulse with a loose fitting that ticks on every fourth beat. Leave room for the wash of the sea behind Eli.",
+        },
+        links: [
+          link("character", "eli", "Engineer on watch"),
+          link("storyline", "signal", "Source of"),
+          link("entry", "open-channel", "Call sign heard during"),
+          link("entry", "landfall", "Possibly sighted at"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "warm-silver",
+        templateId: "belief",
+        name: "Warm silver",
+        aliases: "Fare kept warm, Warm coins",
+        tags: "Folklore, Family, Return",
+        description:
+          "On the quay, a traveller leaving before the first bus puts the fare home in someone else’s pocket. The children say the money stays warm until the two meet again.",
+        status: "draft",
+        values: {
+          saying: "Cold in the till, warm in the hand.",
+          source: "Families waiting at the bus stop above the quay",
+          reading:
+            "The coins could still carry the warmth of Eli’s hand. Mara has also spent the whole night in a heavy coat. Leave both explanations open.",
+        },
+        links: [
+          link("entry", "bus-fare", "Explains the warmth of"),
+          link("scene", "dawn", "Echoed in"),
+          link("storyline", "fare", "Local custom behind"),
+        ],
+        assetIds: [],
+      },
+      {
+        id: "second-shore",
+        templateId: "belief",
+        name: "Second shore",
+        aliases: "Wrong side of the reef, Two coastlines",
+        tags: "Folklore, Reef, Double",
+        description:
+          "Old hands tell of a place beyond the reef where the keeper stands facing out to sea, just as she does here. From one of the two shores the beam points the wrong way.",
+        status: "review",
+        values: {
+          saying: "If you see your own back, let the light go round again.",
+          source: "Keepers handing over the winter watch",
+          reading:
+            "A second coast could put Eli exactly where he says he is. The glimpse lasts a single sweep and only Mara sees it.",
+        },
+        links: [
+          link("location", "north-point", "Told at"),
+          link("scene", "reef", "Glimpsed in"),
+          link("character", "mara", "Seen by"),
+          link("storyline", "signal", "Possible answer to"),
+        ],
+        assetIds: [],
+      },
+    ],
   }
 }

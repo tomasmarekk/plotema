@@ -1,3 +1,5 @@
+import { WorldContext, type OpenWorldTarget } from "./WorldLinks"
+import { withoutTarget } from "./worldModel"
 import type { Reproduction } from "./issueRoutes"
 import {
   useEffect,
@@ -11,6 +13,7 @@ import {
 import { Button, Spinner } from "@heroui/react"
 import {
   Layers3,
+  Globe2,
   MapPinned,
   Images,
   Upload,
@@ -137,6 +140,7 @@ function loadLayout() {
   }
 }
 
+const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
 export function Workspace({ initial, open, settings }: Props) {
   const t = useT()
   const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(initial)
@@ -180,6 +184,7 @@ export function Workspace({ initial, open, settings }: Props) {
     window.addEventListener("resize", resize)
     return () => window.removeEventListener("resize", resize)
   }, [])
+  const [worldFocus, pointWorld] = useState({ id: "", request: 0 })
   const [variableId, selectVariable] = useState("")
   const [flyout, setFlyout] = useState<"left" | "right">()
   useEffect(() => setFlyout(undefined), [width])
@@ -227,6 +232,31 @@ export function Workspace({ initial, open, settings }: Props) {
       go(id)
       setDialog({ kind: "choice", value })
     },
+  }
+  const openTarget: OpenWorldTarget = (kind, id, block) => {
+    close()
+    switch (kind) {
+      case "entry":
+        pointWorld((old) => ({ id, request: old.request + 1 }))
+        switchPage("world")
+        break
+      case "character":
+        showCast(id)
+        break
+      case "storyline":
+        showStory(id)
+        break
+      case "scene":
+        go(id, block)
+        break
+      case "location":
+        showLocation(id)
+        break
+      case "variable":
+        selectVariable(id)
+        switchPage("variables")
+        break
+    }
   }
   function switchPage(mode: Page) {
     setPage(mode)
@@ -362,6 +392,7 @@ export function Workspace({ initial, open, settings }: Props) {
         setPage("script")
         configure({ bottom: true, dock: "flags" })
         break
+      case "world":
       case "variables":
       case "structure":
       case "script":
@@ -519,7 +550,7 @@ export function Workspace({ initial, open, settings }: Props) {
         item("redo", <Redo2 />, !canRedo),
         item("search", <Search />),
         item("replace"),
-        item("rename", undefined, page === "variables"),
+        item("rename", undefined, page === "variables" || page === "world"),
       ],
     ],
     [
@@ -528,7 +559,7 @@ export function Workspace({ initial, open, settings }: Props) {
         item("newScene"),
         item("newGroup"),
         item("newCharacter"),
-        item("newChoice", undefined, !!currentGroup || page === "variables"),
+        item("newChoice", undefined, !!currentGroup || page === "variables" || page === "world"),
       ],
     ],
     [
@@ -539,6 +570,7 @@ export function Workspace({ initial, open, settings }: Props) {
         item("map"),
         item("variables"),
         item("dialogue"),
+        item("world"),
         item("characters"),
         item("storylines"),
         item("locations"),
@@ -562,7 +594,7 @@ export function Workspace({ initial, open, settings }: Props) {
     ],
   ]
   return (
-    <>
+    <WorldContext.Provider value={{ project, change, open: openTarget }}>
       <div
         inert={!!playing || busy || reading !== undefined}
         className={"workspace " + (focused ? "focused" : "")}
@@ -709,6 +741,7 @@ export function Workspace({ initial, open, settings }: Props) {
                 ["storylines", <Layers3 />],
                 ["map", <Workflow />],
                 ["variables", <StateSymbol />],
+                ["world", <Globe2 />],
                 ["characters", <Users />],
                 ["locations", <MapPinned />],
                 ["dialogue", <Table2 />],
@@ -777,6 +810,12 @@ export function Workspace({ initial, open, settings }: Props) {
                   />
                 ) : page === "structure" ? (
                   <Outline {...hierarchy} wide choose={choose} />
+                ) : page === "world" ? (
+                  <World
+                    key={worldFocus.request}
+                    initial={worldFocus.id}
+                    remember={(id) => pointWorld((old) => ({ ...old, id }))}
+                  />
                 ) : page === "characters" ? (
                   <Cast
                     project={project}
@@ -1163,7 +1202,7 @@ export function Workspace({ initial, open, settings }: Props) {
           submit={() => {
             const id = dialog.value.id
             change({
-              ...project,
+              ...withoutTarget(project, "character", id),
               characters: project.characters.filter((c) => c.id !== id),
               relationships: project.relationships?.filter((link) => link.from !== id && link.to !== id),
               scenes: scenes.map((s) => ({
@@ -1209,6 +1248,6 @@ export function Workspace({ initial, open, settings }: Props) {
           }}
         />
       )}
-    </>
+    </WorldContext.Provider>
   )
 }

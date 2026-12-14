@@ -1,3 +1,4 @@
+import { withoutTarget } from "./worldModel.ts"
 import type { Translate, Key } from "./i18n"
 import type { Choice, ChoiceLogic, Project, RuleTest, RuleEffect, Scene, Variable } from "./model"
 import { validTitle } from "./outline.ts"
@@ -126,7 +127,10 @@ export function storeVariable(project: Project, v: Variable) {
 }
 export function removeVariable(project: Project, id: string) {
   if (!project.variables?.some((v) => v.id === id) || usageIndex(project).has(id)) return project
-  return { ...project, variables: project.variables.filter((v) => v.id !== id) }
+  return {
+    ...withoutTarget(project, "variable", id),
+    variables: project.variables.filter((v) => v.id !== id),
+  }
 }
 export function variableIndex(vars?: Variable[]) {
   return new Map((vars ?? []).map((v) => [v.id, v]))

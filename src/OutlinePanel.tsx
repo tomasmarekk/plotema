@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -43,7 +44,7 @@ import {
   Workflow,
   X,
 } from "lucide-react"
-import { useT, type Key } from "./i18n"
+import { Language, useT, type Key } from "./i18n"
 import { Icon, Menu, StatusIcon, WritingArea, type Item } from "./ui"
 import { Initials, type ScriptProps } from "./Script"
 import { number, search, type Project, type Scene, type OutlineItem, type Character } from "./model"
@@ -421,18 +422,19 @@ export function Outline(props: Props) {
   const selectedGroup = wide ? byGroup.get(groupId) : undefined
   const activeKey = selectedGroup ? identify(selectedGroup.group) : sceneKey(scene.id)
   const filtered = !!query.trim() || status !== "all"
+  const language = useContext(Language)
   const matches = useMemo(
     () =>
       filtered
         ? new Set(
-            search(project, query)
+            search(project, query, t)
               .filter(
                 (s) => status === "all" || s.status === status || (status === "pin" && pins.includes(s.id)),
               )
               .map((s) => s.id),
           )
         : undefined,
-    [project, query, status, pins, filtered],
+    [project, query, status, pins, filtered, language],
   )
   const rows = useMemo(
     () => flattenOutline(project, tree, closed, matches, query),

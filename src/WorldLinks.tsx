@@ -1,0 +1,301 @@
+import { createContext, useContext, useMemo, useState } from "react"
+import { Button, Input } from "@heroui/react"
+import { ArrowUpRight, BookOpen, Check, Link2, Pencil, Plus, Search, Unlink, X } from "lucide-react"
+import { useT } from "./i18n"
+import { Field, Icon, Menu, Popup } from "./ui"
+import { Windowed } from "./Windowed"
+import type { Project, WorldKind, WorldLink, WorldEntry } from "./model"
+import {
+  worldKindKeys,
+  worldTargets,
+  worldBacklinks,
+  setWorldLink,
+  type Target,
+  type Incoming,
+} from "./worldModel"
+import "./world-links.css"
+
+export type OpenWorldTarget = (kind: WorldKind, id: string, block?: string) => void
+type Connections = { project: Project; change: (p: Project, key?: string) => void; open: OpenWorldTarget }
+export const WorldContext = createContext<Connections | null>(null)
+export const useWorld = () => useContext(WorldContext)!
+
+export function WorldSearch({
+  label,
+  value,
+  update,
+}: {
+  label: string
+  value: string
+  update: (s: string) => void
+}) {
+  const t = useT()
+  return (
+    <div className="row search world-search">
+      <Search size={14} />
+      <Input
+        placeholder={label}
+        aria-label={label}
+        value={value}
+        onChange={(event) => update(event.target.value)}
+      />
+      {value && (
+        <Icon label={t("clear")} run={() => update("")}>
+          <X />
+        </Icon>
+      )}
+    </div>
+  )
+}
+
+type Destination = Pick<WorldLink, "kind" | "target">
+export function WorldLinkDialog({
+  source,
+  edge,
+  reverse,
+  close,
+}: {
+  source?: WorldEntry
+  edge?: WorldLink
+  reverse?: Destination
+  close: () => void
+}) {
+  const { project, change } = useWorld()
+  const t = useT()
+  const [kind, pick] = useState<WorldKind | "all">(reverse ? "entry" : "all")
+  const [label, write] = useState(edge?.label ?? "")
+  const [q, search] = useState("")
+  const [selected, select] = useState<Target>()
+  const targets = useMemo(() => worldTargets(project), [project])
+  const excluded = useMemo(() => {
+    if (reverse) {
+      const ids = worldBacklinks(project.world?.entries ?? []).get(reverse.kind + ":" + reverse.target) ?? []
+      return new Set(ids.map(({ source }) => "entry:" + source.id))
+    }
+    return new Set(["entry:" + source!.id, ...source!.links.map((l) => l.kind + ":" + l.target)])
+  }, [project, source, reverse])
+  const term = q.trim().toLowerCase()
+  const candidates = edge
+    ? []
+    : Array.from(targets).filter(
+        ([id, item]) =>
+          (kind === "all" || item.kind === kind) &&
+          !excluded.has(id) &&
+          (!term || [item.name, item.detail, item.target].some((s) => s.toLowerCase().includes(term))),
+      )
+  const fixed = reverse ?? edge
+  const destination = fixed ? targets.get(fixed.kind + ":" + fixed.target) : selected
+  const origin = source ?? (selected && project.world?.entries.find((e) => e.id === selected.target))
+  const submit = () => {
+    if (!origin || !destination) return
+    const next = setWorldLink(project, origin, {
+      kind: destination.kind,
+      target: destination.target,
+      label: label.trim(),
+    })
+    if (next === project) throw { code: "worldLimit" }
+    change(next)
+    close()
+  }
+  return (
+    <Popup
+      title={t(edge ? "worldEditLink" : reverse ? "worldLink" : "worldAddLink")}
+      close={close}
+      submit={submit}
+      disabled={!origin || !destination}
+      button={t(edge ? "save" : "attach")}
+      wide
+    >
+      <div className="row world-link-summary">
+        <b className="ellipsis">{origin?.name ?? t("worldEntry")}</b>
+        <Link2 size={15} />
+        <span className="ellipsis">{destination?.name ?? t("choose")}</span>
+      </div>
+      {!edge && (
+        <>
+          <div className="row world-target-filter">
+            {!reverse && (
+              <Menu
+                label={t("type")}
+                select={(id) => {
+                  pick(id as WorldKind | "all")
+                  select(undefined)
+                }}
+                items={[
+                  { id: "all", label: t("all") },
+                  ...Object.entries(worldKindKeys).map(([id, k]) => ({ id, label: t(k) })),
+                ]}
+              >
+                {t(kind === "all" ? "all" : worldKindKeys[kind])}
+              </Menu>
+            )}
+            <WorldSearch
+              label={t("worldFindLink")}
+              value={q}
+              update={(v) => {
+                select(undefined)
+                search(v)
+              }}
+            />
+          </div>
+          <div className="world-candidates">
+            {!candidates.length && <small>{t("noResults")}</small>}
+            <Windowed key={kind + "-" + term} items={candidates} label={t("worldLinks")} size={20}>
+              {([key, item]) => (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  key={key}
+                  className="world-candidate"
+                  data-selected={selected === item}
+                  aria-label={
+                    t(worldKindKeys[item.kind]) + " · " + item.name + (item.detail ? " · " + item.detail : "")
+                  }
+                  onPress={() => select(item)}
+                >
+                  <small>{t(worldKindKeys[item.kind])}</small>
+                  <span className="ellipsis" title={item.target}>
+                    {item.name}
+                  </span>
+                  <small className="ellipsis">{item.detail}</small>
+                  {selected === item && <Check />}
+                </Button>
+              )}
+            </Windowed>
+          </div>
+        </>
+      )}
+      <Field label={t("worldRelation")} value={label} change={write} />
+    </Popup>
+  )
+}
+
+export function WorldEdge({
+  source,
+  edge,
+  name,
+  detail,
+  reverse = false,
+  edit,
+}: {
+  source: WorldEntry
+  edge: WorldLink
+  name: string
+  detail: string
+  reverse?: boolean
+  edit: () => void
+}) {
+  const { project, change, open } = useWorld()
+  const t = useT()
+  return (
+    <div className="row world-edge">
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={t("open") + " · " + name}
+        onPress={() => (reverse ? open("entry", source.id) : open(edge.kind, edge.target))}
+      >
+        <span>
+          <span className="ellipsis" title={name}>
+            {name}
+          </span>
+          <small className="ellipsis" title={edge.label}>
+            {[detail, edge.label].filter(Boolean).join(" · ")}
+          </small>
+        </span>
+        <ArrowUpRight />
+      </Button>
+      <Icon label={t("worldEditLink") + " · " + name} run={edit}>
+        <Pencil />
+      </Icon>
+      <Icon label={t("detach") + " · " + name} run={() => change(setWorldLink(project, source, edge, true))}>
+        <Unlink />
+      </Icon>
+    </div>
+  )
+}
+
+// Backlinks are derived from the owning entry. A scene and a character may share the same identifier.
+export function WorldReferences({
+  kind,
+  id,
+  compact = false,
+}: {
+  kind: Exclude<WorldKind, "entry">
+  id: string
+  compact?: boolean
+}) {
+  const { project, open } = useWorld()
+  const t = useT()
+  const [active, show] = useState(false)
+  const [dialog, set] = useState<"new" | Incoming>()
+  const rows = useMemo(
+    () => worldBacklinks(project.world?.entries ?? []).get(kind + ":" + id) ?? [],
+    [project.world, kind, id],
+  )
+  const templates = useMemo(
+    () => new Map(project.world?.templates.map((t) => [t.id, t.name])),
+    [project.world],
+  )
+  const entries = project.world?.entries ?? []
+  const content = (
+    <section className="world-refs">
+      <div className="row spread">
+        <h3>
+          {t("world")} · {rows.length}
+        </h3>
+        {entries.length ? (
+          <Icon label={t("worldLink")} run={() => set("new")} disabled={entries.length === rows.length}>
+            <Plus />
+          </Icon>
+        ) : (
+          <Icon label={t("open") + " · " + t("world")} run={() => open("entry", "")}>
+            <ArrowUpRight />
+          </Icon>
+        )}
+      </div>
+      {!rows.length && <small>{t("worldNoLinks")}</small>}
+      <Windowed key={kind + id} items={rows} label={t("worldLinks")} size={6}>
+        {({ source, edge }) => (
+          <WorldEdge
+            key={source.id}
+            source={source}
+            edge={edge}
+            name={source.name}
+            reverse
+            detail={templates.get(source.templateId) ?? ""}
+            edit={() => set({ source, edge })}
+          />
+        )}
+      </Windowed>
+    </section>
+  )
+  return (
+    <>
+      {compact ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="world-compact"
+          aria-label={t("world")}
+          onPress={() => show(true)}
+        >
+          <BookOpen />
+          {rows.length}
+        </Button>
+      ) : (
+        content
+      )}
+      {compact && active && (
+        <Popup title={t("worldLinks")} close={() => show(false)}>
+          {content}
+        </Popup>
+      )}
+      {dialog === "new" ? (
+        <WorldLinkDialog reverse={{ kind, target: id }} close={() => set(undefined)} />
+      ) : (
+        dialog && <WorldLinkDialog {...dialog} close={() => set(undefined)} />
+      )}
+    </>
+  )
+}

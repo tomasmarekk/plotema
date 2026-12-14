@@ -1,3 +1,5 @@
+import { useWorld } from "./WorldLinks"
+import { matchesEntry } from "./worldModel"
 import { useMemo, useState } from "react"
 import { Button, Checkbox, Label } from "@heroui/react"
 import { ArrowRight } from "lucide-react"
@@ -20,6 +22,7 @@ export function Find({
   replace: boolean
 }) {
   const t = useT()
+  const { open } = useWorld()
   const [query, search] = useState(""),
     [sensitive, toggle] = useState(false),
     [replacement, set] = useState("")
@@ -31,6 +34,13 @@ export function Find({
     [project, query, sensitive, replacement],
   )
   const matches = mode ? found.filter((f) => f.replaceable) : found
+  const results = useMemo(() => {
+    if (!query.trim() || mode || !project.world) return []
+    const templates = new Map(project.world.templates.map((t) => [t.id, t]))
+    return project.world.entries
+      .filter((e) => matchesEntry(e, templates.get(e.templateId)!, query, sensitive, t))
+      .map((entry) => ({ entry, template: templates.get(entry.templateId)! }))
+  }, [project.world, query, sensitive, mode])
   if (pending)
     return (
       <Popup
@@ -79,7 +89,18 @@ export function Find({
           </Button>
         )}
       </div>
-      {query && !matches.length && <small>{t("noResults")}</small>}
+      {query && !matches.length && !results.length && <small>{t("noResults")}</small>}
+      {results.slice(0, limit).map(({ entry, template }) => (
+        <Button key={entry.id} variant="secondary" className="issue" onPress={() => open("entry", entry.id)}>
+          <span>
+            <small>
+              {t("world")} · {template.name}
+            </small>
+            {entry.name}
+          </span>
+          <ArrowRight />
+        </Button>
+      ))}
       {matches.slice(0, limit).map((m, i) => (
         <Button
           key={i}
@@ -96,9 +117,9 @@ export function Find({
           <ArrowRight />
         </Button>
       ))}
-      {matches.length > limit && (
+      {Math.max(matches.length, results.length) > limit && (
         <Button variant="ghost" onPress={() => more(limit + 40)}>
-          +{matches.length - limit}
+          +{Math.max(matches.length - limit, 0) + Math.max(results.length - limit, 0)}
         </Button>
       )}
     </Popup>

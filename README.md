@@ -28,6 +28,17 @@ Drag a row onto a group to put it inside, or to the upper or lower edge to place
 
 Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline. To preserve the full structure when transferring work, use JSON or a portable project.
 
+## Building a world
+
+Open **World** to keep a project database of objects, organizations, events or other concepts. **New template** can start from a preset or a blank form. Add short text, long text, integer, switch and list fields. Names and list labels can change without rewriting entries. Clear any values that use a field or list option before removing it.
+
+- Select a template to compare its entries side by side. **New entry** creates a record. In the inspector, add a description, comma-separated aliases, tags and typed values. The **Assets** tab accepts images and audio from the project library or local files.
+- Under **Links**, choose **Add link** to connect an entry to another entry, a character, scene, location, storyline or variable. Give the relationship a label. **Connections** shows the incoming and outgoing links. Click a name to open the record, or edit the relationship from either end. Deleting a record detaches its links.
+- **Mentions in the script** suggests unlinked scenes by matching the entry name and aliases. Open a result to check the passage. Use the plus button to confirm a scene link. Editing the text never changes a confirmed link.
+- In the sample, select **Bus fare**. Follow the connection to **Mara’s coat**, then return to the coins and review the suggested mention in **A Familiar Voice**.
+
+Use **Export table** to write the filtered rows in their current sort order to CSV. The table includes internal notes, fields and relationships. Review it before sharing. World data is stored in JSON and portable project bundles. It is omitted from screenplay and dialogue exports.
+
 ## Writing and testing a branch
 
 1. Open **Variables** and add an integer named Trust with a minimum of 0, maximum of 5 and initial value of 0. Use a switch for facts such as whether a door is open. Use a list for named alternatives such as the source of a clue.

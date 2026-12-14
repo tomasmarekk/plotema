@@ -1,3 +1,4 @@
+import { WorldReferences } from "./WorldLinks"
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
 import {
@@ -700,6 +701,7 @@ export function Inspector({
           <small>{t(sceneStart(project) === scene.id ? "start" : "none")}</small>
         )}
       </section>
+      <WorldReferences kind="scene" id={scene.id} key={scene.id} />
       <section className="scene-resource">
         <h3>{t("assets")}</h3>
         <AssetPicker

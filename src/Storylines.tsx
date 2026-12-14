@@ -1,3 +1,4 @@
+import { WorldReferences } from "./WorldLinks"
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
   Button,
@@ -762,6 +763,7 @@ export function Storylines({ project, change, selected, select, go, play, create
                 })}
               </div>
             )}
+            <WorldReferences compact kind="storyline" id={active.story.id} key={active.story.id} />
             {order ? (
               <span className="arc-summary ellipsis">{active.story.summary}</span>
             ) : (

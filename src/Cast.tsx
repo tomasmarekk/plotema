@@ -1,3 +1,4 @@
+import { WorldReferences } from "./WorldLinks"
 import { useLayoutEffect, useMemo, useRef, useState, type Ref } from "react"
 import {
   Avatar,
@@ -702,6 +703,7 @@ function CharacterSheet({
                 <TextArea rows={4} dir="auto" placeholder={t("characterHint")} />
               </TextField>
               {field("arc", "castArc", 4)}
+              <WorldReferences kind="character" id={c.id} key={c.id} />
             </div>
             <div className="cast-fields cast-extras">
               <div className="row spread cast-color">

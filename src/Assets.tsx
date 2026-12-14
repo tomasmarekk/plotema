@@ -1,3 +1,5 @@
+import { useWorld } from "./WorldLinks"
+import { withoutWorldAsset } from "./worldModel"
 import { useEffect, useState } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
 import {
@@ -215,7 +217,7 @@ export function AssetPicker({ project, ids, portrait, map, apply }: Props & Atta
 export function withoutAsset(p: Project, id: string): Project {
   const omit = (list?: string[]) => list?.filter((k) => k !== id)
   return {
-    ...p,
+    ...withoutWorldAsset(p, id),
     assets: p.assets?.filter((a) => a.id !== id),
     characters: p.characters.map((c) =>
       !c.profile
@@ -246,6 +248,7 @@ export function AssetLibrary({
   location,
 }: { go: (id: string) => void; cast: (id: string) => void; location: (id: string) => void } & Props) {
   const t = useT()
+  const { open: visit } = useWorld()
   const [active, pick] = useState(""),
     [dialog, open] = useState<"upload" | "remove" | "rename">()
   const assets = project.assets ?? [],
@@ -261,6 +264,9 @@ export function AssetLibrary({
         ...project.scenes
           .filter((s) => s.assetIds?.includes(a.id))
           .map((s) => ({ name: s.title, run: () => go(s.id), type: t("scene") })),
+        ...(project.world?.entries
+          .filter((e) => e.assetIds.includes(a.id))
+          .map((e) => ({ name: e.name, run: () => visit("entry", e.id), type: t("world") })) ?? []),
         ...(project.locations
           ?.filter((l) => l.assetIds?.includes(a.id) || l.mapId === a.id)
           .map((l) => ({ name: l.name, run: () => location(l.id), type: t("location") })) ?? []),

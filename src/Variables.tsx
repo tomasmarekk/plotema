@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type ComponentProps } from "react"
+import { WorldReferences } from "./WorldLinks"
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react"
 import { Button, Input, Label, Table, Pagination, TextField } from "@heroui/react"
 import {
   ArrowUpRight,
@@ -396,6 +397,7 @@ function Inspector({
           </Button>
         )}
       </section>
+      <WorldReferences kind="variable" id={v.id} key={v.id} />
     </aside>
   )
 }
@@ -406,8 +408,7 @@ export function Variables({ project, change, go, edit, selected, select }: Props
   const [query, search] = useState("")
   const [filter, setFilter] = useState<Key>("all")
   const [sort, order] = useState<Sort>({ column: "name", direction: "ascending" })
-  const [page, turn] = useState(0)
-  const [visible, reveal] = useState(false)
+  const [visible, reveal] = useState(!!selected)
   const table = useRef<HTMLDivElement>(null)
   const refs = useMemo(() => usageIndex(project), [project])
   const all = project.variables ?? []
@@ -453,6 +454,12 @@ export function Variables({ project, change, go, edit, selected, select }: Props
           : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" })
       return (sort.direction === "ascending" ? 1 : -1) * diff
     })
+  const [page, turn] = useState(() =>
+    Math.max(0, Math.floor(rows.findIndex((row) => row.v.id === selected) / pageSize)),
+  )
+  useLayoutEffect(() => {
+    if (selected) table.current?.querySelector("[data-current=true]")?.scrollIntoView({ block: "nearest" })
+  }, [selected])
   const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1),
     index = Math.min(page, last),
     start = index * pageSize

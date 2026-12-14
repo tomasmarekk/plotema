@@ -1,3 +1,4 @@
+import { withoutTarget } from "./worldModel.ts"
 import type { Beat, Project, Scene, Storyline } from "./model"
 
 export type Appearance = { direct: boolean; beats: { beat: Beat; order: number }[] }
@@ -68,7 +69,7 @@ export function setStoryline(project: Project, story: Storyline): Project {
 
 export function removeStoryline(project: Project, id: string): Project {
   return {
-    ...project,
+    ...withoutTarget(project, "storyline", id),
     storylines: project.storylines?.filter((s) => s.id !== id),
     scenes: project.scenes.map((s) =>
       s.storylineIds?.includes(id) ? { ...s, storylineIds: s.storylineIds.filter((a) => a !== id) } : s,

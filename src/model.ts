@@ -1,3 +1,5 @@
+import type { Translate } from "./i18n"
+import { matchesEntry, withoutTarget } from "./worldModel.ts"
 import { choiceLabels, variableIndex } from "./stateModel.ts"
 import {
   canAddScene,
@@ -91,6 +93,29 @@ export interface Block {
   speaker: string
   text: string
 }
+export type WorldField = {
+  id: string
+  name: string
+  kind: "text" | "paragraph" | "number" | "switch" | "list"
+  options?: { id: string; name: string }[]
+}
+export type WorldTemplate = { id: string; name: string; color: string; fields: WorldField[] }
+export type WorldKind = "scene" | "entry" | "character" | "location" | "storyline" | "variable"
+export type WorldLink = { kind: WorldKind; target: string; label: string }
+export type WorldEntry = {
+  id: string
+  templateId: string
+  name: string
+  description: string
+  aliases: string
+  tags: string
+  status: Status
+  values: Record<string, string | number | boolean>
+  links: WorldLink[]
+  assetIds: string[]
+  cover?: string
+}
+export type World = { templates: WorldTemplate[]; entries: WorldEntry[] }
 export interface Variable {
   id: string
   name: string
@@ -166,6 +191,7 @@ export interface OutlineGroup {
 }
 export type OutlineItem = OutlineGroup | { type: "scene"; id: string }
 export interface Project extends Summary {
+  world?: World
   variables?: Variable[]
   outline?: OutlineItem[]
   startSceneId?: string
@@ -186,6 +212,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "world"
   | "variables"
   | "structure"
   | "script"
@@ -236,7 +263,7 @@ export function move<T>(list: T[], index: number, delta: number) {
   return next
 }
 
-export function search(project: Project, query: string) {
+export function search(project: Project, query: string, t?: Translate) {
   const q = query.trim().toLocaleLowerCase()
   if (!q) return project.scenes
   const match = (str: string) => str.toLocaleLowerCase().includes(q)
@@ -246,6 +273,14 @@ export function search(project: Project, query: string) {
     for (const { group, start, count } of groupIndex(project.outline)) {
       if (![group.title, group.summary].some(match)) continue
       for (let i = start; i < start + count; i++) grouped.add(project.scenes[i].id)
+    }
+  }
+  if (project.world) {
+    const templates = new Map(project.world.templates.map((t) => [t.id, t]))
+    for (const entry of project.world.entries) {
+      const template = templates.get(entry.templateId)
+      if (template && matchesEntry(entry, template, q, false, t))
+        for (const edge of entry.links) if (edge.kind === "scene") grouped.add(edge.target)
     }
   }
   const vars = variableIndex(project.variables)
@@ -262,7 +297,7 @@ export function search(project: Project, query: string) {
           [b.meta?.tags, b.meta?.assignee, b.meta?.direction].some((v) => v && match(v)),
       ) ||
       s.choices.some((c) => {
-        const { condition, effect } = choiceLabels(c, vars)
+        const { condition, effect } = choiceLabels(c, vars, t)
         return [c.id, c.label, condition, effect].some(match)
       }),
   )
@@ -283,7 +318,7 @@ export function addScene(project: Project, scene: Scene, link: boolean) {
 export function removeScene(project: Project, id: string) {
   if (project.scenes.length === 1) return project
   return {
-    ...project,
+    ...withoutTarget(project, "scene", id),
     startSceneId: project.startSceneId === id ? undefined : project.startSceneId,
     outline: project.outline ? excludeScene(project.outline, id) : undefined,
     storylines: project.storylines?.map((a) => ({

@@ -1,3 +1,5 @@
+import { withoutTarget } from "./worldModel.ts"
+import { WorldReferences } from "./WorldLinks"
 import { useState, type PointerEvent } from "react"
 import { Button, Input } from "@heroui/react"
 import {
@@ -272,6 +274,7 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
               portrait={location.mapId ?? ""}
               apply={(p, assetIds, mapId) => patch({ assetIds, mapId }, undefined, p)}
             />
+            <WorldReferences kind="location" id={location.id} key={location.id} />
             {active && (
               <>
                 <h3>
@@ -341,7 +344,7 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
               button={t("delete")}
               submit={() => {
                 change({
-                  ...project,
+                  ...withoutTarget(project, "location", location.id),
                   locations: locations.filter((l) => l !== location),
                   scenes: scenes.map((s) =>
                     s.locationId === location.id ? { ...s, locationId: undefined, pin: undefined } : s,

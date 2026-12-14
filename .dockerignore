@@ -80,6 +80,12 @@
 !src/Variables.tsx
 !src/Windowed.tsx
 !src/Workspace.tsx
+!src/World.tsx
+!src/WorldInspector.tsx
+!src/WorldLinks.tsx
+!src/WorldNetwork.tsx
+!src/WorldTable.tsx
+!src/WorldTemplates.tsx
 !src/api.ts
 !src/assets.css
 !src/branches.css
@@ -118,6 +124,13 @@
 !src/variables.css
 !src/workflow.ts
 !src/workspace.css
+!src/world-links.css
+!src/world-network.css
+!src/world-templates.css
+!src/world.css
+!src/worldGrid.ts
+!src/worldHistory.ts
+!src/worldModel.ts
 !tests/cast.test.mjs
 !tests/checks.spec.ts
 !tests/desktop.windows.mjs
@@ -137,6 +150,9 @@
 !tests/variables.spec.ts
 !tests/workflow.test.mjs
 !tests/workspace.spec.ts
+!tests/world.spec.ts
+!tests/world.test.mjs
+!tests/worldHistory.test.mjs
 !theme.css
 !tsconfig.json
 !vite.config.ts

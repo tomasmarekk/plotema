@@ -11,6 +11,7 @@ import { RevisionImpact } from "./RevisionImpact"
 import { Popup } from "./ui"
 import { PlayState, type Frame } from "./PlayState"
 import { types, valueLabel, variableIndex } from "./stateModel"
+import { worldHistory } from "./worldHistory"
 import "./play-state.css"
 
 type Props = { project: Project; close: () => void }
@@ -74,6 +75,7 @@ function changes(a: Project, b: Project, t: Translate) {
     rows.push({ key: old ? "edited" : "added", name: fields.join(" · ") })
   }
   for (const v of variables.values()) rows.push({ key: "removed", name: t("ruleVariable") + " · " + v.name })
+  rows.push(...worldHistory(a, b, t))
   for (const key of ["storylines", "locations", "assets", "relationships"] as const) {
     if (JSON.stringify(a[key]) !== JSON.stringify(b[key]))
       rows.push({

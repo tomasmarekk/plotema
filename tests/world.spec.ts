@@ -172,6 +172,10 @@ test("select across pages, batch edit, undo and export only the marked records",
   await menu("Projects").click()
   await button(modal, "Import").click()
   const project = makeProject("Costume register", "Opening")
+  project.variables = [
+    { id: "wardrobe-only", name: "Inventory only", description: "", kind: "switch", initial: 0 },
+    { id: "unused", name: "Spare", description: "", kind: "switch", initial: 0 },
+  ]
   project.world = {
     templates: [{ id: "garment", name: "Garment", fields: [], color: "#86BCEF" }],
     entries: Array.from({ length: 122 }, (_, i) => ({
@@ -179,6 +183,7 @@ test("select across pages, batch edit, undo and export only the marked records",
       tags: "Wardrobe",
     })),
   }
+  project.world.entries[0].links.push({ kind: "variable", target: "wardrobe-only", label: "In stock" })
   await modal.locator("input[type=file]").setInputFiles({
     name: "Costumes.json",
     mimeType: "application/json",
@@ -233,4 +238,17 @@ test("select across pages, batch edit, undo and export only the marked records",
   await tab(bar, "World").click()
   await search.fill("Night")
   await expect(table.getByText("Final", { exact: true })).toHaveCount(2)
+  await tab(bar, "Variables").click()
+  const inspector = page.locator(".variable-inspector")
+  const variables = page.locator(".variable-table")
+  await button(variables, "Inventory only").click()
+  await expect(inspector).toContainText("Used by · 1")
+  await expect(inspector).not.toContainText("Unused")
+  await button(inspector, "Delete").click()
+  await expect(modal).toContainText("Links (1)")
+  await button(modal, "Close").click()
+  await page.locator(".variable-filter").click()
+  await menu("Unused").click()
+  await expect(variables).not.toContainText("Inventory only")
+  await expect(variables).toContainText("Spare")
 })

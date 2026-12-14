@@ -1,4 +1,5 @@
 import { WorldReferences } from "./WorldLinks"
+import { worldBacklinks } from "./worldModel"
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react"
 import { Button, Input, Label, Table, Pagination, TextField } from "@heroui/react"
 import {
@@ -285,6 +286,7 @@ const pageSize = 80
 function Inspector({
   v,
   refs,
+  worldCount,
   go,
   edit,
   form,
@@ -292,6 +294,7 @@ function Inspector({
 }: {
   v: Variable
   refs: Usage[]
+  worldCount: number
   go: Props["go"]
   edit: Props["edit"]
   form: (d: Form) => void
@@ -349,9 +352,9 @@ function Inspector({
       </section>
       <section>
         <h3>
-          {t("varUsage")} · {refs.length}
+          {t("varUsage")} · {refs.length + worldCount}
         </h3>
-        {!refs.length && <p>{t("varUnused")}</p>}
+        {!refs.length && !worldCount && <p>{t("varUnused")}</p>}
         {refs.length > 7 && (
           <Input
             aria-label={t("filterScenes")}
@@ -411,6 +414,8 @@ export function Variables({ project, change, go, edit, selected, select }: Props
   const [visible, reveal] = useState(!!selected)
   const table = useRef<HTMLDivElement>(null)
   const refs = useMemo(() => usageIndex(project), [project])
+  const linked = useMemo(() => worldBacklinks(project.world?.entries ?? []), [project.world])
+  const worldCount = (id: string) => linked.get("variable:" + id)?.length ?? 0
   const all = project.variables ?? []
   const rows = all
     .map((v) => {
@@ -433,7 +438,7 @@ export function Variables({ project, change, go, edit, selected, select }: Props
       const match =
         filter === "all" ||
         types[r.v.kind] === filter ||
-        (filter === "varUnused" && !r.tests && !r.effects) ||
+        (filter === "varUnused" && !r.tests && !r.effects && !worldCount(r.v.id)) ||
         (filter === "varNoEffects" && !r.effects) ||
         (filter === "varNoTests" && !r.tests)
       const q = query.toLocaleLowerCase().trim()
@@ -629,6 +634,7 @@ export function Variables({ project, change, go, edit, selected, select }: Props
                 key={current.id}
                 v={current}
                 refs={refs.get(current.id) ?? []}
+                worldCount={worldCount(current.id)}
                 go={go}
                 edit={edit}
                 form={show}
@@ -657,6 +663,12 @@ export function Variables({ project, change, go, edit, selected, select }: Props
               }}
             >
               {form.item.name}
+              {!!worldCount(form.item.id) && (
+                <p>
+                  {t("world")} · {t("worldLinks")} ({worldCount(form.item.id)})<br />
+                  {t("removeReference")}
+                </p>
+              )}
             </Popup>
           )
         ) : (

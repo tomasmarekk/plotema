@@ -26,8 +26,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config = config::Config::load()?;
     let store = plotema_core::Store::open(&config.database)?;
     let listener = TcpListener::bind(config.bind).await?;
-    eprintln!("Plotema listening on {} for {}", config.bind, config.origin);
-    axum::serve(listener, http::router(config, store))
+    let address = format!("{} for {}", config.bind, config.origin);
+    let router = http::router(config, store)?;
+    eprintln!("Plotema listening on {address}");
+    axum::serve(listener, router)
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())

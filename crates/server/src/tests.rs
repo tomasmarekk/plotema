@@ -41,13 +41,22 @@ fn team(directory: &Path) -> Router {
         directory,
         Credentials::accounts(&accounts().to_string()).unwrap(),
     )
+    .unwrap()
+}
+
+fn managed(directory: &Path) -> Router {
+    let mut rows = accounts();
+    rows.as_array_mut().unwrap().push(json!({
+        "username":"admin","displayName":"Alex","role":"admin","passwordHash":*HASH
+    }));
+    workspace(directory, Credentials::accounts(&rows.to_string()).unwrap()).unwrap()
 }
 
 fn app(directory: &Path) -> Router {
-    workspace(directory, Credentials::Shared(HASH.clone()))
+    workspace(directory, Credentials::Shared(HASH.clone())).unwrap()
 }
 
-fn workspace(directory: &Path, credentials: Credentials) -> Router {
+fn workspace(directory: &Path, credentials: Credentials) -> Result<Router, plotema_core::Error> {
     let database = directory.join("scripts.sqlite3");
     let store = Store::open(&database).unwrap();
     let dist = directory.join("dist");
@@ -179,7 +188,7 @@ fn accounts_require_well_formed_unique_identifiers_and_valid_verifiers() {
         ("displayName", json!(" leading")),
         ("displayName", json!("Zo\në")),
         ("displayName", json!("é".repeat(65))),
-        ("role", json!("admin")),
+        ("role", json!("administrator")),
         ("passwordHash", json!(PASSWORD)),
         ("password", json!(PASSWORD)),
     ] {
@@ -353,6 +362,23 @@ async fn sign_in_save_conflict_and_revoke() {
 }
 
 #[tokio::test]
+async fn stale_named_tab_cannot_act_on_a_new_shared_password_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = app(tmp.path());
+    let (cookie, _) = sign_in(&server, "", "", PASSWORD).await;
+    let stale = command(&cookie, "Writer", "save", script());
+    send(&server, stale, StatusCode::UNAUTHORIZED).await;
+    let logout = post("/api/logout", &cookie, json!({"username":"Writer"}));
+    let response = send(&server, logout, StatusCode::UNAUTHORIZED).await;
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    let list = command(&cookie, "", "list", json!({}));
+    assert_eq!(
+        read(send(&server, list, StatusCode::OK).await).await,
+        json!([])
+    );
+}
+
+#[tokio::test]
 async fn named_login_is_generic_and_only_exposes_the_current_public_identity() {
     let tmp = tempfile::tempdir().unwrap();
     let workspace = team(tmp.path());
@@ -518,6 +544,173 @@ async fn reviewers_only_see_current_unarchived_projects_and_cannot_run_other_com
     let remaining = read(send(&workspace, review("list", json!({})), StatusCode::OK).await).await;
     assert_eq!(remaining, json!([]));
     send(&workspace, review("get", id), StatusCode::NOT_FOUND).await;
+}
+
+#[tokio::test]
+async fn enabling_project_access_is_persistent_and_closes_old_sessions_to_unscoped_calls() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared = app(tmp.path());
+    let named = team(tmp.path());
+    let (writer, _) = sign_in(&named, "", "Writer", PASSWORD).await;
+    let (reader, _) = sign_in(&named, "", "reader", OTHER_PASSWORD).await;
+    let (legacy, _) = sign_in(&shared, "", "", PASSWORD).await;
+    let id = json!({"id":"a"});
+    let save = command(&writer, "Writer", "save", script());
+    send(&named, save, StatusCode::OK).await;
+    for (app, cookie, username) in [(&named, &writer, "Writer"), (&shared, &legacy, "")] {
+        let access = command(cookie, username, "projectAccess", id.clone());
+        send(app, access, StatusCode::FORBIDDEN).await;
+    }
+
+    let server = managed(tmp.path());
+    let signed_out = json!({
+        "authenticated":false,"named":true,"managed":true,"sourceAvailable":true
+    });
+    let session = send(&server, get("/api/session", ""), StatusCode::OK).await;
+    assert_eq!(read(session).await, signed_out);
+    let (admin, signed_in) = sign_in(&server, "", "ADMIN", PASSWORD).await;
+    assert_eq!(
+        signed_in,
+        json!({"authenticated":true,"named":true,"managed":true,"sourceAvailable":true,
+            "user":{"username":"admin","displayName":"Alex","role":"admin"}})
+    );
+    let list = command(&admin, "admin", "list", json!({}));
+    let visible = read(send(&server, list, StatusCode::OK).await).await;
+    assert_eq!(visible[0]["access"], "owner");
+    let access = command(&admin, "admin", "projectAccess", id.clone());
+    let state = read(send(&server, access, StatusCode::OK).await).await;
+    assert!(state["owner"].is_null());
+    assert_eq!(state["members"], json!([]));
+    let (new_writer, _) = sign_in(&server, "", "Writer", PASSWORD).await;
+    let list = command(&new_writer, "Writer", "list", json!({}));
+    assert_eq!(
+        read(send(&server, list, StatusCode::OK).await).await,
+        json!([])
+    );
+    let logout = post("/api/logout", &admin, json!({"username":"admin"}));
+    assert_eq!(
+        read(send(&server, logout, StatusCode::OK).await).await,
+        signed_out
+    );
+
+    // Simulate an already running process with a pre-conversion session.
+    for (app, cookie, username) in [
+        (&named, &writer, "Writer"),
+        (&named, &reader, "reader"),
+        (&shared, &legacy, ""),
+    ] {
+        let get_project = command(cookie, username, "get", id.clone());
+        send(app, get_project, StatusCode::FORBIDDEN).await;
+    }
+    drop((shared, named, server));
+    for credentials in [
+        Credentials::Shared(HASH.clone()),
+        Credentials::accounts(&accounts().to_string()).unwrap(),
+    ] {
+        let result = workspace(tmp.path(), credentials);
+        assert!(result.err().unwrap().to_string().contains("admin"));
+    }
+    let reopened = managed(tmp.path());
+    let (admin, _) = sign_in(&reopened, "", "admin", PASSWORD).await;
+    let get_project = command(&admin, "admin", "openProject", id);
+    let loaded = read(send(&reopened, get_project, StatusCode::OK).await).await;
+    assert_eq!(loaded["project"]["title"], "Sky");
+    assert_eq!(loaded["access"], "owner");
+}
+
+#[tokio::test]
+async fn managed_authorization_uses_the_session_and_rechecks_project_membership_on_every_call() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (admin, _) = sign_in(&server, "", "admin", PASSWORD).await;
+    let (writer, _) = sign_in(&server, "", "writer", PASSWORD).await;
+    let (reader, _) = sign_in(&server, "", "reader", OTHER_PASSWORD).await;
+    let manage = |action, payload| command(&admin, "admin", action, payload);
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    let review = |action, payload| command(&reader, "reader", action, payload);
+    let ok = |request| send(&server, request, StatusCode::OK);
+    let denied = |request| send(&server, request, StatusCode::FORBIDDEN);
+    let id = json!({"id":"a"});
+    let project = read(ok(manage("save", script())).await).await;
+    let mut second = script();
+    second["project"]["id"] = json!("b");
+    second["project"]["title"] = json!("Sea");
+    ok(edit("save", second)).await;
+    let owned = read(ok(edit("projectAccess", json!({"id":"b"}))).await).await;
+    assert_eq!(owned["owner"], "Writer");
+    assert_eq!(
+        owned["accounts"],
+        json!([
+            {"username":"Writer","displayName":"Vera","role":"editor"},
+            {"username":"admin","displayName":"Alex","role":"admin"},
+            {"username":"reader","displayName":"Zoë","role":"reviewer"}
+        ])
+    );
+    let private = read(ok(edit("list", json!({}))).await).await;
+    assert_eq!(private.as_array().unwrap().len(), 1);
+    assert_eq!(private[0]["id"], "b");
+    assert_eq!(private[0]["access"], "owner");
+    assert_eq!(read(ok(review("list", json!({}))).await).await, json!([]));
+    for action in ["get", "openProject", "reviewList", "projectAccess"] {
+        denied(review(action, id.clone())).await;
+        denied(edit(action, id.clone())).await;
+    }
+    let forged = json!({
+        "username":"Writer","role":"admin","access":"owner","actor":{"username":"admin"},
+        "accounts":[{"username":"Writer","displayName":"Vera","role":"admin"}],
+        "action":"projectAccess","payload":{"id":"a"}
+    });
+    denied(post("/api/call", &writer, forged)).await;
+    let stale = command(&writer, "admin", "projectAccess", id.clone());
+    send(&server, stale, StatusCode::UNAUTHORIZED).await;
+
+    let access = read(ok(manage("projectAccess", id.clone())).await).await;
+    let update = json!({
+        "id":"a","version":access["version"],"owner":access["owner"],
+        "members":[{"username":"Writer","access":"reviewer"},{"username":"reader","access":"reviewer"}]
+    });
+    denied(edit("updateProjectAccess", update.clone())).await;
+    let saved = read(ok(manage("updateProjectAccess", update.clone())).await).await;
+    let conflict = manage("updateProjectAccess", update.clone());
+    send(&server, conflict, StatusCode::CONFLICT).await;
+    for request in [
+        edit("openProject", id.clone()),
+        review("openProject", id.clone()),
+    ] {
+        assert_eq!(read(ok(request).await).await["access"], "reviewer");
+    }
+    denied(edit("save", json!({"project":project}))).await;
+    denied(edit("projectAccess", id.clone())).await;
+    denied(review("updateProjectAccess", update.clone())).await;
+    ok(review(
+        "reviewCreate",
+        json!({
+            "id":"a","requestId":"721876b6-56ba-4753-9af0-42ddf4a8cc12",
+            "anchor":{"kind":"scene","revision":1,"sceneId":"s1","targetId":"s1"},
+            "body":"Check timing","priority":"normal","author":"Alex","authorId":"admin"
+        }),
+    ))
+    .await;
+    let reviews = read(ok(edit("reviewList", id.clone())).await).await;
+    assert_eq!(reviews["access"], "reviewer");
+    let event = &reviews["threads"][0]["events"][0];
+    assert_eq!(event["author"], "Zoë");
+    assert_eq!(event["authorId"], "reader");
+
+    let change = json!({
+        "id":"a","version":saved["version"],"owner":saved["owner"],
+        "members":[{"username":"Writer","access":"editor"}]
+    });
+    ok(manage("updateProjectAccess", change)).await;
+    denied(review("reviewList", id.clone())).await;
+    denied(review("get", id.clone())).await;
+    assert_eq!(
+        read(ok(edit("openProject", id.clone())).await).await["access"],
+        "editor"
+    );
+    denied(edit("archive", json!({"id":"a","revision":1}))).await;
+    denied(edit("projectAccess", id)).await;
+    ok(edit("save", json!({"project":project}))).await;
 }
 
 #[tokio::test]

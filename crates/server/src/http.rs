@@ -11,14 +11,14 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use plotema_core::Store;
+use plotema_core::{Account, Role, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Semaphore, task::spawn_blocking};
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::{
-    auth::{Actor, Cookie, Credentials, Role, Sessions},
+    auth::{Actor, Cookie, Credentials, Sessions},
     config::Config,
 };
 
@@ -26,6 +26,7 @@ struct Workspace {
     origin: String,
     cookie: Cookie,
     credentials: Credentials,
+    directory: Option<Vec<Account>>,
     source_available: bool,
     sessions: Mutex<Sessions>,
     login_slots: Arc<Semaphore>,
@@ -35,13 +36,22 @@ struct Workspace {
 
 type App = Arc<Workspace>;
 
-pub fn router(config: Config, store: Store) -> Router {
+pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::Error> {
+    let directory = config.credentials.managed_directory();
+    if directory.is_some() {
+        store.enable_project_access()?;
+    } else if store.is_managed()? {
+        return Err(plotema_core::Error::Invalid(
+            "This database requires PLOTEMA_ACCOUNTS with at least one admin",
+        ));
+    }
     let workspace = Arc::new(Workspace {
         cookie: Cookie {
             secure: config.origin.starts_with("https://"),
         },
         origin: config.origin,
         credentials: config.credentials,
+        directory,
         source_available: config.source.is_some(),
         sessions: Mutex::default(),
         login_slots: Arc::new(Semaphore::new(2)),
@@ -68,10 +78,10 @@ pub fn router(config: Config, store: Store) -> Router {
         routes = routes.route_service("/source", ServeFile::new(archive));
     }
 
-    routes
+    Ok(routes
         .fallback_service(ServeDir::new(config.dist))
         .layer(middleware::from_fn_with_state(workspace.clone(), guard))
-        .with_state(workspace)
+        .with_state(workspace))
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -179,6 +189,9 @@ impl Workspace {
         });
         if matches!(self.credentials, Credentials::Named(_)) {
             status["named"] = json!(true);
+            if self.directory.is_some() {
+                status["managed"] = json!(true);
+            }
             if let Some(Actor::Named(user)) = actor {
                 status["user"] = json!(user);
             }
@@ -253,17 +266,16 @@ async fn logout(
     let mut sessions = app.sessions.lock().unwrap();
     // A background tab may share a cookie with a newly signed-in account.
     // An obsolete sign-out must leave that session and its cookie untouched.
-    if matches!(app.credentials, Credentials::Named(_)) {
-        let expected = input
-            .as_ref()
-            .ok()
-            .and_then(|Json(body)| body.get("username")?.as_str());
-        if !sessions
+    let expected = input
+        .as_ref()
+        .ok()
+        .and_then(|Json(body)| body.get("username")?.as_str());
+    if (matches!(app.credentials, Credentials::Named(_)) || expected.is_some())
+        && !sessions
             .actor(token, Instant::now())
             .is_some_and(|actor| actor.matches(expected))
-        {
-            return unauthorized();
-        }
+    {
+        return unauthorized();
     }
     sessions.revoke(token);
     ([(header::SET_COOKIE, app.cookie.set(""))], app.status(None)).into_response()
@@ -295,15 +307,38 @@ async fn call(
         if !actor.matches(command.username.as_str()) {
             return unauthorized();
         }
-        command.execute(&mut store, actor)
+        if let Some(directory) = app.directory.as_deref() {
+            let Actor::Named(user) = actor else {
+                return unauthorized();
+            };
+            // Always use the current membership in the store, including on
+            // subsequent calls from a signed-in tab after access has changed.
+            return response(store.managed_call(
+                &user,
+                directory,
+                &command.action,
+                command.payload,
+            ));
+        }
+        command.execute_unmanaged(&mut store, actor)
     })
     .await
     .unwrap_or_else(|_| internal())
 }
 
 impl Call {
-    fn execute(mut self, store: &mut Store, actor: Actor) -> Response {
+    fn execute_unmanaged(mut self, store: &mut Store, actor: Actor) -> Response {
         let action = self.action.as_str();
+        if matches!(
+            action,
+            "projectAccess" | "updateProjectAccess" | "openProject"
+        ) {
+            return error(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "This command requires managed project access",
+            );
+        }
         if let Actor::Named(user) = &actor
             && user.role == Role::Reviewer
         {
@@ -356,6 +391,7 @@ fn response(result: Result<Value, plotema_core::Error>) -> Response {
         Ok(value) => Json(value).into_response(),
         Err(err) => {
             let status = match err.code() {
+                "forbidden" => StatusCode::FORBIDDEN,
                 "conflict" => StatusCode::CONFLICT,
                 "not_found" => StatusCode::NOT_FOUND,
                 "invalid" => StatusCode::BAD_REQUEST,

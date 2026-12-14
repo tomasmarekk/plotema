@@ -9,7 +9,8 @@ use argon2::{
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use axum::http::{HeaderMap, header::COOKIE};
-use serde::{Deserialize, Serialize};
+use plotema_core::{Account, Role};
+use serde::Deserialize;
 
 pub const LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
 const MAX_SESSIONS: usize = 128;
@@ -47,46 +48,41 @@ fn verify(password: &str, hash: &str) -> bool {
         .is_ok()
 }
 
-#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    Editor,
-    Reviewer,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Account {
+pub struct LoginRecord {
     username: String,
     display_name: String,
     role: Role,
     password_hash: String,
 }
 
-pub enum Credentials {
-    Shared(String),
-    Named(HashMap<String, Account>),
+impl LoginRecord {
+    // Keep verifiers out of sessions and the project membership directory.
+    fn identity(&self) -> Account {
+        Account {
+            username: self.username.clone(),
+            display_name: self.display_name.clone(),
+            role: self.role,
+        }
+    }
 }
 
-// Only the public account identity travels with a session.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct User {
-    pub username: String,
-    pub display_name: String,
-    pub role: Role,
+pub enum Credentials {
+    Shared(String),
+    Named(HashMap<String, LoginRecord>),
 }
 
 #[derive(Clone)]
 pub enum Actor {
     Shared,
-    Named(User),
+    Named(Account),
 }
 
 impl Actor {
     pub fn matches(&self, expected: Option<&str>) -> bool {
         match self {
-            Self::Shared => true,
+            Self::Shared => expected.unwrap_or_default().is_empty(),
             Self::Named(user) => expected == Some(&user.username),
         }
     }
@@ -95,7 +91,7 @@ impl Actor {
 impl Credentials {
     pub fn accounts(source: &str) -> Result<Self, &'static str> {
         // Avoid exposing account file contents in diagnostics, even on malformed input.
-        let rows: Vec<Account> = serde_json::from_str(source).map_err(|_| {
+        let rows: Vec<LoginRecord> = serde_json::from_str(source).map_err(|_| {
             "Expected PLOTEMA_ACCOUNTS to contain username, displayName, role and passwordHash for each account"
         })?;
         if rows.is_empty() {
@@ -132,6 +128,18 @@ impl Credentials {
         Ok(Self::Named(accounts))
     }
 
+    pub fn managed_directory(&self) -> Option<Vec<Account>> {
+        let Self::Named(accounts) = self else {
+            return None;
+        };
+        if !accounts.values().any(|account| account.role == Role::Admin) {
+            return None;
+        }
+        let mut directory: Vec<_> = accounts.values().map(LoginRecord::identity).collect();
+        directory.sort_unstable_by(|a, b| a.username.cmp(&b.username));
+        Some(directory)
+    }
+
     pub fn authenticate(&self, username: Option<&str>, password: &str) -> Option<Actor> {
         match self {
             Self::Shared(hash) => verify(password, hash).then_some(Actor::Shared),
@@ -143,12 +151,7 @@ impl Credentials {
                 if !verify(password, hash) {
                     return None;
                 }
-                let account = account?;
-                Some(Actor::Named(User {
-                    username: account.username.clone(),
-                    display_name: account.display_name.clone(),
-                    role: account.role,
-                }))
+                Some(Actor::Named(account?.identity()))
             }
         }
     }

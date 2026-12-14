@@ -1,16 +1,28 @@
 # Host a Plotema workspace
 
-Use this mode to reach one persistent workspace from a browser. The desktop app runs independently and keeps its own database. Use a `.plotema` bundle to move a project with its media between instances. Plain JSON contains only the project and media references. Review threads and revision history stay in the original workspace.
+Use this mode to reach one persistent workspace from a browser. The desktop app runs independently and keeps its own database. Use a `.plotema` bundle to move a project with its media between instances. Plain JSON contains only the project and media references. Project permissions, review threads and revision history stay in the original workspace.
 
-Choose **named accounts** for a team or **one shared password** for a trusted group with full editing access. Roles apply to the entire workspace. Every signed-in user can read every active project, including its notes, world data and review discussions. Run separate workspaces with separate databases and hostnames for projects that need different audiences.
+## Choose who can see each project
 
-| Access | What a user can do |
+| Setup | Project visibility |
 | --- | --- |
-| Named editor | Edit, export, archive, restore and review all projects. Manage thread priority, assignments, anchors and resolution. |
-| Named reviewer | Read the latest saved version of active projects, view discussions, start threads and reply. The server blocks earlier project revisions, archives, media downloads, exports, script changes and thread management. |
-| Shared password | Full editor access. Review names are supplied by the user and carry no verified account ID. |
+| Managed accounts, with at least one `admin` | Choose this when projects have different audiences. New projects are private to the creator and administrators until shared. |
+| Workspace-wide accounts, with only `editor` and `reviewer` roles | Everyone can read all active projects. Editors can also edit, export, archive, restore and manage reviews for all projects. |
+| Shared password | Everyone has full editing access. Review names are supplied by the user and carry no verified account ID. |
 
-Reviewers can copy what they read. A discussion can preserve quoted text from a previous draft even after that text changes or is removed. If two editors save from the same revision, the second save returns a conflict. Save a copy before reloading if you want to keep those edits.
+**Starting with an admin permanently enables managed access for that database.** If the workspace already contains projects, read [Enable project access on an existing workspace](#enable-project-access-on-an-existing-workspace) before starting it with an admin.
+
+### Managed project roles
+
+The account file sets the maximum permissions for each person. A workspace administrator has owner access to every project. An editor can create projects and hold different roles on other projects. A reviewer can only receive reviewer access. Signing in alone gives an editor or reviewer no access to anyone else's projects.
+
+| Project role | Permissions |
+| --- | --- |
+| Owner | All editor permissions, plus sharing, transferring ownership, archiving and reopening archived projects. |
+| Editor | Change and export the project, work with media, read and restore history, and manage comment priority, assignments, anchors and resolution. |
+| Reviewer | Read the latest saved project and discussions, start threads and reply. This role has no script editing, revision history, export or thread management permissions. |
+
+Access to a project includes its notes, world data and review discussions. Reviewers can copy what they read. Comments can retain quoted text from earlier drafts. Project owners can see the names, usernames and account roles of everyone in the workspace when they invite people. Use separate workspaces if even the account directories must remain separate.
 
 ## Run locally
 
@@ -32,20 +44,22 @@ Set `PLOTEMA_ACCOUNTS` to a private UTF-8 JSON file without a byte order mark. T
 | --- | --- |
 | `username` | 1–64 ASCII letters, digits, periods, underscores or hyphens. Sign-in ignores letter case. Names must be unique regardless of case. |
 | `displayName` | A nonempty single line of up to 128 UTF-8 bytes without control characters or leading or trailing whitespace. |
-| `role` | Exactly `editor` or `reviewer`. |
+| `role` | Exactly `admin`, `editor` or `reviewer`. Including an administrator enables managed project access. |
 | `passwordHash` | The complete output line from `plotema-server hash-password` for this person. |
 
-For a first installation on a POSIX host, run the following in a fresh shell. Enter the editor password first, then the reviewer password. The example creates two accounts in a private directory. Replace the sample names with your own before sharing the workspace.
+The examples create a new **managed** workspace. Replace the sample names with your own. For workspace-wide access on an unmanaged database, omit the administrator from the account file. On a POSIX host, use a fresh shell. Enter the administrator password first, then the editor password, then the reviewer password.
 
 ```sh
 (
   set -euC
   umask 077
   mkdir -p "$HOME/.plotema"
+  admin=$(target/release/plotema-server hash-password)
   editor=$(target/release/plotema-server hash-password)
   reviewer=$(target/release/plotema-server hash-password)
   cat > "$HOME/.plotema/accounts.json" <<EOF
 [
+  {"username":"kit","displayName":"Kit","role":"admin","passwordHash":"$admin"},
   {"username":"alex","displayName":"Alex","role":"editor","passwordHash":"$editor"},
   {"username":"sam","displayName":"Sam","role":"reviewer","passwordHash":"$reviewer"}
 ]
@@ -60,15 +74,18 @@ $directory = Join-Path $HOME '.plotema'
 New-Item -ItemType Directory -Force $directory | Out-Null
 $file = Join-Path $directory 'accounts.json'
 if (Test-Path -LiteralPath $file) { throw "Accounts file already exists" }
+$admin = .\target\release\plotema-server.exe hash-password
+if ($LASTEXITCODE -ne 0) { throw "Administrator password setup failed" }
 $editor = .\target\release\plotema-server.exe hash-password
 if ($LASTEXITCODE -ne 0) { throw "Editor password setup failed" }
 $reviewer = .\target\release\plotema-server.exe hash-password
 if ($LASTEXITCODE -ne 0) { throw "Reviewer password setup failed" }
 @(
+  @{username='kit'; displayName='Kit'; role='admin'; passwordHash=$admin}
   @{username='alex'; displayName='Alex'; role='editor'; passwordHash=$editor}
   @{username='sam'; displayName='Sam'; role='reviewer'; passwordHash=$reviewer}
 ) | ConvertTo-Json -AsArray | Set-Content -LiteralPath $file -Encoding utf8NoBOM
-Remove-Variable editor, reviewer
+Remove-Variable admin, editor, reviewer
 ```
 
 Start the server with both shared password options unset, including any inherited values. Use the following commands in a POSIX shell.
@@ -88,9 +105,32 @@ $env:PLOTEMA_ACCOUNTS = Join-Path $HOME '.plotema\accounts.json'
 .\target\release\plotema-server.exe
 ```
 
-Visit [http://127.0.0.1:8787](http://127.0.0.1:8787). Sign in as an editor and save a test project. In a separate browser profile, sign in as a reviewer and open the project. Start a discussion and check the author from the editor profile.
+#### Share a project
 
-To add or remove a person, change a role or rotate a password, update the private file and restart the service. A restart revokes all sessions. The server records each new review event with the account's display name and its exact configured username. Preserve the username and its capitalization when updating an account. Retired usernames should stay retired so existing discussions remain attributable. Removing an account preserves its past comments. Account IDs apply to review activity only.
+1. Visit [http://127.0.0.1:8787](http://127.0.0.1:8787). Sign in as the editor and create a sample project. In a separate browser profile, sign in as the reviewer and verify that the project is private.
+2. As the editor who created the project, open **Project access**. Find the reviewer by name or username and select **Add**. New members start as reviewers. Change the role to **Editor** for an eligible colleague who needs to write. Select **Save changes**.
+3. As the reviewer, refresh **Projects**, open the shared project and start a discussion. Check the author from the editor profile. To withdraw access, remove the person in **Project access** and save.
+
+To hand a project over, add the new owner if needed, open their role menu and select **Transfer ownership**. Confirm the transfer, review the resulting list and select **Save changes**. The previous owner normally remains an editor. Administrators retain owner access across the workspace.
+
+The server checks current permissions for every command. Withdrawing access prevents subsequent reads and writes. It cannot recall copies already loaded into a browser or saved elsewhere. If two people change permissions concurrently, the second save returns a conflict. Select **Reload access**, check the latest list and reapply the intended changes. Concurrent script edits have a separate revision check. Preserve a local copy of any unsaved writing before reloading a conflicting draft.
+
+Archives are visible only to owners and administrators. Reopening an archived project restores access for its existing members. Media access covers files used by any saved revision of a project the person owns or can edit, including older drafts. An editor or administrator can also access files they previously uploaded under that username. A workspace reviewer cannot download media.
+
+#### Enable project access on an existing workspace
+
+1. Stop the service and [back up](#backup-and-recovery) the database and current credentials. Test migration on a private copy first. Use a compatible server version for every process that could access this file.
+2. Add an administrator to the private named accounts file. If switching from a shared password, create accounts for everyone who needs access and unset both shared password options. Keep the original `PLOTEMA_DB` path.
+3. Start the server. The first run records managed mode and indexes media references across saved revisions. This can take time on large workspaces. Existing projects have no assigned owner, so **only administrators can access them** until an administrator shares them or assigns ownership.
+4. Sign in as an administrator. Review each project's membership and transfer ownership as needed. Check an editor and a reviewer account in separate browser profiles before reopening the service.
+
+The server refuses to start a managed database without at least one configured administrator. If the last administrator loses access, create a fresh verifier, update the protected accounts file and restart. Keep the managed database intact. Avoid downgrading to a server version that predates project authorization.
+
+#### Maintain accounts
+
+To add or remove a person, change a workspace role or rotate a password, update the private file and restart the service. A restart revokes all sessions. Preserve each person's exact configured username, including capitalization. The server uses it for project membership, upload records and review attribution. A display name can change without altering these links.
+
+Transfer ownership and remove grants when someone leaves. Removing a login preserves past comments and stored grants. **Never reuse a retired username** because a replacement account could inherit access. Changing an editor to a workspace reviewer caps existing grants at reviewer access. Review those grants before restoring editor privileges.
 
 ### One shared password
 
@@ -183,7 +223,7 @@ Recreate the container with the same data volume after replacing a bind-mounted 
 | `PLOTEMA_ORIGIN` | HTTP loopback address derived from bind | Exact external origin. Use a single host without a path. |
 | `PLOTEMA_DB` | `data/plotema.sqlite3` | SQLite file on local disk. Parent directories are created as needed. |
 | `PLOTEMA_DIST` | `dist` | Public Vite build directory containing `index.html`. |
-| `PLOTEMA_ACCOUNTS` | unset | Path to the private named accounts file. Mutually exclusive with both shared password options. |
+| `PLOTEMA_ACCOUNTS` | unset | Path to the private named accounts file. Mutually exclusive with both shared password options. Any `admin` account enables managed access for the database. |
 | `PLOTEMA_PASSWORD_HASH_FILE` | unset | Path to the private verifier file. |
 | `PLOTEMA_PASSWORD` | unset | Test-only alternative to the hash file. A plaintext environment variable can appear in process and container inspection. Set exactly one credential option. |
 | `PLOTEMA_SOURCE` | unset | Public source archive. An explicitly configured missing file prevents startup. |
@@ -203,18 +243,32 @@ All API responses use `Cache-Control: no-store`. Use JSON for POST bodies. The b
 
 | Request | Shared password | Named accounts |
 | --- | --- | --- |
-| `GET /api/session` | Returns `authenticated` and `sourceAvailable` | Also returns `named: true` and, when signed in, `user` with `username`, `displayName` and `role` |
+| `GET /api/session` | Returns `authenticated` and `sourceAvailable` | Also returns `named: true`, `managed: true` for managed databases, and, when signed in, `user` with `username`, `displayName` and `role` |
 | `POST /api/login` | `{"password":"…"}` | `{"username":"sam","password":"…"}` |
 | `POST /api/call` | `{"action":"list","payload":{}}` | `{"username":"sam","action":"list","payload":{}}` |
 | `POST /api/logout` | `{}` | `{"username":"sam"}` |
 
 Login and logout return the updated session state. In named mode, retain the exact `user.username` returned to this tab. The server requires it on each command and sign-out, alongside the session cookie. If a separate tab has switched accounts, the server returns `401` and preserves the new session. Reload the tab to confirm the active account before continuing.
 
-The server [checks authorization on each command](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request). A reviewer can use only `list` with `{}` or `{"archived":false}`, `get` with `{"id":"…"}`, `reviewList`, `reviewCreate` and `reviewReply`. In named mode the server derives the author and author ID from the session when creating, replying to or updating a thread. In shared mode it discards any submitted account ID.
+The server [checks authorization on each command](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request). For workspace-wide named accounts, reviewers can use only `list` with `{}` or `{"archived":false}`, `get` with `{"id":"…"}`, `reviewList`, `reviewCreate` and `reviewReply`. In both named modes the server derives the author and author ID from the session when creating, replying to or updating a thread. In shared mode it discards any submitted account ID.
+
+#### Managed project commands
+
+The server uses the authenticated account and stored membership to [authorize access to each project](https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html). The effective role for a particular project is `owner`, `editor` or `reviewer`. Read it from the response each time. A workspace editor can be a reviewer on a particular project.
+
+| Action | Payload and result |
+| --- | --- |
+| `list` | Send `{}` for active projects. Each visible summary includes `access`. Use `{"archived":true}` for archives available to the owner or administrator. |
+| `openProject` | Send `{"id":"…"}` to receive the latest active `project` and its current `access` together. |
+| `reviewList` | Returns `access` alongside the review version and project revision. |
+| `projectAccess` | Owners and administrators send `{"id":"…"}` to receive `version`, `owner`, `members` and the public account directory `accounts`. |
+| `updateProjectAccess` | Owners and administrators send `id`, the current access `version`, the exact `owner` username and the complete `members` list. Each member has `username` and `access` of `editor` or `reviewer`. Only administrators can leave `owner` null. The response is the updated access record. |
+
+Keep the owner and administrators out of the members list. An access update replaces the full list and uses its own version counter. On HTTP 409, fetch the current record before reconciling changes. On HTTP 403, refresh the project list to check current access.
 
 ## Backup and recovery
 
-Use a SQLite-aware snapshot such as [VACUUM INTO](https://www.sqlite.org/backup.html), or stop the process cleanly and back up the whole data directory. Keep any [write-ahead log](https://www.sqlite.org/wal.html) with the database. A single JSON export omits the revision history and review threads. Preserve the active credentials file separately in protected storage. Restoring an obsolete accounts file could give former team members access again.
+Use a SQLite-aware snapshot such as [VACUUM INTO](https://www.sqlite.org/backup.html), or stop the process cleanly and back up the whole data directory. Keep any [write-ahead log](https://www.sqlite.org/wal.html) with the database. A single JSON export omits project permissions, revision history and review threads. Preserve the active credentials file separately in protected storage. Restoring an obsolete accounts file or membership snapshot could give former team members access again.
 
 For a native installation with the SQLite CLI, use a unique output filename in a protected directory.
 
@@ -226,7 +280,7 @@ sqlite3 data/plotema.sqlite3 "VACUUM INTO '$snapshot';"
 sqlite3 "$snapshot" 'PRAGMA integrity_check;'
 ```
 
-Expect `ok`. Copy the snapshot to separate protected storage. Test recovery using a copy in a fresh directory, a separate `PLOTEMA_DB` and a different loopback port. Check projects, revision history and a sample export before switching the service to the recovered file. Keep the previous data intact until verified. For the Docker setup, take a complete snapshot of the stopped data volume and restore it into a fresh volume with the same ownership.
+Expect `ok`. Copy the snapshot to separate protected storage. Test recovery using a copy in a fresh directory, a separate `PLOTEMA_DB` and a different loopback port. Check project permissions, revision history and a sample export before switching the service to the recovered file. Keep the previous data intact until verified. For the Docker setup, take a complete snapshot of the stopped data volume and restore it into a fresh volume with the same ownership.
 
 ## Offer the corresponding source
 

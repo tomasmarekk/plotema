@@ -3,12 +3,14 @@ mod assets;
 mod bible;
 mod graph;
 mod interchange;
+mod logic;
 mod model;
 mod storage;
 
 use model::Project;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use storage::Commit;
 pub use storage::Store;
 
@@ -71,6 +73,8 @@ struct Work {
     format: Option<String>,
     #[serde(default)]
     initial: Vec<String>,
+    #[serde(default)]
+    initial_values: BTreeMap<String, i32>,
     line_ids: Option<Vec<String>>,
     locale: Option<String>,
     first_scene_number: Option<usize>,
@@ -143,6 +147,7 @@ impl Store {
                     start,
                     format,
                     initial,
+                    initial_values,
                     line_ids,
                     locale,
                     first_scene_number,
@@ -152,7 +157,9 @@ impl Store {
                     "save" => self.write(project, Commit::Save),
                     "validate" => Ok(Value::Null),
                     "analyze" => Ok(graph::analyze(&project)),
-                    "play" => graph::play(&project, start.as_deref(), &path, &initial),
+                    "play" => {
+                        graph::play(&project, start.as_deref(), &path, &initial, &initial_values)
+                    }
                     _ => interchange::export(
                         &project,
                         format.as_deref().unwrap_or_default(),

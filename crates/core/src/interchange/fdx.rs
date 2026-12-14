@@ -129,6 +129,7 @@ pub(super) fn write(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<FinalDraft DocumentType=\"Script\" Template=\"No\" Version=\"1\">\n<Content>\n",
     );
     let titles = scene_titles(project);
+    let variables = project.variables();
     for (i, scene) in project.scenes.iter().enumerate() {
         out.push_str("<Paragraph Type=\"Scene Heading\"");
         if let Some(first) = first_scene_number {
@@ -141,7 +142,8 @@ pub(super) fn write(
         )
         .unwrap();
         for choice in &scene.choices {
-            if let Some(note) = choice_note(choice, &titles, project.scenes.get(i + 1)) {
+            if let Some(note) = choice_note(choice, &titles, project.scenes.get(i + 1), &variables)
+            {
                 write!(
                     out,
                     "<ScriptNote><Paragraph><Text>{}</Text></Paragraph></ScriptNote>",

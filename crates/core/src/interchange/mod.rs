@@ -4,7 +4,7 @@ mod fdx;
 mod fountain;
 pub mod translations;
 
-use crate::{Error::Invalid, Result, model::*};
+use crate::{Error::Invalid, Result, logic::Variables, model::*};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -39,6 +39,7 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
             relationships: None,
             outline: None,
             start_scene_id: None,
+            variables: None,
         },
         speakers: HashMap::new(),
         lines: 0,
@@ -120,6 +121,7 @@ impl Script {
                 target: scene_id.clone(),
                 condition: String::new(),
                 effect: String::new(),
+                logic: None,
             });
         }
         let title = if heading.trim().is_empty() {
@@ -222,20 +224,34 @@ fn scene_titles(project: &Project) -> Names<'_> {
         .collect()
 }
 
-fn choice_note(choice: &Choice, titles: &Names, next: Option<&Scene>) -> Option<String> {
+fn choice_note(
+    choice: &Choice,
+    titles: &Names,
+    next: Option<&Scene>,
+    variables: &Variables,
+) -> Option<String> {
+    let (condition, effect) = choice.display_rules(variables);
     if choice.label.is_empty()
-        && choice.effect.is_empty()
-        && choice.condition.is_empty()
+        && effect.is_empty()
+        && condition.is_empty()
         && next.is_some_and(|s| s.id == choice.target)
     {
         return None;
     }
     let mut note = format!("{} → {}", choice.label, titles[choice.target.as_str()]);
-    if !choice.condition.is_empty() {
-        note.push_str(&format!(" (if {})", choice.condition));
+    if !condition.is_empty() {
+        note.push_str(&format!(" (if {condition})"));
     }
-    if !choice.effect.is_empty() {
-        note.push_str(&format!(" (set {})", choice.effect));
+    if !effect.is_empty() {
+        if choice
+            .logic
+            .as_ref()
+            .is_some_and(|logic| !logic.effects.is_empty())
+        {
+            note.push_str(&format!(" (then {effect})"));
+        } else {
+            note.push_str(&format!(" (set {effect})"));
+        }
     }
     Some(note)
 }
@@ -351,6 +367,7 @@ fn csv(
     }
     out.push_str("\r\n");
     let empty = LineMeta::default();
+    let variables = project.variables();
     for scene in &project.scenes {
         let section = scene.section.as_deref().unwrap_or_default();
         for (index, block) in scene.blocks.iter().enumerate() {
@@ -401,7 +418,12 @@ fn csv(
             continue;
         }
         for c in &scene.choices {
-            if !c.label.is_empty() {
+            if !c.label.is_empty()
+                || c.logic
+                    .as_ref()
+                    .is_some_and(|logic| !logic.tests.is_empty() || !logic.effects.is_empty())
+            {
+                let (condition, effect) = c.display_rules(&variables);
                 let mut fields = vec![
                     c.id.as_str(),
                     &scene.id,
@@ -412,8 +434,8 @@ fn csv(
                     "",
                     &c.label,
                     &c.target,
-                    &c.condition,
-                    &c.effect,
+                    &condition,
+                    &effect,
                     section,
                     "",
                     "",

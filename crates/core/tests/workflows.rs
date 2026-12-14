@@ -148,16 +148,16 @@ fn replay_enforces_flags_and_scene_membership() {
     assert_eq!(
         store.call("play", play(&[])).unwrap(),
         json!({"sceneId":"s1","flags":[],"available":["take"],
-            "blocked":[{"id":"leave","condition":"key"}],"trail":["s1"]})
+            "blocked":[{"id":"leave","condition":"key"}],"trail":["s1"],"values":{},"lastChanges":[]})
     );
     assert_eq!(
         store.call("play", play(&["take"])).unwrap(),
         json!({"sceneId":"s1","flags":["key"],"available":["leave"],
-            "blocked":[{"id":"take","condition":"!key"}],"trail":["s1","s1"]})
+            "blocked":[{"id":"take","condition":"!key"}],"trail":["s1","s1"],"values":{},"lastChanges":[]})
     );
     assert_eq!(
         store.call("play", play(&["take", "leave"])).unwrap(),
-        json!({"sceneId":"s2","flags":[],"available":[],"blocked":[],"trail":["s1","s1","s2"]})
+        json!({"sceneId":"s2","flags":[],"available":[],"blocked":[],"trail":["s1","s1","s2"],"values":{},"lastChanges":[]})
     );
     for path in [
         vec!["leave"],
@@ -441,7 +441,7 @@ fn playback_can_reproduce_a_specific_state_without_changing_the_project() {
         first,
         json!({
             "sceneId":"s1","flags":["key","seen"],"available":["leave"],
-            "blocked":[{"id":"take","condition":"!key"}],"trail":["s1"]
+            "blocked":[{"id":"take","condition":"!key"}],"trail":["s1"],"values":{},"lastChanges":[]
         })
     );
     let final_frame = store

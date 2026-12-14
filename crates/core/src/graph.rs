@@ -1,10 +1,11 @@
 use crate::{
     Error::Invalid,
     Result,
+    logic::{Effect, Mode, Test, Variable, Variables},
     model::{Kind, MAX_LINES, Project, Scene},
 };
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
 // Intern flag names and scene IDs once. Replaying a long path then costs one
@@ -56,18 +57,78 @@ impl Rule {
     }
 }
 
-struct Link {
+// Store only deviations from project defaults. Setting a variable back to its
+// initial value restores the same state key, including on cyclic paths.
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+struct State<'a> {
+    flags: Flags,
+    values: BTreeMap<&'a str, i32>,
+}
+
+impl<'a> State<'a> {
+    fn value(&self, variable: &Variable) -> i32 {
+        self.values
+            .get(variable.id.as_str())
+            .copied()
+            .unwrap_or(variable.initial)
+    }
+
+    fn set(&mut self, variable: &'a Variable, value: i32) {
+        if value == variable.initial {
+            self.values.remove(variable.id.as_str());
+        } else {
+            self.values.insert(&variable.id, value);
+        }
+    }
+
+    fn width(&self) -> usize {
+        self.flags.len() + self.values.len()
+    }
+}
+
+struct Link<'a> {
     source: usize,
     target: usize,
     condition: Rule,
     effect: Rule,
+    mode: Option<Mode>,
+    tests: Vec<(&'a Test, &'a Variable)>,
+    effects: Vec<(&'a Effect, &'a Variable)>,
+}
+
+impl<'a> Link<'a> {
+    fn allowed(&self, state: &State) -> bool {
+        if !self.condition.matches(&state.flags) {
+            return false;
+        }
+        let mut results = self
+            .tests
+            .iter()
+            .map(|(test, variable)| test.matches(state.value(variable)));
+        match self.mode {
+            Some(Mode::Any) if !self.tests.is_empty() => results.any(|ok| ok),
+            _ => results.all(|ok| ok),
+        }
+    }
+
+    fn apply(&self, state: &mut State<'a>, mut changed: impl FnMut(&'a str, i32, i32)) {
+        self.effect.apply(&mut state.flags);
+        for &(effect, variable) in &self.effects {
+            let before = state.value(variable);
+            let after = effect.apply(variable, before);
+            if before != after {
+                state.set(variable, after);
+                changed(&variable.id, before, after);
+            }
+        }
+    }
 }
 
 struct Graph<'a> {
     entry: usize,
     names: HashMap<&'a str, usize>,
-    links: HashMap<&'a str, Link>,
-    guards: HashSet<usize>,
+    links: HashMap<&'a str, Link<'a>>,
+    variables: Variables<'a>,
 }
 
 impl<'a> Graph<'a> {
@@ -80,20 +141,30 @@ impl<'a> Graph<'a> {
             .collect();
         let mut names = HashMap::new();
         let mut links = HashMap::new();
-        let mut guards = HashSet::new();
+        let variables = project.variables();
         for (source, scene) in project.scenes.iter().enumerate() {
             for choice in &scene.choices {
-                let condition = Rule::parse(&choice.condition, &mut names);
-                if let Rule::Flag(id, _) = condition {
-                    guards.insert(id);
-                }
+                let logic = choice.logic.as_ref();
+                let tests = logic
+                    .into_iter()
+                    .flat_map(|l| &l.tests)
+                    .map(|test| (test, variables[test.variable.as_str()]))
+                    .collect();
+                let effects = logic
+                    .into_iter()
+                    .flat_map(|l| &l.effects)
+                    .map(|effect| (effect, variables[effect.variable.as_str()]))
+                    .collect();
                 links.insert(
                     choice.id.as_str(),
                     Link {
                         source,
                         target: scenes[&choice.target],
-                        condition,
+                        condition: Rule::parse(&choice.condition, &mut names),
                         effect: Rule::parse(&choice.effect, &mut names),
+                        mode: logic.map(|l| l.mode),
+                        tests,
+                        effects,
                     },
                 );
             }
@@ -102,8 +173,32 @@ impl<'a> Graph<'a> {
             entry: project.start_scene_id.as_ref().map_or(0, |id| scenes[id]),
             names,
             links,
-            guards,
+            variables,
         }
+    }
+
+    // Effects only write their own variable or flag. Writes to values never
+    // read by a guard cannot affect reachability, even through later effects.
+    fn for_analysis(project: &'a Project) -> Self {
+        let mut graph = Self::new(project);
+        let mut flags = HashSet::new();
+        let mut variables = HashSet::new();
+        for link in graph.links.values() {
+            if let Rule::Flag(id, _) = link.condition {
+                flags.insert(id);
+            }
+            variables.extend(link.tests.iter().map(|(_, v)| v.id.as_str()));
+        }
+        for link in graph.links.values_mut() {
+            if let Rule::Flag(id, _) = link.effect
+                && !flags.contains(&id)
+            {
+                link.effect = Rule::Empty;
+            }
+            link.effects
+                .retain(|(_, v)| variables.contains(v.id.as_str()));
+        }
+        graph
     }
 }
 
@@ -112,6 +207,7 @@ pub fn play(
     start: Option<&str>,
     path: &[String],
     initial: &[String],
+    initial_values: &BTreeMap<String, i32>,
 ) -> Result<Value> {
     if path.len() > MAX_LINES || initial.len() > MAX_LINES {
         return Err(Invalid("Playback exceeds the step or flag limit"));
@@ -125,23 +221,38 @@ pub fn play(
             .ok_or(Invalid("Unknown start"))?,
         None => graph.entry,
     };
-    let mut flags = Flags::new();
+    let mut state = State::default();
     for name in initial {
         let Rule::Flag(id, true) = Rule::parse(name, &mut graph.names) else {
             return Err(Invalid("Expected a positive initial flag name"));
         };
-        flags.insert(id);
+        state.flags.insert(id);
+    }
+    for (id, &value) in initial_values {
+        let variable = graph
+            .variables
+            .get(id.as_str())
+            .ok_or(Invalid("Unknown initial variable"))?;
+        if !variable.contains(value) {
+            return Err(Invalid("Invalid initial variable override"));
+        }
+        state.set(variable, value);
     }
     let mut trail = vec![&project.scenes[scene].id];
-    for id in path {
+    let mut last_changes = Vec::new();
+    for (index, id) in path.iter().enumerate() {
         let link = graph
             .links
             .get(id.as_str())
             .ok_or(Invalid("Unknown choice"))?;
-        if link.source != scene || !link.condition.matches(&flags) {
+        if link.source != scene || !link.allowed(&state) {
             return Err(Invalid("Choice unavailable on this path"));
         }
-        link.effect.apply(&mut flags);
+        link.apply(&mut state, |variable, before, after| {
+            if index + 1 == path.len() {
+                last_changes.push(json!({"variable":variable, "before":before, "after":after}));
+            }
+        });
         scene = link.target;
         trail.push(&project.scenes[scene].id);
     }
@@ -149,8 +260,22 @@ pub fn play(
     let mut available = Vec::new();
     let mut blocked = Vec::new();
     for c in &scene.choices {
-        if graph.links[c.id.as_str()].condition.matches(&flags) {
+        let link = &graph.links[c.id.as_str()];
+        if link.allowed(&state) {
             available.push(&c.id);
+        } else if link.mode.is_some() {
+            let failed: Vec<_> = link
+                .tests
+                .iter()
+                .enumerate()
+                .filter_map(|(i, (test, variable))| {
+                    (!test.matches(state.value(variable))).then_some(i)
+                })
+                .collect();
+            blocked.push(
+                json!({"id": c.id, "condition": c.condition, "failed": failed,
+                "flagBlocked": !link.condition.matches(&state.flags)}),
+            );
         } else {
             blocked.push(json!({"id": c.id, "condition": c.condition}));
         }
@@ -158,13 +283,18 @@ pub fn play(
     let mut names: Vec<_> = graph
         .names
         .iter()
-        .filter(|(_, id)| flags.contains(id))
+        .filter(|(_, id)| state.flags.contains(id))
         .map(|(&name, _)| name)
         .collect();
     names.sort_unstable();
+    let values: BTreeMap<_, _> = graph
+        .variables
+        .iter()
+        .map(|(&id, variable)| (id, state.value(variable)))
+        .collect();
     Ok(
         json!({"sceneId": scene.id, "flags": names, "available": available,
-        "blocked": blocked, "trail": trail}),
+        "blocked": blocked, "trail": trail, "values":values, "lastChanges":last_changes}),
     )
 }
 
@@ -210,7 +340,7 @@ fn lint(scene: &Scene, graph: &Graph<'_>, issues: &mut Vec<Value>) {
 }
 
 pub fn analyze(project: &Project) -> Value {
-    let graph = Graph::new(project);
+    let graph = Graph::for_analysis(project);
     let mut issues = Vec::new();
     let mut words = 0;
     for scene in &project.scenes {
@@ -222,10 +352,10 @@ pub fn analyze(project: &Project) -> Value {
             .sum::<usize>();
     }
 
-    // Breadth-first traversal of (scene, relevant flags). Only flags that can
-    // change a guard affect reachability. Budgets cover wide and deep graphs,
-    // plus the cost of copying large sets. Never infer absence on cutoff.
-    let mut states = vec![(graph.entry, Flags::new())];
+    // Breadth-first traversal of (scene, relevant flags and variable values).
+    // Bound wide graphs, deep paths and the cost of copying large states.
+    // Never infer absence on cutoff.
+    let mut states = vec![(graph.entry, State::default())];
     let mut indices = HashMap::from([(states[0].clone(), 0)]);
     let mut parents: Vec<Vec<usize>> = vec![vec![]];
     let mut terminals = Vec::new();
@@ -235,7 +365,7 @@ pub fn analyze(project: &Project) -> Value {
     let mut copies = 2_000_000usize;
     let mut cursor = 0;
     'explore: while cursor < states.len() {
-        let (source, flags) = states[cursor].clone();
+        let (source, current) = states[cursor].clone();
         let scene = &project.scenes[source];
         let mut entered = false;
         for choice in &scene.choices {
@@ -244,21 +374,21 @@ pub fn analyze(project: &Project) -> Value {
             }
             transitions -= 1;
             let link = &graph.links[choice.id.as_str()];
-            if !link.condition.matches(&flags) {
+            if !link.allowed(&current) {
                 continue;
             }
-            if copies < flags.len() || states.len() >= 50_000 {
+            if copies < current.width() || states.len() >= 50_000 {
                 break 'explore;
             }
-            copies -= flags.len();
+            let mut next = current.clone();
+            link.apply(&mut next, |_, _, _| {});
+            let cost = current.width().max(next.width());
+            if copies < cost {
+                break 'explore;
+            }
+            copies -= cost;
             entered = true;
             available.insert(&choice.id);
-            let mut next = flags.clone();
-            if let Rule::Flag(id, _) = link.effect
-                && graph.guards.contains(&id)
-            {
-                link.effect.apply(&mut next);
-            }
             let state = (link.target, next);
             let index = indices.entry(state.clone()).or_insert_with(|| {
                 let index = states.len();

@@ -15,7 +15,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `history` | `id` | Revision, title and timestamp for each snapshot, newest first |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
-| `play` | `project`, optional `start` scene ID, optional `path` array of choice IDs and optional `initial` array of true flag names | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices and `trail` of scene IDs |
+| `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings` and `complete` |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
@@ -82,11 +82,57 @@ Every connection is explicit. An empty label represents a plain continuation. A 
 
 Flags begin false by default. For a condition, `key` requires the flag to be true and `!key` requires it to be false. As an effect, `key` turns the flag on and `!key` turns it off. A blank condition always passes. A blank effect changes nothing. Names are case-sensitive and permit Unicode letters and numbers, periods, underscores and hyphens. Invalid conditions never pass. Invalid effects are ignored. Both produce a diagnostic.
 
-To reproduce a problem, supply the project revision, optional start scene and initial state, and the exact sequence of choices. For example, `"initial":["key"]` starts with the key flag enabled. The array accepts positive names only. Playback applies the selected effects in order, rejects illegal paths and includes the starting scene and all subsequent visits in `trail`, even when a loop revisits a scene. Each unavailable choice in the current scene appears in `blocked` with its `id` and original `condition`. A run can contain up to 100,000 steps and 100,000 initial flags. The `start` and `initial` overrides affect only the current playback request. Analysis always begins at the project entry point with no active flags.
+### Variables and choice rules
 
-Analysis explores reachable combinations of scenes and flags that affect conditions. It follows the reverse graph from endings to find paths with no possible exit. A loop with an available exit is valid. Incomplete drafts can be saved with empty paragraphs, missing speakers, invalid flag expressions or unreachable scenes. Broken ID references and duplicate line IDs are rejected.
+The optional project array `variables` accepts up to 1,000 definitions. Each needs a unique `id`, a `name`, a `description` string, a `kind` and an integer `initial` within its domain. Names must be nonblank single lines of at most 1,024 UTF-8 bytes. The core compares trimmed lowercase names for uniqueness. All rules refer to IDs, so renaming a variable preserves the logic. Remove or replace all references before deleting a definition.
 
-- Exploration stops at 50,000 states, 250,000 transition checks or a copying budget of two million flag entries. When `complete` is false, reachability and ending counts are lower bounds. The analyzer suppresses conclusions that require exhaustive exploration.
+| Kind | Domain and required fields | Test operators | Effect operators |
+| --- | --- | --- | --- |
+| `number` | Inclusive integer `min` and `max` between −1,000,000 and 1,000,000, with `min < max` | `eq`, `ne`, `lt`, `le`, `gt`, `ge` | `set`, `add` |
+| `switch` | 0 for off or 1 for on | `eq`, `ne` | `set`, `toggle` |
+| `enum` | Zero-based index into `options`, an ordered array of 2 to 64 distinct names following the same naming rules | `eq`, `ne` | `set` |
+
+Omit bounds for switches and enums. Only enums accept `options`. Their order matters because stored values refer to positions. For example, a project can declare two variables as follows.
+
+```json
+{
+  "variables": [
+    { "id": "trust", "name": "Trust", "description": "", "kind": "number", "initial": 1, "min": -2, "max": 3 },
+    { "id": "route", "name": "Route", "description": "", "kind": "enum", "initial": 0, "options": ["Road", "Ferry"] }
+  ]
+}
+```
+
+This choice requires the `key` flag and enough trust. Boarding clears the flag and selects the ferry.
+
+```json
+{
+  "id": "board",
+  "target": "crossing",
+  "label": "Board the ferry",
+  "condition": "key",
+  "effect": "!key",
+  "logic": {
+    "mode": "all",
+    "tests": [{ "variable": "trust", "op": "ge", "value": 2 }],
+    "effects": [{ "variable": "route", "op": "set", "value": 1 }]
+  }
+}
+```
+
+The optional `logic` object accepts up to 32 tests and 32 effects. The legacy flag condition must pass in both modes. In `all` mode every test must pass. In `any` mode one passing test is sufficient. An empty test list passes in either mode. All tests read values before the choice takes effect. Each effect must target a distinct variable. Tests and `set` require an integer within the variable's domain. A signed `add` accepts −1,000,000 through 1,000,000 and clamps the result to the declared bounds. A `toggle` flips a switch and requires `value` to be 0. Unknown IDs, unsupported operators and additional rule fields fail validation. The core never executes script text.
+
+### Playback and analysis
+
+To reproduce a problem, supply the project revision, optional start scene and initial state, and the exact sequence of choices. For example, `"initial":["key"]` and `"initialValues":{"trust":2}` make the example choice available. The flag array accepts positive names only. Each overridden variable must exist and its value must be in range. The remaining variables start at their declared defaults. A run can contain up to 100,000 steps and 100,000 initial flags.
+
+Playback rejects illegal paths. The returned `trail` includes the starting scene and every subsequent visit. The `values` object maps every variable ID to its current integer value. The `lastChanges` array lists actual changes from the final step in effect order, for example `[{"variable":"route","before":0,"after":1}]`. It is empty before the first step and after an operation that leaves all variable values unchanged. Replaying a shorter path recomputes prior values without changing the saved project.
+
+Each unavailable choice appears in `blocked` with its `id` and original `condition`. Choices with `logic` also report `flagBlocked` and `failed`, the zero-based indices of individual false tests. In `any` mode, some tests can fail while the group passes. Flags and playback overrides affect only that request. See the [logic tests](tests/logic.rs).
+
+Analysis starts at the project entry point with no active flags and each variable at its declared initial value. It explores exact combinations of scenes, flags and variable values that can affect conditions. The analyzer skips writes to values that no choice ever tests. It follows the reverse graph from endings to find paths with no possible exit. A loop with an available exit is valid. Incomplete drafts can be saved with empty paragraphs, missing speakers, invalid flag expressions or unreachable scenes. Broken ID references and duplicate line IDs are rejected.
+
+- Exploration stops at 50,000 states, 250,000 transition checks or a copying budget of two million active flags and nondefault variable entries. When `complete` is false, reachability and ending counts are lower bounds. The analyzer suppresses conclusions that require exhaustive exploration.
 - `words` counts Unicode word segments in script blocks. It excludes titles, notes, choices and speaker names. This is an estimate, particularly for languages that require dictionary-based segmentation.
 - A project may contain 1 to 10,000 scenes, up to 100,000 blocks and choices combined, and at most 8 MiB of compact UTF-8 JSON. Input files are limited to 8 MiB and generated text exports to 64 MiB. IDs use ASCII alphanumerics, periods, underscores or hyphens, up to 128 bytes. Project titles, scene titles and character names must be nonempty single lines up to 1,024 UTF-8 bytes.
 
@@ -110,10 +156,12 @@ Language keys such as `ja`, `pt-BR` and `zh-Hant-TW` accept a two-to-eight-lette
 
 | Format | Direction | Scope |
 | --- | --- | --- |
-| `json` | Both | Full project, including branches, flags, editorial notes and character descriptions. Import generates a fresh project ID while retaining internal IDs. History remains in SQLite. |
+| `json` | Both | Full project, including branches, flags, variables, rules, editorial notes and character descriptions. Import generates a fresh project ID while retaining internal IDs. History remains in SQLite. |
 | `fountain` | Both | Plain-text screenplay in outline order. Supports common scene headings, action, character cues, parentheticals, dialogue and transitions. Imports standalone and inline editorial notes separately. |
 | `fdx` | Both, experimental | Screenplay XML in outline order. Text runs are flattened. The importer accepts UTF-8, disables DTDs and limits XML nodes. |
-| `csv` | Export and translation review | A row per dialogue block and labeled choice with stable line and scene IDs, character information, production status and branch data where applicable. |
+| `csv` | Export and translation review | A row per dialogue block, labeled choice or unlabeled continuation with variable tests or effects. Includes stable IDs, production status and branch data where applicable. |
+
+CSV `condition` and `effect` columns and screenplay branch notes use variable names, option labels and the switch labels `on` and `off`. Legacy flag strings are preserved. These annotations are intended for readers. JSON retains the editable rule definitions.
 
 The two screenplay formats use editorial notes for branches. Import links scenes sequentially. Original working notes stay out of these exports. Keep a JSON copy for round trips. Advanced typography, pagination, production revisions, concurrent dialogue layout and full title pages are outside the current interchange subset. Review the [Fountain syntax](https://fountain.io/syntax/) and [Final Draft's compatibility guidance](https://kb.finaldraft.com/hc/en-us/articles/15575076862228-Can-Final-Draft-import-a-file-written-in-a-Fountain-based-screenwriting-program). The test suite verifies the parser and writer together. Interoperability with a running Final Draft installation remains unverified.
 

@@ -159,6 +159,7 @@ pub(super) fn write(
 ) -> Result<String> {
     let mut out = format!("Title: {}\n", project.title);
     let titles = scene_titles(project);
+    let variables = project.variables();
     for (i, scene) in project.scenes.iter().enumerate() {
         let h = heading(scene, first_scene_number.is_some());
         let prefix = if natural_heading(h) { "" } else { "." };
@@ -190,7 +191,8 @@ pub(super) fn write(
             check_size(&out)?;
         }
         for choice in &scene.choices {
-            if let Some(note) = choice_note(choice, &titles, project.scenes.get(i + 1)) {
+            if let Some(note) = choice_note(choice, &titles, project.scenes.get(i + 1), &variables)
+            {
                 writeln!(out, "\n[[{}]]", note.replace("]]", "] ]")).unwrap();
                 check_size(&out)?;
             }

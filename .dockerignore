@@ -18,9 +18,11 @@
 !crates/core/src/interchange/mod.rs
 !crates/core/src/interchange/translations.rs
 !crates/core/src/lib.rs
+!crates/core/src/logic.rs
 !crates/core/src/model.rs
 !crates/core/src/storage.rs
 !crates/core/tests/bible.rs
+!crates/core/tests/logic.rs
 !crates/core/tests/outline.rs
 !crates/core/tests/translations.rs
 !crates/core/tests/workflows.rs

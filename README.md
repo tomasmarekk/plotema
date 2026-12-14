@@ -1,0 +1,104 @@
+# Plotema
+
+Plotema is a desktop writing environment for screenplays, branching stories and dialogue production. A script, a storyline board, a story graph, character records and a dialogue sheet share one project. You can write locally without an account or run a separate workspace on your own server.
+
+**Status** · Early development, version 0.1.0. Back up your work before trying an import or migrating a real production.
+
+## Try a project
+
+The first launch opens **The Last Signal**, an editable short story with two endings. To get another copy, open **File → Projects → Sample project**. Choose **File → New project** to start with a blank scene.
+
+1. In **Script**, place the cursor in a line of dialogue. Open **Character** beside **Scene** and **Line** to see the speaker's profile, reference files and other appearances. The inspector follows the selected line.
+2. Open **Storylines** to see where several arcs meet in one scene. Add a beat without a scene, assign it later and rearrange it in **Beat order**. Moving a beat leaves the playback order intact.
+3. Scroll to **Choices** in the opening scene. Expand both choices and edit a response directly. Use the pencil to change the destination, label, condition or effect. A paragraph menu can split a scene and move the remaining blocks and outgoing choices together.
+4. Switch to **Story map** to connect scenes or adjust their layout. In **Locations**, place a scene on a map image. The paths on the map follow your choices.
+5. Press **Play** and choose **Check the logbook**. Continue to **Footsteps Below**. Compare the available responses with the route through **Answer the call**. **Inspect path** explains the flags, including choices that are unavailable. Read and export just the route you took.
+6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
+7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
+
+## Organizing a long script
+
+In **Structure**, choose **New group** to create an act, chapter, episode, sequence, quest, conversation or folder. Choose its parent and use **Group existing items** to wrap a contiguous range. A group can contain empty groups while you plan. **Ungroup** keeps every child in place.
+
+Drag a row onto a group to put it inside, or to the upper or lower edge to place it beside that group. **Move to** lets you search for a parent and set the exact position. The synopsis, character list, incoming and outgoing scenes, dialogue count and word count in the details panel refer to the current selection. The fraction in the status column counts final scenes in each group.
+
+- **Read** opens the selected part. Select a different group or a custom range to print or export it to Fountain or FDX with the original scene numbers.
+- **Story map** opens only the selected scenes. Follow a link across the boundary or use the path above the graph to go up a level. Use **Group view** to see a single level of the outline. Open a group to step into it. Each connection shows the number of choices that lead to the next group. Click its row to find the original choices, see their conditions and edit one of them. The full graph, group views and individual scopes keep separate layouts.
+- **Set as start** changes where **Play** begins. Moving a chapter preserves the entry scene and all choice destinations. Deleting the entry scene makes the first remaining scene the new starting point.
+
+Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline. To preserve the full structure when transferring work, use JSON or a portable project.
+
+## Desktop development
+
+Install stable Rust, a current Node.js 24 LTS release with npm, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for the target system. Run the following in the repository root.
+
+```sh
+npm ci
+npm run desktop
+```
+
+Build on the target operating system. Packaging uses the local toolchain. Distribution signing and notarization require separate credentials.
+
+| Platform | Command |
+| --- | --- |
+| Windows | `npm run package -- --bundles nsis` |
+| macOS | `npm run package -- --bundles app,dmg` |
+| Linux | `npm run package -- --bundles deb,appimage` |
+
+The Rust desktop shell embeds the built interface. It stores a SQLite database named `workspace.sqlite3` in the application data directory for `com.plotema.studio`. Set `PLOTEMA_WORKSPACE` to an absolute directory before launching to use a separate local workspace. The desktop app does not require the web server.
+
+## Browser workspace
+
+Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS access, the container configuration and source distribution. A hosted workspace uses its own database. Anyone signed in with the workspace password has access to every project. Concurrent edits use revision checks and a save-as-copy option. Individual permissions, simultaneous text editing and automatic merging are outside this version.
+
+## Working copies and handoffs
+
+| Format | What travels |
+| --- | --- |
+| `.plotema` | Current project including the media it references. Use this to transfer work between machines. |
+| JSON | Project data, stable internal IDs, editorial notes and media references. The media bytes stay in the workspace. |
+| Fountain and FDX | Linear screenplay exchange. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
+| CSV | Production data, cast reports or a translation batch. Review returned translations against source IDs and context before applying. |
+| Actor brief | A text file containing the selected public fields and the character's own dialogue. Check the preview for story spoilers. |
+
+A project export includes only the current revision. Preserve a [database backup](docs/hosting.md) for complete history. The database is unencrypted. Uploaded media remains available to older revisions after removal from the current project. There is no automatic garbage collection. Keep workspace and project files private unless you intend to share their full contents.
+
+The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,000 script blocks and choices combined, 8 MiB of project JSON, 6 MiB per media file and 128 MiB of media per portable bundle. Supported image and audio types are PNG, JPEG, WebP, MP3, WAV and Ogg. Decoding depends on the platform. For model constraints, boolean flag syntax, diagnostic bounds, CSV columns and importer behavior, see the [Rust core contract](crates/core/README.md).
+
+## Editor controls
+
+| Shortcut | Action |
+| --- | --- |
+| Enter / Shift+Enter | Start a new block / insert a line break |
+| Tab | Cycle block type in the script |
+| Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
+| Ctrl+K / Ctrl+H | Search the project / preview replacements |
+| Ctrl+B / Ctrl+J | Toggle the outline / bottom panel |
+| Arrow keys / Home / End | Navigate outline rows while a row has focus |
+| Alt+Up / Alt+Down | Move the focused scene or group among its siblings |
+| Ctrl+Enter | Play from the current scene |
+| Ctrl+S | Save immediately |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
+
+Use Command on macOS. Some browsers reserve shortcuts. The menus provide equivalent actions. Settings include dark and light appearance, writing font and size, and interface language. The default is English. Interface language and dialogue translation are independent.
+
+## Architecture and checks
+
+The [Rust core](crates/core) owns persistence, validation, story analysis, playback and interchange. The [Tauri desktop shell](src-tauri) and [Axum server](crates/server) call that core. The shared [React and TypeScript interface](src) uses the free HeroUI v3 components, Tailwind CSS and the project theme. Domain-specific surfaces include the graph, manuscript and storyline board.
+
+```sh
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+npm run test:unit
+npm run build
+cargo build --locked --release -p plotema-server
+npx playwright install chromium
+npm test
+```
+
+The browser tests use a fresh database and a loopback server on port 18787. Windows uses installed Chrome when it is available at its standard path. After packaging on Windows, run `node tests/desktop.windows.mjs` to check a native launch, persistence and restart in an isolated workspace.
+
+## License
+
+[GNU Affero General Public License, version 3 only](LICENSE). Font notices are included for [Public Sans](public/licenses/public-sans.txt) and [Courier Prime](public/licenses/courier-prime.txt).

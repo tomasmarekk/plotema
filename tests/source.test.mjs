@@ -1,0 +1,47 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { sourceFiles } from "../scripts/source.mjs"
+
+test("distribution includes build inputs and excludes workspace data", () => {
+  const files = sourceFiles(process.cwd())
+  for (const path of [
+    "Dockerfile",
+    ".dockerignore",
+    "scripts/source.mjs",
+    "theme.css",
+    "LICENSE",
+    "Cargo.lock",
+    "package-lock.json",
+    "src/messages.json",
+    "src/main.tsx",
+    "src-tauri/src/main.rs",
+    "crates/core/src/lib.rs",
+    "crates/server/src/main.rs",
+  ])
+    assert.ok(files.includes(path), path)
+  assert.deepEqual(
+    files.filter((f) => f.startsWith("docs/")),
+    ["docs/hosting.md"],
+  )
+  assert.ok(
+    files.every(
+      (f) => !/^(.git\/|data\/|dist\/|target\/|node_modules\/)|\.(log|db|phc|sqlite3|key|pem)$/i.test(f),
+    ),
+  )
+})
+
+test("archives accept only named regular files and fail on broad rules", () => {
+  mkdirSync("target", { recursive: true })
+  const dir = mkdtempSync("target/source-check-")
+  mkdirSync(join(dir, "src"))
+  writeFileSync(join(dir, "NOTICE"), "public")
+  writeFileSync(join(dir, "extra.txt"), "excluded")
+  for (const rule of ["!**", "!src/**", "!../NOTICE", "!src", "!./NOTICE", "!NOTICE\n!NOTICE"]) {
+    writeFileSync(join(dir, ".dockerignore"), "**\n" + rule + "\n")
+    assert.throws(() => sourceFiles(dir))
+  }
+  writeFileSync(join(dir, ".dockerignore"), "**\n!NOTICE\n")
+  assert.deepEqual(sourceFiles(dir), ["NOTICE"])
+})

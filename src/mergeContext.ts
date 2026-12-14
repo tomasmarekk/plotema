@@ -1,0 +1,787 @@
+import type { Key, Translate } from "./i18n"
+import type { MergeConflict } from "./mergeModel"
+import type { Asset, Block, Choice, Project, Scene, WorldKind, WorldLink } from "./model"
+import { number } from "./model.ts"
+import { groupIndex, outlineTree } from "./outline.ts"
+import { choiceLabels, types, valueLabel, variableIndex } from "./stateModel.ts"
+import { worldKindKeys } from "./worldModel.ts"
+
+export type MergeDescription = {
+  title: string
+  field: string
+  subtitle: string
+  previous?: string
+  next?: string
+  base: string
+  local: string
+  latest: string
+  sceneId?: string
+  lineId?: string
+  order?: number
+  baseAsset?: Asset
+  localAsset?: Asset
+  latestAsset?: Asset
+}
+
+const collections: Record<string, Key> = {
+  scenes: "scene",
+  outline: "outline",
+  children: "outline",
+  blocks: "line",
+  choices: "choices",
+  characters: "character",
+  assets: "file",
+  locations: "location",
+  relationships: "castRelation",
+  variables: "ruleVariable",
+  storylines: "arcOne",
+  beats: "arcBeats",
+  templates: "worldTemplate",
+  entries: "worldEntry",
+  fields: "wtFields",
+  options: "varOptions",
+  links: "worldLinks",
+}
+const fields: Record<string, Key> = {
+  title: "title",
+  name: "name",
+  heading: "heading",
+  section: "section",
+  status: "status",
+  description: "description",
+  summary: "synopsis",
+  synopsis: "synopsis",
+  notes: "notes",
+  color: "color",
+  kind: "type",
+  startSceneId: "start",
+  text: "text",
+  speaker: "speakerLabel",
+  meta: "production",
+  voice: "voice",
+  listener: "listener",
+  direction: "direction",
+  assignee: "assignee",
+  tags: "tags",
+  translations: "translation",
+  label: "choiceLabel",
+  target: "target",
+  condition: "condition",
+  effect: "effect",
+  logic: "mapConnections",
+  mode: "ruleMatch",
+  tests: "tests",
+  effects: "effects",
+  castIds: "sceneCast",
+  storylineIds: "storylines",
+  locationId: "location",
+  sceneId: "arcLinked",
+  pin: "position",
+  assetIds: "assets",
+  mapId: "floorplan",
+  cover: "image",
+  portrait: "image",
+  mime: "format",
+  hash: "file",
+  profile: "castProfile",
+  arc: "castArc",
+  role: "castRole",
+  aliases: "castAliases",
+  age: "castAge",
+  gender: "castGender",
+  occupation: "castOccupation",
+  goals: "castGoals",
+  conflict: "castConflict",
+  backstory: "castBackstory",
+  personality: "castPersonality",
+  actor: "castActor",
+  pronunciation: "castPronunciation",
+  value: "castValue",
+  from: "outgoing",
+  to: "incoming",
+  min: "varMinimum",
+  max: "varMaximum",
+  initial: "initialValue",
+  templateId: "worldTemplate",
+  values: "wtFields",
+  world: "world",
+  $order: "position",
+  $parent: "parentGroup",
+  $scene: "scene",
+  $logic: "varUsage",
+  $references: "usage",
+  $file: "file",
+  $values: "wtFields",
+  $pins: "floorplan",
+}
+const targets: Record<string, string> = {
+  speaker: "characters",
+  listener: "characters",
+  from: "characters",
+  to: "characters",
+  castIds: "characters",
+  target: "scenes",
+  startSceneId: "scenes",
+  sceneId: "scenes",
+  $scene: "scenes",
+  $parent: "outline",
+  locationId: "locations",
+  storylineIds: "storylines",
+  assetIds: "assets",
+  mapId: "assets",
+  portrait: "assets",
+  cover: "assets",
+  templateId: "templates",
+}
+const kinds: Record<WorldKind, string> = {
+  character: "characters",
+  scene: "scenes",
+  storyline: "storylines",
+  variable: "variables",
+  location: "locations",
+  entry: "entries",
+}
+// A scene header precedes its paragraphs and choices. Both lists together
+// contain at most 100,000 rows, so a deleted line retains its original slot.
+const sceneStride = 200_010
+const choiceOffset = 100_003
+const enumKeys: Record<string, Key> = {
+  draft: "draft",
+  review: "review",
+  final: "final",
+  pending: "pending",
+  recorded: "recorded",
+  pickup: "pickup",
+  action: "action",
+  dialogue: "dialogue",
+  parenthetical: "parenthetical",
+  transition: "transition",
+  all: "allTests",
+  any: "anyTests",
+  ...types,
+  text: "text",
+  paragraph: "wtParagraph",
+  list: "varEnum",
+  folder: "folder",
+  chapter: "chapter",
+  act: "act",
+  episode: "episode",
+  sequence: "sequence",
+  quest: "quest",
+  conversation: "conversation",
+}
+const text = (value: unknown) => (typeof value === "string" ? value : "")
+const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ")
+const clip = (value: string, limit = 180) => {
+  const part = value.slice(0, limit).replace(/\s+/gu, " ").trim()
+  return value.length <= limit ? part : part.replace(/[\uD800-\uDBFF]$/u, "") + "…"
+}
+const byId = <T extends { id: string }>(values: T[] = []) => new Map(values.map((value) => [value.id, value]))
+const point = (x: number, y: number) =>
+  [x, y].map((n) => Math.round(n * 1_000_000) / 10_000 + "%").join(" × ")
+const fingerprint = (hash: string) => (hash.length > 20 ? hash.slice(0, 12) + "…" + hash.slice(-6) : hash)
+type Position = { scene: Scene; index: number }
+type Path = ReturnType<typeof classify>
+
+// IDs and user-defined field names can themselves be words such as "status" or "choices".
+// Interpret a path by its structure, never by scanning all of its segments.
+function classify(raw: string[]) {
+  let path = raw[0] === "world" && raw.length > 1 ? raw.slice(1) : raw
+  // The result comparison walks the nested outline. Rust paths already start with the owning group.
+  while (path[0] === "outline" && path[2] === "children" && path[3] && path[3] !== "$order")
+    path = ["outline", ...path.slice(3)]
+  const [area, id, sub, item, inner, detail] = path
+  const key = path.at(-1) ?? ""
+  let collection = area
+  let depth = 2
+  if (
+    (area === "scenes" && (sub === "blocks" || sub === "choices")) ||
+    (area === "storylines" && sub === "beats") ||
+    (area === "entries" && sub === "links") ||
+    (area === "templates" && sub === "fields") ||
+    (area === "outline" && sub === "children")
+  ) {
+    collection = sub
+    depth = 4
+    if (area === "templates" && inner === "options") {
+      collection = inner
+      depth = 6
+    }
+  }
+  const whole = key !== "$order" && path.length === depth
+  const list = path.at(-2)
+  if (key === "$order" && (list === "assetIds" || list === "castIds" || list === "storylineIds"))
+    collection = targets[list]
+  return { path, area, id, sub, item, inner, detail, key, collection, whole }
+}
+
+function version(project: Project, t: Translate) {
+  const cast = byId(project.characters),
+    assets = byId(project.assets),
+    locations = byId(project.locations)
+  const arcs = byId(project.storylines),
+    relations = byId(project.relationships),
+    variables = variableIndex(project.variables)
+  const entries = byId(project.world?.entries),
+    templates = byId(project.world?.templates)
+  const scenes = new Map<string, { scene: Scene; index: number }>()
+  const blocks = new Map<string, Position>(),
+    choices = new Map<string, Position>()
+  const groups = new Map<string, ReturnType<typeof groupIndex>[number]>()
+  const sections = new Map<string, string>()
+  const beats = new Map<string, string>()
+  const links = new Map<string, string>()
+  for (const arc of arcs.values()) for (const beat of arc.beats) beats.set(arc.id + ":" + beat.id, beat.title)
+  for (const entry of entries.values())
+    for (const link of entry.links) links.set(entry.id + ":" + link.kind + ":" + link.target, link.label)
+  for (const entry of groupIndex(outlineTree(project))) {
+    groups.set(entry.group.id, entry)
+    const section = clip(entry.path.join(" › "))
+    for (const child of entry.group.children) if (child.type === "scene") sections.set(child.id, section)
+  }
+  project.scenes.forEach((scene, index) => {
+    scenes.set(scene.id, { scene, index })
+    scene.blocks.forEach((b, index) => blocks.set(b.id, { scene, index }))
+    scene.choices.forEach((c, index) => choices.set(c.id, { scene, index }))
+  })
+  const character = (id: string) => cast.get(id)?.name
+  function sceneTitle(id: string) {
+    const found = scenes.get(id)
+    return found && join(number(found.index), found.scene.title)
+  }
+  function blockCaption(b: Block) {
+    return join(character(b.speaker) || t(b.kind), clip(b.text))
+  }
+  function choiceCaption(c: Choice, logic = false) {
+    const target = sceneTitle(c.target) ?? t("end")
+    const first = (clip(c.label) || t("continue")) + " → " + target
+    if (!logic) return first
+    const { condition, effect } = choiceLabels(c, variables, t)
+    return join(first, condition, effect)
+  }
+  function relationName(id: string) {
+    const r = relations.get(id)
+    return r && [character(r.from), r.label, character(r.to)].filter(Boolean).join(" → ")
+  }
+  function entryField(id: string, key: string) {
+    const owner = entries.get(id)
+    return owner && templates.get(owner.templateId)?.fields.find((f) => f.id === key)
+  }
+  function customValue(id: string, key: string, raw: unknown) {
+    const definition = entryField(id, key)
+    if (definition?.kind === "list")
+      return definition.options?.find((o) => o.id === raw)?.name ?? t("wtUnset")
+    if (typeof raw === "boolean") return t(raw ? "onValue" : "offValue")
+    return raw == null ? "" : String(raw)
+  }
+  function linkName(kind: WorldKind, target: string, label?: string) {
+    const name = reference(kinds[kind], target)
+    return join(label, t(worldKindKeys[kind]), name)
+  }
+  function reference(area: string, id: string, p?: Path): string | undefined {
+    if (!id) return undefined
+    switch (area) {
+      case "scenes":
+        return sceneTitle(id.replace(/^scene:/, ""))
+      case "outline":
+      case "children": {
+        if (id.startsWith("scene:")) return sceneTitle(id.slice(6))
+        return groups.get(id.replace(/^group:/, ""))?.group.title ?? sceneTitle(id)
+      }
+      case "blocks": {
+        const pos = blocks.get(id)
+        return pos && blockCaption(pos.scene.blocks[pos.index])
+      }
+      case "choices": {
+        const pos = choices.get(id)
+        return pos && choiceCaption(pos.scene.choices[pos.index])
+      }
+      case "characters":
+        return character(id)
+      case "locations":
+        return locations.get(id)?.name
+      case "assets":
+        return assets.get(id)?.name
+      case "storylines":
+        return arcs.get(id)?.title
+      case "beats":
+        return beats.get(p?.id + ":" + id)
+      case "relationships":
+        return relationName(id)
+      case "variables":
+        return variables.get(id)?.name
+      case "templates":
+        return templates.get(id)?.name
+      case "entries":
+        return entries.get(id)?.name
+      case "fields":
+        return templates.get(p?.id ?? "")?.fields.find((f) => f.id === id)?.name
+      case "options":
+        return templates
+          .get(p?.id ?? "")
+          ?.fields.find((f) => f.id === p?.item)
+          ?.options?.find((o) => o.id === id)?.name
+      case "links": {
+        const [kind, target] = id.split(":")
+        if (!Object.hasOwn(kinds, kind)) return
+        return linkName(kind as WorldKind, target, links.get(p?.id + ":" + id))
+      }
+    }
+  }
+
+  // Build incoming references lazily. Most merges only change text. A deletion
+  // review can request the same target many times, so cap stored excerpts too.
+  let incoming: Map<string, { rows: string[]; count: number }> | undefined
+  function usage(area: string, id: string) {
+    if (!incoming) {
+      const index = new Map<string, { rows: string[]; count: number }>()
+      function add(target: string, key: string | undefined, caption: () => string) {
+        if (!key) return
+        const entry = index.get(target + ":" + key) ?? { rows: [], count: 0 }
+        if (entry.count++ < 8) entry.rows.push(clip(caption(), 240))
+        index.set(target + ":" + key, entry)
+      }
+      const media = (ids: string[] | undefined, label: string) =>
+        ids?.forEach((key) => add("assets", key, () => label))
+      for (const { group } of groups.values())
+        for (const child of group.children) {
+          add("outline", group.id, () => reference("outline", child.type + ":" + child.id) ?? "")
+        }
+      for (const scene of project.scenes) {
+        const name = sceneTitle(scene.id)!
+        media(scene.assetIds, name)
+        add("locations", scene.locationId, () => join(name, scene.pin && point(scene.pin.x, scene.pin.y)))
+        scene.castIds?.forEach((c) => add("characters", c, () => join(name, t("sceneCast"))))
+        scene.storylineIds?.forEach((a) => add("storylines", a, () => name))
+        for (const b of scene.blocks) {
+          add("characters", b.speaker, () => join(name, t("speakerLabel"), b.text))
+          add("characters", b.meta?.listener, () => join(name, t("listener"), b.text))
+        }
+        for (const c of scene.choices) {
+          add("scenes", c.target, () => join(name, choiceCaption(c)))
+          if (c.logic)
+            for (const v of new Set([...c.logic.tests, ...c.logic.effects].map((r) => r.variable))) {
+              add("variables", v, () => join(name, choiceCaption(c, true)))
+            }
+        }
+      }
+      add("scenes", project.startSceneId, () => t("start"))
+      for (const r of relations.values()) {
+        add("characters", r.from, () => relationName(r.id)!)
+        add("characters", r.to, () => relationName(r.id)!)
+      }
+      for (const c of cast.values()) {
+        media(c.profile?.assetIds, c.name)
+        add("assets", c.profile?.portrait, () => join(c.name, t("image")))
+      }
+      for (const l of locations.values()) {
+        media(l.assetIds, l.name)
+        add("assets", l.mapId, () => join(l.name, t("floorplan")))
+      }
+      for (const a of arcs.values())
+        for (const b of a.beats) add("scenes", b.sceneId, () => join(a.title, b.title))
+      for (const e of entries.values()) {
+        media(e.assetIds, e.name)
+        add("assets", e.cover, () => join(e.name, t("image")))
+        add("templates", e.templateId, () => e.name)
+        for (const l of e.links) add(kinds[l.kind], l.target, () => join(e.name, l.label))
+      }
+      incoming = index
+    }
+    const result = incoming.get(area + ":" + id)
+    return (
+      result &&
+      [...result.rows, result.count > result.rows.length ? "… +" + (result.count - result.rows.length) : ""]
+        .filter(Boolean)
+        .join("\n")
+    )
+  }
+  return {
+    project,
+    cast,
+    assets,
+    variables,
+    locations,
+    entries,
+    scenes,
+    groups,
+    sections,
+    blocks,
+    choices,
+    blockCaption,
+    choiceCaption,
+    reference,
+    entryField,
+    customValue,
+    linkName,
+    usage,
+  }
+}
+type Version = ReturnType<typeof version>
+
+// Show changed references first, even when the affected scene or entry would
+// otherwise fall outside the excerpt. Build each index at most once.
+function relatedRows(versions: Version[], t: Translate) {
+  type Rows = Map<string, Map<string, string>>
+  const cache = new Map<string, Map<Version, Rows>>()
+  function index(v: Version, key: string) {
+    const groups: Rows = new Map()
+    function add(owner: string, id: string, value: string) {
+      const rows = groups.get(owner) ?? new Map()
+      rows.set(id, value)
+      groups.set(owner, rows)
+    }
+    if (key === "$pins") {
+      for (const { scene } of v.scenes.values())
+        if (scene.locationId) {
+          const pin = scene.pin
+          add(
+            scene.locationId,
+            scene.id,
+            join(v.reference("scenes", scene.id), pin ? point(pin.x, pin.y) : t("wtUnset")),
+          )
+        }
+    } else if (key === "$logic") {
+      for (const { scene } of v.scenes.values())
+        for (const choice of scene.choices) {
+          if (!choice.logic) continue
+          const caption = join(v.reference("scenes", scene.id), v.choiceCaption(choice, true))
+          for (const clause of [...choice.logic.tests, ...choice.logic.effects])
+            add(clause.variable, choice.id, caption)
+        }
+    } else if (key === "scenes") {
+      // The comparison stores lines separately from the scene record.
+      for (const { scene } of v.scenes.values()) {
+        for (const line of scene.blocks) add(scene.id, line.id, v.blockCaption(line))
+        for (const choice of scene.choices) add(scene.id, choice.id, v.choiceCaption(choice, true))
+      }
+    } else {
+      for (const e of v.entries.values()) {
+        const values = Object.entries(e.values).map(([field, raw]) =>
+          join(v.entryField(e.id, field)?.name, v.customValue(e.id, field, raw)),
+        )
+        add(e.templateId, e.id, join(e.name, values.join(", ")))
+      }
+    }
+    return groups
+  }
+  return (key: string, id: string, v: Version) => {
+    if (!cache.has(key)) cache.set(key, new Map(versions.map((side) => [side, index(side, key)])))
+    const maps = cache.get(key)!
+    const rows = maps.get(v)?.get(id)
+    if (!rows) return ""
+    const changed: string[] = [],
+      rest: string[] = []
+    for (const [owner, value] of rows) {
+      const different = versions.some((side) => maps.get(side)?.get(id)?.get(owner) !== value)
+      const list = different ? changed : rest
+      if (list.length < 12) list.push(clip(value, 480))
+    }
+    const summary = [...changed, ...rest].slice(0, 12)
+    if (summary.length < rows.size) summary.push("… +" + (rows.size - summary.length))
+    return summary.join("\n")
+  }
+}
+
+function label(p: Path, t: Translate, v: Version): string {
+  const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (key === "$order") return join(t(collections[collection] ?? "outline"), t("position"))
+  if (whole) return t(collections[collection] ?? "changes")
+  if (area === "entries" && sub === "values" && item) return v.entryField(p.id, item)?.name ?? t("wtField")
+  if (area === "entries" && sub === "links" && key === "label") return t("worldRelation")
+  if (area === "relationships" && key === "label") return t("castRelation")
+  if (area === "characters" && sub === "profile") {
+    if (key === "voice") return t("castVoiceDirection")
+    if (key === "notes") return t("castPrivateNotes")
+    if (key === "fields") return t("castFields")
+  }
+  if (area === "scenes" && sub === "blocks") {
+    if (inner === "meta" && detail === "translations" && path[6])
+      return join(t("translation"), path[6], path.length > 7 ? t(fields[key] ?? "text") : "")
+    if (key === "kind") return t("block")
+  }
+  if (key === "logic") return join(t("tests"), t("effects"))
+  if (key === "x" || key === "y") return join(t("position"), key.toUpperCase())
+  if (key === "bytes") return "B"
+  return t(
+    Object.hasOwn(fields, key) ? fields[key] : Object.hasOwn(collections, key) ? collections[key] : "changes",
+  )
+}
+
+function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "base" | "local" | "latest"> {
+  const { area, id, sub, item, inner, key, collection, whole } = p
+  const base = { field: label(p, t, v), title: t("script"), subtitle: "", order: Number.MAX_SAFE_INTEGER }
+  if (area === "scenes") {
+    const isChoice = sub === "choices"
+    const pos = isChoice ? v.choices.get(item) : sub === "blocks" ? v.blocks.get(item) : undefined
+    const location = v.scenes.get(pos?.scene.id ?? id)
+    if (!location) return { ...base, title: t("scenes"), order: -1 }
+    const { scene, index } = location
+    const section = v.sections.get(scene.id) ?? scene.section
+    const current = {
+      ...base,
+      title: v.reference("scenes", scene.id)!,
+      subtitle: section ?? "",
+      sceneId: scene.id,
+      order: index * sceneStride,
+    }
+    if (!pos) {
+      if (key === "$order" && isChoice) current.order += choiceOffset - 1
+      return current
+    }
+    const i = pos.index
+    const block = scene.blocks[i],
+      choice = scene.choices[i]
+    const speaker = !isChoice && (v.cast.get(block.speaker)?.name || t(block.kind))
+    const excerpt = isChoice
+      ? key === "label"
+        ? (v.reference("scenes", choice.target) ?? t("end"))
+        : v.choiceCaption(choice)
+      : inner === "text"
+        ? ""
+        : block.text
+    const neighbour = (index: number) => {
+      if (isChoice && index >= 0) return scene.choices[index] && v.choiceCaption(scene.choices[index])
+      const row = isChoice ? scene.blocks.at(-1) : scene.blocks[index]
+      return row && v.blockCaption(row)
+    }
+    return {
+      ...current,
+      lineId: item,
+      order: current.order + (isChoice ? choiceOffset : 1) + i,
+      subtitle: join(
+        section,
+        t(isChoice ? "choices" : "line") + " " + (i + 1),
+        speaker || "",
+        clip(excerpt, 100),
+      ),
+      previous: neighbour(i - 1),
+      next: neighbour(i + 1),
+    }
+  }
+  if (area === "outline") {
+    const scene = v.scenes.get(id)
+    if (scene && !v.groups.has(id))
+      return {
+        ...base,
+        title: v.reference("scenes", id)!,
+        subtitle: t("outline"),
+        sceneId: id,
+        order: scene.index * sceneStride,
+      }
+    const entry = v.groups.get(id)
+    return entry
+      ? {
+          ...base,
+          title: entry.group.title,
+          subtitle: join(entry.path.slice(0, -1).join(" › "), t(entry.group.kind)),
+          order: entry.start * sceneStride - 0.5,
+        }
+      : { ...base, title: t("outline"), order: -1 }
+  }
+  if (p.path.length === 1) return { ...base, title: v.project.title, subtitle: t("script"), order: -2 }
+  const name = v.reference(area, id, p)
+  const detail =
+    collection !== area && key !== "$order"
+      ? v.reference(collection, p.path[collection === "options" ? 5 : 3], p)
+      : undefined
+  const template =
+    area === "entries" ? v.reference("templates", v.entries.get(id)?.templateId ?? "") : undefined
+  const parent = collection === "options" ? v.reference("fields", item, p) : undefined
+  const category = Object.hasOwn(collections, area) ? t(collections[area]) : t("script")
+  return {
+    ...base,
+    title: name || category,
+    subtitle: join(
+      name ? category : "",
+      template,
+      parent,
+      detail,
+      whole && sub === "beats" ? t("arcBeats") : "",
+    ),
+  }
+}
+
+// Show where competing orders actually diverge, even in a long scene list.
+function firstDifference(c: MergeConflict) {
+  const lists = [c.base, c.local, c.latest].filter(Array.isArray)
+  if (lists.length < 2 || !lists.some((list) => list.length > 20)) return 0
+  const longest = lists.reduce((a, b) => (a.length > b.length ? a : b))
+  return Math.max(
+    0,
+    longest.findIndex((value, i) => lists.some((list) => list[i] !== value)),
+  )
+}
+function render(
+  c: MergeConflict,
+  p: Path,
+  value: unknown,
+  v: Version,
+  t: Translate,
+  focus: number,
+  related: ReturnType<typeof relatedRows>,
+): string {
+  if (value == null) return ""
+  if (c.editable && typeof value === "string") return value
+  const { area, id, item, sub, key, collection } = p
+  function ref(area: string, id: string) {
+    return v.reference(area, id, p) ?? t("wtUnset")
+  }
+  function display(value: unknown, field: string, level = 0): string {
+    if (value == null) return ""
+    if (typeof value === "boolean") return t(value ? "onValue" : "offValue")
+    if (typeof value === "number") {
+      if (field === "bytes") return value + " B"
+      const variable = field === "initial" ? v.variables.get(id) : undefined
+      return variable ? valueLabel(variable, value, t) : String(value)
+    }
+    if (typeof value === "string") {
+      if (!value) return field === "$parent" ? t("groupRoot") : ""
+      if (field === "hash") return fingerprint(value)
+      if (field === "$order") return ref(collection, value)
+      if (Object.hasOwn(targets, field)) return ref(targets[field], value)
+      if (
+        (field === "status" ||
+          field === "kind" ||
+          field === "mode" ||
+          (field === "voice" && area === "scenes")) &&
+        Object.hasOwn(enumKeys, value)
+      )
+        return t(enumKeys[value])
+      return value
+    }
+    if (Array.isArray(value)) {
+      const ordered = field === "$order"
+      const start = level === 0 ? Math.max(0, Math.min(focus - 3, value.length - 20)) : 0
+      const end = Math.min(start + 20, value.length)
+      const rows = value.slice(start, end).map((child, i) => {
+        const caption = clip(display(child, field, level + 1), 240)
+        return ordered ? start + i + 1 + ". " + caption : caption
+      })
+      if (start > 0) rows.unshift("… +" + start)
+      if (end < value.length) rows.push("… +" + (value.length - end))
+      return rows.join(ordered || rows.length > 3 ? "\n" : " · ")
+    }
+    if (typeof value !== "object") return ""
+    const record = value as Record<string, unknown>
+    if (field === "links" && Object.hasOwn(kinds, text(record.kind))) {
+      const l = value as WorldLink
+      return v.linkName(l.kind, l.target, l.label)
+    }
+    if (field === "fields" && area === "characters") return join(text(record.name), text(record.value))
+    if (field === "values")
+      return Object.entries(record)
+        .map(([fieldId, raw]) => join(v.entryField(id, fieldId)?.name, v.customValue(id, fieldId, raw)))
+        .join("\n")
+    if (field === "translations")
+      return Object.entries(record)
+        .map(([locale, raw]) => join(locale, display(raw, "translation", level + 1)))
+        .join("\n")
+    if (field === "pin" && typeof record.x === "number" && typeof record.y === "number")
+      return point(record.x, record.y)
+    if (field === "choices" && typeof record.id === "string") {
+      const pos = v.choices.get(record.id)
+      if (pos) return v.choiceCaption(pos.scene.choices[pos.index], true)
+    }
+    if (record.type === "scene") return ref("scenes", text(record.id))
+    const rows: string[] = []
+    for (const [name, raw] of Object.entries(record)) {
+      if (name === "id" || name === "type" || raw == null || raw === "") continue
+      if (name === "blocks" || name === "choices" || name === "children") {
+        if (Array.isArray(raw) && raw.length)
+          rows.push(join(t(collections[name]), String(raw.length), clip(display(raw[0], name, level + 1))))
+        continue
+      }
+      const description = display(raw, name, level + 1)
+      if (!description) continue
+      const key = Object.hasOwn(fields, name)
+        ? fields[name]
+        : Object.hasOwn(collections, name)
+          ? collections[name]
+          : undefined
+      const caption =
+        name === "label" && field === "relationships"
+          ? "castRelation"
+          : name === "voice" && area === "characters"
+            ? "castVoiceDirection"
+            : key
+      rows.push(join(caption ? t(caption) : "", description))
+    }
+    return rows.join("\n")
+  }
+  if (area === "entries" && sub === "values" && item) return v.customValue(id, item, value)
+  if (key === "$file") {
+    const file = value as Asset
+    const hash = fingerprint(text(file.hash))
+    return join(file.name, file.mime, file.bytes != null ? file.bytes + " B" : "", hash)
+  }
+  if (key === "$pins" || key === "$values") {
+    const entry = value as Record<string, unknown>
+    const content = key === "$pins" ? display(entry.mapId, "mapId") : display(entry.fields, "fields")
+    const rows = related(key, id, v)
+    return [content || t("wtUnset"), rows && t("usage"), rows].filter(Boolean).join("\n")
+  }
+  if (
+    area === "scenes" &&
+    sub === "choices" &&
+    (p.whole || key === "logic" || key === "tests" || key === "effects")
+  ) {
+    const pos = v.choices.get(item)
+    if (pos) {
+      const choice = pos.scene.choices[pos.index]
+      if (p.whole) return v.choiceCaption(choice, true)
+      const { condition, effect } = choiceLabels(choice, v.variables, t)
+      return key === "tests" ? condition : key === "effects" ? effect : join(condition, effect)
+    }
+  }
+  if (key === "$logic") {
+    const { kind, initial, min, max, options } = value as Record<string, unknown>
+    const rows = related(key, id, v)
+    return [display({ kind, initial, min, max, options }, "variables"), rows && t("usage"), rows]
+      .filter(Boolean)
+      .join("\n")
+  }
+  const content = display(value, p.whole || key === "$references" ? collection : key)
+  if (key !== "$references") return content
+  const lines = area === "scenes" ? related(area, id, v) : ""
+  const used = v.usage(area, id)
+  return [content, lines, used && t("usage"), used].filter(Boolean).join("\n")
+}
+
+function assetFor(p: Path, value: unknown, v: Version) {
+  if (value == null || p.sub === "values") return
+  if (p.area === "assets" && p.id !== "$order") return v.assets.get(p.id)
+  if (p.key === "$pins" && p.area === "locations") return v.assets.get(v.locations.get(p.id)?.mapId ?? "")
+  if (p.key === "assetIds" && Array.isArray(value) && value.length === 1) return v.assets.get(value[0])
+  if (p.key === "mapId" || p.key === "cover" || p.key === "portrait") return v.assets.get(text(value))
+}
+
+export function mergeContext(base: Project, local: Project, latest: Project, t: Translate) {
+  const original = version(base, t)
+  const mine = local === base ? original : version(local, t)
+  const theirs = latest === base ? original : latest === local ? mine : version(latest, t)
+  const versions = [...new Set([mine, theirs, original])]
+  const related = relatedRows(versions, t)
+  return (c: MergeConflict): MergeDescription => {
+    const p = classify(c.path)
+    // A split can move a paragraph while its original scene still exists.
+    const active =
+      versions.find((v) => {
+        if (p.area === "scenes" && p.item && p.item !== "$order") {
+          if (p.sub === "blocks") return v.blocks.has(p.item)
+          if (p.sub === "choices") return v.choices.has(p.item)
+        }
+        return !!p.id && !!v.reference(p.area, p.id, p)
+      }) ?? mine
+    const focus = firstDifference(c)
+    return {
+      ...context(p, active, t),
+      base: render(c, p, c.base, original, t, focus, related),
+      local: render(c, p, c.local, mine, t, focus, related),
+      latest: render(c, p, c.latest, theirs, t, focus, related),
+      baseAsset: assetFor(p, c.base, original),
+      localAsset: assetFor(p, c.local, mine),
+      latestAsset: assetFor(p, c.latest, theirs),
+    }
+  }
+}

@@ -32,21 +32,21 @@ import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
 type View = Opened & { instance: number }
-type Board = { view?: View; notice?: Key; recovery?: Project; comments?: string }
+type Board = { view?: View; notice?: Key; recovery?: Project; comments?: string; wording?: string }
 
 export function ManagedStudio({ user, settings }: Props) {
   const t = useT()
   const counter = useRef(0)
-  const [{ view, notice, recovery, comments }, set] = useState<Board>({})
+  const [{ view, notice, recovery, comments, wording }, set] = useState<Board>({})
   useEffect(() => {
-    if (!recovery && !comments) return
+    if (!recovery && !comments && !wording) return
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = true
     }
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
-  }, [recovery, comments])
+  }, [recovery, comments, wording])
   function enter(next: Opened) {
     set({ view: { ...next, instance: ++counter.current } })
   }
@@ -54,7 +54,19 @@ export function ManagedStudio({ user, settings }: Props) {
     return (
       <>
         <Projects user={user} settings={settings} enter={enter} notice={notice} dismiss={() => set({})} />
-        {comments ? (
+        {wording ? (
+          <Popup
+            title={t("accessChanged")}
+            button={t("mergeDownload")}
+            close={() => set({ notice, recovery, comments })}
+            submit={async () => {
+              await download(t("mergeCustom"), "txt", wording)
+              set({ notice, recovery, comments })
+            }}
+          >
+            <p>{t("mergeRecover")}</p>
+          </Popup>
+        ) : comments ? (
           <Popup
             title={t("accessChanged")}
             button={t("accessNotes")}
@@ -84,13 +96,18 @@ export function ManagedStudio({ user, settings }: Props) {
       </>
     )
   const { project, access, instance } = view
-  function check(next: Access | null, local?: Project, notes?: string) {
+  function check(next: Access | null, local?: Project, notes?: string, custom?: string) {
     set((previous) => {
       const current = previous.view
       if (current?.instance !== instance || current.access === next) return previous
       if (next && current.access !== "reviewer" && next !== "reviewer")
         return { view: { ...current, access: next } }
-      return { notice: next ? "accessChanged" : "forbidden", recovery: local, comments: notes }
+      return {
+        notice: next ? "accessChanged" : "forbidden",
+        recovery: local,
+        comments: notes,
+        wording: custom,
+      }
     })
   }
   if (access === "reviewer")

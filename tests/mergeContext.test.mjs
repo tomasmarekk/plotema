@@ -1,0 +1,396 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mergeContext } from "../src/mergeContext.ts"
+import { resultChanges } from "../src/mergeModel.ts"
+import { makeProject, makeScene, makeChoice } from "../src/model.ts"
+
+const t = (key) => key
+const conflict = (path, base, local, latest, kind = "value", editable = false) => ({
+  id: "case",
+  path,
+  base,
+  local,
+  latest,
+  kind,
+  editable,
+})
+const line = ["scenes", "dock", "blocks", "reply"]
+const choice = ["scenes", "dock", "choices", "go"]
+function project() {
+  const p = makeProject("The ferry", "Pier")
+  const [dock] = p.scenes
+  dock.id = "dock"
+  dock.blocks = [
+    { id: "call", kind: "dialogue", speaker: "actor", text: "Hello." },
+    { id: "aside", kind: "parenthetical", speaker: "", text: "quietly" },
+    { id: "reply", kind: "dialogue", speaker: "pilot", text: "Hear that?", meta: { listener: "actor" } },
+    { id: "horn", kind: "action", speaker: "", text: "A horn sounds." },
+  ]
+  dock.choices = [
+    {
+      ...makeChoice("city", "Go ashore"),
+      id: "go",
+      logic: {
+        mode: "all",
+        tests: [{ variable: "fare", op: "eq", value: 1 }],
+        effects: [{ variable: "lights", op: "toggle", value: 0 }],
+      },
+    },
+  ]
+  p.scenes.push({ ...makeScene("City"), id: "city" })
+  p.outline = [
+    {
+      id: "act",
+      type: "group",
+      title: "Opening",
+      kind: "act",
+      summary: "",
+      children: [
+        {
+          id: "port",
+          type: "group",
+          title: "Harbour",
+          kind: "chapter",
+          summary: "",
+          children: [{ id: "dock", type: "scene" }],
+        },
+        { id: "city", type: "scene" },
+      ],
+    },
+  ]
+  p.characters = [
+    { id: "actor", name: "Rae" },
+    { id: "pilot", name: "Jules" },
+  ]
+  p.variables = [
+    { id: "fare", name: "Fare", kind: "enum", options: ["Free", "Paid"], initial: 0 },
+    { id: "lights", name: "Lights", kind: "switch", initial: 0 },
+  ]
+  return p
+}
+
+test("line review follows a split, keeps cue context and preserves editable text verbatim", () => {
+  const base = project(),
+    local = structuredClone(base)
+  const [dock, city] = local.scenes
+  city.blocks = dock.blocks.splice(1)
+  local.characters[1].name = "Jean"
+  const show = mergeContext(base, local, base, t)
+  const words = "  Wait.\r\n" + "rain ".repeat(150) + "\n"
+  const result = show(conflict([...line, "text"], "Hear that?", words, "No.", "value", true))
+  assert.equal(result.local, words)
+  assert.equal(result.sceneId, "city")
+  assert.equal(result.lineId, "reply")
+  assert.equal(result.title, "02 · City")
+  assert.match(result.subtitle, /Opening.*line 2.*Jean/)
+  assert.match(result.previous, /quietly/)
+  assert.match(result.next, /A horn sounds/)
+  assert.ok(result.order > show(conflict(["scenes", "dock", "notes"], "", "left", "right")).order)
+  assert.ok(result.order < show(conflict(["scenes", "city", "blocks", "horn", "text"], "a", "b", "c")).order)
+  const movement = show(conflict([...line, "$scene"], "dock", "city", "dock"))
+  assert.equal(movement.local, "02 · City")
+  assert.equal(movement.latest, "01 · Pier")
+})
+
+test("metadata, translations and characters keep their own field semantics", () => {
+  const p = project(),
+    show = mergeContext(p, p, p, t)
+  const status = show(
+    conflict([...line, "meta", "translations", "es-MX", "status"], "draft", "review", "final"),
+  )
+  assert.match(status.field, /translation.*es-MX.*status/)
+  assert.match(status.subtitle, /Opening › Harbour.*Jules.*Hear that/)
+  assert.equal(status.local, "review")
+  assert.equal(show(conflict([...line, "meta", "listener"], "actor", "pilot", null)).local, "Jules")
+  const voice = show(conflict(["characters", "pilot", "profile", "voice"], null, "recorded", "review"))
+  assert.equal(voice.title, "Jules")
+  assert.equal(voice.field, "castVoiceDirection")
+  assert.equal(voice.base, "")
+  assert.equal(
+    show(conflict(["characters", "actor", "profile", "goals"], null, "One", "Two")).field,
+    "castGoals",
+  )
+  const word = show(
+    conflict(
+      [...line, "meta", "translations", "es-MX"],
+      null,
+      { text: "Listen.", status: "final" },
+      null,
+      "add",
+    ),
+  )
+  assert.match(word.local, /Listen\./)
+  assert.match(word.local, /final/)
+  assert.equal(word.latest, "")
+  assert.doesNotMatch(word.local, /\{|\[object Object\]/)
+})
+
+test("choices, enum meanings and dependent uses resolve against the correct revision", () => {
+  const base = project(),
+    latest = structuredClone(base)
+  latest.scenes[1].title = "Town"
+  latest.variables[0].options = ["Paid", "Free"]
+  const show = mergeContext(base, base, latest, t)
+  const target = show(conflict([...choice, "target"], "city", "dock", "city"))
+  assert.equal(target.base, "02 · City")
+  assert.equal(target.latest, "02 · Town")
+  assert.match(target.subtitle, /Go ashore/)
+  assert.match(target.previous, /A horn sounds/)
+  const logic = base.scenes[0].choices[0].logic
+  const rules = show(conflict([...choice, "logic"], logic, logic, logic))
+  assert.match(rules.local, /Fare = Paid.*toggleValue Lights/)
+  assert.match(rules.latest, /Fare = Free/)
+  const variable = show(
+    conflict(["variables", "fare", "$logic"], base.variables[0], null, latest.variables[0], "dependency"),
+  )
+  assert.match(variable.base, /Go ashore.*Fare = Paid/)
+  assert.equal(variable.local, "")
+  assert.match(variable.latest, /Go ashore.*Fare = Free/)
+  const character = show(
+    conflict(
+      ["characters", "actor", "$references"],
+      base.characters[0],
+      null,
+      latest.characters[0],
+      "dependency",
+    ),
+  )
+  assert.match(character.base, /speakerLabel.*Hello/)
+  assert.match(character.base, /listener.*Hear that/)
+})
+
+test("order and parent paths distinguish prefixed group and scene tokens, including project root", () => {
+  const p = project()
+  const show = mergeContext(p, p, p, t)
+  const order = show(
+    conflict(
+      ["outline", "act", "children", "$order"],
+      ["group:port", "scene:city"],
+      ["scene:city", "group:port"],
+      [],
+      "order",
+    ),
+  )
+  assert.equal(order.title, "Opening")
+  assert.match(order.local, /City[\s\S]*Harbour/)
+  assert.doesNotMatch(order.local, /group:|scene:/)
+  const placement = show(conflict(["scenes", "dock", "$parent"], "port", "", "act"))
+  assert.equal(placement.base, "Harbour")
+  assert.equal(placement.local, "groupRoot")
+  assert.equal(placement.latest, "Opening")
+  const flat = show(
+    conflict(["scenes", "$order"], ["dock", "city"], ["scene:city", "scene:dock"], [], "order"),
+  )
+  assert.match(flat.local, /City[\s\S]*Pier/)
+  const newer = structuredClone(p)
+  newer.outline[0].children[0].title = "Outer waters"
+  const [change] = resultChanges(p, newer)
+  assert.equal(mergeContext(p, p, newer, t)(change).title, "Harbour")
+})
+
+test("long lists show the disputed section, with a bounded excerpt and no opaque IDs", () => {
+  const p = project()
+  p.scenes[0].blocks = Array.from({ length: 3000 }, (_, i) => ({
+    id: "opaque" + i,
+    text: "Word " + i,
+    speaker: "",
+    kind: "action",
+  }))
+  const ids = p.scenes[0].blocks.map((b) => b.id)
+  const swap = ids.slice()
+  ;[swap[2750], swap[2751]] = [swap[2751], swap[2750]]
+  const { local } = mergeContext(
+    p,
+    p,
+    p,
+    t,
+  )(conflict(["scenes", "dock", "blocks", "$order"], ids, swap, ids, "order"))
+  assert.match(local, /Word 2751[\s\S]*Word 2750/)
+  assert.doesNotMatch(local, /opaque|Word 12\b/)
+  assert.ok(local.split("\n").length <= 22)
+})
+
+test("a flattened scene deletion reveals changed dialogue and the destination of every displayed choice", () => {
+  const base = project()
+  const latest = structuredClone(base)
+  latest.scenes[0].blocks[2].text = "What happened?"
+  const absent = structuredClone(base)
+  absent.scenes.shift()
+  absent.outline[0].children.shift()
+  const header = { id: "dock", title: "Pier", blocks: [], choices: [], $parent: "port" }
+  const info = mergeContext(
+    base,
+    absent,
+    latest,
+    t,
+  )(conflict(["scenes", "dock", "$references"], header, null, header, "dependency"))
+  assert.match(info.base, /Jules.*Hear that/)
+  assert.match(info.latest, /Jules.*What happened/)
+  assert.match(info.latest, /Go ashore.*City/)
+  assert.equal(info.local, "")
+  assert.doesNotMatch(info.latest, /\$parent|port|dock/)
+})
+
+test("world fields use their own template, link namespace, false and zero", () => {
+  const p = project()
+  p.world = {
+    templates: [
+      {
+        id: "layout",
+        name: "Object",
+        fields: [
+          {
+            id: "status",
+            kind: "list",
+            name: "Surface",
+            options: [
+              { id: "pilot", name: "Rough" },
+              { id: "actor", name: "Smooth" },
+            ],
+          },
+          { id: "age", kind: "number", name: "Years" },
+          { id: "alive", kind: "switch", name: "Live" },
+        ],
+      },
+    ],
+    entries: [{ id: "dock", name: "Radio", templateId: "layout", links: [], values: {}, assetIds: [] }],
+  }
+  const show = mergeContext(p, p, p, t)
+  const path = ["world", "entries", "dock"]
+  const custom = show(conflict([...path, "values", "status"], null, "actor", "pilot"))
+  assert.equal(custom.title, "Radio")
+  assert.equal(custom.field, "Surface")
+  assert.equal(custom.local, "Smooth")
+  assert.equal(custom.latest, "Rough")
+  const values = show(conflict([...path, "values"], null, { alive: false, age: 0 }, { alive: true }))
+  assert.match(values.local, /Live.*offValue/)
+  assert.match(values.local, /Years.*0/)
+  const links = show(
+    conflict(
+      [...path, "links"],
+      null,
+      [{ kind: "scene", target: "dock", label: "Built at" }],
+      [{ kind: "character", target: "pilot", label: "Owned by" }],
+    ),
+  )
+  assert.match(links.local, /Built at.*Pier/)
+  assert.match(links.latest, /Owned by.*Jules/)
+  assert.doesNotMatch(links.local, /dock/)
+  const link = show(conflict([...path, "links", "character:actor", "label"], null, "Found", "Lost"))
+  assert.match(link.subtitle, /Rae/)
+})
+
+test("deleted media, map assignments and character relationships display named references", () => {
+  const p = project()
+  p.assets = [
+    { id: "plan", name: "Deck map" },
+    { id: "file", name: "Radio check" },
+  ]
+  p.locations = [{ id: "quay", name: "Terminal", mapId: "plan" }]
+  p.relationships = [{ id: "kin", from: "pilot", to: "actor", label: "Sibling" }]
+  const show = mergeContext(p, p, p, t)
+  const map = show(conflict(["locations", "quay", "mapId"], "plan", null, "file"))
+  assert.equal(map.base, "Deck map")
+  assert.equal(map.baseAsset, p.assets[0])
+  assert.equal(map.localAsset, undefined)
+  assert.equal(map.latestAsset, p.assets[1])
+  const deletion = show(
+    conflict(["assets", "plan", "$references"], p.assets[0], null, p.assets[0], "dependency"),
+  )
+  assert.match(deletion.base, /Terminal.*floorplan/)
+  assert.equal(deletion.local, "")
+  const r = show(conflict(["relationships", "kin", "to"], "actor", "pilot", null))
+  assert.match(r.title, /Jules.*Sibling.*Rae/)
+  assert.equal(r.local, "Jules")
+  const ids = show(conflict(["characters", "pilot", "profile", "assetIds"], [], ["plan", "file"], null))
+  assert.equal(ids.local, "Deck map · Radio check")
+  const mediaOrder = show(
+    conflict(["characters", "pilot", "profile", "assetIds", "$order"], [], ["file", "plan"], [], "order"),
+  )
+  assert.equal(mediaOrder.local, "1. Radio check\n2. Deck map")
+  const castOrder = show(
+    conflict(["scenes", "dock", "castIds", "$order"], [], ["pilot", "actor"], [], "order"),
+  )
+  assert.match(castOrder.local, /Jules\n2\. Rae/)
+})
+
+test("map and file conflicts preview the version's own asset and prioritize late pin changes", () => {
+  const p = project()
+  p.locations = [{ id: "l", name: "Port", mapId: "north" }]
+  p.assets = [
+    { id: "north", name: "Upper pier", mime: "image/png", hash: "a".repeat(64), bytes: 1550 },
+    { id: "south", name: "Lower pier", mime: "image/jpeg", hash: "b".repeat(64), bytes: 2000 },
+  ]
+  for (let n = 0; n < 40; n++)
+    p.scenes.push({ ...makeScene("Berth " + n), id: "spot" + n, locationId: "l", pin: { x: 0, y: 0.25 } })
+  const local = structuredClone(p),
+    latest = structuredClone(p)
+  local.locations[0].mapId = "south"
+  latest.scenes.at(-1).pin = { x: 0.5, y: 1 }
+  latest.assets[0].bytes = 3000
+  latest.assets[0].hash = "c".repeat(64)
+  const show = mergeContext(p, local, latest, t)
+  const pins = show(
+    conflict(
+      ["locations", "l", "$pins"],
+      p.locations[0],
+      local.locations[0],
+      latest.locations[0],
+      "dependency",
+    ),
+  )
+  assert.match(pins.local, /Lower pier/)
+  assert.match(pins.base, /Berth 39.*0% × 25%/)
+  assert.match(pins.latest, /Berth 39.*50% × 100%/)
+  assert.equal(pins.localAsset, local.assets[1])
+  assert.equal(pins.latestAsset, latest.assets[0])
+  const file = show(
+    conflict(["assets", "north", "$file"], p.assets[0], local.assets[0], latest.assets[0], "dependency"),
+  )
+  assert.match(file.latest, /Upper pier.*image\/png.*3000 B.*ccc/)
+  assert.equal(file.latestAsset, latest.assets[0])
+  assert.doesNotMatch(file.latest, /c{64}/)
+})
+
+test("a template change shows affected entry names and each version's list meanings", () => {
+  const p = project()
+  const options = [
+    { id: "a", name: "Old" },
+    { id: "b", name: "New" },
+  ]
+  p.world = {
+    templates: [
+      { id: "layout", name: "Vessel", fields: [{ id: "state", kind: "list", name: "Condition", options }] },
+    ],
+    entries: [
+      { id: "ship", name: "Agnes", templateId: "layout", values: { state: "a" }, assetIds: [], links: [] },
+    ],
+  }
+  const local = structuredClone(p),
+    latest = structuredClone(p)
+  local.world.templates[0].fields[0].options[0].name = "Overdue"
+  latest.world.entries[0].values.state = "b"
+  const show = mergeContext(p, local, latest, t)
+  const change = show(
+    conflict(
+      ["world", "templates", "layout", "$values"],
+      p.world.templates[0],
+      local.world.templates[0],
+      latest.world.templates[0],
+      "dependency",
+    ),
+  )
+  assert.match(change.base, /Agnes.*Condition.*Old/)
+  assert.match(change.local, /Agnes.*Condition.*Overdue/)
+  assert.match(change.latest, /Agnes.*Condition.*New/)
+  const option = show(
+    conflict(
+      ["world", "templates", "layout", "fields", "state", "options", "a", "name"],
+      "Old",
+      "Overdue",
+      "New",
+    ),
+  )
+  assert.match(option.subtitle, /Condition.*Overdue/)
+  assert.equal(option.title, "Vessel")
+})

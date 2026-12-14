@@ -12,6 +12,7 @@ import { withoutTarget } from "./worldModel"
 import type { Reproduction } from "./issueRoutes"
 import {
   useEffect,
+  useRef,
   useCallback,
   useState,
   type ComponentProps,
@@ -22,6 +23,7 @@ import {
 import { Button, Spinner } from "@heroui/react"
 import {
   AudioLines,
+  GitMerge,
   Layers3,
   Globe2,
   MapPinned,
@@ -123,6 +125,7 @@ type Dialog =
   | "settings"
   | "export"
   | "history"
+  | "merge"
   | "shortcuts"
   | "discard"
   | { kind: "choice"; value?: Choice; target?: string }
@@ -131,7 +134,7 @@ type Props = {
   managed?: {
     access: Access
     user: TeamUser
-    onAccess: (next: Access | null, local?: Project, comments?: string) => void
+    onAccess: (next: Access | null, local?: Project, comments?: string, wording?: string) => void
   }
   initial: Project
   open: (p: Project | null) => void
@@ -162,6 +165,7 @@ const ProjectAccessDialog = lazy(() =>
   import("./ProjectAccessDialog").then((m) => ({ default: m.ProjectAccessDialog })),
 )
 const Recordings = lazy(() => import("./Recordings").then((m) => ({ default: m.Recordings })))
+const MergeEditor = lazy(() => import("./MergeEditor").then((m) => ({ default: m.MergeEditor })))
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
 export function Workspace({ initial, open, settings, managed }: Props) {
   const t = useT()
@@ -181,11 +185,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
     if (!protectRecording(start)) start()
   }
-  const { project, change, undo, canUndo, canRedo, flush, applyRecording, error, state } = useWorkspace(
-    initial,
-    () => fail({ code: "staleEdit" }),
-    protectRecording,
-  )
+  const { project, change, undo, canUndo, canRedo, flush, applyRecording, applyMerge, error, state } =
+    useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
   const { scenes, id, title } = project
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
   const [person, setPerson] = useState(""),
@@ -219,6 +220,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     [playing, play] = useState<string | Reproduction>()
   const [reading, read] = useState<string[] | null>()
   const [issue, fail] = useState<unknown>()
+  const unsentMerge = useRef(new Map<string, string>())
   const [busy, block] = useState(false)
   const [width, setWidth] = useState(innerWidth)
   useEffect(() => {
@@ -511,7 +513,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   function checkAccess(next: Access | null): void {
     if (!managed || next === managed.access) return
     if (next !== "owner" && dialog === "projectAccess") close()
-    managed.onAccess(next, state === "saved" ? undefined : project, unsentText(reviews, t))
+    const wording =
+      dialog === "merge" ? [...unsentMerge.current.values()].filter(Boolean).join("\n\n") : undefined
+    managed.onAccess(next, state === "saved" ? undefined : project, unsentText(reviews, t), wording)
   }
   const reviews = useReviews({
     project,
@@ -648,6 +652,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     showBottom = bottom && !focused && page === "script"
   const words = scene.blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0)
   const report = issue || error
+  const canMerge = (error as { code?: string })?.code === "conflict" && project.revision > 0
   const item = (id: Key, icon?: React.ReactNode, disabled = false): Item => ({
     id,
     label: t(id),
@@ -815,9 +820,23 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         )}
         {!!report && (
           <div className="problem row" role="alert">
-            <span>{failure(t, report)}</span>
+            <span>{canMerge && !issue ? t("mergeConflictHint") : failure(t, report)}</span>
             {!!error && (
               <>
+                {canMerge && (
+                  <Button
+                    size="sm"
+                    isDisabled={busy || state === "saving"}
+                    onPress={() => {
+                      fail(null)
+                      unsentMerge.current.clear()
+                      setDialog("merge")
+                    }}
+                  >
+                    <GitMerge size={15} />
+                    {t("mergeOpen")}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="secondary"
@@ -830,6 +849,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 </Button>
                 <Button
                   size="sm"
+                  variant={canMerge ? "secondary" : "primary"}
                   onPress={() =>
                     void task(async () =>
                       open(
@@ -1377,6 +1397,21 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         >
           {t("removeScene")}
         </Popup>
+      )}
+      {dialog === "merge" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <MergeEditor
+            project={project}
+            rememberText={(id, text) => unsentMerge.current.set(id, text)}
+            close={close}
+            apply={async (local, latest, decisions) => {
+              const saved = await applyMerge(local, latest, decisions)
+              const moved = saved.scenes.find((s) => s.blocks.some((b) => b.id === selected))
+              if (moved && moved.id !== scene.id) choose(moved.id, selected)
+              close()
+            }}
+          />
+        </Suspense>
       )}
       {dialog === "discard" && (
         <Popup

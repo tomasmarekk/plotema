@@ -3,6 +3,7 @@ import { acknowledgeSave, localEdit, workspaceChange } from "./workspaceChange"
 import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
+import type { MergeDecision } from "./mergeModel"
 
 export async function initialProject(): Promise<Project | null> {
   const list = await call<Summary[]>("list")
@@ -99,6 +100,41 @@ export function useWorkspace(
     last.current.key = ""
     saveLater(localEdit({ ...next, revision: prev.revision, updatedAt: prev.updatedAt }))
   }
+  // Keep the unsent draft and the failed-save state intact until the server
+  // accepts this exact comparison. Undo must start at the colleague's head,
+  // never at a version that predates their edits.
+  async function applyMerge(local: Project, latest: Project, resolutions: MergeDecision[]) {
+    if (pending.current || !dirty.current || current.current.project !== local || local.id !== latest.id)
+      throw { code: "staleEdit" }
+    clearTimeout(timer.current)
+    applying.current = true
+    setState("saving")
+    pending.current = (async () => {
+      try {
+        const saved = await call<Project>("mergeApply", {
+          project: local,
+          latestRevision: latest.revision,
+          resolutions,
+        })
+        past.current = saved.revision === latest.revision ? [] : [latest]
+        future.current = []
+        last.current.key = ""
+        current.current = localEdit(saved)
+        dirty.current = false
+        render(current.current)
+        setError(null)
+        setState("saved")
+        return saved
+      } catch (error) {
+        setState("unsaved")
+        throw error
+      } finally {
+        applying.current = false
+        pending.current = null
+      }
+    })()
+    return pending.current
+  }
   // The server validates the take log and advances the project in one write.
   // Treat the resulting revision as a single undo step, without autosaving it again.
   async function applyRecording(sessionId: string, version: number, revision: number, lineIds: string[]) {
@@ -177,6 +213,7 @@ export function useWorkspace(
   return {
     project: view.project,
     change,
+    applyMerge,
     applyRecording,
     undo,
     canUndo: !!past.current.length,

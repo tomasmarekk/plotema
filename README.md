@@ -86,7 +86,16 @@ Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS
 3. Editors can write, export and restore revisions. Reviewers can navigate the script, comment and reply. Review access includes the entire current project, including internal fields, plus discussions and their original quotes. Share only with people who can see that material.
 4. To withdraw access, remove the person and save. An open editor or reader returns to the project list when it detects the loss of access. Writers can download their unsent comments and replies as plain text. An editor with unconfirmed script changes can also download a local JSON draft without media.
 
-Concurrent script edits use revision checks and a save-as-copy option. There is no automatic merging or simultaneous text editing.
+## Combining parallel edits
+
+Each editor works on a local draft. If another writer saves first, Plotema keeps the unsent draft open and offers **Review changes**. The comparison uses the revision you started from, your draft and the latest saved revision. To keep working on a separate project, choose **Save a copy** instead.
+
+1. Review conflicts in script order. For example, a rewrite follows its line when another writer splits the scene. When you both changed the same words, check the original and the surrounding lines. Choose **Keep mine**, **Keep latest** or **Write another version**.
+2. Use **Next unresolved** to move through conflicts. To handle several text edits together, filter the list and choose **Resolve matching text**. The count includes matching text on other pages. Existing decisions and structural conflicts stay separate.
+3. **Review result** shows the proposed changes relative to the last saved script. Select **My draft** to see how the combined script differs from your own copy. Check changes to the outline, choice destinations, speakers and any flagged recording or translation approvals. If the combined draft breaks a project rule, revise the decisions or return to the original draft to edit it.
+4. Choose **Save merge** to apply the result. A further save by a colleague stops this write. **Check latest revision** refreshes the comparison. Review changed conflicts again and expand **Earlier wording** to recover custom text. If editing access is withdrawn, a separate download preserves text typed into the comparison.
+
+The comparison stays in memory until you save or leave it. Leaving keeps your original unsent project edits. A successful merge resets local undo history to the saved revision it was merged into. One undo removes the merge while preserving that revision's work. Comments, recording sessions and project permissions keep their own history outside the script.
 
 ## Reviewing a script
 

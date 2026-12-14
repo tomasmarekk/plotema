@@ -84,6 +84,9 @@
 !src/Library.tsx
 !src/Locations.tsx
 !src/ManagedStudio.tsx
+!src/MergeComparison.tsx
+!src/MergeEditor.tsx
+!src/MergeSummary.tsx
 !src/OutlinePanel.tsx
 !src/Panels.tsx
 !src/PlayState.tsx
@@ -132,6 +135,9 @@
 !src/locations.css
 !src/main.tsx
 !src/media.ts
+!src/merge.css
+!src/mergeContext.ts
+!src/mergeModel.ts
 !src/messages.json
 !src/model.ts
 !src/outline.css
@@ -178,6 +184,10 @@
 !tests/languages.test.mjs
 !tests/layout.test.mjs
 !tests/managedStudio.spec.ts
+!tests/merge.spec.ts
+!tests/mergeContext.test.mjs
+!tests/mergeModel.test.mjs
+!tests/mergeSplit.spec.ts
 !tests/outline.test.mjs
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs

@@ -43,6 +43,12 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
 | `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
+| `editionList` | `id` | Edition summaries, newest first |
+| `editionPlan` | `id`, `revision`, `latest`, `base`, `name`, `color`, `date`, `paper`, `includeTitle`, `showNumbers` | Proposed proof without writing to the archive |
+| `editionCreate` | Same as `editionPlan` | Archived proof |
+| `editionRead` | `id`, `seq` | Archived proof |
+| `editionPdf` | `id`, `seq`, optional `pages` array | Base64 PDF of issued pages |
+| `editionCsv` | Same as `editionPdf` | Page list as UTF-8 CSV |
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
 | `worldCsv` | `project`, optional `ids` array of world entry IDs | UTF-8 spreadsheet of selected world entries |
 | `translations` | `project`, `text` containing a returned locale CSV | Read-only preview with `locale` and ordered `rows` |
@@ -438,6 +444,18 @@ Scenes can have a `productionNumber` matching `[A-Za-z0-9][A-Za-z0-9._-]{0,15}`.
 For both print commands, set `paper` to `letter` or `a4`. Set `includeTitle` and `showNumbers` independently. If any production numbers are present in the submitted project, unnumbered scenes have no labels. Otherwise numbering starts at `firstSceneNumber` or 1. The layout uses PDF points, with the origin at the top left. Each line provides its text, kind, horizontal position and vertical baseline. Body lines may carry zero-based scene and block indices into the submitted project. Page zero is the optional title sheet. Script pages begin at one.
 
 Omit `pages` for the whole document. Otherwise supply a nonempty, strictly increasing list of included page numbers. Selecting pages preserves their numbering. Fonts and bookmarks are built from the selection. Layout is limited to 2,000 script pages, 125,000 body lines and 12 MiB of laid-out body text. Unsupported glyphs return `spGlyphs`. A PDF exceeding 32 MiB returns `spTooLarge`. Neither command saves a revision.
+
+## Script editions
+
+Editors of an active project can plan, issue and reprint its saved screenplay. Supply the saved `revision` and the most recent edition sequence in `latest` (zero initially). Send `base: null` for fresh pagination or set `base` to the latest positive sequence for locked pages. A locked edition retains paper, title and numbering settings. A stale revision or sequence returns a conflict. Creation checks both values in one write transaction. A plan with no visible changes can be inspected but cannot be issued as a locked continuation.
+
+Use a printable `name` of 1–48 characters after trimming, a valid calendar `date` in `YYYY-MM-DD` format and one of `white`, `blue`, `pink`, `yellow`, `green`, `goldenrod`, `buff`, `salmon`, `cherry` or `tan`. The service removes the title page contact before layout. Issuing records the proof separately from ordinary saves and checkpoints. Restoring a script leaves issued copies intact.
+
+A proof has `summary`, `layout`, `changes` and `scenes`. The page and change arrays share the same order. Each page has a physical `number` and a printed `label` such as `Title`, `1` or `1A`. The optional title sheet is number zero. Each change gives the page number, its `kind` (`original`, `unchanged`, `revised`, `inserted` or `omitted`), its mark count and the `issued` sequence of its last printed stamp. A summary includes `pageCount` and `changed`, both counting the title sheet when applicable.
+
+Omit `pages` to export everything. For a subset, pass a nonempty array of physical numbers in strictly increasing order. The UTF-8 CSV includes a byte order mark and CRLF line endings. Each row identifies the exported edition, printed page label, revision status, marks, last stamp and printed scene numbers. The PDF uses the stored layout and the matching historical screenplay for bookmarks.
+
+The archive permits 1,000 editions per project, 2,000 sheets including the cover per edition, 48 MiB per serialized proof, 16 MiB per compressed proof and 512 MiB of compressed proofs per project. Checksums cover the summary and compressed proof. Keep the workspace database to retain this history.
 
 ## File exchange
 

@@ -50,6 +50,17 @@ The **Title page** tab holds credits, authors, source, draft date, contact and n
 
 Open **File → Page preview** for the whole script, or **Read → Page preview** for a group, range or playback path. Choose Letter or A4, then check **All pages**, **Title page only** or a **Page range** such as `1–3, 5`. A range uses script pages only and preserves their printed numbers. Select a scene in the preview outline, then use the pencil to open that scene in the editor. Use **Save PDF** for a searchable copy with scene bookmarks. If the embedded fonts cannot represent a character, print from a browser with a compatible local font.
 
+### Issuing pages to cast and crew
+
+1. Open **File → Script editions → New edition**. Choose a name, color, date and paper settings. Review the saved script, then click **Issue edition** to archive the layout. The editor keeps the working script editable. Each edition covers the entire saved script and excludes the title page contact field. Nothing is sent automatically.
+2. After rewriting, choose **Continue page sequence**. Extra pages receive labels such as `1A`. An empty slot keeps its number and reads `PAGE OMITTED`. Unchanged pages retain their earlier issue stamps. Use **Compare pages** to check a page against the previous edition. Asterisks mark changes in the printed lines.
+3. Choose **Changed pages** for a replacement packet, or **By page label** for a selection such as `1, 1A–3, 5`. **Save selected PDF**, **Print** and **Page list CSV** use that selection. The CSV identifies each sheet by its printed label, issue, color, date and scene numbers.
+4. To change paper settings or renumber the script from page one, start a **New page sequence**. Previous editions remain available.
+
+Page locks follow surviving scenes and paragraphs in script order. Check the preview after moving scenes or replacing an entire passage, since earlier page boundaries can shift. If another editor saves the script or issues a copy during preview, reopen the current saved script before issuing.
+
+The archive lives in the workspace database. Back up the database to keep issued layouts. Exchanging a project file transfers the script without its edition archive. Keep a copy of the exported PDF when you need the exact original file.
+
 ## Building a world
 
 Open **World** to keep a project database of objects, organizations, events or other concepts. **New template** can start from a preset or a blank form. Add short text, long text, integer, switch and list fields. Names and list labels can change without rewriting entries. Clear any values that use a field or list option before removing it.

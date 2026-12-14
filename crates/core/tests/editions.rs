@@ -194,7 +194,7 @@ fn selected_sheet_rows_use_verified_historical_stamps_and_only_printed_numbers()
     script["titlePage"]["authors"] = json!("Noa");
     script = save(&mut db, script);
     let mut third = proposal(3, 2);
-    third["name"] = json!("=Žluť");
+    third["name"] = json!("=Résumé");
     third["date"] = json!("2024-03-04");
     third["color"] = json!("pink");
     let editor = account("lead", Role::Editor);
@@ -206,8 +206,8 @@ fn selected_sheet_rows_use_verified_historical_stamps_and_only_printed_numbers()
         csv,
         concat!(
             "\u{feff}page,edition,seq,revision,date,kind,marks,issued,stamp_color,stamp_date,scene_numbers\r\n",
-            "\"Title\",\"\t=Žluť\",\"3\",\"3\",\"2024-03-04\",\"revised\",\"1\",\"3\",\"pink\",\"2024-03-04\",\"\"\r\n",
-            "\"2\",\"\t=Žluť\",\"3\",\"3\",\"2024-03-04\",\"unchanged\",\"1\",\"2\",\"blue\",\"2024-03-02\",\"02B, 3\"\r\n",
+            "\"Title\",\"\t=Résumé\",\"3\",\"3\",\"2024-03-04\",\"revised\",\"1\",\"3\",\"pink\",\"2024-03-04\",\"\"\r\n",
+            "\"2\",\"\t=Résumé\",\"3\",\"3\",\"2024-03-04\",\"unchanged\",\"1\",\"2\",\"blue\",\"2024-03-02\",\"02B, 3\"\r\n",
         )
     );
     let full = call(&mut db, "editionCsv", json!({"id":"p","seq":3}));
@@ -307,7 +307,7 @@ fn validate_calendar_settings_explicit_base_and_request_shape_before_writing() {
         ("date", json!("2024-月-01")),
         ("name", json!(" ")),
         ("name", json!("\nReprint")),
-        ("name", json!("Ž".repeat(49))),
+        ("name", json!("É".repeat(49))),
         ("name", json!("\u{7f}")),
         ("color", json!("red")),
         ("paper", json!("legal")),
@@ -329,7 +329,7 @@ fn validate_calendar_settings_explicit_base_and_request_shape_before_writing() {
     omitted.as_object_mut().unwrap().remove("base");
     invalid(&mut db, "editionCreate", omitted);
     let mut valid = proposal(1, 0);
-    valid["name"] = json!("Ž".repeat(48));
+    valid["name"] = json!("É".repeat(48));
     valid["date"] = json!("2000-02-29");
     call(&mut db, "editionCreate", valid);
     for (key, value) in [

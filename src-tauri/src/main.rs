@@ -58,9 +58,17 @@ async fn download(
     content: String,
 ) -> Result<bool, Failure> {
     if filename.contains(['/', '\\', ':'])
-        || ![".json", ".fountain", ".csv", ".fdx", ".txt", ".plotema"]
-            .iter()
-            .any(|e| filename.ends_with(e))
+        || ![
+            ".json",
+            ".fountain",
+            ".csv",
+            ".fdx",
+            ".txt",
+            ".plotema",
+            ".html",
+        ]
+        .iter()
+        .any(|e| filename.ends_with(e))
     {
         return Err(storage("Invalid filename"));
     }

@@ -1,0 +1,332 @@
+.take-desk {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--paper);
+  font-size: 13px;
+}
+.take-queue,
+.take-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.take-queue {
+  width: clamp(256px, 26%, 350px);
+  border-right: var(--hair);
+  background: var(--rail);
+}
+.take-details {
+  flex: 1;
+  container-type: inline-size;
+}
+.take-toolbar {
+  flex: none;
+  min-height: 40px;
+  gap: 5px;
+  padding: 3px 11px;
+  color: var(--muted);
+  border-bottom: var(--hair);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.take-toolbar strong {
+  color: var(--ink);
+  font-weight: 610;
+}
+.take-toolbar .take-filter {
+  gap: 3px;
+  min-width: 36px;
+  max-width: 46%;
+  padding: 0 5px;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.take-toolbar .take-filter svg {
+  width: 13px;
+}
+.take-file {
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  color: var(--secondary-text);
+  user-select: text;
+}
+.take-queue .search {
+  margin: 10px 10px 7px;
+  height: 31px;
+}
+.take-none {
+  color: var(--muted);
+  margin: auto;
+  text-align: center;
+  padding: 12px;
+}
+.take-queue .take-list {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  max-height: none;
+  width: 100%;
+  padding: 0 6px 6px;
+  gap: 1px;
+}
+.take-queue .take-pages {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: none;
+  width: 100%;
+  padding: 3px 9px;
+  border-top: var(--hair);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.take-queue .take-option {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  padding: 8px;
+  border-radius: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink);
+}
+.take-option[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent-line) 12%, var(--rail));
+  box-shadow: inset 2px 0 var(--accent-line);
+  color: var(--foreground);
+}
+.take-caption {
+  flex: 1;
+  min-width: 0;
+}
+.take-caption strong {
+  display: block;
+  font-weight: 510;
+}
+.take-index,
+.take-sub,
+.take-desk [data-state] {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.take-sub {
+  gap: 5px;
+  padding-top: 1px;
+  font-weight: 420;
+  white-space: nowrap;
+}
+.take-desk [data-state="takeSelected"],
+.take-history article[data-selected="true"] .tool {
+  color: var(--success);
+}
+.take-desk [data-state="recorded"],
+.take-option[aria-selected="true"] .take-index {
+  color: var(--accent-line);
+}
+.take-desk [data-state="pickup"],
+.take-sub svg,
+.take-pickup[data-flagged="true"] label svg,
+.take-warning svg:first-child,
+.take-change svg {
+  color: var(--warning);
+}
+.take-warning,
+.take-change {
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+  overflow-wrap: anywhere;
+}
+.take-change {
+  padding: 7px 10px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+}
+.take-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+.take-sheet {
+  max-width: 960px;
+  padding: clamp(14px, 3cqw, 34px) clamp(16px, 4cqw, 40px) 48px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.take-info {
+  gap: 5px 13px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.take-info strong,
+.take-time {
+  color: var(--secondary-text);
+}
+.take-time {
+  font-family: ui-monospace, monospace;
+}
+.take-cue {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 8px;
+  color: var(--secondary-text);
+}
+.take-cue svg {
+  margin-top: 2px;
+}
+.take-cue b,
+.take-direction dt {
+  color: var(--muted);
+  font-weight: 490;
+}
+.take-copy {
+  margin: 16px 0;
+  font: 500 calc(var(--size) + 4px)/1.44 var(--script);
+  color: var(--foreground);
+  user-select: text;
+}
+.take-brief,
+.take-copy,
+.take-cue span,
+.take-direction dd,
+.take-pickup small,
+.take-history p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.take-direction {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 14px;
+  color: var(--secondary-text);
+}
+.take-form {
+  margin-top: 20px;
+  border-top: var(--hair);
+  padding: 15px 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 14px;
+}
+.take-sheet label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 540;
+  color: var(--ink);
+}
+.take-sheet button:not(.tool) {
+  font-size: 12px;
+  border-radius: 6px;
+}
+.take-sheet textarea {
+  min-height: 0;
+  font-size: 13px;
+  line-height: 19px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  resize: vertical;
+  width: 100%;
+  field-sizing: fixed;
+}
+.take-submit,
+.take-pickup small,
+.take-pickup [role="alert"] {
+  grid-column: 1/-1;
+}
+.take-submit [role="alert"],
+.take-pickup [role="alert"] {
+  color: var(--danger);
+  font-size: 12px;
+}
+.take-pickup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 7px 12px;
+  border-block: var(--hair);
+  padding: 13px 0 16px;
+}
+.take-pickup > .row {
+  min-height: 35px;
+  justify-content: flex-end;
+}
+.take-history h2 {
+  padding: 15px 0 7px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.take-history article {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 11px;
+  padding: 6px 3px;
+  border-top: var(--hair);
+}
+.take-history article[data-selected="true"] {
+  background: color-mix(in srgb, var(--success) 6%, transparent);
+}
+.take-history article strong {
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
+}
+.take-history article div {
+  min-width: 0;
+}
+.take-history time {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.take-note {
+  margin-top: 3px;
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+@container (max-width: 550px) {
+  .take-history article {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  .take-history time {
+    grid-column: 3;
+  }
+  .take-pickup,
+  .take-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .take-toolbar {
+    gap: 2px;
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 680px) {
+  .take-desk {
+    flex-direction: column;
+  }
+  .take-queue {
+    flex: none;
+    width: 100%;
+    height: min(185px, 32%);
+    border-bottom: var(--hair);
+    border-right: 0;
+  }
+  .take-queue .search {
+    margin-block: 4px;
+  }
+}

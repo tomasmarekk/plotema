@@ -11,7 +11,7 @@ import {
   type Variable,
   type World,
   type WorldKind,
-} from "./model"
+} from "./model.ts"
 
 export const exampleId = "plotema-the-last-signal"
 export function example(): Project {

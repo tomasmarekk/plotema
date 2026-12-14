@@ -48,7 +48,7 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
     : request<T>("call", { action, payload, username: actor })
 }
 
-export async function download(title: string, format: Format | "txt" | "plotema", content: string) {
+export async function download(title: string, format: Format | "txt" | "plotema" | "html", content: string) {
   const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
   if (desktop) return invoke<boolean>("download", { filename, content })
   const link = document.createElement("a")

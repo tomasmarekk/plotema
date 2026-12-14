@@ -72,6 +72,7 @@ import { Icon, Menu, Picker, Popup } from "./ui"
 import "./cast.css"
 
 interface Props {
+  record: (speaker: string) => void
   project: Project
   change: (project: Project, key?: string) => void
   selected: string
@@ -571,6 +572,7 @@ function Breakdown({
 }
 
 function CharacterSheet({
+  record,
   project,
   change,
   go,
@@ -662,6 +664,9 @@ function CharacterSheet({
           <Download />
           <span>{t("castBrief")}</span>
         </Button>
+        <Icon label={t("recOpen")} run={() => record(c.id)} disabled={!credits.spoken}>
+          <Mic />
+        </Icon>
         <Icon label={t("delete") + " · " + c.name} run={() => remove(c)}>
           <Trash2 />
         </Icon>

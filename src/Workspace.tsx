@@ -1,3 +1,4 @@
+import type { RecordingSeed } from "./recordingModel"
 import type { Access } from "./projectAccess"
 import type { TeamUser } from "./api"
 import { UserRoundCog } from "lucide-react"
@@ -20,6 +21,7 @@ import {
 } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
+  AudioLines,
   Layers3,
   Globe2,
   MapPinned,
@@ -159,11 +161,30 @@ function loadLayout() {
 const ProjectAccessDialog = lazy(() =>
   import("./ProjectAccessDialog").then((m) => ({ default: m.ProjectAccessDialog })),
 )
+const Recordings = lazy(() => import("./Recordings").then((m) => ({ default: m.Recordings })))
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
 export function Workspace({ initial, open, settings, managed }: Props) {
   const t = useT()
-  const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(initial, () =>
-    fail({ code: "staleEdit" }),
+  const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
+  const [recordingDirty, markRecording] = useState(false)
+  const [leaveRecording, confirmLeave] = useState<() => void>()
+  function protectRecording(next: () => void) {
+    if (!recordingDirty) return false
+    confirmLeave(() => next)
+    return true
+  }
+  function prepare(ids: string[], locale: string, speaker: string) {
+    function start() {
+      recording((prev) => ({ seed: { ids, locale, speaker }, serial: (prev?.serial ?? 0) + 1 }))
+      markRecording(false)
+      switchPage("recordings")
+    }
+    if (!protectRecording(start)) start()
+  }
+  const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(
+    initial,
+    () => fail({ code: "staleEdit" }),
+    protectRecording,
   )
   const { scenes, id, title } = project
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
@@ -282,6 +303,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   function switchPage(mode: Page) {
     setPage(mode)
+    if (mode === "recordings") recording((prev) => prev ?? { serial: 0 })
     focus(false)
     setFlyout(undefined)
     if (mode === "map") {
@@ -349,6 +371,19 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
   }
   function doAction(key: string) {
+    if (
+      ["library", "history", "newProject", "discard"].includes(key) &&
+      protectRecording(() => {
+        recording(undefined)
+        markRecording(false)
+        if (page === "recordings") setPage("script")
+        performAction(key)
+      })
+    )
+      return
+    performAction(key)
+  }
+  function performAction(key: string) {
     switch (key) {
       case "library":
         if (managed && unsentText(reviews, t)) setDialog("leaveReviews")
@@ -436,6 +471,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "script":
       case "map":
       case "dialogue":
+      case "recordings":
       case "characters":
       case "storylines":
       case "locations":
@@ -558,6 +594,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   )
   const grid = (compact: boolean) => (
     <Production
+      record={prepare}
       translations={() => setDialog("translations")}
       compact={compact}
       sceneId={scene.id}
@@ -587,7 +624,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       }
       if (!(e.ctrlKey || e.metaKey) || playing) return
       const k = e.key.toLowerCase()
-      if (e.target instanceof HTMLElement && e.target.closest(".review-panel")) return
+      if (e.target instanceof HTMLElement && e.target.closest(".review-panel,.recording-workspace")) return
+      if (page === "recordings" && ["z", "y", "s"].includes(k)) return
       if (k === "m" && e.altKey) comment()
       else if (k === "s") void flush().catch(() => {})
       else if (k === "z" || k === "y") {
@@ -657,6 +695,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("map"),
         item("variables"),
         item("dialogue"),
+        item("recordings", <AudioLines />),
         item("world"),
         item("characters"),
         item("storylines"),
@@ -815,7 +854,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   <Download />
                   JSON
                 </Button>
-                <Button size="sm" variant="secondary" onPress={() => setDialog("discard")}>
+                <Button size="sm" variant="secondary" onPress={() => doAction("discard")}>
                   {t("latest")}
                 </Button>
               </>
@@ -858,6 +897,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 ["characters", <Users />],
                 ["locations", <MapPinned />],
                 ["dialogue", <Table2 />],
+                ["recordings", <AudioLines />],
                 ["assets", <Images />],
               ]}
             >
@@ -882,7 +922,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   </Icon>
                 </>
               )}
-              {!contextual && (
+              {!contextual && page !== "recordings" && (
                 <>
                   <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
                     <Undo2 />
@@ -890,7 +930,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   <Icon label={t("redo")} run={() => undo(true)} disabled={!canRedo}>
                     <Redo2 />
                   </Icon>
-                  <Icon label={t("history")} run={() => afterSave("history")}>
+                  <Icon label={t("history")} run={() => doAction("history")}>
                     <Clock />
                   </Icon>
                 </>
@@ -914,8 +954,21 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           )}
           <div className="center-pane">
             <div className="active-view">
+              {rec && (
+                <Suspense fallback={page === "recordings" ? <Spinner /> : null}>
+                  <Recordings
+                    key={rec.serial}
+                    visible={page === "recordings"}
+                    project={project}
+                    flush={flush}
+                    seed={rec.seed}
+                    onDirty={markRecording}
+                    go={go}
+                  />
+                </Suspense>
+              )}
               <Suspense fallback={<Spinner />}>
-                {page === "script" ? (
+                {page === "recordings" ? null : page === "script" ? (
                   <ReviewContext.Provider value={reviews.marks}>
                     <Script
                       key={scene.id + settings.prefs.font + settings.prefs.size}
@@ -933,6 +986,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "characters" ? (
                   <Cast
+                    record={(speaker) => prepare([], "", speaker)}
                     project={project}
                     change={change}
                     selected={person}
@@ -1199,16 +1253,32 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           }}
         />
       )}
+      {leaveRecording && (
+        <Popup
+          title={t("recordings")}
+          danger
+          button={t("recDrop")}
+          close={() => confirmLeave(undefined)}
+          submit={() => {
+            confirmLeave(undefined)
+            leaveRecording()
+          }}
+        >
+          <p>{t("recUnsaved")}</p>
+        </Popup>
+      )}
       {dialog === "settings" && (
         <Settings
           {...settings}
           close={close}
           signOut={async () => {
             close()
-            await task(async () => {
-              await flush()
-              await settings.signOut()
-            })
+            const exit = () =>
+              void task(async () => {
+                await flush()
+                await settings.signOut()
+              })
+            if (!protectRecording(exit)) exit()
           }}
         />
       )}

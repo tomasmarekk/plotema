@@ -212,6 +212,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "recordings"
   | "world"
   | "variables"
   | "structure"

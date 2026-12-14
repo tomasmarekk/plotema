@@ -37,6 +37,7 @@ import { Field, Icon, Menu, Popup, StatusIcon, SelectionMark } from "./ui"
 import "./production.css"
 
 interface ProductionProps {
+  record: (ids: string[], locale: string, speaker: string) => void
   translations: () => void
   project: Project
   sceneId: string
@@ -115,6 +116,7 @@ export function Production(props: ProductionProps) {
 }
 
 function DialogueTable({
+  record,
   translations,
   project,
   sceneId,
@@ -468,6 +470,22 @@ function DialogueTable({
             <Upload />
           </Icon>
         )}
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t("recOpen")}
+          isDisabled={!rows.length || busy}
+          onPress={() =>
+            record(
+              (selection ? selectedRows : rows).map((row) => row.id),
+              locale,
+              filter.speaker,
+            )
+          }
+        >
+          <Mic />
+          <span>{t("recordings")}</span>
+        </Button>
         <Button
           size="sm"
           variant="tertiary"

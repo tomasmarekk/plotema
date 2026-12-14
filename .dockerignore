@@ -82,6 +82,7 @@
 !src/Production.tsx
 !src/ProjectAccessDialog.tsx
 !src/Readthrough.tsx
+!src/Recordings.tsx
 !src/Review.tsx
 !src/ReviewMark.tsx
 !src/ReviewPanel.tsx
@@ -89,7 +90,9 @@
 !src/RevisionImpact.tsx
 !src/RuleEditor.tsx
 !src/Script.tsx
+!src/SessionBuilder.tsx
 !src/Storylines.tsx
+!src/TakeDesk.tsx
 !src/TranslationImport.tsx
 !src/Variables.tsx
 !src/Windowed.tsx
@@ -129,6 +132,8 @@
 !src/projectAccess.ts
 !src/reading.css
 !src/reading.ts
+!src/recording.css
+!src/recordingModel.ts
 !src/review-panel.css
 !src/reviewModel.ts
 !src/reviewer.css
@@ -138,6 +143,7 @@
 !src/storylineBoard.ts
 !src/storylines.css
 !src/style.css
+!src/take-desk.css
 !src/ui.tsx
 !src/useReviews.ts
 !src/useWorkspace.ts
@@ -167,6 +173,9 @@
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs
 !tests/reading.test.mjs
+!tests/recording.spec.ts
+!tests/recording.test.mjs
+!tests/recordingSelection.spec.ts
 !tests/reviews.spec.ts
 !tests/reviews.test.mjs
 !tests/scale.spec.ts

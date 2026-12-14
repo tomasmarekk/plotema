@@ -21,7 +21,13 @@ export async function initialProject(): Promise<Project | null> {
 
 // Only a single write may be outstanding. Edits made while waiting are rebased
 // on the acknowledged revision, never replaced with the older response body.
-export function useWorkspace(initial: Project, staleEdit?: () => void) {
+export function useWorkspace(
+  initial: Project,
+  staleEdit?: () => void,
+  interceptClose?: (finish: () => void) => boolean,
+) {
+  const closeGate = useRef(interceptClose)
+  closeGate.current = interceptClose
   const [view, render] = useState(() => localEdit(initial))
   const [state, setState] = useState<"saved" | "saving" | "unsaved">("saved")
   const [error, setError] = useState<unknown>(null)
@@ -120,7 +126,7 @@ export function useWorkspace(initial: Project, staleEdit?: () => void) {
             finishCell()
             try {
               await flush()
-              await w.destroy()
+              if (!closeGate.current?.(() => void w.destroy())) await w.destroy()
             } catch {
               /* Leave unsaved work open. */
             }

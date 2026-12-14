@@ -96,6 +96,17 @@ Concurrent script edits use revision checks and a save-as-copy option. There is 
 4. A moved paragraph keeps its discussion. If its wording changes, compare the original with the current text. A deleted paragraph leaves the discussion available under **Removed**. Editors can use **More actions → Reattach** to select a new scene, paragraph or choice. The old quote remains in the activity history.
 5. Editors can resolve or reopen a thread. Comments live in the workspace database and survive restoring a previous script revision. Copies, screenplay exports, JSON and portable project bundles omit discussions. Back up the database to keep them.
 
+## Preparing a recording session
+
+Open **Recording** and choose a speaker, or select lines in **Dialogue** and use **Prepare recording**. A session covers one speaker and one language. For translated sessions only approved translations are eligible. Use a public title and role name that the recipient may see. The internal draft name stays in the workspace.
+
+1. Filter the source, add lines and arrange them in studio order. Add a variant when you need another performance of the same line. Choose any cue deliberately, especially where different routes enter a scene. Add the listener, direction and timing required for this reading.
+2. **Save draft** keeps the setup for later. **Preview sides** shows the performer’s material. Check the content and issue the session to fix the wording, order, script revision and file names. Issuing does not contact the performer.
+3. Use **Export** for printable HTML or the recording CSV. Open the HTML in a browser to print or save a PDF. Each reading has a stable, distinct WAV file name for the studio. Capture audio separately.
+4. Log takes, enter the words actually spoken, select a take or request a pickup. **Prepare pickups** makes a new draft for requested retakes and readings affected by script changes. The original delivery stays available. **More actions → Take log CSV** includes private notes and belongs with the production team.
+
+Drafts, issued sessions and take logs are workspace data accessible to project editors and owners. They are excluded from project JSON, portable projects and the review reader. Back up the workspace database to retain them.
+
 ## Working copies and handoffs
 
 | Format | What travels |

@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client"
-import { useEffect, useLayoutEffect, useState } from "react"
-import { Button, Link, Spinner } from "@heroui/react"
-import { desktop, login, logout, session, type Session } from "./api"
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
+import { Button, Link, Spinner, Input, Label, TextField } from "@heroui/react"
+import { bindSession, desktop, login, logout, session, type Session, type Failure } from "./api"
 import { Language, failure, useT } from "./i18n"
 import { preferences, type Preferences } from "./dialogs"
 import { Library } from "./Library"
@@ -12,27 +12,52 @@ import type { Project } from "./model"
 import "./style.css"
 import "./workspace.css"
 
-function SignIn({
-  again,
-  done,
-  sourceAvailable,
-}: {
-  again: boolean
-  done: (s: Session) => void
-  sourceAvailable: boolean
-}) {
+const Reviewer = lazy(() => import("./Reviewer").then((m) => ({ default: m.Reviewer })))
+
+function SignIn({ again, done, auth }: { again: boolean; done: (s: Session) => void; auth: Session }) {
   const [password, set] = useState("")
+  const [username, identify] = useState(auth.user?.username ?? "")
   const t = useT()
+  const named = auth.named
   return (
     <Popup
       title="Plotema"
       button={t("login")}
-      submit={async () => done(await login(password))}
-      disabled={!password}
+      submit={async () => {
+        try {
+          done(await login(password, named ? username.trim() : undefined))
+        } catch (e) {
+          if (named && (e as Failure)?.code === "unauthorized") throw { code: "teamLoginError" }
+          throw e
+        }
+      }}
+      disabled={!password || (named && !username.trim())}
     >
+      <div className="session-lock" hidden />
       {again && <p>{t("signInAgain")}</p>}
-      <Field focus required secret label={t("password")} value={password} change={set} />
-      {sourceAvailable && <Link href="/source">{t("source")}</Link>}
+      {named && (
+        <TextField
+          fullWidth
+          isRequired
+          isReadOnly={!!auth.user}
+          autoComplete="username"
+          value={username}
+          onChange={identify}
+          autoFocus={!auth.user}
+        >
+          <Label>{t("teamUsername")}</Label>
+          <Input maxLength={64} />
+        </TextField>
+      )}
+      <Field
+        focus={!named || !!auth.user}
+        required
+        secret
+        label={t(named ? "teamPassword" : "password")}
+        value={password}
+        change={set}
+      />
+      {auth.sourceAvailable && <Link href="/source">{t("source")}</Link>}
     </Popup>
   )
 }
@@ -42,12 +67,20 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     [initial, load] = useState<Project | null>(),
     [error, fail] = useState<unknown>()
   const [key, reset] = useState(0)
-  async function connect() {
+  const open = (p: Project | null) => {
+    load(p)
+    reset((k) => k + 1)
+  }
+  async function connect(next?: Session) {
     try {
       fail(null)
-      const s = await session()
+      const s = next ?? (await session())
+      const sameUser = s.user?.username === auth?.user?.username && s.user?.role === auth?.user?.role
+      if (!sameUser) load(undefined)
+      bindSession(s)
       authorize(s)
-      if (s.authenticated) load(await initialProject())
+      if (s.authenticated && s.user?.role !== "reviewer" && (!sameUser || initial === undefined))
+        load(await initialProject())
     } catch (err) {
       fail(err)
     }
@@ -58,38 +91,35 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     window.addEventListener("expired", expire)
     return () => window.removeEventListener("expired", expire)
   }, [])
-  const open = (p: Project | null) => {
-    load(p)
-    reset((k) => k + 1)
-  }
   const signOut = async () => {
     if (!desktop) {
-      authorize(await logout())
+      const next = await logout()
+      authorize(next)
+      bindSession(next)
       load(undefined)
       localStorage.removeItem("project")
     }
   }
   const locked = auth && !auth.authenticated
+  const settings = { prefs, set, signOut, sourceAvailable: !!auth?.sourceAvailable, user: auth?.user }
   return (
     <>
-      {locked && (
-        <SignIn
-          again={!!initial}
-          sourceAvailable={auth.sourceAvailable}
-          done={(s) => {
-            authorize(s)
-            if (initial === undefined) void connect()
-          }}
-        />
-      )}
-      {initial ? (
+      {locked && <SignIn again={!!initial || !!auth.user} auth={auth} done={(s) => void connect(s)} />}
+      {auth?.user?.role === "reviewer" ? (
         <div className="studio" inert={!!locked}>
-          <Workspace
-            key={key}
-            initial={initial}
-            open={open}
-            settings={{ prefs, set, signOut, sourceAvailable: !!auth?.sourceAvailable }}
-          />
+          <Suspense
+            fallback={
+              <div className="loading">
+                <Spinner aria-label={t("loading")} />
+              </div>
+            }
+          >
+            <Reviewer key={auth.user.username} user={auth.user} settings={settings} />
+          </Suspense>
+        </div>
+      ) : initial ? (
+        <div className="studio" inert={!!locked}>
+          <Workspace key={key} initial={initial} open={open} settings={settings} />
         </div>
       ) : (
         !locked &&
@@ -111,6 +141,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     </>
   )
 }
+
 function App() {
   const [prefs, set] = useState<Preferences>(() => {
     try {

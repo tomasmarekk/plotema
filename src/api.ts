@@ -2,7 +2,14 @@ import { invoke, isTauri } from "@tauri-apps/api/core"
 import type { Format } from "./model"
 
 export const desktop = isTauri()
-export type Session = { authenticated: boolean; sourceAvailable: boolean }
+export type TeamUser = { username: string; displayName: string; role: "editor" | "reviewer" }
+export type Session = { authenticated: boolean; sourceAvailable: boolean; named?: boolean; user?: TeamUser }
+// Bind commands in this tab to the identity that opened the document. Another
+// tab may replace the shared cookie without replacing this tab's work.
+let actor: string | undefined
+export function bindSession(session: Session) {
+  actor = session.user?.username
+}
 export type Failure = { code: string; message: string }
 
 async function request<T>(path: string, data?: unknown): Promise<T> {
@@ -18,17 +25,21 @@ async function request<T>(path: string, data?: unknown): Promise<T> {
   )
   const value = await response.json()
   if (!response.ok) {
-    if (response.status === 401 && path === "call") window.dispatchEvent(new Event("expired"))
+    if (response.status === 401 && (path === "call" || path === "logout"))
+      window.dispatchEvent(new Event("expired"))
     throw value
   }
   return value
 }
-export const session = () =>
+export const session = (): Promise<Session> =>
   desktop ? Promise.resolve({ authenticated: true, sourceAvailable: false }) : request<Session>("session")
-export const login = (password: string) => request<Session>("login", { password })
-export const logout = () => request<Session>("logout", {})
+export const login = (password: string, username?: string) =>
+  request<Session>("login", { password, username })
+export const logout = () => request<Session>("logout", { username: actor })
 export function call<T>(action: string, payload: unknown = {}): Promise<T> {
-  return desktop ? invoke<T>("call", { action, payload }) : request<T>("call", { action, payload })
+  return desktop
+    ? invoke<T>("call", { action, payload })
+    : request<T>("call", { action, payload, username: actor })
 }
 
 export async function download(title: string, format: Format | "txt" | "plotema", content: string) {

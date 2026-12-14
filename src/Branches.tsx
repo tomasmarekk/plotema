@@ -1,3 +1,4 @@
+import { ReviewMark } from "./ReviewMark"
 import { choiceLabels, variableIndex } from "./stateModel"
 import { useState, type CSSProperties } from "react"
 import { Button, Disclosure } from "@heroui/react"
@@ -42,7 +43,7 @@ export function Branches({ project, scene, choice, update, change, go, character
           >
             {({ isExpanded }) => (
               <>
-                <div className="branch-line row">
+                <div className="branch-line row" id={"review-choice-" + c.id}>
                   <Disclosure.Heading className="branch-heading">
                     <Disclosure.Trigger aria-label={t("branchEdit") + " · " + label}>
                       <Disclosure.Indicator />
@@ -66,6 +67,7 @@ export function Branches({ project, scene, choice, update, change, go, character
                       </span>
                     </Disclosure.Trigger>
                   </Disclosure.Heading>
+                  <ReviewMark kind="choice" id={c.id} index={index} />
                   <Icon label={t("editChoice") + " · " + label} run={() => choice(c)}>
                     <Pencil />
                   </Icon>

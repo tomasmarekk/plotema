@@ -74,6 +74,9 @@
 !src/Production.tsx
 !src/Readthrough.tsx
 !src/Review.tsx
+!src/ReviewMark.tsx
+!src/ReviewPanel.tsx
+!src/Reviewer.tsx
 !src/RevisionImpact.tsx
 !src/RuleEditor.tsx
 !src/Script.tsx
@@ -115,6 +118,9 @@
 !src/production.css
 !src/reading.css
 !src/reading.ts
+!src/review-panel.css
+!src/reviewModel.ts
+!src/reviewer.css
 !src/rule-editor.css
 !src/script-path.css
 !src/stateModel.ts
@@ -122,6 +128,7 @@
 !src/storylines.css
 !src/style.css
 !src/ui.tsx
+!src/useReviews.ts
 !src/useWorkspace.ts
 !src/variables.css
 !src/workflow.ts
@@ -145,11 +152,14 @@
 !tests/layout.test.mjs
 !tests/outline.test.mjs
 !tests/reading.test.mjs
+!tests/reviews.spec.ts
+!tests/reviews.test.mjs
 !tests/scale.spec.ts
 !tests/source.test.mjs
 !tests/state.test.mjs
 !tests/storylines.test.mjs
 !tests/structure.spec.ts
+!tests/team.spec.ts
 !tests/variables.spec.ts
 !tests/workflow.test.mjs
 !tests/workspace.spec.ts

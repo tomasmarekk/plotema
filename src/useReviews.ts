@@ -1,0 +1,261 @@
+import { useState, useRef, useEffect, useCallback, useMemo, useLayoutEffect } from "react"
+import { call, desktop, type TeamUser, type Failure } from "./api"
+import { uid, type Project } from "./model"
+import {
+  snapshot,
+  anchorInput,
+  reviewIndex,
+  reviewKey,
+  matchingNotes,
+  samePassage,
+  defaultReviewFilter,
+  type ReviewTarget,
+  type ReviewFilter,
+  type Thread,
+  type ReviewList,
+  type Anchor,
+  type ReviewPriority,
+} from "./reviewModel"
+export type { ReviewTarget } from "./reviewModel"
+
+interface Options {
+  project: Project
+  user?: TeamUser
+  sceneId: string
+  visible: boolean
+  navigate: (target: ReviewTarget, jump?: boolean) => void
+  reveal?: () => void
+  reload?: () => Promise<void>
+  flush?: () => Promise<Project>
+}
+export type NoteDraft = { anchor: Anchor; priority: ReviewPriority; assignee: string; body: string }
+type Update =
+  | { action: "resolve" | "reopen" }
+  | { action: "assign"; assignee: string }
+  | { action: "prioritize"; priority: ReviewPriority }
+  | { action: "reattach"; anchor: ReturnType<typeof anchorInput> }
+type Collection = Required<ReviewList>
+const empty: Thread[] = []
+const identityKey = "comment-author"
+export type Reviews = ReturnType<typeof useReviews>
+
+export function useReviews({ project, user, sceneId, visible, navigate, reveal, flush, reload }: Options) {
+  const { id } = project
+  const [saved, setSaved] = useState<Collection>()
+  const version = useRef(-1)
+  const [error, warn] = useState<unknown>()
+  const [failure, report] = useState<unknown>()
+  const [busy, block] = useState(false)
+  const [author, rename] = useState(() => user?.displayName ?? localStorage.getItem(identityKey) ?? "")
+  const [selected, select] = useState<number>()
+  const [filter, search] = useState<ReviewFilter>(defaultReviewFilter)
+  const [draft, compose] = useState<NoteDraft>()
+  const [replies, rewrite] = useState<Record<number, string>>({})
+  const last = useRef<{ signature: string; requestId: string } | undefined>(undefined)
+  const mutating = useRef(false)
+  const refresh = useCallback(async () => {
+    try {
+      const next = await call<ReviewList>("reviewList", {
+        id,
+        since: version.current < 0 ? undefined : version.current,
+      })
+      if (next.version < version.current) return
+      version.current = next.version
+      setSaved((prev) => {
+        if (prev && prev.version === next.version && prev.revision >= next.revision) return prev
+        return {
+          threads: next.threads ?? prev?.threads ?? [],
+          version: next.version,
+          revision: Math.max(next.revision, prev?.revision ?? 0),
+        }
+      })
+      warn(null)
+    } catch (e) {
+      warn(e)
+    }
+  }, [id])
+  useEffect(() => {
+    let stopped = false
+    const tick = () => {
+      if (!document.hidden && !stopped) void refresh()
+    }
+    tick()
+    const timer = window.setInterval(tick, visible ? 5000 : desktop ? 60000 : 20000)
+    document.addEventListener("visibilitychange", tick)
+    window.addEventListener("online", tick)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      document.removeEventListener("visibilitychange", tick)
+      window.removeEventListener("online", tick)
+    }
+  }, [refresh, visible])
+
+  const threads = saved?.threads ?? empty
+  const counts = useMemo(() => {
+    const byTarget = new Map<string, number>()
+    let total = 0
+    for (const thread of threads) {
+      if (thread.resolved) continue
+      const key = reviewKey(thread.anchor.kind, thread.anchor.targetId)
+      byTarget.set(key, (byTarget.get(key) ?? 0) + 1)
+      total++
+    }
+    return { total, byTarget }
+  }, [threads])
+  const items = useMemo(() => (visible ? reviewIndex(project, threads) : []), [visible, project, threads])
+  const results = useMemo(
+    () => matchingNotes(items, filter, sceneId, author, user?.username),
+    [items, filter, sceneId, author, user],
+  )
+  const current = items.find((r) => r.thread.id === selected)
+  function start(target: ReviewTarget) {
+    const anchor = snapshot(project, target)
+    if (!anchor) return
+    report(null)
+    reveal?.()
+    compose({ anchor, body: "", assignee: "", priority: "normal" })
+  }
+  function show(target: ReviewTarget) {
+    const matches = threads.filter(
+      (t) => !t.resolved && t.anchor.kind === target.kind && t.anchor.targetId === target.targetId,
+    )
+    if (!matches.length) return start(target)
+    report(null)
+    reveal?.()
+    search(defaultReviewFilter)
+    select(matches[0].id)
+  }
+  // A manuscript can have hundreds of paragraph controls. Keep the callbacks
+  // current without invalidating every margin button on each keystroke.
+  const actions = useRef({ show, start })
+  useLayoutEffect(() => {
+    actions.current = { show, start }
+  })
+  const active = current?.thread.anchor
+  const marks = useMemo(
+    () => ({
+      active,
+      sceneId,
+      count: (kind: ReviewTarget["kind"], targetId: string) =>
+        counts.byTarget.get(reviewKey(kind, targetId)) ?? 0,
+      show: (target: ReviewTarget) => actions.current.show(target),
+      start: (target: ReviewTarget) => actions.current.start(target),
+    }),
+    [counts, sceneId, active],
+  )
+  function view(threadId?: number) {
+    report(null)
+    select(threadId)
+    const target = items.find((r) => r.thread.id === threadId)?.jump
+    if (target) navigate(target)
+  }
+  async function savedAnchor(anchor: Anchor) {
+    const stored = flush ? await flush() : project
+    const actual = snapshot(stored, anchorInput(anchor))
+    if (!actual || !samePassage(anchor, actual)) throw { code: "noteConflict" }
+    return anchorInput(actual)
+  }
+  async function send(action: string, payload: object) {
+    const actor = author.trim()
+    const data = { id, ...payload, ...(!user ? { author: actor } : {}) }
+    const signature = JSON.stringify([action, data])
+    if (last.current?.signature !== signature) last.current = { signature, requestId: uid() }
+    let result: { threadId: number }
+    try {
+      result = await call(action, { ...data, requestId: last.current.requestId })
+    } catch (e) {
+      if ((e as Failure)?.code === "conflict") {
+        await refresh()
+        throw { code: "noteConflict" }
+      }
+      throw e
+    }
+    last.current = undefined
+    if (!user) localStorage.setItem(identityKey, actor)
+    await refresh()
+    return result.threadId
+  }
+  async function perform(task: () => Promise<void>, propagate = false) {
+    if (mutating.current) return
+    mutating.current = true
+    block(true)
+    report(null)
+    try {
+      await task()
+    } catch (e) {
+      if (propagate) throw e
+      report(e)
+    } finally {
+      mutating.current = false
+      block(false)
+    }
+  }
+  async function create() {
+    if (!draft) return
+    await perform(async () => {
+      const anchor = await savedAnchor(draft.anchor)
+      const threadId = await send("reviewCreate", {
+        anchor,
+        body: draft.body.trim(),
+        priority: draft.priority,
+        assignee: draft.assignee.trim(),
+      })
+      compose(undefined)
+      search(defaultReviewFilter)
+      select(threadId)
+    }, true)
+  }
+  async function update(thread: Thread, patch: Update, propagate = false) {
+    await perform(async () => {
+      await send("reviewUpdate", { threadId: thread.id, version: thread.version, ...patch })
+    }, propagate)
+  }
+  function replyText(id: number, body: string) {
+    rewrite((prev) => ({ ...prev, [id]: body }))
+  }
+  async function reply(thread: Thread) {
+    const body = replies[thread.id]
+    await perform(async () => {
+      await send("reviewReply", { threadId: thread.id, body: body.trim() })
+      rewrite((prev) => (prev[thread.id] === body ? { ...prev, [thread.id]: "" } : prev))
+    })
+  }
+  return {
+    user,
+    author,
+    rename,
+    project,
+    sceneId,
+    readOnly: user?.role === "reviewer",
+    visible,
+    selected,
+    view,
+    current,
+    results,
+    filter,
+    search,
+    refresh,
+    latest: saved?.revision ?? project.revision,
+    total: counts.total,
+    loaded: !!saved,
+    busy,
+    error,
+    failure,
+    report,
+    marks,
+    count: marks.count,
+    start,
+    show,
+    draft,
+    compose,
+    create,
+    update,
+    reply,
+    replies,
+    replyText,
+    navigate,
+    savedAnchor,
+    reload,
+  }
+}

@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Button, ColorSwatchPicker, Checkbox, Label, Link, ComboBox, Input, ListBox } from "@heroui/react"
 import { Trash2, ChevronDown } from "lucide-react"
-import { call, desktop, download } from "./api"
+import { call, desktop, download, type TeamUser } from "./api"
 import { languages, useT } from "./i18n"
 import {
   makeChoice,
@@ -272,16 +272,24 @@ export function Settings({
   set,
   signOut,
   sourceAvailable,
+  user,
   close,
 }: {
   prefs: Preferences
   set: (v: Preferences) => void
   signOut: () => Promise<void>
   sourceAvailable: boolean
+  user?: TeamUser
 } & Close) {
   const t = useT()
   return (
     <Popup title={t("settings")} close={close}>
+      {user && (
+        <div className="account-summary">
+          {t("teamAccount")} <strong>{user.displayName}</strong> (@{user.username}) ·{" "}
+          {t(user.role === "editor" ? "teamEditor" : "teamRole")}
+        </div>
+      )}
       <Picker
         label={t("language")}
         value={prefs.language}

@@ -77,7 +77,17 @@ The Rust desktop shell embeds the built interface. It stores a SQLite database n
 
 ## Browser workspace
 
-Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS access, the container configuration and source distribution. A hosted workspace uses its own database. Anyone signed in with the workspace password has access to every project. Concurrent edits use revision checks and a save-as-copy option. Individual permissions, simultaneous text editing and automatic merging are outside this version.
+Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS access, the container configuration and source distribution. A hosted workspace uses its own database. Choose a shared password for full workspace access or configure individual accounts with `PLOTEMA_ACCOUNTS`. Editors can write and manage projects. Reviewers have a dedicated reader with scene search and branching navigation. They can comment and reply but cannot save a script, resolve a thread or restore a revision.
+
+Access applies to the whole workspace. Reviewers receive the complete current document for every active project, including internal fields, plus the discussions and their original quotes. Use separate workspaces when teams need different project access. Concurrent script edits use revision checks and a save-as-copy option. There is no automatic merging or simultaneous text editing.
+
+## Reviewing a script
+
+1. Open **Comments** in the top bar. In the margin, choose the speech bubble beside a scene, paragraph or choice. To quote specific words, select them in the script and press **Ctrl+Alt+M**. In the desktop app and shared-password mode, enter a display name. Named server accounts use the signed-in identity.
+2. Enter a comment, optionally mark it as high priority and assign it to a name or `@username`. The assignment is a label, with no email or access changes. Filter the queue by status, assignee, scene, priority or changed material. Search includes authors, messages and quoted text.
+3. Choose a discussion to reveal the passage. Use **Ctrl+Enter** to post a reply. Updates appear when you refresh or during periodic checks. If another writer changes the script during a review, refresh the script to check the latest wording before posting.
+4. A moved paragraph keeps its discussion. If its wording changes, compare the original with the current text. A deleted paragraph leaves the discussion available under **Removed**. Editors can use **More actions → Reattach** to select a new scene, paragraph or choice. The old quote remains in the activity history.
+5. Editors can resolve or reopen a thread. Comments live in the workspace database and survive restoring a previous script revision. Copies, screenplay exports, JSON and portable project bundles omit discussions. Back up the database to keep them.
 
 ## Working copies and handoffs
 
@@ -104,7 +114,8 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Ctrl+B / Ctrl+J | Toggle the outline / bottom panel |
 | Arrow keys / Home / End | Navigate outline rows while a row has focus |
 | Alt+Up / Alt+Down | Move the focused scene or group among its siblings |
-| Ctrl+Enter | Play from the current scene |
+| Ctrl+Alt+M | Comment on selected text or the active paragraph |
+| Ctrl+Enter | Play from the current scene or send a reply in Comments |
 | Ctrl+S | Save immediately |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 
@@ -125,7 +136,7 @@ npx playwright install chromium
 npm test
 ```
 
-The browser tests use a fresh database and a loopback server on port 18787. Windows uses installed Chrome when it is available at its standard path. After packaging on Windows, run `node tests/desktop.windows.mjs` to check a native launch, persistence and restart in an isolated workspace.
+The browser tests need Node.js 24.7 or later for the test accounts. They use a fresh database and a loopback server on port 18787. Named account tests launch a separate server on an ephemeral loopback port. Windows uses installed Chrome when it is available at its standard path. After packaging on Windows, run `node tests/desktop.windows.mjs` to check a native launch, persistence and restart in an isolated workspace.
 
 ## License
 

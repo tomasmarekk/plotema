@@ -741,3 +741,12 @@ footer i {
     break-after: avoid;
   }
 }
+
+/* Keep drafts mounted while an expired session is locked. */
+body:has(.session-lock) :is(.studio, .modal__backdrop:not(:has(.session-lock))) {
+  visibility: hidden;
+}
+.account-summary {
+  overflow-wrap: anywhere;
+  color: var(--secondary-text);
+}

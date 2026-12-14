@@ -1,0 +1,399 @@
+.review-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  font: 13px/1.48 var(--font-sans);
+  color: var(--foreground);
+  background: var(--rail);
+  overflow: hidden;
+}
+.review-panel
+  :is(
+    .note-head,
+    .note-controls,
+    .note-tags,
+    .note-by,
+    .note-query,
+    .note-summary,
+    .note-error,
+    .note-context .row
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.review-panel :is(.note-head, .note-summary, .note-query, .note-controls, .bar) {
+  flex-shrink: 0;
+}
+.review-panel .note-head {
+  height: 43px;
+  padding: 0 10px 0 15px;
+  border-bottom: var(--hair);
+  gap: 3px;
+}
+.note-head strong {
+  font-weight: 620;
+  font-size: 14px;
+}
+.note-head > span {
+  color: var(--muted);
+  margin-left: 5px;
+}
+.review-panel .note-head > button:first-child {
+  margin-left: -7px;
+}
+.review-panel .note-summary {
+  padding: 2px 14px 8px;
+  line-height: 24px;
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: var(--hair);
+}
+.review-panel .note-query {
+  padding: 10px 11px 1px;
+}
+.review-panel .note-query .search {
+  flex: 1;
+  min-width: 0;
+}
+.review-panel .note-query .chosen {
+  color: var(--accent-line);
+  background: var(--surface-secondary);
+}
+.note-query input {
+  min-width: 0;
+  width: 100%;
+}
+.review-panel .note-inbox,
+.review-panel .note-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.review-panel .note-scroll {
+  flex: 1 1 55%;
+}
+.review-panel .note-card {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 5px;
+  text-align: left;
+  border-radius: 0;
+  padding: 13px 15px;
+  white-space: normal;
+  height: auto;
+  min-width: 0;
+  width: 100%;
+  font-size: 13px;
+  border-bottom: var(--hair);
+  font-weight: 400;
+}
+.note-by {
+  color: var(--foreground);
+  font-size: 12.5px;
+}
+.note-by strong {
+  font-weight: 610;
+}
+.review-panel time,
+.note-by small,
+.note-actor,
+.note-compose small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.review-panel time {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.note-loc,
+.note-excerpt {
+  padding-left: 9px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-line) 50%, transparent);
+  color: var(--secondary-text);
+}
+.note-loc {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.note-preview,
+.note-excerpt p,
+.note-event blockquote p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.note-preview,
+.note-event,
+.note-message p,
+.note-excerpt p,
+.note-dest,
+.note-actor,
+.note-controls small {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.note-preview {
+  line-height: 1.55;
+}
+.review-panel .note-tags {
+  margin-top: 4px;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+.note-tags span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.note-high,
+.note-warn {
+  color: color-mix(in srgb, var(--warning) 68%, var(--foreground));
+}
+.note-owner {
+  color: var(--accent-line);
+}
+.note-done {
+  color: color-mix(in srgb, var(--success) 76%, var(--foreground));
+}
+.note-empty {
+  margin: 25% auto 0;
+  max-width: 275px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  text-align: center;
+  padding: 22px;
+  color: var(--muted);
+}
+.note-empty strong {
+  color: var(--foreground);
+}
+.note-empty button {
+  margin-top: 6px;
+}
+.note-error {
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--warning) 10%, var(--rail));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+.note-context {
+  padding: 12px 15px;
+  background: var(--panel);
+  border-bottom: var(--hair);
+}
+.note-excerpt {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.note-context .note-excerpt {
+  margin-top: 13px;
+  font-size: 12.5px;
+}
+.note-excerpt p {
+  margin: 3px 0;
+  max-height: 12rem;
+  overflow: auto;
+}
+.note-excerpt p + b {
+  display: block;
+  margin-top: 8px;
+}
+.note-excerpt[data-full="true"] p,
+.fields .note-excerpt p {
+  display: block;
+}
+.note-feed {
+  padding: 0 15px;
+}
+.note-message,
+.note-event {
+  padding: 14px 0;
+  border-bottom: var(--hair);
+}
+.note-message p {
+  line-height: 1.6;
+  margin: 5px 0 0;
+}
+.note-event {
+  color: var(--muted);
+  font-size: 12px;
+}
+.note-event time {
+  display: block;
+  margin-left: 20px;
+  margin-top: 2px;
+}
+.note-event blockquote {
+  margin: 6px 0 0 20px;
+}
+.note-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  max-height: 60%;
+  flex-shrink: 0;
+  padding: 10px 13px 12px;
+  border-top: var(--hair);
+  background: var(--panel);
+}
+.note-compose > * {
+  flex-shrink: 0;
+}
+.note-compose .note-controls {
+  gap: 4px;
+}
+.note-controls button:first-child {
+  margin-left: -6px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.note-controls button {
+  height: 28px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+.note-compose textarea {
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 60px;
+  max-height: 150px;
+  padding: 8px 10px;
+}
+.note-compose .note-identity [data-slot="text-field"] {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 8px;
+}
+.note-identity label {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.note-identity input {
+  height: 26px;
+  font-size: 12px;
+}
+.note-dest {
+  max-height: 155px;
+  overflow: auto;
+  border: var(--hair);
+  border-radius: 8px;
+  padding: 4px;
+}
+.note-dest button {
+  min-width: 0;
+  justify-content: flex-start;
+}
+.note-sidebar {
+  display: flex;
+  flex-shrink: 0;
+  width: min(var(--comments-width), 40vw);
+  height: 100%;
+  min-height: 0;
+}
+.note-trigger {
+  gap: 6px;
+  min-width: 30px;
+  padding: 0 7px !important;
+}
+.note-trigger[data-open="true"],
+.note-trigger[data-count="true"] {
+  color: var(--accent-line);
+}
+.note-trigger span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}
+button.note-mark {
+  padding: 0 3px;
+  min-width: 24px;
+  font-size: 11px;
+  color: var(--muted);
+  height: 24px;
+  gap: 3px;
+  border-radius: 5px;
+}
+button.note-mark svg {
+  width: 14px;
+}
+button.note-mark[data-count="true"] {
+  color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-line) 11%, transparent);
+}
+.paragraph .note-mark {
+  position: absolute;
+  right: -34px;
+  top: -2px;
+}
+.paragraph:not(:hover, :focus-within) .note-mark[data-count="false"]:not(:focus-visible) {
+  opacity: 0;
+}
+.paragraph:has(.note-mark[data-current="true"]) {
+  background: color-mix(in srgb, var(--accent-line) 8%, transparent);
+}
+.branch-line:has(.note-mark[data-current="true"]) {
+  background: color-mix(in srgb, var(--accent-line) 12%, transparent);
+}
+@container (max-width:565px) {
+  .manuscript:has(.note-mark) {
+    padding-right: 36px;
+  }
+}
+@media (max-width: 990px) {
+  .note-sidebar {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 9;
+    width: min(380px, 100%);
+    box-shadow: -8px 0 24px #0002;
+    border-left: var(--hair);
+  }
+}
+@media (max-height: 620px) {
+  .note-compose {
+    padding-block: 5px;
+    gap: 4px;
+  }
+  .note-compose textarea {
+    min-height: 45px;
+  }
+  .note-empty {
+    margin: 0 auto;
+  }
+}
+.note-update {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px;
+  border: var(--hair);
+  border-radius: 8px;
+}
+.note-update > p {
+  font-weight: 550;
+  color: var(--ink);
+}
+.review-panel .work-tabs .tabs__tab span {
+  display: inline;
+}
+.review-panel .work-tabs .tabs__tab {
+  padding-inline: 10px;
+  font-size: 12px;
+}

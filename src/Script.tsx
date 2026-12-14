@@ -1,3 +1,6 @@
+import { ReviewMark, ReviewContext } from "./ReviewMark"
+import { selectedBlock } from "./reviewModel"
+import { useContext } from "react"
 import { WorldReferences } from "./WorldLinks"
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
@@ -108,6 +111,7 @@ export function Script({
     { blocks } = scene,
     index = project.scenes.indexOf(scene)
 
+  const reviews = useContext(ReviewContext)
   const [cut, split] = useState(""),
     [title, name] = useState("")
   const stories = sceneStories(project, scene)
@@ -283,6 +287,7 @@ export function Script({
               </>
             )}
             <span className="spacer" />
+            <ReviewMark kind="scene" id={scene.id} />
             <Menu
               label={t("sceneMenu")}
               style="tool"
@@ -356,11 +361,13 @@ export function Script({
               return (
                 <div key={b.id} data-selected={active === b.id} className={"paragraph " + b.kind}>
                   <span className="lineno">{number(i)}</span>
+                  <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
                   <Menu
                     label={t("more") + " " + (i + 1)}
                     style="grip tool"
                     items={[
                       { id: "add", label: t("paragraph"), icon: <Plus /> },
+                      ...(reviews ? [{ id: "comment", label: t("noteAdd"), icon: <MessageSquare /> }] : []),
                       {
                         id: "split",
                         label: t("splitScene"),
@@ -378,6 +385,7 @@ export function Script({
                     ]}
                     select={(id) => {
                       if (id === "delete") remove(i)
+                      else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
                       else if (id === "split") {
                         name("")
                         split(b.id)

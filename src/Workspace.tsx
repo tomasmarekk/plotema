@@ -1,3 +1,8 @@
+import { ReviewContext } from "./ReviewMark"
+import { ReviewPanel } from "./ReviewPanel"
+import { useReviews } from "./useReviews"
+import { displayOffset, selectedBlock, sceneAnchor, type ReviewTarget } from "./reviewModel"
+import { MessagesSquare, MessageSquarePlus } from "lucide-react"
 import { WorldContext, type OpenWorldTarget } from "./WorldLinks"
 import { withoutTarget } from "./worldModel"
 import type { Reproduction } from "./issueRoutes"
@@ -127,6 +132,7 @@ const defaults = () => ({
   bottom: innerHeight > 725 && innerWidth > 1000,
   l: 246,
   r: 270,
+  reviewsWidth: 360,
   h: Math.min(286, Math.round(innerHeight * 0.286)),
   dock: "map" as Dock,
 })
@@ -186,6 +192,7 @@ export function Workspace({ initial, open, settings }: Props) {
     window.addEventListener("resize", resize)
     return () => window.removeEventListener("resize", resize)
   }, [])
+  const [reviewing, review] = useState(false)
   const [worldFocus, pointWorld] = useState({ id: "", request: 0 })
   const [variableId, selectVariable] = useState("")
   const [flyout, setFlyout] = useState<"left" | "right">()
@@ -311,6 +318,11 @@ export function Workspace({ initial, open, settings }: Props) {
         if (canPlaySelection) play(currentGroup ? scenes[currentGroup.start].id : scene.id)
         break
       case "inspector":
+        if (reviewing) {
+          review(false)
+          if (width > 920) configure({ right: true })
+          break
+        }
         if (width <= 920) setFlyout(flyout === "right" ? undefined : "right")
         else configure({ right: !right })
         break
@@ -362,6 +374,9 @@ export function Workspace({ initial, open, settings }: Props) {
       case "newChoice":
         if (!currentGroup) setDialog({ kind: "choice" })
         break
+      case "noteAdd":
+        comment()
+        break
       case "showOutline":
         if (width <= 740) setFlyout(flyout === "left" ? undefined : "left")
         else configure({ left: !left })
@@ -409,6 +424,45 @@ export function Workspace({ initial, open, settings }: Props) {
       default:
         setDialog(key as Dialog)
     }
+  }
+  const notesOpen = reviewing && page === "script" && !focused
+  function revealNotes() {
+    focus(false)
+    setPage("script")
+    setFlyout(undefined)
+    review(true)
+  }
+  function showPassage(target: ReviewTarget, jump = false) {
+    go(target.sceneId, target.kind === "block" ? target.targetId : "")
+    if (jump && width <= 990) review(false)
+    requestAnimationFrame(() => {
+      const node =
+        target.kind === "scene"
+          ? document.querySelector(".manuscript .scene-title")
+          : document.getElementById((target.kind === "block" ? "b-" : "review-choice-") + target.targetId)
+      if (!node) return
+      node.scrollIntoView({ block: "center", inline: "nearest" })
+      if (node instanceof HTMLTextAreaElement) {
+        const raw =
+          scenes.find((s) => s.id === target.sceneId)?.blocks.find((b) => b.id === target.targetId)?.text ??
+          ""
+        node.focus({ preventScroll: true })
+        node.setSelectionRange(displayOffset(raw, target.start ?? 0), displayOffset(raw, target.end ?? 0))
+      }
+    })
+  }
+  const reviews = useReviews({
+    project,
+    sceneId: scene.id,
+    user: settings.user,
+    visible: notesOpen,
+    navigate: showPassage,
+    reveal: revealNotes,
+    flush,
+  })
+  function comment() {
+    const b = scene.blocks.find((b) => b.id === selected)
+    reviews.start(b && page === "script" ? selectedBlock(scene.id, b.id, b.text) : sceneAnchor(scene.id))
   }
   const scriptProps = {
     moveScene: () => editOutline({ mode: "moveTo", item: { type: "scene", id: scene.id } }),
@@ -499,13 +553,16 @@ export function Workspace({ initial, open, settings }: Props) {
         return
       if (e.key === "Escape") {
         if (playing) play(undefined)
+        else if (notesOpen) review(false)
         else if (flyout) setFlyout(undefined)
         else if (focused) focus(false)
         return
       }
       if (!(e.ctrlKey || e.metaKey) || playing) return
       const k = e.key.toLowerCase()
-      if (k === "s") void flush().catch(() => {})
+      if (e.target instanceof HTMLElement && e.target.closest(".review-panel")) return
+      if (k === "m" && e.altKey) comment()
+      else if (k === "s") void flush().catch(() => {})
       else if (k === "z" || k === "y") {
         if (e.target instanceof HTMLInputElement && !e.target.classList.contains("slug")) return
         undo(k === "y" || e.shiftKey)
@@ -522,7 +579,7 @@ export function Workspace({ initial, open, settings }: Props) {
   })
   const contextual = page === "script" || page === "map" || page === "dialogue"
   const showLeft = contextual && (width <= 740 ? flyout === "left" : left) && !focused,
-    showRight = contextual && (width <= 920 ? flyout === "right" : right) && !focused,
+    showRight = !notesOpen && contextual && (width <= 920 ? flyout === "right" : right) && !focused,
     showBottom = bottom && !focused && page === "script"
   const words = scene.blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0)
   const report = issue || error
@@ -589,6 +646,7 @@ export function Workspace({ initial, open, settings }: Props) {
       "tools",
       [
         item("checks", <ShieldCheck />),
+        item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
         item("current", <Play />, !canPlaySelection),
         item("shortcuts"),
@@ -600,7 +658,14 @@ export function Workspace({ initial, open, settings }: Props) {
       <div
         inert={!!playing || busy || reading !== undefined}
         className={"workspace " + (focused ? "focused" : "")}
-        style={{ "--left": l + "px", "--right": r + "px", "--dock": h + "px" } as CSSProperties}
+        style={
+          {
+            "--comments-width": layout.reviewsWidth + "px",
+            "--left": l + "px",
+            "--right": r + "px",
+            "--dock": h + "px",
+          } as CSSProperties
+        }
       >
         {!focused && (
           <header className="main-head">
@@ -634,6 +699,19 @@ export function Workspace({ initial, open, settings }: Props) {
                 {t(state)}
               </span>
               <i className="divider" />
+              <Button
+                size="sm"
+                variant="ghost"
+                className="note-trigger"
+                data-open={notesOpen}
+                data-count={reviews.total > 0}
+                aria-label={t("notePanel")}
+                aria-expanded={notesOpen}
+                onPress={() => (notesOpen ? review(false) : revealNotes())}
+              >
+                <MessagesSquare />
+                {reviews.total > 0 && <span>{reviews.total}</span>}
+              </Button>
               <Button size="sm" variant="ghost" aria-label={t("export")} onPress={() => setDialog("export")}>
                 <Download />
                 <span>{t("export")}</span>
@@ -805,11 +883,13 @@ export function Workspace({ initial, open, settings }: Props) {
             <div className="active-view">
               <Suspense fallback={<Spinner />}>
                 {page === "script" ? (
-                  <Script
-                    key={scene.id + settings.prefs.font + settings.prefs.size}
-                    {...scriptProps}
-                    {...{ command, undo, canUndo, canRedo, focused }}
-                  />
+                  <ReviewContext.Provider value={reviews.marks}>
+                    <Script
+                      key={scene.id + settings.prefs.font + settings.prefs.size}
+                      {...scriptProps}
+                      {...{ command, undo, canUndo, canRedo, focused }}
+                    />
+                  </ReviewContext.Provider>
                 ) : page === "structure" ? (
                   <Outline {...hierarchy} wide choose={choose} />
                 ) : page === "world" ? (
@@ -921,6 +1001,24 @@ export function Workspace({ initial, open, settings }: Props) {
               </>
             )}
           </div>
+          {notesOpen && (
+            <>
+              {width > 990 && (
+                <Resize
+                  axis="x"
+                  reverse
+                  label={t("notePanel")}
+                  value={Math.min(layout.reviewsWidth, Math.floor(width * 0.4))}
+                  min={306}
+                  max={Math.min(570, Math.floor(width * 0.4))}
+                  resize={(reviewsWidth) => configure({ reviewsWidth })}
+                />
+              )}
+              <div className="note-sidebar">
+                <ReviewPanel reviews={reviews} close={() => review(false)} />
+              </div>
+            </>
+          )}
           {showRight && (
             <>
               <Resize

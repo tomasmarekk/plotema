@@ -1,0 +1,622 @@
+import {
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
+import { Button, Input, Pagination, Spinner } from "@heroui/react"
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  GitBranch,
+  MessageCircle,
+  MessageCirclePlus,
+  MessagesSquare,
+  PanelLeft,
+  RefreshCw,
+  Search,
+  Settings2,
+  X,
+} from "lucide-react"
+import { call, type TeamUser } from "./api"
+import { Settings } from "./dialogs"
+import { failure, useT } from "./i18n"
+import { number, type Project, type Summary } from "./model"
+import { groupIndex, outlineTree } from "./outline"
+import { readingBlocks } from "./reading"
+import { sceneAnchor } from "./reviewModel"
+import { ReviewPanel } from "./ReviewPanel"
+import { choiceLabels, variableIndex } from "./stateModel"
+import { Icon, Menu, Popup } from "./ui"
+import { useReviews, type ReviewTarget } from "./useReviews"
+import "./reviewer.css"
+
+type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
+type OpenProject = (id?: string) => void
+
+export function Reviewer({ user, settings }: Props) {
+  const t = useT()
+  const [projects, list] = useState<Summary[]>([])
+  const [project, read] = useState<Project>()
+  const [error, fail] = useState<unknown>()
+  const [busy, wait] = useState(true)
+  const [preferences, configure] = useState(false)
+  const request = useRef(0)
+
+  async function load(id?: string) {
+    const token = ++request.current
+    fail(undefined)
+    wait(true)
+    try {
+      const available = await call<Summary[]>("list")
+      if (request.current !== token) return
+      list(available)
+      const target = id ?? available[0]?.id
+      if (!target) return
+      // Refreshing a removed project must never switch away from a draft.
+      if (!available.some((p) => p.id === target)) throw { code: "not_found" }
+      const next = await call<Project>("get", { id: target })
+      if (request.current === token) read(next)
+    } catch (e) {
+      if (request.current === token) fail(e)
+    } finally {
+      if (request.current === token) wait(false)
+    }
+  }
+  useEffect(() => {
+    void load()
+    return () => {
+      request.current++
+    }
+  }, [])
+
+  function header(open: OpenProject, locked = false) {
+    return (
+      <>
+        <header className="main-head reviewer-header">
+          <div className="brand row">
+            <img src="/plotema.svg" alt="" width="26" />
+            <strong>Plotema</strong>
+          </div>
+          <Menu
+            label={t("projects")}
+            style="reviewer-project"
+            select={open}
+            items={projects.map((p) => ({
+              id: p.id,
+              label: p.title + " · " + t("revision") + " " + p.revision,
+              icon: p.id === project?.id ? <Check /> : <BookOpen />,
+              disabled: busy || locked || p.id === project?.id,
+            }))}
+          >
+            <span className="ellipsis">{project?.title ?? t("projects")}</span>
+            <ChevronDown />
+          </Menu>
+          {project && (
+            <span className="reviewer-version" title={t("revision") + " " + project.revision}>
+              {t("revision")} {project.revision}
+            </span>
+          )}
+          <Icon label={t("readerRefresh")} disabled={busy || locked} run={() => open()}>
+            {busy ? <Spinner size="sm" /> : <RefreshCw />}
+          </Icon>
+          <span className="spacer" />
+          <span className="reviewer-account ellipsis" title={"@" + user.username}>
+            {user.displayName}
+          </span>
+          <span className="reviewer-role">{t("teamRole")}</span>
+          <Icon label={t("settings")} run={() => configure(true)}>
+            <Settings2 />
+          </Icon>
+        </header>
+        {!!error && (
+          <div role="alert" className="reviewer-warning row">
+            {failure(t, error)}
+            <Button size="sm" variant="tertiary" onPress={() => open()}>
+              {t("retry")}
+            </Button>
+          </div>
+        )}
+      </>
+    )
+  }
+  return (
+    <div className="reviewer">
+      {project ? (
+        <ReviewDesk key={project.id} project={project} user={user} header={header} load={load} busy={busy} />
+      ) : (
+        <>
+          {header((id) => void load(id))}
+          <div className="reviewer-empty">
+            {busy ? (
+              <Spinner aria-label={t("loading")} />
+            ) : (
+              !error && (
+                <>
+                  <BookOpen />
+                  <p>{t("readerNoProjects")}</p>
+                </>
+              )
+            )}
+          </div>
+        </>
+      )}
+      {preferences && <Settings {...settings} user={user} close={() => configure(false)} />}
+    </div>
+  )
+}
+
+const pageSize = 80
+
+function SceneList({
+  project,
+  index,
+  sections,
+  cast,
+  choose,
+  close,
+}: {
+  project: Project
+  index: number
+  sections: string[]
+  cast: Map<string, string>
+  choose: (i: number) => void
+  close: () => void
+}) {
+  const t = useT()
+  const [query, search] = useState("")
+  const text = useDeferredValue(query.trim().toLocaleLowerCase())
+  const [offset, setOffset] = useState(0)
+  const list = useRef<HTMLElement>(null)
+  const results = useMemo(() => {
+    const entries: number[] = []
+    project.scenes.forEach((s, i) => {
+      if (
+        !text ||
+        [number(i), sections[i], s.title, s.heading].some((v) => v?.toLocaleLowerCase().includes(text)) ||
+        s.blocks.some(
+          (b) =>
+            b.text.toLocaleLowerCase().includes(text) ||
+            cast.get(b.speaker)?.toLocaleLowerCase().includes(text),
+        ) ||
+        s.choices.some((c) => c.label.toLocaleLowerCase().includes(text))
+      )
+        entries.push(i)
+    })
+    return entries
+  }, [project, cast, sections, text])
+  const first = Math.min(offset, Math.max(0, Math.floor((results.length - 1) / pageSize) * pageSize))
+  const last = Math.min(first + pageSize, results.length)
+  useLayoutEffect(() => {
+    setOffset(Math.floor(Math.max(0, results.indexOf(index)) / pageSize) * pageSize)
+  }, [results, index])
+  useLayoutEffect(() => {
+    const current = list.current?.querySelector('[aria-current="true"]')
+    if (current) current.scrollIntoView({ block: "nearest" })
+    else if (list.current) list.current.scrollTop = 0
+  }, [first, index, results])
+  return (
+    <aside className="reviewer-outline">
+      <div className="row spread">
+        <h2>{t("scenes")}</h2>
+        <small>{results.length}</small>
+        <span className="spacer" />
+        <Icon label={t("close")} className="reviewer-collapse" run={close}>
+          <X />
+        </Icon>
+      </div>
+      <div className="search row">
+        <Search size={15} />
+        <Input
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          aria-label={t("search")}
+          placeholder={t("search")}
+        />
+        {!!query && (
+          <Icon label={t("clear")} run={() => search("")}>
+            <X />
+          </Icon>
+        )}
+      </div>
+      <nav ref={list} className="reviewer-scenes" aria-label={t("outline")}>
+        {!results.length && <small>{t("noResults")}</small>}
+        {results.slice(first, last).map((i, n) => {
+          const scene = project.scenes[i]
+          return (
+            <div key={scene.id} title={scene.title}>
+              {sections[i] && (n === 0 || sections[i] !== sections[results[first + n - 1]]) && (
+                <h3 className="ellipsis" title={sections[i]}>
+                  {sections[i]}
+                </h3>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                className={"scene-link" + (index === i ? " selected" : "")}
+                aria-current={index === i}
+                onPress={() => choose(i)}
+              >
+                <span className="ordinal">{number(i)}</span>
+                <span className="ellipsis">{scene.title}</span>
+                {scene.choices.length > 0 && <GitBranch aria-label={t("choices")} />}
+              </Button>
+            </div>
+          )
+        })}
+      </nav>
+      {results.length > pageSize && (
+        <Pagination size="sm" className="reviewer-pages" aria-label={t("scenes")}>
+          <Pagination.Summary aria-live="polite">
+            {first + 1}–{last} / {results.length}
+          </Pagination.Summary>
+          <Pagination.Content>
+            <Pagination.Item>
+              <Pagination.Previous
+                type="button"
+                aria-label={t("readerPrevPage")}
+                isDisabled={!first}
+                onPress={() => setOffset(first - pageSize)}
+              >
+                <Pagination.PreviousIcon />
+              </Pagination.Previous>
+            </Pagination.Item>
+            <Pagination.Item>
+              <Pagination.Next
+                type="button"
+                aria-label={t("readerNextPage")}
+                isDisabled={last >= results.length}
+                onPress={() => setOffset(last)}
+              >
+                <Pagination.NextIcon />
+              </Pagination.Next>
+            </Pagination.Item>
+          </Pagination.Content>
+        </Pagination>
+      )}
+    </aside>
+  )
+}
+
+// Measure only the actual stored text, excluding cues, margin controls and
+// decorative parentheses. A mark may split the paragraph across text nodes.
+function selectedText(host: HTMLElement, sceneId: string): ReviewTarget | undefined {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return
+  const range = selection.getRangeAt(0)
+  const parent = range.commonAncestorContainer
+  const element = parent instanceof Element ? parent : parent.parentElement
+  const body = element?.closest<HTMLElement>("[data-review-text]")
+  if (!body?.dataset.reviewText || !host.contains(body) || !range.toString().trim()) return
+  const before = range.cloneRange()
+  before.selectNodeContents(body)
+  before.setEnd(range.startContainer, range.startOffset)
+  const start = before.toString().length
+  return {
+    kind: "block",
+    targetId: body.dataset.reviewText,
+    sceneId,
+    start,
+    end: start + range.toString().length,
+  }
+}
+
+function ReviewDesk({
+  project,
+  user,
+  header,
+  load,
+  busy,
+}: {
+  project: Project
+  user: TeamUser
+  header: (open: OpenProject, locked: boolean) => ReactNode
+  load: (id: string) => Promise<void>
+  busy: boolean
+}) {
+  const t = useT()
+  const [target, focus] = useState(() => sceneAnchor(project.scenes[0].id))
+  const [panel, show] = useState<"script" | "scenes" | "reviews">("script")
+  const [narrow, resize] = useState(() => matchMedia("(max-width: 860px)").matches)
+  const [pending, confirm] = useState<string>()
+  const [selection, highlight] = useState<ReviewTarget>()
+  const page = useRef<HTMLElement>(null)
+  const scrolled = useRef<ReviewTarget | undefined>(undefined)
+  const captured = useRef<ReviewTarget | undefined>(undefined)
+  const { scenes } = project
+  const order = useMemo(() => new Map(scenes.map((s, i) => [s.id, i])), [scenes])
+  const sections = useMemo(() => {
+    const paths = new Array<string>(scenes.length)
+    for (const { start, count, path } of groupIndex(outlineTree(project)))
+      paths.fill(path.join(" / "), start, start + count)
+    return paths
+  }, [project, scenes])
+  const cast = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project.characters])
+  const variables = useMemo(() => variableIndex(project.variables), [project.variables])
+  const index = order.get(target.sceneId) ?? 0
+  const scene = scenes[index]
+  const blocks = useMemo(() => readingBlocks(scene.blocks), [scene])
+  const reviews = useReviews({
+    project,
+    user,
+    sceneId: scene.id,
+    visible: true,
+    navigate: (next, jump) => {
+      focus({ ...next })
+      if (jump || !narrow) show("script")
+    },
+    reveal: () => show("reviews"),
+    reload: () => load(project.id),
+  })
+  const current = reviews.current?.jump
+  const dirty = !!reviews.draft || Object.values(reviews.replies).some((body) => body.trim())
+  const refresh = () => {
+    void reviews.refresh()
+    void load(project.id)
+  }
+  function open(id?: string) {
+    if (busy || reviews.busy) return
+    if (!id || id === project.id) refresh()
+    else if (dirty) confirm(id)
+    else void load(id)
+  }
+  function choose(i: number) {
+    focus(sceneAnchor(scenes[i].id))
+    show("script")
+  }
+  useEffect(() => {
+    const media = matchMedia("(max-width: 860px)")
+    const update = () => {
+      resize(media.matches)
+      show("script")
+    }
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [])
+  useLayoutEffect(() => {
+    if (!order.has(target.sceneId)) focus(sceneAnchor(scene.id))
+  }, [scene, order, target])
+  useLayoutEffect(() => {
+    const host = page.current
+    if (!host || !host.clientHeight || scrolled.current === target) return
+    scrolled.current = target
+    if (target.kind === "scene") host.scrollTop = 0
+    else
+      document
+        .getElementById("review-" + target.kind + "-" + target.targetId)
+        ?.scrollIntoView({ block: "center" })
+  }, [target, panel])
+  useEffect(() => {
+    highlight(undefined)
+    captured.current = undefined
+    const read = () => highlight(page.current ? selectedText(page.current, scene.id) : undefined)
+    document.addEventListener("selectionchange", read)
+    return () => document.removeEventListener("selectionchange", read)
+  }, [scene])
+
+  function margin(kind: ReviewTarget["kind"], targetId: string, i: number) {
+    const point = { kind, sceneId: scene.id, targetId }
+    const count = reviews.count(kind, targetId)
+    const selected = kind === "block" && selection?.targetId === targetId
+    const label =
+      t(kind === "scene" ? "noteScene" : kind === "choice" ? "noteChoice" : "noteLine") + " " + (i + 1)
+    return (
+      <span className={"reviewer-margin" + (selected ? " has-selection" : "")}>
+        {count > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="reviewer-count"
+            aria-label={t("notePanel") + " · " + count + " · " + label}
+            onPress={() => reviews.show(point)}
+          >
+            <MessageCircle />
+            {count}
+          </Button>
+        )}
+        <span
+          title={label}
+          onPointerDownCapture={() => {
+            captured.current = selected ? selection : undefined
+          }}
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            className="reviewer-add"
+            aria-label={label}
+            onPress={(e) => {
+              const range = e.pointerType === "keyboard" ? selection : captured.current
+              captured.current = undefined
+              reviews.start(kind === "block" && range?.targetId === targetId ? range : point)
+            }}
+          >
+            <MessageCirclePlus />
+          </Button>
+        </span>
+      </span>
+    )
+  }
+  const close = () => show("script")
+  return (
+    <>
+      {header(open, reviews.busy)}
+      {reviews.latest > project.revision && (
+        <div role="status" className="reviewer-warning row">
+          {t("readerNewer")}
+          <Button size="sm" variant="secondary" isDisabled={busy || reviews.busy} onPress={refresh}>
+            {t("latest")}
+          </Button>
+        </div>
+      )}
+      <div
+        className="reviewer-layout"
+        data-panel={panel}
+        inert={busy}
+        onKeyDown={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing ||
+            (event.target instanceof Element && event.target.closest("input,textarea,[role=dialog]"))
+          )
+            return
+          if (event.key === "Escape" && panel !== "script") close()
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.altKey &&
+            event.key.toLowerCase() === "m" &&
+            page.current?.clientHeight
+          ) {
+            event.preventDefault()
+            reviews.start(selectedText(page.current, scene.id) ?? sceneAnchor(scene.id))
+          }
+        }}
+      >
+        <SceneList
+          project={project}
+          sections={sections}
+          cast={cast}
+          index={index}
+          choose={choose}
+          close={close}
+        />
+        <div className="reviewer-document">
+          <div className="reviewer-tools row">
+            <Icon label={t("showOutline")} className="reviewer-collapse" run={() => show("scenes")}>
+              <PanelLeft />
+            </Icon>
+            <Icon label={t("previous")} run={() => choose(index - 1)} disabled={!index}>
+              <ChevronLeft />
+            </Icon>
+            <span className="reviewer-index">
+              {number(index)} / {scenes.length}
+            </span>
+            <Icon label={t("next")} run={() => choose(index + 1)} disabled={index + 1 === scenes.length}>
+              <ChevronRight />
+            </Icon>
+            <strong className="ellipsis" title={scene.title}>
+              {scene.title}
+            </strong>
+            <span className="spacer" />
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t("notePanel")}
+              className="reviewer-discuss"
+              onPress={() => show("reviews")}
+            >
+              <MessagesSquare />
+              {reviews.total || null}
+            </Button>
+          </div>
+          <main className="reviewer-page" ref={page} tabIndex={0} aria-label={t("script")}>
+            <article>
+              <div className="reviewer-location">
+                {[sections[index], t("scene") + " " + number(index)].filter(Boolean).join("  /  ")}
+              </div>
+              <section
+                className="reviewer-heading"
+                data-active={current?.kind === "scene" && current.sceneId === scene.id}
+              >
+                <h1>{scene.heading.trim() || scene.title}</h1>
+                {margin("scene", scene.id, index)}
+              </section>
+              {!blocks.length && <small>{t("emptyScene")}</small>}
+              {blocks.map(({ id, kind, cue, continued, body }, i) => {
+                const active = current?.kind === "block" && current.targetId === id
+                const { start, end } = active ? current : {}
+                const raw = scene.blocks[i].text
+                return (
+                  <section
+                    id={"review-block-" + id}
+                    key={id}
+                    data-active={active}
+                    className={"reviewer-line " + kind + (continued ? " continued" : "")}
+                  >
+                    {cue && <b>{cast.get(cue)}</b>}
+                    <p className={body === raw ? "" : "reviewer-parentheses"} data-review-text={id}>
+                      {start != null && end != null ? (
+                        <>
+                          {raw.slice(0, start)}
+                          <mark>{raw.slice(start, end)}</mark>
+                          {raw.slice(end)}
+                        </>
+                      ) : (
+                        raw
+                      )}
+                    </p>
+                    {margin("block", id, i)}
+                  </section>
+                )
+              })}
+              {scene.choices.length > 0 && (
+                <div className="reviewer-options">
+                  <h2>{t("choices")}</h2>
+                  {scene.choices.map((choice, i) => {
+                    const next = order.get(choice.target)
+                    const { condition, effect } = choiceLabels(choice, variables, t)
+                    return (
+                      <section
+                        key={choice.id}
+                        id={"review-choice-" + choice.id}
+                        data-active={current?.kind === "choice" && current.targetId === choice.id}
+                      >
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          isDisabled={next === undefined}
+                          onPress={() => next !== undefined && choose(next)}
+                        >
+                          <span>{choice.label || t("continue")}</span>
+                          <ArrowRight />
+                          <span>{next === undefined ? "—" : number(next) + "  " + scenes[next].title}</span>
+                        </Button>
+                        {condition && (
+                          <small>
+                            {t("condition")} · {condition}
+                          </small>
+                        )}
+                        {effect && (
+                          <small>
+                            {t("effect")} · {effect}
+                          </small>
+                        )}
+                        {margin("choice", choice.id, i)}
+                      </section>
+                    )
+                  })}
+                </div>
+              )}
+            </article>
+          </main>
+        </div>
+        <div className="reviewer-discussion">
+          <ReviewPanel reviews={reviews} close={narrow ? close : undefined} />
+        </div>
+      </div>
+      {pending && (
+        <Popup
+          title={t("projects")}
+          button={t("open")}
+          danger
+          close={() => confirm(undefined)}
+          submit={() => {
+            confirm(undefined)
+            void load(pending)
+          }}
+        >
+          <p>{t("readerDiscard")}</p>
+        </Popup>
+      )}
+    </>
+  )
+}

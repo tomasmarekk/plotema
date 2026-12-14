@@ -1,0 +1,384 @@
+.reviewer,
+.reviewer-document,
+.reviewer-outline {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.reviewer {
+  height: 100%;
+  font-size: 13px;
+}
+.reviewer-header {
+  gap: 8px;
+}
+.reviewer-header .brand {
+  flex: none;
+}
+/* HeroUI renders the project menu in a portal outside the header. */
+body:has(.reviewer-project[aria-expanded="true"]) .dropdown__popover [role="menuitem"] {
+  overflow-wrap: anywhere;
+}
+.reviewer-header button.reviewer-project {
+  min-width: 0;
+  max-width: min(41vw, 520px);
+  justify-content: flex-start;
+  gap: 8px;
+  padding-inline: 8px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.reviewer-header button.reviewer-project svg {
+  color: var(--muted);
+  width: 13px;
+}
+.reviewer-version,
+.reviewer-role,
+.reviewer-pages,
+.reviewer-index {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-text);
+  white-space: nowrap;
+}
+.reviewer-role {
+  color: var(--muted);
+  border-left: var(--hair);
+  padding-inline: 10px 3px;
+}
+.reviewer-account {
+  max-width: 22vw;
+}
+.reviewer-empty {
+  display: grid;
+  justify-items: center;
+  margin: auto;
+  gap: 12px;
+  color: var(--muted);
+}
+.reviewer-warning {
+  flex: none;
+  background: color-mix(in srgb, var(--warning) 9%, var(--panel));
+  padding: 6px 15px;
+  border-bottom: var(--hair);
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.reviewer-warning button {
+  flex: none;
+  min-height: 27px;
+  font-size: 12px;
+}
+.reviewer-layout {
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr) 354px;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+.reviewer-outline,
+.reviewer-discussion {
+  background: var(--panel);
+}
+.reviewer-discussion {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-left: var(--hair);
+}
+.reviewer-outline {
+  border-right: var(--hair);
+  padding: 0 11px;
+}
+.reviewer-outline > .spread {
+  height: 43px;
+  flex: none;
+  padding: 0 5px;
+}
+.reviewer-outline h2 {
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.reviewer-outline .search {
+  border: var(--hair);
+  height: 31px;
+}
+.reviewer-outline .search input,
+.reviewer-outline small {
+  font-size: 12px;
+}
+.reviewer-scenes {
+  flex: 1;
+  overflow: auto;
+  margin: 10px -4px 0;
+  padding: 0 4px 12px;
+}
+.reviewer-outline h3 {
+  margin: 15px 9px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+}
+.reviewer-scenes > div:first-child h3 {
+  margin-top: 6px;
+}
+.reviewer-outline button.scene-link {
+  height: 33px;
+  border-radius: 6px;
+  font-size: 13px;
+  gap: 9px;
+}
+.reviewer-pages {
+  border-top: var(--hair);
+  justify-content: space-between;
+  width: 100%;
+}
+.reviewer-tools {
+  flex: none;
+  min-height: 41px;
+  border-bottom: var(--hair);
+  gap: 6px;
+  background: var(--panel);
+  padding-inline: 9px;
+}
+.reviewer-tools strong {
+  font-weight: 530;
+  border-left: var(--hair);
+  padding-left: 12px;
+}
+.reviewer button.reviewer-discuss,
+.reviewer button.reviewer-collapse {
+  display: none;
+}
+.reviewer-document {
+  container-type: inline-size;
+}
+.reviewer-page {
+  display: block;
+  overflow: auto;
+  outline-offset: -2px;
+  scrollbar-gutter: stable;
+}
+.reviewer-page article {
+  max-width: 77ch;
+  margin: 0 auto;
+  padding: clamp(24px, 6cqw, 56px) clamp(67px, 9cqw, 88px) 25vh clamp(23px, 7cqw, 64px);
+  font: 400 var(--size)/1.52 var(--script);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.reviewer-location {
+  font: 510 12px/1.5 var(--font-sans);
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.reviewer-page section {
+  position: relative;
+  min-height: 1.52em;
+  border-radius: 3px;
+}
+.reviewer-heading h1 {
+  text-transform: uppercase;
+  letter-spacing: normal;
+  font: inherit;
+  font-weight: 700;
+  color: var(--foreground);
+}
+.reviewer-line {
+  margin-top: 1em;
+}
+.reviewer-line.continued {
+  margin-top: 0;
+}
+.reviewer-line b {
+  display: block;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+.reviewer-line p {
+  min-height: 1.52em;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.reviewer-line.dialogue p {
+  margin-inline: 16%;
+}
+.reviewer-line.parenthetical p {
+  margin-inline: 22%;
+}
+.reviewer-parentheses::before {
+  content: "(";
+}
+.reviewer-parentheses::after {
+  content: ")";
+}
+.reviewer-line.transition p {
+  text-align: right;
+  text-transform: uppercase;
+}
+.reviewer-page section[data-active="true"] {
+  background: color-mix(in srgb, var(--accent-line) 10%, transparent);
+  box-shadow: -2px 0 var(--accent-line);
+}
+.reviewer-page mark {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent-line) 25%, transparent);
+}
+.reviewer-options {
+  border-top: var(--hair);
+  margin-top: 2em;
+  padding-top: 1em;
+  font: 400 13px/1.5 var(--font-sans);
+}
+.reviewer-options h2 {
+  font-size: 12px;
+  letter-spacing: normal;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.reviewer-options section {
+  margin-block: 9px;
+}
+.reviewer-options section > button {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  font-size: 13px;
+  line-height: 1.45;
+  height: auto;
+  width: 100%;
+  white-space: normal;
+  text-align: left;
+  border-radius: 6px;
+  padding: 5px 6px;
+  gap: 10px;
+}
+.reviewer-options button svg {
+  align-self: start;
+  margin-top: 2px;
+}
+.reviewer-options section > button span:last-child {
+  color: var(--accent-line);
+  font-weight: 450;
+}
+.reviewer-options small {
+  font-size: 12px;
+  display: block;
+  padding-left: 6px;
+}
+.reviewer-margin {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  padding-left: 6px;
+  display: flex;
+  align-items: center;
+  font: 500 12px/1 var(--font-sans);
+}
+.reviewer-line:has(b) .reviewer-margin {
+  top: calc(var(--size) * 1.52);
+}
+.reviewer-margin button {
+  color: var(--muted);
+  border-radius: 5px;
+  height: min(25px, calc(var(--size) * 1.52));
+  min-width: 24px;
+  padding: 0;
+  gap: 2px;
+}
+.reviewer-margin button.reviewer-count {
+  max-width: 36px;
+  color: var(--accent-line);
+  font-size: 11px;
+}
+.reviewer-margin button.reviewer-add {
+  width: 24px;
+}
+.reviewer-margin button.reviewer-count svg {
+  width: 13px;
+}
+.reviewer-margin.has-selection .reviewer-add {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+@media (hover: hover) {
+  .reviewer-line:not(:hover, :focus-within, [data-active="true"])
+    .reviewer-margin:not(.has-selection)
+    .reviewer-add {
+    opacity: 0;
+  }
+}
+@container (max-width: 515px) {
+  .reviewer-page article {
+    padding-inline: 16px 62px;
+  }
+  .reviewer-line.dialogue p {
+    margin-inline: 8%;
+  }
+  .reviewer-line.parenthetical p {
+    margin-inline: 13%;
+  }
+  .reviewer-margin {
+    padding-left: 2px;
+  }
+}
+@media (max-width: 1080px) {
+  .reviewer-layout {
+    grid-template-columns: minmax(0, 1fr) 354px;
+  }
+  .reviewer button.reviewer-collapse {
+    display: inline-flex;
+  }
+  .reviewer-layout:not([data-panel="scenes"]) .reviewer-outline,
+  .reviewer-layout[data-panel="scenes"] .reviewer-document {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .reviewer-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reviewer-layout:not([data-panel="reviews"]) .reviewer-discussion,
+  .reviewer-layout[data-panel="reviews"] .reviewer-document {
+    display: none;
+  }
+  .reviewer button.reviewer-discuss {
+    display: inline-flex;
+    gap: 5px;
+    padding: 3px 6px;
+    min-width: 28px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .reviewer-discussion {
+    border-left: none;
+  }
+  .reviewer-header .reviewer-account {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .reviewer-header {
+    gap: 2px;
+  }
+  .reviewer-header .reviewer-role {
+    display: none;
+  }
+  .reviewer-version {
+    font-size: 11px;
+  }
+  .reviewer-tools {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+  .reviewer-tools strong {
+    padding-left: 7px;
+  }
+  .reviewer-header button.reviewer-project {
+    max-width: none;
+    padding-inline: 4px;
+  }
+}

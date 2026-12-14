@@ -1,0 +1,275 @@
+import { excludeScene, insertAfter, insertScene, locate, groupIndex } from "./outline.ts"
+export type Kind = "action" | "dialogue" | "parenthetical" | "transition"
+export type Status = "draft" | "review" | "final"
+export interface Character {
+  id: string
+  name: string
+  description: string
+  color: string
+  profile?: CharacterProfile
+}
+export type CharacterProfile = {
+  arc?: string
+  role?: string
+  age?: string
+  gender?: string
+  aliases?: string
+  occupation?: string
+  goals?: string
+  conflict?: string
+  backstory?: string
+  personality?: string
+  voice?: string
+  actor?: string
+  pronunciation?: string
+  notes?: string
+  portrait?: string
+  assetIds?: string[]
+  fields?: { name: string; value: string }[]
+}
+export interface Storyline {
+  id: string
+  title: string
+  color: string
+  summary: string
+  status: Status
+  beats: Beat[]
+}
+export interface Beat {
+  id: string
+  title: string
+  description: string
+  sceneId?: string
+  status: Status
+}
+export interface Location {
+  id: string
+  name: string
+  description: string
+  mapId?: string
+  assetIds?: string[]
+}
+export interface Relationship {
+  id: string
+  from: string
+  to: string
+  label: string
+  description: string
+}
+export interface Asset {
+  id: string
+  name: string
+  mime: string
+  bytes: number
+  hash: string
+  description: string
+}
+export type Voice = "pending" | "recorded" | "pickup"
+export type LineMeta = {
+  listener?: string
+  direction?: string
+  assignee?: string
+  tags?: string
+  status?: Status
+  voice?: Voice
+  translations?: Record<string, { text: string; status: Status }>
+}
+export interface Block {
+  meta?: LineMeta
+  id: string
+  kind: Kind
+  speaker: string
+  text: string
+}
+export interface Choice {
+  id: string
+  label: string
+  target: string
+  condition: string
+  effect: string
+}
+export interface Scene {
+  section?: string
+  storylineIds?: string[]
+  castIds?: string[]
+  locationId?: string
+  assetIds?: string[]
+  pin?: { x: number; y: number }
+  id: string
+  title: string
+  heading: string
+  synopsis: string
+  notes: string
+  status: Status
+  blocks: Block[]
+  choices: Choice[]
+}
+export interface Summary {
+  id: string
+  title: string
+  revision: number
+  updatedAt: number
+}
+export const groupKinds = [
+  "folder",
+  "chapter",
+  "act",
+  "episode",
+  "sequence",
+  "quest",
+  "conversation",
+] as const
+export type GroupKind = (typeof groupKinds)[number]
+export interface OutlineGroup {
+  type: "group"
+  id: string
+  title: string
+  kind: GroupKind
+  summary: string
+  children: OutlineItem[]
+}
+export type OutlineItem = OutlineGroup | { type: "scene"; id: string }
+export interface Project extends Summary {
+  outline?: OutlineItem[]
+  startSceneId?: string
+  storylines?: Storyline[]
+  locations?: Location[]
+  relationships?: Relationship[]
+  assets?: Asset[]
+  scenes: Scene[]
+  characters: Character[]
+}
+export interface Analysis {
+  words: number
+  endings: number
+  reachable: number
+  complete: boolean
+  issues: { code: string; sceneId: string; message: string }[]
+}
+export type Format = "json" | "csv" | "fountain" | "fdx"
+export type Page =
+  "structure" | "script" | "map" | "characters" | "storylines" | "locations" | "assets" | "dialogue"
+export const uid = () => crypto.randomUUID()
+export const number = (i: number) => String(i + 1).padStart(2, "0")
+export const palette = ["#9ab9fc", "#f0b68a", "#84cebe", "#c5a6eb", "#dd96af", "#c3cf83"]
+export const makeBlock = (kind: Kind = "action", text = "", speaker = ""): Block => ({
+  id: uid(),
+  kind,
+  text,
+  speaker,
+})
+export const makeChoice = (target: string, label = "", effect = "", condition = ""): Choice => ({
+  id: uid(),
+  target,
+  label,
+  condition,
+  effect,
+})
+export const makeScene = (title: string): Scene => ({
+  id: uid(),
+  title,
+  heading: "",
+  synopsis: "",
+  notes: "",
+  status: "draft",
+  blocks: [makeBlock()],
+  choices: [],
+})
+export const makeProject = (title: string, scene: string): Project => ({
+  id: uid(),
+  title,
+  revision: 0,
+  updatedAt: 0,
+  scenes: [makeScene(scene)],
+  characters: [],
+})
+
+export function move<T>(list: T[], index: number, delta: number) {
+  const next = list.slice()
+  next.splice(index + delta, 0, ...next.splice(index, 1))
+  return next
+}
+
+export function search(project: Project, query: string) {
+  const q = query.trim().toLocaleLowerCase()
+  if (!q) return project.scenes
+  const match = (str: string) => str.toLocaleLowerCase().includes(q)
+  const speakers = new Set(project.characters.filter((c) => match(c.name)).map((c) => c.id))
+  const grouped = new Set<string>()
+  if (project.outline) {
+    for (const { group, start, count } of groupIndex(project.outline)) {
+      if (![group.title, group.summary].some(match)) continue
+      for (let i = start; i < start + count; i++) grouped.add(project.scenes[i].id)
+    }
+  }
+  return project.scenes.filter(
+    (s) =>
+      grouped.has(s.id) ||
+      [s.title, s.heading, s.synopsis, s.notes, s.id, s.section ?? ""].some(match) ||
+      s.blocks.some(
+        (b) =>
+          match(b.text) ||
+          match(b.id) ||
+          speakers.has(b.speaker) ||
+          speakers.has(b.meta?.listener ?? "") ||
+          [b.meta?.tags, b.meta?.assignee, b.meta?.direction].some((v) => v && match(v)),
+      ) ||
+      s.choices.some((c) => [c.id, c.label, c.condition, c.effect].some(match)),
+  )
+}
+
+export function addScene(project: Project, scene: Scene, link: boolean) {
+  const scenes = project.scenes.slice()
+  const previous = scenes[scenes.length - 1]
+  if (project.outline) {
+    const at = locate(project.outline, { type: "scene", id: previous.id })!
+    return insertScene(project, scene, { ...at, index: at.index + 1 }, link)
+  }
+  if (link && !previous.choices.length)
+    scenes[scenes.length - 1] = { ...previous, choices: [makeChoice(scene.id)] }
+  return { ...project, scenes: [...scenes, scene] }
+}
+export function removeScene(project: Project, id: string) {
+  if (project.scenes.length === 1) return project
+  return {
+    ...project,
+    startSceneId: project.startSceneId === id ? undefined : project.startSceneId,
+    outline: project.outline ? excludeScene(project.outline, id) : undefined,
+    storylines: project.storylines?.map((a) => ({
+      ...a,
+      beats: a.beats.map((b) => (b.sceneId === id ? { ...b, sceneId: undefined } : b)),
+    })),
+    scenes: project.scenes
+      .filter((s) => s.id !== id)
+      .map((s) => ({ ...s, choices: s.choices.filter((c) => c.target !== id) })),
+  }
+}
+export function asCopy(project: Project, title: string) {
+  return { ...project, id: uid(), revision: 0, updatedAt: 0, title }
+}
+// Preserve line identity, outgoing links and the existing order of every later scene.
+export function splitScene(project: Project, sceneId: string, after: string, title: string): Project {
+  const idx = project.scenes.findIndex((s) => s.id === sceneId)
+  const scene = project.scenes[idx]
+  if (!scene || !title.trim()) return project
+  const cut = scene.blocks.findIndex((b) => b.id === after) + 1
+  if (!cut || cut === scene.blocks.length) return project
+  const tail: Scene = {
+    ...makeScene(title.trim()),
+    section: scene.section,
+    heading: scene.heading,
+    locationId: scene.locationId,
+    storylineIds: scene.storylineIds,
+    status: scene.status,
+    blocks: scene.blocks.slice(cut),
+    choices: scene.choices,
+  }
+  const head: Scene = { ...scene, blocks: scene.blocks.slice(0, cut), choices: [makeChoice(tail.id)] }
+  const scenes = project.scenes.slice()
+  scenes.splice(idx, 1, head, tail)
+  return {
+    ...project,
+    scenes,
+    outline: project.outline ? insertAfter(project.outline, scene.id, tail.id) : undefined,
+  }
+}

@@ -41,11 +41,14 @@ test("navigate, write and find a specific line among 20,000 dialogue records", a
     .setInputFiles({ name: "studio.json", mimeType: "application/json", buffer })
   const start = Date.now()
   await modal.getByRole("button", { name: "Import", exact: true }).click()
+  await expect(modal).toHaveCount(0, { timeout: 30000 })
   await expect(page.locator(".project-select")).toContainText("Studio scale", { timeout: 30000 })
   const imported = Date.now() - start
   await page.locator(".graph-node.current").waitFor()
   const line = page.locator("#b-l0_0")
+  await expect(line).toHaveValue(input.scenes[0].blocks[0].text)
   await line.press("End")
+  await expect(line).toBeFocused()
   const times: number[] = []
   for (let i = 0; i < 20; i++) {
     const before = await page.evaluate(() => performance.now())

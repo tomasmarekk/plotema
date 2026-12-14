@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -278,6 +279,114 @@ function Details({
   )
 }
 
+// Keep HeroUI menus and scene buttons mounted while the author edits dialogue.
+// Callbacks resolve the current row on the latest committed project.
+type RowAction = (index: number, key: string) => void
+const RowMenu = memo(function RowMenu({
+  title,
+  index,
+  group,
+  deep,
+  empty,
+  pinned,
+  start,
+  up,
+  down,
+  run,
+}: {
+  title: string
+  index: number
+  group: boolean
+  deep: boolean
+  empty: boolean
+  pinned: boolean
+  start: boolean
+  up: boolean
+  down: boolean
+  run: RowAction
+}) {
+  const t = useT()
+  const option = (id: Key, icon: React.ReactNode, disabled = false): Item => ({
+    id,
+    label: t(id),
+    icon,
+    disabled,
+  })
+  const contents = group
+    ? [
+        option("newScene", <Plus />),
+        option("newGroup", <FolderPlus />, deep),
+        option("editGroup", <Pencil />),
+        option("read", <BookOpen />, empty),
+        option("map", <Workflow />),
+      ]
+    : [
+        option("open", <ArrowUpRight />),
+        option("pin", pinned ? <PinOff /> : <Pin />),
+        option("setStart", <Flag />, start),
+      ]
+  return (
+    <Menu
+      style="tree-more tool"
+      label={t("more") + " · " + title}
+      select={(key) => run(index, key)}
+      items={[
+        ...contents,
+        option("current", <Play />, empty),
+        option("moveTo", <Move />),
+        option("up", <ArrowUp />, !up),
+        option("down", <ArrowDown />, !down),
+        ...(group ? [{ ...option("ungroup", <Ungroup />), danger: true }] : []),
+      ]}
+    >
+      <Ellipsis />
+    </Menu>
+  )
+})
+
+const SceneButton = memo(function SceneButton({
+  index,
+  active,
+  sceneIndex,
+  title,
+  start,
+  branch,
+  pinned,
+  status,
+  wide,
+  run,
+}: {
+  index: number
+  active: boolean
+  sceneIndex: number
+  title: string
+  start: boolean
+  branch: boolean
+  pinned: boolean
+  status: Scene["status"]
+  wide: boolean
+  run: RowAction
+}) {
+  const t = useT()
+  return (
+    <Button
+      variant="ghost"
+      data-node-action
+      className="scene-link"
+      aria-current={active ? "step" : undefined}
+      onPress={() => run(index, "select")}
+    >
+      <span className="ordinal">{number(sceneIndex)}</span>
+      <span className="ellipsis" title={title}>
+        {title}
+      </span>
+      {start && <Flag aria-label={t("start")} className="start-marker" />}
+      {branch && <GitFork />}
+      {pinned ? <Pin /> : !wide && <StatusIcon status={status} />}
+    </Button>
+  )
+})
+
 export function Outline(props: Props) {
   const {
     project,
@@ -442,46 +551,17 @@ export function Outline(props: Props) {
       }
     }
   }
-  const menu = (r: OutlineRow) => {
-    const option = (id: Key, icon: React.ReactNode, disabled = false): Item => ({
-      id,
-      label: t(id),
-      icon,
-      disabled,
-    })
-    const contents =
-      r.node.type === "group"
-        ? [
-            option("newScene", <Plus />),
-            option("newGroup", <FolderPlus />, r.depth + 1 >= maxGroupDepth),
-            option("editGroup", <Pencil />),
-            option("read", <BookOpen />, !r.count),
-            option("map", <Workflow />),
-          ]
-        : [
-            option("open", <ArrowUpRight />),
-            option("pin", r.scene && pins.includes(r.scene.id) ? <PinOff /> : <Pin />),
-            option("setStart", <Flag />, r.node.id === sceneStart(project)),
-          ]
-    const peers = r.parent ? byGroup.get(r.parent)?.group.children : tree
-    return (
-      <Menu
-        style="tree-more tool"
-        label={t("more") + " · " + r.title}
-        select={(key) => perform(r, key)}
-        items={[
-          ...contents,
-          option("current", <Play />, !r.count),
-          option("moveTo", <Move />),
-          option("up", <ArrowUp />, filtered || !r.position),
-          option("down", <ArrowDown />, filtered || r.position === (peers?.length ?? 0) - 1),
-          ...(r.node.type === "group" ? [{ ...option("ungroup", <Ungroup />), danger: true }] : []),
-        ]}
-      >
-        <Ellipsis />
-      </Menu>
-    )
-  }
+  const latest = useRef({ rows, perform, choose })
+  useLayoutEffect(() => {
+    latest.current = { rows, perform, choose }
+  })
+  const run = useCallback<RowAction>((index, key) => {
+    const current = latest.current
+    const row = current.rows[index]
+    if (!row) return
+    if (key === "select" && row.scene) current.choose(row.scene.id)
+    else current.perform(row, key)
+  }, [])
   function enter(e: DragEvent, r: OutlineRow) {
     const active = drag.current
     if (!active || identify(active.node) === r.key) {
@@ -624,21 +704,18 @@ export function Outline(props: Props) {
           </Button>
         ) : (
           s && (
-            <Button
-              variant="ghost"
-              data-node-action
-              className="scene-link"
-              aria-current={selected ? "step" : undefined}
-              onPress={() => choose(s.id)}
-            >
-              <span className="ordinal">{number(r.index)}</span>
-              <span className="ellipsis" title={r.title}>
-                {r.title}
-              </span>
-              {sceneStart(project) === s.id && <Flag aria-label={t("start")} className="start-marker" />}
-              {s.choices.length > 1 && <GitFork />}
-              {pins.includes(s.id) ? <Pin /> : !wide && <StatusIcon status={s.status} />}
-            </Button>
+            <SceneButton
+              index={index}
+              active={!!selected}
+              sceneIndex={r.index}
+              title={r.title}
+              start={sceneStart(project) === s.id}
+              branch={s.choices.length > 1}
+              pinned={pins.includes(s.id)}
+              status={s.status}
+              wide={wide}
+              run={run}
+            />
           )
         )}
         {wide && m && (
@@ -665,7 +742,21 @@ export function Outline(props: Props) {
             </span>
           </>
         )}
-        {menu(r)}
+        <RowMenu
+          index={index}
+          run={run}
+          title={r.title}
+          group={!!group}
+          deep={r.depth + 1 >= maxGroupDepth}
+          empty={!r.count}
+          pinned={!!s && pins.includes(s.id)}
+          start={sceneStart(project) === node.id}
+          up={!filtered && r.position > 0}
+          down={
+            !filtered &&
+            r.position + 1 < (r.parent ? (byGroup.get(r.parent)?.group.children.length ?? 0) : tree.length)
+          }
+        />
       </div>
     )
   }

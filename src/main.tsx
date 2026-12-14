@@ -1,0 +1,137 @@
+import { createRoot } from "react-dom/client"
+import { useEffect, useLayoutEffect, useState } from "react"
+import { Button, Link, Spinner } from "@heroui/react"
+import { desktop, login, logout, session, type Session } from "./api"
+import { Language, failure, useT } from "./i18n"
+import { preferences, type Preferences } from "./dialogs"
+import { Library } from "./Library"
+import { Workspace } from "./Workspace"
+import { initialProject } from "./useWorkspace"
+import { Field, Popup } from "./ui"
+import type { Project } from "./model"
+import "./style.css"
+import "./workspace.css"
+
+function SignIn({
+  again,
+  done,
+  sourceAvailable,
+}: {
+  again: boolean
+  done: (s: Session) => void
+  sourceAvailable: boolean
+}) {
+  const [password, set] = useState("")
+  const t = useT()
+  return (
+    <Popup
+      title="Plotema"
+      button={t("login")}
+      submit={async () => done(await login(password))}
+      disabled={!password}
+    >
+      {again && <p>{t("signInAgain")}</p>}
+      <Field focus required secret label={t("password")} value={password} change={set} />
+      {sourceAvailable && <Link href="/source">{t("source")}</Link>}
+    </Popup>
+  )
+}
+function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => void }) {
+  const t = useT()
+  const [auth, authorize] = useState<Session>(),
+    [initial, load] = useState<Project | null>(),
+    [error, fail] = useState<unknown>()
+  const [key, reset] = useState(0)
+  async function connect() {
+    try {
+      fail(null)
+      const s = await session()
+      authorize(s)
+      if (s.authenticated) load(await initialProject())
+    } catch (err) {
+      fail(err)
+    }
+  }
+  useEffect(() => {
+    void connect()
+    const expire = () => authorize((prev) => ({ ...prev!, authenticated: false }))
+    window.addEventListener("expired", expire)
+    return () => window.removeEventListener("expired", expire)
+  }, [])
+  const open = (p: Project | null) => {
+    load(p)
+    reset((k) => k + 1)
+  }
+  const signOut = async () => {
+    if (!desktop) {
+      authorize(await logout())
+      load(undefined)
+      localStorage.removeItem("project")
+    }
+  }
+  const locked = auth && !auth.authenticated
+  return (
+    <>
+      {locked && (
+        <SignIn
+          again={!!initial}
+          sourceAvailable={auth.sourceAvailable}
+          done={(s) => {
+            authorize(s)
+            if (initial === undefined) void connect()
+          }}
+        />
+      )}
+      {initial ? (
+        <div className="studio" inert={!!locked}>
+          <Workspace
+            key={key}
+            initial={initial}
+            open={open}
+            settings={{ prefs, set, signOut, sourceAvailable: !!auth?.sourceAvailable }}
+          />
+        </div>
+      ) : (
+        !locked &&
+        (initial === null ? (
+          <Library open={open} />
+        ) : (
+          <div className="loading">
+            {error ? (
+              <>
+                <p role="alert">{failure(t, error)}</p>
+                <Button onPress={() => void connect()}>{t("retry")}</Button>
+              </>
+            ) : (
+              <Spinner aria-label={t("loading")} />
+            )}
+          </div>
+        ))
+      )}
+    </>
+  )
+}
+function App() {
+  const [prefs, set] = useState<Preferences>(() => {
+    try {
+      return { ...preferences, ...JSON.parse(localStorage.getItem("preferences") || "{}") }
+    } catch {
+      return preferences
+    }
+  })
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.className = prefs.theme
+    root.dataset.theme = prefs.theme
+    root.lang = prefs.language
+    root.dataset.size = prefs.size
+    root.dataset.font = prefs.font
+    localStorage.setItem("preferences", JSON.stringify(prefs))
+  }, [prefs])
+  return (
+    <Language.Provider value={prefs.language}>
+      <Studio prefs={prefs} set={set} />
+    </Language.Provider>
+  )
+}
+createRoot(document.getElementById("root")!).render(<App />)

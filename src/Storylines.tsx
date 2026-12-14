@@ -1,0 +1,996 @@
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import {
+  Button,
+  Checkbox,
+  ColorSwatchPicker,
+  ComboBox,
+  Input,
+  Label,
+  ListBox,
+  NumberField,
+  Tooltip,
+} from "@heroui/react"
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Columns3,
+  Ellipsis,
+  FilePlus2,
+  Filter,
+  Layers3,
+  Link2,
+  ListOrdered,
+  MapPin,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Trash2,
+  Unlink,
+  Users,
+  X,
+} from "lucide-react"
+import { useT } from "./i18n"
+import {
+  move,
+  number,
+  palette,
+  uid,
+  type Beat,
+  type Project,
+  type Scene,
+  type Status,
+  type Storyline,
+} from "./model"
+import { Field, Icon, Menu, Picker, Popup, StatusIcon } from "./ui"
+import {
+  assignStorylines,
+  boardWindow,
+  removeStoryline,
+  setBeat,
+  setStoryline,
+  storylineBoard,
+  traceGroups,
+  visibleColumns,
+  type Appearance,
+  type Column,
+  type Track,
+} from "./storylineBoard"
+import "./storylines.css"
+
+type Props = {
+  project: Project
+  change: (project: Project, key?: string) => void
+  selected: string
+  select: (id: string) => void
+  go: (sceneId: string, blockId?: string) => void
+  play: (sceneId: string) => void
+  create: (storylineId: string) => void
+}
+type Dialog =
+  | { kind: "story"; value?: Storyline }
+  | { kind: "beat"; story: Storyline; value?: Beat; sceneId?: string }
+  | { kind: "assign"; scene: Scene }
+type Close = { close: () => void }
+const color = (value: string) => ({ "--arc": value }) as CSSProperties
+const pageSize = 32
+const columnWidth = 218
+const rowHeight = 154
+
+function StatusField({ status, change }: { status: Status; change: (v: Status) => void }) {
+  const t = useT()
+  return (
+    <Picker
+      label={t("status")}
+      value={status}
+      options={{ draft: t("draft"), review: t("review"), final: t("final") }}
+      change={(v) => change(v as Status)}
+    />
+  )
+}
+
+function StoryForm({
+  value,
+  initialColor,
+  close,
+  save,
+  remove,
+}: Close & {
+  value?: Storyline
+  initialColor: string
+  save: (story: Storyline) => void
+  remove: (story: Storyline) => void
+}) {
+  const t = useT()
+  const [draft, set] = useState<Storyline>(
+    () => value ?? { id: uid(), title: "", status: "draft", color: initialColor, summary: "", beats: [] },
+  )
+  const [confirm, ask] = useState(false)
+  if (confirm && value)
+    return (
+      <Popup
+        title={value.title}
+        close={() => ask(false)}
+        submit={() => remove(value)}
+        danger
+        button={t("delete")}
+      >
+        {t("arcDelete")}
+      </Popup>
+    )
+  return (
+    <Popup
+      title={t(value ? "arcEdit" : "arcNew")}
+      button={t(value ? "save" : "create")}
+      close={close}
+      disabled={!draft.title.trim()}
+      submit={() => save({ ...draft, title: draft.title.trim() })}
+    >
+      <Field
+        label={t("title")}
+        focus
+        required
+        value={draft.title}
+        change={(title) => set({ ...draft, title })}
+      />
+      <Field
+        label={t("synopsis")}
+        multi
+        value={draft.summary}
+        change={(summary) => set({ ...draft, summary })}
+      />
+      <StatusField status={draft.status} change={(status) => set({ ...draft, status })} />
+      <ColorSwatchPicker
+        value={draft.color}
+        aria-label={t("color")}
+        onChange={(v) => set({ ...draft, color: v.toString("hex") })}
+      >
+        {[...new Set([...palette, draft.color.toLowerCase()])].map((c) => (
+          <ColorSwatchPicker.Item color={c} key={c}>
+            <ColorSwatchPicker.Swatch />
+            <ColorSwatchPicker.Indicator />
+          </ColorSwatchPicker.Item>
+        ))}
+      </ColorSwatchPicker>
+      {value && (
+        <Button variant="ghost" className="danger" onPress={() => ask(true)}>
+          <Trash2 />
+          {t("delete")}
+        </Button>
+      )}
+    </Popup>
+  )
+}
+
+function BeatForm({
+  story,
+  value,
+  sceneId,
+  columns,
+  save,
+  close,
+}: Close & {
+  story: Storyline
+  value?: Beat
+  sceneId?: string
+  columns: Column[]
+  save: (s: Storyline) => void
+}) {
+  const t = useT()
+  const [draft, set] = useState<Beat>(
+    () => value ?? { id: uid(), title: "", status: "draft", description: "", sceneId },
+  )
+  const limit = story.beats.length + (value ? 0 : 1)
+  const [position, place] = useState(value ? story.beats.indexOf(value) + 1 : limit)
+  const [confirm, ask] = useState(false)
+  const unplaced = t("arcUnplaced")
+  const items = useMemo(
+    () => [
+      { id: "+", name: unplaced },
+      ...columns.map(({ scene, index }) => ({
+        id: scene.id,
+        name: number(index) + " · " + scene.title,
+      })),
+    ],
+    [columns, unplaced],
+  )
+  if (value && confirm)
+    return (
+      <Popup
+        title={value.title}
+        close={() => ask(false)}
+        danger
+        button={t("delete")}
+        submit={() => save({ ...story, beats: story.beats.filter((b) => b.id !== value.id) })}
+      >
+        {t("arcDeleteBeat")}
+      </Popup>
+    )
+  return (
+    <Popup
+      title={t(value ? "arcEditBeat" : "arcAddBeat")}
+      button={t(value ? "save" : "create")}
+      close={close}
+      disabled={!draft.title.trim() || !Number.isInteger(position) || position < 1 || position > limit}
+      submit={() => save(setBeat(story, { ...draft, title: draft.title.trim() }, position))}
+    >
+      <div className="arc-form-track">
+        <i style={color(story.color)} />
+        {story.title}
+      </div>
+      <Field
+        label={t("title")}
+        focus
+        required
+        value={draft.title}
+        change={(title) => set({ ...draft, title })}
+      />
+      <Field
+        label={t("description")}
+        multi
+        value={draft.description}
+        change={(description) => set({ ...draft, description })}
+      />
+      <ComboBox
+        fullWidth
+        defaultItems={items}
+        value={draft.sceneId || "+"}
+        onChange={(id) => set({ ...draft, sceneId: id && id !== "+" ? String(id) : undefined })}
+      >
+        <Label>{t("arcLinked")}</Label>
+        <ComboBox.InputGroup>
+          <Input />
+          <ComboBox.Trigger>
+            <ChevronDown size={16} />
+          </ComboBox.Trigger>
+        </ComboBox.InputGroup>
+        <ComboBox.Popover>
+          <ListBox<{ id: string; name: string }>>
+            {(item) => (
+              <ListBox.Item id={item.id} textValue={item.name}>
+                {item.name}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            )}
+          </ListBox>
+        </ComboBox.Popover>
+      </ComboBox>
+      {draft.sceneId && (
+        <Button size="sm" variant="ghost" onPress={() => set({ ...draft, sceneId: undefined })}>
+          <Unlink />
+          {t("arcUnlink")}
+        </Button>
+      )}
+      <div className="pair">
+        <StatusField status={draft.status} change={(status) => set({ ...draft, status })} />
+        <NumberField fullWidth minValue={1} maxValue={limit} value={position} onChange={place}>
+          <Label>{t("arcPosition")}</Label>
+          <NumberField.Group>
+            <NumberField.DecrementButton />
+            <NumberField.Input />
+            <NumberField.IncrementButton />
+          </NumberField.Group>
+        </NumberField>
+      </div>
+      {value && (
+        <Button variant="ghost" className="danger" onPress={() => ask(true)}>
+          <Trash2 />
+          {t("delete")}
+        </Button>
+      )}
+    </Popup>
+  )
+}
+
+function AssignForm({
+  scene,
+  tracks,
+  close,
+  save,
+}: Close & {
+  scene: Scene
+  tracks: Track[]
+  save: (ids: Set<string>) => void
+}) {
+  const t = useT()
+  const [ids, set] = useState(new Set(scene.storylineIds))
+  return (
+    <Popup title={t("arcAssign")} close={close} submit={() => save(ids)}>
+      <strong>{scene.title}</strong>
+      {tracks.map(({ story, appearances }) => {
+        const fromBeat = !!appearances.get(scene.id)?.beats.length
+        return (
+          <Checkbox
+            key={story.id}
+            isSelected={fromBeat || ids.has(story.id)}
+            isDisabled={fromBeat}
+            onChange={(checked) => {
+              const next = new Set(ids)
+              if (checked) next.add(story.id)
+              else next.delete(story.id)
+              set(next)
+            }}
+          >
+            <Checkbox.Content>
+              <Checkbox.Control>
+                <Checkbox.Indicator />
+              </Checkbox.Control>
+              <span className="arc-form-track">
+                <i style={color(story.color)} />
+                {story.title}
+              </span>
+              {fromBeat && <small>{t("arcBeatLink")}</small>}
+            </Checkbox.Content>
+          </Checkbox>
+        )
+      })}
+    </Popup>
+  )
+}
+
+function AppearanceCard({
+  track,
+  column,
+  cell,
+  edit,
+  toggle,
+  order,
+  open,
+}: {
+  track: Track
+  column?: Column
+  cell?: Appearance
+  edit: (beat?: Beat) => void
+  toggle: () => void
+  order: (index: number) => void
+  open: () => void
+}) {
+  const t = useT()
+  const scene = column?.scene
+  const label = track.story.title + " · " + (scene?.title ?? t("arcUnplaced"))
+  if (!cell || (!scene && !cell.beats.length))
+    return (
+      <div className="arc-slot arc-empty-slot">
+        {scene && (
+          <Icon label={t("arcLink") + " · " + label} run={toggle}>
+            <Link2 />
+          </Icon>
+        )}
+        <Icon label={t("arcAddBeat") + " · " + label} run={() => edit()}>
+          <Plus />
+        </Icon>
+      </div>
+    )
+  const first = cell.beats[0]
+  const detail = first
+    ? first.beat.description
+    : scene?.synopsis || scene?.blocks.find((b) => b.text.trim())?.text
+  return (
+    <div className="arc-slot">
+      <div className="arc-card">
+        <Button
+          variant="ghost"
+          className="arc-card-body"
+          onPress={() => (first ? edit(first.beat) : open())}
+          aria-label={(first ? t("arcEditBeat") : t("open")) + " · " + (first?.beat.title ?? label)}
+        >
+          <span className="arc-card-title">
+            <StatusIcon status={first?.beat.status ?? scene!.status} />
+            {first && <small>{String(first.order).padStart(2, "0")}</small>}
+            <span className="ellipsis" dir="auto">
+              {first?.beat.title ?? scene?.title}
+            </span>
+          </span>
+          <span className="arc-card-copy" dir="auto">
+            {detail}
+          </span>
+        </Button>
+        <div className="arc-tools">
+          {cell.beats.length > 1 ? (
+            <Button size="sm" variant="ghost" className="arc-extra" onPress={() => order(first.order)}>
+              {t("arcBeats")} +{cell.beats.length - 1}
+            </Button>
+          ) : (
+            <span className="ellipsis" title={column?.cast.join(", ")}>
+              {column?.cast.length ? (
+                <>
+                  <Users />
+                  {column.cast.join(", ")}
+                </>
+              ) : (
+                t(first?.beat.status ?? scene!.status)
+              )}
+            </span>
+          )}
+          {scene && !first && (
+            <Icon label={t("arcUnlink") + " · " + label} run={toggle}>
+              <Unlink />
+            </Icon>
+          )}
+          {scene && first && (
+            <Icon label={t("open") + " · " + label} run={open}>
+              <ArrowUpRight />
+            </Icon>
+          )}
+          <Icon label={t("arcAddBeat") + " · " + label} run={() => edit()}>
+            <Plus />
+          </Icon>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function BeatOrder({
+  active,
+  columns,
+  edit,
+  save,
+  go,
+  play,
+  page,
+  setPage,
+}: Pick<Props, "go" | "play"> & {
+  active: Track
+  columns: Map<string, Column>
+  edit: (b?: Beat) => void
+  save: (story: Storyline) => void
+  page: number
+  setPage: (n: number) => void
+}) {
+  const t = useT()
+  const { story } = active
+  const total = story.beats.length
+  const start = Math.min(page, Math.max(0, Math.ceil(total / pageSize) - 1)) * pageSize
+  function reposition(index: number, delta: number) {
+    save({ ...story, beats: move(story.beats, index, delta) })
+    setPage(Math.floor((index + delta) / pageSize))
+  }
+  return (
+    <section className="arc-order" style={color(story.color)}>
+      <div className="arc-order-head">
+        <span>{t("arcReorderHint")}</span>
+        {total > pageSize && (
+          <div>
+            <Icon label={t("back")} disabled={!start} run={() => setPage(page - 1)}>
+              <ChevronLeft />
+            </Icon>
+            {start + 1}–{Math.min(total, start + pageSize)} / {total}
+            <Icon label={t("continue")} disabled={start + pageSize >= total} run={() => setPage(page + 1)}>
+              <ChevronRight />
+            </Icon>
+          </div>
+        )}
+      </div>
+      <div key={start} className="arc-order-items">
+        {story.beats.slice(start, start + pageSize).map((beat, i) => {
+          const col = columns.get(beat.sceneId ?? "")
+          const index = i + start
+          return (
+            <div key={beat.id} className="arc-order-row">
+              <small>{number(index)}</small>
+              <div className="arc-sort">
+                <Icon
+                  label={t("up") + " · " + beat.title}
+                  run={() => reposition(index, -1)}
+                  disabled={!index}
+                >
+                  <ArrowUp />
+                </Icon>
+                <Icon
+                  label={t("down") + " · " + beat.title}
+                  run={() => reposition(index, 1)}
+                  disabled={index === total - 1}
+                >
+                  <ArrowDown />
+                </Icon>
+              </div>
+              <Button
+                className="arc-order-beat"
+                variant="ghost"
+                onPress={() => edit(beat)}
+                aria-label={t("arcEditBeat") + " · " + beat.title}
+              >
+                <span className="arc-card-title">
+                  <StatusIcon status={beat.status} />
+                  <span dir="auto">{beat.title}</span>
+                </span>
+                {beat.description && <span dir="auto">{beat.description}</span>}
+              </Button>
+              <div className="arc-order-scene">
+                {col ? (
+                  <>
+                    <Button variant="ghost" size="sm" onPress={() => go(col.scene.id)}>
+                      <span className="ellipsis">
+                        {number(col.index)} · {col.scene.title}
+                      </span>
+                      <ArrowUpRight />
+                    </Button>
+                    <small>{[col.location, ...col.cast].filter(Boolean).join(" · ")}</small>
+                  </>
+                ) : (
+                  <small>{t("arcUnplaced")}</small>
+                )}
+              </div>
+              {col && (
+                <Icon label={t("current") + " · " + col.scene.title} run={() => play(col.scene.id)}>
+                  <Play />
+                </Icon>
+              )}
+            </div>
+          )
+        })}
+        {!total && <p className="arc-order-add">{t("empty")}</p>}
+      </div>
+    </section>
+  )
+}
+
+export function Storylines({ project, change, selected, select, go, play, create }: Props) {
+  const t = useT()
+  const board = useMemo(() => storylineBoard(project), [project])
+  const active = board.byId.get(selected) ?? board.tracks[0]
+  const [dialog, show] = useState<Dialog>()
+  const [query, search] = useState("")
+  const [only, limit] = useState(false)
+  const [order, inOrder] = useState(false)
+  const [page, setPage] = useState(0)
+  const scroll = useRef<HTMLDivElement>(null)
+  const [frame, setFrame] = useState({ x: 0, y: 0, width: 900, height: 600 })
+  const left = frame.width < 820 ? 171 : 211
+  const width = frame.width < 820 ? 190 : columnWidth
+  const columns = useMemo(
+    () => visibleColumns(board.columns, query, only ? active : undefined),
+    [board, query, only, active],
+  )
+  const loose = !query.trim() && !only && board.tracks.some((track) => track.loose.beats.length)
+  const offset = loose ? 1 : 0
+  const groups = useMemo(() => (active ? traceGroups(columns, active) : []), [columns, active])
+  const row = boardWindow(board.tracks.length, frame.y, rowHeight, frame.height)
+  const col = boardWindow(columns.length + offset, frame.x, width, frame.width - left)
+  const indexes = Array.from({ length: Math.max(0, col.end - col.start) }, (_, i) => i + col.start)
+  const visible = indexes.map((i) => columns[i - offset])
+
+  useLayoutEffect(() => {
+    const node = scroll.current
+    if (!node) return
+    const resize = () =>
+      setFrame({ x: node.scrollLeft, y: node.scrollTop, width: node.clientWidth, height: node.clientHeight })
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(node)
+    node.addEventListener("scroll", resize, { passive: true })
+    return () => {
+      node.removeEventListener("scroll", resize)
+      observer.disconnect()
+    }
+  }, [order, !!active])
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollLeft = 0
+  }, [query, only])
+  function choose(id: string) {
+    select(id)
+    setPage(0)
+  }
+  function save(story: Storyline) {
+    change(setStoryline(project, story))
+    if (!board.byId.has(story.id)) {
+      search("")
+      limit(false)
+      if (!active) inOrder(false)
+    }
+    if (active?.story.id !== story.id) choose(story.id)
+    show(undefined)
+  }
+  function editBeat(track: Track, value?: Beat, sceneId?: string) {
+    if (active?.story.id !== track.story.id) choose(track.story.id)
+    show({ kind: "beat", story: track.story, value, sceneId })
+  }
+  function editTrack(track: Track, action: string) {
+    const { story, index } = track
+    choose(story.id)
+    if (action === "edit") show({ kind: "story", value: story })
+    if (action === "beat") editBeat(track)
+    if (action === "scene") create(story.id)
+    if (action === "up" || action === "down")
+      change({ ...project, storylines: move(project.storylines!, index, action === "up" ? -1 : 1) })
+  }
+  function jump(index: number) {
+    if (scroll.current) scroll.current.scrollLeft = index * width
+  }
+  return (
+    <section
+      className="arc-board"
+      aria-label={t("arcTitle")}
+      style={color(active?.story.color ?? palette[0])}
+    >
+      {!!active && (
+        <div className="arc-toolbar">
+          <Button size="sm" variant="secondary" onPress={() => show({ kind: "story" })}>
+            <Plus />
+            {t("arcNew")}
+          </Button>
+          <span className="divider" />
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
+              variant={order ? "ghost" : "tertiary"}
+              aria-pressed={!order}
+              onPress={() => inOrder(false)}
+              aria-label={t("arcBoard")}
+            >
+              <Columns3 />
+              <span className="arc-view-label">{t("arcBoard")}</span>
+            </Button>
+            <Tooltip.Content>{t("arcBoard")}</Tooltip.Content>
+          </Tooltip>
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
+              variant={order ? "tertiary" : "ghost"}
+              aria-pressed={order}
+              onPress={() => inOrder(true)}
+              aria-label={t("arcOrder")}
+            >
+              <ListOrdered />
+              <span className="arc-view-label">{t("arcOrder")}</span>
+            </Button>
+            <Tooltip.Content>{t("arcOrder")}</Tooltip.Content>
+          </Tooltip>
+          <span className="spacer" />
+          {!order && (
+            <>
+              <div className="arc-search">
+                <Search size={14} />
+                <Input
+                  placeholder={t("arcFind")}
+                  aria-label={t("arcFind")}
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation()
+                      search("")
+                    }
+                  }}
+                />
+                {query && (
+                  <Icon label={t("clear")} run={() => search("")}>
+                    <X />
+                  </Icon>
+                )}
+              </div>
+              <Tooltip delay={400}>
+                <Button
+                  size="sm"
+                  isIconOnly
+                  variant={only ? "tertiary" : "ghost"}
+                  className="tool"
+                  aria-pressed={only}
+                  aria-label={t("arcOnly")}
+                  onPress={() => limit(!only)}
+                >
+                  <Filter />
+                </Button>
+                <Tooltip.Content>{t("arcOnly")}</Tooltip.Content>
+              </Tooltip>
+            </>
+          )}
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={t("newScene")}
+              onPress={() => create(active.story.id)}
+            >
+              <FilePlus2 />
+              <span className="arc-new-scene">{t("newScene")}</span>
+            </Button>
+            <Tooltip.Content>{t("newScene")}</Tooltip.Content>
+          </Tooltip>
+          <Button size="sm" onPress={() => editBeat(active)}>
+            <Plus />
+            {t("arcAddBeat")}
+          </Button>
+        </div>
+      )}
+      {!active ? (
+        <div className="arc-intro">
+          <Layers3 size={28} />
+          <strong>{t("arcTitle")}</strong>
+          <p>{t("arcIntro")}</p>
+          <Button onPress={() => show({ kind: "story" })}>
+            <Plus />
+            {t("arcNew")}
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="arc-focus">
+            <Menu
+              style="arc-selector"
+              label={t("arcOne")}
+              items={board.tracks.map(({ story }) => ({
+                id: story.id,
+                label: story.title,
+                icon: <i className="arc-dot" style={color(story.color)} />,
+              }))}
+              select={(id) => {
+                choose(id)
+                if (scroll.current) scroll.current.scrollTop = (board.byId.get(id)?.index ?? 0) * rowHeight
+              }}
+            >
+              <i className="arc-dot" />
+              <span className="ellipsis">{active.story.title}</span>
+              <ChevronDown />
+            </Menu>
+            <Icon label={t("arcEdit")} run={() => show({ kind: "story", value: active.story })}>
+              <Pencil />
+            </Icon>
+            <span className="arc-focus-stats">
+              {t("scenes")} {active.appearances.size} · {t("arcBeats")} {active.story.beats.length}
+            </span>
+            {!order && (
+              <div className="arc-trace" aria-label={t("arcTrace")}>
+                {groups.map((g) => {
+                  const first = columns[g.start],
+                    last = columns[g.end - 1]
+                  const text =
+                    number(first.index) +
+                    (first === last ? " · " + first.scene.title : "–" + number(last.index))
+                  return (
+                    <Button
+                      key={first.scene.id}
+                      variant="ghost"
+                      isIconOnly
+                      size="sm"
+                      aria-label={t("arcTrace") + " · " + text}
+                      data-present={!!g.linked}
+                      data-visible={
+                        (g.end + offset) * width > frame.x &&
+                        (g.start + offset) * width < frame.x + frame.width - left
+                      }
+                      onPress={() => jump(g.target + offset)}
+                    >
+                      <span title={text} />
+                    </Button>
+                  )
+                })}
+              </div>
+            )}
+            {order ? (
+              <span className="arc-summary ellipsis">{active.story.summary}</span>
+            ) : (
+              <>
+                <Icon
+                  label={t("previous")}
+                  run={() => jump(Math.ceil(frame.x / width) - 1)}
+                  disabled={frame.x <= 0}
+                >
+                  <ChevronLeft />
+                </Icon>
+                <Icon
+                  label={t("next")}
+                  run={() => jump(Math.floor(frame.x / width) + 1)}
+                  disabled={Math.ceil(frame.x + frame.width) >= (columns.length + offset) * width + left}
+                >
+                  <ChevronRight />
+                </Icon>
+              </>
+            )}
+          </div>
+          {order ? (
+            <BeatOrder
+              active={active}
+              columns={board.scenes}
+              edit={(value) => editBeat(active, value)}
+              save={save}
+              go={go}
+              play={play}
+              page={page}
+              setPage={setPage}
+            />
+          ) : (
+            <div className="arc-scroll" ref={scroll} role="region" aria-label={t("arcBoard")} tabIndex={0}>
+              <div
+                className="arc-matrix"
+                style={
+                  {
+                    width: left + (columns.length + offset) * width,
+                    "--label": left + "px",
+                    "--col": width + "px",
+                    "--track": rowHeight + "px",
+                  } as CSSProperties
+                }
+              >
+                <div className="arc-head">
+                  <div className="arc-corner">
+                    <strong>
+                      {t("arcTitle")} · {board.tracks.length}
+                    </strong>
+                    <span>
+                      {t("scenes")} {columns.length} / {board.columns.length}
+                    </span>
+                  </div>
+                  <div className="arc-cells" style={{ left: left + col.start * width }}>
+                    {visible.map((column) =>
+                      column ? (
+                        <div key={column.scene.id} className="arc-heading">
+                          <div className="arc-head-tools">
+                            <small>{number(column.index)}</small>
+                            <StatusIcon status={column.scene.status} />
+                            <span className="ellipsis">{column.scene.section}</span>
+                            <Icon
+                              label={t("arcAssign") + " · " + column.scene.title}
+                              run={() => show({ kind: "assign", scene: column.scene })}
+                            >
+                              <Layers3 />
+                            </Icon>
+                            <Icon
+                              label={t("current") + " · " + column.scene.title}
+                              run={() => play(column.scene.id)}
+                            >
+                              <Play />
+                            </Icon>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onPress={() => go(column.scene.id)}
+                            aria-label={t("open") + " · " + column.scene.title}
+                          >
+                            <span className="ellipsis" title={column.scene.title} dir="auto">
+                              {column.scene.title}
+                            </span>
+                            <ArrowUpRight />
+                          </Button>
+                          <div className="arc-where">
+                            {column.location ? <MapPin /> : <Users />}
+                            <span className="ellipsis" title={column.location || column.cast.join(", ")}>
+                              {column.location || column.cast.join(", ") || t("noCast")}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div key="+" className="arc-heading arc-unplaced">
+                          {t("arcUnplaced")}
+                        </div>
+                      ),
+                    )}
+                  </div>
+                  {!columns.length && !loose && <span className="arc-no-results">{t("noResults")}</span>}
+                </div>
+                <div style={{ height: rowHeight * board.tracks.length, paddingTop: row.start * rowHeight }}>
+                  {board.tracks.slice(row.start, row.end).map((track) => {
+                    const { story, index } = track
+                    return (
+                      <div
+                        className="arc-track"
+                        key={story.id}
+                        data-active={active === track}
+                        style={color(story.color)}
+                      >
+                        <div className="arc-caption">
+                          <div className="arc-head-tools">
+                            <span className="arc-track-no">{number(index)}</span>
+                            <StatusIcon status={story.status} />
+                            <span className="ellipsis">{t(story.status)}</span>
+                            <Menu
+                              style="arc-more"
+                              label={t("more") + " · " + story.title}
+                              select={(key) => editTrack(track, key)}
+                              items={[
+                                { id: "edit", label: t("arcEdit"), icon: <Pencil size={14} /> },
+                                { id: "beat", label: t("arcAddBeat"), icon: <Plus size={14} /> },
+                                { id: "scene", label: t("newScene"), icon: <FilePlus2 size={14} /> },
+                                {
+                                  id: "up",
+                                  label: t("up"),
+                                  disabled: index === 0,
+                                  icon: <ArrowUp size={14} />,
+                                },
+                                {
+                                  id: "down",
+                                  label: t("down"),
+                                  disabled: index === board.tracks.length - 1,
+                                  icon: <ArrowDown size={14} />,
+                                },
+                              ]}
+                            >
+                              <Ellipsis />
+                            </Menu>
+                          </div>
+                          <Button
+                            className="arc-select"
+                            variant="ghost"
+                            aria-pressed={active === track}
+                            onPress={() => choose(story.id)}
+                          >
+                            <strong className="ellipsis" title={story.title} dir="auto">
+                              {story.title}
+                            </strong>
+                            <span title={story.summary} dir="auto">
+                              {story.summary}
+                            </span>
+                          </Button>
+                          <div className="arc-tools">
+                            <span className="ellipsis" title={t("final") + " · " + track.complete}>
+                              {t("arcBeats")}{" "}
+                              {story.beats.length ? track.complete + "/" + story.beats.length : 0}
+                            </span>
+                            <Icon label={t("arcAddBeat") + " · " + story.title} run={() => editBeat(track)}>
+                              <Plus />
+                            </Icon>
+                          </div>
+                        </div>
+                        <div className="arc-cells" style={{ left: left + col.start * width }}>
+                          {visible.map((column) => {
+                            const scene = column?.scene
+                            return (
+                              <AppearanceCard
+                                key={scene?.id ?? "+"}
+                                track={track}
+                                column={column}
+                                cell={scene ? track.appearances.get(scene.id) : track.loose}
+                                edit={(beat) => editBeat(track, beat, scene?.id)}
+                                open={() => go(scene.id)}
+                                order={(index) => {
+                                  choose(story.id)
+                                  setPage(Math.floor((index - 1) / pageSize))
+                                  inOrder(true)
+                                }}
+                                toggle={() => {
+                                  const ids = new Set(scene.storylineIds)
+                                  if (ids.has(story.id)) ids.delete(story.id)
+                                  else ids.add(story.id)
+                                  choose(story.id)
+                                  change(assignStorylines(project, scene.id, ids))
+                                }}
+                              />
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {dialog?.kind === "story" && (
+        <StoryForm
+          value={dialog.value}
+          initialColor={palette[board.tracks.length % palette.length]}
+          close={() => show(undefined)}
+          save={save}
+          remove={(story) => {
+            const next = removeStoryline(project, story.id)
+            change(next)
+            choose(next.storylines?.[0]?.id ?? "")
+            show(undefined)
+          }}
+        />
+      )}
+      {dialog?.kind === "beat" && (
+        <BeatForm {...dialog} columns={board.columns} save={save} close={() => show(undefined)} />
+      )}
+      {dialog?.kind === "assign" && (
+        <AssignForm
+          scene={dialog.scene}
+          tracks={board.tracks}
+          close={() => show(undefined)}
+          save={(ids) => {
+            change(assignStorylines(project, dialog.scene.id, ids))
+            show(undefined)
+          }}
+        />
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,742 @@
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
+import { Breadcrumbs, Button, Input } from "@heroui/react"
+import {
+  MapPin,
+  Layers3,
+  Check,
+  BookOpen,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  ChevronDown,
+  Ellipsis,
+  Focus,
+  FolderInput,
+  FolderTree,
+  GitFork,
+  GripVertical,
+  Link2,
+  Play,
+  Plus,
+  Redo2,
+  Trash2,
+  Undo2,
+  Keyboard,
+  AlignLeft,
+  MessageSquare,
+  Parentheses,
+  AlignRight,
+  Pencil,
+} from "lucide-react"
+import { Branches } from "./Branches"
+import { AssetPicker } from "./Assets"
+import { useT } from "./i18n"
+import { pathToScene, sceneStart } from "./outline"
+import { Icon, Menu, StatusIcon, WritingArea, Popup, Field } from "./ui"
+import {
+  makeBlock,
+  move,
+  number,
+  splitScene,
+  type Character,
+  type Scene,
+  type Kind,
+  type Project,
+  type Block,
+  type Choice,
+  type Status,
+} from "./model"
+import "./script-path.css"
+
+const kinds: Kind[] = ["action", "dialogue", "parenthetical", "transition"]
+const symbols = {
+  action: AlignLeft,
+  dialogue: MessageSquare,
+  parenthetical: Parentheses,
+  transition: AlignRight,
+}
+export type ScriptAction =
+  "read" | "up" | "down" | "rename" | "delete" | "play" | "focus" | "inspector" | "shortcuts"
+export type ScriptProps = {
+  selected: string
+  pick: (id: string) => void
+  scene: Scene
+  project: Project
+  update: (p: Partial<Scene>, key?: string) => void
+  change: (p: Project, key?: string) => void
+  showLocation: (id: string) => void
+  showStory: (id: string) => void
+  showGroup: (id: string) => void
+  moveScene: () => void
+  choice: (c?: Choice) => void
+  character: (c?: Character, blockId?: string, attach?: boolean) => void
+  go: (id: string) => void
+}
+function useScenePath(project: Project, scene: Scene) {
+  const { outline } = project
+  return useMemo(() => (outline ? pathToScene(outline, scene.id) : []), [outline, scene.id])
+}
+
+export function Script({
+  scene,
+  project,
+  change,
+  showStory,
+  showGroup,
+  showLocation,
+  selected: active,
+  pick: set,
+  update,
+  choice,
+  character,
+  go,
+  command,
+  undo,
+  canUndo,
+  canRedo,
+  focused,
+}: ScriptProps & {
+  command: (action: ScriptAction) => void
+  undo: (redo?: boolean) => void
+  canUndo: boolean
+  canRedo: boolean
+  focused: boolean
+}) {
+  const t = useT(),
+    { blocks } = scene,
+    index = project.scenes.indexOf(scene)
+
+  const [cut, split] = useState(""),
+    [title, name] = useState("")
+  const stories = sceneStories(project, scene)
+  const path = useScenePath(project, scene)
+  const sceneNumber = t("scene") + " " + number(index)
+  const location = project.locations?.find((l) => l.id === scene.locationId)
+  const current = blocks.find((b) => b.id === active) ?? blocks[0]
+  const kind = current?.kind ?? "action",
+    Symbol = symbols[kind]
+  const focus = (id: string, offset?: number) =>
+    requestAnimationFrame(() => {
+      const input = document.getElementById("b-" + id) as HTMLTextAreaElement | null
+      if (!input) return
+      input.focus()
+      const pos = offset ?? input.value.length
+      input.setSelectionRange(pos, pos)
+    })
+  useEffect(() => {
+    const el = active ? document.getElementById("b-" + active) : null
+    if (el && document.activeElement !== el) {
+      const pane = el.closest(".page-scroll")!
+      const a = el.getBoundingClientRect(),
+        p = pane.getBoundingClientRect()
+      if (a.top < p.top + 35 || a.bottom > p.bottom - 8) pane.scrollTop += a.top - p.top - p.height * 0.36
+    }
+  }, [active])
+  function patch(id: string, change: Partial<Block>, editing = false) {
+    update({ blocks: blocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }, editing ? id : undefined)
+  }
+  function changeKind(b: Block, kind: Kind) {
+    patch(b.id, { kind, speaker: kind === "dialogue" ? b.speaker || project.characters[0]?.id || "" : "" })
+    focus(b.id)
+  }
+  function insert(at: number, kind: Kind, left?: string, right = "") {
+    const prevSpeaker = blocks.slice(0, at + 1).findLast((b) => b.speaker)?.speaker
+    const nextSpeaker = project.characters.find((c) => c.id !== prevSpeaker) ?? project.characters[0]
+    const speaker = right
+      ? blocks[at].speaker
+      : blocks[at]?.kind === "parenthetical"
+        ? prevSpeaker
+        : nextSpeaker?.id
+    const b = makeBlock(kind, right, kind === "dialogue" ? speaker : "")
+    const next = blocks.slice()
+    if (left !== undefined) next[at] = { ...next[at], text: left }
+    next.splice(at + 1, 0, b)
+    update({ blocks: next })
+    set(b.id)
+    focus(b.id, 0)
+  }
+  function remove(i: number) {
+    const next = blocks.filter((_, idx) => idx !== i)
+    update({ blocks: next })
+    if (next.length) focus(next[Math.max(0, i - 1)].id)
+  }
+  function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
+    if (e.nativeEvent.isComposing) return
+    const { selectionStart: start, selectionEnd: end } = e.currentTarget
+    if ((e.ctrlKey || e.metaKey) && /^[1-4]$/.test(e.key)) {
+      e.preventDefault()
+      changeKind(b, kinds[Number(e.key) - 1])
+    } else if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault()
+      if (start === 0 && end === 0 && b.text) {
+        // Insert above the existing line without moving its content to a new ID.
+        insert(i - 1, "action")
+        return
+      }
+      const next =
+        end < b.text.length
+          ? b.kind
+          : b.kind === "parenthetical" || b.kind === "dialogue"
+            ? "dialogue"
+            : "action"
+      insert(i, next, b.text.slice(0, start), b.text.slice(end))
+    } else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault()
+      changeKind(b, kinds[(kinds.indexOf(b.kind) + 1) % kinds.length])
+    } else if (e.key === "Backspace" && !b.text && blocks.length > 1) {
+      e.preventDefault()
+      remove(i)
+    } else if (e.key === "ArrowUp" && start === 0 && end === 0 && i > 0 && !e.shiftKey) {
+      e.preventDefault()
+      focus(blocks[i - 1].id)
+    } else if (e.key === "ArrowDown" && start === b.text.length && i < blocks.length - 1 && !e.shiftKey) {
+      e.preventDefault()
+      focus(blocks[i + 1].id, 0)
+    }
+  }
+  return (
+    <section className="script-pane">
+      <div className="edit-tools row">
+        <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
+          <Undo2 />
+        </Icon>
+        <Icon label={t("redo")} run={() => undo(true)} disabled={!canRedo}>
+          <Redo2 />
+        </Icon>
+        <i className="divider" />
+        <Menu
+          label={t("block")}
+          style="type-btn"
+          items={kinds.map((id) => {
+            const Glyph = symbols[id]
+            return { id, label: t(id), icon: <Glyph /> }
+          })}
+          select={(k) => (current ? changeKind(current, k as Kind) : insert(-1, k as Kind))}
+        >
+          <Symbol />
+          {t(kind)}
+          <ChevronDown size={13} />
+        </Menu>
+        <i className="divider" />
+        {kinds.map((id, i) => {
+          const Glyph = symbols[id]
+          return (
+            <Icon
+              key={id}
+              label={t(id) + " · Ctrl " + (i + 1)}
+              className={"tool-kind " + (kind === id ? "chosen" : "")}
+              run={() => (current ? changeKind(current, id) : insert(-1, id))}
+            >
+              <Glyph />
+            </Icon>
+          )
+        })}
+        <span className="spacer" />
+        <Icon label={t("read")} run={() => command("read")}>
+          <BookOpen />
+        </Icon>
+        <Icon label={t("shortcuts")} run={() => command("shortcuts")}>
+          <Keyboard />
+        </Icon>
+        <Icon label={t(focused ? "leaveFocus" : "focus")} run={() => command("focus")}>
+          <Focus />
+        </Icon>
+      </div>
+      <div className="page-scroll">
+        <article className="manuscript">
+          <div className="row scene-no">
+            {path.length > 2 && (
+              <Menu
+                label={t("parentGroup")}
+                style="script-ancestors"
+                items={path.slice(0, -2).map((group) => ({
+                  id: group.id,
+                  label: group.title,
+                  icon: <FolderTree />,
+                }))}
+                select={showGroup}
+              >
+                <FolderTree />
+              </Menu>
+            )}
+            {path.length ? (
+              <Breadcrumbs aria-label={t("outline")} className="script-path">
+                {path.slice(-2).map((group) => (
+                  <Breadcrumbs.Item key={group.id} onPress={() => showGroup(group.id)}>
+                    <span className="ellipsis" title={group.title}>
+                      {group.title}
+                    </span>
+                  </Breadcrumbs.Item>
+                ))}
+                <Breadcrumbs.Item>{sceneNumber}</Breadcrumbs.Item>
+              </Breadcrumbs>
+            ) : (
+              <>
+                {!project.outline && scene.section && (
+                  <span className="ellipsis" title={scene.section}>
+                    {scene.section} /
+                  </span>
+                )}
+                <span className="script-number">{sceneNumber}</span>
+              </>
+            )}
+            <span className="spacer" />
+            <Menu
+              label={t("sceneMenu")}
+              style="tool"
+              items={[
+                { id: "rename", label: t("rename"), icon: <Pencil /> },
+                { id: "play", label: t("current"), icon: <Play /> },
+                { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
+                {
+                  id: "down",
+                  label: t("down"),
+                  disabled: index === project.scenes.length - 1,
+                  icon: <ArrowDown />,
+                },
+                {
+                  id: "delete",
+                  label: t("delete"),
+                  danger: true,
+                  disabled: project.scenes.length < 2,
+                  icon: <Trash2 />,
+                },
+              ]}
+              select={(id) => command(id as ScriptAction)}
+            >
+              <Ellipsis />
+            </Menu>
+          </div>
+          <h1>
+            <Button variant="ghost" className="scene-title" onPress={() => command("rename")}>
+              {scene.title}
+            </Button>
+          </h1>
+          {(stories.length > 0 || location) && (
+            <div className="story-reference">
+              {stories.map((a) => (
+                <Button
+                  className="arc-short"
+                  variant="tertiary"
+                  size="sm"
+                  key={a.id}
+                  onPress={() => showStory(a.id)}
+                >
+                  <i style={{ background: a.color }} />
+                  <span className="ellipsis">{a.title}</span>
+                </Button>
+              ))}
+              {location && (
+                <Button variant="ghost" size="sm" onPress={() => showLocation(location.id)}>
+                  <MapPin />
+                  <span className="ellipsis">{location.name}</span>
+                </Button>
+              )}
+            </div>
+          )}
+          <div className="screenplay">
+            <WritingArea
+              style="slug"
+              label={t("heading")}
+              value={scene.heading}
+              placeholder={t("heading")}
+              change={(value) => update({ heading: value.replace(/[\r\n]+/g, " ") }, "heading")}
+              keys={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  if (blocks.length) focus(blocks[0].id, 0)
+                  else insert(-1, "action")
+                }
+              }}
+            />
+            {blocks.map((b, i) => {
+              const speaker = project.characters.find((c) => c.id === b.speaker)
+              return (
+                <div key={b.id} data-selected={active === b.id} className={"paragraph " + b.kind}>
+                  <span className="lineno">{number(i)}</span>
+                  <Menu
+                    label={t("more") + " " + (i + 1)}
+                    style="grip tool"
+                    items={[
+                      { id: "add", label: t("paragraph"), icon: <Plus /> },
+                      {
+                        id: "split",
+                        label: t("splitScene"),
+                        icon: <GitFork />,
+                        disabled: i === blocks.length - 1,
+                      },
+                      { id: "up", label: t("up"), disabled: i === 0, icon: <ArrowUp /> },
+                      {
+                        id: "down",
+                        label: t("down"),
+                        disabled: i === blocks.length - 1,
+                        icon: <ArrowDown />,
+                      },
+                      { id: "delete", label: t("delete"), danger: true, icon: <Trash2 /> },
+                    ]}
+                    select={(id) => {
+                      if (id === "delete") remove(i)
+                      else if (id === "split") {
+                        name("")
+                        split(b.id)
+                      } else if (id === "add") insert(i, "action")
+                      else update({ blocks: move(blocks, i, id === "up" ? -1 : 1) })
+                    }}
+                  >
+                    <GripVertical size={15} />
+                  </Menu>
+                  {b.kind === "dialogue" && (
+                    <Menu
+                      label={t("speaker") + " " + (i + 1)}
+                      style="speaker"
+                      items={[
+                        ...(speaker
+                          ? [
+                              {
+                                id: "!",
+                                label: t("openProfile") + " · " + speaker.name,
+                                icon: <ArrowUpRight />,
+                              },
+                            ]
+                          : []),
+                        ...project.characters.map((c) => ({ id: c.id, label: c.name })),
+                        { id: "+", label: t("newCharacter"), icon: <Plus /> },
+                      ]}
+                      select={(id) => {
+                        if (id === "!") character(speaker)
+                        else if (id === "+") character(undefined, b.id)
+                        else {
+                          patch(b.id, { speaker: id })
+                          focus(b.id)
+                        }
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: speaker
+                            ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
+                            : undefined,
+                        }}
+                      >
+                        {speaker?.name ?? t("speaker")}
+                      </span>
+                      <ChevronDown size={13} />
+                    </Menu>
+                  )}
+                  <WritingArea
+                    id={"b-" + b.id}
+                    label={t(b.kind) + " " + (i + 1)}
+                    placeholder={t(b.kind === "action" ? "write" : b.kind)}
+                    value={b.text}
+                    change={(text) => patch(b.id, { text }, true)}
+                    focus={() => set(b.id)}
+                    keys={(e) => keys(e, i, b)}
+                  />
+                </div>
+              )
+            })}
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="append"
+            onPress={() => insert(blocks.length - 1, "action")}
+          >
+            <Plus />
+            {t("paragraph")}
+          </Button>
+          <div className="branch-head row">
+            <GitFork />
+            {t("choices")}
+            <span className="spacer" />
+            <Icon label={t("newChoice")} run={() => choice()}>
+              <Plus />
+            </Icon>
+          </div>
+          <Branches {...{ scene, project, change, choice, go, update, character }} />
+          {cut && (
+            <Popup
+              title={t("splitScene")}
+              button={t("create")}
+              close={() => split("")}
+              disabled={!title.trim()}
+              submit={() => {
+                change(splitScene(project, scene.id, cut, title))
+                split("")
+              }}
+            >
+              <p>{t("splitHint")}</p>
+              <Field required focus label={t("title")} value={title} change={name} />
+            </Popup>
+          )}
+          {!scene.choices.length && <small>{t("end")}</small>}
+        </article>
+      </div>
+    </section>
+  )
+}
+
+function sceneStories(project: Project, scene: Scene) {
+  return (project.storylines ?? []).filter(
+    (a) => scene.storylineIds?.includes(a.id) || a.beats.some((b) => b.sceneId === scene.id),
+  )
+}
+function toggleId(ids: string[] = [], id: string) {
+  return ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]
+}
+
+export function Inspector({
+  scene,
+  project,
+  update,
+  character,
+  choice,
+  go,
+  change,
+  showLocation,
+  showStory,
+  moveScene,
+}: ScriptProps) {
+  const t = useT()
+  const path = useScenePath(project, scene)
+  const cast = project.characters.filter(
+    (c) =>
+      scene.castIds?.includes(c.id) ||
+      scene.blocks.some((b) => b.speaker === c.id || b.meta?.listener === c.id),
+  )
+  const stories = sceneStories(project, scene)
+  const location = project.locations?.find((l) => l.id === scene.locationId)
+  const status: Status[] = ["draft", "review", "final"]
+  return (
+    <div className="inspector">
+      <h2>
+        <span className="ordinal">{number(project.scenes.indexOf(scene))}</span>
+        {scene.title}
+      </h2>
+      <section>
+        <div className="row spread">
+          <h3>{t("status")}</h3>
+          <Menu
+            label={t("status")}
+            style="status-btn"
+            select={(id) => update({ status: id as Status })}
+            items={status.map((id) => ({ id, label: t(id), icon: <StatusIcon status={id} /> }))}
+          >
+            <StatusIcon status={scene.status} />
+            {t(scene.status)}
+            <ChevronDown size={14} />
+          </Menu>
+        </div>
+        {project.outline ? (
+          <>
+            <h3>{t("outline")}</h3>
+            <div className="row script-parent">
+              <span className="ellipsis" title={path.map((group) => group.title).join(" / ")}>
+                {path.at(-1)?.title ?? t("groupRoot")}
+              </span>
+              <Button size="sm" variant="tertiary" onPress={moveScene}>
+                <FolderInput />
+                {t("moveTo")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h3>{t("section")}</h3>
+            <Input
+              fullWidth
+              className="section-input"
+              aria-label={t("section")}
+              value={scene.section ?? ""}
+              placeholder={t("none")}
+              onChange={(e) => update({ section: e.target.value }, "section")}
+            />
+          </>
+        )}
+        <h3>{t("synopsis")}</h3>
+        <WritingArea
+          label={t("synopsis")}
+          value={scene.synopsis}
+          placeholder={t("synopsisHint")}
+          change={(synopsis) => update({ synopsis }, "synopsis")}
+        />
+      </section>
+      <section className="scene-resource">
+        <div className="row spread">
+          <h3>{t("storylines")}</h3>
+          <Menu
+            style="tool"
+            label={t("attach") + " · " + t("storylines")}
+            items={[
+              { id: "+", label: t("storylines"), icon: <Layers3 /> },
+              ...(project.storylines?.map((a) => ({
+                id: a.id,
+                label: a.title,
+                icon: stories.includes(a) ? <Check /> : null,
+                disabled: a.beats.some((b) => b.sceneId === scene.id) && !scene.storylineIds?.includes(a.id),
+              })) ?? []),
+            ]}
+            select={(id) =>
+              id === "+" ? showStory("") : update({ storylineIds: toggleId(scene.storylineIds, id) })
+            }
+          >
+            <Plus />
+          </Menu>
+        </div>
+        {stories.map((a) => (
+          <div key={a.id}>
+            <Button className="entry" variant="ghost" onPress={() => showStory(a.id)}>
+              <i style={{ background: a.color }} />
+              <span className="ellipsis">{a.title}</span>
+              <ArrowUpRight />
+            </Button>
+            {a.beats
+              .filter((b) => b.sceneId === scene.id)
+              .map((b) => (
+                <div className="scene-resource-sub" key={b.id}>
+                  {b.title}
+                </div>
+              ))}
+          </div>
+        ))}
+        <div className="row spread">
+          <h3>{t("location")}</h3>
+          <Menu
+            style="tool"
+            label={t("attach") + " · " + t("location")}
+            items={[
+              { id: "+", label: t("locations"), icon: <MapPin /> },
+              { id: "*", label: t("none") },
+              ...(project.locations?.map((l) => ({
+                id: l.id,
+                label: l.name,
+                icon: location?.id === l.id ? <Check /> : null,
+              })) ?? []),
+            ]}
+            select={(id) =>
+              id === "+"
+                ? showLocation("")
+                : id !== location?.id && update({ locationId: id === "*" ? undefined : id, pin: undefined })
+            }
+          >
+            <ChevronDown />
+          </Menu>
+        </div>
+        {location && (
+          <Button className="entry" variant="ghost" onPress={() => showLocation(location.id)}>
+            <MapPin />
+            <span className="ellipsis">{location.name}</span>
+            <ArrowUpRight />
+          </Button>
+        )}
+      </section>
+      <section>
+        <div className="row spread">
+          <h3>{t("cast")}</h3>
+          <Menu
+            style="tool"
+            label={t("sceneCast")}
+            items={[
+              { id: "+", label: t("newCharacter"), icon: <Plus /> },
+              ...project.characters.map((c) => ({
+                id: c.id,
+                label: c.name,
+                icon: cast.includes(c) ? <Check /> : null,
+                disabled:
+                  scene.blocks.some((b) => b.speaker === c.id || b.meta?.listener === c.id) &&
+                  !scene.castIds?.includes(c.id),
+              })),
+            ]}
+            select={(id) =>
+              id === "+"
+                ? character(undefined, undefined, true)
+                : update({ castIds: toggleId(scene.castIds, id) })
+            }
+          >
+            <Plus />
+          </Menu>
+        </div>
+        {cast.length === 0 && <small>{t("noCast")}</small>}
+        {cast.map((c) => (
+          <Button variant="ghost" key={c.id} className="cast-row" onPress={() => character(c)}>
+            <Initials c={c} />
+            <span className="ellipsis">{c.name}</span>
+          </Button>
+        ))}
+      </section>
+      <section>
+        <div className="row spread">
+          <h3>{t("choices")}</h3>
+          <Icon label={t("newChoice")} run={() => choice()}>
+            <Plus />
+          </Icon>
+        </div>
+        {scene.choices.map((c) => (
+          <div className="inspector-link" key={c.id}>
+            <Button variant="ghost" onPress={() => choice(c)}>
+              <GitFork />
+              <span className="ellipsis">{c.label || t("continue")}</span>
+            </Button>
+            <Button variant="ghost" onPress={() => go(c.target)}>
+              <Link2 />
+              <span className="ellipsis">{project.scenes.find((s) => s.id === c.target)?.title}</span>
+            </Button>
+          </div>
+        ))}
+        {!scene.choices.length && <small>{t("end")}</small>}
+      </section>
+      <section className="incoming">
+        <h3>{t("incoming")}</h3>
+        {project.scenes
+          .filter((s) => s.choices.some((c) => c.target === scene.id))
+          .map((s) => (
+            <Button variant="ghost" key={s.id} onPress={() => go(s.id)}>
+              <Link2 />
+              {s.title}
+            </Button>
+          ))}
+        {!project.scenes.some((s) => s.choices.some((c) => c.target === scene.id)) && (
+          <small>{t(sceneStart(project) === scene.id ? "start" : "none")}</small>
+        )}
+      </section>
+      <section className="scene-resource">
+        <h3>{t("assets")}</h3>
+        <AssetPicker
+          project={project}
+          change={change}
+          ids={scene.assetIds ?? []}
+          apply={(p, assetIds) =>
+            change({ ...p, scenes: p.scenes.map((s) => (s.id === scene.id ? { ...s, assetIds } : s)) })
+          }
+        />
+      </section>
+      <section>
+        <h3>{t("notes")}</h3>
+        <WritingArea
+          label={t("notes")}
+          value={scene.notes}
+          placeholder={t("notesHint")}
+          change={(notes) => update({ notes }, "notes")}
+        />
+      </section>
+    </div>
+  )
+}
+export function Initials({ c }: { c: Character }) {
+  return (
+    <span
+      className="initials"
+      style={{
+        background: c.color + "28",
+        color: "color-mix(in srgb, " + c.color + " 70%,var(--foreground))",
+      }}
+    >
+      {c.name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((s) => s[0])
+        .join("")
+        .toUpperCase()}
+    </span>
+  )
+}

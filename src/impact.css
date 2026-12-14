@@ -1,0 +1,73 @@
+.impact {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.impact-row {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.impact-row strong {
+  margin-inline-end: auto;
+}
+
+.impact article {
+  border-top: 1px solid var(--separator);
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.impact code,
+.impact small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.impact-row code {
+  user-select: all;
+  margin-inline-start: auto;
+}
+
+.impact-line {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  gap: 0.25rem;
+  margin-top: 0.375rem;
+}
+
+.impact-line > svg {
+  margin-top: 0.25rem;
+  color: var(--success);
+}
+
+.impact-line[data-previous="true"] > svg {
+  color: var(--danger);
+}
+
+.impact-text {
+  white-space: pre-wrap;
+}
+
+.impact-locale {
+  margin: 0.5rem 0 0 1.25rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid var(--separator);
+}
+
+.impact-locale .impact-row {
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.impact-locale .impact-line {
+  margin-top: 0.125rem;
+}
+
+.impact-locale > .impact-text {
+  padding-inline-start: 1.25rem;
+}

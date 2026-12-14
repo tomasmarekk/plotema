@@ -1,0 +1,302 @@
+import { useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react"
+import {
+  Button,
+  Dropdown,
+  Input,
+  Label,
+  ListBox,
+  Modal,
+  Select,
+  TextArea,
+  TextField,
+  Tooltip,
+  Form,
+} from "@heroui/react"
+import { CircleCheck, CircleDashed, CircleDot, ChevronDown } from "lucide-react"
+import { failure, useT } from "./i18n"
+import type { Status } from "./model"
+
+export function Icon({
+  label,
+  children,
+  run,
+  disabled = false,
+  className = "",
+}: {
+  label: string
+  children: ReactNode
+  run: () => void
+  disabled?: boolean
+  className?: string
+}) {
+  return (
+    <Tooltip delay={500}>
+      <Button
+        size="sm"
+        isIconOnly
+        variant="ghost"
+        aria-label={label}
+        isDisabled={disabled}
+        onPress={run}
+        className={"tool " + className}
+      >
+        {children}
+      </Button>
+      <Tooltip.Content>{label}</Tooltip.Content>
+    </Tooltip>
+  )
+}
+export function StatusIcon({ status }: { status: Status }) {
+  const t = useT(),
+    Mark = { review: CircleDot, final: CircleCheck, draft: CircleDashed }[status]
+  return <Mark className={"marker " + status} size={14} aria-label={t(status)} />
+}
+
+export type Item = { id: string; label: string; icon?: ReactNode; danger?: boolean; disabled?: boolean }
+export function Menu({
+  items,
+  children,
+  label,
+  select,
+  style = "",
+}: {
+  items: Item[]
+  children: ReactNode
+  label: string
+  select: (id: string) => void
+  style?: string
+}) {
+  return (
+    <Dropdown>
+      <Button aria-label={label} size="sm" variant="ghost" className={style}>
+        {children}
+      </Button>
+      <Dropdown.Popover>
+        <Dropdown.Menu aria-label={label} onAction={(id) => select(String(id))}>
+          {items.map((o) => (
+            <Dropdown.Item
+              key={o.id}
+              id={o.id}
+              textValue={o.label}
+              isDisabled={o.disabled}
+              variant={o.danger ? "danger" : "default"}
+            >
+              {o.icon}
+              {o.label}
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  )
+}
+
+export function Picker({
+  label,
+  value,
+  options,
+  change,
+}: {
+  label: string
+  value: string
+  options: Record<string, string>
+  change: (v: string) => void
+}) {
+  return (
+    <Select
+      fullWidth
+      value={value}
+      onChange={(v) => {
+        if (v !== null) change(String(v))
+      }}
+    >
+      <Label>{label}</Label>
+      <Select.Trigger>
+        <Select.Value />
+        <Select.Indicator>
+          <ChevronDown size={16} />
+        </Select.Indicator>
+      </Select.Trigger>
+      <Select.Popover>
+        <ListBox>
+          {Object.entries(options).map(([id, name]) => (
+            <ListBox.Item id={id} key={id} textValue={name}>
+              {name}
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+          ))}
+        </ListBox>
+      </Select.Popover>
+    </Select>
+  )
+}
+
+export function Field({
+  label,
+  value,
+  change,
+  hint,
+  focus = false,
+  required = false,
+  multi = false,
+  secret = false,
+}: {
+  label: string
+  value: string
+  change: (s: string) => void
+  hint?: string
+  focus?: boolean
+  required?: boolean
+  multi?: boolean
+  secret?: boolean
+}) {
+  return (
+    <TextField
+      fullWidth
+      isRequired={required}
+      value={value}
+      onChange={change}
+      autoFocus={focus}
+      type={secret ? "password" : "text"}
+      autoComplete={secret ? "current-password" : "off"}
+    >
+      <Label>{label}</Label>
+      {multi ? (
+        <TextArea placeholder={hint} rows={4} />
+      ) : (
+        <Input placeholder={hint} maxLength={secret ? 1024 : 240} />
+      )}
+    </TextField>
+  )
+}
+
+export function WritingArea({
+  value,
+  placeholder,
+  label,
+  change,
+  keys,
+  focus,
+  id,
+  style = "",
+}: {
+  value: string
+  placeholder?: string
+  label: string
+  change: (v: string) => void
+  keys?: (e: KeyboardEvent<HTMLTextAreaElement>) => void
+  focus?: () => void
+  id?: string
+  style?: string
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const input = ref.current!
+    const resize = () => {
+      input.style.height = "0px"
+      input.style.height = input.scrollHeight + "px"
+    }
+    resize()
+    let width = input.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (input.clientWidth !== width) {
+        width = input.clientWidth
+        resize()
+      }
+    })
+    observer.observe(input)
+    document.fonts.ready.then(resize)
+    return () => observer.disconnect()
+  }, [value, style])
+  return (
+    <TextArea
+      ref={ref}
+      id={id}
+      rows={1}
+      aria-label={label}
+      className={"writing " + style}
+      placeholder={placeholder}
+      value={value}
+      onKeyDown={keys}
+      onFocus={focus}
+      onChange={(e) => change(e.target.value)}
+    />
+  )
+}
+
+export function Popup({
+  title,
+  children,
+  close,
+  submit,
+  button,
+  disabled,
+  danger = false,
+  wide = false,
+}: {
+  title: string
+  children: ReactNode
+  close?: () => void
+  submit?: () => void | Promise<void>
+  button?: string
+  disabled?: boolean
+  danger?: boolean
+  wide?: boolean
+}) {
+  const t = useT()
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState<unknown>()
+  return (
+    <Modal.Backdrop
+      isOpen
+      isDismissable={!!close && !busy}
+      isKeyboardDismissDisabled={!close || busy}
+      onOpenChange={(v) => {
+        if (!v && !busy) close?.()
+      }}
+    >
+      <Modal.Container size={wide ? "lg" : "md"} placement="center" scroll="inside">
+        <Modal.Dialog>
+          {close && !busy && <Modal.CloseTrigger aria-label={t("close")} />}
+          <Modal.Header>
+            <Modal.Heading>{title}</Modal.Heading>
+          </Modal.Header>
+          {submit ? (
+            <Form
+              className="dialog-form"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (disabled || busy) return
+                setBusy(true)
+                try {
+                  await submit()
+                } catch (err) {
+                  setError(err)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              <Modal.Body className="fields">
+                {children}
+                {!!error && <p role="alert">{failure(t, error)}</p>}
+              </Modal.Body>
+              <Modal.Footer>
+                {close && (
+                  <Button variant="tertiary" isDisabled={busy} onPress={close}>
+                    {t("cancel")}
+                  </Button>
+                )}
+                <Button type="submit" variant={danger ? "danger" : "primary"} isDisabled={disabled || busy}>
+                  {button ?? t("save")}
+                </Button>
+              </Modal.Footer>
+            </Form>
+          ) : (
+            <Modal.Body className="fields">{children}</Modal.Body>
+          )}
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}

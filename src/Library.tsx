@@ -1,0 +1,202 @@
+import { useEffect, useState } from "react"
+import { Button, Input, Spinner } from "@heroui/react"
+import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy } from "lucide-react"
+import { importBundle } from "./media"
+import { call } from "./api"
+import { example, exampleId } from "./example"
+import { failure, useT } from "./i18n"
+import { asCopy, makeProject, type Project, type Summary } from "./model"
+import { NameDialog } from "./dialogs"
+import { Icon, Popup } from "./ui"
+
+export function Library({
+  open,
+  close,
+  active,
+}: {
+  open: (p: Project | null) => void
+  close?: () => void
+  active?: Project
+}) {
+  const t = useT()
+  const [dialog, set] = useState<"new" | "import" | Summary>()
+  const [archived, toggle] = useState(false)
+  const [list, setList] = useState<Summary[]>()
+  const [error, setError] = useState<unknown>()
+  const [file, setFile] = useState<File>()
+  const [pending, setPending] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    setList(undefined)
+    call<Summary[]>("list", { archived })
+      .then((l) => {
+        if (!cancelled) setList(l)
+      })
+      .catch(setError)
+    return () => {
+      cancelled = true
+    }
+  }, [archived])
+  const save = async (project: Project) => {
+    open(await call<Project>("save", { project }))
+  }
+  const run = async (fn: () => Promise<void>) => {
+    setPending(true)
+    try {
+      await fn()
+    } catch (e) {
+      setError(e)
+    } finally {
+      setPending(false)
+    }
+  }
+  if (dialog === "new")
+    return (
+      <NameDialog
+        title={t("newProject")}
+        save={(title) => save(makeProject(title, t("scene") + " 1"))}
+        close={() => set(undefined)}
+      />
+    )
+  if (dialog === "import")
+    return (
+      <Popup
+        title={t("import")}
+        button={t("import")}
+        disabled={!file}
+        close={() => set(undefined)}
+        submit={async () => {
+          if (!file) return
+          const format = file.name.split(".").pop()?.toLowerCase()
+          if (format === "plotema") return save(await importBundle(file))
+          if (!["fountain", "json", "fdx"].includes(format ?? "") || file.size > 8 * 1024 * 1024)
+            throw { code: "importError" }
+          await save(
+            await call<Project>("import", {
+              text: await file.text(),
+              format,
+              title: file.name.replace(/\.[^.]*$/, ""),
+            }),
+          )
+        }}
+      >
+        <p>{t("importHint")}</p>
+        <small>.plotema · {t("projectBundle")}</small>
+        <Input
+          type="file"
+          accept=".plotema,.json,.fountain,.fdx"
+          aria-label={t("chooseFile")}
+          onChange={(e) => setFile(e.target.files?.[0])}
+        />
+      </Popup>
+    )
+  if (dialog)
+    return (
+      <Popup
+        title={t("archive")}
+        close={() => set(undefined)}
+        button={t("archive")}
+        submit={async () => {
+          await call("archive", { id: dialog.id, revision: dialog.revision })
+          set(undefined)
+          if (active?.id === dialog.id) {
+            const other = list?.find((p) => p.id !== dialog.id)
+            open(other ? await call<Project>("get", { id: other.id }) : null)
+          } else setList(list?.filter((p) => p.id !== dialog.id))
+        }}
+      >
+        <b>{dialog.title}</b>
+        {t("archiveHint")}
+      </Popup>
+    )
+  return (
+    <Popup title={t(archived ? "archived" : "projects")} close={pending ? undefined : close} wide>
+      <div className="row wrap">
+        <Button onPress={() => set("new")}>
+          <Plus />
+          {t("newProject")}
+        </Button>
+        <Button
+          variant="secondary"
+          onPress={() => {
+            setFile(undefined)
+            set("import")
+          }}
+        >
+          <Upload />
+          {t("import")}
+        </Button>
+        <span className="spacer" />
+        <Button variant="ghost" onPress={() => toggle(!archived)}>
+          {archived ? <ChevronLeft /> : <Archive />}
+          {t(archived ? "projects" : "archived")}
+        </Button>
+      </div>
+      {!!error && <p role="alert">{failure(t, error)}</p>}
+      {!list && !error && <Spinner />}
+      {list?.map((p) => (
+        <div key={p.id} className="row library-item">
+          <Button
+            className="project-row"
+            variant="ghost"
+            isDisabled={pending}
+            onPress={() =>
+              void run(async () => {
+                open(
+                  await call<Project>(
+                    archived ? "unarchive" : "get",
+                    archived ? { id: p.id, revision: p.revision } : { id: p.id },
+                  ),
+                )
+              })
+            }
+          >
+            {archived ? <ArchiveRestore /> : <Folder />}
+            <span className="ellipsis">
+              {p.title}
+              <small>
+                {archived ? t("unarchive") + " · " : p.id === exampleId ? t("example") + " · " : ""}
+                {new Date(p.updatedAt).toLocaleString()}
+              </small>
+            </span>
+          </Button>
+          {!archived && (
+            <>
+              <Icon
+                label={t("duplicate")}
+                disabled={pending}
+                run={() =>
+                  void run(async () =>
+                    save(asCopy(await call<Project>("get", { id: p.id }), p.title + " – " + t("copyTitle"))),
+                  )
+                }
+              >
+                <Copy />
+              </Icon>
+              <Icon label={t("archive")} disabled={pending} run={() => set(p)}>
+                <Archive />
+              </Icon>
+            </>
+          )}
+        </div>
+      ))}
+      {!list?.length && list && <p>{t(archived ? "empty" : "noProjects")}</p>}
+      {!archived && list && (
+        <Button
+          variant="ghost"
+          isDisabled={pending}
+          onPress={() =>
+            void run(() => {
+              const p = example()
+              return save(
+                asCopy(p, list.some((v) => v.title === p.title) ? p.title + " – " + t("copyTitle") : p.title),
+              )
+            })
+          }
+        >
+          {t("example")}
+        </Button>
+      )}
+    </Popup>
+  )
+}

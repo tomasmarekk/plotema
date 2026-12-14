@@ -1,0 +1,299 @@
+import { useState } from "react"
+import { Button, ColorSwatchPicker, Checkbox, Label, Link, ComboBox, Input, ListBox } from "@heroui/react"
+import { Trash2, ChevronDown } from "lucide-react"
+import { call, desktop, download } from "./api"
+import { languages, useT } from "./i18n"
+import {
+  makeChoice,
+  makeScene,
+  palette,
+  uid,
+  number,
+  type Character,
+  type Choice,
+  type Format,
+  type Project,
+  type Scene,
+} from "./model"
+import { bundle } from "./media"
+import { Field, Picker, Popup } from "./ui"
+
+type Close = { close: () => void }
+export function NameDialog({
+  title,
+  value = "",
+  save,
+  close,
+  canLink = false,
+}: {
+  title: string
+  value?: string
+  save: (title: string, link: boolean) => void | Promise<void>
+  canLink?: boolean
+} & Close) {
+  const t = useT()
+  const [name, set] = useState(value),
+    [link, check] = useState(canLink)
+  return (
+    <Popup
+      title={title}
+      close={close}
+      submit={() => save(name.trim(), link)}
+      disabled={!name.trim()}
+      button={value ? t("save") : t("create")}
+    >
+      <Field focus required label={t("title")} value={name} change={set} />
+      {canLink && (
+        <Checkbox isSelected={link} onChange={check}>
+          <Checkbox.Content>
+            <Checkbox.Control>
+              <Checkbox.Indicator />
+            </Checkbox.Control>
+            <Label>{t("link")}</Label>
+          </Checkbox.Content>
+        </Checkbox>
+      )}
+    </Popup>
+  )
+}
+export function ChoiceDialog({
+  value,
+  scene,
+  project,
+  save,
+  close,
+  target,
+}: {
+  target?: string
+  value?: Choice
+  scene: Scene
+  project: Project
+  save: (c: Choice | null, created?: Scene) => void
+} & Close) {
+  const t = useT()
+  const i = project.scenes.indexOf(scene)
+  const [draft, set] = useState(() => value ?? makeChoice(target ?? project.scenes[i + 1]?.id ?? "+"))
+  const [title, name] = useState("")
+  const options = [
+    { id: "+", name: "+ " + t("newScene") },
+    ...project.scenes.map((s, i) => ({ id: s.id, name: number(i) + " · " + s.title })),
+  ]
+  const creating = draft.target === "+"
+  const patch = (p: Partial<Choice>) => set({ ...draft, ...p })
+  const valid = (str: string) => !str.trim() || /^!?[\p{L}\p{N}_.-]+$/u.test(str.trim())
+  return (
+    <Popup
+      title={t(value ? "editChoice" : "newChoice")}
+      close={close}
+      submit={() => {
+        const created = creating ? { ...makeScene(title.trim()), section: scene.section } : undefined
+        save(
+          {
+            ...draft,
+            target: created?.id ?? draft.target,
+            label: draft.label.trim(),
+            effect: draft.effect.trim(),
+            condition: draft.condition.trim(),
+          },
+          created,
+        )
+      }}
+      disabled={
+        !draft.target || (creating && !title.trim()) || !valid(draft.effect) || !valid(draft.condition)
+      }
+    >
+      <Field
+        label={t("choiceLabel")}
+        value={draft.label}
+        change={(label) => patch({ label })}
+        focus
+        hint={t("continue")}
+      />
+      <ComboBox
+        fullWidth
+        value={draft.target || null}
+        defaultItems={options}
+        onChange={(id) => patch({ target: String(id ?? "") })}
+      >
+        <Label>{t("target")}</Label>
+        <ComboBox.InputGroup>
+          <Input />
+          <ComboBox.Trigger>
+            <ChevronDown size={16} />
+          </ComboBox.Trigger>
+        </ComboBox.InputGroup>
+        <ComboBox.Popover>
+          <ListBox<{ id: string; name: string }>>
+            {(item) => (
+              <ListBox.Item id={item.id} textValue={item.name}>
+                {item.name}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            )}
+          </ListBox>
+        </ComboBox.Popover>
+      </ComboBox>
+      {creating && <Field required label={t("title")} value={title} change={name} />}
+      {!creating && (
+        <Button size="sm" variant="tertiary" onPress={() => patch({ target: "+" })}>
+          + {t("newScene")}
+        </Button>
+      )}
+      <div className="pair">
+        <Field label={t("condition")} value={draft.condition} change={(condition) => patch({ condition })} />
+        <Field label={t("effect")} value={draft.effect} change={(effect) => patch({ effect })} />
+      </div>
+      <small>{t("logicHint")}</small>
+      {value && (
+        <Button variant="ghost" className="danger" onPress={() => save(null)}>
+          <Trash2 />
+          {t("delete")}
+        </Button>
+      )}
+    </Popup>
+  )
+}
+export function CharacterDialog({
+  project,
+  save,
+  close,
+}: { project: Project; save: (c: Character) => void } & Close) {
+  const t = useT()
+  const [name, setName] = useState(""),
+    [description, setDescription] = useState("")
+  const [color, setColor] = useState(palette[project.characters.length % palette.length])
+  return (
+    <Popup
+      title={t("newCharacter")}
+      close={close}
+      submit={() => save({ id: uid(), name: name.trim(), color, description })}
+      disabled={!name.trim()}
+    >
+      <Field label={t("name")} focus required value={name} change={setName} />
+      <Field
+        label={t("description")}
+        multi
+        hint={t("characterHint")}
+        value={description}
+        change={setDescription}
+      />
+      <ColorSwatchPicker value={color} aria-label={t("color")} onChange={(v) => setColor(v.toString("hex"))}>
+        {palette.map((c) => (
+          <ColorSwatchPicker.Item color={c} key={c}>
+            <ColorSwatchPicker.Swatch />
+            <ColorSwatchPicker.Indicator />
+          </ColorSwatchPicker.Item>
+        ))}
+      </ColorSwatchPicker>
+    </Popup>
+  )
+}
+
+export function ExportDialog({ project, close }: { project: Project } & Close) {
+  const t = useT()
+  const [format, setFormat] = useState<Format | "plotema">(project.assets?.length ? "plotema" : "json")
+  return (
+    <Popup
+      title={t("export")}
+      close={close}
+      submit={async () => {
+        const data =
+          format === "plotema"
+            ? await bundle(project)
+            : format === "json"
+              ? JSON.stringify(project)
+              : await call<string>("export", { project, format })
+        if (await download(project.title, format, data)) close()
+      }}
+      button={t("export")}
+    >
+      <Picker
+        label={t("format")}
+        value={format}
+        change={(v) => setFormat(v as Format)}
+        options={{
+          plotema: "Plotema (.plotema)",
+          json: "JSON (.json)",
+          fountain: "Fountain (.fountain)",
+          fdx: "Final Draft (.fdx)",
+          csv: "CSV (.csv)",
+        }}
+      />
+      <p>{t(format === "plotema" ? "projectBundle" : format)}</p>
+      {format === "plotema" ? (
+        <small>{t("bundleLimit")}</small>
+      ) : format === "json" && project.assets?.length ? (
+        <small>{t("jsonRefs")}</small>
+      ) : (
+        <small>{t("linearHint")}</small>
+      )}
+      {!desktop && (
+        <Button variant="secondary" onPress={() => window.print()}>
+          {t("print")}
+        </Button>
+      )}
+    </Popup>
+  )
+}
+
+export const preferences = { theme: "dark", language: "en", size: "medium", font: "mono" }
+export type Preferences = typeof preferences
+export function Settings({
+  prefs,
+  set,
+  signOut,
+  sourceAvailable,
+  close,
+}: {
+  prefs: Preferences
+  set: (v: Preferences) => void
+  signOut: () => Promise<void>
+  sourceAvailable: boolean
+} & Close) {
+  const t = useT()
+  return (
+    <Popup title={t("settings")} close={close}>
+      <Picker
+        label={t("language")}
+        value={prefs.language}
+        change={(language) => set({ ...prefs, language })}
+        options={languages}
+      />
+      <Picker
+        label={t("theme")}
+        value={prefs.theme}
+        change={(theme) => set({ ...prefs, theme })}
+        options={{ dark: t("dark"), light: t("light") }}
+      />
+      <Picker
+        label={t("font")}
+        value={prefs.font}
+        change={(font) => set({ ...prefs, font })}
+        options={{ mono: t("mono"), sans: t("sans") }}
+      />
+      <Picker
+        label={t("size")}
+        value={prefs.size}
+        change={(size) => set({ ...prefs, size })}
+        options={{ small: t("small"), medium: t("medium"), large: t("large") }}
+      />
+      <div className="row spread">
+        <small>Plotema 0.1.0 · AGPL-3.0</small>
+        {!desktop && (
+          <Link
+            href={sourceAvailable ? "/source" : "https://github.com/tomasmarekk/plotema"}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("source")}
+          </Link>
+        )}
+      </div>
+      {!desktop && (
+        <Button variant="secondary" onPress={() => void signOut()}>
+          {t("logout")}
+        </Button>
+      )}
+    </Popup>
+  )
+}

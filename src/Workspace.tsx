@@ -1,0 +1,1165 @@
+import {
+  useEffect,
+  useCallback,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  lazy,
+  Suspense,
+} from "react"
+import { Button, Spinner } from "@heroui/react"
+import {
+  Layers3,
+  MapPinned,
+  Images,
+  Upload,
+  BookOpen,
+  Settings as Cog,
+  ShieldCheck,
+  Search,
+  X,
+  ChevronDown,
+  PanelLeft,
+  FileText,
+  Workflow,
+  Users,
+  Play,
+  Download,
+  Check,
+  LoaderCircle,
+  PanelRight,
+  PanelBottom,
+  Table2,
+  Flag,
+  Maximize2,
+  Focus,
+  FilePlus2,
+  Save,
+  FolderOpen,
+  FolderTree,
+  History as Clock,
+  Undo2,
+  Redo2,
+} from "lucide-react"
+import { useWorkspace } from "./useWorkspace"
+import { call, download } from "./api"
+import { useT, failure, type Key } from "./i18n"
+import {
+  addScene,
+  makeProject,
+  makeScene,
+  removeScene,
+  asCopy,
+  type Project,
+  type Page,
+  type Scene,
+  type Choice,
+  type Character,
+} from "./model"
+import { Icon, Popup, Menu, type Item } from "./ui"
+import { CharacterDialog, ChoiceDialog, ExportDialog, NameDialog, Settings } from "./dialogs"
+import { Library } from "./Library"
+import { History, Checks, Playback, Reading } from "./Review"
+import { Script, type ScriptAction } from "./Script"
+import { AssetLibrary } from "./Assets"
+const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
+const Cast = lazy(() => import("./Cast").then((m) => ({ default: m.Cast })))
+const Storylines = lazy(() => import("./Storylines").then((m) => ({ default: m.Storylines })))
+import { Bar, Diagnostics, Properties, Resize } from "./Panels"
+import { Outline } from "./OutlinePanel"
+import { GroupDialog, type OutlineDialog } from "./GroupDialogs"
+import {
+  nudgeScene,
+  sceneStart,
+  outlineTree,
+  pathToScene,
+  groupIndex,
+  insertScene,
+  locate,
+  siblings,
+} from "./outline"
+import { Find } from "./Find"
+
+const Readthrough = lazy(() => import("./Readthrough").then((m) => ({ default: m.Readthrough })))
+const TranslationImport = lazy(() =>
+  import("./TranslationImport").then((m) => ({ default: m.TranslationImport })),
+)
+const Graph = lazy(() => import("./Graph").then((m) => ({ default: m.Graph })))
+const Production = lazy(() => import("./Production").then((m) => ({ default: m.Production })))
+
+type Dialog =
+  | { kind: "outline"; data: OutlineDialog }
+  | { kind: "removeCharacter"; value: Character }
+  | { kind: "addToStory"; id: string }
+  | "translations"
+  | "search"
+  | "replace"
+  | "newProject"
+  | "library"
+  | "newScene"
+  | "renameProject"
+  | "rename"
+  | "delete"
+  | "checks"
+  | "settings"
+  | "export"
+  | "history"
+  | "shortcuts"
+  | "discard"
+  | { kind: "choice"; value?: Choice; target?: string }
+  | { kind: "character"; attach?: boolean; blockId?: string }
+type Props = {
+  initial: Project
+  open: (p: Project | null) => void
+  settings: Omit<ComponentProps<typeof Settings>, "close">
+}
+type Dock = "map" | "dialogue" | "issues" | "flags"
+const defaults = () => ({
+  left: innerWidth > 740,
+  right: innerWidth > 1060,
+  bottom: innerHeight > 725 && innerWidth > 1000,
+  l: 246,
+  r: 270,
+  h: Math.min(286, Math.round(innerHeight * 0.286)),
+  dock: "map" as Dock,
+})
+function loadLayout() {
+  try {
+    return { ...defaults(), ...JSON.parse(localStorage.getItem("layout") ?? "{}") } as ReturnType<
+      typeof defaults
+    >
+  } catch {
+    return defaults()
+  }
+}
+
+export function Workspace({ initial, open, settings }: Props) {
+  const t = useT()
+  const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(initial)
+  const { scenes, id, title } = project
+  const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
+  const [person, setPerson] = useState(""),
+    [story, setStory] = useState(""),
+    [location, setLocation] = useState("")
+  const showCast = (id: string) => {
+    setPerson(id)
+    switchPage("characters")
+  }
+  const showLocation = (id: string) => {
+    setLocation(id)
+    switchPage("locations")
+  }
+  const showStory = (id: string) => {
+    setStory(id)
+    switchPage("storylines")
+  }
+  const [blockId, pick] = useState("")
+  const [lineMode, setMode] = useState(false)
+  const [page, setPage] = useState<Page>("script"),
+    [dialog, setDialog] = useState<Dialog>()
+  const [scope, setScope] = useState("")
+  const [readGroup, setReadGroup] = useState("")
+  const [groupId, selectGroup] = useState("")
+  const editOutline = (data: OutlineDialog) => setDialog({ kind: "outline", data })
+  const [layout, setLayout] = useState(loadLayout)
+  const { left, right, bottom, l, r, h, dock } = layout
+  const configure = (patch: Partial<typeof layout>) => setLayout((prev) => ({ ...prev, ...patch }))
+  useEffect(() => localStorage.setItem("layout", JSON.stringify(layout)), [layout])
+  const [focused, focus] = useState(false),
+    [playing, play] = useState<string>()
+  const [reading, read] = useState<string[] | null>()
+  const [issue, fail] = useState<unknown>()
+  const [busy, block] = useState(false)
+  const [width, setWidth] = useState(innerWidth)
+  useEffect(() => {
+    const resize = () => setWidth(innerWidth)
+    window.addEventListener("resize", resize)
+    return () => window.removeEventListener("resize", resize)
+  }, [])
+  const [flyout, setFlyout] = useState<"left" | "right">()
+  useEffect(() => setFlyout(undefined), [width])
+  const scene =
+    scenes.find((s) => s.id === selection) ?? scenes.find((s) => s.id === sceneStart(project)) ?? scenes[0]
+  const index = scenes.indexOf(scene)
+  const currentGroup =
+    page === "structure" && groupId
+      ? groupIndex(outlineTree(project)).find((e) => e.group.id === groupId)
+      : undefined
+  const canPlaySelection = !currentGroup || !!currentGroup.count
+  const selected = scene.blocks.some((b) => b.id === blockId) ? blockId : (scene.blocks[0]?.id ?? "")
+  const close = () => setDialog(undefined)
+  useEffect(() => {
+    document.title = title + " — Plotema"
+    sessionStorage.setItem("scene/" + id, scene.id)
+  }, [id, scene.id, title])
+  const choose = useCallback((id: string, b = "") => {
+    select(id)
+    selectGroup("")
+    pick(b)
+    setMode(!!b)
+    if (innerWidth <= 920) setFlyout(undefined)
+  }, [])
+  const outlineSelect = useCallback(
+    (id: string) => {
+      choose(id)
+      if (scope && !pathToScene(outlineTree(project), id).some((g) => g.id === scope)) setScope("")
+      if (page !== "map") setPage("script")
+    },
+    [choose, page, scope, project],
+  )
+  function go(id: string, b = "") {
+    choose(id, b)
+    setPage("script")
+    close()
+  }
+  function switchPage(mode: Page) {
+    setPage(mode)
+    focus(false)
+    setFlyout(undefined)
+    if (mode === "map") {
+      setMode(false)
+      if (page !== "map" && scope && !pathToScene(outlineTree(project), scene.id).some((g) => g.id === scope))
+        setScope("")
+    }
+    if (mode === "dialogue") {
+      const next =
+        scene.blocks.find((b) => b.id === selected && b.kind === "dialogue") ??
+        scene.blocks.find((b) => b.kind === "dialogue")
+      if (next) pick(next.id)
+      setMode(true)
+    }
+  }
+  function update(patch: Partial<Scene>, field?: string) {
+    change(
+      { ...project, scenes: scenes.map((s) => (s === scene ? { ...s, ...patch } : s)) },
+      field ? scene.id + field : undefined,
+    )
+  }
+  const task = async (fn: () => Promise<void>) => {
+    block(true)
+    try {
+      fail(null)
+      await fn()
+    } catch (err) {
+      fail(err)
+    } finally {
+      block(false)
+    }
+  }
+  const afterSave = (d: Dialog) =>
+    void flush()
+      .then(() => setDialog(d))
+      .catch(() => {})
+  function command(action: ScriptAction) {
+    switch (action) {
+      case "focus":
+        focus(!focused)
+        break
+      case "read":
+        setReadGroup(currentGroup?.group.id ?? "")
+        read(null)
+        break
+      case "play":
+        if (canPlaySelection) play(currentGroup ? scenes[currentGroup.start].id : scene.id)
+        break
+      case "inspector":
+        if (width <= 920) setFlyout(flyout === "right" ? undefined : "right")
+        else configure({ right: !right })
+        break
+      case "up":
+      case "down":
+        change(nudgeScene(project, scene.id, action === "up" ? -1 : 1))
+        select(scene.id)
+        break
+      default:
+        setDialog(action)
+    }
+  }
+  function doAction(key: string) {
+    switch (key) {
+      case "library":
+      case "history":
+      case "newProject":
+        afterSave(key)
+        break
+      case "save":
+        void flush().catch(() => {})
+        break
+      case "undo":
+      case "redo":
+        undo(key === "redo")
+        break
+      case "rename":
+        if (currentGroup) editOutline({ mode: "editGroup", group: currentGroup.group })
+        else setDialog("rename")
+        break
+      case "newGroup":
+        editOutline({ mode: "newGroup", parent: currentGroup?.group.id ?? "" })
+        break
+      case "newScene":
+        if (project.outline || currentGroup) {
+          const tree = outlineTree(project)
+          const parent =
+            page === "map"
+              ? scope
+              : page === "structure"
+                ? groupId
+                : (pathToScene(tree, scene.id).at(-1)?.id ?? "")
+          editOutline({ mode: "newScene", parent: parent && siblings(tree, parent) ? parent : "" })
+        } else setDialog("newScene")
+        break
+      case "newCharacter":
+        setDialog({ kind: "character" })
+        break
+      case "newChoice":
+        if (!currentGroup) setDialog({ kind: "choice" })
+        break
+      case "showOutline":
+        if (width <= 740) setFlyout(flyout === "left" ? undefined : "left")
+        else configure({ left: !left })
+        break
+      case "toggleInspector":
+        command("inspector")
+        break
+      case "focus":
+        setPage("script")
+        command("focus")
+        break
+      case "dock":
+        configure({ bottom: page !== "script" || !bottom })
+        setPage("script")
+        break
+      case "reset":
+        setLayout(defaults())
+        setPage("script")
+        break
+      case "read":
+        command("read")
+        break
+      case "current":
+        command("play")
+        break
+      case "first":
+        play(sceneStart(project))
+        break
+      case "flags":
+        setPage("script")
+        configure({ bottom: true, dock: "flags" })
+        break
+      case "structure":
+      case "script":
+      case "map":
+      case "dialogue":
+      case "characters":
+      case "storylines":
+      case "locations":
+      case "assets":
+        switchPage(key)
+        break
+      default:
+        setDialog(key as Dialog)
+    }
+  }
+  const scriptProps = {
+    moveScene: () => editOutline({ mode: "moveTo", item: { type: "scene", id: scene.id } }),
+    showGroup: (id: string) => {
+      switchPage("structure")
+      selectGroup(id)
+    },
+    scene,
+    project,
+    go,
+    update,
+    change,
+    showLocation,
+    showStory,
+    selected,
+    pick,
+    choice: (value?: Choice) => setDialog({ kind: "choice", value }),
+    character: (value?: Character, blockId?: string, attach = false) =>
+      value ? showCast(value.id) : setDialog({ kind: "character", blockId, attach }),
+  }
+  const hierarchy = {
+    project,
+    scene,
+    change,
+    character: scriptProps.character,
+    actions: doAction,
+    groupId,
+    selectGroup,
+    edit: editOutline,
+    inspect: showCast,
+    play,
+    go,
+    read: (id: string) => {
+      setReadGroup(id)
+      read(null)
+    },
+    map: (id: string) => {
+      switchPage("map")
+      setScope(id)
+      const entry = groupIndex(outlineTree(project)).find((e) => e.group.id === id)
+      if (entry?.count) choose(scenes[entry.start].id)
+    },
+  }
+  const graph = (compact: boolean) => (
+    <Graph
+      change={change}
+      compact={compact}
+      project={project}
+      selected={scene.id}
+      select={(id) => choose(id)}
+      open={go}
+      scope={compact ? "" : scope}
+      setScope={compact ? undefined : setScope}
+      add={() =>
+        !compact && scope ? editOutline({ mode: "newScene", parent: scope }) : doAction("newScene")
+      }
+      connect={(source, target) => {
+        choose(source)
+        setDialog({ kind: "choice", target })
+      }}
+      edit={(source, value) => {
+        choose(source)
+        setDialog({ kind: "choice", value })
+      }}
+    />
+  )
+  const grid = (compact: boolean) => (
+    <Production
+      translations={() => setDialog("translations")}
+      compact={compact}
+      sceneId={scene.id}
+      project={project}
+      change={change}
+      selected={selected}
+      select={choose}
+      open={go}
+    />
+  )
+  useEffect(() => {
+    const shortcuts = (e: KeyboardEvent) => {
+      if (
+        busy ||
+        dialog ||
+        reading !== undefined ||
+        e.isComposing ||
+        document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
+      )
+        return
+      if (e.key === "Escape") {
+        if (playing) play(undefined)
+        else if (flyout) setFlyout(undefined)
+        else if (focused) focus(false)
+        return
+      }
+      if (!(e.ctrlKey || e.metaKey) || playing) return
+      const k = e.key.toLowerCase()
+      if (k === "s") void flush().catch(() => {})
+      else if (k === "z" || k === "y") {
+        if (e.target instanceof HTMLInputElement && !e.target.classList.contains("slug")) return
+        undo(k === "y" || e.shiftKey)
+      } else if (k === "k" || k === "f") setDialog("search")
+      else if (k === "h") setDialog("replace")
+      else if (k === "enter") command("play")
+      else if (k === "j") doAction("dock")
+      else if (k === "b") doAction("showOutline")
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener("keydown", shortcuts)
+    return () => window.removeEventListener("keydown", shortcuts)
+  })
+  const contextual = page === "script" || page === "map" || page === "dialogue"
+  const showLeft = contextual && (width <= 740 ? flyout === "left" : left) && !focused,
+    showRight = contextual && (width <= 920 ? flyout === "right" : right) && !focused,
+    showBottom = bottom && !focused && page === "script"
+  const words = scene.blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0)
+  const report = issue || error
+  const item = (id: Key, icon?: React.ReactNode, disabled = false): Item => ({
+    id,
+    label: t(id),
+    icon,
+    disabled,
+  })
+  const menus: [Key, Item[]][] = [
+    [
+      "file",
+      [
+        item("newProject", <FilePlus2 />),
+        item("library", <FolderOpen />),
+        item("save", <Save />),
+        item("history", <Clock />),
+        item("translations", <Upload />),
+        item("export", <Download />),
+        item("settings", <Cog />),
+      ],
+    ],
+    [
+      "edit",
+      [
+        item("undo", <Undo2 />, !canUndo),
+        item("redo", <Redo2 />, !canRedo),
+        item("search", <Search />),
+        item("replace"),
+        item("rename"),
+      ],
+    ],
+    [
+      "insert",
+      [
+        item("newScene"),
+        item("newGroup"),
+        item("newCharacter"),
+        item("newChoice", undefined, !!currentGroup),
+      ],
+    ],
+    [
+      "view",
+      [
+        item("script"),
+        item("structure"),
+        item("map"),
+        item("dialogue"),
+        item("characters"),
+        item("storylines"),
+        item("locations"),
+        item("assets"),
+        item("read", <BookOpen />, !canPlaySelection),
+        item("showOutline"),
+        item("toggleInspector"),
+        item("dock"),
+        item("focus"),
+        item("reset"),
+      ],
+    ],
+    [
+      "tools",
+      [
+        item("checks", <ShieldCheck />),
+        item("flags", <Flag />),
+        item("current", <Play />, !canPlaySelection),
+        item("shortcuts"),
+      ],
+    ],
+  ]
+  return (
+    <>
+      <div
+        inert={!!playing || busy || reading !== undefined}
+        className={"workspace " + (focused ? "focused" : "")}
+        style={{ "--left": l + "px", "--right": r + "px", "--dock": h + "px" } as CSSProperties}
+      >
+        {!focused && (
+          <header className="main-head">
+            <div className="brand row">
+              <img src="/plotema.svg" alt="" width="26" />
+              <strong>Plotema</strong>
+            </div>
+            <div className="menus row">
+              {menus.map(([label, items]) => (
+                <Menu label={t(label)} style="menu-btn" items={items} select={doAction} key={label}>
+                  {t(label)}
+                </Menu>
+              ))}
+            </div>
+            <span className="spacer" />
+            <Button
+              size="sm"
+              variant="ghost"
+              className="global-search"
+              onPress={() => setDialog("search")}
+              aria-label={t("projectSearch")}
+            >
+              <Search />
+              <span>{t("projectSearch")}</span>
+              <kbd>Ctrl K</kbd>
+            </Button>
+            <span className="spacer" />
+            <div className="row actions">
+              <span className="row save-state" role="status">
+                {state === "saved" ? <Check /> : <LoaderCircle />}
+                {t(state)}
+              </span>
+              <i className="divider" />
+              <Button size="sm" variant="ghost" aria-label={t("export")} onPress={() => setDialog("export")}>
+                <Download />
+                <span>{t("export")}</span>
+              </Button>
+              <div className="row player-buttons">
+                <Button
+                  size="sm"
+                  className="play-btn"
+                  aria-label={t("play")}
+                  onPress={() => play(sceneStart(project))}
+                >
+                  <Play fill="currentColor" />
+                  <span>{t("play")}</span>
+                </Button>
+                <Menu
+                  style="play-options"
+                  label={t("playback")}
+                  select={doAction}
+                  items={[item("first"), item("current", undefined, !canPlaySelection)]}
+                >
+                  <ChevronDown />
+                </Menu>
+              </div>
+              <Icon label={t("settings")} run={() => setDialog("settings")}>
+                <Cog />
+              </Icon>
+            </div>
+          </header>
+        )}
+        {!!report && (
+          <div className="problem row" role="alert">
+            <span>{failure(t, report)}</span>
+            {!!error && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    fail(null)
+                    void flush().catch(() => {})
+                  }}
+                >
+                  {t("retry")}
+                </Button>
+                <Button
+                  size="sm"
+                  onPress={() =>
+                    void task(async () =>
+                      open(
+                        await call<Project>("save", {
+                          project: asCopy(project, title + " – " + t("copyTitle")),
+                        }),
+                      ),
+                    )
+                  }
+                >
+                  {t("copy")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() =>
+                    void task(async () => {
+                      await download(title, "json", JSON.stringify(project))
+                    })
+                  }
+                >
+                  <Download />
+                  JSON
+                </Button>
+                <Button size="sm" variant="secondary" onPress={() => setDialog("discard")}>
+                  {t("latest")}
+                </Button>
+              </>
+            )}
+            {!!issue && (
+              <Icon label={t("close")} run={() => fail(null)}>
+                <X />
+              </Icon>
+            )}
+          </div>
+        )}
+        {!focused && (
+          <div className="workbench-bar row">
+            <Menu
+              style="project-select"
+              label={t("projects")}
+              items={[
+                { id: "library", label: t("projects"), icon: <FolderOpen /> },
+                { id: "renameProject", label: t("rename") },
+                { id: "history", label: t("history"), icon: <Clock /> },
+              ]}
+              select={doAction}
+            >
+              {project.id === "plotema-the-last-signal" ? <img src="/signal.svg" alt="" /> : <FolderOpen />}
+              <span className="ellipsis">{project.title}</span>
+              <ChevronDown />
+            </Menu>
+
+            <Bar
+              label={t("view")}
+              value={page}
+              set={(v) => switchPage(v as Page)}
+              tabs={[
+                ["script", <FileText />],
+                ["structure", <FolderTree />],
+                ["storylines", <Layers3 />],
+                ["map", <Workflow />],
+                ["characters", <Users />],
+                ["locations", <MapPinned />],
+                ["dialogue", <Table2 />],
+                ["assets", <Images />],
+              ]}
+            >
+              {contextual && (
+                <>
+                  <Icon
+                    label={t("showOutline")}
+                    run={() => doAction("showOutline")}
+                    className={showLeft ? "chosen" : ""}
+                  >
+                    <PanelLeft />
+                  </Icon>
+                  <Icon label={t("dock")} run={() => doAction("dock")} className={showBottom ? "chosen" : ""}>
+                    <PanelBottom />
+                  </Icon>
+                  <Icon
+                    label={t("toggleInspector")}
+                    run={() => command("inspector")}
+                    className={showRight ? "chosen" : ""}
+                  >
+                    <PanelRight />
+                  </Icon>
+                </>
+              )}
+              {!contextual && (
+                <>
+                  <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
+                    <Undo2 />
+                  </Icon>
+                  <Icon label={t("redo")} run={() => undo(true)} disabled={!canRedo}>
+                    <Redo2 />
+                  </Icon>
+                  <Icon label={t("history")} run={() => afterSave("history")}>
+                    <Clock />
+                  </Icon>
+                </>
+              )}
+            </Bar>
+          </div>
+        )}
+        <main>
+          {showLeft && (
+            <>
+              <Outline {...hierarchy} choose={outlineSelect} />
+              <Resize
+                label={t("outline")}
+                axis="x"
+                value={l}
+                min={195}
+                max={Math.min(innerWidth * 0.29, 440)}
+                resize={(l) => configure({ l })}
+              />
+            </>
+          )}
+          <div className="center-pane">
+            <div className="active-view">
+              <Suspense fallback={<Spinner />}>
+                {page === "script" ? (
+                  <Script
+                    key={scene.id + settings.prefs.font + settings.prefs.size}
+                    {...scriptProps}
+                    {...{ command, undo, canUndo, canRedo, focused }}
+                  />
+                ) : page === "structure" ? (
+                  <Outline {...hierarchy} wide choose={choose} />
+                ) : page === "characters" ? (
+                  <Cast
+                    project={project}
+                    change={change}
+                    selected={person}
+                    select={setPerson}
+                    go={go}
+                    remove={(value) => setDialog({ kind: "removeCharacter", value })}
+                  />
+                ) : page === "storylines" ? (
+                  <Storylines
+                    project={project}
+                    change={change}
+                    selected={story}
+                    select={setStory}
+                    go={go}
+                    play={play}
+                    create={(id) => setDialog({ kind: "addToStory", id })}
+                  />
+                ) : page === "assets" ? (
+                  <AssetLibrary
+                    project={project}
+                    change={change}
+                    go={go}
+                    cast={showCast}
+                    location={showLocation}
+                  />
+                ) : page === "locations" ? (
+                  <Locations
+                    project={project}
+                    change={change}
+                    selected={location}
+                    select={setLocation}
+                    sceneId={scene.id}
+                    choose={choose}
+                    go={go}
+                  />
+                ) : page === "map" ? (
+                  graph(false)
+                ) : (
+                  grid(false)
+                )}
+              </Suspense>
+            </div>
+            {showBottom && (
+              <>
+                <Resize
+                  axis="y"
+                  value={h}
+                  min={155}
+                  max={Math.max(165, innerHeight - 356)}
+                  label={t("dock")}
+                  reverse
+                  resize={(h) => configure({ h })}
+                />
+                <div className="dock">
+                  <Bar
+                    label={t("dock")}
+                    value={dock}
+                    set={(v) => configure({ dock: v as Dock })}
+                    tabs={[
+                      ["map", <Workflow />],
+                      ["dialogue", <Table2 />],
+                      ["issues", <ShieldCheck />],
+                      ["flags", <Flag />],
+                    ]}
+                  >
+                    {(dock === "map" || dock === "dialogue") && (
+                      <Icon label={t("open")} run={() => switchPage(dock)}>
+                        <Maximize2 />
+                      </Icon>
+                    )}
+                    <Icon label={t("close")} run={() => configure({ bottom: false })}>
+                      <X />
+                    </Icon>
+                  </Bar>
+                  <div className="dock-body">
+                    <Suspense fallback={<Spinner />}>
+                      {dock === "map" ? (
+                        graph(true)
+                      ) : dock === "dialogue" ? (
+                        grid(true)
+                      ) : (
+                        <Diagnostics project={project} go={go} mode={dock} />
+                      )}
+                    </Suspense>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          {showRight && (
+            <>
+              <Resize
+                label={t("details")}
+                axis="x"
+                value={r}
+                min={215}
+                max={Math.min(innerWidth * 0.32, 490)}
+                reverse
+                resize={(r) => configure({ r })}
+              />
+              <Properties {...scriptProps} lineMode={lineMode} setMode={setMode} />
+            </>
+          )}
+        </main>
+        <footer className="row">
+          <Button size="sm" variant="ghost" onPress={() => setDialog("checks")}>
+            <ShieldCheck />
+            {t("checks")}
+          </Button>
+          <i />
+          <span>
+            {t("revision")} {project.revision}
+          </span>
+          <span className="spacer" />
+          {contextual ? (
+            <>
+              <span>
+                {t("scene")} {index + 1} / {scenes.length}
+              </span>
+              <i />
+              <span>
+                {words} {t("words")}
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                {t("scenes")} {scenes.length}
+              </span>
+              <i />
+              <span>
+                {t("characters")} {project.characters.length}
+              </span>
+            </>
+          )}
+          <Button variant="ghost" size="sm" onPress={() => doAction("focus")}>
+            <Focus />
+            {t(focused ? "leaveFocus" : "focus")}
+          </Button>
+        </footer>
+      </div>
+      {busy && (
+        <div className="busy">
+          <Spinner aria-label={t("loading")} />
+        </div>
+      )}
+      {(dialog === "search" || dialog === "replace") && (
+        <Find project={project} go={go} change={change} close={close} replace={dialog === "replace"} />
+      )}
+      {dialog === "newProject" && (
+        <NameDialog
+          title={t("newProject")}
+          close={close}
+          save={async (title) =>
+            open(await call<Project>("save", { project: makeProject(title, t("scene") + " 1") }))
+          }
+        />
+      )}
+      <Suspense
+        fallback={
+          <div className="busy">
+            <Spinner aria-label={t("loading")} />
+          </div>
+        }
+      >
+        {reading !== undefined && (
+          <Readthrough
+            groupId={reading === null ? readGroup : undefined}
+            project={project}
+            trail={reading ?? undefined}
+            close={() => read(undefined)}
+            jump={(id) => {
+              read(undefined)
+              play(undefined)
+              go(id)
+            }}
+          />
+        )}
+        {dialog === "translations" && <TranslationImport project={project} close={close} change={change} />}
+      </Suspense>
+      {playing && <Playback read={read} project={project} start={playing} close={() => play(undefined)} />}
+      {dialog === "library" && <Library active={project} open={open} close={close} />}
+      {typeof dialog === "object" && dialog.kind === "outline" && (
+        <GroupDialog
+          dialog={dialog.data}
+          project={project}
+          close={close}
+          save={(next, item) => {
+            if (next !== project) change(next)
+            close()
+            if (!item) {
+              selectGroup("")
+              return
+            }
+            if (item.type === "group") {
+              selectGroup(item.id)
+              if (dialog.data.mode === "newGroup") switchPage("structure")
+            } else if (dialog.data.mode === "newScene" && page !== "structure" && page !== "map") go(item.id)
+            else choose(item.id)
+          }}
+        />
+      )}
+      {dialog === "settings" && (
+        <Settings
+          {...settings}
+          close={close}
+          signOut={async () => {
+            close()
+            await task(async () => {
+              await flush()
+              await settings.signOut()
+            })
+          }}
+        />
+      )}
+      {dialog === "export" && (
+        <>
+          <ExportDialog project={project} close={close} />
+          <div className="print">
+            <h1>{title}</h1>
+            {scenes.map((s) => (
+              <Reading key={s.id} scene={s} project={project} />
+            ))}
+          </div>
+        </>
+      )}
+      {dialog === "history" && <History project={project} open={open} close={close} />}
+      {dialog === "checks" && <Checks project={project} go={go} close={close} />}
+      {dialog === "shortcuts" && (
+        <Popup title={t("shortcuts")} close={close}>
+          {[
+            [t("enterHint"), "Enter"],
+            [t("tabHint"), "Tab"],
+            [t("lineHint"), "Shift + Enter"],
+            [t("block"), "Ctrl / ⌘ + 1–4"],
+            [t("search"), "Ctrl / ⌘ + K"],
+            [t("replace"), "Ctrl / ⌘ + H"],
+            [t("dock"), "Ctrl / ⌘ + J"],
+            [t("save"), "Ctrl / ⌘ + S"],
+            [t("current"), "Ctrl / ⌘ + Enter"],
+            [t("undo"), "Ctrl / ⌘ + Z"],
+            [t("redo"), "Ctrl / ⌘ + Shift + Z"],
+          ].map(([label, key]) => (
+            <div key={key} className="row spread">
+              {label}
+              <kbd>{key}</kbd>
+            </div>
+          ))}
+        </Popup>
+      )}
+      {(dialog === "newScene" || (typeof dialog === "object" && dialog.kind === "addToStory")) && (
+        <NameDialog
+          title={t("newScene")}
+          close={close}
+          canLink={!scenes.at(-1)?.choices.length}
+          save={(title, link) => {
+            const next = {
+              ...makeScene(title),
+              section: scenes.at(-1)?.section,
+              storylineIds: typeof dialog === "object" ? [dialog.id] : undefined,
+            }
+            change(addScene(project, next, link))
+            go(next.id)
+          }}
+        />
+      )}
+      {dialog === "rename" && (
+        <NameDialog
+          title={t("sceneName")}
+          value={scene.title}
+          close={close}
+          save={(title) => {
+            update({ title })
+            close()
+          }}
+        />
+      )}
+      {dialog === "renameProject" && (
+        <NameDialog
+          title={t("projectName")}
+          value={title}
+          close={close}
+          save={(title) => {
+            change({ ...project, title })
+            close()
+          }}
+        />
+      )}
+      {dialog === "delete" && (
+        <Popup
+          title={scene.title}
+          close={close}
+          button={t("delete")}
+          danger
+          submit={() => {
+            const next = removeScene(project, scene.id)
+            change(next)
+            go(next.scenes[Math.max(0, index - 1)].id)
+          }}
+        >
+          {t("removeScene")}
+        </Popup>
+      )}
+      {dialog === "discard" && (
+        <Popup
+          title={t("latest")}
+          close={close}
+          button={t("latest")}
+          danger
+          submit={async () => open(await call<Project>("get", { id }))}
+        >
+          {t("discard")}
+        </Popup>
+      )}
+      {typeof dialog === "object" && dialog.kind === "choice" && (
+        <ChoiceDialog
+          value={dialog.value}
+          target={dialog.target}
+          scene={scene}
+          project={project}
+          close={close}
+          save={(c, created) => {
+            const choices = scene.choices.filter((o) => o.id !== dialog.value?.id)
+            if (c)
+              choices.splice(
+                dialog.value ? scene.choices.findIndex((o) => o.id === dialog.value?.id) : choices.length,
+                0,
+                c,
+              )
+            if (created) {
+              const linked = { ...project, scenes: scenes.map((s) => (s === scene ? { ...s, choices } : s)) }
+              if (project.outline) {
+                const at = locate(project.outline, { type: "scene", id: scene.id })!
+                change(
+                  insertScene(linked, created, {
+                    parent: at.parent,
+                    index: siblings(project.outline, at.parent)!.length,
+                  }),
+                )
+              } else change(addScene(linked, created, false))
+            } else update({ choices })
+            close()
+          }}
+        />
+      )}
+      {typeof dialog === "object" && dialog.kind === "removeCharacter" && (
+        <Popup
+          title={t("delete") + " · " + dialog.value.name}
+          close={close}
+          button={t("delete")}
+          danger
+          submit={() => {
+            const id = dialog.value.id
+            change({
+              ...project,
+              characters: project.characters.filter((c) => c.id !== id),
+              relationships: project.relationships?.filter((link) => link.from !== id && link.to !== id),
+              scenes: scenes.map((s) => ({
+                ...s,
+                castIds: s.castIds?.filter((cid) => cid !== id),
+                blocks: s.blocks.map((b) => ({
+                  ...b,
+                  speaker: b.speaker === id ? "" : b.speaker,
+                  meta: b.meta?.listener === id ? { ...b.meta, listener: "" } : b.meta,
+                })),
+              })),
+            })
+            setPerson("")
+            close()
+          }}
+        >
+          {t("removeCharacter")} {t("removeReference")}
+        </Popup>
+      )}
+      {typeof dialog === "object" && dialog.kind === "character" && (
+        <CharacterDialog
+          project={project}
+          close={close}
+          save={(c) => {
+            if (!c) return
+            const next = dialog.attach
+              ? scenes.map((s) => (s === scene ? { ...s, castIds: [...(s.castIds ?? []), c.id] } : s))
+              : dialog.blockId
+                ? scenes.map((s) =>
+                    !s.blocks.some((b) => b.id === dialog.blockId)
+                      ? s
+                      : {
+                          ...s,
+                          blocks: s.blocks.map((b) =>
+                            b.id === dialog.blockId ? { ...b, speaker: c.id } : b,
+                          ),
+                        },
+                  )
+                : scenes
+            change({ ...project, characters: [...project.characters, c], scenes: next })
+            setPerson(c.id)
+            close()
+          }}
+        />
+      )}
+    </>
+  )
+}

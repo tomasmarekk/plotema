@@ -1,0 +1,211 @@
+import { useState, type CSSProperties } from "react"
+import { Button, Disclosure } from "@heroui/react"
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  ChevronDown,
+  Ellipsis,
+  GitMerge,
+  MessageSquare,
+  Plus,
+  Pencil,
+} from "lucide-react"
+import { useT } from "./i18n"
+import { makeBlock, move, number, palette, type Project, type Block, type Scene } from "./model"
+import type { ScriptProps } from "./Script"
+import { Icon, Menu, WritingArea } from "./ui"
+import "./branches.css"
+
+type Props = Pick<ScriptProps, "scene" | "project" | "change" | "choice" | "go" | "update" | "character">
+
+// Keep the source scene selected while the author compares the actual destination lines.
+// Render one hop only. Converging paths share their edits, loops cannot recurse.
+export function Branches({ project, scene, choice, update, change, go, character }: Props) {
+  const t = useT()
+  if (!scene.choices.length) return null
+  const targets = new Map(project.scenes.map((s) => [s.id, s]))
+  return (
+    <div className="branch-list">
+      {scene.choices.map((c, index) => {
+        const target = targets.get(c.target)
+        if (!target) return null
+        const label = c.label || t("continue")
+        return (
+          <Disclosure
+            key={c.id}
+            className="branch"
+            style={{ "--branch": palette[index % palette.length] } as CSSProperties}
+          >
+            {({ isExpanded }) => (
+              <>
+                <div className="branch-line row">
+                  <Disclosure.Heading className="branch-heading">
+                    <Disclosure.Trigger aria-label={t("branchEdit") + " · " + label}>
+                      <Disclosure.Indicator />
+                      <span className="branch-number">{number(index)}</span>
+                      <span className="branch-caption">
+                        <strong>{label}</strong>
+                        {(c.condition || c.effect) && (
+                          <span className="branch-flags">
+                            {c.condition && (
+                              <code>
+                                {t("condition")} {c.condition}
+                              </code>
+                            )}
+                            {c.effect && (
+                              <code>
+                                {t("effect")} {c.effect}
+                              </code>
+                            )}
+                          </span>
+                        )}
+                      </span>
+                    </Disclosure.Trigger>
+                  </Disclosure.Heading>
+                  <Icon label={t("editChoice") + " · " + label} run={() => choice(c)}>
+                    <Pencil />
+                  </Icon>
+                  <Button className="branch-target" variant="ghost" size="sm" onPress={() => go(c.target)}>
+                    <span className="ellipsis">{target.title}</span>
+                    <ArrowUpRight />
+                  </Button>
+                  <Menu
+                    label={t("more") + " · " + label}
+                    style="tool"
+                    items={[
+                      { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
+                      {
+                        id: "down",
+                        label: t("down"),
+                        disabled: index === scene.choices.length - 1,
+                        icon: <ArrowDown />,
+                      },
+                    ]}
+                    select={(id) => update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })}
+                  >
+                    <Ellipsis />
+                  </Menu>
+                </div>
+                <Disclosure.Content>
+                  {isExpanded && (
+                    <Disclosure.Body>
+                      <Reply
+                        key={target.id}
+                        project={project}
+                        target={target}
+                        change={change}
+                        go={go}
+                        character={character}
+                      />
+                    </Disclosure.Body>
+                  )}
+                </Disclosure.Content>
+              </>
+            )}
+          </Disclosure>
+        )
+      })}
+    </div>
+  )
+}
+
+function Reply({
+  project,
+  target,
+  change,
+  go,
+  character,
+}: { project: Project; target: Scene } & Pick<Props, "change" | "go" | "character">) {
+  const t = useT()
+  const [limit, more] = useState(6)
+  const { blocks } = target
+  let incoming = 0
+  for (const s of project.scenes) for (const c of s.choices) if (c.target === target.id) incoming++
+  const apply = (blocks: Block[], key?: string) =>
+    change(
+      { ...project, scenes: project.scenes.map((s) => (s.id === target.id ? { ...s, blocks } : s)) },
+      key,
+    )
+  const patch = (block: Block, fields: Partial<Block>, typing = false) =>
+    apply(
+      blocks.map((b) => (b === block ? { ...b, ...fields } : b)),
+      typing ? target.id + block.id : undefined,
+    )
+  const add = (dialogue: boolean) => {
+    const line = dialogue ? makeBlock("dialogue", "", project.characters[0]?.id) : makeBlock()
+    apply([...blocks, line])
+    more(blocks.length + 1)
+  }
+  return (
+    <div className="reply">
+      {incoming > 1 && (
+        <div className="row reply-warning">
+          <GitMerge size={15} />
+          {t("sharedScene")}
+        </div>
+      )}
+      <div className="reply-script">
+        <b>{target.heading || target.title}</b>
+        {blocks.slice(0, limit).map((b, i) => {
+          const actor = project.characters.find((c) => c.id === b.speaker)
+          return (
+            <div key={b.id} className={"reply-line " + b.kind}>
+              {b.kind === "dialogue" && (
+                <Menu
+                  label={t("speaker") + " · " + number(i)}
+                  style="speaker"
+                  items={[
+                    ...project.characters.map((c) => ({ id: c.id, label: c.name })),
+                    { id: "+", label: t("newCharacter") },
+                  ]}
+                  select={(speaker) => (speaker === "+" ? character(undefined, b.id) : patch(b, { speaker }))}
+                >
+                  <span
+                    style={{
+                      color: actor
+                        ? "color-mix(in srgb, " + actor.color + " 70%,var(--foreground))"
+                        : undefined,
+                    }}
+                  >
+                    {actor?.name ?? t("speaker")}
+                  </span>
+                  <ChevronDown size={13} />
+                </Menu>
+              )}
+              <WritingArea
+                label={target.title + " · " + t(b.kind) + " " + (i + 1)}
+                placeholder={t(b.kind)}
+                value={b.text}
+                change={(text) => patch(b, { text }, true)}
+              />
+            </div>
+          )
+        })}
+      </div>
+      <div className="row wrap reply-bar">
+        {blocks.length > limit ? (
+          <Button variant="tertiary" size="sm" onPress={() => more(limit + 12)}>
+            + {blocks.length - limit}
+          </Button>
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" onPress={() => add(false)}>
+              <Plus />
+              {t("action")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => add(true)}>
+              <MessageSquare />
+              {t("dialogue")}
+            </Button>
+          </>
+        )}
+        <span className="spacer" />
+        <Button size="sm" variant="secondary" onPress={() => go(target.id)}>
+          {t("open")}
+          <ArrowUpRight />
+        </Button>
+      </div>
+    </div>
+  )
+}

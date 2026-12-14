@@ -1,0 +1,339 @@
+.readthrough.modal__dialog {
+  padding: 0;
+  background: var(--paper);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.read-bar {
+  flex: none;
+  min-height: 48px;
+  padding: 4px 14px;
+  background: var(--rail);
+  border-bottom: var(--hair);
+  gap: 5px;
+}
+.read-bar strong {
+  margin-inline: 5px;
+  font-size: 14px;
+  font-weight: 580;
+}
+.read-bar button {
+  flex-shrink: 0;
+  height: 30px;
+  gap: 7px;
+  font-size: 12.5px;
+  border-radius: 7px;
+}
+.read-bar button.read-export {
+  background: var(--surface-tertiary);
+}
+.read-steps {
+  white-space: nowrap;
+  color: var(--secondary-text);
+  font-variant-numeric: tabular-nums;
+  gap: 3px;
+}
+.read-scope {
+  background: var(--panel);
+  border-bottom: var(--hair);
+  padding: 6px 20px;
+  flex: none;
+  gap: 16px;
+}
+.read-scope :is(.select, .combo-box) {
+  min-width: 0;
+  max-width: 360px;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+}
+.read-scope .label,
+.read-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--secondary-text);
+  white-space: nowrap;
+}
+.read-scope :is(.select__trigger, .combo-box__input-group) {
+  flex: 1;
+  min-width: 0;
+}
+.read-scope :is(.select__trigger, .input) {
+  min-height: 30px;
+  height: 30px;
+  padding-block: 4px;
+  border-radius: 7px;
+}
+.read-scope :is(.select__value, .input) {
+  min-width: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.read-layout {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+.read-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--side);
+  border-right: var(--hair);
+  background: var(--panel);
+  padding: 14px 10px 0;
+}
+.read-sidebar .search {
+  height: 31px;
+  border: var(--hair);
+  flex: none;
+  margin: 0 3px;
+}
+.read-sidebar .search input {
+  font-size: 12px;
+}
+.read-sidebar nav {
+  overflow: auto;
+  padding: 0 4px 16px;
+  margin: 10px -4px 0;
+}
+.read-sidebar h2 {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 570;
+  margin: 14px 10px 6px;
+}
+.read-sidebar button.scene-link {
+  height: 34px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.read-sidebar small {
+  display: block;
+  padding: 8px;
+}
+.read-scroll {
+  overflow: auto;
+  flex: 1;
+  outline-offset: -2px;
+  position: relative;
+}
+.read-page {
+  margin: 0 auto;
+  max-width: 76ch;
+  padding: 0 clamp(22px, 5vw, 55px) max(60px, 100dvh - 200px);
+  font: 400 var(--size)/1.52 var(--script);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.read-page h1,
+.read-print-number {
+  display: none;
+}
+.read-chapter {
+  padding: 2em 0;
+}
+.read-chapter + .read-chapter {
+  border-top: var(--hair);
+}
+.read-reference {
+  font: 520 13px/1.5 var(--font-sans);
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.read-chapter h2 {
+  font: inherit;
+  letter-spacing: normal;
+  font-weight: 700;
+  color: var(--foreground);
+  text-transform: uppercase;
+}
+.read-block {
+  margin-top: 1em;
+}
+.read-block.continued {
+  margin-top: 0;
+}
+.read-block b {
+  display: block;
+  color: var(--foreground);
+  text-transform: uppercase;
+  text-align: center;
+}
+.read-block p {
+  white-space: pre-wrap;
+}
+.read-block.dialogue p {
+  margin-inline: 17%;
+}
+.read-block.parenthetical p {
+  margin-inline: 24%;
+}
+.read-block.transition p {
+  text-align: right;
+  text-transform: uppercase;
+}
+
+@media screen and (max-width: 990px) {
+  .read-scope {
+    gap: 10px;
+    padding-inline: 12px;
+  }
+  .read-scope :is(.select, .combo-box) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+  }
+  .read-scope .combo-box__input-group {
+    width: 100%;
+  }
+  .read-scope:has(.combo-box) :is(.spacer, .read-count) {
+    display: none;
+  }
+}
+
+@media screen and (max-width: 560px) {
+  .read-scope {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .read-scope .select {
+    max-width: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+  .read-scope :is(.read-count, .spacer) {
+    display: none;
+  }
+  .read-scope .combo-box {
+    flex: 1;
+  }
+}
+
+@media screen and (max-width: 740px) {
+  .read-bar {
+    padding-inline: 6px;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .read-bar > button {
+    padding: 0;
+    width: 27px;
+    min-width: 27px;
+  }
+  .read-bar > button > span,
+  .read-bar strong {
+    display: none;
+  }
+  .read-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    box-shadow: 12px 0 32px #0001;
+  }
+  .read-block.dialogue p {
+    margin-inline: 9%;
+  }
+  .read-block.parenthetical p {
+    margin-inline: 16%;
+  }
+}
+
+@media print {
+  @page screenplay {
+    margin: 1in 1in 1in 1.5in;
+    @top-right {
+      content: counter(page) ".";
+      font:
+        12pt "Courier Prime",
+        monospace;
+    }
+  }
+  @page screenplay:first {
+    @top-right {
+      content: none;
+    }
+  }
+  /* HeroUI mounts its modal in a portal next to the workspace. Print only that
+     portal, with every viewport constraint removed so long scripts can flow. */
+  body:has(.read-layer) > :not(.read-layer):not(:has(.read-layer)),
+  .read-bar,
+  .read-scope,
+  .read-sidebar,
+  .read-reference,
+  .readthrough .problem {
+    display: none !important;
+  }
+  html:has(.read-layer),
+  body:has(.read-layer),
+  body > :has(.read-layer),
+  .read-layer,
+  .read-layer .modal__container,
+  .readthrough.modal__dialog,
+  .read-layout,
+  .read-scroll {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    color: black !important;
+    box-shadow: none !important;
+    transform: none !important;
+    animation: none !important;
+    page: screenplay;
+  }
+  .read-page {
+    --foreground: black;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    font:
+      400 12pt/1.15 "Courier Prime",
+      monospace;
+    color: black;
+    widows: 2;
+    orphans: 2;
+  }
+  .read-page h1 {
+    display: block;
+    text-align: center;
+    font:
+      700 16pt/1.3 "Courier Prime",
+      monospace;
+    margin-bottom: 2em;
+  }
+  .read-print-number {
+    display: inline;
+  }
+  .read-chapter {
+    padding: 0;
+  }
+  .read-chapter + .read-chapter {
+    border: none;
+    margin-top: 2em;
+  }
+  .read-chapter h2,
+  .read-page h1,
+  .read-block b,
+  .read-block.parenthetical {
+    break-after: avoid;
+  }
+  .read-block.dialogue,
+  .read-block.parenthetical {
+    break-inside: avoid;
+  }
+  .read-block.transition {
+    break-before: avoid;
+  }
+}

@@ -1,0 +1,1259 @@
+import {
+  memo,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react"
+import { Breadcrumbs, Button } from "@heroui/react"
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Flag,
+  FolderTree,
+  Link2,
+  Maximize2,
+  Minus,
+  Network,
+  PencilLine,
+  Plus,
+  X,
+} from "lucide-react"
+import { useGraphLabels, useGridLabels, useT } from "./i18n"
+
+import { makeBlock, number, type Block, type Choice, type Project, type Scene } from "./model"
+import { groupIndex, outlineTree, type GroupEntry } from "./outline"
+import { Field, Icon, Menu, Popup, StatusIcon, WritingArea } from "./ui"
+import {
+  bounds,
+  centerView,
+  fitView,
+  graphLayoutKey,
+  graphSlice,
+  headerHeight,
+  layoutScenes,
+  linkPath,
+  miniCenter,
+  miniProjection,
+  miniSize,
+  miniViewport,
+  nodeWidth,
+  parsePositions,
+  rowHeight,
+  zoomAt,
+  type Box,
+  type Point,
+  type SceneNode,
+  type Size,
+  type View,
+} from "./layout"
+import "./graph.css"
+
+interface Props {
+  project: Project
+  selected: string
+  select: (sceneId: string) => void
+  open: (sceneId: string, blockId?: string) => void
+  change: (project: Project, key?: string) => void
+  add: () => void
+  connect: (source: string, target: string) => void
+  edit: (source: string, choice: Choice) => void
+  compact?: boolean
+  scope?: string
+  setScope?: (id: string) => void
+}
+
+type Gesture = {
+  type: "move" | "pan" | "connect"
+  id: number
+  start: Point
+  view: View
+  node?: SceneNode
+  moved: boolean
+}
+
+function within(area: Box, viewport: Box) {
+  return (
+    area.x + area.width >= viewport.x &&
+    area.x <= viewport.x + viewport.width &&
+    area.y + area.height >= viewport.y &&
+    area.y <= viewport.y + viewport.height
+  )
+}
+
+function edge(from: SceneNode, index: number, to: SceneNode, area: Box, viewport: Box) {
+  const start = { x: from.x + from.width, y: from.y + from.ports[index] }
+  const end = { x: to.x - 7, y: to.y + headerHeight / 2 }
+  const across = end.x - start.x >= nodeWidth + 72 || to.x < from.x
+  const top = (across ? area.y : Math.min(from.y, to.y)) - 32 - (index % 4) * 6
+  const left = Math.min(start.x, end.x),
+    right = Math.max(start.x, end.x)
+  if (
+    left - 24 > viewport.x + viewport.width ||
+    right + 24 < viewport.x ||
+    top > viewport.y + viewport.height ||
+    Math.max(start.y, end.y) < viewport.y
+  )
+    return
+  return linkPath(start, end, top)
+}
+
+// On very large projects one path per layer avoids mounting thousands of interactive
+// controls before the user has zoomed in far enough to read a scene.
+const Overview = memo(function Overview({
+  nodes,
+  byId,
+  active,
+}: {
+  nodes: SceneNode[]
+  byId: Map<string, SceneNode>
+  active: SceneNode
+}) {
+  let boxes = "",
+    lines = ""
+  for (const n of nodes) {
+    boxes += `M${n.x},${n.y}h${n.width}v${n.height}h-${n.width}Z`
+    for (const [i, choice] of n.scene.choices.entries()) {
+      const target = byId.get(choice.target)
+      if (target) lines += `M${n.x + n.width},${n.y + n.ports[i]}L${target.x},${target.y + headerHeight / 2}`
+    }
+  }
+  return (
+    <>
+      <path d={lines} className="graph-wire" vectorEffect="non-scaling-stroke" />
+      <path
+        d={boxes}
+        fill="var(--surface-secondary)"
+        stroke="var(--muted)"
+        vectorEffect="non-scaling-stroke"
+      />
+      <rect
+        x={active.x}
+        y={active.y}
+        width={active.width}
+        height={active.height}
+        fill="var(--route)"
+        stroke="var(--route)"
+        strokeWidth="3"
+        vectorEffect="non-scaling-stroke"
+      />
+    </>
+  )
+})
+
+function MiniMap({
+  nodes,
+  byId,
+  active,
+  area,
+  view,
+  size,
+  move,
+}: {
+  nodes: SceneNode[]
+  byId: Map<string, SceneNode>
+  active: SceneNode
+  area: Box
+  view: View
+  size: Size
+  move: (view: View) => void
+}) {
+  const t = useT(),
+    labels = useGraphLabels()
+  const map = miniProjection(area)
+  const pan = (event: PointerEvent<SVGSVGElement>) => {
+    const r = event.currentTarget.getBoundingClientRect()
+    const x = ((event.clientX - r.left) * miniSize.width) / r.width
+    const y = ((event.clientY - r.top) * miniSize.height) / r.height
+    move(miniCenter(area, { x, y }, size, view.zoom < 0.4 ? 1 : view.zoom))
+  }
+  return (
+    <svg
+      className="graph-mini"
+      role="group"
+      tabIndex={0}
+      aria-label={t("map") + " · " + labels("pan")}
+      viewBox={"0 0 " + miniSize.width + " " + miniSize.height}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        pan(e)
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) pan(e)
+      }}
+      onKeyDown={(e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return
+        const step = e.shiftKey ? 0.8 : 0.25
+        const x = e.key === "ArrowRight" ? -step : e.key === "ArrowLeft" ? step : 0
+        const y = e.key === "ArrowDown" ? -step : e.key === "ArrowUp" ? step : 0
+        if (x || y) move({ ...view, x: view.x + x * size.width, y: view.y + y * size.height })
+        else if (e.key === "Home" || e.key === "Enter") move(centerView(active, size, 1))
+        else return
+        e.preventDefault()
+      }}
+    >
+      <g transform={`translate(${map.x},${map.y}) scale(${map.zoom})`}>
+        <Overview nodes={nodes} byId={byId} active={active} />
+      </g>
+      <rect className="graph-window" {...miniViewport(map, view, size)} rx="2" />
+    </svg>
+  )
+}
+
+function NodeScript({
+  project,
+  scene,
+  change,
+  open,
+  editing,
+  toggle,
+  height,
+}: Pick<Props, "project" | "change" | "open"> & {
+  scene: Scene
+  editing: boolean
+  toggle: () => void
+  height: number
+}) {
+  const t = useT()
+  const list = useRef<HTMLDivElement>(null)
+  const pending = useRef<string | undefined>(undefined)
+  const names = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project.characters])
+  const cast = [
+    { id: "+", label: t("none") },
+    ...project.characters.map((c) => ({ id: c.id, label: c.name })),
+  ]
+  const write = (blocks: Block[], key?: string) =>
+    change(
+      {
+        ...project,
+        scenes: project.scenes.map((s) => (s.id === scene.id ? { ...s, blocks } : s)),
+      },
+      key,
+    )
+  const patch = (block: Block, fields: Partial<Block>) => {
+    write(
+      scene.blocks.map((b) => (b.id === block.id ? { ...b, ...fields } : b)),
+      fields.text !== undefined ? scene.id + block.id : undefined,
+    )
+  }
+  const add = (kind: "action" | "dialogue") => {
+    const prev = scene.blocks.findLast((b) => b.kind === "dialogue")?.speaker
+    const speaker = project.characters.find((c) => c.id !== prev) ?? project.characters[0]
+    const block = makeBlock(kind, "", kind === "dialogue" ? speaker?.id : "")
+    pending.current = block.id
+    write([...scene.blocks, block])
+  }
+  useLayoutEffect(() => {
+    if (!pending.current || !list.current) return
+    const editor = document.getElementById("graph-text-" + pending.current)
+    pending.current = undefined
+    if (editor) {
+      editor.focus({ preventScroll: true })
+      list.current.scrollTop = list.current.scrollHeight
+    }
+  }, [scene.blocks])
+  return (
+    <div className="graph-script" style={{ height }}>
+      <div className="graph-script-tools">
+        <Button size="sm" variant="tertiary" onPress={toggle}>
+          {editing ? <BookOpen /> : <PencilLine />}
+          {t(editing ? "read" : "edit")}
+        </Button>
+        <span className="spacer" />
+        {editing ? (
+          (["action", "dialogue"] as const).map((kind) => (
+            <Button
+              size="sm"
+              variant="ghost"
+              key={kind}
+              aria-label={t("add") + " · " + t(kind)}
+              onPress={() => add(kind)}
+            >
+              <Plus />
+              {t(kind)}
+            </Button>
+          ))
+        ) : (
+          <small>
+            {scene.blocks.length} {t("lines")}
+          </small>
+        )}
+      </div>
+      <div className="graph-script-lines" ref={list}>
+        {!scene.blocks.length && <small>{t("emptyScene")}</small>}
+        {scene.blocks.map((block, i) => {
+          const label = t(block.kind) + " " + (i + 1)
+          const speaker = names.get(block.speaker) || t("speaker")
+          return (
+            <div key={block.id} className="graph-block">
+              <div className="graph-block-head">
+                <span>{number(i)}</span>
+                {editing && block.kind === "dialogue" ? (
+                  <Menu
+                    label={t("speaker") + " " + (i + 1)}
+                    items={cast}
+                    style="graph-speaker"
+                    select={(id) => patch(block, { speaker: id === "+" ? "" : id })}
+                  >
+                    <span className="ellipsis">{speaker}</span>
+                    <ChevronDown />
+                  </Menu>
+                ) : (
+                  <span className="ellipsis">{block.kind === "dialogue" ? speaker : t(block.kind)}</span>
+                )}
+                <span className="spacer" />
+                <Icon label={t("open") + " · " + label} run={() => open(scene.id, block.id)}>
+                  <ArrowUpRight />
+                </Icon>
+              </div>
+              {editing ? (
+                <WritingArea
+                  id={"graph-text-" + block.id}
+                  label={label}
+                  value={block.text}
+                  change={(text) => patch(block, { text })}
+                  placeholder={t("write")}
+                />
+              ) : (
+                <p dir="auto">{block.text || t("emptyBlock")}</p>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+type Slice = ReturnType<typeof graphSlice>
+
+// Keep even very large outlines and high fan-in scenes cheap to browse.
+function MapPicker<T>({
+  title,
+  rows,
+  text,
+  render,
+  close,
+}: {
+  title: string
+  rows: T[]
+  text: (row: T) => string
+  render: (row: T) => ReactNode
+  close: () => void
+}) {
+  const t = useT(),
+    pageLabel = useGridLabels()
+  const [query, search] = useState("")
+  const [page, jump] = useState(0)
+  const token = query.trim().toLocaleLowerCase()
+  const matches = token ? rows.filter((row) => text(row).toLocaleLowerCase().includes(token)) : rows
+  const size = 20
+  const start = Math.min(page, Math.max(0, Math.ceil(matches.length / size) - 1)) * size
+  return (
+    <Popup title={title} close={close} wide>
+      <Field
+        label={t("filter")}
+        focus
+        value={query}
+        change={(value) => {
+          search(value)
+          jump(0)
+        }}
+      />
+      {matches.length > size && (
+        <div className="graph-pages">
+          <span role="status">
+            {start + 1}–{Math.min(start + size, matches.length)} / {matches.length}
+          </span>
+          <Icon label={pageLabel("previous")} disabled={!start} run={() => jump(start / size - 1)}>
+            <ChevronLeft />
+          </Icon>
+          <Icon
+            label={pageLabel("next")}
+            disabled={start + size >= matches.length}
+            run={() => jump(start / size + 1)}
+          >
+            <ChevronRight />
+          </Icon>
+        </div>
+      )}
+      <div key={start} className="graph-list">
+        {matches.slice(start, start + size).map(render)}
+        {!matches.length && <p role="status">{t("noResults")}</p>}
+      </div>
+    </Popup>
+  )
+}
+
+export function Graph(props: Props) {
+  return <ScopedGraph key={props.project.id} {...props} />
+}
+
+function ScopedGraph(props: Props) {
+  const { compact, project, selected, select, edit, add } = props
+  const t = useT()
+  const [local, setLocal] = useState("")
+  const [picker, show] = useState<{ kind: "groups" } | { kind: "links"; target?: string }>()
+  const close = () => show(undefined)
+  const scope = compact ? "" : (props.scope ?? local)
+  const setScope = props.setScope ?? setLocal
+  const groups = useMemo(() => (compact ? [] : groupIndex(outlineTree(project))), [compact, project])
+  const byGroup = useMemo(() => new Map(groups.map((g) => [g.group.id, g])), [groups])
+  const current = byGroup.get(scope)
+  const slice = useMemo(() => graphSlice(project, current), [project, current])
+  const key = graphLayoutKey(project.id, current?.group.id)
+  const previous = useRef({ scope, selected })
+  useLayoutEffect(() => {
+    const prior = previous.current
+    previous.current = { scope, selected }
+    if (!scope) return
+    if (!current) setScope("")
+    else if (!slice.contains(selected)) {
+      // An external outline selection should always be reachable, even
+      // after opening an empty folder that kept the previous selection.
+      if (scope === prior.scope && selected !== prior.selected) setScope("")
+      else if (slice.scenes.length) select(slice.scenes[0].id)
+    }
+  }, [scope, current, slice, selected, select, setScope])
+  function enter(id: string) {
+    close()
+    setScope(id)
+    const entry = byGroup.get(id)
+    const index = slice.lookup.get(selected)?.index ?? -1
+    if (entry?.count && (index < entry.start || index >= entry.start + entry.count))
+      select(project.scenes[entry.start].id)
+  }
+  function reveal(id: string) {
+    close()
+    setScope("")
+    select(id)
+  }
+  const path: GroupEntry[] = []
+  for (let item = current; item; item = byGroup.get(item.parent)) path.unshift(item)
+  const incoming = slice.links.reduce((n, link) => n + Number(link.direction === "incoming"), 0)
+  const outgoing = slice.links.length - incoming
+  const sceneName = (s: Scene) => number(slice.lookup.get(s.id)!.index) + " · " + s.title
+  const inspect = (target?: string) => show({ kind: "links", target })
+  const nav = groups.length > 0 && (
+    <div className="graph-scope">
+      <Button
+        variant="tertiary"
+        size="sm"
+        className="graph-scope-choose"
+        aria-label={t("mapScope")}
+        onPress={() => show({ kind: "groups" })}
+      >
+        <FolderTree />
+        <span>{t("mapScope")}</span>
+        <ChevronDown />
+      </Button>
+      <Breadcrumbs aria-label={t("outline")} className="graph-crumbs">
+        <Breadcrumbs.Item onPress={() => enter("")}>
+          <span className="ellipsis" title={t("mapAll")}>
+            {t("mapAll")}
+          </span>
+        </Breadcrumbs.Item>
+        {path.length > 2 && (
+          <Breadcrumbs.Item aria-label={t("mapScope")} onPress={() => show({ kind: "groups" })}>
+            …
+          </Breadcrumbs.Item>
+        )}
+        {path.slice(-2).map(({ group }) => (
+          <Breadcrumbs.Item key={group.id} onPress={() => enter(group.id)}>
+            <span className="ellipsis" title={group.title}>
+              {group.title}
+            </span>
+          </Breadcrumbs.Item>
+        ))}
+      </Breadcrumbs>
+      <span className="graph-tally">
+        {t("scenes")} {slice.scenes.length}
+        {current && " / " + project.scenes.length}
+      </span>
+      {!!slice.links.length && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="graph-external"
+          onPress={() => inspect()}
+          aria-label={
+            t("mapExternal") + " · " + t("incoming") + " " + incoming + " · " + t("outgoing") + " " + outgoing
+          }
+        >
+          <span>{t("mapExternal")}</span>
+          <ArrowDownLeft />
+          {incoming}
+          <ArrowUpRight />
+          {outgoing}
+        </Button>
+      )}
+    </div>
+  )
+  return (
+    <>
+      {slice.scenes.length ? (
+        <SceneGraph
+          key={key}
+          {...props}
+          layoutKey={key}
+          slice={slice}
+          nav={nav}
+          reveal={reveal}
+          inspect={inspect}
+        />
+      ) : (
+        <section className="story-graph" aria-label={t("map")}>
+          {nav}
+          <div className="graph-empty">
+            <FolderTree />
+            <p>{t("mapEmpty")}</p>
+            <Button size="sm" onPress={add}>
+              <Plus />
+              {t("newScene")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => enter("")}>
+              {t("mapAll")}
+            </Button>
+          </div>
+        </section>
+      )}
+      {picker?.kind === "groups" && (
+        <MapPicker
+          title={t("mapScope")}
+          close={close}
+          rows={[undefined, ...groups]}
+          text={(entry) => (entry ? [t(entry.group.kind), ...entry.path].join(" ") : t("mapAll"))}
+          render={(entry) => {
+            const id = entry?.group.id ?? ""
+            return (
+              <Button
+                key={id}
+                size="sm"
+                variant="ghost"
+                aria-pressed={id === scope}
+                className="graph-option"
+                onPress={() => enter(id)}
+              >
+                <span className="graph-option-text">
+                  <span>{entry?.group.title ?? t("mapAll")}</span>
+                  {entry && <small>{[t(entry.group.kind), ...entry.path.slice(0, -1)].join(" / ")}</small>}
+                </span>
+                <small>{entry?.count ?? project.scenes.length}</small>
+                {id === scope && <Check />}
+              </Button>
+            )
+          }}
+        />
+      )}
+      {picker?.kind === "links" && (
+        <MapPicker
+          title={t("mapExternal")}
+          close={close}
+          rows={picker.target ? (slice.incoming.get(picker.target) ?? []) : slice.links}
+          text={({ direction, source, target, choice }) =>
+            [
+              t(direction),
+              sceneName(source),
+              sceneName(target),
+              choice.label,
+              choice.condition,
+              choice.effect,
+            ].join(" ")
+          }
+          render={({ direction, source, target, choice }) => {
+            const entry = direction === "incoming"
+            const destination = entry ? source : target
+            return (
+              <div key={choice.id} className="graph-link-option">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="graph-option"
+                  onPress={() => reveal(destination.id)}
+                >
+                  {entry ? <ArrowDownLeft /> : <ArrowUpRight />}
+                  <span className="graph-option-text">
+                    <span>
+                      {sceneName(source)} → {sceneName(target)}
+                    </span>
+                    <small>
+                      {[
+                        t(direction),
+                        choice.label || t("continue"),
+                        choice.condition && t("condition") + " " + choice.condition,
+                        choice.effect && t("effect") + " " + choice.effect,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </span>
+                </Button>
+                <Icon
+                  label={t("editChoice") + " · " + (choice.label || t("continue"))}
+                  run={() => {
+                    close()
+                    edit(source.id, choice)
+                  }}
+                >
+                  <PencilLine />
+                </Icon>
+              </div>
+            )
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function SceneGraph({
+  project,
+  selected,
+  select,
+  open,
+  change,
+  add,
+  connect,
+  edit,
+  compact,
+  layoutKey: key,
+  slice,
+  nav,
+  reveal,
+  inspect,
+}: Props & {
+  layoutKey: string
+  slice: Slice
+  nav: ReactNode
+  reveal: (id: string) => void
+  inspect: (id: string) => void
+}) {
+  const t = useT(),
+    labels = useGraphLabels()
+  const [positions, place] = useState(() => {
+    try {
+      return parsePositions(localStorage.getItem(key))
+    } catch {
+      return new Map<string, Point>()
+    }
+  })
+  const [storageError, warn] = useState(false)
+  const [source, link] = useState<string>()
+  const [wire, point] = useState<Point>()
+  const [hover, highlight] = useState<string>()
+  const [moving, drag] = useState<{ id: string; pos: Point }>()
+  const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 })
+  const [size, resize] = useState<Size>({ width: 0, height: 0 })
+  const [panel, showPanel] = useState<{ id: string; editing: boolean }>()
+  const expanded = !compact && panel?.id === selected ? selected : undefined
+  const scriptHeight = expanded
+    ? Math.min(290, Math.max(164, size.height - (size.width < 610 ? 300 : 200)))
+    : 0
+  const canvas = useRef<HTMLDivElement>(null)
+  const gesture = useRef<Gesture | null>(null)
+  const previous = useRef<{ size: Size; selected: string; compact?: boolean; expanded?: string } | null>(null)
+  const marker = useId().replace(/[^a-zA-Z0-9_-]/g, "")
+  const auto = useMemo(
+    () =>
+      layoutScenes(slice.scenes, expanded ? { id: expanded, height: scriptHeight } : undefined, slice.entry),
+    [slice.scenes, slice.entry, expanded, scriptHeight],
+  )
+  const nodes = useMemo(
+    () =>
+      auto.map((n) => {
+        const pos = n.scene.id === moving?.id ? moving.pos : positions.get(n.scene.id)
+        return pos ? { ...n, ...pos } : n
+      }),
+    [auto, positions, moving],
+  )
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.scene.id, n])), [nodes])
+  const area = useMemo(() => bounds(nodes), [nodes])
+  const active = byId.get(selected) ?? nodes[0]
+  const connecting = source && byId.get(source)
+  const overview = view.zoom < 0.4 && nodes.length > 100 && !moving
+  const midpoint = { x: size.width / 2, y: size.height / 2 }
+  const centerZoom = compact ? Math.min(0.9, Math.max(0.75, size.height / 208)) : 1
+  const zoom = (factor: number) => setView((v) => zoomAt(v, midpoint, factor))
+  const fit = () => setView(fitView(area, size))
+  const center = () => setView(centerView(active ?? area, size, centerZoom))
+
+  useEffect(() => {
+    if (panel && panel.id !== selected) showPanel(undefined)
+  }, [panel, selected])
+
+  useLayoutEffect(() => {
+    const el = canvas.current!
+    const observer = new ResizeObserver(() => resize({ width: el.clientWidth, height: el.clientHeight }))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!size.width || !size.height || !active) return
+    const prior = previous.current
+    previous.current = { size, selected, compact, expanded }
+    if (!prior || prior.compact !== compact) {
+      const all = fitView(area, size)
+      if (!compact && all.zoom >= 0.78) setView(all)
+      else {
+        const view = centerView(active, size, centerZoom)
+        // Give the opening scene room for its outgoing paths.
+        if (active.scene.id === slice.entry && size.width > 400) view.x = 40 - active.x * view.zoom
+        setView(view)
+      }
+    } else if (prior.expanded !== expanded || (expanded && prior.size !== size)) {
+      const zoom = Math.min(1, (size.width - 16) / active.width)
+      const next = centerView(active, size, Math.max(0.35, zoom))
+      if (active.scene.id === slice.entry) next.x = Math.min(next.x, 40 - active.x * next.zoom)
+      if (expanded) {
+        const bottom = size.height - (size.width < 610 ? 86 : 14)
+        next.y = Math.max(
+          14 - active.y * next.zoom,
+          Math.min(next.y, bottom - (active.y + active.height) * next.zoom),
+        )
+      }
+      setView(next)
+    } else if (selected !== prior.selected || prior.size !== size) {
+      setView((v) => {
+        const x = v.x + (size.width - prior.size.width) / 2
+        const y = v.y + (size.height - prior.size.height) / 2
+        if (
+          x + active.x * v.zoom < 0 ||
+          x + (active.x + active.width) * v.zoom > size.width ||
+          y + active.y * v.zoom < 0 ||
+          y + (active.y + active.height) * v.zoom > size.height
+        ) {
+          return centerView(active, size, v.zoom)
+        }
+        return { ...v, x, y }
+      })
+    }
+  }, [active, area, size, selected, compact, centerZoom, expanded, slice.entry])
+
+  useEffect(() => {
+    const el = canvas.current!
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && event.target instanceof Element && event.target.closest(".graph-script")) return
+      event.preventDefault()
+      if (gesture.current) return
+      const rect = el.getBoundingClientRect()
+      const delta = event.deltaY * (event.deltaMode ? 16 : 1)
+      const factor = Math.exp(Math.max(-0.45, Math.min(0.45, -delta * (event.ctrlKey ? 0.008 : 0.002))))
+      setView((v) => zoomAt(v, { x: event.clientX - rect.left, y: event.clientY - rect.top }, factor))
+    }
+    el.addEventListener("wheel", wheel, { passive: false })
+    return () => el.removeEventListener("wheel", wheel)
+  }, [])
+
+  function remember(next: Map<string, Point>) {
+    place(next)
+    try {
+      if (next.size) localStorage.setItem(key, JSON.stringify([...next]))
+      else localStorage.removeItem(key)
+      warn(false)
+    } catch {
+      warn(true)
+    }
+  }
+  function cancel() {
+    gesture.current = null
+    drag(undefined)
+    point(undefined)
+    link(undefined)
+  }
+  function choose(id: string) {
+    if (connecting) {
+      cancel()
+      connect(connecting.scene.id, id)
+    } else select(id)
+  }
+  function togglePanel(id: string, editing: boolean) {
+    cancel()
+    if (id === expanded) showPanel(undefined)
+    else {
+      select(id)
+      showPanel({ id, editing })
+    }
+  }
+  function startLink(id: string) {
+    // The toolbar button is replaced by the prompt. Keep Escape and pan keys active.
+    canvas.current?.focus({ preventScroll: true })
+    point(undefined)
+    link(source === id ? undefined : id)
+  }
+  function start(event: PointerEvent<HTMLDivElement>) {
+    if (event.button > 1 || gesture.current) return
+    const el = event.target as Element
+    // HeroUI menus use a portal. Their React events still reach this capture handler.
+    if (!event.currentTarget.contains(el)) return
+    const id = el.closest<HTMLElement>("[data-scene]")?.dataset.scene
+    const node = id ? byId.get(id) : undefined
+    const type =
+      event.button === 1
+        ? "pan"
+        : el.closest("[data-output]")
+          ? "connect"
+          : el.closest("[data-grip]") && !connecting
+            ? "move"
+            : "pan"
+    if (event.button !== 1 && type === "pan" && el.closest("button, [data-scene], [data-edge]")) return
+    if (type === "pan") {
+      event.preventDefault()
+      event.currentTarget.focus({ preventScroll: true })
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    gesture.current = {
+      type,
+      node,
+      view,
+      id: event.pointerId,
+      start: { x: event.clientX, y: event.clientY },
+      moved: false,
+    }
+  }
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const g = gesture.current
+    if (!g || g.id !== event.pointerId) return
+    const dx = event.clientX - g.start.x,
+      dy = event.clientY - g.start.y
+    if (!g.moved && Math.hypot(dx, dy) < 4) return
+    if (!g.moved) {
+      event.currentTarget.setPointerCapture(g.id)
+      g.moved = true
+    }
+    if (g.type === "pan") setView({ ...g.view, x: g.view.x + dx, y: g.view.y + dy })
+    if (g.type === "move" && g.node)
+      drag({
+        id: g.node.scene.id,
+        pos: { x: Math.round(g.node.x + dx / g.view.zoom), y: Math.round(g.node.y + dy / g.view.zoom) },
+      })
+    if (g.type === "connect" && g.node) {
+      const rect = event.currentTarget.getBoundingClientRect()
+      link(g.node.scene.id)
+      point({
+        x: (event.clientX - rect.left - view.x) / view.zoom,
+        y: (event.clientY - rect.top - view.y) / view.zoom,
+      })
+    }
+  }
+  function finish(event: PointerEvent<HTMLDivElement>) {
+    const g = gesture.current
+    if (!g || g.id !== event.pointerId) return
+    gesture.current = null
+    if (!g.moved) {
+      if (overview) {
+        const rect = event.currentTarget.getBoundingClientRect()
+        const x = (event.clientX - rect.left - view.x) / view.zoom
+        const y = (event.clientY - rect.top - view.y) / view.zoom
+        let hit: SceneNode | undefined,
+          distance = 6 / view.zoom
+        for (const n of nodes) {
+          const d = Math.hypot(
+            Math.max(n.x - x, x - n.x - n.width, 0),
+            Math.max(n.y - y, y - n.y - n.height, 0),
+          )
+          if (d < distance) {
+            hit = n
+            distance = d
+          }
+        }
+        if (hit) {
+          setView(centerView(hit, size, centerZoom))
+          choose(hit.scene.id)
+          return
+        }
+      }
+      if (g.type === "pan") cancel()
+      return
+    }
+    if (g.type === "move" && moving) {
+      remember(new Map(positions).set(moving.id, moving.pos))
+      drag(undefined)
+    } else if (g.type === "connect" && g.node) {
+      const target = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>("[data-scene]")
+      cancel()
+      if (target?.dataset.scene && event.currentTarget.contains(target))
+        connect(g.node.scene.id, target.dataset.scene)
+    }
+  }
+
+  const visible = {
+    x: (-view.x - 60) / view.zoom,
+    y: (-view.y - 60) / view.zoom,
+    width: (size.width + 120) / view.zoom,
+    height: (size.height + 120) / view.zoom,
+  }
+  const level = Math.round(view.zoom * 100)
+  const grid = 20 * view.zoom * 2 ** Math.max(0, Math.ceil(-Math.log2(view.zoom)))
+  return (
+    <section
+      className={"story-graph" + (compact ? " compact" : "")}
+      aria-label={t("map")}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && (gesture.current || connecting)) {
+          e.stopPropagation()
+          cancel()
+        } else if (
+          e.key === "Escape" &&
+          expanded &&
+          !e.nativeEvent.isComposing &&
+          !document.querySelector('[role="menu"]')
+        ) {
+          e.stopPropagation()
+          showPanel(undefined)
+          canvas.current?.focus({ preventScroll: true })
+        }
+      }}
+    >
+      {nav}
+      <div className="graph-tools">
+        <Icon label={t("zoomOut")} disabled={view.zoom <= 0.1} run={() => zoom(0.8)}>
+          <Minus />
+        </Icon>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="graph-scale"
+          aria-label={t("zoom") + " 100%"}
+          onPress={() => zoom(1 / view.zoom)}
+        >
+          {level || "<1"}%
+        </Button>
+        <Icon label={t("zoomIn")} disabled={view.zoom >= 2} run={() => zoom(1.25)}>
+          <Plus />
+        </Icon>
+        <Icon label={t("fit")} run={fit}>
+          <Maximize2 />
+        </Icon>
+        <Icon label={labels("center")} run={center}>
+          <Crosshair />
+        </Icon>
+        <Icon
+          label={labels("arrange")}
+          run={() => {
+            cancel()
+            remember(new Map())
+            setView(fitView(bounds(auto), size))
+          }}
+        >
+          <Network />
+        </Icon>
+        <span className="spacer" />
+        {connecting ? (
+          <>
+            <span className="graph-target ellipsis" role="status">
+              {labels("link")}
+            </span>
+            <Icon label={t("cancel")} run={cancel}>
+              <X />
+            </Icon>
+          </>
+        ) : (
+          <>
+            {!compact && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="graph-read"
+                aria-pressed={!!expanded}
+                aria-label={t("script") + " · " + active.scene.title}
+                onPress={() => togglePanel(active.scene.id, false)}
+              >
+                <BookOpen />
+                <span>{t("script")}</span>
+              </Button>
+            )}
+            <Icon label={t("newLink")} run={() => startLink(active.scene.id)}>
+              <Link2 />
+            </Icon>
+            <Button
+              size="sm"
+              variant="tertiary"
+              className="graph-add"
+              aria-label={t("newScene")}
+              onPress={add}
+            >
+              <Plus />
+              <span>{t("newScene")}</span>
+            </Button>
+          </>
+        )}
+      </div>
+      <div
+        ref={canvas}
+        className={"graph-canvas" + (connecting ? " linking" : "")}
+        role="group"
+        tabIndex={0}
+        aria-label={labels("pan")}
+        style={{
+          backgroundSize: grid + "px " + grid + "px",
+          backgroundPosition: view.x + "px " + view.y + "px",
+        }}
+        onPointerDownCapture={start}
+        onPointerMove={move}
+        onPointerUpCapture={finish}
+        onPointerCancel={cancel}
+        onPointerLeave={() => {
+          if (!gesture.current?.moved) gesture.current = null
+        }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return
+          const step = e.shiftKey ? 200 : 60
+          const dx = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0
+          const dy = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0
+          if (dx || dy) setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))
+          else if (e.key === "+" || e.key === "=") zoom(1.25)
+          else if (e.key === "-") zoom(0.8)
+          else if (e.key === "Home") center()
+          else if (e.key === "0") fit()
+          else return
+          e.preventDefault()
+        }}
+      >
+        <div
+          className="graph-world"
+          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+        >
+          <svg className="graph-edges" width="1" height="1" aria-hidden>
+            <defs>
+              <marker
+                id={marker}
+                markerWidth="7"
+                markerHeight="7"
+                refX="6"
+                refY="3"
+                orient="auto"
+                markerUnits="userSpaceOnUse"
+              >
+                <path d="M0 0 L6 3 L0 6Z" fill="var(--muted)" />
+              </marker>
+            </defs>
+            {overview ? (
+              <Overview nodes={nodes} byId={byId} active={active} />
+            ) : (
+              nodes.map((n) =>
+                n.scene.choices.map((choice, index) => {
+                  const to = byId.get(choice.target)
+                  if (!to) return null
+                  const d = edge(n, index, to, area, visible)
+                  if (!d) return null
+                  const focused = hover === choice.id || selected === n.scene.id || selected === choice.target
+                  return (
+                    <g key={choice.id} data-edge="" className={focused ? "related" : ""}>
+                      <path
+                        d={d}
+                        className="graph-wire"
+                        markerEnd={"url(#" + marker + ")"}
+                        strokeDasharray={choice.condition ? "5 4" : undefined}
+                      />
+                      <path
+                        d={d}
+                        className="graph-hit"
+                        onClick={() => edit(n.scene.id, choice)}
+                        onPointerEnter={() => highlight(choice.id)}
+                        onPointerLeave={() => highlight(undefined)}
+                      >
+                        <title>
+                          {t("editChoice")} · {choice.label || t("continue")} → {to.scene.title}
+                        </title>
+                      </path>
+                    </g>
+                  )
+                }),
+              )
+            )}
+            {connecting && wire && (
+              <path
+                className="graph-preview"
+                d={`M${connecting.x + connecting.width},${connecting.y + headerHeight / 2} L${wire.x},${wire.y}`}
+              />
+            )}
+          </svg>
+          {!overview &&
+            nodes
+              .filter((n) => within(n, visible))
+              .map(({ scene: s, index, x, y, width, height }) => (
+                <div
+                  key={s.id}
+                  data-scene={s.id}
+                  className={
+                    "graph-node" +
+                    (selected === s.id ? " current" : "") +
+                    (s.id === source ? " source" : "") +
+                    (s.id === moving?.id ? " moving" : "")
+                  }
+                  style={{ left: x, top: y, width, height }}
+                >
+                  {!compact && s.id === slice.start && (
+                    <span className="graph-start">
+                      <Flag size={12} />
+                      {t("start")}
+                    </span>
+                  )}
+                  {slice.incoming.has(s.id) && (
+                    <Button
+                      size="sm"
+                      variant="tertiary"
+                      className="graph-incoming"
+                      aria-label={t("incoming") + " · " + s.title + " · " + slice.incoming.get(s.id)!.length}
+                      onPress={() => inspect(s.id)}
+                    >
+                      <ArrowDownLeft />
+                      {slice.incoming.get(s.id)!.length}
+                    </Button>
+                  )}
+                  <div className="graph-heading" style={{ height: headerHeight }}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="graph-name"
+                      data-grip=""
+                      aria-label={s.title}
+                      aria-pressed={s.id === selected}
+                      onPress={() => choose(s.id)}
+                      onDoubleClick={() => open(s.id)}
+                    >
+                      <StatusIcon status={s.status} />
+                      <span className="graph-index">{number(index + slice.offset)}</span>
+                      <span className="ellipsis" title={s.title}>
+                        {s.title}
+                      </span>
+                    </Button>
+                    {!compact && (
+                      <Button
+                        isIconOnly
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={expanded === s.id}
+                        aria-label={t(expanded === s.id ? "close" : "edit") + " · " + s.title}
+                        onPress={() => (connecting ? choose(s.id) : togglePanel(s.id, true))}
+                      >
+                        {expanded === s.id ? <X /> : <PencilLine />}
+                      </Button>
+                    )}
+                    <Button
+                      isIconOnly
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t("open") + " · " + s.title}
+                      onPress={() => open(s.id)}
+                    >
+                      <ArrowUpRight />
+                    </Button>
+                    <Button
+                      isIconOnly
+                      variant="ghost"
+                      size="sm"
+                      data-output=""
+                      aria-label={t("newLink") + " · " + s.title}
+                      aria-pressed={s.id === source}
+                      onPress={() => startLink(s.id)}
+                    >
+                      <Plus />
+                    </Button>
+                  </div>
+                  {panel && expanded === s.id && (
+                    <NodeScript
+                      project={project}
+                      scene={s}
+                      change={change}
+                      open={open}
+                      height={scriptHeight}
+                      editing={panel.editing}
+                      toggle={() => showPanel({ ...panel, editing: !panel.editing })}
+                    />
+                  )}
+                  {s.choices.map((c) => {
+                    const destination = slice.lookup.get(c.target)
+                    const external = destination && !byId.has(c.target)
+                    const target = destination?.scene.title ?? c.target
+                    const title =
+                      (c.label || t("continue")) +
+                      " → " +
+                      target +
+                      (c.condition ? " · " + t("condition") + " " + c.condition : "") +
+                      (c.effect ? " · " + t("effect") + " " + c.effect : "")
+                    const choice = (
+                      <Button
+                        key={c.id}
+                        variant="ghost"
+                        className={"graph-choice" + (hover === c.id ? " highlighted" : "")}
+                        style={{ height: rowHeight(c) }}
+                        aria-label={t("editChoice") + " · " + title}
+                        onPress={() => (connecting ? choose(s.id) : edit(s.id, c))}
+                        onHoverStart={() => highlight(c.id)}
+                        onHoverEnd={() => highlight(undefined)}
+                      >
+                        <span className="ellipsis" title={title}>
+                          {c.label || t("continue")}
+                        </span>
+                        {(c.condition || c.effect) && (
+                          <span className="graph-rules ellipsis" title={title}>
+                            {c.condition && (
+                              <span>
+                                {t("condition")} {c.condition}
+                              </span>
+                            )}
+                            {c.condition && c.effect && " · "}
+                            {c.effect && (
+                              <span>
+                                {t("effect")} {c.effect}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </Button>
+                    )
+                    return external ? (
+                      <div key={c.id} className="graph-cross-choice">
+                        {choice}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="graph-destination"
+                          aria-label={t("outgoing") + " · " + target}
+                          onPress={() => reveal(c.target)}
+                        >
+                          <span title={target}>{number(destination.index)}</span>
+                          <ArrowUpRight />
+                        </Button>
+                      </div>
+                    ) : (
+                      choice
+                    )
+                  })}
+                  {!s.choices.length && (
+                    <span className="graph-end">
+                      <Flag size={12} />
+                      {t("ending")}
+                    </span>
+                  )}
+                </div>
+              ))}
+        </div>
+        {storageError && (
+          <span className="graph-warning" role="alert">
+            {labels("local")}
+          </span>
+        )}
+        {!compact && !storageError && <span className="graph-hint">{labels("pan")}</span>}
+      </div>
+      {!compact && size.width > 0 && size.height > 0 && (
+        <MiniMap {...{ nodes, byId, active, area, size, view }} move={setView} />
+      )}
+    </section>
+  )
+}

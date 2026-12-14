@@ -1,0 +1,242 @@
+import { useMemo, useState } from "react"
+import { Button, Chip, Pagination } from "@heroui/react"
+import { Languages, Mic, Minus, Plus } from "lucide-react"
+import { useT } from "./i18n"
+import { revisionImpact, type RevisionLine, type TranslationChange } from "./impact"
+import type { Project } from "./model"
+import "./impact.css"
+
+const pageSize = 8
+
+function VersionLine({
+  line,
+  peer,
+  revision,
+  previous = false,
+  context = false,
+}: {
+  line: RevisionLine
+  peer?: RevisionLine
+  revision: number
+  previous?: boolean
+  context?: boolean
+}) {
+  const t = useT()
+  const Sign = previous ? Minus : Plus
+  const sameName = peer && peer.speaker === line.speaker && peer.speakerId !== line.speakerId
+  const sameTitle = peer && peer.destination === line.destination && peer.destinationId !== line.destinationId
+  return (
+    <div className="impact-line" data-previous={previous}>
+      {context ? <span /> : <Sign aria-hidden size={14} />}
+      <div>
+        <small>
+          #{revision} · {line.sceneNumber}. <bdi>{line.scene}</bdi> · {t(line.kind)} {line.position}
+        </small>
+        {line.kind === "dialogue" && (
+          <div>
+            <strong>{line.speaker || t("missingSpeaker")}</strong>
+            {sameName && <code> {line.speakerId}</code>}
+            {line.direction && <em> ({line.direction})</em>}
+            {line.listener !== peer?.listener && (
+              <small>
+                {" · "}
+                {t("listener")} <bdi>{line.listenerName || line.listener || t("none")}</bdi>
+                {line.listener && line.listenerName === peer?.listenerName && <code> {line.listener}</code>}
+              </small>
+            )}
+          </div>
+        )}
+        <div className="impact-text" dir="auto">
+          {line.text || (
+            <em>{line.kind === "choices" ? t("auto") + " · " + t("continue") : t("emptyBlock")}</em>
+          )}
+        </div>
+        {line.kind === "choices" && (
+          <small>
+            → <bdi>{line.destination || line.destinationId}</bdi>
+            {sameTitle && <code> {line.destinationId}</code>}
+            {line.condition && (
+              <>
+                {" "}
+                · {t("condition")} <code>{line.condition}</code>
+              </>
+            )}
+            {line.effect && (
+              <>
+                {" "}
+                · {t("effect")} <code>{line.effect}</code>
+              </>
+            )}
+          </small>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function LocaleDiff({ locale, before, after }: TranslationChange) {
+  const t = useT()
+  const sameText = before && after && before.text === after.text
+  return (
+    <div className="impact-locale">
+      <div className="impact-row">
+        <Languages size={14} aria-label={t("translation")} />
+        <bdi dir="ltr">{locale}</bdi>
+        <small>
+          {!before && t("added") + " · "}
+          {!after && t("removed") + " · "}
+          {before && t(before.status)}
+          {before && after && before.status !== after.status && " → "}
+          {after && before?.status !== after.status && t(after.status)}
+        </small>
+      </div>
+      {sameText ? (
+        <div className="impact-text" dir="auto">
+          {after.text || t("csvEmpty")}
+        </div>
+      ) : (
+        <>
+          {before && (
+            <div className="impact-line" data-previous="true">
+              <Minus aria-hidden size={14} />
+              <div className="impact-text" dir="auto">
+                {before.text || t("csvEmpty")}
+              </div>
+            </div>
+          )}
+          {after && (
+            <div className="impact-line">
+              <Plus aria-hidden size={14} />
+              <div className="impact-text" dir="auto">
+                {after.text || t("csvEmpty")}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+export function RevisionImpact({ before, after }: { before: Project; after: Project }) {
+  const t = useT()
+  const changes = useMemo(() => revisionImpact(before, after), [before, after])
+  const voices = useMemo(() => changes.filter((c) => c.voice), [changes])
+  const translations = useMemo(() => changes.filter((c) => c.translations.length), [changes])
+  const [filter, setFilter] = useState<"all" | "voice" | "translation">("all")
+  const [page, go] = useState(0)
+  const rows = filter === "voice" ? voices : filter === "translation" ? translations : changes
+  const start = page * pageSize
+  const end = Math.min(start + pageSize, rows.length)
+  if (!changes.length) return null
+
+  return (
+    <section className="impact" aria-label={t("changes")}>
+      <div className="impact-row">
+        <strong>
+          {t("changes")} · #{before.revision} → #{after.revision}
+        </strong>
+        <Button
+          type="button"
+          size="sm"
+          variant={filter === "all" ? "secondary" : "ghost"}
+          aria-pressed={filter === "all"}
+          onPress={() => {
+            setFilter("all")
+            go(0)
+          }}
+        >
+          {t("all")} {changes.length}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={filter === "voice" ? "secondary" : "ghost"}
+          isDisabled={!voices.length}
+          aria-pressed={filter === "voice"}
+          onPress={() => {
+            setFilter("voice")
+            go(0)
+          }}
+        >
+          <Mic size={14} aria-hidden /> VO · {t("dialogue")} {voices.length}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={filter === "translation" ? "secondary" : "ghost"}
+          isDisabled={!translations.length}
+          aria-pressed={filter === "translation"}
+          onPress={() => {
+            setFilter("translation")
+            go(0)
+          }}
+        >
+          <Languages size={14} aria-hidden /> {t("translation")} {translations.length}
+        </Button>
+      </div>
+      {rows.length > pageSize && (
+        <Pagination size="sm" aria-label={t("changes")}>
+          <Pagination.Summary aria-live="polite">
+            {start + 1}–{end} / {rows.length}
+          </Pagination.Summary>
+          <Pagination.Content>
+            <Pagination.Item>
+              <Pagination.Previous
+                type="button"
+                aria-label={t("back")}
+                isDisabled={!page}
+                onPress={() => go(page - 1)}
+              >
+                <Pagination.PreviousIcon />
+              </Pagination.Previous>
+            </Pagination.Item>
+            <Pagination.Item>
+              <Pagination.Next
+                type="button"
+                aria-label={t("continue")}
+                isDisabled={end === rows.length}
+                onPress={() => go(page + 1)}
+              >
+                <Pagination.NextIcon />
+              </Pagination.Next>
+            </Pagination.Item>
+          </Pagination.Content>
+        </Pagination>
+      )}
+      {rows.slice(start, end).map((c) => (
+        <article key={c.id}>
+          <div className="impact-row">
+            <Chip
+              size="sm"
+              variant="soft"
+              color={c.status === "added" ? "success" : c.status === "removed" ? "danger" : "default"}
+            >
+              {t(c.status)}
+            </Chip>
+            {c.voice && (
+              <Chip size="sm" variant="soft" color="warning">
+                <Mic size={12} aria-hidden /> VO
+              </Chip>
+            )}
+            <code dir="ltr">{c.id}</code>
+          </div>
+          {c.before && c.sourceChanged && (
+            <VersionLine previous line={c.before} peer={c.after} revision={before.revision} />
+          )}
+          {c.after && (
+            <VersionLine
+              context={!c.sourceChanged}
+              line={c.after}
+              peer={c.before}
+              revision={after.revision}
+            />
+          )}
+          {c.translations.map((change) => (
+            <LocaleDiff key={change.locale} {...change} />
+          ))}
+        </article>
+      ))}
+    </section>
+  )
+}

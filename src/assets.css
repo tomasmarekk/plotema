@@ -1,0 +1,156 @@
+.media-workbench {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  background: var(--paper);
+  overflow: auto;
+}
+.media-index,
+.media-info {
+  background: var(--panel);
+  width: clamp(225px, 22%, 330px);
+  padding: 16px;
+  flex-shrink: 0;
+  overflow: auto;
+}
+.media-index {
+  border-right: var(--hair);
+}
+.media-info {
+  border-left: var(--hair);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.media-info h3 {
+  margin-top: 12px;
+  border-top: var(--hair);
+  padding-top: 12px;
+}
+.media-info > button {
+  justify-content: flex-start;
+  min-height: 32px;
+}
+.media-info > button svg {
+  margin-left: auto;
+}
+.media-info code {
+  user-select: all;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  color: var(--muted);
+}
+.media-empty,
+.media-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.media-stage {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+}
+.media-stage > .row {
+  padding: 14px 18px;
+  border-bottom: var(--hair);
+  background: var(--panel);
+}
+.media-preview {
+  padding: 25px;
+  background-image: radial-gradient(var(--separator) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.media-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.media-preview audio {
+  width: 80%;
+  max-width: 620px;
+}
+.asset-picker {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 8px;
+}
+.asset-picker .row button,
+.media-index button,
+.media-info button {
+  font-size: 12px;
+  gap: 6px;
+  border-radius: 6px;
+  height: 29px;
+  padding-inline: 9px;
+}
+.asset-entry .row > span {
+  flex: 1;
+  font-size: 12px;
+}
+.asset-entry .row {
+  gap: 4px;
+}
+.asset-entry img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.asset-entry audio {
+  width: 100%;
+  height: 34px;
+}
+.asset-entry button.asset-cover {
+  color: var(--warning);
+}
+.asset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.asset-list > .search {
+  margin: 13px 0;
+  height: 32px;
+  background: var(--surface-secondary);
+}
+.asset-list button {
+  justify-content: flex-start;
+  flex-shrink: 0;
+  width: 100%;
+  font-size: 12px;
+  height: 34px;
+}
+.asset-list button small {
+  margin-left: auto;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.asset-list button[aria-pressed="true"] {
+  background: var(--surface-tertiary);
+}
+@media (max-width: 740px) {
+  .media-workbench {
+    flex-direction: column;
+  }
+  .media-index,
+  .media-info {
+    width: 100%;
+    height: auto;
+  }
+  .media-index {
+    max-height: 192px;
+  }
+  .media-stage {
+    min-height: 290px;
+  }
+}

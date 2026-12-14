@@ -10,6 +10,8 @@ mod logic;
 mod merge;
 mod model;
 mod packet;
+mod pagination;
+mod pdf;
 mod production;
 mod project_media;
 mod recording;
@@ -55,6 +57,10 @@ pub enum Error {
     Corrupt,
     #[error("Stored media failed integrity verification")]
     CorruptMedia,
+    #[error("The print fonts cannot render every character in this screenplay")]
+    PdfGlyphs,
+    #[error("The screenplay exceeds the PDF size limit")]
+    PdfSize,
 }
 
 impl Error {
@@ -62,6 +68,8 @@ impl Error {
         match self {
             Self::Invalid(_) => "invalid",
             Self::Forbidden => "forbidden",
+            Self::PdfGlyphs => "spGlyphs",
+            Self::PdfSize => "spTooLarge",
             Self::NotFound | Self::MissingAsset => "not_found",
             Self::Conflict | Self::ReviewConflict | Self::RecordingConflict => "conflict",
             Self::Database(_)
@@ -245,6 +253,8 @@ impl Store {
                 world::csv(&project, ids.as_deref()).map(Value::String)
             }
             "lineReport" => report::csv(parse(payload)?).map(Value::String),
+            "paginate" => Ok(json!(pagination::paginate(parse(payload)?)?)),
+            "screenplayPdf" => pdf::export(payload).map(Value::String),
             "save" | "validate" | "analyze" | "play" | "export" => {
                 let Work {
                     project,

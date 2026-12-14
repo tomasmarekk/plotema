@@ -32,6 +32,10 @@
 !crates/core/src/merge/order.rs
 !crates/core/src/model.rs
 !crates/core/src/packet.rs
+!crates/core/src/pagination.rs
+!crates/core/src/pagination/body.rs
+!crates/core/src/pagination/text.rs
+!crates/core/src/pdf.rs
 !crates/core/src/production.rs
 !crates/core/src/project_media.rs
 !crates/core/src/recording.rs
@@ -49,6 +53,8 @@
 !crates/core/tests/merge.rs
 !crates/core/tests/merge_approvals.rs
 !crates/core/tests/outline.rs
+!crates/core/tests/pagination.rs
+!crates/core/tests/pdf.rs
 !crates/core/tests/production.rs
 !crates/core/tests/project_media.rs
 !crates/core/tests/recording.rs
@@ -70,7 +76,11 @@
 !package-lock.json
 !package.json
 !playwright.config.ts
+!public/fonts/CourierPrime-Bold.ttf
+!public/fonts/CourierPrime-Regular.ttf
+!public/fonts/DroidSansFallback.ttf
 !public/licenses/courier-prime.txt
+!public/licenses/droid-sans-fallback.txt
 !public/licenses/public-sans.txt
 !public/north-point.svg
 !public/plotema.svg

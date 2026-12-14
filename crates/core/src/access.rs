@@ -436,7 +436,7 @@ impl Store {
         // their identity from the project, all references use the outer ID.
         let work = match action {
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
-            | "mergePreview" | "mergeApply" | "lineReport" => true,
+            | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf" => true,
             "get"
             | "openProject"
             | "history"
@@ -464,7 +464,10 @@ impl Store {
             .ok_or(Invalid("Missing project ID"))?;
         let Some(Scope { archived, access }) = scope(&self.0, actor, id)? else {
             if work
-                && !matches!(action, "mergePreview" | "mergeApply" | "lineReport")
+                && !matches!(
+                    action,
+                    "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
+                )
                 && reference["revision"].as_i64() == Some(0)
             {
                 return self.dispatch(action, payload, Caller::Managed(actor));

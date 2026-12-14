@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use plotema_core::Store;
 use serde::Serialize;
 use serde_json::Value;
@@ -66,6 +67,7 @@ async fn download(
             ".txt",
             ".plotema",
             ".html",
+            ".pdf",
         ]
         .iter()
         .any(|e| filename.ends_with(e))
@@ -73,6 +75,15 @@ async fn download(
         return Err(storage("Invalid filename"));
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let content = if filename.ends_with(".pdf") {
+            let bytes = STANDARD.decode(content.as_bytes()).map_err(storage)?;
+            if !bytes.starts_with(b"%PDF-") || !bytes.ends_with(b"%%EOF\n") {
+                return Err(storage("Invalid PDF"));
+            }
+            bytes
+        } else {
+            content.into_bytes()
+        };
         let Some(file) = app
             .dialog()
             .file()

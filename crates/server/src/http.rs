@@ -355,7 +355,7 @@ fn response(result: Result<Value, plotema_core::Error>) -> Response {
                 "forbidden" => StatusCode::FORBIDDEN,
                 "conflict" => StatusCode::CONFLICT,
                 "not_found" => StatusCode::NOT_FOUND,
-                "invalid" => StatusCode::BAD_REQUEST,
+                "invalid" | "spGlyphs" | "spTooLarge" => StatusCode::BAD_REQUEST,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
             error(status, err.code(), &err.to_string())

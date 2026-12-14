@@ -181,7 +181,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
     if (!protectRecording(start)) start()
   }
-  const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(
+  const { project, change, undo, canUndo, canRedo, flush, applyRecording, error, state } = useWorkspace(
     initial,
     () => fail({ code: "staleEdit" }),
     protectRecording,
@@ -612,7 +612,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         dialog ||
         reading !== undefined ||
         e.isComposing ||
-        document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
+        document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *)')
       )
         return
       if (e.key === "Escape") {
@@ -959,6 +959,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   <Recordings
                     key={rec.serial}
                     visible={page === "recordings"}
+                    apply={applyRecording}
                     project={project}
                     flush={flush}
                     seed={rec.seed}

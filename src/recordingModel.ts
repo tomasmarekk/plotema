@@ -107,7 +107,7 @@ export function recordingIndex(project: Project) {
       for (const tag of Object.keys(block.meta?.translations ?? {})) locales.set(tag.toLowerCase(), tag)
     })
   })
-  return { blocks, bySpeaker, characters, locales, incoming }
+  return { blocks, bySpeaker, characters, locales, incoming, revision: project.revision }
 }
 export type RecordingIndex = ReturnType<typeof recordingIndex>
 export function wording(b: Block, locale: string) {
@@ -196,6 +196,45 @@ export function checkReads(index: RecordingIndex, draft: Draft) {
 }
 export function pickups(session: Session) {
   return session.plan.reads.filter((r) => session.logs[r.readId]?.pickup || session.changes[r.readId]?.length)
+}
+
+export type VoiceUpdate = {
+  line: Source
+  before: "pending" | "recorded" | "pickup"
+  after: "recorded" | "pickup"
+}
+
+// Each line has one voice status. A requested pickup supersedes any selected
+// takes, while a changed variant makes the entire line ineligible.
+export function voiceUpdates(session: Session, index: RecordingIndex): VoiceUpdate[] {
+  if (session.plan.locale || session.currentRevision !== index.revision) return []
+  const groups = new Map<string, { valid: boolean; complete: boolean; pickup: boolean }>()
+  for (const [i, read] of session.plan.reads.entries()) {
+    const group = groups.get(read.lineId) ?? { valid: true, complete: true, pickup: false }
+    const log = session.logs[read.readId]
+    const row = session.packet.reads[i]
+    const block = index.blocks.get(read.lineId)?.block
+    if (
+      block?.kind !== "dialogue" ||
+      block.speaker !== session.speaker ||
+      row?.readId !== read.readId ||
+      block.text !== row.text ||
+      session.changes[read.readId]?.length
+    )
+      group.valid = false
+    group.complete &&= !!log?.chosen
+    group.pickup ||= !!log?.pickup
+    groups.set(read.lineId, group)
+  }
+  const eligible: VoiceUpdate[] = []
+  for (const [id, group] of groups) {
+    if (!group.valid || (!group.pickup && !group.complete)) continue
+    const line = index.blocks.get(id)!
+    const before = line.block.meta?.voice ?? "pending"
+    const after = group.pickup ? "pickup" : "recorded"
+    if (before !== after) eligible.push({ line, before, after })
+  }
+  return eligible
 }
 // Reissue keeps the stable read IDs and delivery filenames. A missing line
 // stays visible for explicit removal. Never silently substitute a new line.

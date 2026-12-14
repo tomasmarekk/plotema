@@ -1,0 +1,114 @@
+import { useMemo, useState } from "react"
+import { Checkbox, Label } from "@heroui/react"
+import { ArrowRight } from "lucide-react"
+import type { Failure } from "./api"
+import { useGridLabels, useT } from "./i18n"
+import { voiceUpdates, type RecordingIndex, type Session } from "./recordingModel"
+import { Popup } from "./ui"
+import { Windowed } from "./Windowed"
+
+export type ApplyRecording = (
+  sessionId: string,
+  version: number,
+  revision: number,
+  lineIds: string[],
+) => Promise<unknown>
+
+type Props = {
+  session: Session
+  index: RecordingIndex
+  apply: ApplyRecording
+  close: () => void
+}
+
+export function VoiceUpdates({ session, index, apply, close }: Props) {
+  const t = useT()
+  const g = useGridLabels()
+  const rows = useMemo(() => voiceUpdates(session, index), [session, index])
+  const all = () => new Set(rows.map(({ line }) => line.id))
+  const [picked, select] = useState(all)
+  const [busy, wait] = useState(false)
+  const [stale, invalidate] = useState(false)
+  const { sessionId, version } = session.summary
+  return (
+    <Popup
+      wide
+      title={t("recApply")}
+      button={t("recApplyButton")}
+      close={close}
+      disabled={stale || !picked.size || !rows.length}
+      submit={async () => {
+        wait(true)
+        try {
+          await apply(sessionId, version, session.currentRevision, [...picked])
+          close()
+        } catch (error) {
+          const code = (error as Failure)?.code
+          if (code !== "conflict" && code !== "recConflict") throw error
+          invalidate(true)
+          throw { code: "recApplyConflict" }
+        } finally {
+          wait(false)
+        }
+      }}
+    >
+      <p>{t("recApplyHint")}</p>
+      {rows.length ? (
+        <div className="rec-updates" inert={busy || stale}>
+          <div className="row spread">
+            <Checkbox
+              isSelected={picked.size === rows.length}
+              isIndeterminate={picked.size > 0 && picked.size < rows.length}
+              onChange={(v) => select(v ? all() : new Set())}
+            >
+              <Checkbox.Content>
+                <Checkbox.Control>
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                <Label>{g("selectAll")}</Label>
+              </Checkbox.Content>
+            </Checkbox>
+            <small aria-live="polite">
+              {picked.size} / {rows.length}
+            </small>
+          </div>
+          <Windowed label={t("recApply")} items={rows} size={12}>
+            {({ line, before, after }) => (
+              <Checkbox
+                key={line.id}
+                aria-label={line.block.text}
+                isSelected={picked.has(line.id)}
+                onChange={(v) => {
+                  const next = new Set(picked)
+                  if (v) next.add(line.id)
+                  else next.delete(line.id)
+                  select(next)
+                }}
+              >
+                <Checkbox.Content>
+                  <Checkbox.Control>
+                    <Checkbox.Indicator />
+                  </Checkbox.Control>
+                  <Label className="rec-update">
+                    <span className="row wrap">
+                      <small className="ellipsis">
+                        {t("scene")} {line.sceneIndex + 1} · {line.scene.title}
+                      </small>
+                      <span className="spacer" />
+                      <small>{t(before)}</small>
+                      <ArrowRight size={13} />
+                      <strong data-voice={after}>{t(after)}</strong>
+                    </span>
+                    <span dir="auto">{line.block.text}</span>
+                  </Label>
+                </Checkbox.Content>
+              </Checkbox>
+            )}
+          </Windowed>
+        </div>
+      ) : (
+        <p>{t("recApplyEmpty")}</p>
+      )}
+    </Popup>
+  )
+}

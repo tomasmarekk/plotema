@@ -104,6 +104,7 @@ Open **Recording** and choose a speaker, or select lines in **Dialogue** and use
 2. **Save draft** keeps the setup for later. **Preview sides** shows the performer’s material. Check the content and issue the session to fix the wording, order, script revision and file names. Issuing does not contact the performer.
 3. Use **Export** for printable HTML or the recording CSV. Open the HTML in a browser to print or save a PDF. Each reading has a stable, distinct WAV file name for the studio. Capture audio separately.
 4. Log takes, enter the words actually spoken, select a take or request a pickup. **Prepare pickups** makes a new draft for requested retakes and readings affected by script changes. The original delivery stays available. **More actions → Take log CSV** includes private notes and belongs with the production team.
+5. In a source-language session, choose **More actions → Update dialogue status**. Review the proposed changes and uncheck any lines to skip. A pickup request takes priority. Otherwise, each variant needs a selected take. Changed lines are excluded. The update creates one undoable script revision and leaves the words intact.
 
 Drafts, issued sessions and take logs are workspace data accessible to project editors and owners. They are excluded from project JSON, portable projects and the review reader. Back up the workspace database to retain them.
 

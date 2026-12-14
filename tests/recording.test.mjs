@@ -13,6 +13,7 @@ import {
   pickups,
   recordingIndex,
   seedDraft,
+  voiceUpdates,
   wording,
 } from "../src/recordingModel.ts"
 
@@ -111,4 +112,61 @@ test("timecode checks frames, chronology, both bounds and free timing", () => {
   assert.equal(timeValid({ ...row, inTime: "00:01:05:12" }, 24), false)
   assert.equal(timeValid({ ...row, inTime: "00:01:05:12", outTime: "00:01:05:12" }, 24), false)
   assert.equal(timeValid({ ...row, inTime: "00:01:05:12", outTime: "00:01:05:13" }, 24), true)
+})
+
+function decisions() {
+  const index = recordingIndex(example())
+  const [a, b] = index.bySpeaker.get("mara")
+  const { plan } = blankDraft("mara", "", [a.id, b.id])
+  plan.reads = addVariant(plan.reads, 0)
+  const reads = plan.reads.map(({ readId, lineId }) => ({
+    readId,
+    text: index.blocks.get(lineId).block.text,
+  }))
+  const logs = Object.fromEntries(reads.map(({ readId }) => [readId, { chosen: "take-1", pickup: "" }]))
+  const session = {
+    currentRevision: index.revision,
+    plan,
+    packet: { reads },
+    speaker: "mara",
+    logs,
+    changes: Object.fromEntries(reads.map(({ readId }) => [readId, []])),
+  }
+  return { session, index, a, b, reads }
+}
+
+test("status follows all variants of the source line and an explicit pickup takes precedence", () => {
+  const { session, index, a, b, reads } = decisions()
+  a.block.meta = {}
+  b.block.meta = { voice: "pickup" }
+  const proposed = () =>
+    voiceUpdates(session, index).map(({ line, before, after }) => [line.id, before, after])
+  assert.deepEqual(proposed(), [
+    [a.id, "pending", "recorded"],
+    [b.id, "pickup", "recorded"],
+  ])
+  session.logs[reads[1].readId].chosen = ""
+  assert.deepEqual(proposed(), [[b.id, "pickup", "recorded"]])
+  session.logs[reads[0].readId].pickup = "Studio requested a new read"
+  assert.deepEqual(proposed(), [
+    [a.id, "pending", "pickup"],
+    [b.id, "pickup", "recorded"],
+  ])
+  session.changes[reads[1].readId] = ["direction"]
+  b.block.meta.voice = "recorded"
+  assert.deepEqual(proposed(), [])
+})
+
+test("translated, stale, reassigned or missing lines cannot supply source recording status", () => {
+  const { session, index, a, b } = decisions()
+  assert.equal(voiceUpdates(session, index).length, 2)
+  session.plan.locale = "ja"
+  assert.deepEqual(voiceUpdates(session, index), [])
+  session.plan.locale = ""
+  assert.deepEqual(voiceUpdates({ ...session, currentRevision: index.revision + 1 }, index), [])
+  a.block.speaker = "eli"
+  b.block.text += "!"
+  assert.deepEqual(voiceUpdates(session, index), [])
+  index.blocks.delete(b.id)
+  assert.deepEqual(voiceUpdates(session, index), [])
 })

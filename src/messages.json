@@ -7589,6 +7589,61 @@
       "zh-CN": "请勿将此文件发送给演员。文件包含内部 ID、录制备注和补录原因。",
       "ja": "このファイルを演者に送らないでください。内部 ID、テイクのメモ、再収録の理由が含まれています。",
       "ko": "이 파일을 배우에게 보내지 마세요. 내부 ID, 테이크 메모, 재녹음 사유가 포함되어 있습니다."
+    },
+    "recApply": {
+      "en": "Update dialogue status",
+      "cs": "Aktualizovat stav dialogů",
+      "de": "Dialogstatus aktualisieren",
+      "es": "Actualizar estado de los diálogos",
+      "fr": "Mettre à jour le statut des répliques",
+      "pt-BR": "Atualizar status dos diálogos",
+      "zh-CN": "更新对白状态",
+      "ja": "台詞の状態を更新",
+      "ko": "대사 상태 업데이트"
+    },
+    "recApplyButton": {
+      "en": "Apply changes",
+      "cs": "Použít změny",
+      "de": "Änderungen übernehmen",
+      "es": "Aplicar cambios",
+      "fr": "Appliquer les modifications",
+      "pt-BR": "Aplicar alterações",
+      "zh-CN": "应用更改",
+      "ja": "変更を適用",
+      "ko": "변경 사항 적용"
+    },
+    "recApplyHint": {
+      "en": "Only unchanged source lines with a chosen take for every variant or an explicit pickup request appear here. This updates recording status and leaves script text intact.",
+      "cs": "Zobrazují se jen nezměněné původní repliky s vybraným záběrem pro každou variantu nebo s požadavkem na dotáčku. Změní se pouze stav nahrávky. Text scénáře zůstane stejný.",
+      "de": "Hier erscheinen nur unveränderte Originalzeilen mit einer Take-Auswahl für jede Variante oder einer angeforderten Nachaufnahme. Nur der Aufnahmestatus ändert sich. Der Text bleibt erhalten.",
+      "es": "Solo aparecen líneas originales sin cambios con una toma elegida para cada variante o una solicitud de regrabación. Solo se actualiza el estado de grabación. El texto se conserva.",
+      "fr": "Seules les répliques originales inchangées avec une prise retenue pour chaque variante ou une demande de reprise apparaissent ici. Seul le statut d’enregistrement change. Le texte reste intact.",
+      "pt-BR": "Aparecem apenas falas originais sem alterações com uma tomada escolhida para cada variante ou um pedido de regravação. Só o status da gravação muda. O texto permanece intacto.",
+      "zh-CN": "这里只显示未修改的原文台词，且每个变体均已选定录音或已明确要求补录。只更新录音状态，剧本文字保持不变。",
+      "ja": "原文に変更がなく、全バリエーションでテイクが選択済み、または再収録の依頼がある台詞のみが表示されます。収録状態だけを更新し、台本の文章は保持します。",
+      "ko": "변경되지 않은 원문 대사 중 모든 버전의 테이크를 선택했거나 재녹음을 요청한 대사만 표시됩니다. 녹음 상태만 변경되며 대본 내용은 그대로 유지됩니다."
+    },
+    "recApplyEmpty": {
+      "en": "There are no recording status changes to apply.",
+      "cs": "Žádné změny stavu nahrávek k použití.",
+      "de": "Keine Änderungen am Aufnahmestatus verfügbar.",
+      "es": "No hay cambios de estado de grabación pendientes.",
+      "fr": "Aucun changement de statut d’enregistrement à appliquer.",
+      "pt-BR": "Não há alterações de status de gravação para aplicar.",
+      "zh-CN": "没有需要应用的录音状态更改。",
+      "ja": "適用する収録状態の変更はありません。",
+      "ko": "적용할 녹음 상태 변경 사항이 없습니다."
+    },
+    "recApplyConflict": {
+      "en": "The script or session changed elsewhere. No statuses were applied. Reopen the project and review the current takes.",
+      "cs": "Scénář nebo relace se mezitím změnily jinde. Žádné stavy se nepřenesly. Znovu otevřete projekt a zkontrolujte aktuální záběry.",
+      "de": "Drehbuch oder Sitzung wurden an anderer Stelle geändert. Es wurde kein Status übernommen. Öffnen Sie das Projekt erneut und prüfen Sie die aktuellen Takes.",
+      "es": "El guion o la sesión cambiaron en otro lugar. No se aplicó ningún estado. Vuelve a abrir el proyecto y revisa las tomas actuales.",
+      "fr": "Le scénario ou la session a été modifié ailleurs. Aucun statut n’a été appliqué. Rouvrez le projet et vérifiez les prises actuelles.",
+      "pt-BR": "O roteiro ou a sessão foi alterado em outro local. Nenhum status foi aplicado. Reabra o projeto e confira as tomadas atuais.",
+      "zh-CN": "剧本或录音场次已在别处更改。未更新任何状态。请重新打开项目并检查当前录音。",
+      "ja": "別の場所で台本またはセッションが変更されました。状態は更新されていません。プロジェクトを開き直して現在のテイクを確認してください。",
+      "ko": "다른 곳에서 대본 또는 세션을 변경하여 상태를 업데이트하지 않았습니다. 프로젝트를 다시 열고 현재 테이크를 확인하세요."
     }
   },
   "grid": {

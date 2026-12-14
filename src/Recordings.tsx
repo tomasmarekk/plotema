@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Check,
   ClipboardList,
+  ClipboardCheck,
   Download,
   FilePenLine,
   FileText,
@@ -44,24 +45,30 @@ import { Icon, Menu, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import { SessionBuilder } from "./SessionBuilder"
 import { TakeDesk } from "./TakeDesk"
+import { VoiceUpdates, type ApplyRecording } from "./VoiceUpdates"
 import "./recording.css"
 
 type Props = {
   project: Project
   visible: boolean
   flush: () => Promise<Project>
+  apply: ApplyRecording
   go: (sceneId: string, blockId: string) => void
   seed?: RecordingSeed
   onDirty: (value: boolean) => void
 }
-type Pending = { kind: "drop"; next: () => void } | { kind: "delete"; draft: DraftSummary } | { kind: "log" }
+type Pending =
+  | { kind: "drop"; next: () => void }
+  | { kind: "delete"; draft: DraftSummary }
+  | { kind: "log" }
+  | { kind: "voice"; snapshot: Session }
 type Contents = { sessions: SessionSummary[]; drafts: DraftSummary[] }
 
 // Keep unsaved work mounted, but skip rebuilding the dialogue index on every
 // manuscript keystroke while the recording workspace is out of view.
 export const Recordings = memo(RecordingRoom, (prev, next) => !prev.visible && !next.visible)
 
-function RecordingRoom({ project, flush, go, seed, visible, onDirty }: Props) {
+function RecordingRoom({ project, flush, apply, go, seed, visible, onDirty }: Props) {
   const t = useT()
   const { id } = project
   const index = useMemo(() => recordingIndex(project), [project])
@@ -252,6 +259,14 @@ function RecordingRoom({ project, flush, go, seed, visible, onDirty }: Props) {
     const speaker = session.speaker
     leave(() => start(fromSession(session, speaker, changes)))
   }
+  async function reviewVoice() {
+    if (!activeSession || dirty) return
+    const head = await flush()
+    const snapshot = await call<Session>("recordingGet", { id, sessionId: activeSession })
+    update(snapshot)
+    if (head.revision !== snapshot.currentRevision) throw { code: "recApplyConflict" }
+    prompt({ kind: "voice", snapshot })
+  }
   const count = session ? pickups(session).length : 0
   const close = () => prompt(undefined)
   return (
@@ -349,11 +364,22 @@ function RecordingRoom({ project, flush, go, seed, visible, onDirty }: Props) {
               items={[
                 { id: "sides", label: t("recPreview"), icon: <FileText /> },
                 { id: "copy", label: t("recReissue"), icon: <FilePenLine /> },
+                ...(session.plan.locale
+                  ? []
+                  : [
+                      {
+                        id: "voice",
+                        label: t("recApply"),
+                        icon: <ClipboardCheck />,
+                        disabled: busy || dirty,
+                      },
+                    ]),
                 { id: "log", label: t("recLog"), icon: <LockKeyhole /> },
               ]}
               select={(key) => {
                 if (key === "sides") show({ packet: session.packet, sessionId: session.summary.sessionId })
                 else if (key === "copy") reopen(false)
+                else if (key === "voice") void run(reviewVoice)
                 else prompt({ kind: "log" })
               }}
             >
@@ -444,7 +470,10 @@ function RecordingRoom({ project, flush, go, seed, visible, onDirty }: Props) {
           busy={busy}
         />
       )}
-      {pending && visible && (
+      {pending?.kind === "voice" && visible && (
+        <VoiceUpdates session={pending.snapshot} index={index} close={close} apply={apply} />
+      )}
+      {pending && pending.kind !== "voice" && visible && (
         <Popup
           title={t(
             pending.kind === "delete" ? "recDelete" : pending.kind === "log" ? "recLog" : "recordings",

@@ -33,6 +33,7 @@ export function useWorkspace(
   const [error, setError] = useState<unknown>(null)
   const current = useRef(view)
   const pending = useRef<Promise<Project> | null>(null)
+  const applying = useRef(false)
   const dirty = useRef(false)
   const timer = useRef(0)
   const past = useRef<Project[]>([]),
@@ -76,7 +77,7 @@ export function useWorkspace(
   function change(p: Project, key = "") {
     // The callback captures the render that started a possibly asynchronous edit.
     const next = workspaceChange(view, current.current, p)
-    if (!next) {
+    if (!next || applying.current) {
       if (staleEdit) staleEdit()
       else setError({ code: "staleEdit" })
       return
@@ -90,12 +91,45 @@ export function useWorkspace(
     saveLater(next)
   }
   function undo(redo = false) {
+    if (applying.current) return
     const next = (redo ? future : past).current.pop()
     if (!next) return
     const prev = current.current.project
     ;(redo ? past : future).current.push(prev)
     last.current.key = ""
     saveLater(localEdit({ ...next, revision: prev.revision, updatedAt: prev.updatedAt }))
+  }
+  // The server validates the take log and advances the project in one write.
+  // Treat the resulting revision as a single undo step, without autosaving it again.
+  async function applyRecording(sessionId: string, version: number, revision: number, lineIds: string[]) {
+    const head = await flush()
+    if (pending.current || dirty.current || head.revision !== revision || head !== current.current.project)
+      throw { code: "recConflict" }
+    applying.current = true
+    setState("saving")
+    pending.current = (async () => {
+      try {
+        const saved = await call<Project>("recordingApply", {
+          id: head.id,
+          sessionId,
+          version,
+          revision,
+          lineIds,
+        })
+        past.current = [...past.current.slice(-79), head]
+        future.current = []
+        last.current.key = ""
+        current.current = localEdit(saved)
+        render(current.current)
+        setError(null)
+        return saved
+      } finally {
+        applying.current = false
+        pending.current = null
+        setState("saved")
+      }
+    })()
+    return pending.current
   }
   useEffect(() => {
     localStorage.setItem("project", initial.id)
@@ -143,6 +177,7 @@ export function useWorkspace(
   return {
     project: view.project,
     change,
+    applyRecording,
     undo,
     canUndo: !!past.current.length,
     canRedo: !!future.current.length,

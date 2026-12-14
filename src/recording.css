@@ -29,6 +29,44 @@
 .rec-loading {
   margin: auto;
 }
+.rec-updates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.rec-updates > [data-slot="checkbox"] {
+  width: 100%;
+  border-top: var(--hair);
+  padding-block: 10px 4px;
+}
+.rec-updates [data-slot="checkbox-content"] {
+  width: 100%;
+  gap: 12px;
+}
+.rec-updates .rec-update {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  color: var(--foreground);
+  white-space: normal;
+  font-size: 14px;
+}
+.rec-update .row {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 6px;
+}
+.rec-update .row small {
+  font-size: inherit;
+}
+.rec-update strong {
+  font-weight: 550;
+  color: var(--success);
+}
+.rec-update [data-voice="pickup"] {
+  color: var(--warning);
+}
 .rec-header,
 .rec-actions,
 .rec-error,

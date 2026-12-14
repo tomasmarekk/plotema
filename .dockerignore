@@ -95,6 +95,7 @@
 !src/TakeDesk.tsx
 !src/TranslationImport.tsx
 !src/Variables.tsx
+!src/VoiceUpdates.tsx
 !src/Windowed.tsx
 !src/Workspace.tsx
 !src/World.tsx
@@ -175,6 +176,7 @@
 !tests/reading.test.mjs
 !tests/recording.spec.ts
 !tests/recording.test.mjs
+!tests/recordingApply.spec.ts
 !tests/recordingSelection.spec.ts
 !tests/reviews.spec.ts
 !tests/reviews.test.mjs

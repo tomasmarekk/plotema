@@ -108,7 +108,7 @@ fn validation_limits_and_case_insensitive_numbers_are_enforced_on_save_and_impor
         "2/2",
         "-1",
         "12 3",
-        "Č",
+        "É",
         "0000123456789-xAB",
         "0000123456789-Xa",
     ] {

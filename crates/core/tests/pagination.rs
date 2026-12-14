@@ -318,22 +318,22 @@ fn rendered_width_uses_the_same_cell_advance_as_wrapping() {
 fn canonical_composition_is_limited_to_the_printed_copy() {
     let mut args = request(vec![scene(
         "s",
-        vec![block("b", "action", "Cafe\u{301} U\u{30a}sti\u{301}.")],
+        vec![block("b", "action", "Cafe\u{301} A\u{30a}ngstro\u{308}m.")],
     )]);
     let mut db = Store::open(":memory:").unwrap();
     args["project"] = db.call("save", json!({"project":args["project"]})).unwrap();
     let proof = db.call("paginate", args.clone()).unwrap();
-    assert_eq!(text(&pages(&proof)[0], "action"), ["Café Ůstí."]);
+    assert_eq!(text(&pages(&proof)[0], "action"), ["Café Ångström."]);
     assert!(!proof.to_string().contains("bookmark"));
     let pdf = db.call("screenplayPdf", args.clone()).unwrap();
     let mut composed = args.clone();
-    composed["project"]["scenes"][0]["blocks"][0]["text"] = json!("Café Ůstí.");
+    composed["project"]["scenes"][0]["blocks"][0]["text"] = json!("Café Ångström.");
     assert_eq!(db.call("screenplayPdf", composed).unwrap(), pdf);
     let stored = db.call("get", json!({"id":"p"})).unwrap();
     assert_eq!(stored, args["project"]);
     assert_eq!(
         stored["scenes"][0]["blocks"][0]["text"],
-        "Cafe\u{301} U\u{30a}sti\u{301}."
+        "Cafe\u{301} A\u{30a}ngstro\u{308}m."
     );
 }
 

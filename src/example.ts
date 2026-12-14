@@ -8,10 +8,37 @@ import {
   type Character,
   type Storyline,
   type OutlineGroup,
+  type Variable,
 } from "./model"
 
 export const exampleId = "plotema-the-last-signal"
 export function example(): Project {
+  const variables: Variable[] = [
+    {
+      id: "trust",
+      name: "Trust",
+      description: "How far Mara will go on the word of the man claiming to be her brother.",
+      kind: "number",
+      initial: 0,
+      min: 0,
+      max: 5,
+    },
+    {
+      id: "evidence",
+      name: "Evidence",
+      description: "What Mara has to show Ida when the harbourmaster reaches the landing.",
+      kind: "enum",
+      initial: 0,
+      options: ["Unverified", "Radio call", "Logbook"],
+    },
+    {
+      id: "lamp",
+      name: "Lamp lit",
+      description: "The lantern guides ships to North Point until Mara cuts the power.",
+      kind: "switch",
+      initial: 1,
+    },
+  ]
   const characters: Character[] = [
     {
       id: "mara",
@@ -61,7 +88,23 @@ export function example(): Project {
         action("A long wash of static. Then, impossibly close —"),
         voice("eli", "You’re still up. Good. I need you to turn off the light."),
       ],
-      [to("answer", "Answer the call", "contact"), to("log", "Check the logbook", "manifest")],
+      [
+        {
+          ...to("answer", "Answer the call", "contact"),
+          logic: {
+            mode: "all",
+            tests: [],
+            effects: [
+              { variable: "trust", op: "add", value: 2 },
+              { variable: "evidence", op: "set", value: 1 },
+            ],
+          },
+        },
+        {
+          ...to("log", "Check the logbook", "manifest"),
+          logic: { mode: "all", tests: [], effects: [{ variable: "evidence", op: "set", value: 2 }] },
+        },
+      ],
       "review",
     ),
     scene(
@@ -103,8 +146,21 @@ export function example(): Project {
         voice("ida", "Every year. Tonight is the first time he’s heard you."),
       ],
       [
-        to("reef", "Ask Eli about the light", "", "contact"),
-        to("list", "Show Ida the page", "", "manifest"),
+        {
+          ...to("reef", "Ask Eli about the light", "", "contact"),
+          logic: {
+            mode: "all",
+            tests: [
+              { variable: "trust", op: "ge", value: 2 },
+              { variable: "evidence", op: "eq", value: 1 },
+            ],
+            effects: [{ variable: "trust", op: "add", value: 1 }],
+          },
+        },
+        {
+          ...to("list", "Show Ida the page", "", "manifest"),
+          logic: { mode: "all", tests: [{ variable: "evidence", op: "eq", value: 2 }], effects: [] },
+        },
         to("dawn", "Keep the lamp burning"),
       ],
     ),
@@ -117,7 +173,17 @@ export function example(): Project {
         voice("eli", "The light is on the wrong side of the reef."),
         action("The beam swings out. For a moment Mara sees her own back, a hundred yards offshore."),
       ],
-      [to("dark", "Cut the power"), to("dawn", "Wait for daylight")],
+      [
+        {
+          ...to("dark", "Cut the power"),
+          logic: {
+            mode: "all",
+            tests: [{ variable: "lamp", op: "eq", value: 1 }],
+            effects: [{ variable: "lamp", op: "toggle", value: 0 }],
+          },
+        },
+        to("dawn", "Wait for daylight"),
+      ],
     ),
     scene(
       "list",
@@ -129,7 +195,17 @@ export function example(): Project {
         action("The ink moves. A thirty-second name swims up from the paper."),
         voice("mara", "That’s me."),
       ],
-      [to("dark", "Turn off the light"), to("dawn", "Step away")],
+      [
+        {
+          ...to("dark", "Turn off the light"),
+          logic: {
+            mode: "all",
+            tests: [{ variable: "lamp", op: "eq", value: 1 }],
+            effects: [{ variable: "lamp", op: "set", value: 0 }],
+          },
+        },
+        to("dawn", "Step away"),
+      ],
     ),
     scene(
       "dark",
@@ -395,6 +471,7 @@ export function example(): Project {
         }
   return {
     outline,
+    variables,
     storylines,
     locations,
     relationships,

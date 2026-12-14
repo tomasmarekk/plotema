@@ -1,12 +1,23 @@
-import { useMemo, useState } from "react"
+import { useContext, useMemo, useState } from "react"
 import { Button, Chip, Pagination } from "@heroui/react"
 import { Languages, Mic, Minus, Plus } from "lucide-react"
-import { useT } from "./i18n"
+import { Language, useT } from "./i18n"
 import { revisionImpact, type RevisionLine, type TranslationChange } from "./impact"
-import type { Project } from "./model"
+import type { Project, RuleEffect, RuleTest } from "./model"
 import "./impact.css"
 
 const pageSize = 8
+
+// Show stable references only when the readable expression conceals a change.
+function references(steps: (RuleTest | RuleEffect)[], peers: (RuleTest | RuleEffect)[]) {
+  const details = steps.flatMap((step, index) => {
+    const other = peers[index]
+    if (step.variable !== other?.variable) return ["#" + step.variable]
+    if (step.value !== other.value) return ["#" + step.variable + " [" + step.value + "]"]
+    return []
+  })
+  return details.length ? <code dir="ltr"> · {details.join(", ")}</code> : null
+}
 
 function VersionLine({
   line,
@@ -25,6 +36,8 @@ function VersionLine({
   const Sign = previous ? Minus : Plus
   const sameName = peer && peer.speaker === line.speaker && peer.speakerId !== line.speakerId
   const sameTitle = peer && peer.destination === line.destination && peer.destinationId !== line.destinationId
+  const logic = line.choice?.logic
+  const other = peer?.choice?.logic
   return (
     <div className="impact-line" data-previous={previous}>
       {context ? <span /> : <Sign aria-hidden size={14} />}
@@ -59,12 +72,17 @@ function VersionLine({
               <>
                 {" "}
                 · {t("condition")} <code>{line.condition}</code>
+                {logic && other && line.condition === peer?.condition && references(logic.tests, other.tests)}
               </>
+            )}
+            {logic && other && logic.mode !== other.mode && (
+              <> · {t(logic.mode === "all" ? "allTests" : "anyTests")}</>
             )}
             {line.effect && (
               <>
                 {" "}
                 · {t("effect")} <code>{line.effect}</code>
+                {logic && other && line.effect === peer?.effect && references(logic.effects, other.effects)}
               </>
             )}
           </small>
@@ -120,7 +138,8 @@ function LocaleDiff({ locale, before, after }: TranslationChange) {
 
 export function RevisionImpact({ before, after }: { before: Project; after: Project }) {
   const t = useT()
-  const changes = useMemo(() => revisionImpact(before, after), [before, after])
+  const language = useContext(Language)
+  const changes = useMemo(() => revisionImpact(before, after, t), [before, after, language])
   const voices = useMemo(() => changes.filter((c) => c.voice), [changes])
   const translations = useMemo(() => changes.filter((c) => c.translations.length), [changes])
   const [filter, setFilter] = useState<"all" | "voice" | "translation">("all")

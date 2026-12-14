@@ -1,13 +1,15 @@
 import { sceneStart, groupIndex, outlineTree } from "./outline"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { Button, Spinner } from "@heroui/react"
 import { BookOpen, ArrowRight, ArrowLeft, RotateCcw, CheckCheck, Flag, TriangleAlert } from "lucide-react"
-import { flagMap } from "./workflow"
 import { call } from "./api"
-import { failure, useT, type Key } from "./i18n"
-import { number, type Analysis, type Project, type Scene, type Summary } from "./model"
+import { failure, useT, type Key, type Translate } from "./i18n"
+import { number, type Analysis, type Project, type Scene, type Summary, type Variable } from "./model"
 import { RevisionImpact } from "./RevisionImpact"
 import { Popup } from "./ui"
+import { PlayState, type Frame } from "./PlayState"
+import { types, valueLabel, variableIndex } from "./stateModel"
+import "./play-state.css"
 
 type Props = { project: Project; close: () => void }
 export function Checks({ project, go, close }: { go: (id: string) => void } & Props) {
@@ -60,7 +62,7 @@ export function Checks({ project, go, close }: { go: (id: string) => void } & Pr
   )
 }
 
-function changes(a: Project, b: Project) {
+function changes(a: Project, b: Project, t: Translate) {
   const previous = new Map(a.scenes.map((s, i) => [s.id, { s, i }]))
   const rows: { key: Key; name: string }[] = []
   b.scenes.forEach((s, i) => {
@@ -70,6 +72,41 @@ function changes(a: Project, b: Project) {
     previous.delete(s.id)
   })
   for (const { s } of previous.values()) rows.push({ key: "removed", name: s.title })
+  const variables = variableIndex(a.variables)
+  const domain = (v: Variable) =>
+    v.kind === "number"
+      ? v.min + "…" + v.max
+      : v.kind === "enum"
+        ? v.options?.join(" / ")
+        : t("offValue") + " / " + t("onValue")
+  for (const v of b.variables ?? []) {
+    const old = variables.get(v.id)
+    variables.delete(v.id)
+    const changedDomain =
+      old &&
+      (old.kind !== v.kind ||
+        old.min !== v.min ||
+        old.max !== v.max ||
+        JSON.stringify(old.options) !== JSON.stringify(v.options))
+    if (
+      old &&
+      !changedDomain &&
+      old.name === v.name &&
+      old.description === v.description &&
+      old.initial === v.initial
+    )
+      continue
+    const name = old && old.name !== v.name ? old.name + " → " + v.name : v.name
+    const fields = [t("ruleVariable") + " · " + name]
+    if (!old || old.kind !== v.kind) fields.push(t(types[v.kind]))
+    const value = valueLabel(v, v.initial, t)
+    const before = old && valueLabel(old, old.initial, t)
+    if (before !== value) fields.push(t("initialValue") + " " + (old ? before + " → " : "") + value)
+    if (old && changedDomain) fields.push(t("varDomain") + " " + domain(old) + " → " + domain(v))
+    if (old && v.description !== old.description) fields.push(t("description"))
+    rows.push({ key: old ? "edited" : "added", name: fields.join(" · ") })
+  }
+  for (const v of variables.values()) rows.push({ key: "removed", name: t("ruleVariable") + " · " + v.name })
   for (const key of ["storylines", "locations", "assets", "relationships"] as const) {
     if (JSON.stringify(a[key]) !== JSON.stringify(b[key]))
       rows.push({
@@ -128,7 +165,7 @@ export function History({ project, close, open }: Props & { open: (p: Project) =
           {t("changes")} · {preview.revision} → {revision}
         </b>
         <div>
-          {changes(preview, project).map((c, i) => (
+          {changes(preview, project, t).map((c, i) => (
             <p key={i}>
               <small>{t(c.key)}</small> {c.name}
             </p>
@@ -187,13 +224,6 @@ export function Reading({ scene, project }: { scene: Scene; project: Project }) 
   )
 }
 
-type Frame = {
-  trail: string[]
-  blocked: { id: string; condition: string }[]
-  sceneId: string
-  flags: string[]
-  available: string[]
-}
 export function Playback({
   project,
   start,
@@ -207,12 +237,18 @@ export function Playback({
   const [origin, begin] = useState(start)
   const [debug, toggle] = useState(false),
     [initial, setInitial] = useState<string[]>([])
-  const flags = Array.from(flagMap(project).keys())
+  const [initialValues, setValues] = useState<Record<string, number>>({})
   useEffect(() => {
     let cancelled = false
     show(undefined)
     fail(null)
-    call<Frame>("play", { project, path, start: origin, initial })
+    call<Frame>("play", {
+      project,
+      path,
+      start: origin,
+      initial,
+      ...(Object.keys(initialValues).length ? { initialValues } : {}),
+    })
       .then((f) => {
         if (!cancelled) show(f)
       })
@@ -222,43 +258,58 @@ export function Playback({
     return () => {
       cancelled = true
     }
-  }, [project, path, origin, initial])
+  }, [project, path, origin, initial, initialValues])
   const scene = project.scenes.find((s) => s.id === frame?.sceneId)
+  const available = useMemo(() => new Set(frame?.available), [frame])
   return (
     <div className="player">
       <div className="row player-tools">
-        <Button size="sm" variant="ghost" onPress={close}>
+        <Button size="sm" variant="ghost" aria-label={t("returnScript")} onPress={close}>
           <ArrowLeft />
-          {t("returnScript")}
+          <span>{t("returnScript")}</span>
         </Button>
         <span className="spacer" />
-        <Button size="sm" variant="ghost" isDisabled={!frame} onPress={() => frame && read(frame.trail)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t("read")}
+          isDisabled={!frame}
+          onPress={() => frame && read(frame.trail)}
+        >
           <BookOpen />
-          {t("read")}
+          <span>{t("read")}</span>
         </Button>
-        <Button size="sm" variant={debug ? "primary" : "ghost"} onPress={() => toggle(!debug)}>
+        <Button
+          size="sm"
+          variant={debug ? "primary" : "ghost"}
+          aria-label={t("debug")}
+          aria-pressed={debug}
+          onPress={() => toggle(!debug)}
+        >
           <Flag />
-          {t("debug")}
+          <span>{t("debug")}</span>
         </Button>
         <Button
           size="sm"
           variant="secondary"
+          aria-label={t("back")}
           isDisabled={!path.length}
           onPress={() => setPath(path.slice(0, -1))}
         >
           <ArrowLeft />
-          {t("back")}
+          <span>{t("back")}</span>
         </Button>
         <Button
           size="sm"
           variant="secondary"
+          aria-label={t("restart")}
           onPress={() => {
             begin(sceneStart(project))
             setPath([])
           }}
         >
           <RotateCcw />
-          {t("restart")}
+          <span>{t("restart")}</span>
         </Button>
       </div>
       <div className="play-shell">
@@ -279,7 +330,7 @@ export function Playback({
                 <h1>{scene.title}</h1>
                 <Reading project={project} scene={scene} />
                 {scene.choices
-                  .filter((c) => frame.available.includes(c.id))
+                  .filter((c) => available.has(c.id))
                   .map((c) => (
                     <Button
                       className="player-choice spread"
@@ -301,51 +352,22 @@ export function Playback({
           </div>
         </div>
         {debug && (
-          <aside className="debug-pane">
-            <h2>{t("initial")}</h2>
-            <div className="row wrap">
-              {flags.map((flag) => (
-                <Button
-                  size="sm"
-                  key={flag}
-                  variant={initial.includes(flag) ? "primary" : "secondary"}
-                  aria-pressed={initial.includes(flag)}
-                  onPress={() => {
-                    setPath([])
-                    setInitial(
-                      initial.includes(flag) ? initial.filter((v) => v !== flag) : [...initial, flag],
-                    )
-                  }}
-                >
-                  {flag}
-                </Button>
-              ))}
-              {!flags.length && <small>{t("none")}</small>}
-            </div>
-            {frame && scene && (
-              <>
-                <h2>{t("flags")}</h2>
-                <code>{frame.flags.join(", ") || "—"}</code>
-                <h2>{t("blockedChoices")}</h2>
-                {!frame.blocked.length && <small>{t("none")}</small>}
-                {frame.blocked.map((b) => (
-                  <div key={b.id}>
-                    <p>{scene.choices.find((c) => c.id === b.id)?.label || t("continue")}</p>
-                    <small>
-                      {t("condition")} <code>{b.condition}</code>
-                    </small>
-                  </div>
-                ))}
-                <h2>{t("trace")}</h2>
-                {frame.trail.map((id, i) => (
-                  <Button variant="ghost" key={i} size="sm" onPress={() => setPath(path.slice(0, i))}>
-                    <span className="ordinal">{number(i)}</span>
-                    {project.scenes.find((s) => s.id === id)?.title}
-                  </Button>
-                ))}
-              </>
-            )}
-          </aside>
+          <PlayState
+            project={project}
+            frame={frame}
+            scene={scene}
+            initial={initial}
+            initialValues={initialValues}
+            rewind={(step) => setPath(path.slice(0, step))}
+            flags={(next) => {
+              setPath([])
+              setInitial(next)
+            }}
+            apply={(next) => {
+              setPath([])
+              setValues(next)
+            }}
+          />
         )}
       </div>
     </div>

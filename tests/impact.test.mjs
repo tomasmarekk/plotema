@@ -107,6 +107,123 @@ test("choices include label, destination, condition and effect edits independent
   }
 })
 
+function ruleVersions() {
+  const { before } = versions()
+  before.variables = [
+    { id: "coins", name: "Coins", description: "", kind: "number", min: 0, max: 10, initial: 1 },
+    { id: "pass", name: "Pass", description: "", kind: "switch", initial: 0 },
+    { id: "seat", name: "Seat", description: "", kind: "enum", options: ["Window", "Aisle"], initial: 0 },
+  ]
+  const original = before.scenes[0].choices[0]
+  original.condition = "ready"
+  original.effect = "!waiting"
+  original.logic = {
+    mode: "all",
+    tests: [
+      { variable: "coins", op: "ge", value: 3 },
+      { variable: "pass", op: "eq", value: 1 },
+    ],
+    effects: [
+      { variable: "coins", op: "add", value: -3 },
+      { variable: "seat", op: "set", value: 1 },
+    ],
+  }
+  const after = structuredClone(before)
+  after.revision++
+  return { before, after, choice: after.scenes[0].choices[0] }
+}
+
+test("typed choice rules use each revision's labels alongside legacy flags", () => {
+  const { before, after, choice } = ruleVersions()
+  after.variables[0].name = "Credits"
+  choice.logic.mode = "any"
+  choice.logic.tests[0].value = 4
+  choice.logic.effects[1] = { variable: "pass", op: "toggle", value: 0 }
+  const t = (key) => ({ onValue: "Enabled", toggleValue: "Invert" })[key]
+  const changes = revisionImpact(before, after, t)
+  assert.equal(changes.length, 1)
+  const [change] = changes
+  assert.equal(change.id, "train")
+  assert.equal(change.before.condition, "ready ∧ (Coins ≥ 3 ∧ Pass = Enabled)")
+  assert.equal(change.after.condition, "ready ∧ (Credits ≥ 4 ∨ Pass = Enabled)")
+  assert.equal(change.before.effect, "!waiting · Coins − 3 · Seat ← Aisle")
+  assert.equal(change.after.effect, "!waiting · Credits − 3 · Invert Pass")
+  assert.equal(change.voice, false)
+  assert.deepEqual(change.translations, [])
+})
+
+test("each change of operator, operand, test mode, effect or legacy flag affects the existing choice", () => {
+  for (const edit of [
+    (c) => (c.logic.tests[0].op = "gt"),
+    (c) => (c.logic.tests[0].value = 4),
+    (c) => (c.logic.mode = "any"),
+    (c) => (c.logic.effects[1].value = 0),
+    (c) => (c.logic.effects[0] = { variable: "coins", op: "set", value: 3 }),
+    (c) => c.logic.tests.pop(),
+    (c) => c.logic.effects.pop(),
+    (c) => (c.effect = "waiting"),
+    (c) => (c.condition = "!ready"),
+    (c) => delete c.logic,
+  ]) {
+    const { before, after, choice } = ruleVersions()
+    edit(choice)
+    for (const [a, b] of [
+      [before, after],
+      [after, before],
+    ]) {
+      const changes = revisionImpact(a, b)
+      assert.deepEqual(
+        changes.map((c) => [c.id, c.status, c.sourceChanged, c.voice]),
+        [["train", "edited", true, false]],
+      )
+    }
+  }
+})
+
+test("replacing a variable with a namesake remains visible for conditions and effects separately", () => {
+  for (const [key, index, field] of [
+    ["pass", 1, "tests"],
+    ["seat", 2, "effects"],
+  ]) {
+    const { before, after, choice } = ruleVersions()
+    after.variables[index].id = "replacement"
+    choice.logic[field][1].variable = "replacement"
+    const [change] = revisionImpact(before, after)
+    assert.equal(change.id, "train")
+    assert.equal(change.before.condition, change.after.condition)
+    assert.equal(change.before.effect, change.after.effect)
+    assert.equal(change.before.choice.logic[field][1].variable, key)
+    assert.equal(change.after.choice.logic[field][1].variable, "replacement")
+  }
+})
+
+test("variable metadata and serialized key order alone do not mark referencing choices as edited", () => {
+  const { before, after, choice } = ruleVersions()
+  after.variables[0].name = "Credits"
+  after.variables[2].options[1] = "Middle"
+  after.variables[2].initial = 1
+  choice.logic.tests[0] = { value: 3, variable: "coins", op: "ge" }
+  choice.logic.effects[1] = { op: "set", value: 1, variable: "seat" }
+  assert.deepEqual(revisionImpact(before, after), [])
+})
+
+test("single-test mode and list index changes survive identical condition and effect text", () => {
+  const { before, after, choice } = ruleVersions()
+  before.scenes[0].choices[0].logic.tests.pop()
+  choice.logic.tests.pop()
+  choice.logic.mode = "any"
+  const [mode] = revisionImpact(before, after)
+  assert.equal(mode.before.condition, mode.after.condition)
+  assert.equal(mode.after.choice.logic.mode, "any")
+  choice.logic.mode = "all"
+  after.variables[2].options.reverse()
+  choice.logic.effects[1].value = 0
+  const [value] = revisionImpact(before, after)
+  assert.equal(value.before.effect, value.after.effect)
+  assert.equal(value.before.choice.logic.effects[1].value, 1)
+  assert.equal(value.after.choice.logic.effects[1].value, 0)
+})
+
 test("replacing a choice with identical content but a new ID records removal and addition", () => {
   const { before, after, scene } = versions()
   scene.choices[0].id = "platform"

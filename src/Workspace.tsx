@@ -22,6 +22,7 @@ import {
   PanelLeft,
   FileText,
   Workflow,
+  Variable as StateSymbol,
   Users,
   Play,
   Download,
@@ -57,7 +58,8 @@ import {
   type Character,
 } from "./model"
 import { Icon, Popup, Menu, type Item } from "./ui"
-import { CharacterDialog, ChoiceDialog, ExportDialog, NameDialog, Settings } from "./dialogs"
+import { Variables, ChoiceWithVariables } from "./Variables"
+import { CharacterDialog, ExportDialog, NameDialog, Settings } from "./dialogs"
 import { Library } from "./Library"
 import { History, Checks, Playback, Reading } from "./Review"
 import { Script, type ScriptAction } from "./Script"
@@ -177,6 +179,7 @@ export function Workspace({ initial, open, settings }: Props) {
     window.addEventListener("resize", resize)
     return () => window.removeEventListener("resize", resize)
   }, [])
+  const [variableId, selectVariable] = useState("")
   const [flyout, setFlyout] = useState<"left" | "right">()
   useEffect(() => setFlyout(undefined), [width])
   const scene =
@@ -347,6 +350,7 @@ export function Workspace({ initial, open, settings }: Props) {
         setPage("script")
         configure({ bottom: true, dock: "flags" })
         break
+      case "variables":
       case "structure":
       case "script":
       case "map":
@@ -503,7 +507,7 @@ export function Workspace({ initial, open, settings }: Props) {
         item("redo", <Redo2 />, !canRedo),
         item("search", <Search />),
         item("replace"),
-        item("rename"),
+        item("rename", undefined, page === "variables"),
       ],
     ],
     [
@@ -512,7 +516,7 @@ export function Workspace({ initial, open, settings }: Props) {
         item("newScene"),
         item("newGroup"),
         item("newCharacter"),
-        item("newChoice", undefined, !!currentGroup),
+        item("newChoice", undefined, !!currentGroup || page === "variables"),
       ],
     ],
     [
@@ -521,6 +525,7 @@ export function Workspace({ initial, open, settings }: Props) {
         item("script"),
         item("structure"),
         item("map"),
+        item("variables"),
         item("dialogue"),
         item("characters"),
         item("storylines"),
@@ -691,6 +696,7 @@ export function Workspace({ initial, open, settings }: Props) {
                 ["structure", <FolderTree />],
                 ["storylines", <Layers3 />],
                 ["map", <Workflow />],
+                ["variables", <StateSymbol />],
                 ["characters", <Users />],
                 ["locations", <MapPinned />],
                 ["dialogue", <Table2 />],
@@ -777,6 +783,18 @@ export function Workspace({ initial, open, settings }: Props) {
                     go={go}
                     play={play}
                     create={(id) => setDialog({ kind: "addToStory", id })}
+                  />
+                ) : page === "variables" ? (
+                  <Variables
+                    project={project}
+                    change={change}
+                    go={go}
+                    selected={variableId}
+                    select={selectVariable}
+                    edit={(id, value) => {
+                      choose(id)
+                      setDialog({ kind: "choice", value })
+                    }}
                   />
                 ) : page === "assets" ? (
                   <AssetLibrary
@@ -1083,13 +1101,13 @@ export function Workspace({ initial, open, settings }: Props) {
         </Popup>
       )}
       {typeof dialog === "object" && dialog.kind === "choice" && (
-        <ChoiceDialog
+        <ChoiceWithVariables
           value={dialog.value}
           target={dialog.target}
           scene={scene}
           project={project}
           close={close}
-          save={(c, created) => {
+          save={(c, created, base) => {
             const choices = scene.choices.filter((o) => o.id !== dialog.value?.id)
             if (c)
               choices.splice(
@@ -1097,8 +1115,8 @@ export function Workspace({ initial, open, settings }: Props) {
                 0,
                 c,
               )
+            const linked = { ...base, scenes: scenes.map((s) => (s === scene ? { ...s, choices } : s)) }
             if (created) {
-              const linked = { ...project, scenes: scenes.map((s) => (s === scene ? { ...s, choices } : s)) }
               const at = project.outline && locate(project.outline, { type: "scene", id: scene.id })
               const result =
                 at && project.outline
@@ -1110,7 +1128,7 @@ export function Workspace({ initial, open, settings }: Props) {
               if (result === linked)
                 throw { code: scenes.length >= sceneLimit ? "sceneLimitReached" : "invalid" }
               change(result)
-            } else update({ choices })
+            } else change(linked)
             close()
           }}
         />

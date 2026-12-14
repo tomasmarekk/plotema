@@ -9,7 +9,8 @@ export type SceneNode = Box & { scene: Scene; index: number; ports: number[] }
 export const nodeWidth = 212
 export const headerHeight = 38
 export const scriptWidth = 354
-export const rowHeight = (c: Choice) => (c.condition || c.effect ? 44 : 28)
+export const rowHeight = (c: Choice) =>
+  c.condition || c.effect || c.logic?.tests.length || c.logic?.effects.length ? 44 : 28
 
 export type BoundaryLink = {
   direction: "incoming" | "outgoing"

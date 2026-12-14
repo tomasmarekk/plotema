@@ -161,7 +161,7 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
                               x2={target.pin.x * 100}
                               y2={target.pin.y * 100}
                               className={s === active || target === active ? "active" : ""}
-                              strokeDasharray={c.condition ? "3 4" : undefined}
+                              strokeDasharray={c.condition || c.logic?.tests.length ? "3 4" : undefined}
                               vectorEffect="non-scaling-stroke"
                             />
                           )

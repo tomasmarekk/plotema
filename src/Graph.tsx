@@ -1,3 +1,4 @@
+import { choiceLabels, variableIndex } from "./stateModel"
 import {
   memo,
   useEffect,
@@ -408,6 +409,8 @@ export function Graph(props: Props) {
 function ScopedGraph(props: Props) {
   const { compact, project, selected, select, edit, add } = props
   const t = useT()
+  const vars = useMemo(() => variableIndex(project.variables), [project.variables])
+  const rules = (choice: Choice) => choiceLabels(choice, vars, t)
   const [local, setLocal] = useState("")
   const [fold, setFold] = useState(false)
   const [picker, show] = useState<
@@ -626,7 +629,13 @@ function ScopedGraph(props: Props) {
           close={close}
           rows={map.nodes.get(picker.source)?.links.get(picker.id) ?? []}
           text={({ source, target, choice }) =>
-            [sceneName(source), sceneName(target), choice.label, choice.condition, choice.effect].join(" ")
+            [
+              sceneName(source),
+              sceneName(target),
+              choice.label,
+              rules(choice).condition,
+              rules(choice).effect,
+            ].join(" ")
           }
           render={({ source, target, choice }) => (
             <div key={choice.id} className="graph-link-option">
@@ -647,8 +656,8 @@ function ScopedGraph(props: Props) {
                   <small>
                     {[
                       choice.label || t("continue"),
-                      choice.condition && t("condition") + " " + choice.condition,
-                      choice.effect && t("effect") + " " + choice.effect,
+                      rules(choice).condition && t("condition") + " " + rules(choice).condition,
+                      rules(choice).effect && t("effect") + " " + rules(choice).effect,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -689,8 +698,8 @@ function ScopedGraph(props: Props) {
               sceneName(source),
               sceneName(target),
               choice.label,
-              choice.condition,
-              choice.effect,
+              rules(choice).condition,
+              rules(choice).effect,
             ].join(" ")
           }
           render={({ direction, source, target, choice }) => {
@@ -713,8 +722,8 @@ function ScopedGraph(props: Props) {
                       {[
                         t(direction),
                         choice.label || t("continue"),
-                        choice.condition && t("condition") + " " + choice.condition,
-                        choice.effect && t("effect") + " " + choice.effect,
+                        rules(choice).condition && t("condition") + " " + rules(choice).condition,
+                        rules(choice).effect && t("effect") + " " + rules(choice).effect,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -765,6 +774,7 @@ function SceneGraph({
 }) {
   const t = useT(),
     labels = useGraphLabels()
+  const vars = useMemo(() => variableIndex(project.variables), [project.variables])
   const [positions, place] = useState(() => {
     try {
       return parsePositions(localStorage.getItem(key))
@@ -1188,7 +1198,7 @@ function SceneGraph({
                         d={d}
                         className="graph-wire"
                         markerEnd={"url(#" + marker + ")"}
-                        strokeDasharray={choice.condition ? "5 4" : undefined}
+                        strokeDasharray={choice.condition || choice.logic?.tests.length ? "5 4" : undefined}
                       />
                       <path
                         d={d}
@@ -1326,6 +1336,7 @@ function SceneGraph({
                         />
                       )}
                       {s.choices.map((c) => {
+                        const { condition, effect } = choiceLabels(c, vars, t)
                         const destination = slice.lookup.get(c.target)
                         const external = destination && !byId.has(c.target)
                         const target = destination?.scene.title ?? c.target
@@ -1333,8 +1344,8 @@ function SceneGraph({
                           (c.label || t("continue")) +
                           " → " +
                           target +
-                          (c.condition ? " · " + t("condition") + " " + c.condition : "") +
-                          (c.effect ? " · " + t("effect") + " " + c.effect : "")
+                          (condition ? " · " + t("condition") + " " + condition : "") +
+                          (effect ? " · " + t("effect") + " " + effect : "")
                         const choice = (
                           <Button
                             key={c.id}
@@ -1349,17 +1360,17 @@ function SceneGraph({
                             <span className="ellipsis" title={title}>
                               {c.label || t("continue")}
                             </span>
-                            {(c.condition || c.effect) && (
+                            {(condition || effect) && (
                               <span className="graph-rules ellipsis" title={title}>
-                                {c.condition && (
+                                {condition && (
                                   <span>
-                                    {t("condition")} {c.condition}
+                                    {t("condition")} {condition}
                                   </span>
                                 )}
-                                {c.condition && c.effect && " · "}
-                                {c.effect && (
+                                {condition && effect && " · "}
+                                {effect && (
                                   <span>
-                                    {t("effect")} {c.effect}
+                                    {t("effect")} {effect}
                                   </span>
                                 )}
                               </span>

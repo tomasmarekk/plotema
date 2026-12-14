@@ -1,3 +1,4 @@
+import { choiceLabels, variableIndex } from "./stateModel"
 import { useState, type CSSProperties } from "react"
 import { Button, Disclosure } from "@heroui/react"
 import {
@@ -24,10 +25,12 @@ type Props = Pick<ScriptProps, "scene" | "project" | "change" | "choice" | "go" 
 export function Branches({ project, scene, choice, update, change, go, character }: Props) {
   const t = useT()
   if (!scene.choices.length) return null
+  const vars = variableIndex(project.variables)
   const targets = new Map(project.scenes.map((s) => [s.id, s]))
   return (
     <div className="branch-list">
       {scene.choices.map((c, index) => {
+        const { condition, effect } = choiceLabels(c, vars, t)
         const target = targets.get(c.target)
         if (!target) return null
         const label = c.label || t("continue")
@@ -46,16 +49,16 @@ export function Branches({ project, scene, choice, update, change, go, character
                       <span className="branch-number">{number(index)}</span>
                       <span className="branch-caption">
                         <strong>{label}</strong>
-                        {(c.condition || c.effect) && (
+                        {(condition || effect) && (
                           <span className="branch-flags">
-                            {c.condition && (
+                            {condition && (
                               <code>
-                                {t("condition")} {c.condition}
+                                {t("condition")} {condition}
                               </code>
                             )}
-                            {c.effect && (
+                            {effect && (
                               <code>
-                                {t("effect")} {c.effect}
+                                {t("effect")} {effect}
                               </code>
                             )}
                           </span>

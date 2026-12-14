@@ -12,7 +12,7 @@ The first launch opens **The Last Signal**, an editable short story with two end
 2. Open **Storylines** to see where several arcs meet in one scene. Add a beat without a scene, assign it later and rearrange it in **Beat order**. Moving a beat leaves the playback order intact.
 3. Scroll to **Choices** in the opening scene. Expand both choices and edit a response directly. Use the pencil to change the destination, label, condition or effect. A paragraph menu can split a scene and move the remaining blocks and outgoing choices together.
 4. Switch to **Story map** to connect scenes or adjust their layout. In **Locations**, place a scene on a map image. The paths on the map follow your choices.
-5. Press **Play** and choose **Check the logbook**. Continue to **Footsteps Below**. Compare the available responses with the route through **Answer the call**. **Inspect path** explains the flags, including choices that are unavailable. Read and export just the route you took.
+5. Press **Play** and choose **Check the logbook**. Continue to **Footsteps Below**. Compare the available responses with the route through **Answer the call**. **Inspect path** shows the values changed by each choice and explains why other choices are unavailable. Read and export just the route you took.
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
 
@@ -27,6 +27,15 @@ Drag a row onto a group to put it inside, or to the upper or lower edge to place
 - **Set as start** changes where **Play** begins. Moving a chapter preserves the entry scene and all choice destinations. Deleting the entry scene makes the first remaining scene the new starting point.
 
 Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline. To preserve the full structure when transferring work, use JSON or a portable project.
+
+## Writing and testing a branch
+
+1. Open **Variables** and add an integer named Trust with a minimum of 0, maximum of 5 and initial value of 0. Use a switch for facts such as whether a door is open. Use a list for named alternatives such as the source of a clue.
+2. Edit a choice in the script or story map. Under **Effects**, add 2 to Trust. In a later scene, make one response require Trust of at least 2. Choose whether all conditions or any one of them must hold. An existing flag requirement must also hold.
+3. Press **Play**, open **Inspect path** and take the first choice. Check the last change and compare the required and actual values of any unavailable responses. Select an earlier step to rewind. **Initial values** lets you try a different starting state for this run. **Restore defaults** resets the form. **Apply and restart** replays from the same starting scene with the selected values.
+4. Return to **Variables** to find every use of Trust. Open a scene or edit its choice directly. Rename the variable without breaking its references. Remove those references before deleting the variable or changing its type.
+
+An addition stops at the variable's minimum or maximum. Each choice can change a given variable once. The sample project uses Trust, Evidence and Lamp lit on two routes through the lighthouse. A new project starts without any declarations. JSON and portable project files preserve editable rules. Fountain, FDX and CSV include readable descriptions.
 
 ## Desktop development
 

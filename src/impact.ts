@@ -1,4 +1,6 @@
-import type { Kind, LineMeta, Project } from "./model"
+import type { Translate } from "./i18n"
+import type { Choice, Kind, LineMeta, Project, RuleEffect, RuleTest } from "./model"
+import { choiceLabels, variableIndex } from "./stateModel.ts"
 
 type Translation = NonNullable<LineMeta["translations"]>[string]
 
@@ -23,6 +25,7 @@ export interface RevisionLine {
   direction?: string
   destinationId?: string
   destination?: string
+  choice?: Choice
   condition?: string
   effect?: string
 }
@@ -72,8 +75,7 @@ function index(project: Project) {
         text: c.label,
         destinationId: c.target,
         destination: titles.get(c.target),
-        condition: c.condition,
-        effect: c.effect,
+        choice: c,
       })
     })
   })
@@ -117,9 +119,33 @@ function sharedOrder(lines: Map<string, RevisionLine>, other: Map<string, Revisi
   return positions
 }
 
-export function revisionImpact(before: Project, after: Project): LineChange[] {
+// Compare the saved rules directly. Display labels can change on a rename,
+// and two different variable IDs can display the same name across revisions.
+function sameSteps(a: (RuleTest | RuleEffect)[] = [], b: (RuleTest | RuleEffect)[] = []) {
+  return (
+    a.length === b.length &&
+    a.every(
+      ({ variable, op, value }, i) => variable === b[i].variable && op === b[i].op && value === b[i].value,
+    )
+  )
+}
+
+function sameRules(a?: Choice, b?: Choice) {
+  if (a === b) return true
+  return (
+    a?.condition === b?.condition &&
+    a?.effect === b?.effect &&
+    a?.logic?.mode === b?.logic?.mode &&
+    sameSteps(a?.logic?.tests, b?.logic?.tests) &&
+    sameSteps(a?.logic?.effects, b?.logic?.effects)
+  )
+}
+
+export function revisionImpact(before: Project, after: Project, t?: Translate): LineChange[] {
   const old = index(before),
     current = index(after)
+  const beforeVariables = variableIndex(before.variables)
+  const afterVariables = variableIndex(after.variables)
   const oldOrder = sharedOrder(old, current),
     newOrder = sharedOrder(current, old)
   const changes: LineChange[] = []
@@ -137,12 +163,14 @@ export function revisionImpact(before: Project, after: Project): LineChange[] {
     const sourceChanged =
       content ||
       a?.destinationId !== b?.destinationId ||
-      a?.condition !== b?.condition ||
-      a?.effect !== b?.effect ||
+      !sameRules(a?.choice, b?.choice) ||
       a?.sceneId !== b?.sceneId ||
       oldOrder.get(id) !== newOrder.get(id)
     const translations = changedTranslations(a?.translations, b?.translations)
     if (!sourceChanged && !translations.length) continue
+    // Resolve only the changed choices, using each revision's own vocabulary.
+    if (a?.choice) Object.assign(a, choiceLabels(a.choice, beforeVariables, t))
+    if (b?.choice) Object.assign(b, choiceLabels(b.choice, afterVariables, t))
     changes.push({
       id,
       status: !a ? "added" : !b ? "removed" : "edited",

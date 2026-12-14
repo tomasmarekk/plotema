@@ -1,3 +1,4 @@
+import { choiceLabels, variableIndex } from "./stateModel.ts"
 import {
   canAddScene,
   excludeScene,
@@ -90,7 +91,33 @@ export interface Block {
   speaker: string
   text: string
 }
+export interface Variable {
+  id: string
+  name: string
+  description: string
+  kind: "number" | "switch" | "enum"
+  initial: number
+  min?: number
+  max?: number
+  options?: string[]
+}
+export interface RuleTest {
+  variable: string
+  op: "eq" | "ne" | "gt" | "ge" | "lt" | "le"
+  value: number
+}
+export interface RuleEffect {
+  variable: string
+  op: "set" | "add" | "toggle"
+  value: number
+}
+export interface ChoiceLogic {
+  mode: "all" | "any"
+  tests: RuleTest[]
+  effects: RuleEffect[]
+}
 export interface Choice {
+  logic?: ChoiceLogic
   id: string
   label: string
   target: string
@@ -139,6 +166,7 @@ export interface OutlineGroup {
 }
 export type OutlineItem = OutlineGroup | { type: "scene"; id: string }
 export interface Project extends Summary {
+  variables?: Variable[]
   outline?: OutlineItem[]
   startSceneId?: string
   storylines?: Storyline[]
@@ -157,7 +185,15 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
-  "structure" | "script" | "map" | "characters" | "storylines" | "locations" | "assets" | "dialogue"
+  | "variables"
+  | "structure"
+  | "script"
+  | "map"
+  | "characters"
+  | "storylines"
+  | "locations"
+  | "assets"
+  | "dialogue"
 export const uid = () => crypto.randomUUID()
 export const number = (i: number) => String(i + 1).padStart(2, "0")
 export const palette = ["#9ab9fc", "#f0b68a", "#84cebe", "#c5a6eb", "#dd96af", "#c3cf83"]
@@ -211,6 +247,7 @@ export function search(project: Project, query: string) {
       for (let i = start; i < start + count; i++) grouped.add(project.scenes[i].id)
     }
   }
+  const vars = variableIndex(project.variables)
   return project.scenes.filter(
     (s) =>
       grouped.has(s.id) ||
@@ -223,7 +260,10 @@ export function search(project: Project, query: string) {
           speakers.has(b.meta?.listener ?? "") ||
           [b.meta?.tags, b.meta?.assignee, b.meta?.direction].some((v) => v && match(v)),
       ) ||
-      s.choices.some((c) => [c.id, c.label, c.condition, c.effect].some(match)),
+      s.choices.some((c) => {
+        const { condition, effect } = choiceLabels(c, vars)
+        return [c.id, c.label, condition, effect].some(match)
+      }),
   )
 }
 

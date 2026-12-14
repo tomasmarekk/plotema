@@ -14,9 +14,12 @@ import {
   type Format,
   type Project,
   type Scene,
+  type Variable,
 } from "./model"
 import { bundle } from "./media"
 import { canAddScene, sceneLimit, validTitle } from "./outline"
+import { RuleEditor } from "./RuleEditor"
+import { validLogic } from "./stateModel"
 import { Field, Picker, Popup } from "./ui"
 
 type Close = { close: () => void }
@@ -64,8 +67,10 @@ export function ChoiceDialog({
   save,
   close,
   target,
+  createVariable,
 }: {
   target?: string
+  createVariable?: (created: (variable: Variable) => void) => void
   value?: Choice
   scene: Scene
   project: Project
@@ -86,14 +91,18 @@ export function ChoiceDialog({
   const validDestination = creating
     ? !atLimit && validTitle(title)
     : project.scenes.some((s) => s.id === draft.target)
-  const patch = (p: Partial<Choice>) => set({ ...draft, ...p })
+  const patch = (p: Partial<Choice>) => set((current) => ({ ...current, ...p }))
   const valid = (str: string) => !str.trim() || /^!?[\p{L}\p{N}_.-]+$/u.test(str.trim())
+  const variables = project.variables ?? []
+  const canSave =
+    validDestination && valid(draft.effect) && valid(draft.condition) && validLogic(variables, draft.logic)
   return (
     <Popup
+      wide
       title={t(value ? "editChoice" : "newChoice")}
       close={close}
       submit={() => {
-        if (!validDestination) return
+        if (!canSave) return
         const created = creating ? { ...makeScene(title.trim()), section: scene.section } : undefined
         if (created && !canAddScene(project, created)) return
         save(
@@ -107,7 +116,7 @@ export function ChoiceDialog({
           created,
         )
       }}
-      disabled={!validDestination || !valid(draft.effect) || !valid(draft.condition)}
+      disabled={!canSave}
     >
       <Field
         label={t("choiceLabel")}
@@ -116,46 +125,56 @@ export function ChoiceDialog({
         focus
         hint={t("continue")}
       />
-      <ComboBox
-        fullWidth
-        value={draft.target || null}
-        defaultItems={options}
-        onChange={(id) => patch({ target: String(id ?? "") })}
-      >
-        <Label>{t("target")}</Label>
-        <ComboBox.InputGroup>
-          <Input />
-          <ComboBox.Trigger>
-            <ChevronDown size={16} />
-          </ComboBox.Trigger>
-        </ComboBox.InputGroup>
-        <ComboBox.Popover>
-          <ListBox<{ id: string; name: string }>>
-            {(item) => (
-              <ListBox.Item id={item.id} textValue={item.name}>
-                {item.name}
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
-            )}
-          </ListBox>
-        </ComboBox.Popover>
-      </ComboBox>
+      <div className="choice-destination">
+        <ComboBox
+          fullWidth
+          value={draft.target || null}
+          defaultItems={options}
+          onChange={(id) => patch({ target: String(id ?? "") })}
+        >
+          <Label>{t("target")}</Label>
+          <ComboBox.InputGroup>
+            <Input />
+            <ComboBox.Trigger>
+              <ChevronDown size={16} />
+            </ComboBox.Trigger>
+          </ComboBox.InputGroup>
+          <ComboBox.Popover>
+            <ListBox<{ id: string; name: string }>>
+              {(item) => (
+                <ListBox.Item id={item.id} textValue={item.name}>
+                  {item.name}
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              )}
+            </ListBox>
+          </ComboBox.Popover>
+        </ComboBox>
+        {!creating && !atLimit && (
+          <Button size="sm" variant="tertiary" onPress={() => patch({ target: "+" })}>
+            + {t("newScene")}
+          </Button>
+        )}
+      </div>
       {atLimit ? (
         <small>{t("sceneLimitReached")}</small>
       ) : creating ? (
         <Field required label={t("title")} value={title} change={name} />
-      ) : (
-        <Button size="sm" variant="tertiary" onPress={() => patch({ target: "+" })}>
-          + {t("newScene")}
-        </Button>
-      )}
-      <div className="pair">
+      ) : null}
+      <div className="pair choice-flags">
         <Field label={t("condition")} value={draft.condition} change={(condition) => patch({ condition })} />
         <Field label={t("effect")} value={draft.effect} change={(effect) => patch({ effect })} />
       </div>
       <small>{t("logicHint")}</small>
+      <RuleEditor
+        variables={variables}
+        logic={draft.logic}
+        hasFlag={!!draft.condition.trim()}
+        change={(logic) => patch({ logic })}
+        createVariable={createVariable}
+      />
       {value && (
-        <Button variant="ghost" className="danger" onPress={() => save(null)}>
+        <Button size="sm" variant="ghost" className="danger" onPress={() => save(null)}>
           <Trash2 />
           {t("delete")}
         </Button>

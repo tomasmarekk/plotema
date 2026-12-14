@@ -1,3 +1,4 @@
+import { choiceLabels, variableIndex } from "./stateModel.ts"
 import type { Block, Project, Scene, LineMeta } from "./model"
 
 function cue(blocks: Block[], index: number) {
@@ -64,6 +65,7 @@ export function lookup(project: Project, query: string, sensitive: boolean, repl
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const pattern = new RegExp(escaped, sensitive ? "gu" : "giu")
   const has = (value?: string) => value && value.search(pattern) !== -1
+  const vars = variableIndex(project.variables)
   const cast = new Map(project.characters.map((c) => [c.id, c.name]))
   for (const s of project.scenes) {
     const add = (field: Match["field"], source: string, block?: Block, replaceable = false) => {
@@ -93,9 +95,11 @@ export function lookup(project: Project, query: string, sensitive: boolean, repl
       )
         add("text", b.text, b)
     }
-    for (const c of s.choices)
-      if ([c.id, c.label, c.condition, c.effect].some(has))
-        add("choices", [c.label, c.condition, c.effect].filter(Boolean).join(" · "))
+    for (const c of s.choices) {
+      const { condition, effect } = choiceLabels(c, vars)
+      if ([c.id, c.label, condition, effect].some(has))
+        add("choices", [c.label, condition, effect].filter(Boolean).join(" · "))
+    }
   }
   return matches
 }

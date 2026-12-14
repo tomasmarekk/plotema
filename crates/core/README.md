@@ -41,6 +41,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
+| `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
+| `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
 | `worldCsv` | `project`, optional `ids` array of world entry IDs | UTF-8 spreadsheet of selected world entries |
 | `translations` | `project`, `text` containing a returned locale CSV | Read-only preview with `locale` and ordered `rows` |
@@ -427,6 +429,16 @@ A successful batch creates one script revision. It preserves all other metadata,
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
 
+## Screenplay layout
+
+An optional project `titlePage` holds `credit`, `authors`, `source`, `draftDate`, `contact` and `notes` as strings up to 512 characters each. All fields are shared with project members. API clients must remove private fields, especially `contact`, from the copy submitted for export. The encoders include supplied title details. The project title provides the title of the screenplay.
+
+Scenes can have a `productionNumber` matching `[A-Za-z0-9][A-Za-z0-9._-]{0,15}`. These strings are unique ignoring ASCII case. A scene with `omitted: true` requires a number. The screenplay writers use a placeholder in its place. The project, graph, CSV and production workflows retain the scene. Both scenes and blocks accept `pageBreakBefore: true`.
+
+For both print commands, set `paper` to `letter` or `a4`. Set `includeTitle` and `showNumbers` independently. If any production numbers are present in the submitted project, unnumbered scenes have no labels. Otherwise numbering starts at `firstSceneNumber` or 1. The layout uses PDF points, with the origin at the top left. Each line provides its text, kind, horizontal position and vertical baseline. Body lines may carry zero-based scene and block indices into the submitted project. Page zero is the optional title sheet. Script pages begin at one.
+
+Omit `pages` for the whole document. Otherwise supply a nonempty, strictly increasing list of included page numbers. Selecting pages preserves their numbering. Fonts and bookmarks are built from the selection. Layout is limited to 2,000 script pages, 125,000 body lines and 12 MiB of laid-out body text. Unsupported glyphs return `spGlyphs`. A PDF exceeding 32 MiB returns `spTooLarge`. Neither command saves a revision.
+
 ## File exchange
 
 | Format | Direction | Scope |
@@ -438,9 +450,9 @@ Plans allow 2,000 reads. Each plan, performer packet and session log has an inde
 
 CSV `condition` and `effect` columns and screenplay branch notes use variable names, option labels and the switch labels `on` and `off`. Legacy flag strings are preserved. These annotations are intended for readers. JSON retains the editable rule definitions.
 
-The two screenplay formats use editorial notes for branches. Import links scenes sequentially. Original working notes stay out of these exports. Keep a JSON copy for round trips. Advanced typography, pagination, production revisions, concurrent dialogue layout and full title pages are outside the current interchange subset. Review the [Fountain syntax](https://fountain.io/syntax/) and [Final Draft's compatibility guidance](https://kb.finaldraft.com/hc/en-us/articles/15575076862228-Can-Final-Draft-import-a-file-written-in-a-Fountain-based-screenwriting-program). The test suite verifies the parser and writer together. Interoperability with a running Final Draft installation remains unverified.
+The two screenplay formats use editorial notes for branches. Import links scenes sequentially. Original working notes stay out of these exports. Keep a JSON copy for round trips. The formats carry title fields, production numbers, omitted headings and manual page breaks. Fountain uses standalone `===` lines. FDX uses `StartsNewPage` on paragraphs. Unlabelled FDX title fields are inferred from alignment and common credit lines. Advanced typography, automatic pagination, production revisions, simultaneous dialogue and exact title page positioning are outside the interchange subset. Review the [Fountain syntax](https://fountain.io/syntax/) and [Final Draft's compatibility guidance](https://kb.finaldraft.com/hc/en-us/articles/15575076862228-Can-Final-Draft-import-a-file-written-in-a-Fountain-based-screenwriting-program). The test suite verifies the parser and writer together. Interoperability with a running Final Draft installation remains unverified.
 
-For a contiguous range in Fountain or FDX, pass a valid project containing just those scenes and set `firstSceneNumber` to the original starting ordinal, an integer from 1 through 10,000. For example, a value of 9 gives the first two headings [Fountain numbers](https://fountain.io/syntax/#scene-headings) `#09#` and `#10#` or [FDX paragraph attributes](https://pkg.go.dev/github.com/LaPingvino/lexington/fdx#Paragraph) `Number="09"` and `Number="10"`. This replaces an existing Fountain number at the end of the heading in the exported text. Omit the option to keep the original heading text without adding numbers.
+For a contiguous range without production numbers in Fountain or FDX, pass a valid project containing just those scenes and set `firstSceneNumber` to the original starting ordinal, an integer from 1 through 10,000. For example, a value of 9 gives the first two headings [Fountain numbers](https://fountain.io/syntax/#scene-headings) `#09#` and `#10#` or [FDX paragraph attributes](https://pkg.go.dev/github.com/LaPingvino/lexington/fdx#Paragraph) `Number="09"` and `Number="10"`. This replaces an existing Fountain number at the end of the heading in the exported text. Omit the option to keep the original heading text without adding numbers.
 
 With `lineIds` present the CSV includes only those dialogue blocks, once each, in outline order. An empty array yields only a header. An unknown ID or a non-dialogue ID rejects the request. The direction field combines the immediately preceding parenthetical and the block's own direction. Supplying `locale` adds `locale`, `translation` and `translation_status` columns while preserving the original text. A blank or absent translation is marked `missing`. Choices have no translation fields in the current model.
 

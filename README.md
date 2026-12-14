@@ -40,6 +40,16 @@ Drag a row onto a group to put it inside, or to the upper or lower edge to place
 
 Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline. To preserve the full structure when transferring work, use JSON or a portable project.
 
+## Preparing a screenplay
+
+Choose **File → Screenplay setup**. Give a scene a production number such as `010A`. **Fill gaps** keeps existing numbers and assigns the rest. The editor marks assigned numbers with `#` so they remain distinct from row positions as scenes move. **Renumber all** changes labels across the entire script, including rows hidden by a search. Review the changes, then save them together. A scene marked **Omitted** keeps its number and original text in the project. Its screenplay heading becomes `OMITTED` and its contents stay out of the screenplay. Playback, discussion, recording, CSV and project backups still use the original scene.
+
+Use **Start on new page** on a scene or **Insert page break** in a paragraph's actions. Automatic breaks can change after edits. Page numbers are calculated for the current selection and paper size each time.
+
+The **Title page** tab holds credits, authors, source, draft date, contact and notes. Anyone with project access can read these fields. The contact is excluded by default from PDF, Fountain and FDX output in the editor. Choose **Include contact details** for an individual export. Project backups include every field.
+
+Open **File → Page preview** for the whole script, or **Read → Page preview** for a group, range or playback path. Choose Letter or A4, then check **All pages**, **Title page only** or a **Page range** such as `1–3, 5`. A range uses script pages only and preserves their printed numbers. Select a scene in the preview outline, then use the pencil to open that scene in the editor. Use **Save PDF** for a searchable copy with scene bookmarks. If the embedded fonts cannot represent a character, print from a browser with a compatible local font.
+
 ## Building a world
 
 Open **World** to keep a project database of objects, organizations, events or other concepts. **New template** can start from a preset or a blank form. Add short text, long text, integer, switch and list fields. Names and list labels can change without rewriting entries. Clear any values that use a field or list option before removing it.
@@ -147,7 +157,8 @@ Drafts, issued sessions and take logs are workspace data accessible to project e
 | --- | --- |
 | `.plotema` | Current project including the media it references. Use this to transfer work between machines. |
 | JSON | Project data, stable internal IDs, editorial notes and media references. The media bytes stay in the workspace. |
-| Fountain and FDX | Linear screenplay exchange. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
+| PDF | Selected pages with embedded fonts, scene bookmarks and the chosen title details. |
+| Fountain and FDX | Linear screenplay exchange with title details, scene numbers and manual breaks. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
 | CSV | Production data, cast reports or a translation batch. Review returned translations against source IDs and context before applying. |
 | Actor brief | A text file containing the selected public fields and the character's own dialogue. Check the preview for story spoilers. |
 
@@ -168,6 +179,7 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Alt+Up / Alt+Down | Move the focused scene or group among its siblings |
 | Ctrl+Alt+M | Comment on selected text or the active paragraph |
 | Ctrl+Enter | Play from the current scene or send a reply in Comments |
+| Ctrl+P | Preview screenplay pages |
 | Ctrl+S | Save immediately |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 
@@ -192,4 +204,4 @@ The browser tests need Node.js 24.7 or later for the test accounts. They use a f
 
 ## License
 
-[GNU Affero General Public License, version 3 only](LICENSE). Font notices are included for [Public Sans](public/licenses/public-sans.txt) and [Courier Prime](public/licenses/courier-prime.txt).
+[GNU Affero General Public License, version 3 only](LICENSE). Font notices are included for [Public Sans](public/licenses/public-sans.txt), [Courier Prime](public/licenses/courier-prime.txt) and [Droid Sans Fallback](public/licenses/droid-sans-fallback.txt).

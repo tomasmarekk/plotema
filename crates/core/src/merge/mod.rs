@@ -1,14 +1,14 @@
 //! Three-way reconciliation of an unsaved draft with a newer saved script.
 //! The caller supplies one draft. Both historical inputs are read from this
 //! workspace under the same authorization snapshot as the final write.
-mod approvals;
+pub(crate) mod approvals;
 mod dependencies;
 mod document;
 mod fields;
 mod order;
 
 use crate::{
-    Account,
+    Caller,
     Error::{Conflict as Stale, Invalid},
     Result, Store,
     model::Project,
@@ -178,7 +178,7 @@ impl Store {
         &self,
         action: &str,
         request: Request,
-        actor: Option<&Account>,
+        caller: Caller<'_>,
     ) -> Result<Value> {
         let Request {
             project: local,
@@ -215,7 +215,7 @@ impl Store {
             Ok(merged)
         });
         if apply {
-            return self.write(candidate?, Commit::Save, actor);
+            return self.write(candidate?, Commit::Merge(base.revision), caller);
         }
         let problem = candidate.as_ref().err().map(ToString::to_string);
         Ok(json!({

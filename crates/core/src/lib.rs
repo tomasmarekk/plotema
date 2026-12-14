@@ -3,7 +3,9 @@ mod access;
 mod assets;
 mod bible;
 mod graph;
+mod history;
 mod interchange;
+mod line_history;
 mod logic;
 mod merge;
 mod model;
@@ -69,6 +71,16 @@ impl Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
+// Only managed callers participate in ownership and media grants. Attribution
+// also applies to workspace-wide accounts, without changing their permissions.
+#[derive(Clone, Copy)]
+enum Caller<'a> {
+    Desktop,
+    Shared,
+    Named(&'a Account),
+    Managed(&'a Account),
+}
+
 fn parse<T: DeserializeOwned>(payload: Value) -> Result<T> {
     serde_json::from_value(payload).map_err(|_| Error::Invalid("Invalid request"))
 }
@@ -126,7 +138,7 @@ struct WorldCsv {
 }
 
 impl Store {
-    // Both entry points own their complete transaction. The first read fixes
+    // Each entry point owns its complete transaction. The first read fixes
     // the authorization snapshot, and writes reserve the SQLite lock before
     // even checking the workspace mode. No command handler begins a nested one.
     fn begin(&self, action: &str) -> Result<Transaction<'_>> {
@@ -136,6 +148,8 @@ impl Store {
             | "archive"
             | "unarchive"
             | "restore"
+            | "restoreText"
+            | "checkpointCreate"
             | "putAsset"
             | "reviewCreate"
             | "reviewReply"
@@ -152,17 +166,21 @@ impl Store {
     }
 
     pub fn call(&mut self, action: &str, payload: Value) -> Result<Value> {
+        self.unmanaged(action, payload, Caller::Desktop)
+    }
+
+    fn unmanaged(&self, action: &str, payload: Value, caller: Caller<'_>) -> Result<Value> {
         let tx = self.begin(action)?;
         self.require_unmanaged()?;
-        let value = self.dispatch(action, payload, None)?;
+        let value = self.dispatch(action, payload, caller)?;
         tx.commit()?;
         Ok(value)
     }
 
-    fn dispatch(&self, action: &str, payload: Value, actor: Option<&Account>) -> Result<Value> {
+    fn dispatch(&self, action: &str, payload: Value, caller: Caller<'_>) -> Result<Value> {
         match action {
-            "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, actor),
-            action if recording::handles(action) => self.recording(action, payload, actor),
+            "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
+            action if recording::handles(action) => self.recording(action, payload, caller),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),
@@ -173,6 +191,12 @@ impl Store {
                 Ok(json!(self.read(&request.id, request.revision)?))
             }
             "history" => self.history(&parse::<Reference>(payload)?.id),
+            "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
+            "lineHistory" => self.line_history(payload),
+            "restoreText" => {
+                let (project, source_revision) = self.restore_text(payload)?;
+                self.write(project, Commit::RestoreText(source_revision), caller)
+            }
             "restore" | "archive" | "unarchive" => {
                 let request: Reference = parse(payload)?;
                 let revision = request.revision.ok_or(Error::Invalid("Missing revision"))?;
@@ -189,13 +213,13 @@ impl Store {
                     },
                 )?;
                 let mode = match action {
-                    "restore" => Commit::Restore,
+                    "restore" => Commit::Restore(project.revision),
                     _ if project.revision != revision => return Err(Error::Conflict),
                     "archive" => Commit::Archive,
                     _ => Commit::Unarchive,
                 };
                 project.revision = revision;
-                self.write(project, mode, actor)
+                self.write(project, mode, caller)
             }
             "import" => {
                 let import: Import = parse(payload)?;
@@ -227,7 +251,7 @@ impl Store {
                 } = parse(payload)?;
                 project.validate()?;
                 match action {
-                    "save" => self.write(project, Commit::Save, actor),
+                    "save" => self.write(project, Commit::Save, caller),
                     "validate" => Ok(Value::Null),
                     "analyze" => Ok(graph::analyze(&project)),
                     "play" => {

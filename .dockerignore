@@ -14,11 +14,14 @@
 !crates/core/src/assets.rs
 !crates/core/src/bible.rs
 !crates/core/src/graph.rs
+!crates/core/src/history.rs
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fountain.rs
 !crates/core/src/interchange/mod.rs
 !crates/core/src/interchange/translations.rs
 !crates/core/src/lib.rs
+!crates/core/src/line_history.rs
+!crates/core/src/line_history/changes.rs
 !crates/core/src/logic.rs
 !crates/core/src/merge/approvals.rs
 !crates/core/src/merge/dependencies.rs
@@ -35,6 +38,8 @@
 !crates/core/src/world.rs
 !crates/core/tests/access.rs
 !crates/core/tests/bible.rs
+!crates/core/tests/history.rs
+!crates/core/tests/line_history.rs
 !crates/core/tests/logic.rs
 !crates/core/tests/merge.rs
 !crates/core/tests/merge_approvals.rs

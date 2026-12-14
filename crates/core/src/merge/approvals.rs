@@ -27,6 +27,30 @@ fn cue(block: &Block) -> &str {
     }
 }
 
+// Restoring words carries no approval of the replacement in the current
+// context. Leave unrelated statuses and the scene-wide default untouched.
+pub(crate) fn invalidate_words(block: &mut Block, scene_status: Status) {
+    let line = Line {
+        block,
+        cue: "",
+        scene_status,
+    };
+    let (status, pickup) = (line.approved(), line.recorded());
+    if status {
+        block.meta.get_or_insert_default().status = Some(Status::Review);
+    }
+    if pickup {
+        block.meta.get_or_insert_default().voice = Some(Voice::Pickup);
+    }
+    if let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut()) {
+        for translation in targets.values_mut() {
+            if matches!(translation.status, Status::Final) {
+                translation.status = Status::Review;
+            }
+        }
+    }
+}
+
 // Splits preserve block IDs. Match across the whole script, resetting the
 // preceding parenthetical at the start of each scene.
 fn index(project: &Project) -> HashMap<&str, Line<'_>> {

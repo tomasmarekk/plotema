@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use plotema_core::{Account, Role, Store};
+use plotema_core::{Account, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Semaphore, task::spawn_blocking};
@@ -327,7 +327,7 @@ async fn call(
 }
 
 impl Call {
-    fn execute_unmanaged(mut self, store: &mut Store, actor: Actor) -> Response {
+    fn execute_unmanaged(self, store: &mut Store, actor: Actor) -> Response {
         let action = self.action.as_str();
         if matches!(
             action,
@@ -339,50 +339,11 @@ impl Call {
                 "This command requires managed project access",
             );
         }
-        if let Actor::Named(user) = &actor
-            && user.role == Role::Reviewer
-        {
-            // Explicitly restrict the variants of list and get as well as action
-            // names. Ordinary get also serves old revisions and archived projects.
-            if action == "get"
-                && let Some(fields) = self.payload.as_object()
-                && fields.len() == 1
-                && let Some(id) = fields.get("id").and_then(Value::as_str)
-            {
-                return response(store.review_project(id));
-            }
-            let allowed = match action {
-                "list" => self.payload == json!({}) || self.payload == json!({"archived":false}),
-                "reviewList" | "reviewCreate" | "reviewReply" => true,
-                _ => false,
-            };
-            if !allowed {
-                return error(
-                    StatusCode::FORBIDDEN,
-                    "forbidden",
-                    "This action requires an editor",
-                );
-            }
-        }
-        if matches!(action, "reviewCreate" | "reviewReply" | "reviewUpdate") {
-            let Some(fields) = self.payload.as_object_mut() else {
-                return error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid",
-                    "Expected a review object",
-                );
-            };
-            match actor {
-                Actor::Shared => {
-                    fields.remove("authorId");
-                }
-                Actor::Named(user) => {
-                    fields.insert("author".into(), Value::String(user.display_name));
-                    fields.insert("authorId".into(), Value::String(user.username));
-                }
-            }
-        }
-        response(store.call(action, self.payload))
+        let account = match &actor {
+            Actor::Shared => None,
+            Actor::Named(user) => Some(user),
+        };
+        response(store.workspace_call(account, action, self.payload))
     }
 }
 

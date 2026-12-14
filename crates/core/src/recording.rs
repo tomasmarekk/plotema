@@ -1,7 +1,7 @@
 //! Recording desks belong to a workspace. An issued packet is immutable, even
 //! when the underlying script is changed, restored, archived or translated.
 use crate::{
-    Account,
+    Caller,
     Error::{Conflict, CorruptRecording as Corrupt, Invalid, NotFound, RecordingConflict},
     Result, Store,
     interchange::{check_size, csv_cell},
@@ -698,7 +698,7 @@ impl Store {
         &self,
         action: &str,
         mut payload: Value,
-        actor: Option<&Account>,
+        caller: Caller<'_>,
     ) -> Result<Value> {
         let fields = payload
             .as_object_mut()
@@ -847,7 +847,7 @@ impl Store {
                 }
                 let mut project = head(revision)?;
                 session.apply(self, &mut project, line_ids)?;
-                self.write(project, Commit::Save, actor)
+                self.write(project, Commit::Recording(session.summary.revision), caller)
             }
         }
     }

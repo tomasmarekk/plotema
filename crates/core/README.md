@@ -1,6 +1,6 @@
 # Plotema core
 
-The Tauri application and the self-hosted server use the same Rust commands. Local and unmanaged workspaces use `Store::call(action, payload)`. Servers with project permissions use `Store::managed_call(actor, accounts, action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. For projects with media, use the `.plotema` bundle in the application to transfer the referenced files alongside Plotema JSON.
+The Tauri application and the self-hosted server use the same Rust commands. Desktop workspaces use `Store::call(action, payload)`. Shared-password and workspace-wide account servers use `Store::workspace_call(account, action, payload)` with the authenticated account or `None` for a shared password. Servers with project permissions use `Store::managed_call(actor, accounts, action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. For projects with media, use the `.plotema` bundle in the application to transfer the referenced files alongside Plotema JSON.
 
 ## Command contract
 
@@ -17,7 +17,10 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `mergePreview` | Unsaved `project`, optional `latestRevision` and `resolutions` | Read-only three-way proposal with `revision`, `conflicts`, `notices`, `problem` and `result` |
 | `mergeApply` | Same unsaved `project`, reviewed `latestRevision` and all required `resolutions` | Validated saved project |
 | `validate` | `project` | `null` if the complete project meets model constraints. Leaves storage unchanged. |
-| `history` | `id` | Revision, title and timestamp for each snapshot, newest first |
+| `history` | `id` | Snapshots in descending revision order with title, timestamp, operation, author and optional source revision and checkpoint |
+| `checkpointCreate` | `id`, saved `revision`, `name`, optional `note`, `color` | Decorated history row. A second checkpoint for the same revision returns a conflict |
+| `lineHistory` | `id`, `lineId`, saved `revision`, optional exclusive `before` cursor | Newest changes first in `entries`, optional `nextBefore` for older entries |
+| `restoreText` | `id`, expected head `revision`, `lineId`, `fromRevision`, optional `locale` | New head with the selected wording and affected approvals updated |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
 | `reviewList` | `id`, optional last seen review version in `since` | `version`, current script `revision` and `threads` when needed |
@@ -47,6 +50,14 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Revision history
+
+The store writes the snapshot, its origin and line index in the same transaction. An account stamp captures the username and display name at save time. Desktop, shared-password and pre-upgrade saves use `desktop`, `shared` and `unknown` respectively. The account that files a checkpoint is recorded separately. Checkpoints label existing revisions and never advance the script head. A name supports up to 80 characters, notes up to 500. The available markers are `blue`, `mint`, `gold`, `rose` and `violet`. Project exports omit this workspace history.
+
+Line history follows a block or choice ID across scene boundaries. Each change includes its revision and categories, the locale tags whose wording changed, and the saved line if present. A client should join entries to history by revision and distinguish a change of wording from a move or approval. Keep the requested revision fixed across pages. Older databases may return an empty page with a continuation cursor while scanning unindexed snapshots.
+
+A text restore reads the source directly from the saved revision. It requires the same kind of line in the current draft. Restoring a translation affects only its locale. A cue change can also invalidate approvals on its following dialogue. A choice retains its current destination and rules. See the [history](tests/history.rs) and [line restore](tests/line_history.rs) integration tests.
 
 ## Merging concurrent edits
 

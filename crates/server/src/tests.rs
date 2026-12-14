@@ -503,6 +503,9 @@ async fn reviewers_only_see_current_unarchived_projects_and_cannot_run_other_com
     for action in [
         "save",
         "history",
+        "lineHistory",
+        "restoreText",
+        "checkpointCreate",
         "archive",
         "unarchive",
         "restore",
@@ -681,6 +684,10 @@ async fn managed_authorization_uses_the_session_and_rechecks_project_membership_
     }
     denied(edit("save", json!({"project":project}))).await;
     denied(edit("projectAccess", id.clone())).await;
+    for action in ["history", "lineHistory", "restoreText", "checkpointCreate"] {
+        denied(edit(action, id.clone())).await;
+        denied(review(action, id.clone())).await;
+    }
     denied(review("updateProjectAccess", update.clone())).await;
     ok(review(
         "reviewCreate",
@@ -709,8 +716,138 @@ async fn managed_authorization_uses_the_session_and_rechecks_project_membership_
         "editor"
     );
     denied(edit("archive", json!({"id":"a","revision":1}))).await;
+    ok(edit("history", id.clone())).await;
+    ok(edit(
+        "checkpointCreate",
+        json!({
+            "id":"a","revision":1,"name":"First assembly","note":"","color":"blue"
+        }),
+    ))
+    .await;
     denied(edit("projectAccess", id)).await;
     ok(edit("save", json!({"project":project}))).await;
+}
+
+#[tokio::test]
+async fn history_uses_verified_sessions_for_edits_restores_and_checkpoint_signatures() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared = app(tmp.path());
+    let named = team(tmp.path());
+    let (legacy, _) = sign_in(&shared, "", "", PASSWORD).await;
+    let (writer, _) = sign_in(&named, "", "writer", PASSWORD).await;
+    let shared_call = |action, payload| command(&legacy, "", action, payload);
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    let mut payload = script();
+    payload["project"]["scenes"][0]["blocks"] = json!([
+        {"id":"line","kind":"action","text":"The ship docks.","speaker":""}
+    ]);
+    let spoof = json!({"kind":"account","username":"admin","displayName":"Impostor"});
+    payload["author"] = spoof.clone();
+    payload["operation"] = json!("restore");
+    let first = read(send(&shared, shared_call("save", payload), StatusCode::OK).await).await;
+    let mut second = first.clone();
+    second["scenes"][0]["blocks"][0]["text"] = json!("The ship sails.");
+    let update = edit(
+        "save",
+        json!({"project":second,"author":spoof,"sourceRevision":1}),
+    );
+    send(&named, update, StatusCode::OK).await;
+    let checkpoint =
+        json!({"id":"a","revision":1,"name":"First","note":"Team review","color":"rose"});
+    let mut forged = checkpoint.clone();
+    forged["author"] = spoof;
+    send(
+        &named,
+        edit("checkpointCreate", forged),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    let mark = read(
+        send(
+            &named,
+            edit("checkpointCreate", checkpoint.clone()),
+            StatusCode::OK,
+        )
+        .await,
+    )
+    .await;
+    let author = json!({"kind":"account","username":"Writer","displayName":"Vera"});
+    assert_eq!(mark["operation"], "create");
+    assert_eq!(mark["author"], json!({"kind":"shared"}));
+    assert_eq!(mark["checkpoint"]["author"], author);
+    send(
+        &shared,
+        shared_call("checkpointCreate", checkpoint.clone()),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    let lookup = json!({"id":"a","lineId":"line","revision":2});
+    for (app, request) in [
+        (&shared, shared_call("lineHistory", lookup.clone())),
+        (&named, edit("lineHistory", lookup.clone())),
+    ] {
+        let response = read(send(app, request, StatusCode::OK).await).await;
+        assert_eq!(response["entries"][0]["line"]["text"], "The ship sails.");
+    }
+
+    // Attributing an edit to a workspace account must never grant it ownership
+    // when an administrator later enables per-project access.
+    let managed = managed(tmp.path());
+    let (admin, _) = sign_in(&managed, "", "admin", PASSWORD).await;
+    let (writer, _) = sign_in(&managed, "", "Writer", PASSWORD).await;
+    let manage = |action, payload| command(&admin, "admin", action, payload);
+    let limited = |action, payload| command(&writer, "Writer", action, payload);
+    let id = json!({"id":"a"});
+    let restore = json!({"id":"a","revision":2,"fromRevision":1,"lineId":"line"});
+    for (action, payload) in [
+        ("history", id.clone()),
+        ("lineHistory", lookup.clone()),
+        ("restoreText", restore.clone()),
+        ("checkpointCreate", checkpoint),
+    ] {
+        send(&managed, limited(action, payload), StatusCode::FORBIDDEN).await;
+    }
+    let ok = |request| send(&managed, request, StatusCode::OK);
+    let restored = read(ok(manage("restoreText", restore.clone())).await).await;
+    assert_eq!(restored["scenes"], first["scenes"]);
+    assert_eq!(restored["revision"], 3);
+    send(
+        &managed,
+        manage("restoreText", restore),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    let mut lookup = lookup;
+    lookup["revision"] = json!(3);
+    let events = read(ok(manage("lineHistory", lookup)).await).await;
+    assert_eq!(events["entries"][0]["revision"], 3);
+    let mark2 = read(
+        ok(manage(
+            "checkpointCreate",
+            json!({
+                "id":"a","revision":2,"name":"Departure","note":"","color":"gold"
+            }),
+        ))
+        .await,
+    )
+    .await;
+    let rows = read(ok(manage("history", id.clone())).await).await;
+    let administrator = json!({"kind":"account","username":"admin","displayName":"Alex"});
+    assert_eq!(rows.as_array().unwrap().len(), 3);
+    assert_eq!(rows[0]["author"], administrator);
+    assert_eq!(rows[0]["operation"], "restoreText");
+    assert_eq!(rows[0]["sourceRevision"], 1);
+    assert_eq!(rows[1], mark2);
+    assert_eq!(rows[1]["author"], author);
+    assert_eq!(rows[1]["operation"], "save");
+    assert!(rows[1].get("sourceRevision").is_none());
+    assert_eq!(rows[1]["checkpoint"]["author"], administrator);
+    assert_eq!(rows[2], mark);
+    ok(manage("archive", json!({"id":"a","revision":3}))).await;
+    ok(manage("history", id.clone())).await;
+    for action in ["lineHistory", "checkpointCreate", "restoreText"] {
+        send(&managed, manage(action, id.clone()), StatusCode::FORBIDDEN).await;
+    }
 }
 
 #[tokio::test]

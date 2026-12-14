@@ -1,0 +1,342 @@
+//! Sparse, revision-scoped history of blocks and choices. Snapshots remain
+//! authoritative for both display and restoration. Only changed identities,
+//! change categories and affected locale keys are indexed here.
+mod changes;
+
+use crate::{
+    Error::{Conflict, Corrupt, Invalid, NotFound},
+    Result, Store,
+    merge::approvals,
+    model::{Kind, MAX_BYTES, Project, Status, Translation, check_id, check_locale},
+    parse,
+};
+use changes::{REMOVED, delta, index, labels, moves};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+const PAGE: usize = 24;
+const MAX_SCANNED_LINES: usize = 150_000;
+
+pub(super) fn init(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS line_history_events (
+            id TEXT NOT NULL, line_id TEXT NOT NULL, revision INTEGER NOT NULL,
+            flags INTEGER NOT NULL, locales TEXT,
+            PRIMARY KEY(id,line_id,revision),
+            FOREIGN KEY(id,revision) REFERENCES revisions(id,revision)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS line_history_ranges (
+            id TEXT NOT NULL, first_revision INTEGER NOT NULL, last_revision INTEGER NOT NULL,
+            PRIMARY KEY(id,first_revision),
+            FOREIGN KEY(id,first_revision) REFERENCES revisions(id,revision),
+            FOREIGN KEY(id,last_revision) REFERENCES revisions(id,revision)
+        ) WITHOUT ROWID;",
+    )?;
+    Ok(())
+}
+
+pub(super) fn record(tx: &Connection, project: &Project, previous: Option<&Project>) -> Result<()> {
+    if previous.map_or(project.revision != 1, |p| {
+        p.id != project.id || p.revision.checked_add(1) != Some(project.revision)
+    }) {
+        return Err(Corrupt);
+    }
+    let old = previous.map(index).unwrap_or_default();
+    let new = index(project);
+    let moved = moves(project, &old);
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO line_history_events (id,line_id,revision,flags,locales)
+         VALUES (?1,?2,?3,?4,?5)",
+    )?;
+    for &line_id in new
+        .keys()
+        .chain(old.keys().filter(|id| !new.contains_key(**id)))
+    {
+        let (flags, locales) = delta(old.get(line_id), new.get(line_id), moved.contains(line_id))?;
+        if flags != 0 {
+            let keys = if locales.is_empty() {
+                None
+            } else {
+                Some(serde_json::to_string(&locales).map_err(|_| Corrupt)?)
+            };
+            insert.execute(params![project.id, line_id, project.revision, flags, keys])?;
+        }
+    }
+    // A project may have been opened in an older version between two saves.
+    // Keep distinct runs of indexed revisions instead of assuming no gaps.
+    if tx.execute(
+        "UPDATE line_history_ranges SET last_revision=?2 WHERE id=?1 AND last_revision=?2-1",
+        params![project.id, project.revision],
+    )? == 0
+    {
+        tx.execute(
+            "INSERT INTO line_history_ranges (id,first_revision,last_revision) VALUES (?1,?2,?2)",
+            params![project.id, project.revision],
+        )?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Query {
+    id: String,
+    line_id: String,
+    revision: i64,
+    before: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Restore {
+    id: String,
+    revision: i64,
+    line_id: String,
+    from_revision: i64,
+    locale: Option<String>,
+}
+
+fn validate(id: &str, line_id: &str, revision: i64) -> Result<()> {
+    check_id(&mut HashSet::new(), id)?;
+    check_id(&mut HashSet::new(), line_id)?;
+    if revision < 1 {
+        return Err(Invalid("A saved revision is required"));
+    }
+    Ok(())
+}
+
+fn count(project: &Project) -> usize {
+    project
+        .scenes
+        .iter()
+        .map(|s| s.blocks.len() + s.choices.len())
+        .sum()
+}
+
+impl Store {
+    pub(super) fn line_history(&self, payload: Value) -> Result<Value> {
+        let Query {
+            id,
+            line_id,
+            revision,
+            before,
+        } = parse(payload)?;
+        validate(&id, &line_id, revision)?;
+        if before.is_some_and(|n| n < 1) {
+            return Err(Invalid("Invalid line history cursor"));
+        }
+        let active: bool = self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects p JOIN revisions r USING (id)
+                WHERE p.id=?1 AND p.archived=0 AND p.revision>=?2 AND r.revision=?2)",
+            params![id, revision],
+            |r| r.get(0),
+        )?;
+        if !active {
+            return Err(NotFound);
+        }
+        let mut range = self.0.prepare_cached(
+            "SELECT first_revision,last_revision FROM line_history_ranges
+            WHERE id=?1 AND first_revision<=?2 ORDER BY first_revision DESC LIMIT 1",
+        )?;
+        let mut event = self.0.prepare_cached(
+            "SELECT revision,flags,locales FROM line_history_events
+             WHERE id=?1 AND line_id=?2 AND revision BETWEEN ?3 AND ?4
+             ORDER BY revision DESC LIMIT 1",
+        )?;
+        let mut at = before.map_or(revision, |n| revision.min(n - 1));
+        let mut entries = Vec::new();
+        let mut decoded = 0;
+        let mut output_size = 0;
+        let mut examined = 0;
+        let mut legacy: Option<Project> = None;
+        while at > 0 {
+            let covered: Option<(i64, i64)> = range
+                .query_row(params![id, at], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            let indexed = if let Some((first, last)) = covered.filter(|&(_, last)| last >= at) {
+                if first < 1 || first > last {
+                    return Err(Corrupt);
+                }
+                let row: Option<(i64, i64, Option<String>)> = event
+                    .query_row(params![id, line_id, first, at], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                    })
+                    .optional()?;
+                let Some((found, flags, locales)) = row else {
+                    at = first - 1;
+                    continue;
+                };
+                at = found;
+                Some((flags, locales))
+            } else {
+                None
+            };
+            if examined >= PAGE || decoded >= MAX_SCANNED_LINES {
+                break;
+            }
+            examined += 1;
+            let mut item = json!({"revision":at});
+            if let Some((flags, locales)) = indexed {
+                item["changes"] = json!(labels(flags)?);
+                let keys: Vec<String> = serde_json::from_str(locales.as_deref().unwrap_or("[]"))
+                    .map_err(|_| Corrupt)?;
+                item["locales"] = json!(keys);
+                if flags != REMOVED {
+                    let current = match legacy.take().filter(|p| p.revision == at) {
+                        Some(p) => p,
+                        None => self.snapshot(&id, Some(at), true)?,
+                    };
+                    decoded += count(&current);
+                    item["line"] = changes::projection(&current, &line_id)?;
+                }
+            } else {
+                // Older revisions have no events. Walk only a bounded window
+                // of adjacent pairs, reusing the previous snapshot on each step.
+                let current = match legacy.take().filter(|p| p.revision == at) {
+                    Some(p) => p,
+                    None => self.snapshot(&id, Some(at), true)?,
+                };
+                decoded += count(&current);
+                if at > 1 {
+                    legacy = Some(self.snapshot(&id, Some(at - 1), true)?);
+                }
+                let old = legacy.as_ref().map(index).unwrap_or_default();
+                let new = index(&current);
+                let line = new.get(line_id.as_str());
+                let (flags, keys) = delta(
+                    old.get(line_id.as_str()),
+                    line,
+                    moves(&current, &old).contains(line_id.as_str()),
+                )?;
+                if flags == 0 {
+                    at -= 1;
+                    continue;
+                }
+                item["changes"] = json!(labels(flags)?);
+                item["locales"] = json!(keys);
+                if let Some(l) = line {
+                    item["line"] = l.projection();
+                }
+            }
+            output_size += serde_json::to_vec(&item).map_err(|_| Corrupt)?.len();
+            if !entries.is_empty() && output_size > MAX_BYTES {
+                break;
+            }
+            entries.push(item);
+            at -= 1;
+        }
+        let mut result = json!({});
+        result["entries"] = Value::Array(entries);
+        if at > 0 {
+            result["nextBefore"] = json!(at.checked_add(1).ok_or(Corrupt)?);
+        }
+        Ok(result)
+    }
+
+    pub(super) fn restore_text(&self, payload: Value) -> Result<(Project, i64)> {
+        let Restore {
+            id,
+            revision,
+            line_id,
+            from_revision,
+            locale,
+        } = parse(payload)?;
+        validate(&id, &line_id, revision)?;
+        let mut current = self.snapshot(&id, None, true)?;
+        if current.revision != revision {
+            return Err(Conflict);
+        }
+        if from_revision < 1 || from_revision >= revision {
+            return Err(Invalid("Select an earlier revision"));
+        }
+        let language = locale.as_deref().filter(|s| !s.is_empty());
+        if let Some(tag) = language {
+            check_locale(tag)?;
+        }
+        let past = self.snapshot(&id, Some(from_revision), true)?;
+        restore(&mut current, &past, &line_id, language)?;
+        current.validate()?;
+        Ok((current, from_revision))
+    }
+}
+
+fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>) -> Result<()> {
+    let missing = Invalid("The line must exist in both revisions and have the same kind");
+    let unchanged = Invalid("The selected wording is already current");
+    for scene in &mut current.scenes {
+        if let Some(i) = scene.blocks.iter().position(|b| b.id == id) {
+            let b = &mut scene.blocks[i];
+            let from = past
+                .scenes
+                .iter()
+                .flat_map(|s| &s.blocks)
+                .find(|p| p.id == id && p.kind == b.kind)
+                .ok_or(missing)?;
+            if let Some(tag) = locale {
+                let (old_tag, translation) = from
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.translations.as_ref())
+                    .and_then(|t| t.iter().find(|(k, _)| k.eq_ignore_ascii_case(tag)))
+                    .ok_or(Invalid("Translation missing from the selected revision"))?;
+                let targets = b
+                    .meta
+                    .get_or_insert_default()
+                    .translations
+                    .get_or_insert_default();
+                let key = targets
+                    .keys()
+                    .find(|k| k.eq_ignore_ascii_case(tag))
+                    .unwrap_or(old_tag)
+                    .clone();
+                if targets
+                    .get(&key)
+                    .is_some_and(|t| t.text == translation.text)
+                {
+                    return Err(unchanged);
+                }
+                targets.insert(
+                    key,
+                    Translation {
+                        text: translation.text.clone(),
+                        status: Status::Review,
+                    },
+                );
+            } else {
+                if b.text == from.text {
+                    return Err(unchanged);
+                }
+                let changed_cue =
+                    b.kind == Kind::Parenthetical && b.text.trim() != from.text.trim();
+                b.text.clone_from(&from.text);
+                approvals::invalidate_words(b, scene.status);
+                if changed_cue
+                    && let Some(after) = scene.blocks.get_mut(i + 1)
+                    && after.kind == Kind::Dialogue
+                {
+                    approvals::invalidate_words(after, scene.status);
+                }
+            }
+            return Ok(());
+        }
+        if let Some(choice) = scene.choices.iter_mut().find(|c| c.id == id) {
+            if locale.is_some() {
+                return Err(Invalid("Choices have no translations"));
+            }
+            let from = past
+                .scenes
+                .iter()
+                .flat_map(|s| &s.choices)
+                .find(|c| c.id == id)
+                .ok_or(missing)?;
+            if choice.label == from.label {
+                return Err(unchanged);
+            }
+            choice.label.clone_from(&from.label);
+            return Ok(());
+        }
+    }
+    Err(missing)
+}

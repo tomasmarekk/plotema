@@ -1,5 +1,5 @@
 use crate::{
-    Account, Error, Result, access, assets,
+    Caller, Error, Result, access, assets, history, line_history,
     model::{MAX_BYTES, Project},
     project_media, recording, reviews,
 };
@@ -10,12 +10,25 @@ use std::{path::Path, time::Duration};
 
 pub struct Store(pub(super) Connection);
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Commit {
     Save,
-    Restore,
+    Restore(i64),
+    RestoreText(i64),
+    Merge(i64),
+    Recording(i64),
     Archive,
     Unarchive,
+}
+
+fn decode(id: &str, revision: i64, data: &[u8]) -> Result<Project> {
+    let project: Project = serde_json::from_slice(data).map_err(|_| Error::Corrupt)?;
+    // Authorization is scoped to the requested row. A mismatched backup
+    // or damaged revision must never redirect a read or a restore.
+    if project.id != id || project.revision != revision {
+        return Err(Error::Corrupt);
+    }
+    Ok(project)
 }
 
 impl Store {
@@ -44,6 +57,8 @@ impl Store {
                 data BLOB NOT NULL
              );",
         )?;
+        history::init(&db)?;
+        line_history::init(&db)?;
         reviews::init(&db)?;
         recording::init(&db)?;
         access::init(&db)?;
@@ -66,24 +81,6 @@ impl Store {
             }))
         })?;
         Ok(Value::Array(rows.collect::<rusqlite::Result<_>>()?))
-    }
-
-    pub(super) fn history(&self, id: &str) -> Result<Value> {
-        let mut query = self.0.prepare(
-            "SELECT revision, title, updated_at FROM revisions WHERE id = ?1 ORDER BY revision DESC"
-        )?;
-        let rows = query.query_map([id], |row| {
-            Ok(json!({
-                "revision": row.get::<_, i64>(0)?,
-                "title": row.get::<_, String>(1)?,
-                "updatedAt": row.get::<_, i64>(2)?,
-            }))
-        })?;
-        let rows: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
-        if rows.is_empty() {
-            return Err(Error::NotFound);
-        }
-        Ok(Value::Array(rows))
     }
 
     pub(super) fn read(&self, id: &str, revision: Option<i64>) -> Result<Project> {
@@ -118,12 +115,7 @@ impl Store {
             .ok_or(Error::NotFound)?;
         let data =
             decompress_to_vec_zlib_with_limit(&bytes, MAX_BYTES).map_err(|_| Error::Corrupt)?;
-        let project: Project = serde_json::from_slice(&data).map_err(|_| Error::Corrupt)?;
-        // Authorization is scoped to the requested row. A mismatched backup
-        // or damaged revision must never redirect a read or a restore.
-        if project.id != id || project.revision != stored_revision {
-            return Err(Error::Corrupt);
-        }
+        let project = decode(id, stored_revision, &data)?;
         project.validate().map_err(|_| Error::Corrupt)?;
         Ok(project)
     }
@@ -132,11 +124,11 @@ impl Store {
         &self,
         mut project: Project,
         mode: Commit,
-        actor: Option<&Account>,
+        caller: Caller<'_>,
     ) -> Result<Value> {
         // Check the head under the SQLite write lock, even with multiple app processes.
         let tx = &self.0;
-        if let Some(actor) = actor {
+        if let Caller::Managed(actor) = caller {
             for asset in project.assets.as_deref().unwrap_or_default() {
                 if !project_media::allowed(tx, actor, &asset.hash)? {
                     return Err(Error::Invalid(
@@ -154,21 +146,25 @@ impl Store {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
-        if let Some((revision, archived, updated_at, bytes)) = current {
+        let previous = if let Some((revision, archived, updated_at, bytes)) = current {
             if project.revision != revision || archived != (mode == Commit::Unarchive) {
                 return Err(Error::Conflict);
             }
             project.updated_at = updated_at;
-            if mode == Commit::Save
-                && project.encoded()?
-                    == decompress_to_vec_zlib_with_limit(&bytes, MAX_BYTES)
-                        .map_err(|_| Error::Corrupt)?
+            let data =
+                decompress_to_vec_zlib_with_limit(&bytes, MAX_BYTES).map_err(|_| Error::Corrupt)?;
+            if matches!(mode, Commit::Save | Commit::Merge(_) | Commit::Recording(_))
+                && project.encoded()? == data
             {
                 return Ok(json!(project));
             }
-        } else if project.revision != 0 || mode != Commit::Save {
-            return Err(Error::NotFound);
-        }
+            Some(decode(&project.id, revision, &data)?)
+        } else {
+            if project.revision != 0 || mode != Commit::Save {
+                return Err(Error::NotFound);
+            }
+            None
+        };
         project.revision += 1;
         project.updated_at = tx.query_row(
             "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)",
@@ -196,7 +192,9 @@ impl Store {
                 bytes
             ],
         )?;
-        if let Some(actor) = actor {
+        history::record(tx, &project, mode, caller)?;
+        line_history::record(tx, &project, previous.as_ref())?;
+        if let Caller::Managed(actor) = caller {
             if project.revision == 1 {
                 access::create_owner(tx, actor, &project.id)?;
             }

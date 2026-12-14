@@ -1,6 +1,7 @@
 //! Project permissions for named workspaces. The server supplies a trusted
 //! principal and a directory of public identities, never credential material.
 use crate::{
+    Caller,
     Error::{Conflict, Forbidden, Invalid, MissingAsset, NotFound},
     Result, Store, assets, parse, project_media, recording,
 };
@@ -357,6 +358,44 @@ impl Store {
         Ok(result)
     }
 
+    /// An authenticated server session in a workspace without project grants.
+    /// A shared password verifies workspace access but no individual identity.
+    pub fn workspace_call(
+        &mut self,
+        account: Option<&Account>,
+        action: &str,
+        mut payload: Value,
+    ) -> Result<Value> {
+        if account.is_some_and(|user| user.role == Role::Reviewer) {
+            // Ordinary get can expose old revisions or archived projects.
+            match action {
+                "get" if payload.is_object() => {
+                    let request: Id = parse(payload).map_err(|_| Forbidden)?;
+                    return self.review_project(&request.id);
+                }
+                "list" if payload == json!({}) || payload == json!({"archived":false}) => {}
+                "reviewList" | "reviewCreate" | "reviewReply" => {}
+                _ => return Err(Forbidden),
+            }
+        }
+        if matches!(action, "reviewCreate" | "reviewReply" | "reviewUpdate") {
+            let fields = payload
+                .as_object_mut()
+                .ok_or(Invalid("Expected a review object"))?;
+            if let Some(user) = account {
+                fields.insert("author".into(), json!(user.display_name));
+                fields.insert("authorId".into(), json!(user.username));
+            } else {
+                fields.remove("authorId");
+            }
+        }
+        self.unmanaged(
+            action,
+            payload,
+            account.map_or(Caller::Shared, Caller::Named),
+        )
+    }
+
     fn authorize(
         &self,
         actor: &Account,
@@ -388,7 +427,7 @@ impl Store {
                 return self.get_asset(request);
             }
             "import" => {
-                return self.dispatch(action, payload, Some(actor));
+                return self.dispatch(action, payload, Caller::Managed(actor));
             }
             _ => {}
         }
@@ -401,6 +440,9 @@ impl Store {
             "get"
             | "openProject"
             | "history"
+            | "checkpointCreate"
+            | "lineHistory"
+            | "restoreText"
             | "restore"
             | "archive"
             | "unarchive"
@@ -422,7 +464,7 @@ impl Store {
                 && !matches!(action, "mergePreview" | "mergeApply")
                 && reference["revision"].as_i64() == Some(0)
             {
-                return self.dispatch(action, payload, Some(actor));
+                return self.dispatch(action, payload, Caller::Managed(actor));
             }
             return Err(if actor.role == Role::Admin {
                 NotFound
@@ -471,12 +513,13 @@ impl Store {
                 }
                 return Ok(json!(self.snapshot(id, None, true)?));
             }
-            "get" | "restore" | "history" if access != Access::Reviewer => {}
+            "get" | "restore" | "history" | "checkpointCreate" | "lineHistory" | "restoreText"
+                if access != Access::Reviewer => {}
             action if recording::handles(action) && access != Access::Reviewer => {}
             "archive" | "unarchive" if access == Access::Owner => {}
             _ if work && access != Access::Reviewer => {}
             _ => return Err(Forbidden),
         }
-        self.dispatch(action, payload, Some(actor))
+        self.dispatch(action, payload, Caller::Managed(actor))
     }
 }

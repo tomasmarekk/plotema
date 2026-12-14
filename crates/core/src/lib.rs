@@ -5,6 +5,7 @@ mod graph;
 mod interchange;
 mod logic;
 mod model;
+mod reviews;
 mod storage;
 mod world;
 
@@ -25,6 +26,10 @@ pub enum Error {
     MissingAsset,
     #[error("This project changed since it was opened")]
     Conflict,
+    #[error("This review changed since it was opened")]
+    ReviewConflict,
+    #[error("Stored review could not be decoded")]
+    CorruptReview,
     #[error("Database operation failed")]
     Database(#[from] rusqlite::Error),
     #[error("Stored revision could not be decoded")]
@@ -38,8 +43,10 @@ impl Error {
         match self {
             Self::Invalid(_) => "invalid",
             Self::NotFound | Self::MissingAsset => "not_found",
-            Self::Conflict => "conflict",
-            Self::Database(_) | Self::Corrupt | Self::CorruptMedia => "storage",
+            Self::Conflict | Self::ReviewConflict => "conflict",
+            Self::Database(_) | Self::Corrupt | Self::CorruptMedia | Self::CorruptReview => {
+                "storage"
+            }
         }
     }
 }
@@ -105,6 +112,8 @@ struct WorldCsv {
 impl Store {
     pub fn call(&mut self, action: &str, payload: Value) -> Result<Value> {
         match action {
+            "reviewList" => self.review_list(parse(payload)?),
+            "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),
             "getAsset" => self.get_asset(parse(payload)?),
             "list" => self.list(parse::<Library>(payload)?.archived),

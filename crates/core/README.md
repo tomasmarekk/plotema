@@ -15,6 +15,10 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `history` | `id` | Revision, title and timestamp for each snapshot, newest first |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
+| `reviewList` | `id`, optional last seen review version in `since` | `version`, current script `revision` and `threads` when needed |
+| `reviewCreate` | Review identity, `anchor`, `body`, `priority`, optional `assignee` | `threadId` |
+| `reviewReply` | Review identity, `threadId`, `body` | `threadId` |
+| `reviewUpdate` | Review identity, `threadId`, thread `version`, `action` and its arguments | `threadId` |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
@@ -27,6 +31,55 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Editorial review
+
+Each workspace keeps a separate discussion for each saved project. A comment leaves the script revision, its update time and its undo history untouched. Restoring an earlier script preserves the entire discussion, including references to removed passages. Archived projects return `not_found` for review reads and writes until restored to the library. The server can use `Store::review_project(id)` to read only the latest unarchived script for a reviewer.
+
+Review events and the original text they quote stay in the workspace database. Back up the database to preserve them. Project copies, imports and exports start without discussion history. Treat the database as sensitive even after removing a passage from a script.
+
+### Adding a note
+
+All three writes include the project `id`, a fresh UUID `requestId` and a display name in `author`. Named sessions derive the display name and optional `authorId` from the signed-in user at the HTTP boundary. Desktop and shared-password display names are self-reported. Access checks belong to the transport. An assignee is a label and grants no permissions.
+
+The following `reviewCreate` payload selects the first four UTF-16 code units of a block in saved revision 7.
+
+```json
+{
+  "id": "crossing",
+  "requestId": "c79ab7cc-bbeb-4178-a5fa-b3ea9c2caece",
+  "author": "Alex",
+  "anchor": {
+    "revision": 7, "sceneId": "dock", "kind": "block", "targetId": "last-line",
+    "start": 0, "end": 4
+  },
+  "body": "Does the pilot know the name of the ship yet?",
+  "assignee": "Sam",
+  "priority": "high"
+}
+```
+
+Flush pending edits before creating or moving a note. The anchor must refer to the current saved revision, checked again under the write lock. The core fills in `sceneTitle`, `speaker` and `text` from that snapshot. The text is the scene title for `scene`, full paragraph for `block` or button label for `choice`. Scene anchors require `targetId` equal to `sceneId`. Blocks and choices must belong to the given scene. Omit both offsets to discuss the whole target. Only a block accepts a selection. Use zero-based UTF-16 offsets into the original saved text, with an exclusive end. The selection must contain non-whitespace text and cannot split a surrogate pair.
+
+### Polling and concurrent edits
+
+`reviewList` returns the script `revision` and a project-wide review `version` starting at zero. Pass that version as `since` on the next poll. When it matches, keep the previous thread list. This response omits `threads` and reads only the counters, even if a script autosave changed the revision. Otherwise the result includes all threads in descending order of last activity. Each thread carries its own integer `id`, `version`, `anchor`, `priority`, `assignee`, `resolved` and chronological `events`.
+
+The initial note creates thread version 1. Every subsequent event increments both the thread version and the project's review version. Replies require an open thread. Multiple reviewers can append replies concurrently without supplying a version. Each `reviewUpdate` requires the current thread version, so an unseen reply prevents a stale resolution.
+
+| Update action | Extra fields | Effect |
+| --- | --- | --- |
+| `resolve` | None | Close an open thread |
+| `reopen` | None | Open a resolved thread |
+| `assign` | `assignee` | Set a display label or clear with an empty string |
+| `prioritize` | `priority` | Set `normal` or `high` |
+| `reattach` | `anchor` | Move the thread and retain the prior snapshot as `previousAnchor` on the event |
+
+Events include `action`, `author`, optional `authorId`, Unix milliseconds in `createdAt` and a `body`. The body records the note or reply, the new assignee or priority, or an empty string for other actions. The event sequence determines order when timestamps coincide.
+
+Retry a write with the original payload and request ID after an uncertain network result. A committed retry returns the original thread ID without duplicating an event, even after the script or discussion has advanced. Reusing an ID with different content, editing a stale anchor or thread version, or replying to a resolved thread returns `conflict`. Refresh before making a new decision.
+
+Display names and assignees are single lines of up to 128 UTF-8 bytes. Messages accept up to 16 KiB after trimming and may contain tabs and line breaks. The original target text can occupy up to 256 KiB. Each project permits 10,000 threads, 50,000 total events and 32 MiB of serialized thread headers and events, including prior anchors. A failed operation leaves all counters and events unchanged. See the [review tests](tests/reviews.rs) for concurrent connections, storage failures and archive recovery.
 
 ## Story bible and media
 

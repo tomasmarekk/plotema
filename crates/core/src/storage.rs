@@ -1,6 +1,7 @@
 use crate::{
     Error, Result, assets,
     model::{MAX_BYTES, Project},
+    reviews,
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -43,6 +44,7 @@ impl Store {
                 data BLOB NOT NULL
              );",
         )?;
+        reviews::init(&db)?;
         Ok(Self(db))
     }
 
@@ -82,12 +84,27 @@ impl Store {
     }
 
     pub(super) fn read(&self, id: &str, revision: Option<i64>) -> Result<Project> {
+        self.snapshot(id, revision, false)
+    }
+
+    /// Only expose the active head to reviewers, even during an archive operation.
+    pub fn review_project(&self, id: &str) -> Result<Value> {
+        Ok(json!(self.snapshot(id, None, true)?))
+    }
+
+    pub(super) fn snapshot(
+        &self,
+        id: &str,
+        revision: Option<i64>,
+        active_only: bool,
+    ) -> Result<Project> {
         let bytes: Vec<u8> = self
             .0
             .query_row(
-                "SELECT document FROM revisions WHERE id = ?1
-             AND revision = COALESCE(?2, (SELECT revision FROM projects WHERE id = ?1))",
-                params![id, revision],
+                "SELECT r.document FROM projects p JOIN revisions r
+                 ON r.id = p.id AND r.revision = COALESCE(?2, p.revision)
+                 WHERE p.id = ?1 AND (NOT ?3 OR p.archived = 0)",
+                params![id, revision, active_only],
                 |row| row.get(0),
             )
             .optional()?

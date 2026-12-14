@@ -1,0 +1,6 @@
+{
+  "identifier": "workspace",
+  "description": "Handle native close requests after persisting edits.",
+  "windows": ["main"],
+  "permissions": ["core:event:default", "core:window:allow-destroy"]
+}

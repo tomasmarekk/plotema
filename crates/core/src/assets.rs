@@ -1,0 +1,184 @@
+//! Immutable workspace media. Revisions hold file metadata, never binary data.
+use crate::{Error, Error::Invalid, Result, Store, model::check_name};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fmt::Write;
+
+const MAX_FILE: usize = 6 * 1024 * 1024;
+const MAX_BASE64: usize = MAX_FILE.div_ceil(3) * 4;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asset {
+    pub id: String,
+    name: String,
+    pub mime: String,
+    bytes: usize,
+    hash: String,
+    description: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Upload {
+    mime: String,
+    base64: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Download {
+    hash: String,
+}
+
+fn check_hash(hash: &str) -> Result<()> {
+    if hash.len() != 64
+        || !hash
+            .bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    {
+        return Err(Invalid("Expected a lowercase SHA-256 hash"));
+    }
+    Ok(())
+}
+
+fn check_type(mime: &str) -> Result<()> {
+    match mime {
+        "image/png" | "image/jpeg" | "image/webp" | "audio/mpeg" | "audio/wav" | "audio/ogg" => {
+            Ok(())
+        }
+        _ => Err(Invalid("Unsupported media type")),
+    }
+}
+
+impl Asset {
+    pub(super) fn validate(&self) -> Result<()> {
+        check_name(&self.name)?;
+        check_hash(&self.hash)?;
+        check_type(&self.mime)?;
+        if !(1..=MAX_FILE).contains(&self.bytes) {
+            return Err(Invalid("Expected a nonempty media file up to 6 MiB"));
+        }
+        Ok(())
+    }
+}
+
+// Check the first Ogg packet, not just the container shared with video.
+fn ogg_audio(data: &[u8]) -> bool {
+    if !data.starts_with(b"OggS\0") || data.len() < 28 || data[26] == 0 {
+        return false;
+    }
+    let start = 27 + usize::from(data[26]);
+    let Some(packet) = data.get(start..start + usize::from(data[27])) else {
+        return false;
+    };
+    packet.starts_with(b"OpusHead")
+        || packet.starts_with(b"\x01vorbis")
+        || packet.starts_with(b"Speex   ")
+        || packet.starts_with(b"\x7fFLAC")
+}
+
+// Accept ID3v2 or an untagged MPEG frame with valid version, layer and rate bits.
+fn mpeg_audio(data: &[u8]) -> bool {
+    if data.starts_with(b"ID3") {
+        if data.len() < 10 || !(2..=4).contains(&data[3]) || data[6..10].iter().any(|b| *b >= 128) {
+            return false;
+        }
+        let size = data[6..10]
+            .iter()
+            .fold(0usize, |n, b| n * 128 + usize::from(*b));
+        return size + 10 < data.len();
+    }
+    data.len() >= 4
+        && data[0] == 0xff
+        && data[1] & 0xe0 == 0xe0
+        && data[1] & 0x18 != 0x08
+        && data[1] & 0x06 != 0
+        && data[2] & 0xf0 != 0xf0
+        && data[2] & 0x0c != 0x0c
+}
+
+// Signature checks only. Decoding and playback remain the webview's responsibility.
+fn signature(mime: &str, data: &[u8]) -> bool {
+    match mime {
+        "image/png" => data.starts_with(b"\x89PNG\r\n\x1a\n") && data.get(12..16) == Some(b"IHDR"),
+        "image/jpeg" => data.starts_with(b"\xff\xd8\xff") && data.len() >= 4,
+        "image/webp" => {
+            data.starts_with(b"RIFF")
+                && matches!(
+                    data.get(8..16),
+                    Some(b"WEBPVP8 " | b"WEBPVP8L" | b"WEBPVP8X")
+                )
+        }
+        "audio/mpeg" => mpeg_audio(data),
+        "audio/wav" => data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE"),
+        "audio/ogg" => ogg_audio(data),
+        _ => false,
+    }
+}
+
+fn hash_of(data: &[u8]) -> String {
+    let mut hash = String::with_capacity(64);
+    for byte in Sha256::digest(data) {
+        write!(&mut hash, "{byte:02x}").expect("writing to a string cannot fail");
+    }
+    hash
+}
+
+impl Store {
+    pub(super) fn put_asset(&self, upload: Upload) -> Result<Value> {
+        check_type(&upload.mime)?;
+        if upload.base64.len() > MAX_BASE64 {
+            return Err(Invalid("Media exceeds 6 MiB"));
+        }
+        let data = STANDARD
+            .decode(upload.base64)
+            .map_err(|_| Invalid("Invalid base64 media"))?;
+        if data.len() > MAX_FILE || !signature(&upload.mime, &data) {
+            return Err(Invalid("Media signature does not match the declared type"));
+        }
+        let hash = hash_of(&data);
+        self.0.execute(
+            "INSERT INTO media(hash, mime, data) VALUES (?1, ?2, ?3) ON CONFLICT(hash) DO NOTHING",
+            params![hash, upload.mime, data],
+        )?;
+        Ok(json!({"hash":hash, "mime":upload.mime, "bytes":data.len()}))
+    }
+
+    pub(super) fn get_asset(&self, download: Download) -> Result<Value> {
+        check_hash(&download.hash)?;
+        let (mime, data): (String, Vec<u8>) = self
+            .0
+            .query_row(
+                "SELECT mime, data FROM media WHERE hash = ?1",
+                [&download.hash],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::MissingAsset)?;
+        if data.len() > MAX_FILE || !signature(&mime, &data) || hash_of(&data) != download.hash {
+            return Err(Error::CorruptMedia);
+        }
+        Ok(json!({"mime":mime, "base64":STANDARD.encode(data)}))
+    }
+}
+
+// Check within the revision transaction. SQLite can answer length(BLOB) without
+// fetching all the referenced media into memory on each keystroke.
+pub(super) fn require_files(db: &Connection, assets: &[Asset]) -> Result<()> {
+    if assets.is_empty() {
+        return Ok(());
+    }
+    let mut lookup = db.prepare_cached(
+        "SELECT 1 FROM media WHERE hash = ?1 AND mime = ?2 AND length(data) = ?3",
+    )?;
+    for asset in assets {
+        if !lookup.exists(params![asset.hash, asset.mime, asset.bytes as i64])? {
+            return Err(Invalid("Media is missing or does not match the project"));
+        }
+    }
+    Ok(())
+}

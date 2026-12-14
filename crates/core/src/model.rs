@@ -1,0 +1,396 @@
+use crate::{
+    Error::Invalid,
+    Result,
+    assets::Asset,
+    bible::{Location, Pin, Profile, Relationship, Storyline},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+
+pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_SCENES: usize = 10_000;
+pub const MAX_LINES: usize = 100_000;
+const MAX_GROUPS: usize = 10_000;
+const MAX_GROUP_DEPTH: usize = 12;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Project {
+    pub id: String,
+    pub title: String,
+    pub revision: i64,
+    pub updated_at: i64,
+    pub scenes: Vec<Scene>,
+    pub characters: Vec<Character>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storylines: Option<Vec<Storyline>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locations: Option<Vec<Location>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assets: Option<Vec<Asset>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relationships: Option<Vec<Relationship>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Vec<OutlineItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_scene_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub enum OutlineItem {
+    Scene {
+        id: String,
+    },
+    Group {
+        id: String,
+        title: String,
+        kind: GroupKind,
+        summary: String,
+        children: Vec<OutlineItem>,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupKind {
+    Folder,
+    Chapter,
+    Act,
+    Episode,
+    Sequence,
+    Quest,
+    Conversation,
+}
+
+// Scene IDs are already unique. Matching the leaves against one iterator
+// checks both their order and coverage without building a second scene list.
+fn check_outline<'a>(
+    items: &'a [OutlineItem],
+    depth: usize,
+    groups: &mut HashSet<&'a str>,
+    remaining: &mut std::slice::Iter<'_, Scene>,
+) -> Result<()> {
+    for item in items {
+        match item {
+            OutlineItem::Scene { id } => {
+                if remaining.next().is_none_or(|scene| scene.id != *id) {
+                    return Err(Invalid(
+                        "Outline must list every scene once in script order",
+                    ));
+                }
+            }
+            OutlineItem::Group {
+                id,
+                title,
+                children,
+                ..
+            } => {
+                if depth >= MAX_GROUP_DEPTH {
+                    return Err(Invalid("Outline exceeds 12 nested groups"));
+                }
+                if groups.len() >= MAX_GROUPS {
+                    return Err(Invalid("Outline exceeds 10,000 groups"));
+                }
+                check_id(groups, id)?;
+                check_name(title)?;
+                check_outline(children, depth + 1, groups, remaining)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Scene {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    pub heading: String,
+    pub synopsis: String,
+    pub notes: String,
+    pub status: Status,
+    pub blocks: Vec<Block>,
+    pub choices: Vec<Choice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storyline_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cast_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin: Option<Pin>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Draft,
+    Review,
+    Final,
+}
+
+impl Status {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Review => "review",
+            Self::Final => "final",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Voice {
+    Pending,
+    Recorded,
+    Pickup,
+}
+
+impl Voice {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Recorded => "recorded",
+            Self::Pickup => "pickup",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Translation {
+    pub text: String,
+    pub status: Status,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LineMeta {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listener: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub translations: Option<BTreeMap<String, Translation>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Block {
+    pub id: String,
+    pub kind: Kind,
+    pub speaker: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<LineMeta>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Action,
+    Dialogue,
+    Parenthetical,
+    Transition,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+    pub target: String,
+    pub condition: String,
+    pub effect: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Character {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub color: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Profile>,
+}
+
+pub(super) fn check_id<'a>(ids: &mut HashSet<&'a str>, id: &'a str) -> Result<()> {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err(Invalid("Invalid ID"));
+    }
+    if !ids.insert(id) {
+        return Err(Invalid("Duplicate ID"));
+    }
+    Ok(())
+}
+
+pub(super) fn check_name(name: &str) -> Result<()> {
+    if name.trim().is_empty() || name.len() > 1024 || name.contains(char::is_control) {
+        return Err(Invalid(
+            "Names and titles must be nonempty, single-line and at most 1024 bytes",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn check_color(color: &str) -> Result<()> {
+    if color.len() != 7
+        || !color.starts_with('#')
+        || !color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(Invalid("Colors must use #rrggbb"));
+    }
+    Ok(())
+}
+
+pub fn check_locale(locale: &str) -> Result<()> {
+    let mut parts = locale.split('-');
+    let language = parts.next().unwrap_or_default();
+    if locale.len() > 64
+        || !(2..=8).contains(&language.len())
+        || !language.bytes().all(|b| b.is_ascii_alphabetic())
+        || parts
+            .any(|p| p.is_empty() || p.len() > 8 || !p.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return Err(Invalid("Expected a language tag such as ja or pt-BR"));
+    }
+    Ok(())
+}
+
+impl LineMeta {
+    fn validate(&self, cast: &HashSet<&str>) -> Result<()> {
+        if let Some(listener) = self.listener.as_deref()
+            && !listener.is_empty()
+            && !cast.contains(listener)
+        {
+            return Err(Invalid("Unknown listener"));
+        }
+        if self.direction.as_ref().is_some_and(|s| s.len() > 16_384)
+            || self.assignee.as_ref().is_some_and(|s| s.len() > 512)
+            || self.tags.as_ref().is_some_and(|s| s.len() > 4096)
+        {
+            return Err(Invalid("Line metadata is too long"));
+        }
+        if let Some(translations) = &self.translations {
+            if translations.len() > 128 {
+                return Err(Invalid("Too many translations on one line"));
+            }
+            let mut seen = HashSet::new();
+            for (locale, target) in translations {
+                check_locale(locale)?;
+                if !seen.insert(locale.to_ascii_lowercase()) {
+                    return Err(Invalid("Duplicate language tag"));
+                }
+                if target.text.len() > 65_536 {
+                    return Err(Invalid("Translation exceeds 64 KiB"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Project {
+    pub fn validate(&self) -> Result<()> {
+        if self.revision < 0 {
+            return Err(Invalid("Invalid revision"));
+        }
+        if self.scenes.is_empty() || self.scenes.len() > MAX_SCENES {
+            return Err(Invalid("A project must have between 1 and 10,000 scenes"));
+        }
+        if self
+            .scenes
+            .iter()
+            .map(|s| s.blocks.len() + s.choices.len())
+            .sum::<usize>()
+            > MAX_LINES
+        {
+            return Err(Invalid("Project exceeds 100,000 blocks and choices"));
+        }
+        check_name(&self.title)?;
+        check_id(&mut HashSet::new(), &self.id)?;
+        let mut speakers = HashSet::new();
+        let mut scenes = HashSet::new();
+        let mut lines = HashSet::new();
+        for character in &self.characters {
+            check_id(&mut speakers, &character.id)?;
+            check_name(&character.name)?;
+            check_color(&character.color)?;
+        }
+        for scene in &self.scenes {
+            check_id(&mut scenes, &scene.id)?;
+            check_name(&scene.title)?;
+            if scene
+                .section
+                .as_ref()
+                .is_some_and(|s| s.len() > 1024 || s.contains(char::is_control))
+            {
+                return Err(Invalid(
+                    "Section names must be single-line and at most 1024 bytes",
+                ));
+            }
+        }
+        if self
+            .start_scene_id
+            .as_deref()
+            .is_some_and(|id| !scenes.contains(id))
+        {
+            return Err(Invalid("Unknown start scene"));
+        }
+        if let Some(items) = &self.outline {
+            let mut remaining = self.scenes.iter();
+            check_outline(items, 0, &mut HashSet::new(), &mut remaining)?;
+            if remaining.len() != 0 {
+                return Err(Invalid(
+                    "Outline must list every scene once in script order",
+                ));
+            }
+        }
+        self.validate_bible(&speakers, &scenes)?;
+        for scene in &self.scenes {
+            for block in &scene.blocks {
+                check_id(&mut lines, &block.id)?;
+                if !block.speaker.is_empty() && !speakers.contains(block.speaker.as_str()) {
+                    return Err(Invalid("Unknown character"));
+                }
+                if let Some(meta) = &block.meta {
+                    meta.validate(&speakers)?;
+                }
+            }
+            for choice in &scene.choices {
+                check_id(&mut lines, &choice.id)?;
+                if !scenes.contains(choice.target.as_str()) {
+                    return Err(Invalid("Unknown scene target"));
+                }
+            }
+        }
+        if self.encoded()?.len() > MAX_BYTES {
+            return Err(Invalid("Project exceeds 8 MiB"));
+        }
+        Ok(())
+    }
+
+    pub fn encoded(&self) -> Result<Vec<u8>> {
+        serde_json::to_vec(self).map_err(|_| Invalid("Cannot encode project"))
+    }
+}

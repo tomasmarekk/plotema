@@ -1,0 +1,410 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use plotema_core::Store;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+const PIXEL: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const HASH: &str = "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460";
+
+fn upload(store: &mut Store) -> Value {
+    store
+        .call("putAsset", json!({"mime":"image/png","base64":PIXEL}))
+        .unwrap()
+}
+
+#[test]
+fn upgrades_existing_workspace_without_changing_legacy_json_or_revision() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("pre-media.sqlite3");
+    // Old snapshots used struct field order. The no-op save compares the exact bytes.
+    let serialized = concat!(
+        r#"{"id":"p","title":"First draft","revision":1,"updatedAt":15,"scenes":["#,
+        r#"{"id":"s","title":"Opening","heading":"","synopsis":"","notes":"","#,
+        r#""status":"draft","blocks":[],"choices":[]}],"characters":["#,
+        r##"{"id":"c","name":"Rain","description":"","color":"#000000"}]}"##
+    );
+    let legacy: Value = serde_json::from_str(serialized).unwrap();
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(
+        "CREATE TABLE projects(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,archived INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE revisions(id TEXT REFERENCES projects(id),revision INTEGER NOT NULL,
+            title TEXT NOT NULL,updated_at INTEGER NOT NULL,document BLOB NOT NULL,PRIMARY KEY(id,revision));
+         INSERT INTO projects VALUES('p',1,0);"
+    ).unwrap();
+    let bytes = miniz_oxide::deflate::compress_to_vec_zlib(serialized.as_bytes(), 3);
+    old.execute(
+        "INSERT INTO revisions VALUES('p',1,'First draft',15,?1)",
+        [bytes],
+    )
+    .unwrap();
+    drop(old);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), legacy);
+    assert_eq!(
+        store.call("save", json!({"project":legacy})).unwrap(),
+        legacy
+    );
+    upload(&mut store);
+    let mut enriched = project();
+    enriched["revision"] = json!(1);
+    assert_eq!(
+        store.call("save", json!({"project":enriched})).unwrap()["revision"],
+        2
+    );
+    assert_eq!(
+        store.call("get", json!({"id":"p","revision":1})).unwrap(),
+        legacy
+    );
+}
+
+fn wav(size: usize) -> Vec<u8> {
+    let mut data=b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\0\0\0".to_vec();
+    data[4..8].copy_from_slice(&((size - 8) as u32).to_le_bytes());
+    data[40..44].copy_from_slice(&((size - 44) as u32).to_le_bytes());
+    data.resize(size, 128);
+    data
+}
+
+#[test]
+fn limits_binary_bytes_before_base64_expansion() {
+    const LIMIT: usize = 6 * 1024 * 1024;
+    let mut store = Store::open(":memory:").unwrap();
+    let base64 = STANDARD.encode(wav(LIMIT));
+    let asset = store
+        .call("putAsset", json!({"mime":"audio/wav","base64":base64}))
+        .unwrap();
+    assert_eq!(asset["bytes"], LIMIT);
+    let fetched = store
+        .call("getAsset", json!({"hash":asset["hash"]}))
+        .unwrap();
+    assert_eq!(fetched["base64"], base64);
+    let too_large = STANDARD.encode(wav(LIMIT + 1));
+    assert_eq!(
+        store
+            .call("putAsset", json!({"mime":"audio/wav","base64":too_large}))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+}
+
+fn ogg_header(codec: &[u8]) -> Vec<u8> {
+    let mut data = b"OggS\0\x02".to_vec();
+    data.resize(26, 0);
+    data.extend([1, codec.len() as u8]);
+    data.extend(codec);
+    data
+}
+
+#[test]
+fn supported_signatures_round_trip_and_are_not_interchangeable() {
+    // Header fixtures exercise type identification only. Playback is a webview concern.
+    let mut store = Store::open(":memory:").unwrap();
+    for (mime, bytes) in [
+        ("image/png", STANDARD.decode(PIXEL).unwrap()),
+        ("image/jpeg", b"\xff\xd8\xff\xe0\0\x10JFIF".to_vec()),
+        ("image/webp", b"RIFF\x0c\0\0\0WEBPVP8L\0\0\0\0".to_vec()),
+        ("audio/mpeg", b"\xff\xfb\x90\x64".to_vec()),
+        (
+            "audio/mpeg",
+            b"ID3\x04\0\0\0\0\0\0\xff\xfb\x90\x64".to_vec(),
+        ),
+        ("audio/ogg", ogg_header(b"OpusHead")),
+        ("audio/ogg", ogg_header(b"\x01vorbis")),
+        ("audio/wav", wav(128)),
+    ] {
+        let payload = json!({"mime":mime,"base64":STANDARD.encode(&bytes)});
+        let stored = store.call("putAsset", payload.clone()).unwrap();
+        assert_eq!(stored["bytes"], bytes.len());
+        assert_eq!(
+            store
+                .call("getAsset", json!({"hash":stored["hash"]}))
+                .unwrap(),
+            payload
+        );
+        let wrong = if mime == "image/jpeg" {
+            "image/png"
+        } else {
+            "image/jpeg"
+        };
+        assert_eq!(
+            store
+                .call("putAsset", json!({"mime":wrong,"base64":payload["base64"]}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn rejects_forged_and_unsupported_media_and_malformed_lookup_keys() {
+    let mut store = Store::open(":memory:").unwrap();
+    for (mime, encoded) in [
+        ("image/png", "".to_owned()),
+        ("image/png", "!!".to_owned()),
+        ("image/png", format!("data:image/png;base64,{PIXEL}")),
+        ("image/svg+xml", STANDARD.encode(b"<svg></svg>")),
+        ("image/png", STANDARD.encode(b"\x89PNG\r\n\x1a\n")),
+        ("image/png", STANDARD.encode(b"<h1>not an image</h1>")),
+        ("image/webp", STANDARD.encode(b"RIFF\0\0\0\0WEBPxxxx")),
+        ("audio/ogg", STANDARD.encode(ogg_header(b"\x80theora"))),
+        ("audio/ogg", STANDARD.encode(b"OggS\0")),
+        ("audio/mpeg", STANDARD.encode(b"\xff\xff\xff\xff")),
+        (
+            "audio/mpeg",
+            STANDARD.encode(b"ID3\x04\0\0\x7f\x7f\x7f\x7f"),
+        ),
+        ("audio/wav", STANDARD.encode(b"RIFF\0\0\0\0AVI ")),
+    ] {
+        assert_eq!(
+            store
+                .call("putAsset", json!({"mime":mime,"base64":encoded}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    for key in [
+        "".into(),
+        "missing".into(),
+        "X".repeat(64),
+        HASH.to_uppercase(),
+    ] {
+        assert_eq!(
+            store
+                .call("getAsset", json!({"hash":key}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    assert_eq!(
+        store
+            .call("getAsset", json!({"hash":HASH}))
+            .unwrap_err()
+            .code(),
+        "not_found"
+    );
+}
+
+fn project() -> Value {
+    json!({
+        "id":"p", "title":"From the tunnel", "revision":0, "updatedAt":0,
+        "characters":[
+            {"id":"a", "name":"Ivy", "color":"#999999", "description":"", "profile":{
+                "role":"Lead","age":"Mid thirties","gender":"F","aliases":"Red","occupation":"Guide",
+                "goals":"Get home","conflict":"A blocked road","arc":"Make peace","backstory":"Former pilot",
+                "personality":"Wry","voice":"Deep","actor":"","pronunciation":"Eye-vee","notes":"Line 1\nLine 2",
+                "portrait":"photo", "assetIds":["photo"],"fields":[{"name":"Height","value":"172 cm"},{"name":"","value":""}]
+            }},
+            {"id":"b", "name":"Rose", "color":"#aa99ee", "description":"", "profile":{}}
+        ],
+        "scenes":[{
+            "id":"s", "title":"At the barricade", "heading":"", "synopsis":"", "notes":"", "status":"draft",
+            "blocks":[], "choices":[], "storylineIds":["return"], "castIds":["a","b"],
+            "locationId":"bridge", "assetIds":["photo"], "pin":{"x":0.25,"y":1}
+        }],
+        "storylines":[{"id":"return","title":"The return","color":"#0Abcde","summary":"Reach the city","status":"review",
+            "beats":[{"id":"turn","title":"Road closed","description":"","sceneId":"s","status":"final"},
+                      {"id":"next","title":"Unplaced beat","description":"","status":"draft"}]}],
+        "locations":[{"id":"bridge","name":"South bridge","description":"Under repair","mapId":"photo","assetIds":[]}],
+        "relationships":[{"id":"r","from":"a","to":"b","label":"Mentor","description":"Old friends"}],
+        "assets":[{"id":"photo","name":"Bridge.png","mime":"image/png","bytes":68,"hash":HASH,"description":"A draft map"}]
+    })
+}
+
+#[test]
+fn media_deduplicates_between_connections_and_survives_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    let mut second = Store::open(&path).unwrap();
+    let first = upload(&mut store);
+    assert_eq!(first, json!({"mime":"image/png","hash":HASH,"bytes":68}));
+    assert_eq!(first, upload(&mut second));
+    assert_eq!(store.call("list", json!({})).unwrap(), json!([]));
+    drop((store, second));
+    let db = Connection::open(&path).unwrap();
+    let count: i64 = db
+        .query_row("SELECT COUNT(*) FROM media", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.call("getAsset", json!({"hash":HASH})).unwrap(),
+        json!({"mime":"image/png","base64":PIXEL})
+    );
+    // Same size and a matching signature must not mask corrupt content.
+    let mut changed = STANDARD.decode(PIXEL).unwrap();
+    changed[32] ^= 1;
+    db.execute("UPDATE media SET data=?1", [changed]).unwrap();
+    assert_eq!(
+        store
+            .call("getAsset", json!({"hash":HASH}))
+            .unwrap_err()
+            .code(),
+        "storage"
+    );
+}
+
+#[test]
+fn full_bible_survives_json_transfer_and_history_without_copying_media() {
+    let mut source = Store::open(":memory:").unwrap();
+    upload(&mut source);
+    let first = source.call("save", json!({"project":project()})).unwrap();
+    let mut expected = project();
+    expected["revision"] = json!(1);
+    expected["updatedAt"] = first["updatedAt"].clone();
+    assert_eq!(first, expected);
+    assert_eq!(
+        source.call("save", json!({"project":first})).unwrap(),
+        first
+    );
+    let text = source
+        .call("export", json!({"project":first,"format":"json"}))
+        .unwrap();
+    assert!(!text.as_str().unwrap().contains(PIXEL));
+    let mut target = Store::open(":memory:").unwrap();
+    let mut imported = target
+        .call("import", json!({"format":"json","text":text}))
+        .unwrap();
+    assert_ne!(imported["id"], first["id"]);
+    let id = imported["id"].clone();
+    expected = project();
+    expected["id"] = id.clone();
+    assert_eq!(imported, expected);
+    assert_eq!(
+        target
+            .call("validate", json!({"project":imported}))
+            .unwrap(),
+        Value::Null
+    );
+    assert_eq!(
+        target
+            .call("save", json!({"project":imported}))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    assert_eq!(target.call("list", json!({})).unwrap(), json!([]));
+    let file = source.call("getAsset", json!({"hash":HASH})).unwrap();
+    assert_eq!(target.call("putAsset", file).unwrap()["hash"], HASH);
+    imported = target.call("save", json!({"project":imported})).unwrap();
+    let mut edit = imported.clone();
+    edit["assets"] = json!([]);
+    edit["locations"][0]["mapId"] = json!("");
+    edit["characters"][0]["profile"]["portrait"] = json!("");
+    edit["characters"][0]["profile"]["assetIds"] = json!([]);
+    edit["scenes"][0]["assetIds"] = json!([]);
+    edit["scenes"][0]["locationId"] = json!("");
+    edit["storylines"][0]["beats"][0]["sceneId"] = json!("");
+    let second = target.call("save", json!({"project":edit})).unwrap();
+    assert_eq!(second["revision"], 2);
+    assert_eq!(target.call("get", json!({"id":id})).unwrap(), second);
+    let restored = target
+        .call("restore", json!({"id":id,"revision":2,"fromRevision":1}))
+        .unwrap();
+    imported["revision"] = json!(3);
+    imported["updatedAt"] = restored["updatedAt"].clone();
+    assert_eq!(restored, imported);
+    assert_eq!(
+        target.call("getAsset", json!({"hash":HASH})).unwrap()["base64"],
+        PIXEL
+    );
+}
+
+#[test]
+fn stale_declarations_and_unresolved_references_cannot_advance_history() {
+    let mut store = Store::open(":memory:").unwrap();
+    upload(&mut store);
+    let first = store.call("save", json!({"project":project()})).unwrap();
+    for (path, replacement) in [
+        ("/assets/0/hash", json!("0".repeat(64))),
+        ("/assets/0/hash", json!(HASH.to_uppercase())),
+        ("/assets/0/bytes", json!(69)),
+        ("/assets/0/bytes", json!(6 * 1024 * 1024 + 1)),
+        ("/assets/0/mime", json!("image/jpeg")),
+        ("/assets/0/mime", json!("image/svg+xml")),
+        ("/locations/0/mapId", json!("broken")),
+        ("/locations/0/assetIds", json!(["absent"])),
+        ("/characters/0/profile/portrait", json!("unknown")),
+        ("/characters/0/profile/assetIds", json!(["unknown"])),
+        ("/relationships/0/from", json!("nobody")),
+        ("/relationships/0/to", json!("a")),
+        ("/relationships/0/to", json!("")),
+        ("/storylines/0/color", json!("red")),
+        ("/storylines/0/beats/0/sceneId", json!("missing")),
+        ("/storylines/0/beats/1/id", json!("turn")),
+        ("/storylines/0/beats/0/status", json!("approved")),
+        ("/scenes/0/storylineIds", json!(["other"])),
+        ("/scenes/0/castIds", json!(["a", "a"])),
+        ("/scenes/0/castIds", json!(["unknown"])),
+        ("/scenes/0/locationId", json!("pier")),
+        ("/scenes/0/assetIds", json!(["unknown"])),
+        ("/scenes/0/pin/x", json!(-0.001)),
+        ("/scenes/0/pin/y", json!(1.001)),
+        ("/scenes/0/pin/y", json!("0.5")),
+    ] {
+        let mut broken = first.clone();
+        *broken.pointer_mut(path).unwrap() = replacement;
+        assert_eq!(
+            store
+                .call("save", json!({"project":broken}))
+                .unwrap_err()
+                .code(),
+            "invalid",
+            "{path}"
+        );
+    }
+    for field in ["storylines", "assets", "relationships", "locations"] {
+        let mut duplicate = first.clone();
+        duplicate[field] = json!([first[field][0], first[field][0]]);
+        assert_eq!(
+            store
+                .call("validate", json!({"project":duplicate}))
+                .unwrap_err()
+                .code(),
+            "invalid",
+            "{field}"
+        );
+    }
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), first);
+    assert_eq!(
+        store
+            .call("history", json!({"id":"p"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn asset_ids_are_distinct_from_hashes_and_images_are_required_for_maps_and_portraits() {
+    let mut store = Store::open(":memory:").unwrap();
+    upload(&mut store);
+    let mut p = project();
+    let mut copy = p["assets"][0].clone();
+    copy["id"] = json!("second");
+    p["assets"].as_array_mut().unwrap().push(copy);
+    p["locations"][0]["mapId"] = json!("second");
+    p["scenes"][0]["pin"] = json!({"x":0,"y":1});
+    let saved = store.call("save", json!({"project":p})).unwrap();
+    assert_eq!(saved["assets"], p["assets"]);
+    for path in ["/locations/0/mapId", "/characters/0/profile/portrait"] {
+        let mut with_audio = p.clone();
+        with_audio["assets"][1]["mime"] = json!("audio/ogg");
+        with_audio["locations"][0]["mapId"] = json!("");
+        *with_audio.pointer_mut(path).unwrap() = json!("second");
+        assert_eq!(
+            store
+                .call("validate", json!({"project":with_audio}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+}

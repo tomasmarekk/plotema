@@ -1,0 +1,585 @@
+use plotema_core::Store;
+use serde_json::{Value, json};
+
+fn project() -> Value {
+    json!({
+        "id":"a", "revision":0, "title":"The early train", "updatedAt":0,
+        "characters":[{"id":"c", "name":"Hana", "description":"", "color":"#aaccee"}],
+        "scenes":[
+            {"id":"s1", "title":"At the station", "heading":"INT. PLATFORM - DAWN", "notes":"internal",
+             "synopsis":"", "status":"draft",
+             "blocks":[{"id":"b1", "kind":"action", "speaker":"", "text":"Whistle blows."}],
+             "choices":[
+                {"id":"take", "target":"s1", "label":"Take the key", "condition":"!key", "effect":"key"},
+                {"id":"leave", "target":"s2", "label":"Leave", "condition":"key", "effect":"!key"}
+             ]},
+            {"id":"s2", "title":"Outside the window", "heading":"INT. TRAIN - MORNING", "notes":"",
+             "synopsis":"", "status":"review",
+             "blocks":[{"id":"b2", "kind":"parenthetical", "speaker":"", "text":"quietly"},
+                       {"id":"b3", "kind":"dialogue", "speaker":"c", "text":"We’ve got time."}],
+             "choices":[]}
+        ]
+    })
+}
+
+fn save(store: &mut Store, project: &Value) -> Value {
+    store.call("save", json!({"project":project})).unwrap()
+}
+
+#[test]
+fn persists_revisions_checks_stale_edits_and_restores_without_truncating() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("workspace.sqlite3");
+    let mut store = Store::open(&file).unwrap();
+    assert_eq!(store.call("list", json!({})).unwrap(), json!([]));
+    let first = save(&mut store, &project());
+    assert_eq!(first["revision"], 1);
+    assert!(first["updatedAt"].as_i64().unwrap() > 0);
+    assert_eq!(save(&mut store, &first), first);
+    let mut second_client = Store::open(&file).unwrap();
+    let mut edit = first.clone();
+    edit["title"] = json!("Second title");
+    let second = save(&mut store, &edit);
+    assert_eq!(second["revision"], 2);
+    assert_eq!(
+        second_client
+            .call("save", json!({"project":first}))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        second_client
+            .call("restore", json!({"id":"a","revision":1,"fromRevision":1}))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        second_client
+            .call("get", json!({"id":"a","revision":1}))
+            .unwrap(),
+        first
+    );
+    let restored = second_client
+        .call("restore", json!({"id":"a","revision":2,"fromRevision":1}))
+        .unwrap();
+    assert_eq!(restored["revision"], 3);
+    assert_eq!(restored["title"], first["title"]);
+    drop(second_client);
+    drop(store);
+    let mut reopen = Store::open(&file).unwrap();
+    assert_eq!(reopen.call("get", json!({"id":"a"})).unwrap(), restored);
+    let history = reopen.call("history", json!({"id":"a"})).unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    assert_eq!(history[0]["revision"], 3);
+    assert_eq!(history[1]["title"], "Second title");
+    let repeated = reopen
+        .call("restore", json!({"id":"a","revision":3,"fromRevision":1}))
+        .unwrap();
+    assert_eq!(
+        repeated["revision"], 4,
+        "an explicit restore must always leave an audit entry"
+    );
+}
+
+#[test]
+fn archive_is_reversible_and_cannot_be_overwritten() {
+    let mut store = Store::open(":memory:").unwrap();
+    save(&mut store, &project());
+    let archived = store
+        .call("archive", json!({"id":"a","revision":1}))
+        .unwrap();
+    assert_eq!(archived["revision"], 2);
+    assert_eq!(store.call("list", json!({})).unwrap(), json!([]));
+    assert_eq!(
+        store.call("list", json!({"archived":true})).unwrap()[0]["id"],
+        "a"
+    );
+    assert_eq!(
+        store
+            .call("save", json!({"project":archived}))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let unarchived = store
+        .call("unarchive", json!({"id":"a","revision":2}))
+        .unwrap();
+    assert_eq!(unarchived["revision"], 3);
+    assert_eq!(unarchived["scenes"], project()["scenes"]);
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 3);
+}
+
+#[test]
+fn invalid_documents_never_write_rows() {
+    let mut store = Store::open(":memory:").unwrap();
+    for (field, value) in [
+        ("/id", json!("")),
+        ("/scenes/1/id", json!("s1")),
+        ("/characters/0/color", json!("#FFE")),
+        ("/scenes/1/blocks/1/id", json!("b1")),
+        ("/scenes/0/choices/0/target", json!("absent")),
+        ("/scenes/0/choices/0/id", json!("b1")),
+        ("/scenes/1/blocks/1/speaker", json!("missing")),
+        ("/scenes/0/status", json!("invalid")),
+        ("/scenes", json!([])),
+    ] {
+        let mut p = project();
+        *p.pointer_mut(field).unwrap() = value;
+        assert_eq!(
+            store.call("save", json!({"project":p})).unwrap_err().code(),
+            "invalid",
+            "{field}"
+        );
+    }
+    assert_eq!(
+        store.call("get", json!({"id":"a"})).unwrap_err().code(),
+        "not_found"
+    );
+    assert_eq!(store.call("list", json!({})).unwrap(), json!([]));
+}
+
+#[test]
+fn replay_enforces_flags_and_scene_membership() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = project();
+    let play = |path: &[&str]| json!({"project":p, "path":path});
+    assert_eq!(
+        store.call("play", play(&[])).unwrap(),
+        json!({"sceneId":"s1","flags":[],"available":["take"],
+            "blocked":[{"id":"leave","condition":"key"}],"trail":["s1"]})
+    );
+    assert_eq!(
+        store.call("play", play(&["take"])).unwrap(),
+        json!({"sceneId":"s1","flags":["key"],"available":["leave"],
+            "blocked":[{"id":"take","condition":"!key"}],"trail":["s1","s1"]})
+    );
+    assert_eq!(
+        store.call("play", play(&["take", "leave"])).unwrap(),
+        json!({"sceneId":"s2","flags":[],"available":[],"blocked":[],"trail":["s1","s1","s2"]})
+    );
+    for path in [
+        vec!["leave"],
+        vec!["take", "take"],
+        vec!["take", "leave", "take"],
+        vec!["other"],
+    ] {
+        assert_eq!(
+            store.call("play", play(&path)).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    assert_eq!(
+        store
+            .call("play", json!({"project":p,"start":"s2"}))
+            .unwrap()["sceneId"],
+        "s2"
+    );
+    assert!(
+        store
+            .call("play", json!({"project":p,"start":"s3"}))
+            .is_err()
+    );
+}
+
+fn has_issue(analysis: &Value, code: &str, scene: &str) -> bool {
+    analysis["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["code"] == code && issue["sceneId"] == scene)
+}
+
+#[test]
+fn analysis_distinguishes_valid_loops_traps_blocked_choices_and_draft_issues() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut analyze = |p: &Value| store.call("analyze", json!({"project":p})).unwrap();
+    assert_eq!(
+        analyze(&p),
+        json!({"complete":true,"endings":1,"reachable":2,"issues":[],"words":6})
+    );
+    p["scenes"][0]["choices"][0]["effect"] = json!("");
+    let trapped = analyze(&p);
+    assert!(has_issue(&trapped, "noExit", "s1"));
+    assert!(has_issue(&trapped, "neverAvailable", "s1"));
+    assert!(has_issue(&trapped, "unreachable", "s2"));
+    assert_eq!(trapped["endings"], 0);
+    p["scenes"][0]["choices"][0]["condition"] = json!("bad expression");
+    p["scenes"][0]["choices"][1]["label"] = json!("  TAKE the key ");
+    p["scenes"][0]["blocks"][0]["text"] = json!(" ");
+    p["scenes"][1]["blocks"][1]["text"] = json!("");
+    p["scenes"][1]["blocks"][1]["speaker"] = json!("");
+    let report = analyze(&p);
+    for code in ["emptyScene", "invalidFlag", "duplicateChoice", "blocked"] {
+        assert!(has_issue(&report, code, "s1"), "{code}");
+    }
+    for code in ["missingSpeaker", "emptyBlock"] {
+        assert!(has_issue(&report, code, "s2"), "{code}");
+    }
+}
+
+#[test]
+fn state_explosion_is_bounded_and_never_reported_as_unreachable() {
+    let mut p = project();
+    let mut choices = Vec::new();
+    for i in 0..24 {
+        choices.push(
+            json!({"id":format!("set{i}"),"target":"s1","label":format!("Set {i}"),
+            "condition":format!("!f{i}"),"effect":format!("f{i}")}),
+        );
+    }
+    p["scenes"][0]["choices"] = json!(choices);
+    let report = Store::open(":memory:")
+        .unwrap()
+        .call("analyze", json!({"project":p}))
+        .unwrap();
+    assert_eq!(report["complete"], false);
+    assert_eq!(report["issues"].as_array().unwrap().len(), 1);
+    assert!(has_issue(&report, "capacity", "s1"));
+}
+
+#[test]
+fn long_linear_outline_is_checked_without_recursion() {
+    let mut p = project();
+    let mut scenes = Vec::new();
+    for i in 0..10_000 {
+        let next = if i == 9_999 {
+            json!([])
+        } else {
+            json!([{"id":format!("e{i}"),"target":format!("s{}",i+1),
+                "label":"","condition":"","effect":format!("read{i}")}])
+        };
+        scenes.push(json!({
+            "id":format!("s{i}"),"title":format!("Scene {i}"),"heading":"","synopsis":"","notes":"",
+            "status":"draft","choices":next,
+            "blocks":[{"id":format!("l{i}"),"kind":"dialogue","text":"Hello.","speaker":"c"}]
+        }));
+    }
+    p["scenes"] = Value::Array(scenes);
+    let report = Store::open(":memory:")
+        .unwrap()
+        .call("analyze", json!({"project":p}))
+        .unwrap();
+    assert_eq!(
+        report,
+        json!({"issues":[],"reachable":10_000,"endings":1,"complete":true,"words":10_000})
+    );
+}
+
+fn export(store: &mut Store, p: &Value, format: &str) -> String {
+    store
+        .call("export", json!({"project":p,"format":format}))
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn import(store: &mut Store, text: &str, format: &str) -> Value {
+    store
+        .call(
+            "import",
+            json!({"text":text,"format":format,"title":"Fallback"}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn json_roundtrip_retains_logic_and_stable_ids_in_a_new_project() {
+    let mut store = Store::open(":memory:").unwrap();
+    let original = save(&mut store, &project());
+    let text = export(&mut store, &original, "json");
+    let copy = import(&mut store, &text, "json");
+    assert_ne!(copy["id"], original["id"]);
+    assert_eq!(copy["revision"], 0);
+    assert_eq!(copy["updatedAt"], 0);
+    for field in ["title", "scenes", "characters"] {
+        assert_eq!(copy[field], original[field]);
+    }
+    assert_eq!(
+        store
+            .call("list", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    save(&mut store, &copy);
+    assert_eq!(
+        store
+            .call("list", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn linear_exports_keep_screenplay_content_and_do_not_disclose_working_notes() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][1]["blocks"][1]["text"] = json!("Me & you <3 \"now\".");
+    for format in ["fdx", "fountain"] {
+        let output = export(&mut store, &p, format);
+        assert!(!output.contains("internal"));
+        let copy = import(&mut store, &output, format);
+        assert_eq!(copy["title"], p["title"]);
+        assert_eq!(copy["characters"][0]["name"], "Hana");
+        assert_eq!(
+            copy["scenes"][0]["choices"][0]["target"],
+            copy["scenes"][1]["id"]
+        );
+        assert_eq!(copy["scenes"][1]["blocks"][0]["kind"], "parenthetical");
+        assert_eq!(
+            copy["scenes"][1]["blocks"][1]["text"],
+            p["scenes"][1]["blocks"][1]["text"]
+        );
+        assert_eq!(
+            copy["scenes"][1]["blocks"][1]["speaker"],
+            copy["characters"][0]["id"]
+        );
+        assert!(
+            copy["scenes"][0]["notes"]
+                .as_str()
+                .unwrap()
+                .contains("Take the key")
+        );
+    }
+}
+
+#[test]
+fn fountain_handles_forced_and_natural_elements_unicode_and_omissions() {
+    let mut store = Store::open(":memory:").unwrap();
+    let text = "\u{feff}Title: Dawn\r\nAuthor: P.\r\n\r\nINT. ROOM - DAY\r\n\r\n/*omit*/!A bell.\n\nHANA\n(quietly)\nGood morning.\n\nCUT TO:\n\n.The yard\n\n@Hana\nおはよう。\n\n[[Look at this later]]";
+    let p = import(&mut store, text, "fountain");
+    assert_eq!(p["title"], "Dawn");
+    assert_eq!(p["scenes"].as_array().unwrap().len(), 2);
+    assert_eq!(p["scenes"][0]["blocks"][0]["text"], "A bell.");
+    assert_eq!(p["scenes"][0]["blocks"][3]["kind"], "transition");
+    assert_eq!(p["characters"].as_array().unwrap().len(), 1);
+    assert_eq!(p["scenes"][1]["blocks"][0]["text"], "おはよう。");
+    assert_eq!(p["scenes"][1]["notes"], "Look at this later");
+}
+
+#[test]
+fn fdx_reads_rich_text_runs_and_rejects_doctypes_and_foreign_documents() {
+    let mut store = Store::open(":memory:").unwrap();
+    let content = r#"<FinalDraft><Content><Paragraph Type="Scene Heading"><Text>EXT. RIVER</Text></Paragraph>
+        <Paragraph Type="Action"><Text>雨</Text><Text Style="Bold">の日</Text></Paragraph></Content></FinalDraft>"#;
+    let p = import(&mut store, content, "fdx");
+    assert_eq!(p["scenes"][0]["blocks"][0]["text"], "雨の日");
+    for invalid in [
+        format!("<!DOCTYPE FinalDraft [<!ENTITY name 'x'>]>{content}"),
+        "<other/>".into(),
+    ] {
+        assert_eq!(
+            store
+                .call("import", json!({"text":invalid,"format":"fdx"}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn csv_has_stable_ids_directions_choices_and_escaped_formula_like_text() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][1]["blocks"][1]["text"] = json!("=test,\n\"quote\"");
+    let csv = export(&mut store, &p, "csv");
+    assert!(csv.contains("\"b3\",\"s2\",\"Outside the window\",\"dialogue\",\"c\",\"Hana\",\"quietly\",\"\t=test,\n\"\"quote\"\"\""));
+    assert!(csv.contains("\"take\",\"s1\",\"At the station\",\"choice\""));
+    assert!(!csv.contains("Whistle blows."));
+    assert!(!csv.contains("internal"));
+}
+
+#[test]
+fn fountain_notes_are_never_spoken_or_included_in_csv() {
+    let mut store = Store::open(":memory:").unwrap();
+    let input = "INT. STUDIO\n\n@Akira\n[[take two]]Hello.\n\nEXT. PARK [[setup]]\n\n@Akira\n文[[line\n\nnote]]字";
+    let p = import(&mut store, input, "fountain");
+    let csv = export(&mut store, &p, "csv");
+    assert_eq!(p["scenes"][0]["notes"], "take two");
+    assert_eq!(p["scenes"][1]["notes"], "setup\nline\n\nnote");
+    assert_eq!(p["scenes"][1]["blocks"][0]["text"], "文字");
+    assert!(!csv.contains("take two"));
+    assert!(!csv.contains("note"));
+    assert_eq!(
+        store.call("analyze", json!({"project":p})).unwrap()["words"],
+        3
+    );
+}
+
+#[test]
+fn fdx_does_not_assign_unknown_lines_to_previous_speaker() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][1]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"b4","kind":"dialogue","text":"Who said that?","speaker":""}));
+    let fdx = export(&mut store, &p, "fdx");
+    let p = import(&mut store, &fdx, "fdx");
+    assert_eq!(p["scenes"][1]["blocks"][2]["speaker"], "");
+}
+
+#[test]
+fn playback_can_reproduce_a_specific_state_without_changing_the_project() {
+    let p = project();
+    let mut store = Store::open(":memory:").unwrap();
+    let run = |initial: Value, path: Value| json!({"project":p, "start":"s1", "initial":initial, "path":path});
+    let first = store
+        .call("play", run(json!(["key", "seen", "key"]), json!([])))
+        .unwrap();
+    assert_eq!(
+        first,
+        json!({
+            "sceneId":"s1","flags":["key","seen"],"available":["leave"],
+            "blocked":[{"id":"take","condition":"!key"}],"trail":["s1"]
+        })
+    );
+    let final_frame = store
+        .call("play", run(json!(["key", "seen"]), json!(["leave"])))
+        .unwrap();
+    assert_eq!(final_frame["flags"], json!(["seen"]));
+    assert_eq!(final_frame["trail"], json!(["s1", "s2"]));
+    for bad in [json!(["!key"]), json!([""]), json!(["bad input"])] {
+        assert_eq!(
+            store.call("play", run(bad, json!([]))).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let original = store.call("play", json!({"project":p})).unwrap();
+    assert_eq!(original["flags"], json!([]));
+    assert_eq!(original["available"], json!(["take"]));
+}
+
+fn production() -> Value {
+    let mut p = project();
+    p["characters"].as_array_mut().unwrap().push(json!({
+        "id":"l","name":"Ivan","description":"","color":"#121212"
+    }));
+    p["scenes"][1]["section"] = json!("Act II");
+    p["scenes"][1]["blocks"][1]["meta"] = json!({
+        "listener":"l","direction":"slowly","assignee":"Bo","tags":"day, train",
+        "status":"final","voice":"pickup",
+        "translations":{"pt-BR":{"text":"Temos tempo.","status":"review"},
+            "ja":{"text":"時間はある。","status":"draft"}}
+    });
+    p
+}
+
+#[test]
+fn legacy_revision_and_production_metadata_roundtrip_without_shape_changes() {
+    let mut store = Store::open(":memory:").unwrap();
+    let old_text = serde_json::to_string(&project()).unwrap();
+    let old = import(&mut store, &old_text, "json");
+    assert_eq!(old["scenes"], project()["scenes"]);
+    let old = save(&mut store, &old);
+    let mut updated = production();
+    updated["id"] = old["id"].clone();
+    updated["revision"] = old["revision"].clone();
+    let updated = save(&mut store, &updated);
+    let read = store.call("get", json!({"id":old["id"]})).unwrap();
+    assert_eq!(read, updated);
+    let exported = export(&mut store, &read, "json");
+    let copy = import(&mut store, &exported, "json");
+    assert_eq!(copy["scenes"], production()["scenes"]);
+    let restored = store
+        .call(
+            "restore",
+            json!({"id":old["id"],"revision":2,"fromRevision":1}),
+        )
+        .unwrap();
+    assert_eq!(restored["scenes"], old["scenes"]);
+    assert_eq!(
+        store
+            .call("get", json!({"id":old["id"],"revision":2}))
+            .unwrap(),
+        updated
+    );
+}
+
+#[test]
+fn rejects_unknown_listener_malformed_translation_and_invalid_production_states() {
+    let mut store = Store::open(":memory:").unwrap();
+    for (field, value) in [
+        ("listener", json!("absent")),
+        ("status", json!("ok")),
+        ("voice", json!("done")),
+        ("direction", json!("x".repeat(16_385))),
+        (
+            "translations",
+            json!({"__proto__":{"text":"x","status":"review"}}),
+        ),
+        (
+            "translations",
+            json!({"fr--CA":{"text":"x","status":"review"}}),
+        ),
+        ("translations", json!({"fr":{"text":"x","status":"bogus"}})),
+        (
+            "translations",
+            json!({"fr":{"text":"x","status":"review"},"FR":{"text":"y","status":"draft"}}),
+        ),
+    ] {
+        let mut p = production();
+        p["scenes"][1]["blocks"][1]["meta"][field] = value;
+        assert_eq!(
+            store.call("save", json!({"project":p})).unwrap_err().code(),
+            "invalid",
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn csv_filters_exact_dialogue_ids_and_only_includes_requested_language() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = production();
+    let request = |ids: Value| json!({"project":p,"format":"csv","lineIds":ids,"locale":"pt-BR"});
+    let export = store.call("export", request(json!(["b3"]))).unwrap();
+    let csv = export.as_str().unwrap();
+    assert_eq!(csv.lines().count(), 2);
+    assert!(csv.contains("section,listener_id,listener,assignee,tags,status,voice,locale,translation,translation_status"));
+    assert!(csv.contains("\"quietly · slowly\",\"We’ve got time.\""));
+    assert!(csv.contains("\"Act II\",\"l\",\"Ivan\",\"Bo\",\"day, train\",\"final\",\"pickup\",\"pt-BR\",\"Temos tempo.\",\"review\""));
+    assert!(!csv.contains("Take the key"));
+    assert!(!csv.contains("時間はある"));
+    let header = store.call("export", request(json!([]))).unwrap();
+    assert_eq!(header.as_str().unwrap().lines().count(), 1);
+    for bad in [json!(["b1"]), json!(["nonexistent"]), json!(["take"])] {
+        assert_eq!(
+            store.call("export", request(bad)).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let legacy = store
+        .call(
+            "export",
+            json!({"project":project(),"format":"csv","locale":"de"}),
+        )
+        .unwrap();
+    assert!(
+        legacy
+            .as_str()
+            .unwrap()
+            .contains("\"review\",\"pending\",\"de\",\"\",\"missing\"")
+    );
+    assert_eq!(legacy.as_str().unwrap().lines().count(), 4);
+    assert_eq!(
+        store
+            .call(
+                "export",
+                json!({"project":p,"format":"csv","locale":"bad tag"})
+            )
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+}

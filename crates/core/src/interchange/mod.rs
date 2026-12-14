@@ -1,0 +1,437 @@
+//! Editable JSON is the lossless format. Screenplays project the outline into
+//! reading order. Branches become editorial notes, never executable code.
+mod fdx;
+mod fountain;
+pub mod translations;
+
+use crate::{Error::Invalid, Result, model::*};
+use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
+
+fn id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
+    let text = text.trim_start_matches('\u{feff}');
+    if text.len() > MAX_BYTES || text.trim().is_empty() || text.contains('\0') {
+        return Err(Invalid("Expected nonempty text up to 8 MiB"));
+    }
+    if format == "json" {
+        let mut project: Project =
+            serde_json::from_str(text).map_err(|_| Invalid("Invalid Plotema JSON"))?;
+        project.id = id();
+        project.updated_at = 0;
+        project.revision = 0;
+        return Ok(project);
+    }
+    let mut script = Script {
+        project: Project {
+            id: id(),
+            title,
+            revision: 0,
+            updated_at: 0,
+            scenes: vec![],
+            characters: vec![],
+            storylines: None,
+            locations: None,
+            assets: None,
+            relationships: None,
+            outline: None,
+            start_scene_id: None,
+        },
+        speakers: HashMap::new(),
+        lines: 0,
+    };
+    match format {
+        "fountain" => fountain::read(text, &mut script)?,
+        "fdx" => fdx::read(text, &mut script)?,
+        _ => return Err(Invalid("Unknown import format")),
+    }
+    if script.project.title.trim().is_empty() {
+        script.project.title = "Untitled".into();
+    }
+    Ok(script.project)
+}
+
+pub fn export(
+    project: &Project,
+    format: &str,
+    line_ids: Option<&[String]>,
+    locale: Option<&str>,
+    first_scene_number: Option<usize>,
+) -> Result<String> {
+    if format != "csv" && (line_ids.is_some() || locale.is_some()) {
+        return Err(Invalid("Line selection and locale require CSV"));
+    }
+    if let Some(first) = first_scene_number {
+        if !matches!(format, "fountain" | "fdx") {
+            return Err(Invalid("Scene numbering requires Fountain or FDX"));
+        }
+        if !(1..=MAX_SCENES).contains(&first) {
+            return Err(Invalid("First scene number must be between 1 and 10,000"));
+        }
+    }
+    let names = cast(project);
+    match format {
+        "json" => serde_json::to_string(project).map_err(|_| Invalid("Cannot encode JSON")),
+        "fountain" => fountain::write(project, &names, first_scene_number),
+        "fdx" => fdx::write(project, &names, first_scene_number),
+        "csv" => csv(project, &names, line_ids, locale),
+        _ => Err(Invalid("Unknown export format")),
+    }
+}
+
+type Names<'a> = HashMap<&'a str, &'a str>;
+
+fn cast(project: &Project) -> Names<'_> {
+    project
+        .characters
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str()))
+        .collect()
+}
+
+// A tiny speaker or scene ID may expand to a long name on every line.
+// Check while producing the output, before allocating the entire expansion.
+fn check_size(out: &str) -> Result<()> {
+    if out.len() > 64 * 1024 * 1024 {
+        return Err(Invalid("Export exceeds 64 MiB"));
+    }
+    Ok(())
+}
+
+struct Script {
+    project: Project,
+    speakers: HashMap<String, String>,
+    lines: usize,
+}
+
+impl Script {
+    fn heading(&mut self, heading: &str) -> Result<()> {
+        if self.project.scenes.len() >= MAX_SCENES {
+            return Err(Invalid("Too many scenes"));
+        }
+        let scene_id = id();
+        if let Some(previous) = self.project.scenes.last_mut() {
+            previous.choices.push(Choice {
+                id: id(),
+                label: String::new(),
+                target: scene_id.clone(),
+                condition: String::new(),
+                effect: String::new(),
+            });
+        }
+        let title = if heading.trim().is_empty() {
+            format!("Scene {}", self.project.scenes.len() + 1)
+        } else {
+            heading
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(120)
+                .collect()
+        };
+        self.project.scenes.push(Scene {
+            id: scene_id,
+            title,
+            section: None,
+            heading: heading.to_owned(),
+            synopsis: String::new(),
+            notes: String::new(),
+            status: Status::Draft,
+            blocks: vec![],
+            choices: vec![],
+            storyline_ids: None,
+            cast_ids: None,
+            location_id: None,
+            asset_ids: None,
+            pin: None,
+        });
+        Ok(())
+    }
+
+    fn scene(&mut self) -> Result<&mut Scene> {
+        if self.project.scenes.is_empty() {
+            self.heading("")?;
+        }
+        self.project
+            .scenes
+            .last_mut()
+            .ok_or(Invalid("Missing scene"))
+    }
+
+    fn note(&mut self, text: &str) -> Result<()> {
+        let notes = &mut self.scene()?.notes;
+        if !notes.is_empty() {
+            notes.push('\n');
+        }
+        notes.push_str(text.trim());
+        Ok(())
+    }
+
+    fn speaker(&mut self, name: &str) -> Result<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Ok(String::new());
+        }
+        if name.len() > 1024 || self.speakers.len() >= MAX_LINES {
+            return Err(Invalid("Invalid character list"));
+        }
+        let key = name.to_lowercase();
+        if let Some(existing) = self.speakers.get(&key) {
+            return Ok(existing.clone());
+        }
+        const PALETTE: [&str; 6] = [
+            "#9dd2ff", "#ffba85", "#91e2c4", "#c5a6fa", "#fc95c6", "#f7de8e",
+        ];
+        let speaker = id();
+        self.project.characters.push(Character {
+            id: speaker.clone(),
+            name: name.into(),
+            description: String::new(),
+            color: PALETTE[self.speakers.len() % PALETTE.len()].into(),
+            profile: None,
+        });
+        self.speakers.insert(key, speaker.clone());
+        Ok(speaker)
+    }
+
+    fn block(&mut self, kind: Kind, speaker: &str, text: &str) -> Result<()> {
+        if self.lines >= MAX_LINES {
+            return Err(Invalid("Too many blocks"));
+        }
+        self.lines += 1;
+        self.scene()?.blocks.push(Block {
+            id: id(),
+            kind,
+            speaker: speaker.to_owned(),
+            text: text.to_owned(),
+            meta: None,
+        });
+        Ok(())
+    }
+}
+
+fn scene_titles(project: &Project) -> Names<'_> {
+    project
+        .scenes
+        .iter()
+        .map(|s| (s.id.as_str(), s.title.as_str()))
+        .collect()
+}
+
+fn choice_note(choice: &Choice, titles: &Names, next: Option<&Scene>) -> Option<String> {
+    if choice.label.is_empty()
+        && choice.effect.is_empty()
+        && choice.condition.is_empty()
+        && next.is_some_and(|s| s.id == choice.target)
+    {
+        return None;
+    }
+    let mut note = format!("{} → {}", choice.label, titles[choice.target.as_str()]);
+    if !choice.condition.is_empty() {
+        note.push_str(&format!(" (if {})", choice.condition));
+    }
+    if !choice.effect.is_empty() {
+        note.push_str(&format!(" (set {})", choice.effect));
+    }
+    Some(note)
+}
+
+fn heading(scene: &Scene, renumber: bool) -> &str {
+    let value = if scene.heading.trim().is_empty() {
+        &scene.title
+    } else {
+        &scene.heading
+    };
+    // Imported Fountain headings can retain a production number. Replace that
+    // suffix only for a numbered export, keeping the source document intact.
+    if renumber
+        && let Some((title, number)) = value
+            .trim_end()
+            .strip_suffix('#')
+            .and_then(|s| s.rsplit_once(" #"))
+        && !title.trim().is_empty()
+        && !number.is_empty()
+        && number
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '.'))
+    {
+        return title.trim_end();
+    }
+    value
+}
+
+fn cue(scene: &Scene, index: usize) -> &str {
+    let block = &scene.blocks[index];
+    if block.kind == Kind::Parenthetical
+        && block.speaker.is_empty()
+        && let Some(next) = scene
+            .blocks
+            .get(index + 1)
+            .filter(|b| b.kind == Kind::Dialogue)
+    {
+        return &next.speaker;
+    }
+    &block.speaker
+}
+
+fn parenthetical(text: &str) -> String {
+    if text.starts_with('(') && text.ends_with(')') {
+        text.into()
+    } else {
+        format!("({text})")
+    }
+}
+
+const CSV_HEADER: &str = "line_id,scene_id,scene,type,speaker_id,speaker,direction,text,target_id,condition,effect,section,listener_id,listener,assignee,tags,status,voice";
+const TRANSLATION_HEADER: &str = "locale,translation,translation_status";
+
+fn csv_guard(field: &str) -> bool {
+    field
+        .trim_start()
+        .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+        || field.starts_with(['\t', '\r', '\n'])
+}
+
+fn csv_row(out: &mut String, fields: &[&str]) {
+    for (i, field) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        // Keep formula-like dialogue literal in spreadsheet viewers.
+        if csv_guard(field) {
+            out.push('\t');
+        }
+        out.push_str(&field.replace('"', "\"\""));
+        out.push('"');
+    }
+    out.push_str("\r\n");
+}
+
+fn direction(scene: &Scene, index: usize, meta: &LineMeta) -> String {
+    let parenthetical = scene.blocks[..index]
+        .last()
+        .filter(|b| b.kind == Kind::Parenthetical)
+        .map_or("", |b| b.text.trim());
+    [parenthetical, meta.direction.as_deref().unwrap_or_default()]
+        .into_iter()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+fn translation<'a>(meta: &'a LineMeta, locale: &str) -> Option<&'a Translation> {
+    meta.translations
+        .as_ref()?
+        .iter()
+        .find(|(tag, _)| tag.eq_ignore_ascii_case(locale))
+        .map(|(_, t)| t)
+        .filter(|t| !t.text.trim().is_empty())
+}
+
+fn csv(
+    project: &Project,
+    names: &Names,
+    line_ids: Option<&[String]>,
+    locale: Option<&str>,
+) -> Result<String> {
+    if line_ids.is_some_and(|ids| ids.len() > MAX_LINES) {
+        return Err(Invalid("Too many selected lines"));
+    }
+    let mut selected = line_ids.map(|ids| ids.iter().map(String::as_str).collect::<HashSet<_>>());
+    let mut out = format!("\u{feff}{CSV_HEADER}");
+    if let Some(locale) = locale {
+        check_locale(locale)?;
+        out.push(',');
+        out.push_str(TRANSLATION_HEADER);
+    }
+    out.push_str("\r\n");
+    let empty = LineMeta::default();
+    for scene in &project.scenes {
+        let section = scene.section.as_deref().unwrap_or_default();
+        for (index, block) in scene.blocks.iter().enumerate() {
+            if block.kind == Kind::Dialogue
+                && selected
+                    .as_mut()
+                    .is_none_or(|ids| ids.remove(block.id.as_str()))
+            {
+                let meta = block.meta.as_ref().unwrap_or(&empty);
+                let listener = meta.listener.as_deref().unwrap_or_default();
+                let direction = direction(scene, index, meta);
+                let mut fields = vec![
+                    block.id.as_str(),
+                    &scene.id,
+                    &scene.title,
+                    "dialogue",
+                    &block.speaker,
+                    names
+                        .get(block.speaker.as_str())
+                        .copied()
+                        .unwrap_or_default(),
+                    &direction,
+                    &block.text,
+                    "",
+                    "",
+                    "",
+                    section,
+                    listener,
+                    names.get(listener).copied().unwrap_or_default(),
+                    meta.assignee.as_deref().unwrap_or_default(),
+                    meta.tags.as_deref().unwrap_or_default(),
+                    meta.status.unwrap_or(scene.status).label(),
+                    meta.voice.unwrap_or(Voice::Pending).label(),
+                ];
+                if let Some(locale) = locale {
+                    let translation = translation(meta, locale);
+                    fields.extend([
+                        locale,
+                        translation.map_or("", |t| t.text.as_str()),
+                        translation.map_or("missing", |t| t.status.label()),
+                    ]);
+                }
+                csv_row(&mut out, &fields);
+                check_size(&out)?;
+            }
+        }
+        if selected.is_some() {
+            continue;
+        }
+        for c in &scene.choices {
+            if !c.label.is_empty() {
+                let mut fields = vec![
+                    c.id.as_str(),
+                    &scene.id,
+                    &scene.title,
+                    "choice",
+                    "",
+                    "",
+                    "",
+                    &c.label,
+                    &c.target,
+                    &c.condition,
+                    &c.effect,
+                    section,
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                ];
+                if let Some(locale) = locale {
+                    fields.extend([locale, "", ""]);
+                }
+                csv_row(&mut out, &fields);
+                check_size(&out)?;
+            }
+        }
+    }
+    if selected.is_some_and(|ids| !ids.is_empty()) {
+        return Err(Invalid("Unknown dialogue line in selection"));
+    }
+    Ok(out)
+}

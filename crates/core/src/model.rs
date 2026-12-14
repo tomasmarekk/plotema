@@ -4,6 +4,7 @@ use crate::{
     assets::Asset,
     bible::{Location, Pin, Profile, Relationship, Storyline},
     logic::{ChoiceLogic, Variable},
+    world::World,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -38,6 +39,8 @@ pub struct Project {
     pub start_scene_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variables: Option<Vec<Variable>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world: Option<World>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -374,6 +377,9 @@ impl Project {
         }
         self.validate_bible(&speakers, &scenes)?;
         let variables = self.validate_variables()?;
+        if let Some(world) = &self.world {
+            world.validate(self)?;
+        }
         for scene in &self.scenes {
             for block in &scene.blocks {
                 check_id(&mut lines, &block.id)?;

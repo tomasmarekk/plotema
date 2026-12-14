@@ -40,6 +40,7 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
             outline: None,
             start_scene_id: None,
             variables: None,
+            world: None,
         },
         speakers: HashMap::new(),
         lines: 0,
@@ -95,8 +96,9 @@ fn cast(project: &Project) -> Names<'_> {
 
 // A tiny speaker or scene ID may expand to a long name on every line.
 // Check while producing the output, before allocating the entire expansion.
-fn check_size(out: &str) -> Result<()> {
-    if out.len() > 64 * 1024 * 1024 {
+pub(super) const MAX_EXPORT: usize = 64 * 1024 * 1024;
+pub(super) fn check_size(out: &str) -> Result<()> {
+    if out.len() > MAX_EXPORT {
         return Err(Invalid("Export exceeds 64 MiB"));
     }
     Ok(())
@@ -312,20 +314,36 @@ fn csv_guard(field: &str) -> bool {
         || field.starts_with(['\t', '\r', '\n'])
 }
 
-fn csv_row(out: &mut String, fields: &[&str]) {
+// A cell may contain many resolved references. Check the byte budget while
+// writing them, without allocating a joined copy of every target name.
+pub(super) fn csv_cell(
+    out: &mut String,
+    parts: impl IntoIterator<Item = impl AsRef<str>>,
+) -> Result<()> {
+    out.push('"');
+    for (i, part) in parts.into_iter().enumerate() {
+        let field = part.as_ref();
+        if i > 0 {
+            out.push('\n');
+        } else if csv_guard(field) {
+            out.push('\t');
+        }
+        out.push_str(&field.replace('"', "\"\""));
+        check_size(out)?;
+    }
+    out.push('"');
+    Ok(())
+}
+
+fn csv_row(out: &mut String, fields: &[&str]) -> Result<()> {
     for (i, field) in fields.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push('"');
-        // Keep formula-like dialogue literal in spreadsheet viewers.
-        if csv_guard(field) {
-            out.push('\t');
-        }
-        out.push_str(&field.replace('"', "\"\""));
-        out.push('"');
+        csv_cell(out, [field])?;
     }
     out.push_str("\r\n");
+    check_size(out)
 }
 
 fn direction(scene: &Scene, index: usize, meta: &LineMeta) -> String {
@@ -410,8 +428,7 @@ fn csv(
                         translation.map_or("missing", |t| t.status.label()),
                     ]);
                 }
-                csv_row(&mut out, &fields);
-                check_size(&out)?;
+                csv_row(&mut out, &fields)?;
             }
         }
         if selected.is_some() {
@@ -447,8 +464,7 @@ fn csv(
                 if let Some(locale) = locale {
                     fields.extend([locale, "", ""]);
                 }
-                csv_row(&mut out, &fields);
-                check_size(&out)?;
+                csv_row(&mut out, &fields)?;
             }
         }
     }

@@ -14,7 +14,7 @@ const MAX_BASE64: usize = MAX_FILE.div_ceil(3) * 4;
 #[serde(deny_unknown_fields)]
 pub struct Asset {
     pub id: String,
-    name: String,
+    pub(super) name: String,
     pub mime: String,
     bytes: usize,
     hash: String,

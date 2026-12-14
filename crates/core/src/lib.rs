@@ -6,6 +6,7 @@ mod interchange;
 mod logic;
 mod model;
 mod storage;
+mod world;
 
 use model::Project;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -94,6 +95,13 @@ struct Translations {
     text: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorldCsv {
+    project: Project,
+    ids: Option<Vec<String>>,
+}
+
 impl Store {
     pub fn call(&mut self, action: &str, payload: Value) -> Result<Value> {
         match action {
@@ -139,6 +147,11 @@ impl Store {
                 let Translations { project, text } = parse(payload)?;
                 project.validate()?;
                 interchange::translations::preview(&project, &text)
+            }
+            "worldCsv" => {
+                let WorldCsv { project, ids } = parse(payload)?;
+                project.validate()?;
+                world::csv(&project, ids.as_deref()).map(Value::String)
             }
             "save" | "validate" | "analyze" | "play" | "export" => {
                 let Work {

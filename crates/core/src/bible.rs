@@ -12,8 +12,8 @@ use std::collections::HashSet;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Storyline {
-    id: String,
-    title: String,
+    pub(super) id: String,
+    pub(super) title: String,
     color: String,
     summary: String,
     status: Status,
@@ -34,8 +34,8 @@ struct Beat {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Location {
-    id: String,
-    name: String,
+    pub(super) id: String,
+    pub(super) name: String,
     description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     map_id: Option<String>,

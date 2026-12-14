@@ -19,6 +19,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
+| `worldCsv` | `project`, optional `ids` array of world entry IDs | UTF-8 spreadsheet of selected world entries |
 | `translations` | `project`, `text` containing a returned locale CSV | Read-only preview with `locale` and ordered `rows` |
 | `putAsset` | `mime`, `base64` | Immutable file metadata with `hash`, `mime` and decoded `bytes` |
 | `getAsset` | `hash` | Verified file content with `mime` and `base64` |
@@ -45,6 +46,61 @@ Optional single references may be empty strings. Arrays of references must conta
 1. Send each file to `putAsset` using standard padded base64 without a data URL prefix. Decoded files are limited to 6 MiB each. Accepted types are `image/png`, `image/jpeg`, `image/webp`, `audio/mpeg`, `audio/wav` and `audio/ogg`. The core checks [format signatures](https://mimesniff.spec.whatwg.org/#matching-an-image-type-pattern) and looks for Opus, Vorbis, Speex or FLAC at the start of the first [Ogg packet](https://www.rfc-editor.org/rfc/rfc3533#section-6). Playback depends on the client decoder.
 2. Keep the returned file metadata in the project. Each lowercase SHA-256 hash identifies one workspace file. Projects and historical revisions reuse these bytes. Removing an entry leaves its file available to earlier revisions. Uploaded files also remain if the user abandons the edit.
 3. Use `getAsset` once per distinct hash to include media in a backup. Core JSON exports include metadata only. For a transfer, import and validate the metadata, upload the files in the destination workspace and then save. The save transaction checks the hash, media type and byte count of every declared file. A missing file rejects the entire save. See the [transfer and migration tests](tests/bible.rs).
+
+## World templates and entries
+
+The optional project field `world` contains ordered `templates` and `entries` arrays. A template defines a record type, such as a vehicle, organization or event. An entry can leave any custom fields unset. For example, the following project fragment records a ferry with an unknown passenger capacity.
+
+```json
+{
+  "world": {
+    "templates": [
+      {
+        "id": "vessel", "name": "Vessel", "color": "#83cfc6",
+        "fields": [
+          { "id": "capacity", "name": "Passengers", "kind": "number" },
+          {
+            "id": "drive", "name": "Propulsion", "kind": "list",
+            "options": [{ "id": "wind", "name": "Sail" }, { "id": "steam", "name": "Steam" }]
+          }
+        ]
+      }
+    ],
+    "entries": [
+      {
+        "id": "ferry", "templateId": "vessel", "name": "North Star",
+        "description": "The last boat across the river.", "aliases": "", "tags": "ferry",
+        "status": "draft", "values": { "drive": "steam" },
+        "links": [{ "kind": "scene", "target": "crossing", "label": "first seen in" }],
+        "assetIds": []
+      }
+    ]
+  }
+}
+```
+
+The example assumes the project contains a scene with ID `crossing`. Links are directed. A pair of entries can refer to each other. Each entry can target a given combination of `kind` and `target` once. The allowed kinds are `scene`, `entry`, `character`, `location`, `storyline` and `variable`. An entry cannot link to itself. Resolve all references before deleting their targets. A cover is optional. When specified, `cover` must identify an image included in that entry's `assetIds`.
+
+| Field kind | Stored value |
+| --- | --- |
+| `text`, `paragraph` | String |
+| `number` | Integer from −1,000,000,000 through 1,000,000,000 |
+| `switch` | JSON boolean |
+| `list` | ID of an option declared on that field |
+
+Use field IDs as keys in `values`. Omit missing keys. This keeps blank entries distinct from explicit values such as 0 and `false`. Only a list declares `options`, with 2 to 64 choices. Using IDs lets a list change labels or order while preserving selected values. The editorial `status` accepts `draft`, `review` and `final`.
+
+The project permits 256 templates, 64 fields per template, 10,000 entries and 100,000 directed links in total. The 8 MiB project size limit still applies. Template IDs and entry IDs must be unique within their respective collections. Field IDs are local to each template and option IDs to each list. Names must be nonblank single lines of at most 1,024 UTF-8 bytes. The core compares trimmed lowercase names for uniqueness across templates, within a template's fields, within each list's options and among entries using a particular template. Aliases and link labels may be empty and accept at most 1,024 UTF-8 bytes. Tags accept up to 4,096 bytes. These three fields are single lines.
+
+### World spreadsheet
+
+`worldCsv` returns entries in project order. Pass an `ids` array to select rows in a specified order. Duplicate and unknown IDs reject the request. An empty selection or a project with no entries produces only the base header.
+
+The first thirteen columns are `entry_id`, `template_id`, `template`, `name`, `status`, `aliases`, `tags`, `description`, `links`, `asset_ids`, `assets`, `cover_id` and `cover`. Links include target kind, current name, ID and any label. Multiple references share a cell with one per line. Linked items resolve even if excluded from the selected rows.
+
+The remaining columns use `Template / Field` headings, escaping literal slashes and backslashes in names. Only templates represented by selected rows contribute fields. Columns follow template and field order. Missing and unrelated values produce blank cells. Lists show the current option name. The same UTF-8, quoting and formula protection rules apply as for dialogue CSV. Use JSON for lossless transfer and revision history to restore earlier definitions.
+
+The writer checks the minimum table size before expanding sparse rows and enforces the 64 MiB limit as it resolves links and names. For an oversized export, select entries from fewer templates per request. See the [world tests](tests/world.rs).
 
 ## Outline and entry point
 

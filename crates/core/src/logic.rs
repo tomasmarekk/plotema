@@ -21,7 +21,7 @@ enum VariableKind {
 #[serde(deny_unknown_fields)]
 pub struct Variable {
     pub id: String,
-    name: String,
+    pub(super) name: String,
     description: String,
     kind: VariableKind,
     pub initial: i32,

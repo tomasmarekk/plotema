@@ -21,6 +21,10 @@ import {
   Crosshair,
   Flag,
   FolderTree,
+  Folder,
+  FileText,
+  Layers3,
+  ArrowRight,
   Link2,
   Maximize2,
   Minus,
@@ -57,6 +61,7 @@ import {
   type Size,
   type View,
 } from "./layout"
+import { groupMap, type GroupNode } from "./groupMap"
 import "./graph.css"
 
 interface Props {
@@ -404,7 +409,12 @@ function ScopedGraph(props: Props) {
   const { compact, project, selected, select, edit, add } = props
   const t = useT()
   const [local, setLocal] = useState("")
-  const [picker, show] = useState<{ kind: "groups" } | { kind: "links"; target?: string }>()
+  const [fold, setFold] = useState(false)
+  const [picker, show] = useState<
+    | { kind: "groups" }
+    | { kind: "links"; target?: string }
+    | { kind: "connections"; source: string; id: string }
+  >()
   const close = () => show(undefined)
   const scope = compact ? "" : (props.scope ?? local)
   const setScope = props.setScope ?? setLocal
@@ -413,6 +423,19 @@ function ScopedGraph(props: Props) {
   const current = byGroup.get(scope)
   const slice = useMemo(() => graphSlice(project, current), [project, current])
   const key = graphLayoutKey(project.id, current?.group.id)
+  const hasGroups = groups.some((g) => g.parent === scope)
+  const map = useMemo(
+    () => (fold && hasGroups ? groupMap(project, scope) : undefined),
+    [fold, hasGroups, scope, project],
+  )
+  const foldedSlice = useMemo(
+    () =>
+      map
+        ? { ...graphSlice({ scenes: map.scenes }), start: map.start ?? "", entry: map.entry ?? "" }
+        : undefined,
+    [map],
+  )
+  const mapKey = "plotema.graph.level/" + JSON.stringify([project.id, scope])
   const previous = useRef({ scope, selected })
   useLayoutEffect(() => {
     const prior = previous.current
@@ -434,7 +457,20 @@ function ScopedGraph(props: Props) {
     if (entry?.count && (index < entry.start || index >= entry.start + entry.count))
       select(project.scenes[entry.start].id)
   }
+  function drill(id: string) {
+    const node = map?.nodes.get(id)
+    if (!node) return
+    if (node.item.type === "group") enter(node.item.id)
+    else props.open(node.item.id)
+  }
+  function focusNode(id: string) {
+    const node = map?.nodes.get(id)
+    if (!node) return
+    if (!node.count) drill(id)
+    else if (map?.owner.get(selected) !== id) select(project.scenes[node.start].id)
+  }
   function reveal(id: string) {
+    setFold(false)
     close()
     setScope("")
     select(id)
@@ -477,6 +513,19 @@ function ScopedGraph(props: Props) {
           </Breadcrumbs.Item>
         ))}
       </Breadcrumbs>
+      {hasGroups && (
+        <Button
+          size="sm"
+          variant={map ? "secondary" : "ghost"}
+          className="graph-fold"
+          aria-pressed={!!map}
+          aria-label={t("mapGroups")}
+          onPress={() => setFold(!fold)}
+        >
+          <Layers3 />
+          <span>{t("mapGroups")}</span>
+        </Button>
+      )}
       <span className="graph-tally">
         {t("scenes")} {slice.scenes.length}
         {current && " / " + project.scenes.length}
@@ -502,7 +551,22 @@ function ScopedGraph(props: Props) {
   )
   return (
     <>
-      {slice.scenes.length ? (
+      {map && foldedSlice ? (
+        <SceneGraph
+          key={mapKey}
+          {...props}
+          layoutKey={mapKey}
+          slice={foldedSlice}
+          folded={map.nodes}
+          nav={nav}
+          selected={map.owner.get(selected) ?? ""}
+          select={focusNode}
+          open={drill}
+          edit={(source, c) => show({ kind: "connections", source, id: c.id })}
+          reveal={reveal}
+          inspect={inspect}
+        />
+      ) : slice.scenes.length ? (
         <SceneGraph
           key={key}
           {...props}
@@ -554,6 +618,64 @@ function ScopedGraph(props: Props) {
               </Button>
             )
           }}
+        />
+      )}
+      {picker?.kind === "connections" && map && (
+        <MapPicker
+          title={t("mapConnections")}
+          close={close}
+          rows={map.nodes.get(picker.source)?.links.get(picker.id) ?? []}
+          text={({ source, target, choice }) =>
+            [sceneName(source), sceneName(target), choice.label, choice.condition, choice.effect].join(" ")
+          }
+          render={({ source, target, choice }) => (
+            <div key={choice.id} className="graph-link-option">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="graph-option"
+                onPress={() => {
+                  close()
+                  setFold(false)
+                  select(source.id)
+                }}
+              >
+                <span className="graph-option-text">
+                  <span>
+                    {sceneName(source)} → {sceneName(target)}
+                  </span>
+                  <small>
+                    {[
+                      choice.label || t("continue"),
+                      choice.condition && t("condition") + " " + choice.condition,
+                      choice.effect && t("effect") + " " + choice.effect,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                </span>
+              </Button>
+              <Icon
+                label={t("open") + " · " + target.title}
+                run={() => {
+                  close()
+                  setFold(false)
+                  select(target.id)
+                }}
+              >
+                <ArrowUpRight />
+              </Icon>
+              <Icon
+                label={t("editChoice") + " · " + (choice.label || t("continue"))}
+                run={() => {
+                  close()
+                  edit(source.id, choice)
+                }}
+              >
+                <PencilLine />
+              </Icon>
+            </div>
+          )}
         />
       )}
       {picker?.kind === "links" && (
@@ -628,12 +750,14 @@ function SceneGraph({
   edit,
   compact,
   layoutKey: key,
+  folded,
   slice,
   nav,
   reveal,
   inspect,
 }: Props & {
   layoutKey: string
+  folded?: Map<string, GroupNode>
   slice: Slice
   nav: ReactNode
   reveal: (id: string) => void
@@ -952,7 +1076,14 @@ function SceneGraph({
           <Network />
         </Icon>
         <span className="spacer" />
-        {connecting ? (
+        {folded ? (
+          <Button variant="tertiary" size="sm" className="graph-drill" onPress={() => open(active.scene.id)}>
+            <ArrowUpRight />
+            <span className="ellipsis">
+              {t("open")} · {active.scene.title}
+            </span>
+          </Button>
+        ) : connecting ? (
           <>
             <span className="graph-target ellipsis" role="status">
               {labels("link")}
@@ -1067,7 +1198,10 @@ function SceneGraph({
                         onPointerLeave={() => highlight(undefined)}
                       >
                         <title>
-                          {t("editChoice")} · {choice.label || t("continue")} → {to.scene.title}
+                          {folded
+                            ? t("mapConnections") + " · " + n.scene.title
+                            : t("editChoice") + " · " + (choice.label || t("continue"))}{" "}
+                          → {to.scene.title}
                         </title>
                       </path>
                     </g>
@@ -1103,143 +1237,160 @@ function SceneGraph({
                       {t("start")}
                     </span>
                   )}
-                  {slice.incoming.has(s.id) && (
-                    <Button
-                      size="sm"
-                      variant="tertiary"
-                      className="graph-incoming"
-                      aria-label={t("incoming") + " · " + s.title + " · " + slice.incoming.get(s.id)!.length}
-                      onPress={() => inspect(s.id)}
-                    >
-                      <ArrowDownLeft />
-                      {slice.incoming.get(s.id)!.length}
-                    </Button>
-                  )}
-                  <div className="graph-heading" style={{ height: headerHeight }}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="graph-name"
-                      data-grip=""
-                      aria-label={s.title}
-                      aria-pressed={s.id === selected}
-                      onPress={() => choose(s.id)}
-                      onDoubleClick={() => open(s.id)}
-                    >
-                      <StatusIcon status={s.status} />
-                      <span className="graph-index">{number(index + slice.offset)}</span>
-                      <span className="ellipsis" title={s.title}>
-                        {s.title}
-                      </span>
-                    </Button>
-                    {!compact && (
-                      <Button
-                        isIconOnly
-                        variant="ghost"
-                        size="sm"
-                        aria-expanded={expanded === s.id}
-                        aria-label={t(expanded === s.id ? "close" : "edit") + " · " + s.title}
-                        onPress={() => (connecting ? choose(s.id) : togglePanel(s.id, true))}
-                      >
-                        {expanded === s.id ? <X /> : <PencilLine />}
-                      </Button>
-                    )}
-                    <Button
-                      isIconOnly
-                      variant="ghost"
-                      size="sm"
-                      aria-label={t("open") + " · " + s.title}
-                      onPress={() => open(s.id)}
-                    >
-                      <ArrowUpRight />
-                    </Button>
-                    <Button
-                      isIconOnly
-                      variant="ghost"
-                      size="sm"
-                      data-output=""
-                      aria-label={t("newLink") + " · " + s.title}
-                      aria-pressed={s.id === source}
-                      onPress={() => startLink(s.id)}
-                    >
-                      <Plus />
-                    </Button>
-                  </div>
-                  {panel && expanded === s.id && (
-                    <NodeScript
-                      project={project}
+                  {folded ? (
+                    <GroupTile
+                      node={folded.get(s.id)!}
                       scene={s}
-                      change={change}
-                      open={open}
-                      height={scriptHeight}
-                      editing={panel.editing}
-                      toggle={() => showPanel({ ...panel, editing: !panel.editing })}
+                      selected={s.id === selected}
+                      choose={() => choose(s.id)}
+                      open={() => open(s.id)}
+                      edge={(choice) => edit(s.id, choice)}
+                      hover={hover}
+                      highlight={highlight}
                     />
-                  )}
-                  {s.choices.map((c) => {
-                    const destination = slice.lookup.get(c.target)
-                    const external = destination && !byId.has(c.target)
-                    const target = destination?.scene.title ?? c.target
-                    const title =
-                      (c.label || t("continue")) +
-                      " → " +
-                      target +
-                      (c.condition ? " · " + t("condition") + " " + c.condition : "") +
-                      (c.effect ? " · " + t("effect") + " " + c.effect : "")
-                    const choice = (
-                      <Button
-                        key={c.id}
-                        variant="ghost"
-                        className={"graph-choice" + (hover === c.id ? " highlighted" : "")}
-                        style={{ height: rowHeight(c) }}
-                        aria-label={t("editChoice") + " · " + title}
-                        onPress={() => (connecting ? choose(s.id) : edit(s.id, c))}
-                        onHoverStart={() => highlight(c.id)}
-                        onHoverEnd={() => highlight(undefined)}
-                      >
-                        <span className="ellipsis" title={title}>
-                          {c.label || t("continue")}
-                        </span>
-                        {(c.condition || c.effect) && (
-                          <span className="graph-rules ellipsis" title={title}>
-                            {c.condition && (
-                              <span>
-                                {t("condition")} {c.condition}
-                              </span>
-                            )}
-                            {c.condition && c.effect && " · "}
-                            {c.effect && (
-                              <span>
-                                {t("effect")} {c.effect}
-                              </span>
-                            )}
-                          </span>
-                        )}
-                      </Button>
-                    )
-                    return external ? (
-                      <div key={c.id} className="graph-cross-choice">
-                        {choice}
+                  ) : (
+                    <>
+                      {slice.incoming.has(s.id) && (
                         <Button
                           size="sm"
-                          variant="ghost"
-                          className="graph-destination"
-                          aria-label={t("outgoing") + " · " + target}
-                          onPress={() => reveal(c.target)}
+                          variant="tertiary"
+                          className="graph-incoming"
+                          aria-label={
+                            t("incoming") + " · " + s.title + " · " + slice.incoming.get(s.id)!.length
+                          }
+                          onPress={() => inspect(s.id)}
                         >
-                          <span title={target}>{number(destination.index)}</span>
+                          <ArrowDownLeft />
+                          {slice.incoming.get(s.id)!.length}
+                        </Button>
+                      )}
+                      <div className="graph-heading" style={{ height: headerHeight }}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="graph-name"
+                          data-grip=""
+                          aria-label={s.title}
+                          aria-pressed={s.id === selected}
+                          onPress={() => choose(s.id)}
+                          onDoubleClick={() => open(s.id)}
+                        >
+                          <StatusIcon status={s.status} />
+                          <span className="graph-index">{number(index + slice.offset)}</span>
+                          <span className="ellipsis" title={s.title}>
+                            {s.title}
+                          </span>
+                        </Button>
+                        {!compact && (
+                          <Button
+                            isIconOnly
+                            variant="ghost"
+                            size="sm"
+                            aria-expanded={expanded === s.id}
+                            aria-label={t(expanded === s.id ? "close" : "edit") + " · " + s.title}
+                            onPress={() => (connecting ? choose(s.id) : togglePanel(s.id, true))}
+                          >
+                            {expanded === s.id ? <X /> : <PencilLine />}
+                          </Button>
+                        )}
+                        <Button
+                          isIconOnly
+                          variant="ghost"
+                          size="sm"
+                          aria-label={t("open") + " · " + s.title}
+                          onPress={() => open(s.id)}
+                        >
                           <ArrowUpRight />
                         </Button>
+                        <Button
+                          isIconOnly
+                          variant="ghost"
+                          size="sm"
+                          data-output=""
+                          aria-label={t("newLink") + " · " + s.title}
+                          aria-pressed={s.id === source}
+                          onPress={() => startLink(s.id)}
+                        >
+                          <Plus />
+                        </Button>
                       </div>
-                    ) : (
-                      choice
-                    )
-                  })}
-                  {!s.choices.length && (
-                    <span className="graph-end">
-                      <Flag size={12} />
-                      {t("ending")}
-                    </span>
+                      {panel && expanded === s.id && (
+                        <NodeScript
+                          project={project}
+                          scene={s}
+                          change={change}
+                          open={open}
+                          height={scriptHeight}
+                          editing={panel.editing}
+                          toggle={() => showPanel({ ...panel, editing: !panel.editing })}
+                        />
+                      )}
+                      {s.choices.map((c) => {
+                        const destination = slice.lookup.get(c.target)
+                        const external = destination && !byId.has(c.target)
+                        const target = destination?.scene.title ?? c.target
+                        const title =
+                          (c.label || t("continue")) +
+                          " → " +
+                          target +
+                          (c.condition ? " · " + t("condition") + " " + c.condition : "") +
+                          (c.effect ? " · " + t("effect") + " " + c.effect : "")
+                        const choice = (
+                          <Button
+                            key={c.id}
+                            variant="ghost"
+                            className={"graph-choice" + (hover === c.id ? " highlighted" : "")}
+                            style={{ height: rowHeight(c) }}
+                            aria-label={t("editChoice") + " · " + title}
+                            onPress={() => (connecting ? choose(s.id) : edit(s.id, c))}
+                            onHoverStart={() => highlight(c.id)}
+                            onHoverEnd={() => highlight(undefined)}
+                          >
+                            <span className="ellipsis" title={title}>
+                              {c.label || t("continue")}
+                            </span>
+                            {(c.condition || c.effect) && (
+                              <span className="graph-rules ellipsis" title={title}>
+                                {c.condition && (
+                                  <span>
+                                    {t("condition")} {c.condition}
+                                  </span>
+                                )}
+                                {c.condition && c.effect && " · "}
+                                {c.effect && (
+                                  <span>
+                                    {t("effect")} {c.effect}
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                          </Button>
+                        )
+                        return external ? (
+                          <div key={c.id} className="graph-cross-choice">
+                            {choice}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="graph-destination"
+                              aria-label={t("outgoing") + " · " + target}
+                              onPress={() => reveal(c.target)}
+                            >
+                              <span title={target}>{number(destination.index)}</span>
+                              <ArrowUpRight />
+                            </Button>
+                          </div>
+                        ) : (
+                          choice
+                        )
+                      })}
+                      {!s.choices.length && (
+                        <span className="graph-end">
+                          <Flag size={12} />
+                          {t("ending")}
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               ))}
@@ -1255,5 +1406,85 @@ function SceneGraph({
         <MiniMap {...{ nodes, byId, active, area, size, view }} move={setView} />
       )}
     </section>
+  )
+}
+function GroupTile({
+  node,
+  scene,
+  selected,
+  choose,
+  open,
+  edge,
+  hover,
+  highlight,
+}: {
+  node: GroupNode
+  scene: Scene
+  selected: boolean
+  choose: () => void
+  open: () => void
+  edge: (choice: Choice) => void
+  hover?: string
+  highlight: (id?: string) => void
+}) {
+  const t = useT()
+  const group = node.item.type === "group" ? node.item : undefined
+  const subtitle = group
+    ? [t(group.kind), t("scenes") + " " + node.count].join(" · ")
+    : t("scene") + " " + number(node.start)
+  return (
+    <>
+      <div className="graph-heading graph-group-heading" style={{ height: headerHeight }}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="graph-name"
+          data-grip=""
+          aria-label={scene.title}
+          aria-pressed={selected}
+          onPress={choose}
+          onDoubleClick={open}
+        >
+          {group ? <Folder /> : <FileText />}
+          <span className="graph-group-name">
+            <span className="ellipsis" title={scene.title}>
+              {scene.title}
+            </span>
+            <small>{subtitle}</small>
+          </span>
+        </Button>
+        <Button
+          isIconOnly
+          variant="ghost"
+          size="sm"
+          aria-label={t("open") + " · " + scene.title}
+          onPress={open}
+        >
+          <ArrowUpRight />
+        </Button>
+      </div>
+      {scene.choices.map((c) => {
+        const count = node.links.get(c.id)!.length
+        return (
+          <Button
+            key={c.id}
+            variant="ghost"
+            className={"graph-choice graph-aggregate" + (hover === c.id ? " highlighted" : "")}
+            style={{ height: rowHeight(c) }}
+            aria-label={t("mapConnections") + " · " + scene.title + " → " + c.label + " · " + count}
+            onPress={() => edge(c)}
+            onHoverStart={() => highlight(c.id)}
+            onHoverEnd={() => highlight()}
+          >
+            <ArrowRight />
+            <span className="ellipsis" title={c.label}>
+              {c.label}
+            </span>
+            <small>{count}</small>
+          </Button>
+        )
+      })}
+      {!scene.choices.length && <span className="graph-end">{t("mapConnections")} · 0</span>}
+    </>
   )
 }

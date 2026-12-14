@@ -589,3 +589,70 @@
     min-width: 25px;
   }
 }
+.graph-fold[aria-pressed="true"] {
+  color: var(--route);
+}
+.graph-group-heading button.graph-name {
+  gap: 9px;
+}
+.graph-group-heading button.graph-name .lucide {
+  width: 15px;
+  height: 15px;
+  color: var(--route);
+}
+.graph-group-name {
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  line-height: 1.24;
+  text-align: left;
+  gap: 1px;
+}
+.graph-group-name small {
+  color: var(--secondary-text);
+  font-size: 10px;
+  font-weight: 420;
+}
+.graph-node button.graph-choice.graph-aggregate {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  justify-content: flex-start;
+}
+.graph-node .graph-aggregate > svg {
+  height: 12px;
+  width: 12px;
+  color: var(--muted);
+}
+.graph-aggregate small {
+  margin-left: auto;
+  color: var(--secondary-text);
+  font-variant-numeric: tabular-nums;
+}
+.graph-drill {
+  max-width: 45%;
+  gap: 6px;
+}
+.graph-drill svg {
+  width: 14px;
+  height: 14px;
+}
+@container (max-width:820px) {
+  .graph-fold span {
+    display: none;
+  }
+}
+@container (max-width:400px) {
+  .graph-scope {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .graph-tools .graph-drill {
+    min-width: 28px;
+    padding: 0 6px;
+  }
+  .graph-drill span {
+    display: none;
+  }
+}

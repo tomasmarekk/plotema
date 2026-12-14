@@ -41,6 +41,7 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
             start_scene_id: None,
             variables: None,
             world: None,
+            line_fields: None,
         },
         speakers: HashMap::new(),
         lines: 0,

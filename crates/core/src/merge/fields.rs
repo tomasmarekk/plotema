@@ -4,12 +4,15 @@ use super::{Context, Result, Side, Sides, Value, order};
 use serde_json::Map;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-fn natural_text(path: &[String]) -> bool {
+fn natural_text(ctx: &Context, path: &[String]) -> bool {
     let Some(last) = path.last() else {
         return false;
     };
     if path.iter().rev().nth(1).is_some_and(|p| p == "values") {
-        return false;
+        return path.len() == 7
+            && path[2] == "blocks"
+            && path[4] == "meta"
+            && ctx.text_fields.contains(last);
     }
     matches!(
         last.as_str(),
@@ -49,7 +52,7 @@ fn decide(
     kind: &'static str,
 ) -> Result<Option<Value>> {
     let editable = kind == "value"
-        && natural_text(path)
+        && natural_text(ctx, path)
         && sides[1..].iter().all(|v| v.is_some_and(Value::is_string));
     let answer = ctx.decide(kind, path, sides, editable)?;
     Ok(match answer.side {
@@ -83,6 +86,23 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     }
     if latest == base {
         return Ok(local.cloned());
+    }
+    // Clearing the last production cell can remove the values bag or even
+    // all metadata. Merge that as clearing its keys, so a change to another
+    // column or the assignment on the other side survives independently.
+    let production = (path.len() == 5
+        && path[2] == "blocks"
+        && path[4] == "meta"
+        && sides.iter().flatten().any(|v| v.get("values").is_some()))
+        || (path.len() == 6 && path[2] == "blocks" && path[4] == "meta" && path[5] == "values");
+    if production && (local.is_none() || latest.is_none()) {
+        let empty = Value::Object(Map::new());
+        let merged = leaf(
+            ctx,
+            path,
+            [base, local.or(Some(&empty)), latest.or(Some(&empty))],
+        )?;
+        return Ok(merged.filter(|v| v.as_object().is_none_or(|m| !m.is_empty())));
     }
     // Metadata bags contain independent optional fields. Removing an entire
     // bag and modifying one child is still a visible delete/edit conflict.

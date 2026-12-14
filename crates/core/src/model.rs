@@ -4,6 +4,7 @@ use crate::{
     assets::Asset,
     bible::{Location, Pin, Profile, Relationship, Storyline},
     logic::{ChoiceLogic, Variable},
+    production::{Field, Schema},
     world::World,
 };
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,8 @@ pub struct Project {
     pub variables: Option<Vec<Variable>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub world: Option<World>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_fields: Option<Vec<Field>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -193,6 +196,8 @@ pub struct LineMeta {
     pub voice: Option<Voice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub translations: Option<BTreeMap<String, Translation>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub values: Option<BTreeMap<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -377,6 +382,7 @@ impl Project {
         }
         self.validate_bible(&speakers, &scenes)?;
         let variables = self.validate_variables()?;
+        let schema = Schema::new(self.line_fields.as_deref().unwrap_or_default())?;
         if let Some(world) = &self.world {
             world.validate(self)?;
         }
@@ -388,6 +394,9 @@ impl Project {
                 }
                 if let Some(meta) = &block.meta {
                     meta.validate(&speakers)?;
+                    if let Some(values) = &meta.values {
+                        schema.validate(values)?;
+                    }
                 }
             }
             for choice in &scene.choices {

@@ -284,7 +284,12 @@ pub(super) fn delta<'a>(
     if a.context() != b.context() {
         flags |= 16;
     }
-    if a.production() != b.production() {
+    let cells = |line: &Line<'a>| {
+        line.meta()
+            .and_then(|m| m.values.as_ref())
+            .filter(|v| !v.is_empty())
+    };
+    if a.production() != b.production() || cells(a) != cells(b) {
         flags |= 32;
     }
     if !a.same_rules(b)? {

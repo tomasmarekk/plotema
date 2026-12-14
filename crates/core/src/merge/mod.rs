@@ -12,6 +12,7 @@ use crate::{
     Error::{Conflict as Stale, Invalid},
     Result, Store,
     model::Project,
+    production::Kind as FieldKind,
     storage::Commit,
 };
 use document::{Doc, Key};
@@ -60,6 +61,7 @@ struct Context {
     decisions: HashMap<String, Decision>,
     conflicts: Vec<Conflict>,
     unresolved: bool,
+    text_fields: HashSet<String>,
 }
 
 type Sides<'a> = [Option<&'a Value>; 3];
@@ -127,6 +129,20 @@ fn combine(
         Doc::split(latest, &mut locales)?,
     ];
     let mut output = Doc::default();
+    // Both branches must agree the value is free text. List option IDs are
+    // also strings on the wire, but cannot take a custom text resolution.
+    let columns = |p: &Project| {
+        p.line_fields
+            .iter()
+            .flatten()
+            .filter(|f| f.kind == FieldKind::Text)
+            .map(|f| f.id.clone())
+            .collect::<HashSet<_>>()
+    };
+    ctx.text_fields = columns(local)
+        .intersection(&columns(latest))
+        .cloned()
+        .collect();
     let nested = [base, local, latest].iter().any(|p| p.outline.is_some());
     let mut moved = HashSet::new();
     let slots: BTreeSet<_> = docs.iter().flat_map(|d| d.order.keys()).collect();

@@ -10,10 +10,13 @@ mod logic;
 mod merge;
 mod model;
 mod packet;
+mod production;
 mod project_media;
 mod recording;
+mod report;
 mod reviews;
 mod storage;
+mod views;
 mod world;
 
 pub use access::{Account, Role};
@@ -150,6 +153,8 @@ impl Store {
             | "restore"
             | "restoreText"
             | "checkpointCreate"
+            | "viewSave"
+            | "viewDelete"
             | "putAsset"
             | "reviewCreate"
             | "reviewReply"
@@ -192,6 +197,7 @@ impl Store {
             }
             "history" => self.history(&parse::<Reference>(payload)?.id),
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
+            "viewList" | "viewSave" | "viewDelete" => self.views(action, payload, caller),
             "lineHistory" => self.line_history(payload),
             "restoreText" => {
                 let (project, source_revision) = self.restore_text(payload)?;
@@ -237,6 +243,7 @@ impl Store {
                 project.validate()?;
                 world::csv(&project, ids.as_deref()).map(Value::String)
             }
+            "lineReport" => report::csv(parse(payload)?).map(Value::String),
             "save" | "validate" | "analyze" | "play" | "export" => {
                 let Work {
                     project,

@@ -436,11 +436,14 @@ impl Store {
         // their identity from the project, all references use the outer ID.
         let work = match action {
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
-            | "mergePreview" | "mergeApply" => true,
+            | "mergePreview" | "mergeApply" | "lineReport" => true,
             "get"
             | "openProject"
             | "history"
             | "checkpointCreate"
+            | "viewList"
+            | "viewSave"
+            | "viewDelete"
             | "lineHistory"
             | "restoreText"
             | "restore"
@@ -461,7 +464,7 @@ impl Store {
             .ok_or(Invalid("Missing project ID"))?;
         let Some(Scope { archived, access }) = scope(&self.0, actor, id)? else {
             if work
-                && !matches!(action, "mergePreview" | "mergeApply")
+                && !matches!(action, "mergePreview" | "mergeApply" | "lineReport")
                 && reference["revision"].as_i64() == Some(0)
             {
                 return self.dispatch(action, payload, Caller::Managed(actor));
@@ -515,6 +518,7 @@ impl Store {
             }
             "get" | "restore" | "history" | "checkpointCreate" | "lineHistory" | "restoreText"
                 if access != Access::Reviewer => {}
+            "viewList" | "viewSave" | "viewDelete" if access != Access::Reviewer => {}
             action if recording::handles(action) && access != Access::Reviewer => {}
             "archive" | "unarchive" if access == Access::Owner => {}
             _ if work && access != Access::Reviewer => {}

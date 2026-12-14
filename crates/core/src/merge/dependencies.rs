@@ -1,5 +1,6 @@
 //! Deletions and domain edits can affect otherwise independent records. Group
 //! each such decision with the fields whose meaning depends on that decision.
+mod production;
 use super::{Context, Doc, Key, Result, Side, Sides, Value, fields, order};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -30,7 +31,7 @@ fn assign(target: &mut Value, source: &Value, path: &str) {
 
 fn member_id(field: &str, item: &Value) -> String {
     match field {
-        "beats" | "fields" => item["id"].as_str().unwrap().into(),
+        "beats" | "fields" | "options" => item["id"].as_str().unwrap().into(),
         "links" => format!(
             "{}:{}",
             item["kind"].as_str().unwrap(),
@@ -41,16 +42,21 @@ fn member_id(field: &str, item: &Value) -> String {
 }
 
 fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
-    if field == "values" {
+    if field == "values" || field == "meta/values" {
+        let path = format!("/{field}");
         for (id, &index) in picks {
             let donor = values[index]
                 .as_ref()
-                .and_then(|v| v[field].get(id))
+                .and_then(|v| v.pointer(&path)?.get(id))
                 .cloned();
             for row in values.iter_mut().flatten() {
                 if let Some(value) = &donor {
-                    row[field][id] = value.clone();
-                } else if let Some(object) = row[field].as_object_mut() {
+                    if field == "meta/values" {
+                        row["meta"]["values"][id] = value.clone();
+                    } else {
+                        row[field][id] = value.clone();
+                    }
+                } else if let Some(object) = row.pointer_mut(&path).and_then(Value::as_object_mut) {
                     object.remove(id);
                 }
             }
@@ -427,6 +433,7 @@ fn changed_fields(before: &Value, after: &Value) -> BTreeSet<String> {
 
 pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> Result<Rules> {
     let mut rules = Rules::default();
+    production::plan(ctx, docs, moved, &mut rules)?;
     let mut watch = BTreeSet::new();
     for (key, base) in &docs[0].rows {
         match (docs[1].rows.get(key), docs[2].rows.get(key)) {
@@ -435,7 +442,9 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
                     watch.insert(key.clone());
                 }
             }
-            (Some(_), None) | (None, Some(_)) if !matches!(key.area, "blocks" | "choices") => {
+            (Some(_), None) | (None, Some(_))
+                if !matches!(key.area, "blocks" | "choices" | "lineFields") =>
+            {
                 watch.insert(key.clone());
             }
             _ => {}

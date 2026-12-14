@@ -202,14 +202,29 @@
 .world-table .table__cell {
   background: var(--paper);
 }
-.world-table .table__cell:first-child,
-.world-table .table__column:first-child {
+.world-table .world-mark {
   position: sticky;
   left: 0;
   z-index: 1;
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
+  padding-inline: 8px;
+  text-align: center;
+}
+.world-table .world-mark label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.world-table .table__cell:nth-child(2),
+.world-table .table__column:nth-child(2) {
+  position: sticky;
+  left: 38px;
+  z-index: 1;
   border-right: var(--hair);
 }
-.world-table .table__column:first-child {
+.world-table .table__column:nth-child(-n + 2) {
   z-index: 3;
 }
 .world-table .table__cell > button {
@@ -484,8 +499,8 @@
   .world-center > .bar .tabs__tab {
     padding-inline: 9px;
   }
-  .world-table .table__cell:first-child,
-  .world-table .table__column:first-child {
+  .world-table .table__cell:nth-child(2),
+  .world-table .table__column:nth-child(2) {
     left: auto;
   }
 }
@@ -508,4 +523,27 @@
   .world-panel > .bar .work-tabs .tabs__tab {
     padding: 0 8px;
   }
+}
+.world-batch {
+  padding: 4px 10px;
+  gap: 6px;
+  background: color-mix(in srgb, var(--accent-line) 8%, var(--surface));
+  border-bottom: var(--hair);
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.world-batch b {
+  padding-inline: 6px;
+  font-weight: 550;
+}
+.world-batch button {
+  height: 28px;
+  border-radius: 6px;
+  gap: 5px;
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.world-batch button svg {
+  width: 13px;
+  height: 13px;
 }

@@ -15,8 +15,8 @@ import {
   Trash2,
   X,
 } from "lucide-react"
-import { type WorldTemplate, type WorldEntry, type WorldLink, uid } from "./model"
-import { Language, failure, useT, type Key } from "./i18n"
+import { type WorldTemplate, type WorldEntry, type WorldLink, type Status, uid } from "./model"
+import { Language, failure, useT, useGridLabels, type Key } from "./i18n"
 import { call, download } from "./api"
 import { Field, Icon, Menu, Picker, Popup } from "./ui"
 import { Bar, Resize } from "./Panels"
@@ -29,7 +29,7 @@ import {
   storeTemplate,
   worldBacklinks,
 } from "./worldModel"
-import { byName, worldRows, type WorldSort } from "./worldGrid"
+import { byName, worldRows, type WorldSort, type WorldBatch, updateWorldRows, validTag } from "./worldGrid"
 import { WorldTemplateDialog } from "./WorldTemplates"
 import { WorldTable, pageSize } from "./WorldTable"
 import { WorldNetwork } from "./WorldNetwork"
@@ -152,6 +152,10 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
   const t = useT(),
     language = useContext(Language)
   const [form, show] = useState<WorldForm>()
+  const l = useGridLabels()
+  const [marks, setMarks] = useState<Set<string>>(new Set())
+  const [batchTag, askTag] = useState<"add" | "remove">()
+  const [tag, setTag] = useState("")
   const [type, category] = useState("")
   const [selected, select] = useState(initial)
   const [panel, tab] = useState("worldOverview")
@@ -179,6 +183,24 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
     () => worldRows(entries, templatesById, refs, activeType, filter, query, sort, t),
     [entries, templatesById, refs, activeType, filter, query, sort, language],
   )
+  // Bulk operations always follow the visible filter, even after undo or a row edit.
+  const marked = useMemo(
+    () => new Set(rows.filter((r) => marks.has(r.entry.id)).map((r) => r.entry.id)),
+    [rows, marks],
+  )
+  function mark(ids: string[], checked: boolean) {
+    const next = new Set(marked)
+    for (const id of ids)
+      if (checked) next.add(id)
+      else next.delete(id)
+    setMarks(next)
+  }
+  function batch(patch: WorldBatch) {
+    const next = updateWorldRows(project, marked, patch)
+    if (next !== project) change(next)
+    askTag(undefined)
+    setMarks(new Set())
+  }
   const index = Math.max(
     0,
     rows.findIndex((r) => r.entry.id === selected),
@@ -196,6 +218,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
     }
   }
   function clear() {
+    setMarks(new Set())
     restrict("all")
     search("")
     order(byName)
@@ -242,7 +265,10 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
     block(true)
     warn(undefined)
     try {
-      const csv = await call<string>("worldCsv", { project, ids: rows.map((r) => r.entry.id) })
+      const csv = await call<string>("worldCsv", {
+        project,
+        ids: rows.filter((r) => !marked.size || marked.has(r.entry.id)).map((r) => r.entry.id),
+      })
       await download(project.title + " – " + (template?.name ?? t("world")), "csv", csv)
     } catch (e) {
       warn(e)
@@ -292,6 +318,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
                 style="world-filter"
                 label={t("filter")}
                 select={(id) => {
+                  setMarks(new Set())
                   restrict(id as Key)
                   pick("", false)
                   reveal(false)
@@ -306,6 +333,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
                 label={t("worldSearch")}
                 value={query}
                 update={(v) => {
+                  setMarks(new Set())
                   search(v)
                   pick("", false)
                   reveal(false)
@@ -314,7 +342,11 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
               {busy ? (
                 <Spinner size="sm" />
               ) : (
-                <Icon label={t("worldCsv")} disabled={!rows.length} run={exportRows}>
+                <Icon
+                  label={marked.size ? l("exportSelected") : t("worldCsv")}
+                  disabled={!rows.length}
+                  run={exportRows}
+                >
                   <Download />
                 </Icon>
               )}
@@ -335,6 +367,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
               ]}
               value={mode}
               set={(id) => {
+                setMarks(new Set())
                 view(id)
                 reveal(false)
               }}
@@ -367,6 +400,48 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
                 <PanelRight />
               </Icon>
             </Bar>
+            {!!marked.size && (
+              <div className="row world-batch">
+                <b>
+                  {l("selected")} · {marked.size}
+                </b>
+                {marked.size < rows.length && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => setMarks(new Set(rows.map((r) => r.entry.id)))}
+                  >
+                    {l("selectAll")}
+                  </Button>
+                )}
+                <span className="spacer" />
+                <Menu
+                  label={t("status")}
+                  select={(status) => batch({ action: "status", status: status as Status })}
+                  items={["draft", "review", "final"].map((id) => ({ id, label: t(id as Status) }))}
+                >
+                  {t("status")}
+                  <ChevronDown />
+                </Menu>
+                <Menu
+                  label={t("tags")}
+                  select={(action) => {
+                    setTag("")
+                    askTag(action as "add" | "remove")
+                  }}
+                  items={[
+                    { id: "add", label: t("worldAddTag") },
+                    { id: "remove", label: t("worldRemoveTag") },
+                  ]}
+                >
+                  {t("tags")}
+                  <ChevronDown />
+                </Menu>
+                <Icon label={t("clear")} run={() => setMarks(new Set())}>
+                  <X />
+                </Icon>
+              </div>
+            )}
             {mode === "worldNetwork" && entry ? (
               <WorldNetwork
                 project={project}
@@ -378,6 +453,8 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
             ) : (
               <WorldTable
                 rows={rows}
+                marked={marked}
+                mark={mark}
                 template={template}
                 sort={sort}
                 order={order}
@@ -390,6 +467,17 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
           </>
         )}
       </div>
+      {batchTag && (
+        <Popup
+          title={t(batchTag === "add" ? "worldAddTag" : "worldRemoveTag") + " · " + marked.size}
+          close={() => askTag(undefined)}
+          disabled={!validTag(tag) || !marked.size}
+          submit={() => batch({ action: batchTag, tag })}
+        >
+          <Field label={t("worldTag")} focus required value={tag} change={setTag} />
+          <small>{t("worldOneTag")}</small>
+        </Popup>
+      )}
       {current && !hidden && (
         <>
           <Resize

@@ -1,5 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test"
 import { readFile } from "node:fs/promises"
+import { makeProject } from "../src/model"
+import { blankEntry } from "../src/worldModel"
 import { example } from "../src/example"
 
 const button = (root: Locator | Page, name: string) => root.getByRole("button", { name, exact: true })
@@ -145,4 +147,90 @@ test("link production records, confirm a mention and author reusable template fi
   await expect(panel).toHaveCount(0)
   await expect(button(world, "Templates")).toBeVisible()
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(880)
+})
+test("select across pages, batch edit, undo and export only the marked records", async ({ page }) => {
+  test.setTimeout(50000)
+  page.setDefaultTimeout(5800)
+  page.on("pageerror", (error) => {
+    throw error
+  })
+  const modal = page.getByRole("dialog").last()
+  const bar = page.locator(".workbench-bar")
+  const world = page.locator(".world")
+  const table = page.locator(".world-table")
+  const batch = page.locator(".world-batch")
+  const box = (name: string) =>
+    table
+      .locator(".world-mark")
+      .filter({ has: page.getByRole("checkbox", { name, exact: true }) })
+      .locator("[data-slot='checkbox-control']")
+  const menu = (name: string) => page.getByRole("menuitem", { name, exact: true })
+  await page.goto("/")
+  await page.getByLabel("Workspace password").fill(process.env.PLOTEMA_TEST_SECRET!)
+  await button(page, "Sign in").click()
+  await page.locator(".project-select").click()
+  await menu("Projects").click()
+  await button(modal, "Import").click()
+  const project = makeProject("Costume register", "Opening")
+  project.world = {
+    templates: [{ id: "garment", name: "Garment", fields: [], color: "#86BCEF" }],
+    entries: Array.from({ length: 122 }, (_, i) => ({
+      ...blankEntry("item" + i, "garment", "Coat " + (i + 1)),
+      tags: "Wardrobe",
+    })),
+  }
+  await modal.locator("input[type=file]").setInputFiles({
+    name: "Costumes.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  })
+  await button(modal, "Import").click()
+  await expect(page.locator(".project-select")).toContainText("Costume register")
+  await tab(bar, "World").click()
+  await box("Coat 1").click()
+  await expect(batch).toContainText("Selected · 1")
+  await button(table, "Next page").click()
+  await box("Coat 49").click()
+  await expect(batch).toContainText("Selected · 2")
+  const file = page.waitForEvent("download")
+  await button(world, "Export selection").click()
+  const csv = await readFile(await (await file).path(), "utf8")
+  expect(csv).toContain("Coat 1")
+  expect(csv).toContain("Coat 49")
+  expect(csv).not.toContain("Coat 2")
+  expect(csv.trim().split(/\r?\n/)).toHaveLength(3)
+  await button(batch, "Tags").click()
+  await menu("Add tag").click()
+  await modal.getByLabel("Tag", { exact: true }).fill("Night, mist")
+  await expect(button(modal, "Save")).toBeDisabled()
+  await modal.getByLabel("Tag", { exact: true }).fill("Night")
+  await button(modal, "Save").click()
+  await expect(batch).toHaveCount(0)
+  const search = world.getByLabel("Find entries, tags or values")
+  await search.fill("Night")
+  await expect(table.getByRole("row")).toHaveCount(3)
+  await button(page, "Undo").click()
+  await expect(table.getByText("No matches")).toBeVisible()
+  await button(page, "Redo").click()
+  await expect(table.getByRole("row")).toHaveCount(3)
+  await box("Select page").click()
+  await expect(batch).toContainText("Selected · 2")
+  await search.clear()
+  await expect(batch).toHaveCount(0)
+  await box("Select page").click()
+  await expect(batch).toContainText("Selected · 48")
+  await button(batch, "Select all results").click()
+  await expect(batch).toContainText("Selected · 122")
+  await button(batch, "Status").click()
+  await menu("Final").click()
+  await expect(batch).toHaveCount(0)
+  await expect(table.getByText("Final", { exact: true })).toHaveCount(48)
+  await button(table, "Next page").click()
+  await button(table, "Next page").click()
+  await expect(table.getByText("Final", { exact: true })).toHaveCount(26)
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await page.reload()
+  await tab(bar, "World").click()
+  await search.fill("Night")
+  await expect(table.getByText("Final", { exact: true })).toHaveCount(2)
 })

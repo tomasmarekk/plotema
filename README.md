@@ -37,7 +37,9 @@ Open **World** to keep a project database of objects, organizations, events or o
 - **Mentions in the script** suggests unlinked scenes by matching the entry name and aliases. Open a result to check the passage. Use the plus button to confirm a scene link. Editing the text never changes a confirmed link.
 - In the sample, select **Bus fare**. Follow the connection to **Mara’s coat**, then return to the coins and review the suggested mention in **A Familiar Voice**.
 
-Use **Export table** to write the filtered rows in their current sort order to CSV. The table includes internal notes, fields and relationships. Review it before sharing. World data is stored in JSON and portable project bundles. It is omitted from screenplay and dialogue exports.
+Use the checkboxes to select entries across pages. **Select all results** includes every row matching the current filters. Changing a filter clears the selection. Change the status or add or remove a tag in one undoable step.
+
+Use **Export selection** for the marked entries or **Export table** for all filtered rows in their current sort order. The table includes internal notes, fields and relationships. Review it before sharing. World data is stored in JSON and portable project bundles. It is omitted from screenplay and dialogue exports.
 
 ## Writing and testing a branch
 

@@ -5477,6 +5477,50 @@
       "zh-CN": "例外",
       "ja": "例外",
       "ko": "예외"
+    },
+    "worldAddTag": {
+      "en": "Add tag",
+      "cs": "Přidat štítek",
+      "de": "Tag hinzufügen",
+      "es": "Añadir etiqueta",
+      "fr": "Ajouter une étiquette",
+      "pt-BR": "Adicionar etiqueta",
+      "zh-CN": "添加标签",
+      "ja": "タグを追加",
+      "ko": "태그 추가"
+    },
+    "worldRemoveTag": {
+      "en": "Remove tag",
+      "cs": "Odebrat štítek",
+      "de": "Tag entfernen",
+      "es": "Quitar etiqueta",
+      "fr": "Retirer une étiquette",
+      "pt-BR": "Remover etiqueta",
+      "zh-CN": "删除标签",
+      "ja": "タグを削除",
+      "ko": "태그 삭제"
+    },
+    "worldTag": {
+      "en": "Tag",
+      "cs": "Štítek",
+      "de": "Tag",
+      "es": "Etiqueta",
+      "fr": "Étiquette",
+      "pt-BR": "Etiqueta",
+      "zh-CN": "标签",
+      "ja": "タグ",
+      "ko": "태그"
+    },
+    "worldOneTag": {
+      "en": "Enter a single tag without commas.",
+      "cs": "Zadejte jeden štítek bez čárky.",
+      "de": "Ein einzelnes Tag ohne Kommas eingeben.",
+      "es": "Escribe una etiqueta sin comas.",
+      "fr": "Saisissez une seule étiquette sans virgule.",
+      "pt-BR": "Digite uma etiqueta sem vírgulas.",
+      "zh-CN": "请输入一个不含逗号的标签。",
+      "ja": "カンマを含まないタグを1つ入力してください。",
+      "ko": "쉼표 없이 태그 하나를 입력하세요."
     }
   },
   "grid": {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Button, Checkbox, Input, Pagination, Table, TextArea } from "@heroui/react"
+import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
 import {
   Upload,
   ArrowUpRight,
@@ -33,7 +33,7 @@ import {
 
 import { failure, languages, useT, useGridLabels } from "./i18n"
 import type { Block, Project, Status, Voice } from "./model"
-import { Field, Icon, Menu, Popup, StatusIcon } from "./ui"
+import { Field, Icon, Menu, Popup, StatusIcon, SelectionMark } from "./ui"
 import "./production.css"
 
 interface ProductionProps {
@@ -54,28 +54,6 @@ const initialFilter: LineFilter = { query: "", speaker: "", status: "", voice: "
 const VoiceIcon = { pending: MicOff, recorded: Mic, pickup: RotateCcw }
 const optional = ["listener", "assignee", "tags"] as const
 type ExtraColumn = (typeof optional)[number]
-
-function Mark({
-  label,
-  checked,
-  partial,
-  set,
-}: {
-  label: string
-  checked: boolean
-  partial?: boolean
-  set: (v: boolean) => void
-}) {
-  return (
-    <Checkbox slot={null} aria-label={label} isSelected={checked} isIndeterminate={partial} onChange={set}>
-      <Checkbox.Content>
-        <Checkbox.Control>
-          <Checkbox.Indicator />
-        </Checkbox.Control>
-      </Checkbox.Content>
-    </Checkbox>
-  )
-}
 
 // Keep a draft in the active cell. Re-sorting or filtering on each keystroke
 // would move the insertion point or remove the row before the edit is done.
@@ -578,7 +556,7 @@ function DialogueTable({
           >
             <Table.Header>
               <Table.Column className="pg-mark" id="mark" aria-label={l("selectPage")}>
-                <Mark
+                <SelectionMark
                   label={l("selectPage")}
                   checked={!!marked && marked === visible.length}
                   partial={!!marked && marked < visible.length}
@@ -619,7 +597,7 @@ function DialogueTable({
                   data-marked={checked.has(row.id)}
                 >
                   <Table.Cell className="pg-mark">
-                    <Mark
+                    <SelectionMark
                       label={l("lineId") + " · " + row.id}
                       checked={checked.has(row.id)}
                       set={(v) => toggle([row], v)}

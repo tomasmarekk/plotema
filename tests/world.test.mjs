@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { makeBlock, makeChoice, makeProject, makeScene, removeScene, search } from "../src/model.ts"
 import { removeVariable } from "../src/stateModel.ts"
 import { removeStoryline } from "../src/storylineBoard.ts"
-import { byName, cell, worldRows } from "../src/worldGrid.ts"
+import { byName, cell, updateWorldRows, worldRows } from "../src/worldGrid.ts"
 import {
   blankEntry,
   entryProblem,
@@ -492,4 +492,34 @@ test("numeric grid sorting keeps missing values last in both directions and ties
   assert.deepEqual(sorted("ascending"), ["negative", "zero", "another", "two", "ten", "none"])
   assert.deepEqual(sorted("descending"), ["ten", "another", "two", "zero", "negative", "none"])
   assert.deepEqual(project.world.entries, before)
+})
+
+test("batch changes preserve unmarked entries, ignore duplicate tags and reuse unchanged projects", () => {
+  const p = fixture()
+  const [first, second] = p.world.entries
+  const ids = new Set([first.id])
+  first.tags = " CostumE、Night shift，  Blue "
+  assert.equal(updateWorldRows(p, ids, { action: "add", tag: "costume" }), p)
+  assert.equal(updateWorldRows(p, ids, { action: "remove", tag: "missing" }), p)
+  assert.equal(updateWorldRows(p, ids, { action: "status", status: first.status }), p)
+  const removed = updateWorldRows(p, ids, { action: "remove", tag: " nIght SHIFT " })
+  assert.equal(removed.world.entries[0].tags, "CostumE, Blue")
+  assert.equal(removed.world.entries[1], second)
+  const next = updateWorldRows(removed, ids, { action: "add", tag: " Rain " })
+  assert.equal(next.world.entries[0].tags, "CostumE, Blue, Rain")
+  assert.equal(next.world.entries[1], second)
+  assert.equal(first.tags, " CostumE、Night shift，  Blue ")
+})
+test("one invalid tag or a UTF-8 overflow prevents the entire batch", () => {
+  const p = fixture()
+  p.world.entries[1].tags = "星".repeat(1364)
+  const before = structuredClone(p)
+  const ids = new Set(p.world.entries.map((e) => e.id))
+  for (const tag of ["", "  ", "sep、arator", "one,two", "a\nb", "one，two"]) {
+    assert.throws(() => updateWorldRows(p, ids, { action: "add", tag }), { code: "worldOneTag" })
+  }
+  assert.throws(() => updateWorldRows(p, ids, { action: "add", tag: "空" }), { code: "worldLimit" })
+  assert.deepEqual(p, before)
+  const exact = updateWorldRows(p, ids, { action: "add", tag: "AB" })
+  assert.equal(Buffer.byteLength(exact.world.entries[1].tags), 4096)
 })

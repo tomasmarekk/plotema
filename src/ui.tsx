@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react"
 import {
   Button,
+  Checkbox,
   Dropdown,
   Input,
   Label,
@@ -298,5 +299,27 @@ export function Popup({
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>
+  )
+}
+
+export function SelectionMark({
+  label,
+  checked,
+  partial,
+  set,
+}: {
+  label: string
+  checked: boolean
+  partial?: boolean
+  set: (v: boolean) => void
+}) {
+  return (
+    <Checkbox slot={null} aria-label={label} isSelected={checked} isIndeterminate={partial} onChange={set}>
+      <Checkbox.Content>
+        <Checkbox.Control>
+          <Checkbox.Indicator />
+        </Checkbox.Control>
+      </Checkbox.Content>
+    </Checkbox>
   )
 }

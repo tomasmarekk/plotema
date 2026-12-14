@@ -1,4 +1,4 @@
-import type { WorldEntry, WorldTemplate, WorldField } from "./model"
+import type { Project, Status, WorldEntry, WorldTemplate, WorldField } from "./model"
 import type { Translate } from "./i18n"
 import { matchesEntry, worldValue } from "./worldModel.ts"
 
@@ -59,4 +59,35 @@ export function worldRows(
         : dir * (numeric ? Number(left) - Number(right) : collator.compare(left, right))
     return diff || collator.compare(a.entry.name, b.entry.name) || a.entry.id.localeCompare(b.entry.id)
   })
+}
+
+export type WorldBatch = { action: "status"; status: Status } | { action: "add" | "remove"; tag: string }
+const separator = /[,，、]/
+export const validTag = (tag: string) => !!tag.trim() && !separator.test(tag) && !/\p{Cc}/u.test(tag)
+
+// A batch has one undo step. Validate all changes before handing the result to
+// the workspace so one full tag list cannot cause a partially applied batch.
+export function updateWorldRows(project: Project, ids: Set<string>, batch: WorldBatch): Project {
+  const w = project.world
+  if (!w || !ids.size) return project
+  if (batch.action !== "status" && !validTag(batch.tag)) throw { code: "worldOneTag" }
+  const next = w.entries.map((e) => {
+    if (!ids.has(e.id)) return e
+    if (batch.action === "status") return e.status === batch.status ? e : { ...e, status: batch.status }
+    const tag = batch.tag.trim()
+    const old = e.tags
+      .split(separator)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const keep = old.filter((s) => s.toLowerCase() !== tag.toLowerCase())
+    if (
+      (batch.action === "add" && keep.length !== old.length) ||
+      (batch.action === "remove" && keep.length === old.length)
+    )
+      return e
+    const tags = batch.action === "add" ? (e.tags.trim() ? e.tags + ", " + tag : tag) : keep.join(", ")
+    if (new TextEncoder().encode(tags).length > 4096) throw { code: "worldLimit" }
+    return { ...e, tags }
+  })
+  return next.every((e, i) => e === w.entries[i]) ? project : { ...project, world: { ...w, entries: next } }
 }

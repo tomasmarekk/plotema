@@ -4,7 +4,13 @@ mod fdx;
 mod fountain;
 pub mod translations;
 
-use crate::{Error::Invalid, Result, logic::Variables, model::*};
+use crate::{
+    Error::Invalid,
+    Result,
+    logic::Variables,
+    model::*,
+    screenplay::{TitlePage, cue, heading, parenthetical},
+};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -29,6 +35,7 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
         project: Project {
             id: id(),
             title,
+            title_page: None,
             revision: 0,
             updated_at: 0,
             scenes: vec![],
@@ -45,6 +52,7 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
         },
         speakers: HashMap::new(),
         lines: 0,
+        page_break: false,
     };
     match format {
         "fountain" => fountain::read(text, &mut script)?,
@@ -75,6 +83,10 @@ pub fn export(
             return Err(Invalid("First scene number must be between 1 and 10,000"));
         }
     }
+    // Never mix generated ordinals with issued labels. Even an unlabeled
+    // scene in a partially numbered draft must stay unlabeled.
+    let first_scene_number =
+        first_scene_number.filter(|_| project.scenes.iter().all(|s| s.production_number.is_none()));
     let names = cast(project);
     match format {
         "json" => serde_json::to_string(project).map_err(|_| Invalid("Cannot encode JSON")),
@@ -109,6 +121,7 @@ struct Script {
     project: Project,
     speakers: HashMap<String, String>,
     lines: usize,
+    page_break: bool,
 }
 
 impl Script {
@@ -141,6 +154,9 @@ impl Script {
         self.project.scenes.push(Scene {
             id: scene_id,
             title,
+            production_number: None,
+            omitted: false,
+            page_break_before: std::mem::take(&mut self.page_break),
             section: None,
             heading: heading.to_owned(),
             synopsis: String::new(),
@@ -157,6 +173,25 @@ impl Script {
         Ok(())
     }
 
+    fn numbered_heading(
+        &mut self,
+        heading: &str,
+        number: Option<&str>,
+        omitted: bool,
+    ) -> Result<()> {
+        let omitted =
+            omitted || (number.is_some() && heading.trim().eq_ignore_ascii_case("OMITTED"));
+        self.heading(if omitted { "OMITTED" } else { heading })?;
+        let scene = self.scene()?;
+        scene.production_number = number.map(String::from);
+        scene.omitted = omitted;
+        Ok(())
+    }
+
+    fn omitted(&self) -> bool {
+        self.project.scenes.last().is_some_and(|s| s.omitted)
+    }
+
     fn scene(&mut self) -> Result<&mut Scene> {
         if self.project.scenes.is_empty() {
             self.heading("")?;
@@ -168,6 +203,9 @@ impl Script {
     }
 
     fn note(&mut self, text: &str) -> Result<()> {
+        if self.omitted() {
+            return Ok(());
+        }
         let notes = &mut self.scene()?.notes;
         if !notes.is_empty() {
             notes.push('\n');
@@ -178,7 +216,7 @@ impl Script {
 
     fn speaker(&mut self, name: &str) -> Result<String> {
         let name = name.trim();
-        if name.is_empty() {
+        if name.is_empty() || self.omitted() {
             return Ok(String::new());
         }
         if name.len() > 1024 || self.speakers.len() >= MAX_LINES {
@@ -204,6 +242,10 @@ impl Script {
     }
 
     fn block(&mut self, kind: Kind, speaker: &str, text: &str) -> Result<()> {
+        let page_break_before = std::mem::take(&mut self.page_break);
+        if self.omitted() {
+            return Ok(());
+        }
         if self.lines >= MAX_LINES {
             return Err(Invalid("Too many blocks"));
         }
@@ -213,6 +255,7 @@ impl Script {
             kind,
             speaker: speaker.to_owned(),
             text: text.to_owned(),
+            page_break_before,
             meta: None,
         });
         Ok(())
@@ -223,7 +266,16 @@ fn scene_titles(project: &Project) -> Names<'_> {
     project
         .scenes
         .iter()
-        .map(|s| (s.id.as_str(), s.title.as_str()))
+        .map(|s| {
+            (
+                s.id.as_str(),
+                if s.omitted {
+                    "OMITTED"
+                } else {
+                    s.title.as_str()
+                },
+            )
+        })
         .collect()
 }
 
@@ -259,50 +311,11 @@ fn choice_note(
     Some(note)
 }
 
-fn heading(scene: &Scene, renumber: bool) -> &str {
-    let value = if scene.heading.trim().is_empty() {
-        &scene.title
-    } else {
-        &scene.heading
-    };
-    // Imported Fountain headings can retain a production number. Replace that
-    // suffix only for a numbered export, keeping the source document intact.
-    if renumber
-        && let Some((title, number)) = value
-            .trim_end()
-            .strip_suffix('#')
-            .and_then(|s| s.rsplit_once(" #"))
-        && !title.trim().is_empty()
-        && !number.is_empty()
-        && number
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '.'))
-    {
-        return title.trim_end();
-    }
-    value
-}
-
-fn cue(scene: &Scene, index: usize) -> &str {
-    let block = &scene.blocks[index];
-    if block.kind == Kind::Parenthetical
-        && block.speaker.is_empty()
-        && let Some(next) = scene
-            .blocks
-            .get(index + 1)
-            .filter(|b| b.kind == Kind::Dialogue)
-    {
-        return &next.speaker;
-    }
-    &block.speaker
-}
-
-fn parenthetical(text: &str) -> String {
-    if text.starts_with('(') && text.ends_with(')') {
-        text.into()
-    } else {
-        format!("({text})")
-    }
+fn number(scene: &Scene, first: Option<usize>, index: usize) -> Option<String> {
+    scene
+        .production_number
+        .clone()
+        .or_else(|| first.map(|n| format!("{:02}", n + index)))
 }
 
 const CSV_HEADER: &str = "line_id,scene_id,scene,type,speaker_id,speaker,direction,text,target_id,condition,effect,section,listener_id,listener,assignee,tags,status,voice";

@@ -19,45 +19,80 @@ fn is_cue(line: &str) -> bool {
         && !line.starts_with(['!', '~', '#', '=', '[', '>'])
 }
 
-fn paragraph(lines: &[&str], script: &mut Script, first: bool) -> Result<()> {
-    let line = lines[0].trim();
-    if first
-        && line.split_once(':').is_some_and(|(key, _)| {
-            matches!(
-                key.trim().to_ascii_lowercase().as_str(),
-                "title" | "author" | "authors" | "credit" | "source" | "draft date" | "contact"
-            )
-        })
-    {
-        for (i, line) in lines.iter().enumerate() {
-            if let Some((key, title)) = line.split_once(':')
-                && key.trim().eq_ignore_ascii_case("title")
-            {
-                let mut title = title.trim();
-                if title.is_empty()
-                    && let Some(next) = lines
-                        .get(i + 1)
-                        .filter(|s| s.starts_with(char::is_whitespace))
-                {
-                    title = next.trim();
-                }
-                if !title.is_empty() {
-                    script.project.title = title.into();
-                }
-            }
+// Title-page lines use a separate grammar. Parse them before stripping
+// screenplay comments so a postal address cannot turn into a script note.
+fn title_page<'a>(input: &'a str, script: &mut Script) -> &'a str {
+    let mut rest = input.trim_start_matches(['\r', '\n']);
+    let mut page = TitlePage::default();
+    let mut title = String::new();
+    let mut first = true;
+    while let Some(line) = rest.lines().next() {
+        let Some((key, inline)) = line.split_once(':') else {
+            break;
+        };
+        let target = if key.trim().eq_ignore_ascii_case("title") {
+            Some(&mut title)
+        } else {
+            page.field_mut(key)
+        };
+        if first && target.is_none() {
+            return input;
         }
-        return Ok(());
+        first = false;
+        rest = rest.split_once('\n').map_or("", |(_, tail)| tail);
+        let mut parts = Vec::new();
+        if !inline.trim().is_empty() {
+            parts.push(inline.strip_prefix(' ').unwrap_or(inline));
+        }
+        while let Some(line) = rest.lines().next() {
+            let Some(part) = line
+                .strip_prefix('\t')
+                .or_else(|| line.strip_prefix("   ").map(|s| s.trim_start_matches(' ')))
+            else {
+                break;
+            };
+            parts.push(part);
+            rest = rest.split_once('\n').map_or("", |(_, tail)| tail);
+        }
+        if let Some(target) = target {
+            if !target.is_empty() && !parts.is_empty() {
+                target.push('\n');
+            }
+            target.push_str(&parts.join("\n"));
+        }
     }
-    if lines.len() == 1 && line.len() >= 3 && line.chars().all(|c| c == '=') {
-        return Ok(());
+    if !title.trim().is_empty() {
+        script.project.title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     }
+    if page.fields().iter().any(|(_, v)| !v.is_empty()) {
+        script.project.title_page = Some(page);
+    }
+    rest
+}
+
+fn numbered_heading(line: &str) -> Option<(&str, &str)> {
+    let (heading, number) = line.strip_suffix('#')?.rsplit_once('#')?;
+    heading
+        .ends_with(char::is_whitespace)
+        .then(|| (heading.trim_end(), number))
+}
+
+fn paragraph(lines: &[&str], script: &mut Script) -> Result<()> {
+    let line = lines[0].trim();
     if line.starts_with('#') {
         return Ok(());
     }
-    if let Some(heading) = line.strip_prefix('.').filter(|s| !s.starts_with('.')) {
-        script.heading(heading.trim())?;
-    } else if natural_heading(line) {
-        script.heading(line)?;
+    let forced = line.strip_prefix('.').filter(|s| !s.starts_with('.'));
+    let heading = forced.unwrap_or(line).trim();
+    let numbered = numbered_heading(heading);
+    if forced.is_some()
+        || natural_heading(line)
+        || numbered.is_some_and(|(h, _)| h.eq_ignore_ascii_case("OMITTED"))
+    {
+        let (heading, number) = numbered.map_or((heading, None), |(h, n)| (h, Some(n)));
+        script.numbered_heading(heading, number, false)?;
+    } else if script.omitted() {
+        return Ok(());
     } else if let Some(synopsis) = line.strip_prefix('=') {
         script.scene()?.synopsis = synopsis.trim().into();
     } else if let Some(transition) = line.strip_prefix('>').filter(|_| !line.ends_with('<')) {
@@ -97,7 +132,7 @@ fn paragraph(lines: &[&str], script: &mut Script, first: bool) -> Result<()> {
 pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     // Omitted Fountain text must stay out of speech and localization exports.
     let mut body = String::new();
-    let mut rest = input;
+    let mut rest = title_page(input, script);
     while let Some((visible, hidden)) = rest.split_once("/*") {
         body.push_str(visible);
         rest = hidden
@@ -126,16 +161,17 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     let mut notes = notes.into_iter().peekable();
     let mut offset = 0;
     let mut lines = Vec::new();
-    let mut first = true;
     for raw in content.split_inclusive('\n').chain([""]) {
         offset += raw.len();
         let line = raw.trim_end_matches(['\r', '\n']);
-        if line.trim().is_empty() && line != "  " {
+        let br = line.trim();
+        let page_break = br.len() >= 3 && br.bytes().all(|c| c == b'=');
+        if page_break || (br.is_empty() && line != "  ") {
             if !lines.is_empty() {
-                paragraph(&lines, script, first)?;
-                first = false;
+                paragraph(&lines, script)?;
                 lines.clear();
             }
+            script.page_break |= page_break;
             if !script.project.scenes.is_empty() {
                 while let Some((_, note)) = notes.next_if(|(at, _)| *at < offset || raw.is_empty())
                 {
@@ -158,19 +194,45 @@ pub(super) fn write(
     first_scene_number: Option<usize>,
 ) -> Result<String> {
     let mut out = format!("Title: {}\n", project.title);
+    if let Some(page) = &project.title_page {
+        for (key, value) in page.fields() {
+            if value.is_empty() {
+                continue;
+            }
+            if value.contains(['\n', '\r']) || value.trim().is_empty() {
+                writeln!(out, "{key}:").unwrap();
+                for part in value.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
+                    writeln!(out, "\t{part}").unwrap();
+                }
+            } else {
+                writeln!(out, "{key}: {value}").unwrap();
+            }
+        }
+    }
     let titles = scene_titles(project);
     let variables = project.variables();
     for (i, scene) in project.scenes.iter().enumerate() {
-        let h = heading(scene, first_scene_number.is_some());
+        if scene.page_break_before {
+            out.push_str("\n===\n");
+        }
+        let label = number(scene, first_scene_number, i);
+        let h = heading(scene, label.is_some());
         let prefix = if natural_heading(h) { "" } else { "." };
-        if let Some(first) = first_scene_number {
-            writeln!(out, "\n{prefix}{} #{:02}#", h.trim_end(), first + i).unwrap();
+        if let Some(label) = label {
+            writeln!(out, "\n{prefix}{} #{label}#", h.trim_end()).unwrap();
         } else {
             writeln!(out, "\n{prefix}{h}").unwrap();
         }
         check_size(&out)?;
+        if scene.omitted {
+            continue;
+        }
         let mut current = None;
         for (index, block) in scene.blocks.iter().enumerate() {
+            if block.page_break_before {
+                out.push_str("\n===\n");
+                current = None;
+            }
             if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
                 let speaker = cue(scene, index);
                 if current != Some(speaker) {

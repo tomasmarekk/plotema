@@ -15,6 +15,7 @@ mod project_media;
 mod recording;
 mod report;
 mod reviews;
+mod screenplay;
 mod storage;
 mod views;
 mod world;

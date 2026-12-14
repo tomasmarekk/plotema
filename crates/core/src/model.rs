@@ -5,6 +5,7 @@ use crate::{
     bible::{Location, Pin, Profile, Relationship, Storyline},
     logic::{ChoiceLogic, Variable},
     production::{Field, Schema},
+    screenplay::TitlePage,
     world::World,
 };
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,8 @@ const MAX_GROUP_DEPTH: usize = 12;
 pub struct Project {
     pub id: String,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_page: Option<TitlePage>,
     pub revision: i64,
     pub updated_at: i64,
     pub scenes: Vec<Scene>,
@@ -116,6 +119,12 @@ fn check_outline<'a>(
 pub struct Scene {
     pub id: String,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub production_number: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omitted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page_break_before: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
     pub heading: String,
@@ -201,12 +210,14 @@ pub struct LineMeta {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Block {
     pub id: String,
     pub kind: Kind,
     pub speaker: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page_break_before: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<LineMeta>,
 }
@@ -342,6 +353,7 @@ impl Project {
             return Err(Invalid("Project exceeds 100,000 blocks and choices"));
         }
         check_name(&self.title)?;
+        self.validate_screenplay()?;
         check_id(&mut HashSet::new(), &self.id)?;
         let mut speakers = HashSet::new();
         let mut scenes = HashSet::new();

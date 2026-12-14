@@ -289,7 +289,14 @@ pub(super) fn delta<'a>(
             .and_then(|m| m.values.as_ref())
             .filter(|v| !v.is_empty())
     };
-    if a.production() != b.production() || cells(a) != cells(b) {
+    if a.production() != b.production()
+        || cells(a) != cells(b)
+        || a.scene.production_number != b.scene.production_number
+        || a.scene.omitted != b.scene.omitted
+        || a.scene.page_break_before != b.scene.page_break_before
+        || a.block().is_some_and(|b| b.page_break_before)
+            != b.block().is_some_and(|b| b.page_break_before)
+    {
         flags |= 32;
     }
     if !a.same_rules(b)? {

@@ -14,6 +14,9 @@ fn natural_text(ctx: &Context, path: &[String]) -> bool {
             && path[4] == "meta"
             && ctx.text_fields.contains(last);
     }
+    if path.len() == 2 && path[0] == "titlePage" {
+        return true;
+    }
     matches!(
         last.as_str(),
         "name"
@@ -95,7 +98,8 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
         && path[4] == "meta"
         && sides.iter().flatten().any(|v| v.get("values").is_some()))
         || (path.len() == 6 && path[2] == "blocks" && path[4] == "meta" && path[5] == "values");
-    if production && (local.is_none() || latest.is_none()) {
+    let title_page = path.len() == 1 && path[0] == "titlePage";
+    if (production || title_page) && (local.is_none() || latest.is_none()) {
         let empty = Value::Object(Map::new());
         let merged = leaf(
             ctx,
@@ -117,6 +121,44 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             .collect();
         let mut object = Map::new();
         for key in keys {
+            if path.len() == 2 && path[0] == "scenes" {
+                if key == "omitted" {
+                    continue;
+                }
+                if key == "productionNumber" {
+                    // Issuing, withdrawing or moving a production number and
+                    // marking that number omitted are one editorial decision.
+                    // A scene without a number cannot be omitted.
+                    let labels = sides.map(|side| {
+                        let scene = side?;
+                        let mut label = Map::new();
+                        label.insert(
+                            "productionNumber".into(),
+                            scene.get("productionNumber")?.clone(),
+                        );
+                        if let Some(omitted) = scene.get("omitted") {
+                            label.insert("omitted".into(), omitted.clone());
+                        }
+                        Some(Value::Object(label))
+                    });
+                    let labels = labels.each_ref().map(Option::as_ref);
+                    let [base, local, latest] = labels;
+                    let label = if local == latest || local == base {
+                        latest.cloned()
+                    } else if latest == base {
+                        local.cloned()
+                    } else {
+                        path.push("$production".into());
+                        let result = decide(ctx, path, labels, "value")?;
+                        path.pop();
+                        result
+                    };
+                    if let Some(Value::Object(label)) = label {
+                        object.extend(label);
+                    }
+                    continue;
+                }
+            }
             path.push(key.clone());
             let fields = sides.map(|s| s.and_then(|v| v.get(key)));
             if let Some(value) = leaf(ctx, path, fields)? {

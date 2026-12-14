@@ -1,0 +1,401 @@
+use plotema_core::Store;
+use serde_json::{Value, json};
+
+fn project() -> Value {
+    json!({
+        "id":"p","title":"River & Rain","revision":0,"updatedAt":0,
+        "characters":[{"id":"c","name":"Eva","description":"","color":"#000000"}],
+        "scenes":[
+            {"id":"a","title":"Dawn","heading":"INT. BOAT - DAY","notes":"","synopsis":"","status":"draft",
+             "blocks":[
+                 {"id":"first","kind":"action","speaker":"","text":"Wake."},
+                 {"id":"cue","kind":"parenthetical","speaker":"","text":"(quietly)"},
+                 {"id":"one","kind":"dialogue","speaker":"c","text":"Are we there?"},
+                 {"id":"two","kind":"dialogue","speaker":"c","text":"Wait."}
+             ],"choices":[{"id":"to","label":"Stay","target":"b","condition":"","effect":""}]},
+            {"id":"b","title":"Bridge","heading":"EXT. BRIDGE","notes":"","synopsis":"","status":"draft",
+             "blocks":[{"id":"end","kind":"transition","speaker":"","text":"CUT TO:"}],"choices":[]}
+        ]
+    })
+}
+
+fn page() -> Value {
+    json!({"authors":"Chloé\nMichał","credit":"Written by","source":"Based on <Drift> & Rain",
+        "draftDate":"2027-01-21","contact":"Email: writer@example.org\n\nStudio 3",
+        "notes":"Yellow\tpages\n日本語"})
+}
+
+fn save(store: &mut Store, p: &Value) -> Value {
+    store.call("save", json!({"project":p})).unwrap()
+}
+
+fn export(store: &mut Store, p: &Value, format: &str) -> String {
+    store
+        .call("export", json!({"project":p,"format":format}))
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .into()
+}
+
+fn import(store: &mut Store, value: &str, format: &str) -> Value {
+    store
+        .call(
+            "import",
+            json!({"text":value,"format":format,"title":"Fallback"}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn legacy_documents_stay_sparse_and_screenplay_fields_survive_backup_restore() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = save(&mut store, &project());
+    assert!(p.get("titlePage").is_none());
+    for key in ["productionNumber", "omitted", "pageBreakBefore"] {
+        assert!(p["scenes"][0].get(key).is_none());
+    }
+    assert!(p["scenes"][0]["blocks"][0].get("pageBreakBefore").is_none());
+    p["titlePage"] = page();
+    p["scenes"][0]["productionNumber"] = json!("003b_-.");
+    p["scenes"][0]["omitted"] = json!(true);
+    p["scenes"][0]["pageBreakBefore"] = json!(true);
+    p["scenes"][0]["blocks"][0]["pageBreakBefore"] = json!(true);
+    let saved = save(&mut store, &p);
+    let backup = export(&mut store, &saved, "json");
+    let copy = import(&mut store, &backup, "json");
+    assert_eq!(copy["scenes"], p["scenes"]);
+    assert_eq!(copy["titlePage"], page());
+    let old = store
+        .call("restore", json!({"id":"p","revision":2,"fromRevision":1}))
+        .unwrap();
+    assert!(old.get("titlePage").is_none());
+    let restored = store
+        .call("restore", json!({"id":"p","revision":3,"fromRevision":2}))
+        .unwrap();
+    assert_eq!(restored["titlePage"], page());
+    assert_eq!(restored["scenes"], p["scenes"]);
+}
+
+#[test]
+fn validation_limits_and_case_insensitive_numbers_are_enforced_on_save_and_import() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["titlePage"] = json!({"contact":"🌧".repeat(512),"source":"A\tB\nC\rD"});
+    p["scenes"][0]["productionNumber"] = json!("0000123456789-xA");
+    for (field, value) in [
+        ("contact", json!("🌧".repeat(513))),
+        ("authors", json!("bad\u{7f}")),
+        ("secret", json!("no")),
+        ("credit", json!(false)),
+    ] {
+        let mut bad = p.clone();
+        bad["titlePage"][field] = value;
+        assert_eq!(
+            store
+                .call("save", json!({"project":bad}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    for label in [
+        "",
+        " 12",
+        "A#",
+        ".X",
+        "_1",
+        "2/2",
+        "-1",
+        "12 3",
+        "Č",
+        "0000123456789-xAB",
+        "0000123456789-Xa",
+    ] {
+        let mut bad = p.clone();
+        bad["scenes"][1]["productionNumber"] = json!(label);
+        assert_eq!(
+            store
+                .call("import", json!({"format":"json","text":bad.to_string()}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    p["scenes"][1]["omitted"] = json!(true);
+    assert_eq!(
+        store.call("save", json!({"project":p})).unwrap_err().code(),
+        "invalid"
+    );
+    p["scenes"][1]["productionNumber"] = json!("1");
+    assert_eq!(save(&mut store, &p)["titlePage"], p["titlePage"]);
+}
+
+#[test]
+fn duplicate_labels_are_explained_when_importing_screenplays() {
+    let mut store = Store::open(":memory:").unwrap();
+    for (format, text) in [
+        ("fountain", "INT. STUDIO #01a#\n\n.OMITTED #01A#"),
+        (
+            "fdx",
+            r#"<FinalDraft><Content><Paragraph Type="Scene Heading" Number="01A"><Text>INT. ROOM</Text></Paragraph>
+            <Paragraph Type="Scene Heading" Number="01a"><Text>EXT. STREET</Text></Paragraph></Content></FinalDraft>"#,
+        ),
+    ] {
+        let err = store
+            .call("import", json!({"format":format,"text":text}))
+            .unwrap_err();
+        assert_eq!(err.code(), "invalid");
+        assert!(err.to_string().contains("Duplicate production number"));
+    }
+}
+
+#[test]
+fn breaks_numbers_and_multiline_title_metadata_round_trip_both_formats() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["titlePage"] = page();
+    p["scenes"][0]["productionNumber"] = json!("00b.4-x_1");
+    p["scenes"][1]["pageBreakBefore"] = json!(true);
+    for (s, b) in [(0, 0), (0, 1), (0, 3), (1, 0)] {
+        p["scenes"][s]["blocks"][b]["pageBreakBefore"] = json!(true);
+    }
+    for format in ["fdx", "fountain"] {
+        let text = store
+            .call(
+                "export",
+                json!({"project":p,"format":format,"firstSceneNumber":18}),
+            )
+            .unwrap();
+        let text = text.as_str().unwrap();
+        let marker = if format == "fountain" {
+            "==="
+        } else {
+            "StartsNewPage=\"Yes\""
+        };
+        assert_eq!(text.matches(marker).count(), 5);
+        let copy = import(&mut store, text, format);
+        assert_eq!(copy["title"], p["title"]);
+        assert_eq!(copy["titlePage"], page());
+        assert_eq!(copy["scenes"][0]["productionNumber"], "00b.4-x_1");
+        assert_eq!(copy["scenes"][0]["heading"], "INT. BOAT - DAY");
+        assert!(copy["scenes"][1].get("productionNumber").is_none());
+        for (i, s) in p["scenes"].as_array().unwrap().iter().enumerate() {
+            let other = &copy["scenes"][i];
+            assert_eq!(other["pageBreakBefore"], s["pageBreakBefore"]);
+            for (j, b) in s["blocks"].as_array().unwrap().iter().enumerate() {
+                for key in ["kind", "text", "pageBreakBefore"] {
+                    assert_eq!(other["blocks"][j][key], b[key], "{format} {i} {j} {key}");
+                }
+            }
+        }
+        assert_eq!(
+            copy["scenes"][0]["blocks"][3]["speaker"],
+            copy["characters"][0]["id"]
+        );
+    }
+}
+
+#[test]
+fn omission_redacts_scene_and_cross_references_without_changing_canonical_work() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let scene = &mut p["scenes"][1];
+    scene["productionNumber"] = json!("0a");
+    scene["omitted"] = json!(true);
+    scene["pageBreakBefore"] = json!(true);
+    for key in ["heading", "synopsis", "notes", "title"] {
+        scene[key] = json!(format!("CONFIDENTIAL {key}"));
+    }
+    scene["blocks"][0]["text"] = json!("CONFIDENTIAL BLOCK");
+    scene["choices"] = json!([{"id":"hide","label":"CONFIDENTIAL DECISION","target":"a","condition":"","effect":""}]);
+    let mut saved = save(&mut store, &p);
+    for format in ["fdx", "fountain"] {
+        let out = export(&mut store, &saved, format);
+        assert!(!out.contains("CONFIDENTIAL"));
+        assert!(out.contains("Stay → OMITTED"));
+        let copy = import(&mut store, &out, format);
+        let s = &copy["scenes"][1];
+        assert_eq!(s["omitted"], true);
+        assert_eq!(s["productionNumber"], "0a");
+        assert_eq!(s["pageBreakBefore"], true);
+        assert_eq!(s["blocks"], json!([]));
+        assert_eq!(s["notes"], "");
+        assert_eq!(s["synopsis"], "");
+    }
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), saved);
+    saved["scenes"][1]["omitted"] = json!(false);
+    assert!(export(&mut store, &saved, "fdx").contains("CONFIDENTIAL BLOCK"));
+}
+
+#[test]
+fn fountain_consumes_real_indentation_and_page_breaks_without_needing_empty_lines() {
+    let mut store = Store::open(":memory:").unwrap();
+    let text = "Title:\r\n    The Lake\r\n    Part II\r\nCredit: by\nAuthor:\n\tRenée\n\tJ.\nDraft date: 2030\nContact:\n    Room 3\n    City\n\nINT. OFFICE #002# [[setup]]\n\n!Bell\n=====\n!Door\n===\nOMITTED #002a#\n\n= Secret\n\n@Secret\nSecret\n\n[[Secret]]\n\n.Outside #B7#";
+    let p = import(&mut store, text, "fountain");
+    assert_eq!(p["title"], "The Lake Part II");
+    assert_eq!(
+        p["titlePage"],
+        json!({"authors":"Renée\nJ.","credit":"by","contact":"Room 3\nCity","draftDate":"2030"})
+    );
+    assert_eq!(p["scenes"][0]["productionNumber"], "002");
+    assert_eq!(p["scenes"][0]["notes"], "setup");
+    assert_eq!(p["scenes"][0]["blocks"][1]["pageBreakBefore"], true);
+    assert_eq!(p["scenes"][1]["pageBreakBefore"], true);
+    assert_eq!(p["scenes"][1]["omitted"], true);
+    assert_eq!(p["scenes"][2]["productionNumber"], "B7");
+    assert!(!p.to_string().contains("Secret"));
+}
+
+#[test]
+fn fdx_accepts_untyped_aligned_title_runs_and_skips_stored_omissions() {
+    let mut store = Store::open(":memory:").unwrap();
+    let input = r#"<FinalDraft><Content>
+    <Paragraph Type="Scene Heading"><SceneProperties Number="002a" Title="Secret">
+        <Summary><Paragraph><Text>Secret</Text></Paragraph></Summary></SceneProperties>
+        <OmittedScene><Paragraph Type="Action"><Text>Secret</Text></Paragraph></OmittedScene>
+        <ScriptNote><Paragraph><Text>Secret</Text></Paragraph></ScriptNote>
+        <Text>INT. SECRET</Text></Paragraph>
+    <Paragraph Type="Scene Heading" StartsNewPage="Yes" Number="003"><Text>EXT. RIVER</Text></Paragraph>
+    <Paragraph Type="Character" StartsNewPage="Yes"><Text>NORA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Stay.</Text></Paragraph></Content>
+    <TitlePage><HeaderAndFooter><Header><Paragraph Type="Title"><Text>Secret</Text></Paragraph></Header></HeaderAndFooter>
+    <Content><Paragraph Alignment="Center"><Text/></Paragraph>
+    <Paragraph Alignment="Center"><Text>Early </Text><Text Style="Bold">Rain</Text></Paragraph>
+    <Paragraph Alignment="Center"><Text>Written by</Text></Paragraph>
+    <Paragraph Alignment="Center"><Text>Kai</Text></Paragraph>
+    <Paragraph Alignment="Left"><Text>Studio A</Text></Paragraph>
+    <Paragraph Alignment="Right"><Text>2026</Text></Paragraph></Content></TitlePage></FinalDraft>"#;
+    let p = import(&mut store, input, "fdx");
+    assert!(!p.to_string().to_ascii_lowercase().contains("secret"));
+    assert_eq!(p["title"], "Early Rain");
+    assert_eq!(
+        p["titlePage"],
+        json!({"credit":"Written by","authors":"Kai","draftDate":"2026","contact":"Studio A"})
+    );
+    assert_eq!(p["scenes"][0]["productionNumber"], "002a");
+    assert_eq!(p["scenes"][0]["omitted"], true);
+    assert_eq!(p["scenes"][1]["pageBreakBefore"], true);
+    assert_eq!(p["scenes"][1]["blocks"][0]["pageBreakBefore"], true);
+}
+
+#[test]
+fn merge_number_and_omission_together_but_title_fields_and_breaks_independently() {
+    for clear in [true, false] {
+        for choice in ["local", "latest"] {
+            let mut store = Store::open(":memory:").unwrap();
+            let mut original = project();
+            original["scenes"][0]["productionNumber"] = json!("07");
+            let mut latest = save(&mut store, &original);
+            let mut local = latest.clone();
+            local["scenes"][0]["omitted"] = json!(true);
+            local["scenes"][0]["pageBreakBefore"] = json!(true);
+            local["titlePage"] = json!({"credit":"Story by","authors":"Nik"});
+            latest["titlePage"] = json!({"draftDate":"2030","authors":"Ada"});
+            if clear {
+                latest["scenes"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("productionNumber");
+            } else {
+                latest["scenes"][0]["productionNumber"] = json!("08");
+            }
+            latest["scenes"][0]["blocks"][2]["pageBreakBefore"] = json!(true);
+            latest["scenes"][0]["blocks"][2]["text"] = json!("Another look.");
+            save(&mut store, &latest);
+            let mut req = json!({"project":local,"latestRevision":2});
+            let preview = store.call("mergePreview", req.clone()).unwrap();
+            let conflicts = preview["conflicts"].as_array().unwrap();
+            assert_eq!(conflicts.len(), 2, "{conflicts:?}");
+            let number = conflicts
+                .iter()
+                .find(|c| c["path"] == json!(["scenes", "a", "$production"]))
+                .unwrap();
+            assert_eq!(number["editable"], false);
+            assert_eq!(
+                number["local"],
+                json!({"productionNumber":"07","omitted":true})
+            );
+            assert_eq!(number["base"], json!({"productionNumber":"07"}));
+            let author = conflicts
+                .iter()
+                .find(|c| c["path"] == json!(["titlePage", "authors"]))
+                .unwrap();
+            assert_eq!(author["editable"], true);
+            req["resolutions"] = json!([{"id":number["id"],"side":choice},{"id":author["id"],"side":"custom","text":"Nik\nAda"}]);
+            let merged = store.call("mergeApply", req).unwrap();
+            let scene = &merged["scenes"][0];
+            assert_eq!(scene["pageBreakBefore"], true);
+            assert_eq!(scene["blocks"][2]["pageBreakBefore"], true);
+            assert_eq!(scene["blocks"][2]["text"], "Another look.");
+            assert_eq!(
+                merged["titlePage"],
+                json!({"authors":"Nik\nAda","draftDate":"2030","credit":"Story by"})
+            );
+            let source = if choice == "local" { &local } else { &latest };
+            assert_eq!(
+                scene["productionNumber"],
+                source["scenes"][0]["productionNumber"]
+            );
+            assert_eq!(scene["omitted"], source["scenes"][0]["omitted"]);
+        }
+    }
+}
+
+#[test]
+fn concurrent_assignments_to_distinct_scenes_never_commit_a_duplicate_number() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut latest = save(&mut store, &project());
+    let mut local = latest.clone();
+    local["scenes"][0]["productionNumber"] = json!("11a");
+    latest["scenes"][1]["productionNumber"] = json!("11A");
+    let head = save(&mut store, &latest);
+    let req = json!({"project":local,"latestRevision":2});
+    let preview = store.call("mergePreview", req.clone()).unwrap();
+    assert!(
+        preview["problem"]
+            .as_str()
+            .unwrap()
+            .contains("Duplicate production number")
+    );
+    assert!(preview["result"].is_null());
+    assert_eq!(store.call("mergeApply", req).unwrap_err().code(), "invalid");
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), head);
+}
+
+#[test]
+fn restoring_a_line_preserves_its_current_layout_and_history_tracks_production_only() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = save(&mut store, &project());
+    p["scenes"][0]["productionNumber"] = json!("1A");
+    p = save(&mut store, &p);
+    p["scenes"][0]["omitted"] = json!(true);
+    p = save(&mut store, &p);
+    p["scenes"][0]["pageBreakBefore"] = json!(true);
+    p = save(&mut store, &p);
+    p["scenes"][0]["blocks"][2]["pageBreakBefore"] = json!(true);
+    p = save(&mut store, &p);
+    p["titlePage"] = page();
+    p = save(&mut store, &p);
+    p["scenes"][0]["blocks"][2]["text"] = json!("Something else.");
+    save(&mut store, &p);
+    let history = store
+        .call("lineHistory", json!({"id":"p","revision":7,"lineId":"one"}))
+        .unwrap();
+    let entries = history["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 6);
+    assert_eq!(entries[0]["changes"], json!(["text"]));
+    for entry in &entries[1..5] {
+        assert_eq!(entry["changes"], json!(["production"]));
+        assert_ne!(entry["revision"], 6);
+    }
+    let restored = store
+        .call(
+            "restoreText",
+            json!({"id":"p","revision":7,"lineId":"one","fromRevision":1}),
+        )
+        .unwrap();
+    p["scenes"][0]["blocks"][2]["text"] = json!("Are we there?");
+    assert_eq!(restored["scenes"], p["scenes"]);
+    assert_eq!(restored["titlePage"], p["titlePage"]);
+}

@@ -10,6 +10,71 @@ fn text(paragraph: Node) -> String {
         .collect()
 }
 
+// Final Draft title pages are laid out paragraphs. Some writers add Type
+// labels, others use only Center/Left/Right. Never read header or footer text.
+fn title_page(root: Node, script: &mut Script) {
+    let Some(content) = root
+        .children()
+        .find(|n| n.has_tag_name("TitlePage"))
+        .and_then(|n| n.children().find(|c| c.has_tag_name("Content")))
+    else {
+        return;
+    };
+    let mut page = TitlePage::default();
+    let mut title = String::new();
+    let mut seen = HashSet::new();
+    for p in content.children().filter(|n| n.has_tag_name("Paragraph")) {
+        let value = text(p);
+        let kind = p.attribute("Type").unwrap_or_default();
+        let label = if kind.eq_ignore_ascii_case("Title") {
+            "Title"
+        } else if page.field_mut(kind).is_some() {
+            kind
+        } else {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match p.attribute("Alignment") {
+                Some("Left") => "Contact",
+                Some("Right") => "Draft Date",
+                _ if title.is_empty() => "Title",
+                _ => {
+                    let lower = trimmed.to_ascii_lowercase();
+                    if lower == "by" || lower.ends_with(" by") {
+                        "Credit"
+                    } else if lower.starts_with("based on") || !page.source.is_empty() {
+                        "Source"
+                    } else {
+                        "Authors"
+                    }
+                }
+            }
+        };
+        let to = if label == "Title" {
+            &mut title
+        } else {
+            page.field_mut(label).expect("known title field")
+        };
+        if !seen.insert(label) || !to.is_empty() {
+            to.push('\n');
+        }
+        to.push_str(&value);
+    }
+    if !title.trim().is_empty() {
+        script.project.title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    if page.fields().iter().any(|(_, v)| !v.is_empty()) {
+        script.project.title_page = Some(page);
+    }
+}
+
+fn enabled(value: Option<&str>) -> bool {
+    value.is_some_and(|s| {
+        s.eq_ignore_ascii_case("yes") || s.eq_ignore_ascii_case("true") || s == "1"
+    })
+}
+
 pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     let doc = Document::parse_with_options(
         input,
@@ -24,19 +89,7 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     if !root.has_tag_name("FinalDraft") {
         return Err(Invalid("Expected a Final Draft document"));
     }
-    if let Some(title) = root
-        .children()
-        .find(|n| n.has_tag_name("TitlePage"))
-        .and_then(|n| {
-            n.descendants()
-                .find(|p| p.attribute("Type") == Some("Title"))
-        })
-    {
-        let value = text(title);
-        if !value.trim().is_empty() {
-            script.project.title = value.split_whitespace().collect::<Vec<_>>().join(" ");
-        }
-    }
+    title_page(root, script);
     let content = root
         .children()
         .find(|n| n.has_tag_name("Content"))
@@ -46,15 +99,39 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     // embedded in notes, synopses or other metadata as screenplay text.
     for p in content.descendants().filter(|p| {
         p.has_tag_name("Paragraph")
-            && p.parent()
-                .is_some_and(|parent| parent == content || parent.has_tag_name("DualDialogue"))
+            && p.parent().is_some_and(|parent| {
+                parent == content
+                    || (parent.has_tag_name("DualDialogue")
+                        && parent.parent().is_some_and(|n| {
+                            n == content
+                                || (n.has_tag_name("Paragraph") && n.parent() == Some(content))
+                        }))
+            })
     }) {
+        script.page_break |= enabled(p.attribute("StartsNewPage"));
         let value = text(p);
         match p.attribute("Type") {
-            Some("Scene Heading") => {
-                script.heading(&value)?;
+            Some("Scene Heading" | "Omitted Scene") => {
                 speaker.clear();
-                if let Some(properties) = p.children().find(|n| n.has_tag_name("SceneProperties")) {
+                let properties = p.children().find(|n| n.has_tag_name("SceneProperties"));
+                let number = p.attribute("Number").filter(|s| !s.is_empty());
+                let alternate = properties
+                    .and_then(|n| n.attribute("Number"))
+                    .filter(|s| !s.is_empty());
+                if number.is_some() && alternate.is_some() && number != alternate {
+                    return Err(Invalid(
+                        "Conflicting production numbers in FDX scene heading",
+                    ));
+                }
+                let omitted = p.attribute("Type") == Some("Omitted Scene")
+                    || enabled(p.attribute("Omitted"))
+                    || properties.is_some_and(|n| enabled(n.attribute("Omitted")))
+                    || p.descendants().any(|n| n.has_tag_name("OmittedScene"));
+                script.numbered_heading(&value, number.or(alternate), omitted)?;
+                if script.omitted() {
+                    continue;
+                }
+                if let Some(properties) = properties {
                     if let Some(title) = properties
                         .attribute("Title")
                         .filter(|s| !s.trim().is_empty())
@@ -111,13 +188,39 @@ fn escape(s: &str) -> String {
     out
 }
 
-fn paragraph(output: &mut String, kind: &str, value: &str) {
+fn new_page(enabled: bool) -> &'static str {
+    if enabled {
+        " StartsNewPage=\"Yes\""
+    } else {
+        ""
+    }
+}
+
+fn paragraph(output: &mut String, kind: &str, value: &str, page_break: bool) {
     writeln!(
         output,
-        "<Paragraph Type=\"{kind}\"><Text>{}</Text></Paragraph>",
+        "<Paragraph Type=\"{kind}\"{}><Text>{}</Text></Paragraph>",
+        new_page(page_break),
         escape(value)
     )
     .unwrap();
+}
+
+fn title_field(out: &mut String, kind: &str, value: &str) {
+    let alignment = match kind {
+        "Draft Date" => "Right",
+        "Contact" | "Notes" => "Left",
+        _ => "Center",
+    };
+    let kind = if kind == "Authors" { "Author" } else { kind };
+    for line in value.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
+        writeln!(
+            out,
+            "<Paragraph Alignment=\"{alignment}\" Type=\"{kind}\"><Text>{}</Text></Paragraph>",
+            escape(line)
+        )
+        .unwrap();
+    }
 }
 
 pub(super) fn write(
@@ -132,8 +235,15 @@ pub(super) fn write(
     let variables = project.variables();
     for (i, scene) in project.scenes.iter().enumerate() {
         out.push_str("<Paragraph Type=\"Scene Heading\"");
-        if let Some(first) = first_scene_number {
-            write!(out, " Number=\"{:02}\"", first + i).unwrap();
+        let label = number(scene, first_scene_number, i);
+        if let Some(label) = &label {
+            write!(out, " Number=\"{label}\"").unwrap();
+        }
+        out.push_str(new_page(scene.page_break_before));
+        if scene.omitted {
+            out.push_str("><Text>OMITTED</Text></Paragraph>\n");
+            check_size(&out)?;
+            continue;
         }
         write!(
             out,
@@ -156,19 +266,23 @@ pub(super) fn write(
         writeln!(
             out,
             "<Text>{}</Text></Paragraph>",
-            escape(heading(scene, first_scene_number.is_some()))
+            escape(heading(scene, label.is_some()))
         )
         .unwrap();
         check_size(&out)?;
         let mut current = None;
         for (index, block) in scene.blocks.iter().enumerate() {
+            let mut page_break = block.page_break_before;
             if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
                 let speaker = cue(scene, index);
-                if current != Some(speaker) && (!speaker.is_empty() || current.is_some()) {
+                if (page_break || current != Some(speaker))
+                    && (!speaker.is_empty() || current.is_some())
+                {
                     paragraph(
                         &mut out,
                         "Character",
                         names.get(speaker).copied().unwrap_or_default(),
+                        std::mem::take(&mut page_break),
                     );
                 }
                 current = Some(speaker);
@@ -176,18 +290,37 @@ pub(super) fn write(
                 current = None;
             }
             match block.kind {
-                Kind::Action => paragraph(&mut out, "Action", &block.text),
-                Kind::Dialogue => paragraph(&mut out, "Dialogue", &block.text),
-                Kind::Parenthetical => {
-                    paragraph(&mut out, "Parenthetical", &parenthetical(&block.text))
-                }
-                Kind::Transition => paragraph(&mut out, "Transition", &block.text),
+                Kind::Action => paragraph(&mut out, "Action", &block.text, page_break),
+                Kind::Dialogue => paragraph(&mut out, "Dialogue", &block.text, page_break),
+                Kind::Parenthetical => paragraph(
+                    &mut out,
+                    "Parenthetical",
+                    &parenthetical(&block.text),
+                    page_break,
+                ),
+                Kind::Transition => paragraph(&mut out, "Transition", &block.text, page_break),
             }
             check_size(&out)?;
         }
     }
-    out.push_str("</Content>\n<TitlePage><Content>");
-    paragraph(&mut out, "Title", &project.title);
+    out.push_str("</Content>\n<TitlePage><Content>\n");
+    // Keep an ordinary visible title page in editors that ignore field types.
+    const GAP: &str = "<Paragraph Alignment=\"Center\"><Text/></Paragraph>\n";
+    out.push_str(&GAP.repeat(12));
+    title_field(&mut out, "Title", &project.title);
+    if let Some(page) = &project.title_page {
+        let mut footer = false;
+        for (kind, value) in page.fields() {
+            if !value.is_empty() {
+                if !footer && matches!(kind, "Draft Date" | "Contact" | "Notes") {
+                    out.push_str(&GAP.repeat(10));
+                    footer = true;
+                }
+                out.push_str(GAP);
+                title_field(&mut out, kind, value);
+            }
+        }
+    }
     out.push_str("</Content></TitlePage>\n</FinalDraft>\n");
     check_size(&out)?;
     Ok(out)

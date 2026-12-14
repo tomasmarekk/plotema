@@ -1,5 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { createPortal, flushSync } from "react-dom"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Sheet, PrintSheets } from "./Paper"
 import { Button, Input, Modal, Spinner, TextField, Label } from "@heroui/react"
 import {
   ArrowLeft,
@@ -19,7 +19,7 @@ import {
 import { call, desktop, download } from "./api"
 import { failure, useGridLabels, useT } from "./i18n"
 import { number, type Project, type Scene } from "./model"
-import { pageScenes, printRequest, selectProof, type Layout, type Paper, type ProofPage } from "./pageProof"
+import { pageScenes, printRequest, selectProof, type Layout, type Paper } from "./pageProof"
 import { Icon, Picker, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import "./pageProof.css"
@@ -32,33 +32,6 @@ type Props = {
   close: () => void
   jump: (id: string) => void
 }
-
-const Sheet = memo(function Sheet({ page, layout }: { page: ProofPage; layout: Layout }) {
-  const t = useT()
-  return (
-    <svg
-      className="proof-paper"
-      viewBox={`0 0 ${layout.width} ${layout.height}`}
-      role="group"
-      aria-label={page.number ? t("spPage") + " " + page.number : t("spTitlePage")}
-    >
-      {page.lines.map((l, i) => (
-        <text
-          key={i}
-          x={l.x}
-          y={l.y}
-          textLength={l.width}
-          lengthAdjust="spacingAndGlyphs"
-          fontWeight={l.bold ? 700 : 400}
-          data-kind={l.kind}
-          xmlSpace="preserve"
-        >
-          {l.text}
-        </text>
-      ))}
-    </svg>
-  )
-})
 
 // The outline follows the visit index because a route can revisit a scene.
 // Keep the number of mounted HeroUI controls independent of script length.
@@ -243,7 +216,6 @@ export function PagePreview({
   const fit = layout ? Math.min((bounds.w - 44) / layout.width, (bounds.h - 44) / layout.height) : 1
   const ratio = zoom ? zoom / 75 : Math.max(0.15, fit)
   const percent = Math.round(ratio * 75)
-  const [printing, print] = useState(false)
   const printable = typeof window.print === "function" && (!desktop || /Windows/i.test(navigator.userAgent))
   useLayoutEffect(() => {
     const box = viewport.current!
@@ -263,20 +235,6 @@ export function PagePreview({
   useEffect(() => {
     if (viewport.current) viewport.current.scrollTop = 0
   }, [page])
-  useEffect(() => {
-    function before() {
-      flushSync(() => print(true))
-    }
-    function after() {
-      print(false)
-    }
-    window.addEventListener("beforeprint", before)
-    window.addEventListener("afterprint", after)
-    return () => {
-      window.removeEventListener("beforeprint", before)
-      window.removeEventListener("afterprint", after)
-    }
-  }, [])
   function go(number: number, scene?: number) {
     setPage(number)
     selectScene(scene)
@@ -535,16 +493,7 @@ export function PagePreview({
               </footer>
             </main>
           </div>
-          {printing &&
-            layout &&
-            createPortal(
-              <div className={"proof-print proof-" + paper}>
-                {pages.map((p) => (
-                  <Sheet key={p.number} layout={layout} page={p} />
-                ))}
-              </div>,
-              document.body,
-            )}
+          <PrintSheets layout={layout} pages={pages} paper={paper} />
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

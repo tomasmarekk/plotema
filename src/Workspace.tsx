@@ -38,6 +38,7 @@ import {
   PanelLeft,
   FileText,
   FileCog,
+  BookCopy,
   Printer,
   Workflow,
   Variable as StateSymbol,
@@ -104,6 +105,7 @@ import { Find } from "./Find"
 const ScreenplaySetup = lazy(() =>
   import("./ScreenplaySetup.tsx").then((m) => ({ default: m.ScreenplaySetup })),
 )
+const ScriptEditions = lazy(() => import("./ScriptEditions").then((m) => ({ default: m.ScriptEditions })))
 const PagePreview = lazy(() => import("./PagePreview").then((m) => ({ default: m.PagePreview })))
 const Readthrough = lazy(() => import("./Readthrough").then((m) => ({ default: m.Readthrough })))
 const TranslationImport = lazy(() =>
@@ -129,6 +131,7 @@ type Dialog =
   | "delete"
   | "checks"
   | "settings"
+  | "edArchive"
   | "spPages"
   | "spSetup"
   | "export"
@@ -395,7 +398,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   function doAction(key: string) {
     if (
-      ["library", "history", "newProject", "discard"].includes(key) &&
+      ["library", "history", "edArchive", "newProject", "discard"].includes(key) &&
       protectRecording(() => {
         recording(undefined)
         markRecording(false)
@@ -418,6 +421,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         break
       case "projectAccess":
       case "history":
+      case "edArchive":
       case "newProject":
         afterSave(key)
         break
@@ -698,6 +702,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("translations", <Upload />),
         item("spSetup", <FileCog />),
         item("spPages", <Printer />),
+        item("edArchive", <BookCopy />),
         item("export", <Download />),
         item("settings", <Cog />),
       ],
@@ -1338,6 +1343,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       {dialog === "spSetup" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <ScreenplaySetup project={project} sceneId={scene.id} close={close} change={change} />
+        </Suspense>
+      )}
+      {dialog === "edArchive" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <ScriptEditions project={project} close={close} />
         </Suspense>
       )}
       {dialog === "spPages" && (

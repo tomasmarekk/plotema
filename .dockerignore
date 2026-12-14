@@ -108,6 +108,8 @@
 !src/Cast.tsx
 !src/CastInspector.tsx
 !src/DialogueViews.tsx
+!src/EditionSetup.tsx
+!src/EditionViewer.tsx
 !src/Find.tsx
 !src/Graph.tsx
 !src/GroupDialogs.tsx
@@ -125,6 +127,7 @@
 !src/OutlinePanel.tsx
 !src/PagePreview.tsx
 !src/Panels.tsx
+!src/Paper.tsx
 !src/PlayState.tsx
 !src/Production.tsx
 !src/ProjectAccessDialog.tsx
@@ -140,6 +143,7 @@
 !src/RuleEditor.tsx
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
+!src/ScriptEditions.tsx
 !src/SessionBuilder.tsx
 !src/Storylines.tsx
 !src/TakeDesk.tsx
@@ -165,6 +169,9 @@
 !src/dialogs.tsx
 !src/dialogueView.ts
 !src/dialogueViews.css
+!src/editionSetup.css
+!src/editions.css
+!src/editions.ts
 !src/example.ts
 !src/graph.css
 !src/grid.ts
@@ -231,6 +238,8 @@
 !tests/desktop.windows.mjs
 !tests/dialogueView.test.mjs
 !tests/dialogueViews.spec.ts
+!tests/editions.spec.ts
+!tests/editions.test.mjs
 !tests/grid.test.mjs
 !tests/groupMap.test.mjs
 !tests/history.spec.ts

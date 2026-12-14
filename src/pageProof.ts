@@ -12,7 +12,7 @@ export type ProofLine = {
   scene?: number
   block?: number
 }
-export type ProofPage = { number: number; lines: ProofLine[] }
+export type ProofPage = { label?: string; number: number; lines: ProofLine[] }
 export type Layout = { width: number; height: number; pages: ProofPage[] }
 export type ProofOptions = { paper: Paper; includeTitle: boolean; contact: boolean; showNumbers: boolean }
 export function screenplaySource(project: Project, includeTitle: boolean, contact: boolean) {

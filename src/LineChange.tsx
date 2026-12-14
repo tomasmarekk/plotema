@@ -67,7 +67,7 @@ function Details({ project, lineId, revision }: { project: Project; lineId: stri
         {(c) => (
           <article key={c.key}>
             <strong>
-              {t(c.label)} {c.locale}
+              {t(c.label)} {c.locale ?? c.name}
             </strong>
             <div className="merge-versions">
               <div>

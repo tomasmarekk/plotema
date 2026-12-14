@@ -5,6 +5,7 @@ import { number } from "./model.ts"
 import { groupIndex, outlineTree } from "./outline.ts"
 import { choiceLabels, types, valueLabel, variableIndex } from "./stateModel.ts"
 import { worldKindKeys } from "./worldModel.ts"
+import { lineValueLabel } from "./lineFields.ts"
 
 export type MergeDescription = {
   title: string
@@ -39,6 +40,7 @@ const collections: Record<string, Key> = {
   templates: "worldTemplate",
   entries: "worldEntry",
   fields: "wtFields",
+  lineFields: "lfManage",
   options: "varOptions",
   links: "worldLinks",
 }
@@ -199,6 +201,7 @@ function classify(raw: string[]) {
     (area === "storylines" && sub === "beats") ||
     (area === "entries" && sub === "links") ||
     (area === "templates" && sub === "fields") ||
+    (area === "lineFields" && sub === "options") ||
     (area === "outline" && sub === "children")
   ) {
     collection = sub
@@ -224,6 +227,12 @@ function version(project: Project, t: Translate) {
     variables = variableIndex(project.variables)
   const entries = byId(project.world?.entries),
     templates = byId(project.world?.templates)
+  const production = byId(project.lineFields)
+  function cell(id: string, raw: unknown) {
+    const field = production.get(id)
+    if (!field || (typeof raw !== "string" && typeof raw !== "boolean" && typeof raw !== "number")) return ""
+    return lineValueLabel(field, raw, t) || t("lfEmptyText")
+  }
   const scenes = new Map<string, { scene: Scene; index: number }>()
   const blocks = new Map<string, Position>(),
     choices = new Map<string, Position>()
@@ -316,7 +325,10 @@ function version(project: Project, t: Translate) {
         return entries.get(id)?.name
       case "fields":
         return templates.get(p?.id ?? "")?.fields.find((f) => f.id === id)?.name
+      case "lineFields":
+        return production.get(id)?.name
       case "options":
+        if (p?.area === "lineFields") return production.get(p.id)?.options?.find((o) => o.id === id)?.name
         return templates
           .get(p?.id ?? "")
           ?.fields.find((f) => f.id === p?.item)
@@ -413,6 +425,8 @@ function version(project: Project, t: Translate) {
     reference,
     entryField,
     customValue,
+    production,
+    cell,
     linkName,
     usage,
   }
@@ -449,6 +463,11 @@ function relatedRows(versions: Version[], t: Translate) {
           for (const clause of [...choice.logic.tests, ...choice.logic.effects])
             add(clause.variable, choice.id, caption)
         }
+    } else if (key === "lineFields") {
+      for (const { scene } of v.scenes.values())
+        for (const b of scene.blocks)
+          for (const [field, raw] of Object.entries(b.meta?.values ?? {}))
+            add(field, b.id, join(v.reference("scenes", scene.id), clip(b.text, 120), v.cell(field, raw)))
     } else if (key === "scenes") {
       // The comparison stores lines separately from the scene record.
       for (const { scene } of v.scenes.values()) {
@@ -496,6 +515,8 @@ function label(p: Path, t: Translate, v: Version): string {
     if (key === "fields") return t("castFields")
   }
   if (area === "scenes" && sub === "blocks") {
+    if (inner === "meta" && detail === "values" && path[6])
+      return v.production.get(path[6])?.name ?? t("lfField")
     if (inner === "meta" && detail === "translations" && path[6])
       return join(t("translation"), path[6], path.length > 7 ? t(fields[key] ?? "text") : "")
     if (key === "kind") return t("block")
@@ -583,11 +604,12 @@ function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "bas
   const name = v.reference(area, id, p)
   const detail =
     collection !== area && key !== "$order"
-      ? v.reference(collection, p.path[collection === "options" ? 5 : 3], p)
+      ? v.reference(collection, p.path[collection === "options" && area !== "lineFields" ? 5 : 3], p)
       : undefined
   const template =
     area === "entries" ? v.reference("templates", v.entries.get(id)?.templateId ?? "") : undefined
-  const parent = collection === "options" ? v.reference("fields", item, p) : undefined
+  const parent =
+    collection === "options" && area !== "lineFields" ? v.reference("fields", item, p) : undefined
   const category = Object.hasOwn(collections, area) ? t(collections[area]) : t("script")
   return {
     ...base,
@@ -669,6 +691,10 @@ function render(
       return v.linkName(l.kind, l.target, l.label)
     }
     if (field === "fields" && area === "characters") return join(text(record.name), text(record.value))
+    if (field === "values" && area === "scenes")
+      return Object.entries(record)
+        .map(([fieldId, raw]) => join(v.production.get(fieldId)?.name, v.cell(fieldId, raw)))
+        .join("\n")
     if (field === "values")
       return Object.entries(record)
         .map(([fieldId, raw]) => join(v.entryField(id, fieldId)?.name, v.customValue(id, fieldId, raw)))
@@ -710,6 +736,12 @@ function render(
     return rows.join("\n")
   }
   if (area === "entries" && sub === "values" && item) return v.customValue(id, item, value)
+  if (area === "scenes" && sub === "blocks" && p.inner === "meta" && p.detail === "values" && p.path[6])
+    return v.cell(p.path[6], value)
+  if (area === "lineFields" && (key === "$values" || (p.whole && collection === area))) {
+    const rows = related(area, id, v)
+    return [display(value, area), rows && t("usage"), rows].filter(Boolean).join("\n")
+  }
   if (key === "$file") {
     const file = value as Asset
     const hash = fingerprint(text(file.hash))
@@ -749,7 +781,7 @@ function render(
 }
 
 function assetFor(p: Path, value: unknown, v: Version) {
-  if (value == null || p.sub === "values") return
+  if (value == null || p.sub === "values" || p.detail === "values" || p.area === "lineFields") return
   if (p.area === "assets" && p.id !== "$order") return v.assets.get(p.id)
   if (p.key === "$pins" && p.area === "locations") return v.assets.get(v.locations.get(p.id)?.mapId ?? "")
   if (p.key === "assetIds" && Array.isArray(value) && value.length === 1) return v.assets.get(value[0])

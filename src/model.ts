@@ -77,7 +77,10 @@ export interface Asset {
   description: string
 }
 export type Voice = "pending" | "recorded" | "pickup"
+export type LineField = Omit<WorldField, "kind"> & { kind: "text" | "number" | "switch" | "list" }
+export type LineValue = string | number | boolean
 export type LineMeta = {
+  values?: Record<string, LineValue>
   listener?: string
   direction?: string
   assignee?: string
@@ -191,6 +194,7 @@ export interface OutlineGroup {
 }
 export type OutlineItem = OutlineGroup | { type: "scene"; id: string }
 export interface Project extends Summary {
+  lineFields?: LineField[]
   world?: World
   variables?: Variable[]
   outline?: OutlineItem[]

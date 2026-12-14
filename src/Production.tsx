@@ -1,10 +1,26 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react"
 import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
 import {
   Upload,
   History,
   ArrowUpRight,
-  Check,
+  ListFilter,
+  Bookmark,
+  Settings2,
+  ArrowDownWideNarrow,
+  FileSpreadsheet,
+  Save,
+  PencilLine,
+  Pin,
   ChevronDown,
   Columns3,
   Download,
@@ -22,7 +38,6 @@ import {
   dialogueRows,
   editStatus,
   editText,
-  filterLines,
   lineStatus,
   translation,
   updateLines,
@@ -32,12 +47,32 @@ import {
   type LineSort,
 } from "./grid"
 
-import { failure, languages, useT, useGridLabels } from "./i18n"
+import {
+  freshView,
+  initialFilter,
+  changeLanguage,
+  catalog,
+  changedDialogue,
+  viewRows,
+  validSettings,
+  sameView,
+  pinnedFirst,
+  defaultColumn,
+  type ViewSettings,
+  type ViewState,
+} from "./dialogueView"
+import { ArrangeColumns, FilterLines, SortLines } from "./ViewOptions"
+import { DialogueViews, LineReport } from "./DialogueViews"
+import { LineFields, EditLineValues } from "./LineFields.tsx"
+import { lineValueLabel, valueOfField } from "./lineFields"
+import { Language, failure, languages, useT, useGridLabels } from "./i18n"
 import type { Block, Project, Status, Voice } from "./model"
 import { Field, Icon, Menu, Popup, StatusIcon, SelectionMark } from "./ui"
 import "./production.css"
+import "./dialogueViews.css"
 
 interface ProductionProps {
+  session?: RefObject<ViewState | undefined>
   lineHistory: (id: string, locale?: string) => void
   record: (ids: string[], locale: string, speaker: string) => void
   translations: () => void
@@ -53,10 +88,9 @@ interface ProductionProps {
 const pageSize = 40
 const statuses = ["draft", "review", "final"] as const
 const voices = ["pending", "recorded", "pickup"] as const
-const initialFilter: LineFilter = { query: "", speaker: "", status: "", voice: "", locale: "" }
 const VoiceIcon = { pending: MicOff, recorded: Mic, pickup: RotateCcw }
-const optional = ["listener", "assignee", "tags"] as const
-type ExtraColumn = (typeof optional)[number]
+type Panel = "layout" | "filters" | "sort" | "schema" | "views" | "save" | "report"
+type CellSelection = { ids: Set<string>; initial?: string }
 
 // Keep a draft in the active cell. Re-sorting or filtering on each keystroke
 // would move the insertion point or remove the row before the edit is done.
@@ -118,6 +152,7 @@ export function Production(props: ProductionProps) {
 }
 
 function DialogueTable({
+  session,
   lineHistory,
   record,
   translations,
@@ -132,19 +167,69 @@ function DialogueTable({
   const t = useT(),
     l = useGridLabels()
   const viewport = useRef<HTMLDivElement>(null)
-  const [filter, setFilter] = useState(initialFilter)
-  const [sort, setSort] = useState<LineSort>()
+  const language = useContext(Language)
+  const [view, setView] = useState<ViewState>(() => session?.current ?? { settings: freshView(compact) })
+  const { current, settings: filter } = view
+  const { locale, sorts, groups, since } = filter
+  const sort = sorts[0]
+  const [panel, present] = useState<Panel>()
+  const [cells, setCells] = useState<CellSelection>()
+  const [baseline, load] = useState<Project>()
+  const [loadError, fail] = useState<unknown>()
+  const [retry, reload] = useState(0)
+  const [room, resize] = useState(0)
+  useLayoutEffect(() => {
+    if (session) session.current = view
+  }, [view, session])
+  useLayoutEffect(() => {
+    const area = viewport.current!
+    const observer = new ResizeObserver(() => resize(area.clientWidth))
+    observer.observe(area)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    let active = true
+    fail(undefined)
+    load(undefined)
+    if (since)
+      call<Project>("get", { id: project.id, revision: since })
+        .then((p) => {
+          if (active) load(p)
+        })
+        .catch((e) => {
+          if (active) fail(e)
+        })
+    return () => {
+      active = false
+    }
+  }, [project.id, since, retry])
+  const defs = useMemo(
+    () =>
+      catalog(project, locale, t, {
+        source: l("source"),
+        target: languages[locale] ?? locale,
+        missing: l("missing"),
+      }),
+    [project.scenes, project.characters, project.lineFields, language, locale],
+  )
+  const ready = !!validSettings(filter, defs)
+  const modified = useMemo(
+    () => !sameView(filter, current?.settings ?? freshView(compact)),
+    [filter, current, compact],
+  )
+  const changed = useMemo(
+    () => (baseline && baseline.revision === since ? changedDialogue(baseline, project) : undefined),
+    [baseline, project, since],
+  )
   const [page, setPage] = useState(0)
   const [checked, check] = useState<Set<string>>(new Set())
   const [editing, edit] = useState<string>()
   const [assign, setAssign] = useState<string>()
-  const [columns, show] = useState<ExtraColumn[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
-  const { locale } = filter
   const scope = compact ? sceneId : undefined
   const lines = useMemo(() => dialogueRows(project, scope), [project, scope])
-  const rows = useMemo(() => filterLines(lines, filter, sort), [lines, filter, sort])
+  const rows = useMemo(() => viewRows(lines, filter, defs, changed), [lines, filter, defs, changed])
   const selectedRows = useMemo(
     () => (checked.size ? rows.filter((row) => checked.has(row.id)) : []),
     [rows, checked],
@@ -153,7 +238,14 @@ function DialogueTable({
   const start = Math.min(page, lastPage) * pageSize
   const visible = rows.slice(start, start + pageSize)
   const marked = visible.filter((row) => checked.has(row.id)).length
-  const activeFilters = !!(filter.query || filter.speaker || filter.status || filter.voice)
+  const activeFilters = !!(
+    filter.query ||
+    filter.speaker ||
+    filter.status ||
+    filter.voice ||
+    groups.length ||
+    since
+  )
 
   // Follow selection from the outline or script without overriding deliberate
   // page changes. Navigation and bulk selection are independent.
@@ -170,12 +262,34 @@ function DialogueTable({
     if (viewport.current) viewport.current.scrollTop = 0
   }, [start, filter, sort])
 
-  function reset(next: Partial<LineFilter>) {
-    setFilter({ ...filter, ...next })
+  function close() {
+    present(undefined)
+  }
+  function apply(next: ViewState, clearSelection = true) {
+    setView(next)
     setPage(0)
-    check(new Set())
+    if (clearSelection) check(new Set())
     edit(undefined)
-    if (next.locale !== undefined) setSort(undefined)
+    close()
+  }
+  function patch(data: Partial<ViewSettings>, clearSelection = false) {
+    apply({ current, settings: { ...filter, ...data } }, clearSelection)
+  }
+  function reset(next: Partial<LineFilter>) {
+    const settings = next.locale !== undefined ? changeLanguage(filter, next.locale) : filter
+    apply({ current, settings: { ...settings, ...next } })
+  }
+  function schema(next: Project) {
+    const ids = new Set(next.lineFields?.map((f) => "field/" + f.id))
+    const columns = filter.columns.filter((c) => !c.id.startsWith("field/") || ids.has(c.id))
+    const added = (next.lineFields ?? []).filter((f) => !project.lineFields?.some((old) => old.id === f.id))
+    for (const f of added) columns.push(defaultColumn(`field/${f.id}`))
+    if (!columns.length) columns.push(defaultColumn("text"))
+    patch({ columns, sorts: sorts.filter((s) => !s.column.startsWith("field/") || ids.has(s.column)) }, true)
+    change(next)
+  }
+  function toggleSort(next: LineSort) {
+    patch({ sorts: [next, ...sorts.filter((s) => s.column !== next.column)].slice(0, 4) })
   }
   function toggle(batch: DialogueRow[], mark: boolean) {
     const ids = new Set(checked)
@@ -207,7 +321,7 @@ function DialogueTable({
     const id = (e.target as HTMLElement).closest<HTMLElement>("[data-line-id]")?.dataset.lineId
     const row = visible.find((r) => r.id === id)
     if (!row) return
-    if (e.key === "F2") begin(row)
+    if (e.key === "F2" && fields.includes(locale ? "translation" : "text")) begin(row)
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) open(row.scene.id, row.id)
     else if (e.key === " " && !(e.target as HTMLElement).closest("button"))
       toggle([row], !checked.has(row.id))
@@ -234,26 +348,38 @@ function DialogueTable({
     }
   }
 
-  const header: Record<LineColumn, string> = {
-    id: "ID",
-    scene: t("scene"),
-    speaker: t("speakerLabel"),
-    text: locale ? l("source") : t("text"),
-    translation: languages[locale],
-    status: t("status"),
-    voice: t("voice"),
-    listener: t("listener"),
-    assignee: t("assignee"),
-    tags: t("tags"),
+  const cols = pinnedFirst(filter.columns).filter((c) => defs.has(c.id))
+  // The accessibility tree needs a row header even when a saved view's
+  // last column was removed. The stale view stays empty until repaired.
+  if (!cols.length) cols.push(defaultColumn("text"))
+  const fields = cols.map((c) => c.id)
+  const minWidth = cols.reduce((sum, c) => sum + c.width, 99)
+  const widths = new Map<LineColumn, number>(cols.map((c) => [c.id, c.width]))
+  // Assign spare space to the writing area. Fixed pixel offsets let pinned
+  // columns line up under their headings, even after a sidebar resize.
+  const expand = cols.filter((c) => !c.pinned && ["text", "translation"].includes(c.id))
+  const stretch = expand.length ? expand : cols.slice(-1)
+  let extra = Math.max(room - minWidth, 0)
+  stretch.forEach(({ id, width }, i) => {
+    const add = Math.floor(extra / (stretch.length - i))
+    widths.set(id, width + add)
+    extra -= add
+  })
+  const offsets = new Map<LineColumn, number>()
+  let left = 33
+  for (const col of cols) {
+    if (!col.pinned || left + col.width > room - 150) break
+    offsets.set(col.id, left)
+    left += col.width
   }
-  const fields: LineColumn[] = ["id"]
-  if (!compact) fields.push("scene")
-  fields.push("speaker", "text")
-  if (locale) fields.push("translation")
-  fields.push("status")
-  if (!locale) fields.push("voice")
-  fields.push(...columns)
-
+  const sticky = offsets.size ? " pg-fixed" : ""
+  const style = (key: LineColumn) => ({ width: widths.get(key), left: offsets.get(key) })
+  const colClass = (key: LineColumn) =>
+    "pg-col-" + (key.startsWith("field/") ? "custom" : key) + (offsets.has(key) ? " pg-fixed" : "")
+  const hint =
+    groups.reduce((n, g) => n + g.rules.length, 0) +
+    [filter.query, filter.speaker, filter.voice, filter.status, since].filter(Boolean).length
+  const data = { settings: filter, defs, close }
   const statusItems = statuses.map((id) => ({
     id,
     label: t(id),
@@ -268,19 +394,7 @@ function DialogueTable({
     return { id, label: t(id), icon: <Glyph size={14} /> }
   })
   const all = { id: "*", label: t("all") }
-  const speakers = useMemo(() => {
-    const names = new Set<string>(),
-      duplicates = new Set<string>()
-    for (const c of project.characters) {
-      if (names.has(c.name)) duplicates.add(c.name)
-      names.add(c.name)
-    }
-    return project.characters.map((c) => ({
-      id: c.id,
-      label: c.name + (duplicates.has(c.name) ? " · " + c.id : ""),
-    }))
-  }, [project.characters])
-
+  const speakers = [...defs.get("speaker")!.options!].map(([id, label]) => ({ id, label }))
   function cell(row: DialogueRow, key: LineColumn) {
     const { block, id } = row,
       meta = block.meta
@@ -362,7 +476,23 @@ function DialogueTable({
         )
       }
       default: {
-        const value = key === "listener" ? row.listener?.name : meta?.[key]
+        const field = defs.get(key)?.field
+        if (field) {
+          const value = lineValueLabel(field, valueOfField(block, field.id), t)
+          return (
+            <Button
+              variant="ghost"
+              aria-label={field.name + " · " + id}
+              onPress={() => setCells({ ids: new Set([id]), initial: field.id })}
+            >
+              <span className="pg-clip" title={value} dir="auto">
+                {value || "—"}
+              </span>
+            </Button>
+          )
+        }
+        const value =
+          key === "listener" ? row.listener?.name : meta?.[key as "direction" | "tags" | "assignee"]
         return (
           <span className="pg-clip" title={value}>
             {value || "—"}
@@ -375,12 +505,81 @@ function DialogueTable({
   const exportLabel = (selection ? l("exportSelected") : l("exportAll")) + " · " + (selection || rows.length)
   return (
     <div className={"production-grid" + (compact ? " pg-compact" : "")} aria-label={t("dialogue")}>
+      {!compact && (
+        <div className="pg-toolbar dv-toolbar">
+          <Button
+            size="sm"
+            variant="tertiary"
+            className="dv-current"
+            aria-label={t("dvViews")}
+            onPress={() => present("views")}
+          >
+            <Bookmark />
+            <span className="pg-clip" title={current?.name}>
+              {current?.name ?? t("dvBase")}
+            </span>
+            {modified && <i aria-label={t("dvModified")} title={t("dvModified")} />}
+            <ChevronDown />
+          </Button>
+          <Icon label={t("dvSaveAs")} disabled={!ready} run={() => present("save")}>
+            <Save />
+          </Icon>
+          {modified && (
+            <Icon label={t("dvReset")} run={() => apply({ settings: freshView() })}>
+              <RotateCcw />
+            </Icon>
+          )}
+          <i className="dv-divider" />
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t("dvAdvanced")}
+            className={hint ? "on" : ""}
+            onPress={() => present("filters")}
+          >
+            <ListFilter />
+            {t("filter")}
+            {hint ? " · " + hint : ""}
+            {since ? "  #" + since : ""}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t("dvSort")}
+            className={sorts.length ? "on" : ""}
+            onPress={() => present("sort")}
+          >
+            <ArrowDownWideNarrow />
+            {t("dvSort")}
+            {sorts.length ? " · " + sorts.length : ""}
+          </Button>
+          <Button size="sm" variant="ghost" aria-label={t("dvLayout")} onPress={() => present("layout")}>
+            <Columns3 />
+            {l("columns")}
+          </Button>
+          <Button size="sm" variant="ghost" aria-label={t("lfManage")} onPress={() => present("schema")}>
+            <Settings2 />
+            {t("lfManage")}
+          </Button>
+          <span className="spacer" />
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t("dvReport")}
+            isDisabled={!rows.length || busy}
+            onPress={() => present("report")}
+          >
+            <FileSpreadsheet />
+            {t("dvReport")}
+          </Button>
+        </div>
+      )}
       <div className="pg-toolbar">
-        {!compact && <strong>{t("dialogue")}</strong>}
         <div className="pg-query">
           <Search size={14} />
           <Input
             aria-label={l("search")}
+            maxLength={256}
             value={filter.query}
             placeholder={l("search")}
             onChange={(e) => reset({ query: e.target.value })}
@@ -429,13 +628,16 @@ function DialogueTable({
           </Menu>
         )}
         {activeFilters && (
-          <Icon label={l("clear")} run={() => reset({ ...initialFilter, locale })}>
+          <Icon
+            label={l("clear")}
+            run={() => patch({ ...initialFilter, locale, groups: [], since: undefined }, true)}
+          >
             <X />
           </Icon>
         )}
         <span className="spacer" />
         {sort && (
-          <Icon label={l("order")} run={() => setSort(undefined)}>
+          <Icon label={l("order")} run={() => patch({ sorts: [] })}>
             <ListOrdered />
           </Icon>
         )}
@@ -454,20 +656,11 @@ function DialogueTable({
             <ChevronDown />
           </Menu>
         )}
-        <Menu
-          label={l("columns")}
-          style="pg-filter pg-icon"
-          items={optional.map((id) => ({
-            id,
-            label: t(id),
-            icon: columns.includes(id) ? <Check size={14} /> : null,
-          }))}
-          select={(id) =>
-            show(optional.filter((k) => (k === id ? !columns.includes(k) : columns.includes(k))))
-          }
-        >
-          <Columns3 />
-        </Menu>
+        {compact && (
+          <Icon label={l("columns")} run={() => present("layout")}>
+            <Columns3 />
+          </Icon>
+        )}
         {!compact && (
           <Icon label={t("translations")} run={translations}>
             <Upload />
@@ -535,10 +728,38 @@ function DialogueTable({
               {t("voice")} <ChevronDown />
             </Menu>
           )}
+          {!!project.lineFields?.length && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => setCells({ ids: new Set(selectedRows.map((r) => r.id)) })}
+            >
+              <PencilLine />
+              {t("lfEdit")}
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onPress={() => setAssign("")}>
             <UserRound />
             {t("assignee")}
           </Button>
+        </div>
+      )}
+      {!ready && (
+        <div className="pg-error" role="alert">
+          {t("dvStale")}
+          <Button size="sm" variant="ghost" onPress={() => apply({ settings: freshView(compact) })}>
+            {t("dvReset")}
+          </Button>
+        </div>
+      )}
+      {!!since && !changed && (
+        <div className="pg-error" role="status">
+          {loadError ? failure(t, loadError) : t("loading")}
+          {!!loadError && (
+            <Button size="sm" variant="ghost" onPress={() => reload(retry + 1)}>
+              {t("retry")}
+            </Button>
+          )}
         </div>
       )}
       {error && (
@@ -553,6 +774,7 @@ function DialogueTable({
         <Table.ScrollContainer
           ref={viewport}
           className="pg-scroll"
+          style={{ scrollPaddingLeft: left }}
           onKeyDownCapture={shortcuts}
           onFocusCapture={(e) => {
             const id = (e.target as HTMLElement).closest<HTMLElement>("[data-line-id]")?.dataset.lineId
@@ -565,18 +787,20 @@ function DialogueTable({
             key={start}
             aria-label={t("dialogue")}
             sortDescriptor={sort}
-            style={{ minWidth: (locale ? 763 : compact ? 589 : 669) + columns.length * 102 }}
-            onSortChange={(v) => {
-              setPage(0)
-              setSort(v as LineSort)
-            }}
+            style={{ minWidth }}
+            onSortChange={(v) => toggleSort(v as LineSort)}
             onRowAction={(id) => {
               const row = visible.find((r) => r.id === id)
               if (row) select(row.scene.id, row.id)
             }}
           >
             <Table.Header>
-              <Table.Column className="pg-mark" id="mark" aria-label={l("selectPage")}>
+              <Table.Column
+                className={"pg-mark" + sticky}
+                style={{ left: 0 }}
+                id="mark"
+                aria-label={l("selectPage")}
+              >
                 <SelectionMark
                   label={l("selectPage")}
                   checked={!!marked && marked === visible.length}
@@ -588,15 +812,27 @@ function DialogueTable({
                 <Table.Column
                   key={key}
                   id={key}
-                  isRowHeader={key === "speaker"}
+                  isRowHeader={key === (fields.includes("speaker") ? "speaker" : fields[0])}
                   allowsSorting
-                  className={"pg-col-" + key}
+                  style={style(key)}
+                  className={colClass(key)}
                 >
                   {({ sortDirection }) => (
                     <Table.SortableColumnHeader sortDirection={sortDirection}>
-                      <span className="pg-clip" title={header[key]}>
-                        {header[key]}
+                      {offsets.has(key) && <Pin aria-label={t("dvPin")} size={11} />}
+                      <span className="pg-clip" title={defs.get(key)?.name}>
+                        {defs.get(key)?.name}
                       </span>
+                      {sorts.length > 1 &&
+                        sorts.map(
+                          (s, i) =>
+                            s.column === key && (
+                              <small key={i}>
+                                {i + 1}
+                                {i ? (s.direction === "ascending" ? "↑" : "↓") : ""}
+                              </small>
+                            ),
+                        )}
                     </Table.SortableColumnHeader>
                   )}
                 </Table.Column>
@@ -618,7 +854,7 @@ function DialogueTable({
                   data-current-line={selected === row.id}
                   data-marked={checked.has(row.id)}
                 >
-                  <Table.Cell className="pg-mark">
+                  <Table.Cell className={"pg-mark" + sticky} style={{ left: 0 }}>
                     <SelectionMark
                       label={l("lineId") + " · " + row.id}
                       checked={checked.has(row.id)}
@@ -626,7 +862,7 @@ function DialogueTable({
                     />
                   </Table.Cell>
                   {fields.map((key) => (
-                    <Table.Cell key={key} className={"pg-col-" + key}>
+                    <Table.Cell key={key} style={style(key)} className={colClass(key)}>
                       {cell(row, key)}
                     </Table.Cell>
                   ))}
@@ -694,13 +930,41 @@ function DialogueTable({
           </Table.Footer>
         )}
       </Table>
+      {panel === "layout" && <ArrangeColumns {...data} compact={compact} apply={patch} />}
+      {panel === "sort" && <SortLines {...data} apply={patch} />}
+      {panel === "filters" && <FilterLines {...data} id={project.id} apply={(v) => patch(v, true)} />}
+      {(panel === "views" || panel === "save") && (
+        <DialogueViews
+          id={project.id}
+          state={view}
+          valid={ready}
+          close={close}
+          apply={apply}
+          saveAs={panel === "save"}
+        />
+      )}
+      {panel === "report" && ready && (
+        <LineReport {...data} project={project} rows={selection ? selectedRows : rows} />
+      )}
+      {panel === "schema" && <LineFields project={project} change={schema} close={close} />}
+      {cells && (
+        <EditLineValues
+          project={project}
+          {...cells}
+          change={(next) => {
+            change(next)
+            check(new Set())
+          }}
+          close={() => setCells(undefined)}
+        />
+      )}
       {assign !== undefined && (
         <Popup
           title={t("assignee") + " · " + selection}
           close={() => setAssign(undefined)}
           submit={() => {
             bulk((b) => ({ ...b, meta: { ...b.meta, assignee: assign.trim() } }))
-            if (!columns.includes("assignee")) show([...columns, "assignee"])
+            if (!fields.includes("assignee")) patch({ columns: [...cols, defaultColumn("assignee")] })
             setAssign(undefined)
           }}
         >

@@ -153,6 +153,7 @@
 }
 .pg-table .table__column .table__sortable-column-header {
   gap: 3px;
+  justify-content: flex-start;
 }
 .production-grid .pg-table .table__column[aria-sort]:not([aria-sort="none"]) {
   color: var(--foreground);

@@ -8,6 +8,8 @@ import { Icon, Menu, StatusIcon, WritingArea } from "./ui"
 import { CastInspector } from "./CastInspector"
 import { Inspector, type ScriptProps } from "./Script"
 import { flagMap } from "./workflow"
+import { EditLineValues } from "./LineFields.tsx"
+import { lineValueLabel, valueOfField } from "./lineFields.ts"
 import { number, type Project, type LineMeta, type Analysis, type Status, type Voice } from "./model"
 
 export function Resize({
@@ -105,6 +107,7 @@ export function Properties({
   const block = scene.blocks.find((b) => b.id === selected) ?? scene.blocks[0]
   const meta = block?.meta ?? {}
   const [copied, mark] = useState(false)
+  const [field, editField] = useState<string>()
   const patch = (p: Partial<LineMeta>, key?: string) =>
     update(
       { blocks: scene.blocks.map((b) => (b === block ? { ...b, meta: { ...meta, ...p } } : b)) },
@@ -258,6 +261,36 @@ export function Properties({
                 </div>
               ))}
             </section>
+            {!!project.lineFields?.length && (
+              <section className="lf-inspector">
+                <h3>{t("lfManage")}</h3>
+                {project.lineFields.map((f) => {
+                  const raw = valueOfField(block, f.id)
+                  const value =
+                    raw === undefined ? t("wtUnset") : lineValueLabel(f, raw, t) || t("lfEmptyText")
+                  return (
+                    <Button key={f.id} variant="ghost" size="sm" onPress={() => editField(f.id)}>
+                      <small title={f.name} dir="auto">
+                        {f.name}
+                      </small>
+                      <span dir="auto" title={value}>
+                        {value}
+                      </span>
+                    </Button>
+                  )
+                })}
+                {field && (
+                  <EditLineValues
+                    scope="paragraph"
+                    ids={new Set([block.id])}
+                    initial={field}
+                    project={project}
+                    change={props.change}
+                    close={() => editField(undefined)}
+                  />
+                )}
+              </section>
+            )}
             {Object.entries(meta.translations ?? {}).map(([lang, v]) => (
               <section key={lang}>
                 <h3>

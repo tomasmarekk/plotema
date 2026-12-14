@@ -1,8 +1,9 @@
 import type { Key, Translate } from "./i18n"
 import type { Block, Project } from "./model"
 import { choiceLabels, variableIndex } from "./stateModel.ts"
+import { lineValueLabel, valueOfField } from "./lineFields.ts"
 
-type Value = { label: Key; value: string; ref?: string; locale?: string }
+type Value = { label: Key; value: string; ref?: string; locale?: string; name?: string }
 
 // Use the snapshot directly for inspection so that the sparse index does not
 // have to duplicate translated text, production data or rule definitions.
@@ -42,6 +43,16 @@ function lineFields(project: Project, id: string, t: Translate) {
         put("parenthetical", scene.blocks[i - 1].text)
       put("assignee", meta?.assignee)
       put("tags", meta?.tags)
+      for (const field of project.lineFields ?? []) {
+        const raw = valueOfField(scene.blocks[i], field.id)
+        if (raw === undefined) continue
+        values.set("field/" + field.id, {
+          label: "lfField",
+          name: field.name,
+          value: lineValueLabel(field, raw, t) || t("lfEmptyText"),
+          ref: field.kind === "list" ? String(raw) : undefined,
+        })
+      }
       put("status", t(meta?.status ?? scene.status), t(meta?.status ? "line" : "scene"))
       if (kind === "dialogue" || meta?.voice) put("voice", t(meta?.voice ?? "pending"))
       for (const [locale, translation] of Object.entries(meta?.translations ?? {})) {
@@ -63,8 +74,8 @@ export function inspectLine(before: Project, after: Project, id: string, t: Tran
     if (a?.value === b?.value && a?.ref === b?.ref) return []
     const display = (field?: Value) =>
       !field ? undefined : a?.value === b?.value && field.ref ? field.value + " · " + field.ref : field.value
-    const { label, locale } = (b ?? a)!
-    return [{ key, label, locale, before: display(a), after: display(b) }]
+    const { label, locale, name } = (b ?? a)!
+    return [{ key, label, locale, name, before: display(a), after: display(b) }]
   })
 }
 

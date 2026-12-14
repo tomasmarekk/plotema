@@ -89,6 +89,7 @@
 !src/Branches.tsx
 !src/Cast.tsx
 !src/CastInspector.tsx
+!src/DialogueViews.tsx
 !src/Find.tsx
 !src/Graph.tsx
 !src/GroupDialogs.tsx
@@ -96,6 +97,7 @@
 !src/IssueReport.tsx
 !src/Library.tsx
 !src/LineChange.tsx
+!src/LineFields.tsx
 !src/LineHistory.tsx
 !src/Locations.tsx
 !src/ManagedStudio.tsx
@@ -123,6 +125,7 @@
 !src/TakeDesk.tsx
 !src/TranslationImport.tsx
 !src/Variables.tsx
+!src/ViewOptions.tsx
 !src/VoiceUpdates.tsx
 !src/Windowed.tsx
 !src/Workspace.tsx
@@ -140,6 +143,8 @@
 !src/castModel.ts
 !src/checks.css
 !src/dialogs.tsx
+!src/dialogueView.ts
+!src/dialogueViews.css
 !src/example.ts
 !src/graph.css
 !src/grid.ts
@@ -152,6 +157,8 @@
 !src/issueRoutes.ts
 !src/layout.ts
 !src/lineChanges.ts
+!src/lineFields.css
+!src/lineFields.ts
 !src/locations.css
 !src/main.tsx
 !src/media.ts
@@ -198,6 +205,8 @@
 !tests/cast.test.mjs
 !tests/checks.spec.ts
 !tests/desktop.windows.mjs
+!tests/dialogueView.test.mjs
+!tests/dialogueViews.spec.ts
 !tests/grid.test.mjs
 !tests/groupMap.test.mjs
 !tests/history.spec.ts
@@ -206,6 +215,7 @@
 !tests/issueRoutes.test.mjs
 !tests/languages.test.mjs
 !tests/layout.test.mjs
+!tests/lineFields.test.mjs
 !tests/managedStudio.spec.ts
 !tests/merge.spec.ts
 !tests/mergeContext.test.mjs

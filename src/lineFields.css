@@ -1,0 +1,334 @@
+.lf-sheet.modal__dialog {
+  --lf-active: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  width: min(748px, 100%);
+  max-width: 748px;
+  height: min(520px, 100%);
+  padding: 0;
+  gap: 0;
+  background: var(--paper);
+  color: var(--foreground);
+  font: 13px/1.45 var(--font-sans);
+  overflow: hidden;
+}
+.lf-head,
+.lf-row,
+.lf-tools,
+.lf-item,
+.lf-actions,
+.lf-bottom,
+.lf-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lf-head,
+.lf-bottom {
+  padding: 12px 18px;
+  flex: none;
+  background: var(--surface);
+}
+.lf-head {
+  border-bottom: var(--edge);
+}
+.lf-head .tool,
+.lf-actions {
+  margin-left: auto;
+}
+.lf-head .modal__heading {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.lf-sheet :is(small, .lf-head > span, .lf-tools span, .lf-hint) {
+  font-size: 12px;
+  color: var(--secondary-text);
+  font-variant-numeric: tabular-nums;
+}
+.lf-head > span,
+.lf-row small {
+  flex: none;
+}
+.lf-sheet .button {
+  font-size: 12.5px;
+  gap: 6px;
+  border-radius: 7px;
+  line-height: 1.35;
+}
+.lf-sheet button:not(.tool) {
+  white-space: normal;
+  height: auto;
+  min-height: 31px;
+  padding-block: 6px;
+}
+.lf-sheet strong,
+.lf-sheet .label {
+  font-weight: 560;
+}
+.lf-sheet .label {
+  font-size: 13px;
+}
+.lf-panes {
+  display: grid;
+  grid-template-columns: minmax(178px, 31%) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.lf-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: var(--edge);
+}
+.lf-add {
+  flex: none;
+  margin: 12px 12px 0;
+}
+.lf-list,
+.lf-detail {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.lf-list {
+  padding: 8px;
+  scroll-padding: 8px;
+}
+.lf-list button.button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  height: auto;
+  padding: 9px;
+  gap: 9px;
+  color: var(--ink);
+  margin-block: 1px;
+}
+.lf-list svg {
+  color: var(--muted);
+}
+.lf-list :is(strong, small) {
+  display: block;
+}
+.lf-list small {
+  margin-top: 2px;
+}
+.lf-list svg:last-child {
+  color: var(--danger);
+  width: 14px;
+}
+.lf-list i {
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: var(--accent);
+}
+.lf-list [aria-pressed="true"].button {
+  background: var(--lf-active);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.lf-list [aria-pressed="true"] svg:first-child {
+  color: var(--foreground);
+}
+.lf-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 18px 22px;
+  overflow-wrap: anywhere;
+  scroll-padding: 16px;
+}
+.lf-detail > * {
+  flex: none;
+}
+.lf-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 290px;
+  margin: auto;
+  text-align: center;
+  color: var(--secondary-text);
+}
+.lf-empty svg {
+  width: 23px;
+  height: 23px;
+}
+.lf-row {
+  justify-content: space-between;
+}
+.lf-tools {
+  gap: 0;
+  flex: none;
+}
+.lf-tools span {
+  margin-right: 5px;
+}
+.lf-tools .tool {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+}
+.lf-tools .tool:last-child:not([data-disabled]):hover {
+  color: var(--danger);
+}
+.lf-detail :is(input, textarea, .select__trigger, .select__value, .select) {
+  min-width: 0;
+  width: 100%;
+  font-size: 13px;
+}
+.lf-detail :is(input, textarea, .select__trigger) {
+  min-height: 34px;
+  line-height: 1.5;
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.lf-detail .select__trigger {
+  padding-right: 28px;
+}
+.lf-detail .select__value {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.lf-detail textarea {
+  max-height: 200px;
+  resize: vertical;
+}
+.lf-detail input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.lf-options {
+  max-width: min(420px, 86vw);
+}
+.lf-options [role="option"] {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.lf-divider {
+  padding-top: 14px;
+  border-top: var(--edge);
+}
+.lf-hint {
+  align-items: flex-start;
+}
+.lf-hint svg {
+  width: 14px;
+  height: 16px;
+}
+.lf-item + .lf-item {
+  margin-top: -6px;
+}
+.lf-edit-tools {
+  flex-wrap: wrap;
+}
+.lf-existing {
+  border-block: var(--edge);
+  padding-block: 10px;
+}
+.lf-existing p {
+  white-space: pre-wrap;
+  max-height: 70px;
+  overflow: auto;
+  margin-top: 3px;
+}
+.lf-bottom {
+  border-top: var(--edge);
+  flex-wrap: wrap;
+  font-size: 12px;
+  max-height: 42%;
+  overflow: auto;
+}
+.lf-bottom [role="alert"],
+.lf-bottom .checkbox {
+  flex: 1 1 270px;
+  min-width: 0;
+}
+.lf-bottom .label {
+  white-space: normal;
+  font-size: 12px;
+}
+.lf-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+@media (max-width: 660px) {
+  .lf-sheet.modal__dialog {
+    height: min(660px, 100%);
+  }
+  .lf-panes {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .lf-side {
+    border-right: none;
+    border-bottom: var(--edge);
+  }
+  .lf-list {
+    display: flex;
+    gap: 4px;
+    padding: 6px;
+  }
+  .lf-list:empty {
+    display: none;
+  }
+  .lf-list button.button {
+    width: fit-content;
+    max-width: min(215px, 74vw);
+    flex: none;
+    gap: 6px;
+  }
+  .lf-add {
+    margin: 8px;
+  }
+  .lf-side:has(.lf-list:not(:empty)) .lf-add {
+    margin-bottom: 0;
+  }
+  .lf-detail,
+  .lf-head,
+  .lf-bottom {
+    padding: 12px;
+  }
+  .lf-head {
+    flex-wrap: wrap;
+  }
+  .lf-head .modal__heading {
+    max-width: 75%;
+  }
+}
+@media (max-height: 620px) {
+  .modal__container:has(.lf-sheet) {
+    padding-block: 12px;
+  }
+  .lf-sheet .lf-head,
+  .lf-sheet .lf-bottom {
+    padding-block: 7px;
+  }
+}
+.lf-inspector .button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  justify-content: stretch;
+  text-align: left;
+  border-radius: 6px;
+  min-height: 30px;
+  min-width: 0;
+  width: 100%;
+  gap: 7px;
+  padding-inline: 5px;
+  font-size: 12px;
+}
+.lf-inspector .button :is(small, span) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.lf-inspector .button small {
+  color: var(--secondary-text);
+  font-size: inherit;
+}

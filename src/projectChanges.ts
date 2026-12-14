@@ -3,6 +3,7 @@ import type { Key, Translate } from "./i18n"
 import type { Project, Variable } from "./model"
 import { types, valueLabel, variableIndex } from "./stateModel.ts"
 import { worldHistory } from "./worldHistory.ts"
+import { lineKinds } from "./lineFields.ts"
 
 export function projectChanges(a: Project, b: Project, t: Translate) {
   const previous = new Map(a.scenes.map((s, i) => [s.id, { s, i }]))
@@ -50,6 +51,20 @@ export function projectChanges(a: Project, b: Project, t: Translate) {
   }
   for (const v of variables.values()) rows.push({ key: "removed", name: t("ruleVariable") + " · " + v.name })
   rows.push(...worldHistory(a, b, t))
+  const fields = new Map(a.lineFields?.map((field) => [field.id, field]))
+  for (const field of b.lineFields ?? []) {
+    const old = fields.get(field.id)
+    fields.delete(field.id)
+    if (JSON.stringify(old) === JSON.stringify(field)) continue
+    const name = old && old.name !== field.name ? old.name + " → " + field.name : field.name
+    rows.push({
+      key: old ? "edited" : "added",
+      name: [t("lfManage"), name, t(lineKinds[field.kind]), field.options?.map((o) => o.name).join(" / ")]
+        .filter(Boolean)
+        .join(" · "),
+    })
+  }
+  for (const field of fields.values()) rows.push({ key: "removed", name: t("lfManage") + " · " + field.name })
   for (const key of ["storylines", "locations", "assets", "relationships"] as const) {
     if (JSON.stringify(a[key]) !== JSON.stringify(b[key]))
       rows.push({

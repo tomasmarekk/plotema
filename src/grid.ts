@@ -9,7 +9,18 @@ export type DialogueRow = {
   block: Block
 }
 export type LineColumn =
-  "scene" | "id" | "speaker" | "text" | "translation" | "status" | "voice" | "assignee" | "tags" | "listener"
+  | "scene"
+  | "id"
+  | "speaker"
+  | "text"
+  | "translation"
+  | "status"
+  | "voice"
+  | "assignee"
+  | "tags"
+  | "listener"
+  | "direction"
+  | `field/${string}`
 export type LineSort = { column: LineColumn; direction: "ascending" | "descending" }
 export type LineFilter = {
   query: string
@@ -59,7 +70,7 @@ export function lineStatus(row: DialogueRow, locale: string) {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
 
-function value(row: DialogueRow, column: LineColumn, locale: string) {
+export function sortValue(row: DialogueRow, column: LineColumn, locale: string) {
   switch (column) {
     case "scene":
       return row.sceneIndex
@@ -77,12 +88,24 @@ function value(row: DialogueRow, column: LineColumn, locale: string) {
       return ["missing", "draft", "review", "final"].indexOf(lineStatus(row, locale))
     case "voice":
       return ["pending", "pickup", "recorded"].indexOf(row.block.meta?.voice ?? "pending")
-    default:
+    case "assignee":
+    case "direction":
+    case "tags":
       return row.block.meta?.[column] ?? ""
+    default: {
+      const values = row.block.meta?.values
+      const key = column.slice(6)
+      return values && Object.hasOwn(values, key) ? values[key] : undefined
+    }
   }
 }
 
-export function filterLines(rows: DialogueRow[], filter: LineFilter, sort?: LineSort) {
+export function filterLines(
+  rows: DialogueRow[],
+  filter: LineFilter,
+  sort?: LineSort,
+  extra?: (row: DialogueRow, query: string) => boolean,
+) {
   const { speaker, status, voice, locale } = filter
   const query = filter.query.toLocaleLowerCase().trim()
   const matches = rows.filter((row) => {
@@ -103,14 +126,15 @@ export function filterLines(rows: DialogueRow[], filter: LineFilter, sort?: Line
         meta?.assignee,
         meta?.direction,
         translation(row.block, locale)?.text,
-      ].some((s) => s?.toLocaleLowerCase().includes(query))
+      ].some((s) => s?.toLocaleLowerCase().includes(query)) ||
+      extra?.(row, query)
     )
   })
   if (sort) {
     const order = sort.direction === "ascending" ? 1 : -1
     matches.sort((a, b) => {
-      const left = value(a, sort.column, locale),
-        right = value(b, sort.column, locale)
+      const left = sortValue(a, sort.column, locale),
+        right = sortValue(b, sort.column, locale)
       return (
         order *
         (typeof left === "number" && typeof right === "number"

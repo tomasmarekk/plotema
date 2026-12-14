@@ -307,11 +307,13 @@ export function SelectionMark({
   checked,
   partial,
   set,
+  caption = false,
 }: {
   label: string
   checked: boolean
   partial?: boolean
   set: (v: boolean) => void
+  caption?: boolean
 }) {
   return (
     <Checkbox slot={null} aria-label={label} isSelected={checked} isIndeterminate={partial} onChange={set}>
@@ -319,6 +321,11 @@ export function SelectionMark({
         <Checkbox.Control>
           <Checkbox.Indicator />
         </Checkbox.Control>
+        {caption && (
+          <Label className="pg-clip" title={label}>
+            {label}
+          </Label>
+        )}
       </Checkbox.Content>
     </Checkbox>
   )

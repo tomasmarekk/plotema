@@ -16,6 +16,18 @@ The first launch opens **The Last Signal**, an editable short story with two end
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
 
+## Preparing a dialogue handoff
+
+Open **Dialogue** and use **Production fields** to add up to 32 project columns. Try a list called Studio, an integer called Call day and a switch called Remote. Field and option names can change without rewriting lines. Clear every use before deleting a field or an option. A paragraph keeps its values if you change its type. Open the **Line** inspector to edit them.
+
+1. Select **Columns** to hide, reorder, resize or pin columns. Up to three columns can stay on the left. A narrow table temporarily releases pins to keep the other columns accessible. Text columns can expand to fill spare space.
+2. Use **Filter** to combine conditions. All conditions in one group must match. A match in any group qualifies. Quick filters and **Changed since checkpoint** narrow the result further. The checkpoint comparison includes new lines, moves, changes to wording, cues, translations and production values. It includes unsaved edits. Deleted lines remain in version history.
+3. Use **Sort** to set up to four keys in priority order. A click on a column heading makes it the first key. Lines with the same keys keep their script order. Select across pages and choose **Edit field values** to apply several changes together. Confirm before replacing existing values. Use **Clear value** to remove a value.
+4. Choose **Save as new view** to remember the layout, language, filters and sort order. The current view name opens the list. A shared view is available to project editors. Only its creator can change it. Other editors can save a copy. Personal views belong to the account or desktop workspace, so people using one login share them. Views stay in the workspace database. Project files contain the field definitions and values.
+5. Use **Custom CSV** for a handoff. Check the columns and inspect the preview before exporting. The file follows the current row and column order. With no selection it includes all matching rows across pages. For a translation round trip use the regular **CSV** button instead. That file uses a fixed set of columns independent of your view.
+
+Filters and hidden columns are display preferences. Anyone with project editing access can still open the full script. A shared view includes its search terms and filter values.
+
 ## Organizing a long script
 
 In **Structure**, choose **New group** to create an act, chapter, episode, sequence, quest, conversation or folder. Choose its parent and use **Group existing items** to wrap a contiguous range. A group can contain empty groups while you plan. **Ungroup** keeps every child in place.

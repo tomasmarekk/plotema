@@ -611,8 +611,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       }}
     />
   )
+  const sheet = useRef<import("./dialogueView").ViewState | undefined>(undefined)
   const grid = (compact: boolean) => (
     <Production
+      session={compact ? undefined : sheet}
       lineHistory={lineHistory}
       record={prepare}
       translations={() => setDialog("translations")}

@@ -1,18 +1,20 @@
 //! Recording desks belong to a workspace. An issued packet is immutable, even
 //! when the underlying script is changed, restored, archived or translated.
 use crate::{
+    Account,
     Error::{Conflict, CorruptRecording as Corrupt, Invalid, NotFound, RecordingConflict},
     Result, Store,
     interchange::{check_size, csv_cell},
-    model::MAX_BYTES,
+    model::{Kind, MAX_BYTES, Project, Voice},
     packet::{self, Packet, Plan},
     parse,
+    storage::Commit,
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 const MAX_ITEMS: i64 = 2_000;
@@ -28,6 +30,7 @@ pub(super) fn handles(action: &str) -> bool {
             | "recordingIssue"
             | "recordingExport"
             | "recordingLog"
+            | "recordingApply"
             | "recordingDraftList"
             | "recordingDraftGet"
             | "recordingDraftSave"
@@ -109,6 +112,12 @@ enum Request {
         format: String,
     },
     Log(LogRequest),
+    Apply {
+        session_id: String,
+        version: i64,
+        revision: i64,
+        line_ids: Vec<String>,
+    },
     DraftList,
     DraftGet {
         draft_id: String,
@@ -422,6 +431,11 @@ fn check_text(text: &str, limit: usize) -> Result<()> {
 }
 
 impl Session {
+    fn differences(&self, store: &Store, head: &Project) -> Result<BTreeMap<String, Vec<String>>> {
+        let original = store.snapshot(&head.id, Some(self.summary.revision), true)?;
+        packet::changes(&original, head, &self.issue.plan)
+    }
+
     fn response(&self, store: &Store, id: &str, current: i64, logs: Logs) -> Result<Value> {
         let plan = &self.issue.plan;
         let changes = if self.summary.revision == current {
@@ -430,14 +444,102 @@ impl Session {
                 .map(|r| (r.read_id.clone(), vec![]))
                 .collect()
         } else {
-            let original = store.snapshot(id, Some(self.summary.revision), true)?;
             let head = store.snapshot(id, None, true)?;
-            packet::changes(&original, &head, plan)?
+            self.differences(store, &head)?
         };
         Ok(json!({
             "summary":self.summary, "plan":plan, "packet":self.issue.packet, "speaker":self.issue.speaker,
             "currentRevision":current,"changes":changes,"logs":logs,
         }))
+    }
+
+    // Apply is the sole recording command that edits the saved screenplay.
+    // The client chooses lines. All statuses come from private workspace data.
+    fn apply(&self, store: &Store, head: &mut Project, line_ids: Vec<String>) -> Result<()> {
+        struct Outcome<'a> {
+            words: &'a str,
+            pickup: bool,
+            all_chosen: bool,
+        }
+        let Issue {
+            speaker,
+            plan,
+            packet,
+        } = &self.issue;
+        if !plan.locale.is_empty() || !packet.locale.is_empty() {
+            return Err(Invalid("Only source sessions can update recording status"));
+        }
+        if line_ids.is_empty() || line_ids.len() > plan.reads.len() {
+            return Err(Invalid("Select source lines in this recording session"));
+        }
+        let mut requested = HashSet::new();
+        for id in &line_ids {
+            if !requested.insert(id.as_str()) {
+                return Err(Invalid("Duplicate source line"));
+            }
+        }
+        let differences = if self.summary.revision == head.revision {
+            None
+        } else {
+            Some(self.differences(store, head)?)
+        };
+        let logs = logs(&store.0, &head.id, &self.summary.session_id)?;
+        let mut outcomes = HashMap::new();
+        for (read, row) in plan.reads.iter().zip(&packet.reads) {
+            if !requested.contains(read.line_id.as_str()) {
+                continue;
+            }
+            if let Some(changes) = &differences
+                && !changes.get(&read.read_id).ok_or(Corrupt)?.is_empty()
+            {
+                return Err(Invalid("A selected read changed after issue"));
+            }
+            let outcome = outcomes.entry(read.line_id.as_str()).or_insert(Outcome {
+                words: &row.text,
+                pickup: false,
+                all_chosen: true,
+            });
+            if outcome.words != row.text {
+                return Err(Corrupt);
+            }
+            let log = logs.get(&read.read_id);
+            outcome.pickup |= log.is_some_and(|l| !l.pickup.is_empty());
+            outcome.all_chosen &= log.is_some_and(|l| !l.chosen.is_empty());
+        }
+        if requested.len() != outcomes.len() {
+            return Err(Invalid("A selected line is outside the recording session"));
+        }
+        for block in head.scenes.iter_mut().flat_map(|scene| &mut scene.blocks) {
+            let Some(outcome) = outcomes.remove(block.id.as_str()) else {
+                continue;
+            };
+            if block.kind != Kind::Dialogue
+                || block.speaker.is_empty()
+                || block.speaker != *speaker
+                || block.text.trim().is_empty()
+                || block.text != outcome.words
+            {
+                return Err(Invalid("A selected line no longer matches the recording"));
+            }
+            let voice = if outcome.pickup {
+                Voice::Pickup
+            } else if outcome.all_chosen {
+                Voice::Recorded
+            } else {
+                return Err(Invalid(
+                    "Choose a take for every variant or request a pickup",
+                ));
+            };
+            let meta = block.meta.get_or_insert_default();
+            if meta.voice.is_some_and(|v| v.label() == voice.label()) {
+                return Err(Invalid("A selected line already has this recording status"));
+            }
+            meta.voice = Some(voice);
+        }
+        if !outcomes.is_empty() {
+            return Err(Invalid("A selected source line is missing"));
+        }
+        Ok(())
     }
 
     fn change(&mut self, db: &Connection, id: &str, request: LogRequest) -> Result<Logs> {
@@ -592,7 +694,12 @@ impl Session {
 }
 
 impl Store {
-    pub(super) fn recording(&self, action: &str, mut payload: Value) -> Result<Value> {
+    pub(super) fn recording(
+        &self,
+        action: &str,
+        mut payload: Value,
+        actor: Option<&Account>,
+    ) -> Result<Value> {
         let fields = payload
             .as_object_mut()
             .ok_or(Invalid("Invalid recording request"))?;
@@ -727,6 +834,20 @@ impl Store {
                 let mut session = load(db, id, &key)?.ok_or(NotFound)?;
                 let logs = session.change(db, id, request)?;
                 session.response(self, id, current, logs)
+            }
+            Request::Apply {
+                session_id,
+                version,
+                revision,
+                line_ids,
+            } => {
+                let session = load(db, id, &uuid(&session_id)?)?.ok_or(NotFound)?;
+                if session.summary.version != version {
+                    return Err(RecordingConflict);
+                }
+                let mut project = head(revision)?;
+                session.apply(self, &mut project, line_ids)?;
+                self.write(project, Commit::Save, actor)
             }
         }
     }

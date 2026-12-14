@@ -403,7 +403,235 @@ fn per_read_take_limits_rollback_and_leave_other_reads_available() {
     assert_eq!(result["logs"][OTHER]["takes"].as_array().unwrap().len(), 1);
 }
 
-fn requests() -> [(&'static str, Value); 10] {
+fn apply(revision: i64, version: i64, ids: &[&str]) -> Value {
+    json!({"id":"p","sessionId":SESSION,"revision":revision,"version":version,"lineIds":ids})
+}
+
+#[test]
+fn applying_all_variants_changes_only_source_voice_and_preserves_every_take() {
+    let mut store = setup();
+    call(&mut store, "recordingIssue", issue());
+    call(&mut store, "recordingLog", take());
+    call(&mut store, "recordingLog", choose(2, TAKE));
+    // The second read has no chosen take yet.
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(1, 3, &["source_line"]),
+        "invalid",
+    );
+    let mut pickup_second = pickup(3, "Pronunciation");
+    pickup_second["readId"] = json!(OTHER);
+    let session = call(&mut store, "recordingLog", pickup_second);
+    let updated = call(&mut store, "recordingApply", apply(1, 4, &["source_line"]));
+    let mut expected = script();
+    expected["scenes"][0]["blocks"][1]["meta"]["voice"] = json!("pickup");
+    expected["revision"] = json!(2);
+    expected["updatedAt"] = updated["updatedAt"].clone();
+    assert_eq!(updated, expected);
+    let inspected = call(&mut store, "recordingGet", reference());
+    assert_eq!(inspected["logs"], session["logs"]);
+    assert_eq!(inspected["summary"], session["summary"]);
+    assert_eq!(inspected["changes"], session["changes"]);
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(2, 4, &["source_line"]),
+        "invalid",
+    );
+    let mut other_take = take();
+    other_take["version"] = json!(4);
+    other_take["readId"] = json!(OTHER);
+    other_take["takeId"] = json!(SESSION);
+    call(&mut store, "recordingLog", other_take);
+    let mut choose_second = choose(5, SESSION);
+    choose_second["readId"] = json!(OTHER);
+    call(&mut store, "recordingLog", choose_second);
+    // With both takes chosen, an explicit pickup still wins.
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(2, 6, &["source_line"]),
+        "invalid",
+    );
+    let mut clear = pickup(6, "");
+    clear["readId"] = json!(OTHER);
+    call(&mut store, "recordingLog", clear);
+    let recorded = call(&mut store, "recordingApply", apply(2, 7, &["source_line"]));
+    expected["scenes"][0]["blocks"][1]["meta"]["voice"] = json!("recorded");
+    expected["revision"] = json!(3);
+    expected["updatedAt"] = recorded["updatedAt"].clone();
+    assert_eq!(recorded, expected);
+    let history = call(&mut store, "history", json!({"id":"p"}));
+    assert_eq!(history.as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn status_batch_is_atomic_and_checks_both_versions_and_every_selected_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut first = Store::open(&path).unwrap();
+    let mut second = Store::open(&path).unwrap();
+    let mut project = script();
+    project["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"last","text":"Safe now.","kind":"dialogue","speaker":"a"}));
+    let original = call(&mut first, "save", json!({"project":project}));
+    let mut request = issue();
+    request["plan"]["reads"][1]["lineId"] = json!("last");
+    call(&mut first, "recordingIssue", request);
+    call(&mut second, "recordingLog", pickup(1, "Retake"));
+    let batch = ["source_line", "last"];
+    reject(
+        &mut first,
+        "recordingApply",
+        apply(1, 1, &batch),
+        "conflict",
+    );
+    for selected in [
+        &[][..],
+        &["source_line", "source_line"],
+        &["cue"],
+        &["last", "missing"],
+        &batch,
+    ] {
+        reject(
+            &mut first,
+            "recordingApply",
+            apply(1, 2, selected),
+            "invalid",
+        );
+    }
+    let mut forged = apply(1, 2, &["source_line"]);
+    forged["voice"] = json!("recorded");
+    reject(&mut first, "recordingApply", forged, "invalid");
+    assert_eq!(original, call(&mut first, "get", json!({"id":"p"})));
+    let mut other = pickup(2, "Retake two");
+    other["readId"] = json!(OTHER);
+    call(&mut second, "recordingLog", other);
+    let mut edited = original.clone();
+    edited["title"] = json!("Renamed elsewhere");
+    call(&mut second, "save", json!({"project":edited}));
+    reject(
+        &mut first,
+        "recordingApply",
+        apply(1, 3, &batch),
+        "conflict",
+    );
+    let result = call(&mut first, "recordingApply", apply(2, 3, &batch));
+    let blocks = &result["scenes"][0]["blocks"];
+    assert_eq!(result["revision"], 3);
+    assert_eq!(result["title"], "Renamed elsewhere");
+    assert_eq!(blocks[0], original["scenes"][0]["blocks"][0]);
+    assert_eq!(blocks[1]["meta"]["voice"], "pickup");
+    assert_eq!(blocks[2]["meta"], json!({"voice":"pickup"}));
+    assert_eq!(call(&mut second, "get", json!({"id":"p"})), result);
+}
+
+#[test]
+fn changed_cue_of_one_variant_and_parenthetical_both_prevent_status_apply() {
+    let mut store = setup();
+    let mut request = issue();
+    request["plan"]["reads"][0]["cueId"] = json!("");
+    call(&mut store, "recordingIssue", request);
+    call(&mut store, "recordingLog", pickup(1, "Again"));
+    let mut first = call(&mut store, "get", json!({"id":"p"}));
+    first["scenes"][0]["blocks"][0]["text"] = json!("Already?");
+    call(&mut store, "save", json!({"project":first}));
+    let changed = call(&mut store, "recordingGet", reference());
+    assert_eq!(changed["changes"], json!({READ:[], OTHER:["cue"]}));
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(2, 2, &["source_line"]),
+        "invalid",
+    );
+    let mut current = script();
+    current["revision"] = json!(2);
+    current["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .insert(
+            1,
+            json!({"id":"direction","kind":"parenthetical","text":"Hurried","speaker":""}),
+        );
+    call(&mut store, "save", json!({"project":current}));
+    let changed = call(&mut store, "recordingGet", reference());
+    assert_eq!(
+        changed["changes"],
+        json!({READ:["direction"], OTHER:["direction"]})
+    );
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(3, 2, &["source_line"]),
+        "invalid",
+    );
+    assert_eq!(
+        call(&mut store, "history", json!({"id":"p"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[test]
+fn applying_one_matching_line_ignores_changed_unselected_lines() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = script();
+    project["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"last","text":"Earlier reading","kind":"dialogue","speaker":"a"}));
+    let mut original = call(&mut store, "save", json!({"project":project}));
+    let mut request = issue();
+    request["plan"]["reads"][1]["lineId"] = json!("last");
+    call(&mut store, "recordingIssue", request);
+    call(&mut store, "recordingLog", pickup(1, "Replace"));
+    let mut second = pickup(2, "Later");
+    second["readId"] = json!(OTHER);
+    call(&mut store, "recordingLog", second);
+    original["scenes"][0]["blocks"][2]["speaker"] = json!("b");
+    original["scenes"][0]["blocks"][2]["text"] = json!("Rewritten");
+    let head = call(&mut store, "save", json!({"project":original}));
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(2, 3, &["source_line", "last"]),
+        "invalid",
+    );
+    assert_eq!(call(&mut store, "get", json!({"id":"p"})), head);
+    let updated = call(&mut store, "recordingApply", apply(2, 3, &["source_line"]));
+    assert_eq!(updated["revision"], 3);
+    assert_eq!(
+        updated["scenes"][0]["blocks"][2],
+        head["scenes"][0]["blocks"][2]
+    );
+    assert_eq!(updated["scenes"][0]["blocks"][1]["meta"]["voice"], "pickup");
+}
+
+#[test]
+fn translated_sessions_never_apply_to_the_source_even_with_matching_words() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = script();
+    project["scenes"][0]["blocks"][1]["meta"]["translations"]["fr"]["text"] = json!("Almost.");
+    call(&mut store, "save", json!({"project":project}));
+    let mut localized = issue();
+    localized["plan"]["locale"] = json!("fr");
+    call(&mut store, "recordingIssue", localized);
+    call(&mut store, "recordingLog", pickup(1, "Retake"));
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(1, 2, &["source_line"]),
+        "invalid",
+    );
+    assert_eq!(call(&mut store, "get", json!({"id":"p"}))["revision"], 1);
+}
+
+fn requests() -> [(&'static str, Value); 11] {
     [
         ("recordingList", json!({"id":"p"})),
         (
@@ -413,6 +641,7 @@ fn requests() -> [(&'static str, Value); 10] {
         ("recordingGet", reference()),
         ("recordingIssue", issue()),
         ("recordingLog", take()),
+        ("recordingApply", apply(1, 2, &["source_line"])),
         (
             "recordingExport",
             json!({"id":"p","sessionId":SESSION,"format":"log"}),
@@ -532,6 +761,23 @@ fn access_requires_active_project_editor_even_when_workspace_role_is_editor() {
         .managed_call(&accounts[0], &accounts, "recordingGet", reference())
         .unwrap();
     assert_eq!(session["logs"][READ]["takes"][0]["takeId"], TAKE);
+    store
+        .managed_call(
+            &accounts[1],
+            &accounts,
+            "recordingLog",
+            pickup(2, "Listen again"),
+        )
+        .unwrap();
+    let project = store
+        .managed_call(
+            &accounts[1],
+            &accounts,
+            "recordingApply",
+            apply(1, 3, &["source_line"]),
+        )
+        .unwrap();
+    assert_eq!(project["scenes"][0]["blocks"][1]["meta"]["voice"], "pickup");
     store.managed_call(&accounts[0],&accounts,"updateProjectAccess",json!({
         "id":"p","version":1,"owner":null,"members":[{"username":"Editor","access":"reviewer"}]
     })).unwrap();
@@ -549,7 +795,7 @@ fn access_requires_active_project_editor_even_when_workspace_role_is_editor() {
             &accounts[0],
             &accounts,
             "archive",
-            json!({"id":"p","revision":1}),
+            json!({"id":"p","revision":2}),
         )
         .unwrap();
     for (action, payload) in requests() {

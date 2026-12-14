@@ -75,6 +75,7 @@ struct Located<'a> {
     scene_id: &'a str,
     number: usize,
     block: &'a Block,
+    parenthetical: &'a str,
 }
 
 struct Index<'a> {
@@ -86,6 +87,7 @@ impl<'a> Index<'a> {
     fn new(project: &'a Project) -> Self {
         let mut blocks = HashMap::new();
         for (i, scene) in project.scenes.iter().enumerate() {
+            let mut parenthetical = "";
             for block in &scene.blocks {
                 blocks.insert(
                     block.id.as_str(),
@@ -93,8 +95,14 @@ impl<'a> Index<'a> {
                         scene_id: &scene.id,
                         number: i + 1,
                         block,
+                        parenthetical,
                     },
                 );
+                parenthetical = if block.kind == Kind::Parenthetical {
+                    block.text.trim()
+                } else {
+                    ""
+                };
             }
         }
         let names = project
@@ -356,6 +364,7 @@ pub(crate) fn changes(
     let new = Index::new(current);
     let renamed = |a: &str, b: &str| a != b || old.names.get(a) != new.names.get(b);
     let mut result = BTreeMap::new();
+    let mut directions = HashMap::new();
     for read in &plan.reads {
         let before = old.line(&read.line_id)?;
         let mut reasons = Vec::new();
@@ -373,7 +382,11 @@ pub(crate) fn changes(
             {
                 reasons.push("translation".into());
             }
-            if direction(a) != direction(b) {
+            // A long private parenthetical can precede a short line with
+            // many variants. Compare that shared text only once per line.
+            if *directions.entry(&read.line_id).or_insert_with(|| {
+                direction(a) != direction(b) || before.parenthetical != after.parenthetical
+            }) {
                 reasons.push("direction".into());
             }
             if renamed(listener(a), listener(b)) {
@@ -952,6 +965,29 @@ mod tests {
             .unwrap()
             .status = Status::Review;
         assert_eq!(changes(&a, &b, &plan).unwrap()[&key], ["translation"]);
+    }
+
+    #[test]
+    fn only_a_changed_immediately_preceding_parenthetical_affects_direction() {
+        let original = script();
+        let mut current = script();
+        let plan = plan();
+        let key = &plan.reads[0].read_id;
+        current.scenes[1].blocks[0].text = "  private-adjacent\n".into();
+        assert!(changes(&original, &current, &plan).unwrap()[key].is_empty());
+        current.scenes[1].blocks[0].text = "Whisper".into();
+        assert_eq!(
+            changes(&original, &current, &plan).unwrap()[key],
+            ["direction"]
+        );
+        current.scenes[1].blocks[0].kind = Kind::Action;
+        assert_eq!(
+            changes(&original, &current, &plan).unwrap()[key],
+            ["direction"]
+        );
+        let mut no_direction = script();
+        no_direction.scenes[1].blocks.remove(0);
+        assert!(changes(&no_direction, &current, &plan).unwrap()[key].is_empty());
     }
 
     #[test]

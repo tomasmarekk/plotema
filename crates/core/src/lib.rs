@@ -140,6 +140,7 @@ impl Store {
             | "reviewUpdate"
             | "recordingIssue"
             | "recordingLog"
+            | "recordingApply"
             | "recordingDraftSave"
             | "recordingDraftDelete"
             | "updateProjectAccess" => TransactionBehavior::Immediate,
@@ -158,7 +159,7 @@ impl Store {
 
     fn dispatch(&self, action: &str, payload: Value, actor: Option<&Account>) -> Result<Value> {
         match action {
-            action if recording::handles(action) => self.recording(action, payload),
+            action if recording::handles(action) => self.recording(action, payload, actor),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

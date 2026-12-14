@@ -31,6 +31,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingList` | `id` | Issued session summaries, newest first |
 | `recordingGet` | `id`, `sessionId` | Session including changes since issue |
 | `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
+| `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
@@ -389,6 +390,14 @@ Session versions begin at 1. Submit the latest version with every `recordingLog`
 | `pickup` | `reason` | Set a trimmed reason for another recording. Blank clears the pickup while preserving the choice. |
 
 Use `recordingExport` with `format: "log"` only for the production team. This CSV retains the source line ID, delivery filename, every take's actual wording and note, and the selection. The pickup reason appears on the first row for each read. A read without takes receives one row. The same spreadsheet formula guard applies as for dialogue CSV.
+
+#### Updating the script after recording
+
+Only `recordingApply` writes to the screenplay. Review the saved source session and submit the selected dialogue line IDs once each. The command checks project access, current script revision and session version in one write transaction. Refresh both views on `conflict`. Translated sessions cannot update the source recording status.
+
+Every selected line must still match its original words and speaker, with no change reasons on any variant. The `direction` comparison includes the trimmed text of the immediately preceding parenthetical in that scene. A pickup request on any variant sets `meta.voice` to `pickup`. Otherwise every variant needs a chosen take to set `recorded`. An unknown, duplicate, ineligible or already up-to-date line rejects the entire request without adding history. Unselected lines do not block the operation.
+
+A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
 

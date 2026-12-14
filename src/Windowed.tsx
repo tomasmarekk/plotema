@@ -8,16 +8,18 @@ export function Windowed<T>({
   label,
   size,
   last,
+  initialIndex = 0,
   children,
 }: {
   items: T[]
   label: string
   size: number
   last?: boolean
+  initialIndex?: number
   children: (item: T, index: number) => ReactNode
 }) {
   const maximum = Math.max(0, Math.ceil(items.length / size) - 1)
-  const [offset, set] = useState(0)
+  const [offset, set] = useState(() => Math.max(0, Math.floor(initialIndex / size)))
   const page = last ? Math.max(0, maximum - offset) : Math.min(maximum, offset)
   const start = page * size
   const range = (n: number) => n * size + 1 + "–" + Math.min(items.length, (n + 1) * size)

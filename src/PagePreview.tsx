@@ -21,6 +21,7 @@ import { failure, useGridLabels, useT } from "./i18n"
 import { number, type Project, type Scene } from "./model"
 import { pageScenes, printRequest, selectProof, type Layout, type Paper, type ProofPage } from "./pageProof"
 import { Icon, Picker, SelectionMark } from "./ui"
+import { Windowed } from "./Windowed"
 import "./pageProof.css"
 
 type Props = {
@@ -58,6 +59,105 @@ const Sheet = memo(function Sheet({ page, layout }: { page: ProofPage; layout: L
     </svg>
   )
 })
+
+// The outline follows the visit index because a route can revisit a scene.
+// Keep the number of mounted HeroUI controls independent of script length.
+function ProofOutline({
+  order,
+  start,
+  assigned,
+  sceneMap,
+  sceneIndex,
+  cover,
+  onCover,
+  open,
+}: {
+  order: Scene[]
+  start: number
+  assigned: boolean
+  sceneMap: Map<number, number>
+  sceneIndex?: number
+  cover: boolean
+  onCover: boolean
+  open: (n: number, scene?: number) => void
+}) {
+  const t = useT(),
+    batch = 28,
+    omitted = t("spOmitted")
+  const [query, setQuery] = useState("")
+  const q = query.toLocaleLowerCase().trim()
+  const items = useMemo(() => {
+    const entries = [...sceneMap]
+    if (!q) return entries
+    return entries.filter(([i]) => {
+      const s = order[i]
+      const label = assigned ? s.productionNumber : number(i + start)
+      return [label, label && "#" + label, s.omitted ? omitted : s.title, s.omitted ? "" : s.heading].some(
+        (field) => field?.toLocaleLowerCase().includes(q),
+      )
+    })
+  }, [order, start, assigned, sceneMap, q, omitted])
+  const anchor = q
+    ? 0
+    : Math.max(
+        0,
+        items.findIndex(([i]) => i === sceneIndex),
+      )
+  return (
+    <nav aria-label={t("scenes")} className="proof-scenes">
+      <h2>{t("outline")}</h2>
+      {(sceneMap.size > batch || query) && (
+        <Input
+          className="proof-find"
+          aria-label={t("spSearch")}
+          placeholder={t("spSearch")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      {!items.length && q && <small>{t("noResults")}</small>}
+      {cover && !q && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-current={onCover ? "page" : undefined}
+          onPress={() => {
+            open(0)
+          }}
+        >
+          <FileText />
+          <span className="ellipsis">{t("spTitlePage")}</span>
+        </Button>
+      )}
+      <Windowed
+        key={q + "-" + (sceneIndex ?? "cover")}
+        items={items}
+        size={batch}
+        initialIndex={anchor}
+        label={t("scenes")}
+      >
+        {([i, n]) => {
+          const s = order[i]
+          return (
+            <Button
+              key={i}
+              size="sm"
+              variant="ghost"
+              aria-current={i === sceneIndex ? "page" : undefined}
+              onPress={() => {
+                open(n, i)
+              }}
+            >
+              <span className="ordinal">{assigned ? (s.productionNumber ?? "–") : number(i + start)}</span>
+              <span className="ellipsis">{s.omitted ? t("spOmitted") : s.title}</span>
+              <small>{n}</small>
+            </Button>
+          )
+        }}
+      </Windowed>
+    </nav>
+  )
+}
 
 function PageInput({ current, go }: { current: number; go: (page: number) => void }) {
   const t = useT()
@@ -343,45 +443,20 @@ export function PagePreview({
                   </div>
                 </div>
                 {layout && pages.length > 0 && (
-                  <nav aria-label={t("scenes")} className="proof-scenes">
-                    <h2>{t("outline")}</h2>
-                    {visible.has(0) && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-current={page.number === 0 ? "page" : undefined}
-                        onPress={() => {
-                          go(0)
-                          if (innerWidth <= 740) toggle(false)
-                        }}
-                      >
-                        <FileText />
-                        <span className="ellipsis">{t("spTitlePage")}</span>
-                      </Button>
-                    )}
-                    {order.map((s, i) => {
-                      const n = sceneMap.get(i)
-                      if (n === undefined || !visible.has(n)) return null
-                      return (
-                        <Button
-                          key={i}
-                          size="sm"
-                          variant="ghost"
-                          aria-current={i === sceneIndex ? "page" : undefined}
-                          onPress={() => {
-                            go(n, i)
-                            if (innerWidth <= 740) toggle(false)
-                          }}
-                        >
-                          <span className="ordinal">
-                            {assigned ? (s.productionNumber ?? "–") : number(i + start)}
-                          </span>
-                          <span className="ellipsis">{s.omitted ? t("spOmitted") : s.title}</span>
-                          <small>{n}</small>
-                        </Button>
-                      )
-                    })}
-                  </nav>
+                  <ProofOutline
+                    key={mode}
+                    order={order}
+                    start={start}
+                    assigned={assigned}
+                    sceneMap={sceneMap}
+                    sceneIndex={sceneIndex}
+                    cover={visible.has(0)}
+                    onCover={page.number === 0}
+                    open={(n, i) => {
+                      go(n, i)
+                      if (innerWidth <= 740) toggle(false)
+                    }}
+                  />
                 )}
               </aside>
             )}

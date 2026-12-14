@@ -120,7 +120,18 @@
   font-weight: 600;
   padding: 0 10px 6px;
 }
-.proof-scenes button {
+.proof-find {
+  font-size: 12px;
+  width: calc(100% - 12px);
+  height: 32px;
+  margin: 0 6px 6px;
+}
+.proof-scenes .play-pages {
+  justify-content: space-between;
+  margin: 0 4px 4px;
+  font-size: 12px;
+}
+.proof-scenes > button {
   justify-content: start;
   padding: 0 10px;
   width: 100%;

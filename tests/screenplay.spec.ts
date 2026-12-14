@@ -142,3 +142,45 @@ test("manual paragraph breaks survive reopening and can be removed from the edit
   await menu(page, "Remove page break").click()
   await expect(page.locator(".script-break")).toHaveCount(0)
 })
+
+test("page preview keeps the outline bounded and can locate an issued scene across batches", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  for (let n = 1; n <= 120; n++) {
+    project.outline!.push({ type: "scene", id: "extra" + n })
+    project.scenes.push({
+      id: "extra" + n,
+      title: "Bridge " + n,
+      heading: "EXT. NORTH PIER " + n + " - NIGHT",
+      productionNumber: "R" + n,
+      status: "draft",
+      notes: "",
+      synopsis: "",
+      choices: [],
+      pageBreakBefore: true,
+      blocks: [{ id: "extraLine" + n, kind: "action", speaker: "", text: "A delivery van turns." }],
+    })
+  }
+  await enter(page, project)
+  await file(page, "Page preview")
+  const modal = dialog(page)
+  const outline = modal.locator(".proof-scenes")
+  await expect(outline.getByText("The Night Watch", { exact: true })).toBeVisible()
+  expect(await outline.getByRole("button").count()).toBeLessThan(40)
+  await button(modal, "Last page").click()
+  await expect(outline.locator('[aria-current="page"]')).toContainText("Bridge 120")
+  const search = outline.getByLabel("Find a scene, heading or number")
+  await search.fill("#R97")
+  await expect(outline.locator("button")).toHaveCount(1)
+  await outline.getByText("Bridge 97", { exact: true }).click()
+  await expect(modal.locator(".proof-paper")).toContainText("NORTH PIER 97")
+  await search.fill("north pier 63")
+  await outline.getByText("Bridge 63", { exact: true }).click()
+  await search.clear()
+  await expect(outline.locator('[aria-current="page"]')).toContainText("Bridge 63")
+  await button(modal, "Open scene in script").click()
+  await expect(page.locator(".scene-title")).toHaveText("Bridge 63")
+})

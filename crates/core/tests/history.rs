@@ -216,7 +216,7 @@ fn checkpoints_validate_unicode_bounds_color_and_trusted_fields() {
     for (key, value) in [
         ("name", json!("  ")),
         ("name", json!("A\nB")),
-        ("name", json!("ř".repeat(81))),
+        ("name", json!("𝄞".repeat(81))),
         ("note", json!("語".repeat(501))),
         ("note", json!("Broken\0note")),
         ("color", json!("amber")),
@@ -238,9 +238,10 @@ fn checkpoints_validate_unicode_bounds_color_and_trusted_fields() {
         "not_found"
     );
     let mut valid = checkpoint(1);
-    valid["name"] = json!("ř".repeat(80));
+    valid["name"] = json!("𝄞".repeat(80));
     valid["note"] = json!("語".repeat(500));
     let result = call(&mut db, "checkpointCreate", valid);
+    assert_eq!(result["checkpoint"]["name"], "𝄞".repeat(80));
     assert_eq!(result["checkpoint"]["author"], json!({"kind":"desktop"}));
     assert_eq!(history(&mut db), json!([result]));
 }

@@ -2,11 +2,17 @@ use crate::{
     Error::Invalid,
     Result,
     logic::{Effect, Mode, Test, Variable, Variables},
-    model::{Kind, MAX_LINES, Project, Scene},
+    model::{Kind, MAX_BYTES, MAX_ID_BYTES, MAX_LINES, Project, Scene},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
+
+const MAX_STATES: usize = 50_000;
+// Each first visit adds at most one step. IDs are unescaped ASCII, so even
+// the largest compact route table fits in 8 MiB including keys and punctuation.
+const _: () = assert!(MAX_STATES - 1 <= MAX_LINES);
+const _: () = assert!(MAX_STATES * (MAX_ID_BYTES + 32) <= MAX_BYTES);
 
 // Intern flag names and scene IDs once. Replaying a long path then costs one
 // lookup per choice, even when it returns through a high-degree hub.
@@ -339,6 +345,49 @@ fn lint(scene: &Scene, graph: &Graph<'_>, issues: &mut Vec<Value>) {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct SceneVisits {
+    first: Option<usize>,
+    blocked: Option<usize>,
+    trapped: Option<usize>,
+}
+
+enum Arrival<'a> {
+    Via { parent: usize, choice: &'a str },
+    Published(usize),
+}
+
+struct Routes<'a> {
+    arrivals: Vec<Arrival<'a>>,
+    slots: Vec<Value>,
+}
+
+impl Routes<'_> {
+    // Publish only paths needed for diagnostics. A previously emitted prefix
+    // ends the walk, so each tree edge is copied once across the entire report.
+    fn witness(&mut self, mut state: usize) -> Value {
+        if self.slots.is_empty() {
+            self.slots.push(Value::Null);
+        }
+        let mut path = Vec::new();
+        let mut slot = loop {
+            match self.arrivals[state] {
+                Arrival::Published(slot) => break slot,
+                Arrival::Via { parent, choice } => {
+                    path.push((state, choice));
+                    state = parent;
+                }
+            }
+        };
+        for (state, choice) in path.into_iter().rev() {
+            self.slots.push(json!({"parent":slot,"choice":choice}));
+            slot = self.slots.len() - 1;
+            self.arrivals[state] = Arrival::Published(slot);
+        }
+        json!(slot)
+    }
+}
+
 pub fn analyze(project: &Project) -> Value {
     let graph = Graph::for_analysis(project);
     let mut issues = Vec::new();
@@ -360,7 +409,11 @@ pub fn analyze(project: &Project) -> Value {
     let mut parents: Vec<Vec<usize>> = vec![vec![]];
     let mut terminals = Vec::new();
     let mut available = HashSet::new();
-    let mut blocked = HashSet::new();
+    let mut visits = vec![SceneVisits::default(); project.scenes.len()];
+    let mut routes = Routes {
+        arrivals: vec![Arrival::Published(0)],
+        slots: Vec::new(),
+    };
     let mut transitions = 250_000usize;
     let mut copies = 2_000_000usize;
     let mut cursor = 0;
@@ -377,7 +430,7 @@ pub fn analyze(project: &Project) -> Value {
             if !link.allowed(&current) {
                 continue;
             }
-            if copies < current.width() || states.len() >= 50_000 {
+            if copies < current.width() || states.len() >= MAX_STATES {
                 break 'explore;
             }
             let mut next = current.clone();
@@ -394,6 +447,12 @@ pub fn analyze(project: &Project) -> Value {
                 let index = states.len();
                 states.push(state);
                 parents.push(vec![]);
+                // BFS discovers the shortest route first. Keep it even if a
+                // later choice revisits this exact state through a loop.
+                routes.arrivals.push(Arrival::Via {
+                    parent: cursor,
+                    choice: &choice.id,
+                });
                 index
             });
             parents[*index].push(cursor);
@@ -401,12 +460,11 @@ pub fn analyze(project: &Project) -> Value {
         if scene.choices.is_empty() {
             terminals.push(cursor);
         } else if !entered {
-            blocked.insert(source);
+            visits[source].blocked.get_or_insert(cursor);
         }
         cursor += 1;
     }
     let complete = cursor == states.len();
-    let reached: HashSet<_> = states.iter().map(|(s, _)| *s).collect();
     if !complete {
         issues.push(issue(
             &project.scenes[states[cursor].0],
@@ -423,49 +481,71 @@ pub fn analyze(project: &Project) -> Value {
             terminals.extend(&parents[node]);
         }
     }
-    let trapped: HashSet<_> = states
-        .iter()
-        .zip(can_finish)
-        .filter_map(|((scene, _), exit)| (!exit).then_some(*scene))
-        .collect();
-    for (i, scene) in project.scenes.iter().enumerate() {
-        if blocked.contains(&i) {
-            issues.push(issue(
+    for (index, ((scene, _), exit)) in states.iter().zip(can_finish).enumerate() {
+        visits[*scene].first.get_or_insert(index);
+        if complete && !exit {
+            visits[*scene].trapped.get_or_insert(index);
+        }
+    }
+    let mut reachable = 0;
+    let mut endings = 0;
+    for (visit, scene) in visits.iter().zip(&project.scenes) {
+        let Some(first) = visit.first else {
+            if complete {
+                issues.push(issue(
+                    scene,
+                    "unreachable",
+                    "No path reaches this scene from the start.",
+                ));
+            }
+            continue;
+        };
+        reachable += 1;
+        if scene.choices.is_empty() {
+            endings += 1;
+        }
+        if let Some(state) = visit.blocked {
+            let mut finding = issue(
                 scene,
                 "blocked",
                 "A reachable state has no available choice.",
-            ));
+            );
+            finding["witness"] = routes.witness(state);
+            issues.push(finding);
+        } else if let Some(state) = visit.trapped {
+            let mut finding = issue(
+                scene,
+                "noExit",
+                "At least one path here has no way to an ending.",
+            );
+            finding["witness"] = routes.witness(state);
+            issues.push(finding);
         }
         if !complete {
             continue;
         }
-        if !reached.contains(&i) {
-            issues.push(issue(
-                scene,
-                "unreachable",
-                "No path reaches this scene from the start.",
-            ));
-            continue;
-        }
-        if !blocked.contains(&i) && trapped.contains(&i) {
-            issues.push(issue(
-                scene,
-                "noExit",
-                "At least one path here has no way to an ending.",
-            ));
-        }
-        if scene.choices.iter().any(|c| !available.contains(&c.id)) {
-            issues.push(issue(
+        let never: Vec<_> = scene
+            .choices
+            .iter()
+            .filter(|c| !available.contains(&c.id))
+            .map(|c| &c.id)
+            .collect();
+        if !never.is_empty() {
+            let mut finding = issue(
                 scene,
                 "neverAvailable",
                 "At least one choice is never available.",
-            ));
+            );
+            finding["witness"] = routes.witness(first);
+            finding["choiceIds"] = json!(never);
+            issues.push(finding);
         }
     }
-    let endings = reached
-        .iter()
-        .filter(|&&i| project.scenes[i].choices.is_empty())
-        .count();
-    json!({"issues": issues, "reachable": reached.len(), "endings": endings,
-           "words": words, "complete": complete})
+    let mut report = json!({"reachable": reachable, "endings": endings,
+                            "words": words, "complete": complete});
+    report["issues"] = Value::Array(issues);
+    if !routes.slots.is_empty() {
+        report["routes"] = Value::Array(routes.slots);
+    }
+    report
 }

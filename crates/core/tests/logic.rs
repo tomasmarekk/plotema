@@ -46,6 +46,183 @@ fn issue(report: &Value, code: &str) -> bool {
         .any(|issue| issue["code"] == code)
 }
 
+fn finding<'a>(report: &'a Value, code: &str, scene: &str) -> &'a Value {
+    report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|issue| issue["code"] == code && issue["sceneId"] == scene)
+        .unwrap()
+}
+
+fn witness<'a>(report: &'a Value, code: &str, scene: &str) -> Vec<&'a str> {
+    let routes = report["routes"].as_array().unwrap();
+    assert!(routes[0].is_null());
+    let mut slot = finding(report, code, scene)["witness"].as_u64().unwrap() as usize;
+    let mut path = vec![];
+    while slot != 0 {
+        let step = &routes[slot];
+        path.push(step["choice"].as_str().unwrap());
+        let parent = step["parent"].as_u64().unwrap() as usize;
+        assert!(parent < slot);
+        slot = parent;
+    }
+    path.reverse();
+    path
+}
+
+#[test]
+fn witnesses_replay_the_problem_state_even_when_the_entry_to_that_scene_was_safe() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    let choices = &mut doc["scenes"][0]["choices"];
+    choices[0]["logic"]["tests"] = json!([rule("b", "eq", 0)]);
+    choices[1]["condition"] = json!("");
+    choices[1]["logic"]["tests"] = json!([rule("b", "eq", 0)]);
+    // Both loops reach the same guarded state. The first path also changes
+    // write-only values, which must be restored by normal playback.
+    choices.as_array_mut().unwrap().push(json!({
+        "id":"other","label":"Other","target":"dock","condition":"","effect":"otherFlag",
+        "logic":{"mode":"all","tests":[rule("b","eq",0)],"effects":[rule("b","set",1)]}
+    }));
+    let good = run(&mut store, &doc, &[]);
+    assert_eq!(good["available"], json!(["ring", "board", "other"]));
+    let report = analyze(&mut store, &doc);
+    let path = witness(&report, "blocked", "dock");
+    assert_eq!(path, ["ring"]);
+    let blocked = run(&mut store, &doc, &path);
+    assert_eq!(blocked["available"], json!([]));
+    assert_eq!(blocked["flags"], json!(["key"]));
+    assert_eq!(blocked["values"], json!({"n":1,"b":1,"r":1}));
+    assert_eq!(report["routes"], json!([null,{"parent":0,"choice":"ring"}]));
+    assert!(!issue(&report, "noExit"));
+
+    // With no route back to Bell = off, the loop remains playable but cannot finish.
+    doc["scenes"][0]["choices"][0]["logic"]["tests"] = json!([]);
+    doc["scenes"][0]["choices"][0]["logic"]["effects"][1] = rule("b", "set", 1);
+    let report = analyze(&mut store, &doc);
+    let path = witness(&report, "noExit", "dock");
+    assert_eq!(path, ["ring"]);
+    let trapped = run(&mut store, &doc, &path);
+    assert_eq!(trapped["sceneId"], "dock");
+    assert_eq!(trapped["available"], json!(["ring"]));
+    assert_eq!(trapped["flags"], blocked["flags"]);
+    assert_eq!(trapped["values"], blocked["values"]);
+    assert!(!issue(&report, "blocked"));
+}
+
+#[test]
+fn never_available_lists_only_globally_impossible_choices_and_accepts_a_zero_witness() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    let choices = doc["scenes"][0]["choices"].as_array_mut().unwrap();
+    choices.push(
+        json!({"id":"locked","label":"Locked","target":"boat","condition":"missing","effect":""}),
+    );
+    choices.push(json!({
+        "id":"absent","label":"Absent","target":"boat","condition":"","effect":"",
+        "logic":{"mode":"all","tests":[rule("n","lt",0)],"effects":[]}
+    }));
+    let report = analyze(&mut store, &doc);
+    let never = finding(&report, "neverAvailable", "dock");
+    assert_eq!(never["choiceIds"], json!(["locked", "absent"]));
+    assert_eq!(never["witness"], 0);
+    assert_eq!(report["routes"], json!([null]));
+    let path = witness(&report, "neverAvailable", "dock");
+    assert!(path.is_empty());
+    assert_eq!(
+        run(&mut store, &doc, &path)["blocked"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        run(&mut store, &doc, &["ring", "ring"])["available"],
+        json!(["ring", "board"])
+    );
+}
+
+#[test]
+fn shortest_path_wins_over_the_first_authored_branch_from_a_custom_start() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["startSceneId"] = json!("boat");
+    doc["scenes"][1]["choices"] = json!([
+        {"id":"via","label":"Via","target":"bay","condition":"","effect":""},
+        {"id":"direct","label":"Direct","target":"dock","condition":"","effect":"fast"}
+    ]);
+    doc["scenes"].as_array_mut().unwrap().push(json!({
+        "id":"bay","title":"Bay","heading":"","synopsis":"","notes":"","status":"draft",
+        "blocks":[{"id":"a3","kind":"action","speaker":"","text":"Drift."}],
+        "choices":[{"id":"detour","label":"Detour","target":"dock","condition":"","effect":"slow"}]
+    }));
+    doc["scenes"][0]["choices"] = json!([
+        {"id":"exit","label":"Exit","target":"boat","condition":"absent","effect":""}
+    ]);
+    let report = analyze(&mut store, &doc);
+    let path = witness(&report, "blocked", "dock");
+    assert_eq!(path, ["direct"]);
+    assert_eq!(path, witness(&report, "neverAvailable", "dock"));
+    let frame = run(&mut store, &doc, &path);
+    assert_eq!(frame["trail"], json!(["boat", "dock"]));
+    assert_eq!(frame["flags"], json!(["fast"]));
+    assert_eq!(frame["available"], json!([]));
+    assert!(witness(&report, "noExit", "boat").is_empty());
+    assert_eq!(witness(&report, "noExit", "bay"), ["via"]);
+}
+
+#[test]
+fn cutoff_retains_proven_dead_ends_and_omits_unneeded_search_branches() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["variables"][0]["max"] = json!(1_000_000);
+    doc["scenes"][0]["choices"][1]["logic"]["tests"] = json!([rule("n", "ge", 0)]);
+    doc["scenes"][1]["choices"] =
+        json!([{"id":"shore","label":"Shore","target":"dock","condition":"missing","effect":""}]);
+    let report = analyze(&mut store, &doc);
+    assert_eq!(report["complete"], false);
+    assert_eq!(report["issues"].as_array().unwrap().len(), 2);
+    assert!(issue(&report, "capacity"));
+    assert_eq!(report["routes"].as_array().unwrap().len(), 3);
+    let path = witness(&report, "blocked", "boat");
+    assert_eq!(path, ["ring", "board"]);
+    let frame = run(&mut store, &doc, &path);
+    assert_eq!(frame["sceneId"], "boat");
+    assert_eq!(frame["values"], json!({"n":0,"b":1,"r":1}));
+    assert_eq!(frame["available"], json!([]));
+}
+
+#[test]
+fn longest_witness_with_maximum_length_ids_fits_the_response_and_replays() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    let id = "x".repeat(128);
+    doc["variables"][0]["max"] = json!(49_999);
+    doc["scenes"][0]["choices"] = json!([{
+        "id":id,"label":"Advance","target":"dock","condition":"","effect":"seen",
+        "logic":{"mode":"all","tests":[rule("n","lt",49_999)],"effects":[rule("n","add",1)]}
+    }]);
+    let report = analyze(&mut store, &doc);
+    assert_eq!(report["complete"], true);
+    assert!(
+        finding(&report, "unreachable", "boat")
+            .get("witness")
+            .is_none()
+    );
+    assert_eq!(report["routes"].as_array().unwrap().len(), 50_000);
+    assert!(serde_json::to_vec(&report).unwrap().len() < 8 * 1024 * 1024);
+    let path = witness(&report, "blocked", "dock");
+    assert_eq!(path.len(), 49_999);
+    assert!(path.iter().all(|&step| step == id));
+    let request = json!({"action":"play","payload":{"project":doc,"path":path}});
+    assert!(serde_json::to_vec(&request).unwrap().len() < 16 * 1024 * 1024);
+    let frame = run(&mut store, &doc, &path);
+    assert_eq!(frame["values"]["n"], 49_999);
+    assert_eq!(frame["flags"], json!(["seen"]));
+    assert_eq!(frame["available"], json!([]));
+}
+
 #[test]
 fn variable_and_clause_counts_accept_the_exact_limits() {
     let mut store = Store::open(":memory:").unwrap();

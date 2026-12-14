@@ -16,7 +16,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
-| `analyze` | `project` | `issues`, `words`, `reachable`, `endings` and `complete` |
+| `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
 | `translations` | `project`, `text` containing a returned locale CSV | Read-only preview with `locale` and ordered `rows` |
@@ -135,6 +135,29 @@ Analysis starts at the project entry point with no active flags and each variabl
 - Exploration stops at 50,000 states, 250,000 transition checks or a copying budget of two million active flags and nondefault variable entries. When `complete` is false, reachability and ending counts are lower bounds. The analyzer suppresses conclusions that require exhaustive exploration.
 - `words` counts Unicode word segments in script blocks. It excludes titles, notes, choices and speaker names. This is an estimate, particularly for languages that require dictionary-based segmentation.
 - A project may contain 1 to 10,000 scenes, up to 100,000 blocks and choices combined, and at most 8 MiB of compact UTF-8 JSON. Input files are limited to 8 MiB and generated text exports to 64 MiB. IDs use ASCII alphanumerics, periods, underscores or hyphens, up to 128 bytes. Project titles, scene titles and character names must be nonempty single lines up to 1,024 UTF-8 bytes.
+
+### Reproducing an analysis issue
+
+When an issue has a `witness`, its integer value indexes the report's shared `routes` array. Index 0 is valid and represents the initial state. The first slot is `null`. Every other slot contains a choice ID in `choice` and an earlier slot number in `parent`. For example, the following excerpt describes a problem reached by ringing a bell and then boarding a ferry.
+
+```json
+{
+  "issues": [
+    { "sceneId": "boat", "code": "blocked", "message": "A reachable state has no available choice.", "witness": 2 }
+  ],
+  "routes": [null, { "parent": 0, "choice": "ring" }, { "parent": 1, "choice": "board" }]
+}
+```
+
+Walk from `witness` to 0 via `parent`, collecting each `choice`. Reverse this list to obtain the playback path, here `["ring", "board"]`. Call `play` with that path and the same project snapshot, omitting `start`, `initial` and `initialValues`. This reconstructs the full flags and variable values, including changes to values that never affect conditions. Reanalyze after edits or revision changes.
+
+| Issue | What the shortest route demonstrates |
+| --- | --- |
+| `blocked` | A state in this scene where all outgoing choices fail. Other visits to the scene may still allow progress. |
+| `noExit` | A state in this scene from which no ending can be reached. A loop may still offer playable choices. |
+| `neverAvailable` | The first reachable state of this scene. The issue's `choiceIds` lists, in author order, only the choices that fail in every reachable state of the scene. The full analysis establishes that conclusion. |
+
+Equal-length routes use author order. A proven `blocked` state keeps its witness on an incomplete traversal. A cutoff suppresses `noExit`, `neverAvailable` and `unreachable` conclusions. Unreachable scenes and editorial checks have no witness. The response omits `routes` if no issue needs one. Prefixes are shared and unrelated branches are excluded. The route table is bounded to 50,000 slots and 8 MiB of compact JSON. The longest path contains 49,999 choices, within the playback limit.
 
 ## Dialogue production
 

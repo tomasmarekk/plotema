@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_ID_BYTES: usize = 128;
 pub const MAX_SCENES: usize = 10_000;
 pub const MAX_LINES: usize = 100_000;
 const MAX_GROUPS: usize = 10_000;
@@ -236,7 +237,7 @@ pub struct Character {
 
 pub(super) fn check_id<'a>(ids: &mut HashSet<&'a str>, id: &'a str) -> Result<()> {
     if id.is_empty()
-        || id.len() > 128
+        || id.len() > MAX_ID_BYTES
         || !id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))

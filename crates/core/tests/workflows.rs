@@ -266,6 +266,31 @@ fn long_linear_outline_is_checked_without_recursion() {
         report,
         json!({"issues":[],"reachable":10_000,"endings":1,"complete":true,"words":10_000})
     );
+    // One blocked final scene makes every previous state unable to finish.
+    // All ten thousand witnesses must share the same chain of route nodes.
+    p["scenes"][9_999]["choices"] = json!([{
+        "id":"return","target":"s0","label":"","condition":"absent","effect":""
+    }]);
+    let report = Store::open(":memory:")
+        .unwrap()
+        .call("analyze", json!({"project":p}))
+        .unwrap();
+    assert_eq!(report["complete"], true);
+    assert_eq!(report["routes"].as_array().unwrap().len(), 10_000);
+    let issues = report["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 10_001);
+    for (i, issue) in issues.iter().take(10_000).enumerate() {
+        assert_eq!(issue["witness"], i);
+        if i > 0 {
+            assert_eq!(
+                report["routes"][i],
+                json!({"parent":i-1,"choice":format!("e{}",i-1)})
+            );
+        }
+    }
+    assert_eq!(issues[10_000]["witness"], 9_999);
+    assert_eq!(issues[10_000]["choiceIds"], json!(["return"]));
+    assert!(serde_json::to_vec(&report).unwrap().len() < 2 * 1024 * 1024);
 }
 
 fn export(store: &mut Store, p: &Value, format: &str) -> String {

@@ -16,6 +16,7 @@ import {
   type Scene,
 } from "./model"
 import { bundle } from "./media"
+import { canAddScene, sceneLimit, validTitle } from "./outline"
 import { Field, Picker, Popup } from "./ui"
 
 type Close = { close: () => void }
@@ -39,7 +40,7 @@ export function NameDialog({
       title={title}
       close={close}
       submit={() => save(name.trim(), link)}
-      disabled={!name.trim()}
+      disabled={!validTitle(name)}
       button={value ? t("save") : t("create")}
     >
       <Field focus required label={t("title")} value={name} change={set} />
@@ -72,13 +73,19 @@ export function ChoiceDialog({
 } & Close) {
   const t = useT()
   const i = project.scenes.indexOf(scene)
-  const [draft, set] = useState(() => value ?? makeChoice(target ?? project.scenes[i + 1]?.id ?? "+"))
+  const atLimit = project.scenes.length >= sceneLimit
+  const [draft, set] = useState(
+    () => value ?? makeChoice(target ?? project.scenes[i + 1]?.id ?? (atLimit ? "" : "+")),
+  )
   const [title, name] = useState("")
   const options = [
-    { id: "+", name: "+ " + t("newScene") },
+    ...(atLimit ? [] : [{ id: "+", name: "+ " + t("newScene") }]),
     ...project.scenes.map((s, i) => ({ id: s.id, name: number(i) + " · " + s.title })),
   ]
   const creating = draft.target === "+"
+  const validDestination = creating
+    ? !atLimit && validTitle(title)
+    : project.scenes.some((s) => s.id === draft.target)
   const patch = (p: Partial<Choice>) => set({ ...draft, ...p })
   const valid = (str: string) => !str.trim() || /^!?[\p{L}\p{N}_.-]+$/u.test(str.trim())
   return (
@@ -86,7 +93,9 @@ export function ChoiceDialog({
       title={t(value ? "editChoice" : "newChoice")}
       close={close}
       submit={() => {
+        if (!validDestination) return
         const created = creating ? { ...makeScene(title.trim()), section: scene.section } : undefined
+        if (created && !canAddScene(project, created)) return
         save(
           {
             ...draft,
@@ -98,9 +107,7 @@ export function ChoiceDialog({
           created,
         )
       }}
-      disabled={
-        !draft.target || (creating && !title.trim()) || !valid(draft.effect) || !valid(draft.condition)
-      }
+      disabled={!validDestination || !valid(draft.effect) || !valid(draft.condition)}
     >
       <Field
         label={t("choiceLabel")}
@@ -133,8 +140,11 @@ export function ChoiceDialog({
           </ListBox>
         </ComboBox.Popover>
       </ComboBox>
-      {creating && <Field required label={t("title")} value={title} change={name} />}
-      {!creating && (
+      {atLimit ? (
+        <small>{t("sceneLimitReached")}</small>
+      ) : creating ? (
+        <Field required label={t("title")} value={title} change={name} />
+      ) : (
         <Button size="sm" variant="tertiary" onPress={() => patch({ target: "+" })}>
           + {t("newScene")}
         </Button>
@@ -167,7 +177,7 @@ export function CharacterDialog({
       title={t("newCharacter")}
       close={close}
       submit={() => save({ id: uid(), name: name.trim(), color, description })}
-      disabled={!name.trim()}
+      disabled={!validTitle(name)}
     >
       <Field label={t("name")} focus required value={name} change={setName} />
       <Field

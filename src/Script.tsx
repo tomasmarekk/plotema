@@ -31,9 +31,10 @@ import {
 import { Branches } from "./Branches"
 import { AssetPicker } from "./Assets"
 import { useT } from "./i18n"
-import { pathToScene, sceneStart } from "./outline"
+import { pathToScene, sceneLimit, sceneStart, validTitle } from "./outline"
 import { Icon, Menu, StatusIcon, WritingArea, Popup, Field } from "./ui"
 import {
+  canSplitAfter,
   makeBlock,
   move,
   number,
@@ -363,7 +364,7 @@ export function Script({
                         id: "split",
                         label: t("splitScene"),
                         icon: <GitFork />,
-                        disabled: i === blocks.length - 1,
+                        disabled: project.scenes.length >= sceneLimit || !canSplitAfter(blocks, i),
                       },
                       { id: "up", label: t("up"), disabled: i === 0, icon: <ArrowUp /> },
                       {
@@ -459,7 +460,7 @@ export function Script({
               title={t("splitScene")}
               button={t("create")}
               close={() => split("")}
-              disabled={!title.trim()}
+              disabled={!validTitle(title) || project.scenes.length >= sceneLimit}
               submit={() => {
                 change(splitScene(project, scene.id, cut, title))
                 split("")

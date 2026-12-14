@@ -69,6 +69,7 @@ import { Bar, Diagnostics, Properties, Resize } from "./Panels"
 import { Outline } from "./OutlinePanel"
 import { GroupDialog, type OutlineDialog } from "./GroupDialogs"
 import {
+  sceneLimit,
   nudgeScene,
   sceneStart,
   outlineTree,
@@ -1010,22 +1011,29 @@ export function Workspace({ initial, open, settings }: Props) {
           ))}
         </Popup>
       )}
-      {(dialog === "newScene" || (typeof dialog === "object" && dialog.kind === "addToStory")) && (
-        <NameDialog
-          title={t("newScene")}
-          close={close}
-          canLink={!scenes.at(-1)?.choices.length}
-          save={(title, link) => {
-            const next = {
-              ...makeScene(title),
-              section: scenes.at(-1)?.section,
-              storylineIds: typeof dialog === "object" ? [dialog.id] : undefined,
-            }
-            change(addScene(project, next, link))
-            go(next.id)
-          }}
-        />
-      )}
+      {(dialog === "newScene" || (typeof dialog === "object" && dialog.kind === "addToStory")) &&
+        (scenes.length >= sceneLimit ? (
+          <Popup title={t("newScene")} close={close}>
+            {t("sceneLimitReached")}
+          </Popup>
+        ) : (
+          <NameDialog
+            title={t("newScene")}
+            close={close}
+            canLink={!scenes.at(-1)?.choices.length}
+            save={(title, link) => {
+              const next = {
+                ...makeScene(title),
+                section: scenes.at(-1)?.section,
+                storylineIds: typeof dialog === "object" ? [dialog.id] : undefined,
+              }
+              const result = addScene(project, next, link)
+              if (result === project) throw { code: "invalid" }
+              change(result)
+              go(next.id)
+            }}
+          />
+        ))}
       {dialog === "rename" && (
         <NameDialog
           title={t("sceneName")}
@@ -1091,15 +1099,17 @@ export function Workspace({ initial, open, settings }: Props) {
               )
             if (created) {
               const linked = { ...project, scenes: scenes.map((s) => (s === scene ? { ...s, choices } : s)) }
-              if (project.outline) {
-                const at = locate(project.outline, { type: "scene", id: scene.id })!
-                change(
-                  insertScene(linked, created, {
-                    parent: at.parent,
-                    index: siblings(project.outline, at.parent)!.length,
-                  }),
-                )
-              } else change(addScene(linked, created, false))
+              const at = project.outline && locate(project.outline, { type: "scene", id: scene.id })
+              const result =
+                at && project.outline
+                  ? insertScene(linked, created, {
+                      parent: at.parent,
+                      index: siblings(project.outline, at.parent)!.length,
+                    })
+                  : addScene(linked, created, false)
+              if (result === linked)
+                throw { code: scenes.length >= sceneLimit ? "sceneLimitReached" : "invalid" }
+              change(result)
             } else update({ choices })
             close()
           }}

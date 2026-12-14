@@ -25,6 +25,7 @@ import {
   outlineTree,
   putGroup,
   relocate,
+  sceneLimit,
   siblings,
   ungroup,
   type GroupEntry,
@@ -198,6 +199,12 @@ export function GroupDialog({
     )
   }
   if (dialog.mode === "newScene") {
+    if (project.scenes.length >= sceneLimit)
+      return (
+        <Popup title={t("newScene")} close={close}>
+          <p role="alert">{t("sceneLimitReached")}</p>
+        </Popup>
+      )
     const previous = project.scenes[path ? path.start + path.count - 1 : project.scenes.length - 1]
     const canLink = !!previous && !previous.choices.length && (!parent || !!path?.count)
     return (
@@ -205,13 +212,11 @@ export function GroupDialog({
         title={t("newScene")}
         button={t("create")}
         close={close}
-        disabled={!validTitle(title)}
+        disabled={!validTitle(title) || (!!parent && !path)}
         submit={() => {
           const s = makeScene(title.trim())
-          save(insertScene(project, s, { parent, index: list.length }, canLink && link), {
-            type: "scene",
-            id: s.id,
-          })
+          const next = insertScene(project, s, { parent, index: list.length }, canLink && link)
+          if (next !== project) save(next, { type: "scene", id: s.id })
         }}
       >
         <Field label={t("title")} required focus value={title} change={name} />

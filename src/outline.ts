@@ -2,9 +2,17 @@ import type { OutlineGroup, OutlineItem, Project, Scene } from "./model"
 
 export const maxGroupDepth = 12
 export const groupLimit = 10000
+export const sceneLimit = 10000
 const encoder = new TextEncoder()
 export function validTitle(value: string) {
   return !!value.trim() && !/\p{Cc}/u.test(value) && encoder.encode(value).length <= 1024
+}
+export function canAddScene(project: Project, scene: Scene) {
+  return (
+    project.scenes.length < sceneLimit &&
+    validTitle(scene.title) &&
+    !project.scenes.some((s) => s.id === scene.id)
+  )
 }
 export type Reference = Pick<OutlineItem, "type" | "id">
 export type Position = { parent: string; index: number }
@@ -207,15 +215,10 @@ export function ungroup(project: Project, id: string): Project {
   return organize(project, tree)
 }
 export function insertScene(project: Project, scene: Scene, target: Position, link = false): Project {
+  if (!canAddScene(project, scene)) return project
   const tree = copy(outlineTree(project))
   const list = siblings(tree, target.parent)
-  if (
-    !list ||
-    !Number.isInteger(target.index) ||
-    target.index < 0 ||
-    target.index > list.length ||
-    project.scenes.some((s) => s.id === scene.id)
-  )
+  if (!list || !Number.isInteger(target.index) || target.index < 0 || target.index > list.length)
     return project
   list.splice(target.index, 0, { type: "scene", id: scene.id })
   const expanded = { ...project, scenes: [...project.scenes, scene] }

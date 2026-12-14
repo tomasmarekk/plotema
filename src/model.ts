@@ -1,4 +1,13 @@
-import { excludeScene, insertAfter, insertScene, locate, groupIndex } from "./outline.ts"
+import {
+  canAddScene,
+  excludeScene,
+  groupIndex,
+  insertAfter,
+  insertScene,
+  locate,
+  sceneLimit,
+  validTitle,
+} from "./outline.ts"
 export type Kind = "action" | "dialogue" | "parenthetical" | "transition"
 export type Status = "draft" | "review" | "final"
 export interface Character {
@@ -219,12 +228,13 @@ export function search(project: Project, query: string) {
 }
 
 export function addScene(project: Project, scene: Scene, link: boolean) {
-  const scenes = project.scenes.slice()
-  const previous = scenes[scenes.length - 1]
+  const previous = project.scenes[project.scenes.length - 1]
   if (project.outline) {
     const at = locate(project.outline, { type: "scene", id: previous.id })!
     return insertScene(project, scene, { ...at, index: at.index + 1 }, link)
   }
+  if (!canAddScene(project, scene)) return project
+  const scenes = project.scenes.slice()
   if (link && !previous.choices.length)
     scenes[scenes.length - 1] = { ...previous, choices: [makeChoice(scene.id)] }
   return { ...project, scenes: [...scenes, scene] }
@@ -247,13 +257,25 @@ export function removeScene(project: Project, id: string) {
 export function asCopy(project: Project, title: string) {
   return { ...project, id: uid(), revision: 0, updatedAt: 0, title }
 }
+
+// A direction belongs to the dialogue that follows it, including any recorded take.
+export function canSplitAfter(blocks: Block[], index: number) {
+  return (
+    !!blocks[index] &&
+    !!blocks[index + 1] &&
+    !(blocks[index].kind === "parenthetical" && blocks[index + 1].kind === "dialogue")
+  )
+}
+
 // Preserve line identity, outgoing links and the existing order of every later scene.
 export function splitScene(project: Project, sceneId: string, after: string, title: string): Project {
+  if (project.scenes.length >= sceneLimit || !validTitle(title)) return project
   const idx = project.scenes.findIndex((s) => s.id === sceneId)
   const scene = project.scenes[idx]
-  if (!scene || !title.trim()) return project
-  const cut = scene.blocks.findIndex((b) => b.id === after) + 1
-  if (!cut || cut === scene.blocks.length) return project
+  if (!scene) return project
+  const boundary = scene.blocks.findIndex((b) => b.id === after)
+  if (!canSplitAfter(scene.blocks, boundary)) return project
+  const cut = boundary + 1
   const tail: Scene = {
     ...makeScene(title.trim()),
     section: scene.section,

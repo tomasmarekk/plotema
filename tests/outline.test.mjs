@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   addScene,
+  canSplitAfter,
   makeBlock,
   makeChoice,
   makeProject,
@@ -11,6 +12,7 @@ import {
   splitScene,
 } from "../src/model.ts"
 import {
+  canAddScene,
   destinations,
   flattenOutline,
   groupHeight,
@@ -27,6 +29,7 @@ import {
   pathToScene,
   putGroup,
   relocate,
+  sceneLimit,
   sceneStart,
   siblings,
   ungroup,
@@ -318,6 +321,52 @@ test("insertion rejects non-integer gaps, missing parents and duplicate scene ID
   assert.equal(insertScene(p, scene("pier"), position("", 0)), p)
 })
 
+test("legacy and structured scene creation share the Rust title limits and keep rejected links out", () => {
+  const outlined = manuscript()
+  const plain = { ...outlined, outline: undefined }
+  for (const p of [plain, outlined]) {
+    const source = p.scenes[2]
+    for (const title of ["", "  ", "First\nLast", "X\u007f", "x".repeat(1025), "é".repeat(513)]) {
+      const invalid = { ...scene("rejected"), title }
+      assert.equal(canAddScene(p, invalid), false)
+      assert.equal(addScene(p, invalid, true), p)
+      assert.equal(insertScene(p, invalid, position("", 0), true), p)
+      assert.equal(splitScene(p, source.id, source.blocks[0].id, title), p)
+    }
+    const valid = { ...scene("accepted"), title: "é".repeat(512) }
+    assert.equal(canAddScene(p, valid), true)
+    assert.equal(addScene(p, valid, true).scenes.at(-1).title, valid.title)
+    assert.equal(splitScene(p, source.id, source.blocks[0].id, valid.title).scenes[3].title, valid.title)
+    assert.deepEqual(p.scenes.at(-1).choices, [])
+    assert.equal(addScene(p, scene("pier"), true), p)
+  }
+})
+
+test("10,000 scenes remain editable and no insertion path adds a 10,001st scene or a dangling link", () => {
+  assert.equal(sceneLimit, 10_000)
+  const template = scene("base")
+  const scenes = Array.from({ length: sceneLimit - 1 }, (_, index) => ({
+    ...template,
+    id: "s" + index,
+    blocks: [{ ...template.blocks[0], id: "b" + index }],
+  }))
+  scenes[0].blocks.push(makeBlock("action", "Exit."))
+  const source = { ...project(), scenes }
+  for (const document of [source, organize(source, outlineTree(source))]) {
+    const full = addScene(document, scene("last"), true)
+    assert.equal(full.scenes.length, sceneLimit)
+    assert.equal(full.scenes.at(-2).choices[0].target, "last")
+    assert.equal(splitScene(document, "s0", "b0", "Extra").scenes.length, sceneLimit)
+    const extra = scene("overflow")
+    assert.equal(canAddScene(full, extra), false)
+    assert.equal(addScene(full, extra, true), full)
+    assert.equal(insertScene(full, extra, position("", sceneLimit), true), full)
+    assert.equal(splitScene(full, "s0", "b0", "Overflow"), full)
+    assert.deepEqual(full.scenes.at(-1).choices, [])
+    assert.equal(canAddScene(removeScene(full, "last"), extra), true)
+  }
+})
+
 test("insertion retains the original entry and links only an unbranched predecessor on request", () => {
   const p = manuscript()
   const before = structuredClone(p)
@@ -353,6 +402,11 @@ test("appending follows the final scene's parent even if a later group is empty"
 test("splitting inside a chapter preserves line metadata, links and the entry scene", () => {
   const p = { ...manuscript(), startSceneId: "pier" }
   const original = p.scenes[1]
+  original.blocks.unshift(makeBlock("action", "The doors open."))
+  assert.equal(canSplitAfter(original.blocks, 0), true)
+  assert.equal(canSplitAfter(original.blocks, 1), false)
+  assert.equal(canSplitAfter(original.blocks, 2), false)
+  assert.equal(splitScene(p, "pier", original.blocks[1].id, "Detached direction"), p)
   const split = splitScene(p, "pier", original.blocks[0].id, " The call ")
   const [, head, tail] = split.scenes
   checkOrder(split, ["intro", "pier", tail.id, "route", "end"])
@@ -363,7 +417,7 @@ test("splitting inside a chapter preserves line metadata, links and the entry sc
   assert.deepEqual(tail.choices, original.choices)
   assert.deepEqual(tail.blocks, original.blocks.slice(1))
   assert.equal(groupIndex(split.outline)[1].start, 3)
-  assert.equal(splitScene(p, "pier", original.blocks[1].id, "Invalid"), p)
+  assert.equal(splitScene(p, "pier", original.blocks[2].id, "Invalid"), p)
   assert.equal(splitScene(p, "missing", original.blocks[0].id, "Invalid"), p)
   assert.equal(splitScene(p, "pier", original.blocks[0].id, "  "), p)
   checkOrder(p, ["intro", "pier", "route", "end"])

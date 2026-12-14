@@ -2,6 +2,7 @@
 mod access;
 mod assets;
 mod bible;
+mod editions;
 mod graph;
 mod history;
 mod interchange;
@@ -51,6 +52,8 @@ pub enum Error {
     RecordingConflict,
     #[error("Stored recording could not be decoded")]
     CorruptRecording,
+    #[error("Stored screenplay edition failed integrity verification")]
+    CorruptEdition,
     #[error("Database operation failed")]
     Database(#[from] rusqlite::Error),
     #[error("Stored revision could not be decoded")]
@@ -75,6 +78,7 @@ impl Error {
             Self::Database(_)
             | Self::Corrupt
             | Self::CorruptMedia
+            | Self::CorruptEdition
             | Self::CorruptReview
             | Self::CorruptRecording => "storage",
         }
@@ -162,6 +166,7 @@ impl Store {
             | "restore"
             | "restoreText"
             | "checkpointCreate"
+            | "editionCreate"
             | "viewSave"
             | "viewDelete"
             | "putAsset"
@@ -195,6 +200,7 @@ impl Store {
         match action {
             "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
             action if recording::handles(action) => self.recording(action, payload, caller),
+            action if editions::handles(action) => self.editions(action, payload, caller),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

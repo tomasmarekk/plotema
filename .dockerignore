@@ -13,6 +13,9 @@
 !crates/core/src/access.rs
 !crates/core/src/assets.rs
 !crates/core/src/bible.rs
+!crates/core/src/editions.rs
+!crates/core/src/editions/presentation.rs
+!crates/core/src/editions/sheet.rs
 !crates/core/src/graph.rs
 !crates/core/src/history.rs
 !crates/core/src/interchange/fdx.rs
@@ -34,6 +37,8 @@
 !crates/core/src/packet.rs
 !crates/core/src/pagination.rs
 !crates/core/src/pagination/body.rs
+!crates/core/src/pagination/locked_tests.rs
+!crates/core/src/pagination/locks.rs
 !crates/core/src/pagination/text.rs
 !crates/core/src/pdf.rs
 !crates/core/src/production.rs
@@ -47,6 +52,7 @@
 !crates/core/src/world.rs
 !crates/core/tests/access.rs
 !crates/core/tests/bible.rs
+!crates/core/tests/editions.rs
 !crates/core/tests/history.rs
 !crates/core/tests/line_history.rs
 !crates/core/tests/logic.rs

@@ -9,7 +9,7 @@ use crate::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 use ttf_parser::Face;
@@ -181,9 +181,38 @@ impl Font {
     }
 }
 
+// A small printed swatch is paired with an explicit color name and issue
+// date, so the revision is still identifiable on a monochrome printer.
+fn swatch(value: &str) -> (u8, u8, u8) {
+    match value.split_whitespace().next().unwrap_or_default() {
+        "BLUE" => (217, 234, 254),
+        "PINK" => (251, 220, 231),
+        "YELLOW" => (255, 244, 184),
+        "GREEN" => (215, 242, 223),
+        "GOLDENROD" => (255, 221, 145),
+        "BUFF" => (245, 228, 198),
+        "SALMON" => (255, 190, 171),
+        "CHERRY" => (255, 155, 160),
+        "TAN" => (227, 197, 164),
+        _ => (255, 255, 255),
+    }
+}
 fn draw(page: &Page, height: f64, fonts: &mut [Font; 3]) -> Result<String> {
     let mut commands = String::new();
     for line in &page.lines {
+        if line.kind == "revision" && line.y == 36.0 {
+            let (r, g, b) = swatch(&line.text);
+            let unit = |v: u8| f64::from(v) / 255.0;
+            writeln!(
+                commands,
+                "q {:.4} {:.4} {:.4} rg 0.4 G 0.5 w 90 {:.2} 10 10 re B Q",
+                unit(r),
+                unit(g),
+                unit(b),
+                height - 36.0
+            )
+            .unwrap();
+        }
         let mut run = None;
         let mut x = line.x;
         let y = height - line.y;
@@ -275,6 +304,15 @@ fn encode(layout: Layout) -> Result<Vec<u8>> {
         write!(children, "{child} 0 R ").unwrap();
         if page.number == 0 {
             write!(labels, "{i} << /P (Title) >> ").unwrap();
+        } else if let Some(label) = &page.label {
+            if let Ok(value) = label.parse::<usize>()
+                && value > 0
+                && value.to_string() == *label
+            {
+                write!(labels, "{i} << /S /D /St {value} >> ").unwrap();
+            } else {
+                write!(labels, "{i} << /P <FEFF{}> >> ", utf16(label)).unwrap();
+            }
         } else {
             write!(labels, "{i} << /S /D /St {} >> ", page.number).unwrap();
         }
@@ -308,9 +346,34 @@ fn encode(layout: Layout) -> Result<Vec<u8>> {
 
 pub(super) fn export(mut payload: Value) -> Result<String> {
     let subset = payload.as_object_mut().and_then(|o| o.remove("pages"));
-    let mut layout = pagination::paginate(crate::parse(payload)?)?;
-    if let Some(numbers) = subset {
-        let pages: Vec<usize> = crate::parse(numbers)?;
+    let layout = pagination::paginate(crate::parse(payload)?)?;
+    selected(layout, subset.map(crate::parse).transpose()?)
+}
+
+pub(crate) fn edition(
+    mut layout: Layout,
+    pages: Option<Vec<usize>>,
+    project: &crate::model::Project,
+) -> Result<String> {
+    // Only the visual plan is serialized. Recover the complete heading from
+    // the exact saved revision, never from the current working document.
+    let mut seen = HashSet::new();
+    for page in &mut layout.pages {
+        for line in &mut page.lines {
+            if line.kind == "heading"
+                && let Some(index) = line.scene
+                && seen.insert(index)
+            {
+                let scene = project.scenes.get(index).ok_or(crate::Error::Corrupt)?;
+                line.bookmark = Some(crate::screenplay::heading(scene, true).to_uppercase());
+            }
+        }
+    }
+    selected(layout, pages)
+}
+
+fn selected(mut layout: Layout, subset: Option<Vec<usize>>) -> Result<String> {
+    if let Some(pages) = subset {
         if pages.is_empty()
             || pages.windows(2).any(|w| w[0] >= w[1])
             || pages.len() > layout.pages.len()

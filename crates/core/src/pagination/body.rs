@@ -1,12 +1,12 @@
 use super::{
     CELL, Invalid, LEFT, LIMIT, Layout, Line, MAX_LINES, MAX_PAGES, MAX_TEXT, Page, Project, RIGHT,
-    Result, baseline, cells, measure, wrap,
+    Result, baseline, cells, locks::Plan, measure, wrap,
 };
 use crate::{
-    model::{Kind, Scene},
+    model::{Block, Kind, Scene},
     screenplay,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const CHARACTER: f64 = 266.4;
 const ASIDE: f64 = 223.2;
@@ -15,10 +15,10 @@ const TOO_TALL: &str = "A heading, character cue or parenthetical cannot fit wit
 
 pub(super) fn compose(
     layout: &mut Layout,
-    capacity: usize,
     project: &Project,
     show_numbers: bool,
     first: usize,
+    locks: &mut Plan,
 ) -> Result<()> {
     let cast: HashMap<_, _> = project
         .characters
@@ -27,8 +27,9 @@ pub(super) fn compose(
         .collect();
     let locked = project.scenes.iter().any(|s| s.production_number.is_some());
     let mut writer = Writer {
+        capacity: layout.capacity(),
         layout,
-        capacity,
+        locks,
         page: 0,
         cursor: 0,
         count: 0,
@@ -42,6 +43,8 @@ pub(super) fn compose(
             None
         } else if locked {
             scene.production_number.clone()
+        } else if let Some(number) = writer.locks.numbers.get(index) {
+            number.clone()
         } else {
             Some(format!("{:02}", first + index))
         };
@@ -52,6 +55,7 @@ pub(super) fn compose(
 
 struct Writer<'a> {
     layout: &'a mut Layout,
+    locks: &'a mut Plan,
     capacity: usize,
     page: usize,
     cursor: usize,
@@ -98,12 +102,33 @@ struct Row {
     block: usize,
 }
 
+pub(super) fn lines(block: &Block, width: f64) -> Result<(&'static str, Vec<String>)> {
+    Ok(match block.kind {
+        Kind::Action => ("action", wrap(&block.text, cells(width - LEFT - RIGHT))?),
+        Kind::Transition => (
+            "transition",
+            wrap(&block.text.to_uppercase(), cells(width - LEFT - RIGHT))?,
+        ),
+        Kind::Parenthetical => (
+            "parenthetical",
+            wrap(
+                &screenplay::parenthetical(block.text.trim()),
+                cells(width - ASIDE - 208.8),
+            )?,
+        ),
+        Kind::Dialogue => (
+            "dialogue",
+            wrap(&block.text, cells(width - 2.0 * DIALOGUE))?,
+        ),
+    })
+}
+
 /// One action, transition or uninterrupted speech, including parentheticals.
-/// Explicit breaks within a speech are recorded as forced fragment boundaries.
+/// A break position can also start a previously issued sheet.
 #[derive(Default)]
 struct Run {
     rows: Vec<Row>,
-    cuts: Vec<usize>,
+    cuts: BTreeMap<usize, Option<usize>>,
     force: bool,
     spoken: bool,
     cue: Vec<String>,
@@ -116,8 +141,13 @@ impl Run {
         blocks: std::ops::Range<usize>,
         name: &str,
         width: f64,
+        locks: &Plan,
+        scene_index: usize,
     ) -> Result<Self> {
         let mut run = Run::default();
+        let spoken = scene.blocks[blocks.clone()]
+            .iter()
+            .any(|b| b.kind == Kind::Dialogue && !b.text.trim().is_empty());
         let mut after_dialogue = 0;
         for i in blocks {
             let b = &scene.blocks[i];
@@ -126,30 +156,36 @@ impl Run {
                 // parenthetical onto the new page, along with the character cue.
                 if after_dialogue == 0 {
                     run.force = true;
-                } else if run.cuts.last() != Some(&after_dialogue) {
-                    run.cuts.push(after_dialogue);
+                } else {
+                    run.cuts.entry(after_dialogue).or_default();
                 }
             }
             if b.text.trim().is_empty() {
                 continue;
             }
-            let (kind, lines) = match b.kind {
-                Kind::Action => ("action", wrap(&b.text, cells(width - LEFT - RIGHT))?),
-                Kind::Transition => (
-                    "transition",
-                    wrap(&b.text.to_uppercase(), cells(width - LEFT - RIGHT))?,
-                ),
-                Kind::Parenthetical => (
-                    "parenthetical",
-                    wrap(
-                        &screenplay::parenthetical(b.text.trim()),
-                        cells(width - ASIDE - 208.8),
-                    )?,
-                ),
-                Kind::Dialogue => ("dialogue", wrap(&b.text, cells(width - 2.0 * DIALOGUE))?),
-            };
+            let (kind, lines) = lines(b, width)?;
             if run.rows.len() + lines.len() > MAX_LINES {
                 return Err(Invalid(LIMIT));
+            }
+            if let Some(breaks) = locks.blocks.get(&(scene_index, i)) {
+                // Frozen sheets contain only printed rows. Count those rows,
+                // retaining hard blank lines inside each composed fragment.
+                let mut breaks = breaks.iter().copied().peekable();
+                for (ordinal, (offset, _)) in lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| !s.is_empty())
+                    .enumerate()
+                {
+                    if let Some((_, slot)) = breaks.next_if(|&(row, _)| row == ordinal) {
+                        let at = if offset == 0 && spoken {
+                            after_dialogue
+                        } else {
+                            run.rows.len() + offset
+                        };
+                        run.cuts.insert(at, Some(slot));
+                    }
+                }
             }
             run.rows.extend(lines.into_iter().map(|text| Row {
                 text,
@@ -160,9 +196,10 @@ impl Run {
                 after_dialogue = run.rows.len();
             }
         }
-        run.cuts.retain(|&at| at < after_dialogue);
-        run.cuts.push(run.rows.len());
-        run.spoken = after_dialogue > 0;
+        run.cuts
+            .retain(|&at, slot| at < after_dialogue || (after_dialogue == 0 && slot.is_some()));
+        run.cuts.insert(run.rows.len(), None);
+        run.spoken = spoken;
         if run.spoken && !name.trim().is_empty() {
             let name = name.trim().to_uppercase();
             let columns = cells(width - RIGHT - CHARACTER);
@@ -217,8 +254,10 @@ impl Writer<'_> {
             return Err(Invalid(LIMIT));
         }
         self.cursor = 0;
+        self.locks.open();
         let mut page = Page {
             number: self.page,
+            label: None,
             lines: Vec::new(),
         };
         if self.page > 1 {
@@ -228,6 +267,14 @@ impl Writer<'_> {
             self.count += 1;
         }
         self.layout.pages.push(page);
+        Ok(())
+    }
+
+    fn advance(&mut self, slot: usize) -> Result<()> {
+        if self.cursor != 0 {
+            self.new_page()?;
+        }
+        self.locks.assign(slot);
         Ok(())
     }
 
@@ -284,6 +331,9 @@ impl Writer<'_> {
     ) -> Result<()> {
         let width = self.layout.width;
         let mut head = Some(Heading::new(width, scene, number)?);
+        if let Some(&slot) = self.locks.headings.get(&self.scene) {
+            self.advance(slot)?;
+        }
         if scene.page_break_before && self.cursor != 0 {
             self.new_page()?;
         }
@@ -316,7 +366,7 @@ impl Writer<'_> {
                     }
                 }
                 let name = cast.get(ids[start]).copied().unwrap_or_default();
-                let run = Run::build(scene, start..i, name, width)?;
+                let run = Run::build(scene, start..i, name, width, self.locks, self.scene)?;
                 pending |= run.force;
                 if run.rows.is_empty() {
                     continue;
@@ -347,10 +397,14 @@ impl Writer<'_> {
     fn run(&mut self, run: &Run, mut head: Option<Heading>) -> Result<()> {
         let marker = !run.cue.is_empty();
         let mut start = 0;
-        for &end in &run.cuts {
+        for (&end, &slot) in &run.cuts {
             let more = end < run.rows.len();
-            while start < end {
-                let rows = &run.rows[start..end];
+            let mut stop = end;
+            while stop > start && run.rows[stop - 1].text.is_empty() {
+                stop -= 1;
+            }
+            while start < stop {
+                let rows = &run.rows[start..stop];
                 let cue = if start == 0 { &run.cue } else { &run.continued };
                 let gap = if self.cursor == 0 {
                     0
@@ -398,6 +452,9 @@ impl Writer<'_> {
                         start += 1;
                     }
                 }
+            }
+            if let Some(slot) = slot {
+                self.advance(slot)?;
             }
         }
         Ok(())

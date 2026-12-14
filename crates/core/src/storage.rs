@@ -1,5 +1,5 @@
 use crate::{
-    Caller, Error, Result, access, assets, history, line_history,
+    Caller, Error, Result, access, assets, editions, history, line_history,
     model::{MAX_BYTES, Project},
     project_media, recording, reviews, views,
 };
@@ -58,6 +58,7 @@ impl Store {
              );",
         )?;
         history::init(&db)?;
+        editions::init(&db)?;
         line_history::init(&db)?;
         reviews::init(&db)?;
         views::init(&db)?;

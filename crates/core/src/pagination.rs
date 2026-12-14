@@ -1,6 +1,9 @@
 //! A single coordinate system for the screen proof and the print file. Positions
 //! are PDF points, with the baseline measured down from the top of the sheet.
 mod body;
+#[cfg(test)]
+mod locked_tests;
+mod locks;
 mod text;
 
 use crate::{Error::Invalid, Result, model::Project};
@@ -35,35 +38,37 @@ pub(super) struct Request {
     first_scene_number: Option<usize>,
 }
 
-#[derive(Serialize)]
-pub(super) struct Layout {
-    pub(super) width: f64,
-    pub(super) height: f64,
-    pub(super) pages: Vec<Page>,
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Layout {
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) pages: Vec<Page>,
 }
 
-#[derive(Serialize)]
-pub(super) struct Page {
-    pub(super) number: usize,
-    pub(super) lines: Vec<Line>,
-}
-
-#[derive(Serialize)]
-pub(super) struct Line {
-    pub(super) x: f64,
-    pub(super) y: f64,
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Page {
+    pub(crate) number: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) width: Option<f64>,
-    pub(super) text: String,
-    pub(super) kind: &'static str,
+    pub(crate) label: Option<String>,
+    pub(crate) lines: Vec<Line>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Line {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) width: Option<f64>,
+    pub(crate) text: String,
+    pub(crate) kind: String,
     #[serde(skip)]
-    pub(super) bookmark: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub(super) bold: bool,
+    pub(crate) bookmark: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) bold: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) scene: Option<usize>,
+    pub(crate) scene: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) block: Option<usize>,
+    pub(crate) block: Option<usize>,
 }
 
 fn baseline(row: usize) -> f64 {
@@ -75,10 +80,10 @@ fn cells(points: f64) -> usize {
 }
 
 impl Line {
-    fn new(kind: &'static str, text: String, x: f64, y: f64) -> Self {
+    pub(crate) fn new(kind: &str, text: String, x: f64, y: f64) -> Self {
         let advance = measure(&text);
         Self {
-            kind,
+            kind: kind.to_string(),
             bookmark: None,
             width: (advance > 0.0).then_some((advance * 100.0).round() / 100.0),
             text,
@@ -104,26 +109,71 @@ pub(super) fn paginate(request: Request) -> Result<Layout> {
     if !(1..=10_000).contains(&first) {
         return Err(Invalid("First scene number must be between 1 and 10,000"));
     }
-    let (width, height) = match paper {
-        Paper::Letter => (612.0, 792.0),
-        Paper::A4 => (595.28, 841.89),
-    };
-    let mut layout = Layout {
-        width,
-        height,
-        pages: Vec::new(),
-    };
-    let capacity = ((height - TOP - BOTTOM) / STEP).floor() as usize;
+    let mut layout = Layout::empty(paper);
     if include_title {
-        layout.pages.push(title(&project, width, capacity)?);
+        layout
+            .pages
+            .push(title(&project, layout.width, layout.capacity(), true)?);
     }
-    body::compose(&mut layout, capacity, &project, show_numbers, first)?;
+    body::compose(
+        &mut layout,
+        &project,
+        show_numbers,
+        first,
+        &mut locks::Plan::default(),
+    )?;
     Ok(layout)
 }
 
-fn title(project: &Project, width: f64, rows: usize) -> Result<Page> {
+impl Layout {
+    fn empty(paper: Paper) -> Self {
+        let (width, height) = match paper {
+            Paper::Letter => (612.0, 792.0),
+            Paper::A4 => (595.28, 841.89),
+        };
+        Layout {
+            width,
+            height,
+            pages: Vec::new(),
+        }
+    }
+
+    fn capacity(&self) -> usize {
+        ((self.height - TOP - BOTTOM) / STEP).floor() as usize
+    }
+}
+
+pub(crate) fn locked(
+    project: &Project,
+    paper: &str,
+    include_title: bool,
+    show_numbers: bool,
+    base: Option<(&Project, &Layout)>,
+) -> Result<Layout> {
+    project.validate()?;
+    let mut layout = Layout::empty(match paper {
+        "letter" => Paper::Letter,
+        "a4" => Paper::A4,
+        _ => return Err(Invalid("Unknown paper size")),
+    });
+    let mut locks = locks::Plan::new(project, &layout, base, show_numbers)?;
+    if include_title {
+        layout
+            .pages
+            .push(title(project, layout.width, layout.capacity(), false)?);
+    }
+    body::compose(&mut layout, project, show_numbers, 1, &mut locks)?;
+    if layout.pages.len() > MAX_PAGES {
+        return Err(Invalid(LIMIT));
+    }
+    locks.label(&mut layout)?;
+    Ok(layout)
+}
+
+fn title(project: &Project, width: f64, rows: usize, contact: bool) -> Result<Page> {
     let mut page = Page {
         number: 0,
+        label: None,
         lines: Vec::new(),
     };
     let blank = Default::default();
@@ -149,7 +199,7 @@ fn title(project: &Project, width: f64, rows: usize) -> Result<Page> {
     } else {
         columns / 2 - 1
     };
-    let contact = wrap(&details.contact, contact_width)?;
+    let contact = wrap(if contact { &details.contact } else { "" }, contact_width)?;
     let notes = wrap(&details.notes, columns)?;
     let note_gap = usize::from(!notes.is_empty() && (!dates.is_empty() || !contact.is_empty()));
     let footer = dates.len().max(contact.len()) + notes.len() + note_gap;

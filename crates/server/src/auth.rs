@@ -9,6 +9,7 @@ use argon2::{
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use axum::http::{HeaderMap, header::COOKIE};
+use serde::{Deserialize, Serialize};
 
 pub const LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
 const MAX_SESSIONS: usize = 128;
@@ -40,21 +41,127 @@ pub fn check_hash(encoded: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub fn verify(password: &str, hash: &str) -> bool {
+fn verify(password: &str, hash: &str) -> bool {
     Argon2::default()
         .verify_password(password.as_bytes(), hash)
         .is_ok()
 }
 
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Editor,
+    Reviewer,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Account {
+    username: String,
+    display_name: String,
+    role: Role,
+    password_hash: String,
+}
+
+pub enum Credentials {
+    Shared(String),
+    Named(HashMap<String, Account>),
+}
+
+// Only the public account identity travels with a session.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub username: String,
+    pub display_name: String,
+    pub role: Role,
+}
+
+#[derive(Clone)]
+pub enum Actor {
+    Shared,
+    Named(User),
+}
+
+impl Actor {
+    pub fn matches(&self, expected: Option<&str>) -> bool {
+        match self {
+            Self::Shared => true,
+            Self::Named(user) => expected == Some(&user.username),
+        }
+    }
+}
+
+impl Credentials {
+    pub fn accounts(source: &str) -> Result<Self, &'static str> {
+        // Avoid exposing account file contents in diagnostics, even on malformed input.
+        let rows: Vec<Account> = serde_json::from_str(source).map_err(|_| {
+            "Expected PLOTEMA_ACCOUNTS to contain username, displayName, role and passwordHash for each account"
+        })?;
+        if rows.is_empty() {
+            return Err("PLOTEMA_ACCOUNTS requires at least one account");
+        }
+        let mut accounts = HashMap::with_capacity(rows.len());
+        for row in rows {
+            if !(1..=64).contains(&row.username.len())
+                || !row
+                    .username
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            {
+                return Err("Invalid username in PLOTEMA_ACCOUNTS");
+            }
+            if row.display_name.is_empty()
+                || row.display_name.trim() != row.display_name
+                || row.display_name.len() > 128
+                || row
+                    .display_name
+                    .chars()
+                    .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+            {
+                return Err("Invalid display name in PLOTEMA_ACCOUNTS");
+            }
+            check_hash(&row.password_hash)?;
+            if accounts
+                .insert(row.username.to_ascii_lowercase(), row)
+                .is_some()
+            {
+                return Err("Duplicate username in PLOTEMA_ACCOUNTS");
+            }
+        }
+        Ok(Self::Named(accounts))
+    }
+
+    pub fn authenticate(&self, username: Option<&str>, password: &str) -> Option<Actor> {
+        match self {
+            Self::Shared(hash) => verify(password, hash).then_some(Actor::Shared),
+            Self::Named(accounts) => {
+                let account = username.and_then(|name| accounts.get(&name.to_ascii_lowercase()));
+                // Always do one Argon2 verification, even for an unknown username.
+                // A fallback hash can consume work but can never issue a session.
+                let hash = &account.or_else(|| accounts.values().next())?.password_hash;
+                if !verify(password, hash) {
+                    return None;
+                }
+                let account = account?;
+                Some(Actor::Named(User {
+                    username: account.username.clone(),
+                    display_name: account.display_name.clone(),
+                    role: account.role,
+                }))
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Sessions {
     attempts: VecDeque<Instant>,
-    tokens: HashMap<String, Instant>,
+    tokens: HashMap<String, (Instant, Actor)>,
 }
 
 impl Sessions {
-    // Count before expensive password verification. There is one shared account,
-    // so the limit also applies across clients and untrusted proxy headers.
+    // Count before expensive password verification, across clients and usernames.
     pub fn reserve_login(&mut self, now: Instant) -> bool {
         self.attempts
             .retain(|start| now.duration_since(*start) < LOGIN_WINDOW);
@@ -65,25 +172,26 @@ impl Sessions {
         true
     }
 
-    pub fn issue(&mut self, now: Instant) -> Result<String, getrandom::Error> {
+    pub fn issue(&mut self, now: Instant, actor: Actor) -> Result<String, getrandom::Error> {
         let mut bytes = [0; 32];
         getrandom::fill(&mut bytes)?;
         let mut token = String::with_capacity(64);
         for byte in bytes {
             write!(token, "{byte:02x}").unwrap();
         }
-        self.tokens.retain(|_, expiry| *expiry > now);
+        self.tokens.retain(|_, (expiry, _)| *expiry > now);
         if self.tokens.len() >= MAX_SESSIONS
-            && let Some((oldest, _)) = self.tokens.iter().min_by_key(|(_, expiry)| **expiry)
+            && let Some((oldest, _)) = self.tokens.iter().min_by_key(|(_, (expiry, _))| *expiry)
         {
             self.tokens.remove(&oldest.clone());
         }
-        self.tokens.insert(token.clone(), now + LIFETIME);
+        self.tokens.insert(token.clone(), (now + LIFETIME, actor));
         Ok(token)
     }
 
-    pub fn valid(&self, token: &str, now: Instant) -> bool {
-        self.tokens.get(token).is_some_and(|expiry| *expiry > now)
+    pub fn actor(&self, token: &str, now: Instant) -> Option<&Actor> {
+        let (expiry, actor) = self.tokens.get(token)?;
+        (*expiry > now).then_some(actor)
     }
 
     pub fn revoke(&mut self, token: &str) {

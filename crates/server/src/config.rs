@@ -1,6 +1,7 @@
 use std::{
     env,
     error::Error,
+    ffi::OsString,
     fs,
     io::Read,
     net::SocketAddr,
@@ -9,7 +10,7 @@ use std::{
 
 use axum::http::Uri;
 
-use crate::auth;
+use crate::auth::{self, Credentials};
 
 pub struct Config {
     pub bind: SocketAddr,
@@ -17,7 +18,7 @@ pub struct Config {
     pub database: PathBuf,
     pub dist: PathBuf,
     pub source: Option<PathBuf>,
-    pub password_hash: String,
+    pub credentials: Credentials,
 }
 
 impl Config {
@@ -44,28 +45,12 @@ impl Config {
         {
             return Err("Keep PLOTEMA_DB outside the public directory".into());
         }
-        let password_hash = match (
+        let credentials = credentials(
+            &dist,
+            env::var_os("PLOTEMA_ACCOUNTS"),
             env::var_os("PLOTEMA_PASSWORD_HASH_FILE"),
-            env::var("PLOTEMA_PASSWORD").ok(),
-        ) {
-            (Some(file), None) => {
-                let file = PathBuf::from(file).canonicalize()?;
-                if file.starts_with(&dist) {
-                    return Err(
-                        "Keep PLOTEMA_PASSWORD_HASH_FILE outside the public directory".into(),
-                    );
-                }
-                let hash = fs::read_to_string(file)?.trim().to_owned();
-                auth::check_hash(&hash)?;
-                hash
-            }
-            (None, Some(password)) => auth::hash_password(&password)?,
-            _ => {
-                return Err(
-                    "Set exactly one of PLOTEMA_PASSWORD_HASH_FILE or PLOTEMA_PASSWORD".into(),
-                );
-            }
-        };
+            env::var_os("PLOTEMA_PASSWORD"),
+        )?;
         let source = if let Some(file) = env::var_os("PLOTEMA_SOURCE") {
             let archive = PathBuf::from(file);
             if !archive.is_file() {
@@ -91,8 +76,41 @@ impl Config {
             database,
             dist,
             source,
-            password_hash,
+            credentials,
         })
+    }
+}
+
+pub fn credentials(
+    dist: &Path,
+    accounts: Option<OsString>,
+    hash_file: Option<OsString>,
+    password: Option<OsString>,
+) -> Result<Credentials, Box<dyn Error>> {
+    let read_private = |path: OsString| -> Result<String, Box<dyn Error>> {
+        let file = PathBuf::from(path).canonicalize()?;
+        if !file.is_file() || file.starts_with(dist) {
+            return Err("Use a credentials file outside the public directory".into());
+        }
+        Ok(fs::read_to_string(file)?)
+    };
+    match (accounts, hash_file, password) {
+        (Some(path), None, None) => Ok(Credentials::accounts(&read_private(path)?)?),
+        (None, Some(path), None) => {
+            let hash = read_private(path)?.trim().to_owned();
+            auth::check_hash(&hash)?;
+            Ok(Credentials::Shared(hash))
+        }
+        (None, None, Some(password)) => {
+            let password = password
+                .to_str()
+                .ok_or("PLOTEMA_PASSWORD must be valid UTF-8")?;
+            Ok(Credentials::Shared(auth::hash_password(password)?))
+        }
+        _ => Err(
+            "Set exactly one of PLOTEMA_ACCOUNTS, PLOTEMA_PASSWORD_HASH_FILE or PLOTEMA_PASSWORD"
+                .into(),
+        ),
     }
 }
 

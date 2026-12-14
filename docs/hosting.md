@@ -1,6 +1,16 @@
 # Host a Plotema workspace
 
-Use this mode to reach one persistent workspace from a browser. The desktop app runs independently and keeps its own database. Use a `.plotema` bundle to move a project with its media between instances. Plain JSON contains only the project and media references. On the server, anyone with the workspace password can read, edit, export, archive and restore every project. There are no individual accounts, roles or author audit logs. If two people save from the same revision, the second save returns a conflict. Save a copy before reloading if you want to keep those edits.
+Use this mode to reach one persistent workspace from a browser. The desktop app runs independently and keeps its own database. Use a `.plotema` bundle to move a project with its media between instances. Plain JSON contains only the project and media references. Review threads and revision history stay in the original workspace.
+
+Choose **named accounts** for a team or **one shared password** for a trusted group with full editing access. Roles apply to the entire workspace. Every signed-in user can read every active project, including its notes, world data and review discussions. Run separate workspaces with separate databases and hostnames for projects that need different audiences.
+
+| Access | What a user can do |
+| --- | --- |
+| Named editor | Edit, export, archive, restore and review all projects. Manage thread priority, assignments, anchors and resolution. |
+| Named reviewer | Read the latest saved version of active projects, view discussions, start threads and reply. The server blocks earlier project revisions, archives, media downloads, exports, script changes and thread management. |
+| Shared password | Full editor access. Review names are supplied by the user and carry no verified account ID. |
+
+Reviewers can copy what they read. A discussion can preserve quoted text from a previous draft even after that text changes or is removed. If two editors save from the same revision, the second save returns a conflict. Save a copy before reloading if you want to keep those edits.
 
 ## Run locally
 
@@ -12,7 +22,79 @@ npm run build
 cargo build --locked --release -p plotema-server
 ```
 
-Pick a unique password from a password manager, at least 16 characters and at most 512 UTF-8 bytes. The following commands prompt twice without echoing the password, then save an Argon2id verifier. On first setup with a POSIX shell, run the following.
+Each password must be at least 16 characters and at most 512 UTF-8 bytes. Use unique passwords from a password manager. The `hash-password` command prompts twice without echoing the password and returns an [Argon2id verifier](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#argon2id). Choose **one** of the following setups.
+
+### Named accounts
+
+Set `PLOTEMA_ACCOUNTS` to a private UTF-8 JSON file without a byte order mark. The server reads it once at startup. The file must contain a nonempty array. Each object has four required properties.
+
+| Property | Rules |
+| --- | --- |
+| `username` | 1–64 ASCII letters, digits, periods, underscores or hyphens. Sign-in ignores letter case. Names must be unique regardless of case. |
+| `displayName` | A nonempty single line of up to 128 UTF-8 bytes without control characters or leading or trailing whitespace. |
+| `role` | Exactly `editor` or `reviewer`. |
+| `passwordHash` | The complete output line from `plotema-server hash-password` for this person. |
+
+For a first installation on a POSIX host, run the following in a fresh shell. Enter the editor password first, then the reviewer password. The example creates two accounts in a private directory. Replace the sample names with your own before sharing the workspace.
+
+```sh
+(
+  set -euC
+  umask 077
+  mkdir -p "$HOME/.plotema"
+  editor=$(target/release/plotema-server hash-password)
+  reviewer=$(target/release/plotema-server hash-password)
+  cat > "$HOME/.plotema/accounts.json" <<EOF
+[
+  {"username":"alex","displayName":"Alex","role":"editor","passwordHash":"$editor"},
+  {"username":"sam","displayName":"Sam","role":"reviewer","passwordHash":"$reviewer"}
+]
+EOF
+)
+```
+
+In PowerShell 7, use a private directory accessible only to the service account.
+
+```powershell
+$directory = Join-Path $HOME '.plotema'
+New-Item -ItemType Directory -Force $directory | Out-Null
+$file = Join-Path $directory 'accounts.json'
+if (Test-Path -LiteralPath $file) { throw "Accounts file already exists" }
+$editor = .\target\release\plotema-server.exe hash-password
+if ($LASTEXITCODE -ne 0) { throw "Editor password setup failed" }
+$reviewer = .\target\release\plotema-server.exe hash-password
+if ($LASTEXITCODE -ne 0) { throw "Reviewer password setup failed" }
+@(
+  @{username='alex'; displayName='Alex'; role='editor'; passwordHash=$editor}
+  @{username='sam'; displayName='Sam'; role='reviewer'; passwordHash=$reviewer}
+) | ConvertTo-Json -AsArray | Set-Content -LiteralPath $file -Encoding utf8NoBOM
+Remove-Variable editor, reviewer
+```
+
+Start the server with both shared password options unset, including any inherited values. Use the following commands in a POSIX shell.
+
+```sh
+unset PLOTEMA_PASSWORD PLOTEMA_PASSWORD_HASH_FILE
+export PLOTEMA_ACCOUNTS="$HOME/.plotema/accounts.json"
+target/release/plotema-server
+```
+
+For PowerShell, use the equivalent commands below.
+
+```powershell
+$env:PLOTEMA_PASSWORD = $null
+$env:PLOTEMA_PASSWORD_HASH_FILE = $null
+$env:PLOTEMA_ACCOUNTS = Join-Path $HOME '.plotema\accounts.json'
+.\target\release\plotema-server.exe
+```
+
+Visit [http://127.0.0.1:8787](http://127.0.0.1:8787). Sign in as an editor and save a test project. In a separate browser profile, sign in as a reviewer and open the project. Start a discussion and check the author from the editor profile.
+
+To add or remove a person, change a role or rotate a password, update the private file and restart the service. A restart revokes all sessions. The server records each new review event with the account's display name and its exact configured username. Preserve the username and its capitalization when updating an account. Retired usernames should stay retired so existing discussions remain attributable. Removing an account preserves its past comments. Account IDs apply to review activity only.
+
+### One shared password
+
+Leave `PLOTEMA_ACCOUNTS` and `PLOTEMA_PASSWORD` unset. On first setup with a POSIX shell, run the following.
 
 ```sh
 umask 077
@@ -39,7 +121,7 @@ Visit [http://127.0.0.1:8787](http://127.0.0.1:8787) and sign in with the passwo
 ## Serve a remote browser over HTTPS
 
 1. Choose a dedicated hostname and configure DNS and TLS at your reverse proxy. Keep the upstream process and database on a trusted host. Expose only the proxy's HTTPS endpoint to users. For a private studio, restrict access to your VPN or put an identity-aware gateway in front.
-2. Set `PLOTEMA_ORIGIN=https://scripts.example.org` with your own hostname. Keep `PLOTEMA_BIND=127.0.0.1:8787` with a native server and a proxy on the same host. Provide the verifier file and source archive described below.
+2. Set `PLOTEMA_ORIGIN=https://scripts.example.org` with your own hostname. Keep `PLOTEMA_BIND=127.0.0.1:8787` with a native server and a proxy on the same host. Provide the private credentials file and the source archive.
 3. Proxy the entire origin, preserving `Host` and `Origin`, including any nonstandard port. Pass cookies and request bodies through. Allow at least 16 MiB for `/api/call`, set upstream connection and body timeouts, limit login traffic and exclude cookies, request bodies and credentials from logs. A minimal [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) configuration is shown below.
 
 ```caddyfile
@@ -54,7 +136,7 @@ The Rust listener speaks HTTP. Configuring an HTTPS origin enables secure cookie
 
 ## Run with Docker
 
-Build from a clean, reviewed source tree. The image compiles the browser and server separately, runs as UID/GID 10001, and bundles its source at `/source`. The [named volumes](https://docs.docker.com/engine/storage/volumes/) below persist independently of the container. Store the verifier separately and mount it read-only when serving.
+Build from a clean, reviewed source tree. The image compiles the browser and server separately, runs as UID/GID 10001, and bundles its source at `/source`. The [named volumes](https://docs.docker.com/engine/storage/volumes/) below persist independently of the container. The following example uses one shared password.
 
 ```sh
 docker build -t plotema-server .
@@ -76,6 +158,23 @@ docker run -d --name plotema --restart unless-stopped \
 
 Use the HTTPS proxy above and substitute your real hostname in both places. The container listens on its private interfaces. The published host port stays on loopback. Keep untrusted containers off the same network. To rotate the verifier, rerun the interactive hash command and restart the service. Back up the data before upgrading.
 
+For **named accounts**, build the image and create the data volume as above. Prepare the accounts file separately, granting UID 10001 read access to that file. Keep the directory private. The image sets a default shared verifier path, so [unset it in the container](https://docs.docker.com/reference/cli/docker/container/run/#env) by passing the variable name without a value after unsetting it on the host. Use this command in place of the shared-password container commands.
+
+```sh
+unset PLOTEMA_PASSWORD_HASH_FILE
+docker run -d --name plotema --restart unless-stopped \
+  --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  -p 127.0.0.1:8787:8787 \
+  --mount type=bind,src="$HOME/.plotema/accounts.json",dst=/auth/accounts.json,readonly \
+  --mount type=volume,src=plotema-data,dst=/data \
+  -e PLOTEMA_PASSWORD_HASH_FILE \
+  -e PLOTEMA_ACCOUNTS=/auth/accounts.json \
+  -e PLOTEMA_ORIGIN=https://scripts.example.org \
+  plotema-server
+```
+
+Recreate the container with the same data volume after replacing a bind-mounted accounts file. Verify that sign-in uses the updated accounts.
+
 ## Configuration
 
 | Environment variable | Native default | Purpose |
@@ -84,23 +183,38 @@ Use the HTTPS proxy above and substitute your real hostname in both places. The 
 | `PLOTEMA_ORIGIN` | HTTP loopback address derived from bind | Exact external origin. Use a single host without a path. |
 | `PLOTEMA_DB` | `data/plotema.sqlite3` | SQLite file on local disk. Parent directories are created as needed. |
 | `PLOTEMA_DIST` | `dist` | Public Vite build directory containing `index.html`. |
+| `PLOTEMA_ACCOUNTS` | unset | Path to the private named accounts file. Mutually exclusive with both shared password options. |
 | `PLOTEMA_PASSWORD_HASH_FILE` | unset | Path to the private verifier file. |
 | `PLOTEMA_PASSWORD` | unset | Test-only alternative to the hash file. A plaintext environment variable can appear in process and container inspection. Set exactly one credential option. |
 | `PLOTEMA_SOURCE` | unset | Public source archive. An explicitly configured missing file prevents startup. |
 
-Paths are relative to the process working directory. Protect the database and verifier with service-account permissions. Keep them outside the public directory and build inputs. Serve only trusted build output, without symlinks to external files. Projects and their history are stored unencrypted on disk. Use encrypted storage and encrypted backups for confidential scripts.
+Paths are relative to the process working directory. Protect the database and credentials with service-account permissions. Keep them outside the public directory and build inputs. Serve only trusted build output, without symlinks to external files. Projects, reviews and history are stored unencrypted on disk. Use encrypted storage and encrypted backups for confidential scripts.
 
 ## Sessions and operational limits
 
-- The server throttles the single workspace to ten sign-in attempts per rolling minute with up to two concurrent [Argon2id verifications](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). These limits are shared across clients, so apply per-client limits at your gateway as well.
+- The server allows ten sign-in attempts per rolling minute across the entire workspace and at most two concurrent password verifications. These limits are shared across usernames and clients, so apply per-client limits at your gateway as well. Unknown usernames and incorrect passwords receive the same [generic sign-in error](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#authentication-and-error-messages).
 - Each sign-in creates a random 256-bit token in an HttpOnly, SameSite=Strict cookie. HTTPS adds Secure and the `__Host-` prefix. Up to 128 sessions stay in process memory for at most 12 hours. Signing out revokes the current token. See [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) and [cookie prefix semantics](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
-- Every POST must carry the configured [origin](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin). The server compares the request host against the configured hostname and ignores forwarded host headers. A `403` usually indicates the wrong URL or proxy configuration. Use the same origin for the UI and API.
+- Every POST must carry the configured [origin](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin). The server compares the request host against the configured hostname and ignores forwarded host headers. A `403` can indicate the wrong URL, a proxy configuration error or a restricted command. Use the same origin for the UI and API.
 - Login accepts up to 8 KiB of JSON. Project requests accept up to 16 MiB to accommodate JSON escaping. A stored project is limited to 8 MiB of compact JSON. Run one server process per workspace. SQLite writes and project commands share a serialized store. The server accepts eight concurrent project requests and returns HTTP 503 when all slots are occupied.
-- `GET /api/session` reports sign-in state without exposing projects. `POST /api/login` accepts `{"password":"…"}`. `POST /api/call` accepts `{"action":"list","payload":{}}` and other core commands after sign-in. `POST /api/logout` revokes the cookie. API responses use `Cache-Control: no-store`.
+
+### Browser API
+
+All API responses use `Cache-Control: no-store`. Use JSON for POST bodies. The browser handles the session cookie.
+
+| Request | Shared password | Named accounts |
+| --- | --- | --- |
+| `GET /api/session` | Returns `authenticated` and `sourceAvailable` | Also returns `named: true` and, when signed in, `user` with `username`, `displayName` and `role` |
+| `POST /api/login` | `{"password":"…"}` | `{"username":"sam","password":"…"}` |
+| `POST /api/call` | `{"action":"list","payload":{}}` | `{"username":"sam","action":"list","payload":{}}` |
+| `POST /api/logout` | `{}` | `{"username":"sam"}` |
+
+Login and logout return the updated session state. In named mode, retain the exact `user.username` returned to this tab. The server requires it on each command and sign-out, alongside the session cookie. If a separate tab has switched accounts, the server returns `401` and preserves the new session. Reload the tab to confirm the active account before continuing.
+
+The server [checks authorization on each command](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request). A reviewer can use only `list` with `{}` or `{"archived":false}`, `get` with `{"id":"…"}`, `reviewList`, `reviewCreate` and `reviewReply`. In named mode the server derives the author and author ID from the session when creating, replying to or updating a thread. In shared mode it discards any submitted account ID.
 
 ## Backup and recovery
 
-Use a SQLite-aware snapshot such as [VACUUM INTO](https://www.sqlite.org/backup.html), or stop the process cleanly and back up the whole data directory. Keep any [write-ahead log](https://www.sqlite.org/wal.html) with the database. A single JSON export contains one project snapshot and omits the revision history.
+Use a SQLite-aware snapshot such as [VACUUM INTO](https://www.sqlite.org/backup.html), or stop the process cleanly and back up the whole data directory. Keep any [write-ahead log](https://www.sqlite.org/wal.html) with the database. A single JSON export omits the revision history and review threads. Preserve the active credentials file separately in protected storage. Restoring an obsolete accounts file could give former team members access again.
 
 For a native installation with the SQLite CLI, use a unique output filename in a protected directory.
 

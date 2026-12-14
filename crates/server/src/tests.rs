@@ -16,17 +16,38 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use crate::{
-    auth,
-    config::{Config, validate_origin},
+    auth::{self, Actor, Credentials},
+    config::{Config, credentials, validate_origin},
     http,
 };
 
 const PASSWORD: &str = "Only a test password";
+const OTHER_PASSWORD: &str = "Separate test password";
 const HOST: &str = "studio.example.org";
 const ORIGIN: &str = "https://studio.example.org";
 static HASH: LazyLock<String> = LazyLock::new(|| auth::hash_password(PASSWORD).unwrap());
+static OTHER_HASH: LazyLock<String> =
+    LazyLock::new(|| auth::hash_password(OTHER_PASSWORD).unwrap());
+
+fn accounts() -> Value {
+    json!([
+        {"username":"Writer","displayName":"Vera","role":"editor","passwordHash":*HASH},
+        {"username":"reader","displayName":"Zoë","role":"reviewer","passwordHash":*OTHER_HASH},
+    ])
+}
+
+fn team(directory: &Path) -> Router {
+    workspace(
+        directory,
+        Credentials::accounts(&accounts().to_string()).unwrap(),
+    )
+}
 
 fn app(directory: &Path) -> Router {
+    workspace(directory, Credentials::Shared(HASH.clone()))
+}
+
+fn workspace(directory: &Path, credentials: Credentials) -> Router {
     let database = directory.join("scripts.sqlite3");
     let store = Store::open(&database).unwrap();
     let dist = directory.join("dist");
@@ -40,7 +61,7 @@ fn app(directory: &Path) -> Router {
         database,
         dist,
         source: Some(source),
-        password_hash: HASH.clone(),
+        credentials,
     };
     http::router(config, store)
 }
@@ -72,6 +93,100 @@ async fn send(app: &Router, request: Request<Body>, status: StatusCode) -> Respo
 async fn read(response: Response) -> Value {
     let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
+}
+
+async fn sign_in(
+    router: &Router,
+    current: &str,
+    username: &str,
+    password: &str,
+) -> (String, Value) {
+    let response = send(
+        router,
+        post(
+            "/api/login",
+            current,
+            json!({"username": username, "password": password}),
+        ),
+        StatusCode::OK,
+    )
+    .await;
+    let cookie = response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    (cookie, read(response).await)
+}
+
+fn command(cookie: &str, username: &str, action: &str, payload: Value) -> Request<Body> {
+    post(
+        "/api/call",
+        cookie,
+        json!({"username":username, "action":action, "payload":payload}),
+    )
+}
+
+fn script() -> Value {
+    json!({"project":{
+        "id":"a","title":"Sky","revision":0,"updatedAt":0,"characters":[],"scenes":[{
+            "id":"s1","title":"Intro","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]
+        }]
+    }})
+}
+
+#[test]
+fn private_accounts_file_is_mutually_exclusive_with_shared_credentials() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dist = tmp.path().join("dist");
+    fs::create_dir(&dist).unwrap();
+    let dist = dist.canonicalize().unwrap();
+    let file = tmp.path().join("accounts.json");
+    let public = dist.join("accounts.json");
+    fs::write(&file, accounts().to_string()).unwrap();
+    fs::copy(&file, &public).unwrap();
+    let private = || Some(file.clone().into_os_string());
+    assert!(matches!(
+        credentials(&dist, private(), None, None),
+        Ok(Credentials::Named(_))
+    ));
+    assert!(credentials(&dist, Some(public.into_os_string()), None, None).is_err());
+    assert!(credentials(&dist, private(), None, Some(PASSWORD.into())).is_err());
+    assert!(credentials(&dist, private(), private(), None).is_err());
+    assert!(credentials(&dist, None, None, None).is_err());
+    fs::write(&file, &*HASH).unwrap();
+    assert!(matches!(
+        credentials(&dist, None, private(), None),
+        Ok(Credentials::Shared(_))
+    ));
+    assert!(credentials(&dist, private(), None, None).is_err());
+}
+
+#[test]
+fn accounts_require_well_formed_unique_identifiers_and_valid_verifiers() {
+    for bad in ["", "[]", "{}", "null", "malformed"] {
+        assert!(Credentials::accounts(bad).is_err());
+    }
+    for (field, invalid) in [
+        ("username", json!("WRITER")),
+        ("username", json!("")),
+        ("username", json!("with spaces")),
+        ("username", json!("é")),
+        ("username", json!("x".repeat(65))),
+        ("displayName", json!("")),
+        ("displayName", json!(" leading")),
+        ("displayName", json!("Zo\në")),
+        ("displayName", json!("é".repeat(65))),
+        ("role", json!("admin")),
+        ("passwordHash", json!(PASSWORD)),
+        ("password", json!(PASSWORD)),
+    ] {
+        let mut rows = accounts();
+        rows[1][field] = invalid;
+        assert!(Credentials::accounts(&rows.to_string()).is_err());
+    }
 }
 
 #[test]
@@ -117,9 +232,9 @@ fn throttle_recovers_and_tokens_expire() {
     }
     assert!(!sessions.reserve_login(now));
     assert!(sessions.reserve_login(now + Duration::from_secs(60)));
-    let token = sessions.issue(now).unwrap();
-    assert!(sessions.valid(&token, now));
-    assert!(!sessions.valid(&token, now + auth::LIFETIME));
+    let token = sessions.issue(now, Actor::Shared).unwrap();
+    assert!(sessions.actor(&token, now).is_some());
+    assert!(sessions.actor(&token, now + auth::LIFETIME).is_none());
 }
 
 #[tokio::test]
@@ -210,11 +325,7 @@ async fn sign_in_save_conflict_and_revoke() {
         post(
             "/api/call",
             cookie,
-            json!({"action":"save", "payload":{"project":{
-                "id":"a","title":"Sky","revision":0,"updatedAt":0,"characters":[],"scenes":[{
-                    "id":"s1","title":"Intro","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]
-                }]
-            }}}),
+            json!({"action":"save", "payload":script()}),
         )
     };
     let saved = send(&workspace, save(), StatusCode::OK).await;
@@ -239,4 +350,265 @@ async fn sign_in_save_conflict_and_revoke() {
     drop(workspace);
     let mut store = Store::open(tmp.path().join("scripts.sqlite3")).unwrap();
     assert_eq!(store.call("list", json!({})).unwrap()[0]["title"], "Sky");
+}
+
+#[tokio::test]
+async fn named_login_is_generic_and_only_exposes_the_current_public_identity() {
+    let tmp = tempfile::tempdir().unwrap();
+    let workspace = team(tmp.path());
+    let signed_out = json!({"authenticated":false,"named":true,"sourceAvailable":true});
+    assert_eq!(
+        read(send(&workspace, get("/api/session", ""), StatusCode::OK).await).await,
+        signed_out
+    );
+    for login in [
+        json!({"password":PASSWORD}),
+        json!({"username":"unknown","password":PASSWORD}),
+        json!({"username":"reader","password":PASSWORD}),
+        json!({"username":"Writer","password":OTHER_PASSWORD}),
+    ] {
+        let failed = send(
+            &workspace,
+            post("/api/login", "", login),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+        assert!(!failed.headers().contains_key(header::SET_COOKIE));
+        assert_eq!(
+            read(failed).await,
+            json!({"code":"unauthorized","message":"Sign in to this workspace"})
+        );
+    }
+    let (writer, status) = sign_in(&workspace, "", "writer", PASSWORD).await;
+    assert_eq!(
+        status,
+        json!({"authenticated":true,"named":true,"sourceAvailable":true,
+        "user":{"username":"Writer","displayName":"Vera","role":"editor"}})
+    );
+    let (reader, status) = sign_in(&workspace, &writer, "reader", OTHER_PASSWORD).await;
+    assert_ne!(writer, reader);
+    assert_eq!(
+        status,
+        json!({"authenticated":true,"named":true,"sourceAvailable":true,
+        "user":{"username":"reader","displayName":"Zoë","role":"reviewer"}})
+    );
+    assert_eq!(
+        read(send(&workspace, get("/api/session", &writer), StatusCode::OK).await).await,
+        signed_out
+    );
+    for expected in [
+        json!({}),
+        json!({"username":"Writer"}),
+        json!({"username":"READER"}),
+    ] {
+        let mut call = expected.clone();
+        call["action"] = json!("list");
+        call["payload"] = json!({});
+        send(
+            &workspace,
+            post("/api/call", &reader, call),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+        let stale = send(
+            &workspace,
+            post("/api/logout", &reader, expected),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+        assert!(!stale.headers().contains_key(header::SET_COOKIE));
+    }
+    assert_eq!(
+        read(send(&workspace, get("/api/session", &reader), StatusCode::OK).await).await,
+        status
+    );
+    let logout = post("/api/logout", &reader, json!({"username":"reader"}));
+    assert_eq!(
+        read(send(&workspace, logout, StatusCode::OK).await).await,
+        signed_out
+    );
+    send(
+        &workspace,
+        command(&reader, "reader", "list", json!({})),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn reviewers_only_see_current_unarchived_projects_and_cannot_run_other_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let workspace = team(tmp.path());
+    let (writer, _) = sign_in(&workspace, "", "Writer", PASSWORD).await;
+    let (reader, _) = sign_in(&workspace, "", "reader", OTHER_PASSWORD).await;
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    let review = |action, payload| command(&reader, "reader", action, payload);
+    let first = read(send(&workspace, edit("save", script()), StatusCode::OK).await).await;
+    let mut latest = first.clone();
+    latest["title"] = json!("Revised");
+    send(
+        &workspace,
+        edit("save", json!({"project":latest})),
+        StatusCode::OK,
+    )
+    .await;
+    let id = json!({"id":"a"});
+    let list = read(
+        send(
+            &workspace,
+            review("list", json!({"archived":false})),
+            StatusCode::OK,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(list[0]["revision"], 2);
+    let current = read(send(&workspace, review("get", id.clone()), StatusCode::OK).await).await;
+    assert_eq!(current["title"], "Revised");
+    for (action, payload) in [
+        ("get", json!({"id":"a","revision":1})),
+        ("get", json!({"id":"a","fromRevision":1})),
+        ("get", json!(["a", 1, null])),
+        ("list", json!({"archived":true})),
+        ("list", json!([true])),
+    ] {
+        send(&workspace, review(action, payload), StatusCode::FORBIDDEN).await;
+    }
+    for action in [
+        "save",
+        "history",
+        "archive",
+        "unarchive",
+        "restore",
+        "import",
+        "translations",
+        "worldCsv",
+        "analyze",
+        "play",
+        "validate",
+        "getAsset",
+        "putAsset",
+        "export",
+        "reviewUpdate",
+        "futureCommand",
+    ] {
+        send(
+            &workspace,
+            review(action, id.clone()),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+    let old = read(
+        send(
+            &workspace,
+            edit("get", json!({"id":"a","revision":1})),
+            StatusCode::OK,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(old, first);
+    send(
+        &workspace,
+        edit("archive", json!({"id":"a","revision":2})),
+        StatusCode::OK,
+    )
+    .await;
+    let remaining = read(send(&workspace, review("list", json!({})), StatusCode::OK).await).await;
+    assert_eq!(remaining, json!([]));
+    send(&workspace, review("get", id), StatusCode::NOT_FOUND).await;
+}
+
+#[tokio::test]
+async fn review_events_use_the_signed_in_actor_or_an_unverified_shared_name() {
+    for named in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let workspace = if named {
+            team(tmp.path())
+        } else {
+            app(tmp.path())
+        };
+        let (writer, _) = sign_in(&workspace, "", "Writer", PASSWORD).await;
+        let (reader, _) = if named {
+            sign_in(&workspace, "", "reader", OTHER_PASSWORD).await
+        } else {
+            (writer.clone(), Value::Null)
+        };
+        let request = |editor: bool, action: &str, payload: Value| {
+            if !named {
+                return post(
+                    "/api/call",
+                    &writer,
+                    json!({"action":action,"payload":payload}),
+                );
+            }
+            if editor {
+                command(&writer, "Writer", action, payload)
+            } else {
+                command(&reader, "reader", action, payload)
+            }
+        };
+        let create = json!({
+            "id":"a","requestId":"721876b6-56ba-4753-9af0-42ddf4a8cc12",
+            "anchor":{"kind":"scene","revision":1,"sceneId":"s1","targetId":"s1"},
+            "body":"Check timing","priority":"normal","author":"Guest","authorId":"forged"
+        });
+        let reply = json!({
+            "id":"a","requestId":"621876b6-56ba-4753-9af0-42ddf4a8cc12",
+            "body":"Checked","threadId":1,"author":"Guest","authorId":"forged"
+        });
+        let resolve = json!({
+            "id":"a","requestId":"521876b6-56ba-4753-9af0-42ddf4a8cc12",
+            "action":"resolve","version":2,"threadId":1,"author":"Guest","authorId":"forged"
+        });
+        let ok = |request| send(&workspace, request, StatusCode::OK);
+        ok(request(true, "save", script())).await;
+        if named {
+            send(
+                &workspace,
+                command(&writer, "reader", "reviewCreate", create.clone()),
+                StatusCode::UNAUTHORIZED,
+            )
+            .await;
+        }
+        ok(request(false, "reviewCreate", create)).await;
+        ok(request(false, "reviewReply", reply)).await;
+        if named {
+            send(
+                &workspace,
+                request(false, "reviewUpdate", resolve.clone()),
+                StatusCode::FORBIDDEN,
+            )
+            .await;
+            send(
+                &workspace,
+                request(false, "reviewReply", resolve.clone()),
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        }
+        ok(request(true, "reviewUpdate", resolve)).await;
+        let list = || request(false, "reviewList", json!({"id":"a"}));
+        let state = read(ok(list()).await).await;
+        assert_eq!(state["version"], 3);
+        assert_eq!(state["revision"], 1);
+        assert_eq!(state["threads"][0]["resolved"], true);
+        let events = state["threads"][0]["events"].as_array().unwrap();
+        assert_eq!(events.len(), 3);
+        for (index, event) in events.iter().enumerate() {
+            if named {
+                assert_eq!(event["author"], if index == 2 { "Vera" } else { "Zoë" });
+                assert_eq!(
+                    event["authorId"],
+                    if index == 2 { "Writer" } else { "reader" }
+                );
+            } else {
+                assert_eq!(event["author"], "Guest");
+                assert!(event.get("authorId").is_none());
+            }
+        }
+        ok(request(true, "archive", json!({"id":"a","revision":1}))).await;
+        send(&workspace, list(), StatusCode::NOT_FOUND).await;
+    }
 }

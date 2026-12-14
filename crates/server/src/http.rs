@@ -18,14 +18,14 @@ use tokio::{sync::Semaphore, task::spawn_blocking};
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::{
-    auth::{self, Cookie, Sessions},
+    auth::{Actor, Cookie, Credentials, Role, Sessions},
     config::Config,
 };
 
 struct Workspace {
     origin: String,
     cookie: Cookie,
-    password_hash: String,
+    credentials: Credentials,
     source_available: bool,
     sessions: Mutex<Sessions>,
     login_slots: Arc<Semaphore>,
@@ -41,7 +41,7 @@ pub fn router(config: Config, store: Store) -> Router {
             secure: config.origin.starts_with("https://"),
         },
         origin: config.origin,
-        password_hash: config.password_hash,
+        credentials: config.credentials,
         source_available: config.source.is_some(),
         sessions: Mutex::default(),
         login_slots: Arc::new(Semaphore::new(2)),
@@ -60,7 +60,10 @@ pub fn router(config: Config, store: Store) -> Router {
         ))
         .route("/api/session", get(session))
         .route("/api/login", post(login).layer(DefaultBodyLimit::max(8192)))
-        .route("/api/logout", post(logout));
+        .route(
+            "/api/logout",
+            post(logout).layer(DefaultBodyLimit::max(8192)),
+        );
     if let Some(archive) = config.source {
         routes = routes.route_service("/source", ServeFile::new(archive));
     }
@@ -147,7 +150,7 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
 }
 
 async fn authenticate(State(app): State<App>, request: Request, next: Next) -> Response {
-    if !app.authenticated(request.headers()) {
+    if app.actor(request.headers()).is_none() {
         return unauthorized();
     }
     // Bound the number of large project requests waiting for the shared store.
@@ -162,24 +165,35 @@ async fn authenticate(State(app): State<App>, request: Request, next: Next) -> R
 }
 
 impl Workspace {
-    fn authenticated(&self, headers: &HeaderMap) -> bool {
+    fn actor(&self, headers: &HeaderMap) -> Option<Actor> {
         self.sessions
             .lock()
             .unwrap()
-            .valid(self.cookie.read(headers), Instant::now())
+            .actor(self.cookie.read(headers), Instant::now())
+            .cloned()
     }
 
-    fn status(&self, authenticated: bool) -> Json<Value> {
-        Json(json!({ "authenticated": authenticated, "sourceAvailable": self.source_available }))
+    fn status(&self, actor: Option<&Actor>) -> Json<Value> {
+        let mut status = json!({
+            "authenticated": actor.is_some(), "sourceAvailable": self.source_available
+        });
+        if matches!(self.credentials, Credentials::Named(_)) {
+            status["named"] = json!(true);
+            if let Some(Actor::Named(user)) = actor {
+                status["user"] = json!(user);
+            }
+        }
+        Json(status)
     }
 }
 
 async fn session(State(app): State<App>, headers: HeaderMap) -> Json<Value> {
-    app.status(app.authenticated(&headers))
+    app.status(app.actor(&headers).as_ref())
 }
 
 #[derive(Deserialize)]
 struct Login {
+    username: Option<String>,
     password: String,
 }
 
@@ -188,7 +202,7 @@ async fn login(
     headers: HeaderMap,
     input: Result<Json<Login>, JsonRejection>,
 ) -> Response {
-    let Json(Login { password }) = match input {
+    let Json(Login { username, password }) = match input {
         Ok(body) => body,
         Err(rejection) => return invalid_json(rejection),
     };
@@ -205,55 +219,142 @@ async fn login(
     if !app.sessions.lock().unwrap().reserve_login(Instant::now()) {
         return limited();
     }
-    let hash = app.password_hash.clone();
-    let valid = spawn_blocking(move || {
+    let workspace = app.clone();
+    let result = spawn_blocking(move || {
         let _slot = slot;
-        auth::verify(&password, &hash)
+        workspace
+            .credentials
+            .authenticate(username.as_deref(), &password)
     })
     .await;
-    match valid {
+    let actor = match result {
         Err(_) => return internal(),
-        Ok(false) => return unauthorized(),
-        Ok(true) => (),
-    }
+        Ok(None) => return unauthorized(),
+        Ok(Some(actor)) => actor,
+    };
     let mut sessions = app.sessions.lock().unwrap();
-    let Ok(token) = sessions.issue(Instant::now()) else {
+    let Ok(token) = sessions.issue(Instant::now(), actor.clone()) else {
         return internal();
     };
     sessions.revoke(app.cookie.read(&headers));
     (
         [(header::SET_COOKIE, app.cookie.set(&token))],
-        app.status(true),
+        app.status(Some(&actor)),
     )
         .into_response()
 }
 
-async fn logout(State(app): State<App>, headers: HeaderMap) -> impl IntoResponse {
-    app.sessions
-        .lock()
-        .unwrap()
-        .revoke(app.cookie.read(&headers));
-    (
-        [(header::SET_COOKIE, app.cookie.set(""))],
-        app.status(false),
-    )
+async fn logout(
+    State(app): State<App>,
+    headers: HeaderMap,
+    input: Result<Json<Value>, JsonRejection>,
+) -> Response {
+    let token = app.cookie.read(&headers);
+    let mut sessions = app.sessions.lock().unwrap();
+    // A background tab may share a cookie with a newly signed-in account.
+    // An obsolete sign-out must leave that session and its cookie untouched.
+    if matches!(app.credentials, Credentials::Named(_)) {
+        let expected = input
+            .as_ref()
+            .ok()
+            .and_then(|Json(body)| body.get("username")?.as_str());
+        if !sessions
+            .actor(token, Instant::now())
+            .is_some_and(|actor| actor.matches(expected))
+        {
+            return unauthorized();
+        }
+    }
+    sessions.revoke(token);
+    ([(header::SET_COOKIE, app.cookie.set(""))], app.status(None)).into_response()
 }
 
 #[derive(Deserialize)]
 struct Call {
     action: String,
     payload: Value,
+    #[serde(default)]
+    username: Value,
 }
 
-async fn call(State(app): State<App>, input: Result<Json<Call>, JsonRejection>) -> Response {
-    let Json(Call { action, payload }) = match input {
+async fn call(
+    State(app): State<App>,
+    headers: HeaderMap,
+    input: Result<Json<Call>, JsonRejection>,
+) -> Response {
+    let Json(command) = match input {
         Ok(body) => body,
         Err(rejection) => return invalid_json(rejection),
     };
-    let work = spawn_blocking(move || app.store.lock().unwrap().call(&action, payload)).await;
-    match work {
-        Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(err)) => {
+    spawn_blocking(move || {
+        let mut store = app.store.lock().unwrap();
+        // Check the token again after reading the body and waiting for the store.
+        let Some(actor) = app.actor(&headers) else {
+            return unauthorized();
+        };
+        if !actor.matches(command.username.as_str()) {
+            return unauthorized();
+        }
+        command.execute(&mut store, actor)
+    })
+    .await
+    .unwrap_or_else(|_| internal())
+}
+
+impl Call {
+    fn execute(mut self, store: &mut Store, actor: Actor) -> Response {
+        let action = self.action.as_str();
+        if let Actor::Named(user) = &actor
+            && user.role == Role::Reviewer
+        {
+            // Explicitly restrict the variants of list and get as well as action
+            // names. Ordinary get also serves old revisions and archived projects.
+            if action == "get"
+                && let Some(fields) = self.payload.as_object()
+                && fields.len() == 1
+                && let Some(id) = fields.get("id").and_then(Value::as_str)
+            {
+                return response(store.review_project(id));
+            }
+            let allowed = match action {
+                "list" => self.payload == json!({}) || self.payload == json!({"archived":false}),
+                "reviewList" | "reviewCreate" | "reviewReply" => true,
+                _ => false,
+            };
+            if !allowed {
+                return error(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    "This action requires an editor",
+                );
+            }
+        }
+        if matches!(action, "reviewCreate" | "reviewReply" | "reviewUpdate") {
+            let Some(fields) = self.payload.as_object_mut() else {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid",
+                    "Expected a review object",
+                );
+            };
+            match actor {
+                Actor::Shared => {
+                    fields.remove("authorId");
+                }
+                Actor::Named(user) => {
+                    fields.insert("author".into(), Value::String(user.display_name));
+                    fields.insert("authorId".into(), Value::String(user.username));
+                }
+            }
+        }
+        response(store.call(action, self.payload))
+    }
+}
+
+fn response(result: Result<Value, plotema_core::Error>) -> Response {
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(err) => {
             let status = match err.code() {
                 "conflict" => StatusCode::CONFLICT,
                 "not_found" => StatusCode::NOT_FOUND,
@@ -262,6 +363,5 @@ async fn call(State(app): State<App>, input: Result<Json<Call>, JsonRejection>) 
             };
             error(status, err.code(), &err.to_string())
         }
-        Err(_) => internal(),
     }
 }

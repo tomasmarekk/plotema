@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react"
-import { Button, Input, Pagination } from "@heroui/react"
+import { Windowed } from "./Windowed"
+import { Button, Input } from "@heroui/react"
 import { ArrowRight, Check, LockKeyhole, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react"
 import { useT } from "./i18n"
 import { number, type Choice, type Project, type Scene, type Variable } from "./model"
@@ -18,63 +19,6 @@ export type Frame = {
   available: string[]
   values: Values
   lastChanges: { variable: string; before: number; after: number }[]
-}
-
-// Keep long runs and large projects usable without mounting an editor for
-// every variable or a button for every step in the entire replay.
-function Windowed<T>({
-  items,
-  label,
-  size,
-  last,
-  children,
-}: {
-  items: T[]
-  label: string
-  size: number
-  last?: boolean
-  children: (item: T, index: number) => ReactNode
-}) {
-  const maximum = Math.max(0, Math.ceil(items.length / size) - 1)
-  const [offset, set] = useState(0)
-  const page = last ? Math.max(0, maximum - offset) : Math.min(maximum, offset)
-  const start = page * size
-  const range = (n: number) => n * size + 1 + "–" + Math.min(items.length, (n + 1) * size)
-  const go = (n: number) => set(last ? maximum - n : n)
-  return (
-    <>
-      {maximum > 0 && (
-        <Pagination aria-label={label} size="sm" className="play-pages">
-          <Pagination.Summary aria-live="polite">
-            {range(page)} / {items.length}
-          </Pagination.Summary>
-          <Pagination.Content>
-            <Pagination.Item>
-              <Pagination.Previous
-                type="button"
-                aria-label={label + " · " + range(Math.max(0, page - 1))}
-                isDisabled={page === 0}
-                onPress={() => go(page - 1)}
-              >
-                <Pagination.PreviousIcon />
-              </Pagination.Previous>
-            </Pagination.Item>
-            <Pagination.Item>
-              <Pagination.Next
-                type="button"
-                aria-label={label + " · " + range(Math.min(maximum, page + 1))}
-                isDisabled={page === maximum}
-                onPress={() => go(page + 1)}
-              >
-                <Pagination.NextIcon />
-              </Pagination.Next>
-            </Pagination.Item>
-          </Pagination.Content>
-        </Pagination>
-      )}
-      {items.slice(start, start + size).map((item, index) => children(item, start + index))}
-    </>
-  )
 }
 
 function VariableList({
@@ -247,6 +191,8 @@ export function PlayState({
   frame,
   initial,
   initialValues,
+  path,
+  highlight,
   rewind,
   flags,
   apply,
@@ -256,6 +202,8 @@ export function PlayState({
   frame?: Frame
   initial: string[]
   initialValues: Values
+  path: string[]
+  highlight?: string[]
   rewind: (index: number) => void
   flags: (next: string[]) => void
   apply: (next: Values) => void
@@ -266,6 +214,21 @@ export function PlayState({
   const names = useMemo(() => Array.from(flagMap(project).keys()), [project.scenes])
   const titles = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project.scenes])
   const choices = useMemo(() => new Map(scene?.choices.map((c) => [c.id, c])), [scene])
+  const captions = useMemo(() => {
+    const labels = new Map<string, string>()
+    for (const source of project.scenes)
+      for (const choice of source.choices) labels.set(choice.id, choice.label || t("continue"))
+    return labels
+  }, [project.scenes, t])
+  const blocked = useMemo(() => {
+    if (!frame) return []
+    if (!highlight?.length) return frame.blocked
+    const relevant = new Set(highlight)
+    return [
+      ...frame.blocked.filter((row) => relevant.has(row.id)),
+      ...frame.blocked.filter((row) => !relevant.has(row.id)),
+    ]
+  }, [frame, highlight])
   const active = new Set(initial)
   return (
     <aside className="debug-pane play-state" aria-label={t("debug")}>
@@ -368,7 +331,7 @@ export function PlayState({
               {t("blockedChoices")} · {frame.blocked.length}
             </h2>
             {!frame.blocked.length && <small>{t("none")}</small>}
-            <Windowed items={frame.blocked} label={t("blockedChoices")} size={8}>
+            <Windowed items={blocked} label={t("blockedChoices")} size={8}>
               {(reason) => {
                 const choice = choices.get(reason.id)
                 return (
@@ -406,8 +369,15 @@ export function PlayState({
                     onPress={() => rewind(i)}
                   >
                     <span className="ordinal">{number(i)}</span>
-                    <span className="ellipsis" title={title}>
-                      {title}
+                    <span className="trace-step">
+                      <span className="ellipsis" title={title}>
+                        {title}
+                      </span>
+                      {i > 0 && (
+                        <small className="ellipsis" title={captions.get(path[i - 1])}>
+                          {captions.get(path[i - 1])}
+                        </small>
+                      )}
                     </span>
                   </Button>
                 )

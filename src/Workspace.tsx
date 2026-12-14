@@ -1,3 +1,4 @@
+import type { Reproduction } from "./issueRoutes"
 import {
   useEffect,
   useCallback,
@@ -169,7 +170,7 @@ export function Workspace({ initial, open, settings }: Props) {
   const configure = (patch: Partial<typeof layout>) => setLayout((prev) => ({ ...prev, ...patch }))
   useEffect(() => localStorage.setItem("layout", JSON.stringify(layout)), [layout])
   const [focused, focus] = useState(false),
-    [playing, play] = useState<string>()
+    [playing, play] = useState<string | Reproduction>()
   const [reading, read] = useState<string[] | null>()
   const [issue, fail] = useState<unknown>()
   const [busy, block] = useState(false)
@@ -215,6 +216,17 @@ export function Workspace({ initial, open, settings }: Props) {
     choose(id, b)
     setPage("script")
     close()
+  }
+  const checkActions = {
+    go,
+    replay: (example: Reproduction) => {
+      go(example.issue.sceneId)
+      play(example)
+    },
+    edit: (id: string, value: Choice) => {
+      go(id)
+      setDialog({ kind: "choice", value })
+    },
   }
   function switchPage(mode: Page) {
     setPage(mode)
@@ -860,7 +872,7 @@ export function Workspace({ initial, open, settings }: Props) {
                       ) : dock === "dialogue" ? (
                         grid(true)
                       ) : (
-                        <Diagnostics project={project} go={go} mode={dock} />
+                        <Diagnostics project={project} {...checkActions} mode={dock} />
                       )}
                     </Suspense>
                   </div>
@@ -959,7 +971,16 @@ export function Workspace({ initial, open, settings }: Props) {
         )}
         {dialog === "translations" && <TranslationImport project={project} close={close} change={change} />}
       </Suspense>
-      {playing && <Playback read={read} project={project} start={playing} close={() => play(undefined)} />}
+      {playing && (
+        <Playback
+          read={read}
+          project={project}
+          start={typeof playing === "string" ? playing : sceneStart(project)}
+          example={typeof playing === "string" ? undefined : playing}
+          go={go}
+          close={() => play(undefined)}
+        />
+      )}
       {dialog === "library" && <Library active={project} open={open} close={close} />}
       {typeof dialog === "object" && dialog.kind === "outline" && (
         <GroupDialog
@@ -1006,7 +1027,7 @@ export function Workspace({ initial, open, settings }: Props) {
         </>
       )}
       {dialog === "history" && <History project={project} open={open} close={close} />}
-      {dialog === "checks" && <Checks project={project} go={go} close={close} />}
+      {dialog === "checks" && <Checks project={project} {...checkActions} close={close} />}
       {dialog === "shortcuts" && (
         <Popup title={t("shortcuts")} close={close}>
           {[

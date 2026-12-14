@@ -4674,6 +4674,61 @@
       "zh-CN": "回到步骤",
       "ja": "指定のステップに戻る",
       "ko": "단계로 돌아가기"
+    },
+    "reproduce": {
+      "en": "Reproduce",
+      "cs": "Zopakovat",
+      "de": "Nachstellen",
+      "es": "Reproducir",
+      "fr": "Reproduire",
+      "pt-BR": "Reproduzir",
+      "zh-CN": "复现",
+      "ja": "再現する",
+      "ko": "재현"
+    },
+    "issueScene": {
+      "en": "Open scene",
+      "cs": "Otevřít scénu",
+      "de": "Szene öffnen",
+      "es": "Abrir escena",
+      "fr": "Ouvrir la scène",
+      "pt-BR": "Abrir cena",
+      "zh-CN": "打开场景",
+      "ja": "シーンを開く",
+      "ko": "장면 열기"
+    },
+    "findIssue": {
+      "en": "Find a scene, choice or issue",
+      "cs": "Najít scénu, volbu nebo problém",
+      "de": "Szene, Auswahl oder Problem suchen",
+      "es": "Buscar una escena, opción o problema",
+      "fr": "Rechercher une scène, un choix ou une erreur",
+      "pt-BR": "Buscar cena, escolha ou problema",
+      "zh-CN": "查找场景、选项或问题",
+      "ja": "シーン、選択肢、問題を検索",
+      "ko": "장면, 선택지 또는 문제 검색"
+    },
+    "issueType": {
+      "en": "Issue type",
+      "cs": "Druh problému",
+      "de": "Problemtyp",
+      "es": "Tipo de problema",
+      "fr": "Type de problème",
+      "pt-BR": "Tipo de problema",
+      "zh-CN": "问题类型",
+      "ja": "問題の種類",
+      "ko": "문제 유형"
+    },
+    "returnToIssue": {
+      "en": "Replay this path",
+      "cs": "Znovu přehrát cestu",
+      "de": "Pfad erneut abspielen",
+      "es": "Repetir esta ruta",
+      "fr": "Rejouer ce parcours",
+      "pt-BR": "Repetir este caminho",
+      "zh-CN": "重新播放此路径",
+      "ja": "この経路をもう一度再生",
+      "ko": "이 경로 다시 재생"
     }
   },
   "grid": {

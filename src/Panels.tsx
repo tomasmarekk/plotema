@@ -1,6 +1,7 @@
+import { IssueReport, type CheckActions } from "./IssueReport"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Button, Tabs } from "@heroui/react"
-import { ChevronDown, CheckCheck, TriangleAlert, Copy, Check, ArrowRight, ArrowUpRight } from "lucide-react"
+import { ChevronDown, Copy, Check, ArrowUpRight } from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key } from "./i18n"
 import { Icon, Menu, StatusIcon, WritingArea } from "./ui"
@@ -296,14 +297,15 @@ export function Diagnostics({
   project,
   go,
   mode,
-}: {
+  ...actions
+}: CheckActions & {
   project: Project
-  go: (id: string) => void
   mode: string
 }) {
   const t = useT()
-  const [result, set] = useState<Analysis>(),
-    [err, fail] = useState<unknown>()
+  const [result, set] = useState<
+    { source: Project; report: Analysis } | { source: Project; error: unknown }
+  >()
   useEffect(() => {
     if (mode !== "issues") return
     let cancelled = false
@@ -311,12 +313,11 @@ export function Diagnostics({
       call<Analysis>("analyze", { project })
         .then((value) => {
           if (!cancelled) {
-            set(value)
-            fail(null)
+            set({ source: project, report: value })
           }
         })
         .catch((e) => {
-          if (!cancelled) fail(e)
+          if (!cancelled) set({ source: project, error: e })
         })
     }, 360)
     return () => {
@@ -349,29 +350,11 @@ export function Diagnostics({
       </div>
     )
   }
-  if (err) return <div role="alert">{failure(t, err)}</div>
-  if (!result) return <small>{t("loading")}</small>
+  if (result?.source !== project) return <small>{t("loading")}</small>
+  if ("error" in result) return <div role="alert">{failure(t, result.error)}</div>
   return (
     <div className="diagnostics">
-      <div className="row">
-        {!result.issues.length && result.complete && (
-          <>
-            <CheckCheck />
-            {t("clean")}
-          </>
-        )}
-        <span className="spacer" />
-        {t("reachable")} {result.reachable}/{project.scenes.length} · {t("endings")} {result.endings} ·{" "}
-        {result.words} {t("words")}
-      </div>
-      {result.issues.map((o, i) => (
-        <Button key={i} variant="ghost" className="diag-row" onPress={() => go(o.sceneId)}>
-          <TriangleAlert />
-          {project.scenes.find((s) => s.id === o.sceneId)?.title}
-          <ArrowRight />
-          {t(o.code as Key) ?? o.message}
-        </Button>
-      ))}
+      <IssueReport project={project} report={result.report} go={go} {...actions} />
     </div>
   )
 }

@@ -37,6 +37,12 @@ Projects with older section labels appear as groups of consecutive scenes. The f
 
 An addition stops at the variable's minimum or maximum. Each choice can change a given variable once. The sample project uses Trust, Evidence and Lamp lit on two routes through the lighthouse. A new project starts without any declarations. JSON and portable project files preserve editable rules. Fountain, FDX and CSV include readable descriptions.
 
+## Reproducing a story problem
+
+Open **Story checks** or the **Issues** tab below the script. Filter by issue type or search for a scene, choice or message. Press **Reproduce** to play the shortest route found to a blocked state or to a state with no path to an ending. A choice that is never available opens at the first reachable state of its scene. Select the choice label in the report to edit it directly.
+
+The inspector shows the choices taken along the path and the values behind each unavailable response. Step back to try a different route, then choose **Replay this path** to return to the reported state. **Open scene** returns to the editor. An unreachable scene has no replay. If analysis stops at a limit, the report keeps confirmed blocked states and skips conclusions that need a complete search.
+
 ## Desktop development
 
 Install stable Rust, a current Node.js 24 LTS release with npm, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for the target system. Run the following in the repository root.

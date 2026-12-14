@@ -181,7 +181,8 @@ export interface Analysis {
   endings: number
   reachable: number
   complete: boolean
-  issues: { code: string; sceneId: string; message: string }[]
+  issues: { code: string; sceneId: string; message: string; witness?: number; choiceIds?: string[] }[]
+  routes?: (null | { parent: number; choice: string })[]
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =

@@ -1,7 +1,9 @@
+import { IssueReport, type CheckActions } from "./IssueReport"
+import type { Reproduction } from "./issueRoutes"
 import { sceneStart, groupIndex, outlineTree } from "./outline"
 import { useState, useEffect, useMemo } from "react"
 import { Button, Spinner } from "@heroui/react"
-import { BookOpen, ArrowRight, ArrowLeft, RotateCcw, CheckCheck, Flag, TriangleAlert } from "lucide-react"
+import { BookOpen, ArrowRight, ArrowLeft, RotateCcw, Flag, TriangleAlert } from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key, type Translate } from "./i18n"
 import { number, type Analysis, type Project, type Scene, type Summary, type Variable } from "./model"
@@ -12,7 +14,7 @@ import { types, valueLabel, variableIndex } from "./stateModel"
 import "./play-state.css"
 
 type Props = { project: Project; close: () => void }
-export function Checks({ project, go, close }: { go: (id: string) => void } & Props) {
+export function Checks({ project, close, ...actions }: CheckActions & Props) {
   const t = useT()
   const [report, set] = useState<Analysis>(),
     [error, fail] = useState<unknown>()
@@ -22,42 +24,7 @@ export function Checks({ project, go, close }: { go: (id: string) => void } & Pr
   return (
     <Popup title={t("checks")} close={close} wide>
       {!!error && <p role="alert">{failure(t, error)}</p>}
-      {report ? (
-        <>
-          <div className="row spread">
-            <span>
-              {t("reachable")}{" "}
-              <b>
-                {report.reachable}/{project.scenes.length}
-              </b>
-            </span>
-            <span>
-              {t("endings")} <b>{report.endings}</b>
-            </span>
-            <span>
-              <b>{report.words}</b> {t("words")}
-            </span>
-          </div>
-          {report.issues.length === 0 && report.complete && (
-            <div className="row">
-              <CheckCheck />
-              {t("clean")}
-            </div>
-          )}
-          {report.issues.map((o, i) => (
-            <Button key={i} variant="secondary" className="issue" onPress={() => go(o.sceneId)}>
-              <TriangleAlert size={16} />
-              <span>
-                {project.scenes.find((s) => s.id === o.sceneId)?.title}
-                <small>{t(o.code as Key) ?? o.message}</small>
-              </span>
-              <ArrowRight />
-            </Button>
-          ))}
-        </>
-      ) : (
-        !error && <Spinner />
-      )}
+      {report ? <IssueReport project={project} report={report} {...actions} /> : !error && <Spinner />}
     </Popup>
   )
 }
@@ -229,13 +196,20 @@ export function Playback({
   start,
   close,
   read,
-}: Props & { start: string; read: (trail: string[]) => void }) {
+  example,
+  go,
+}: Props & {
+  start: string
+  read: (trail: string[]) => void
+  example?: Reproduction
+  go: (scene: string) => void
+}) {
   const t = useT()
-  const [path, setPath] = useState<string[]>([]),
+  const [path, setPath] = useState<string[]>(example?.path ?? []),
     [frame, show] = useState<Frame>(),
     [error, fail] = useState<unknown>()
   const [origin, begin] = useState(start)
-  const [debug, toggle] = useState(false),
+  const [debug, toggle] = useState(!!example),
     [initial, setInitial] = useState<string[]>([])
   const [initialValues, setValues] = useState<Record<string, number>>({})
   useEffect(() => {
@@ -260,6 +234,13 @@ export function Playback({
     }
   }, [project, path, origin, initial, initialValues])
   const scene = project.scenes.find((s) => s.id === frame?.sceneId)
+  const atIssue =
+    example &&
+    scene?.id === example.issue.sceneId &&
+    initial.length === 0 &&
+    Object.keys(initialValues).length === 0 &&
+    path.length === example.path.length &&
+    path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
   return (
     <div className="player">
@@ -318,6 +299,45 @@ export function Playback({
             {!!error && <p role="alert">{failure(t, error)}</p>}
             {frame && scene ? (
               <>
+                {example && (
+                  <div className="row check-context">
+                    {atIssue && <TriangleAlert size={16} />}
+                    <span>
+                      {atIssue
+                        ? (t(example.issue.code as Key) ?? example.issue.message)
+                        : t("checks") +
+                          " · " +
+                          project.scenes.find((s) => s.id === example.issue.sceneId)?.title}
+                    </span>
+                    {atIssue ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => {
+                          close()
+                          go(scene.id)
+                        }}
+                      >
+                        {t("issueScene")}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => {
+                          begin(start)
+                          setPath(example.path)
+                          setInitial([])
+                          setValues({})
+                          toggle(true)
+                        }}
+                      >
+                        <RotateCcw />
+                        {t("returnToIssue")}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <div className="row scene-no">
                   {t("scene")} {number(project.scenes.indexOf(scene))}
                   {frame.flags.length > 0 && (
@@ -358,6 +378,8 @@ export function Playback({
             scene={scene}
             initial={initial}
             initialValues={initialValues}
+            path={path}
+            highlight={atIssue ? example?.issue.choiceIds : undefined}
             rewind={(step) => setPath(path.slice(0, step))}
             flags={(next) => {
               setPath([])

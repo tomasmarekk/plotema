@@ -61,6 +61,7 @@
 !src/Find.tsx
 !src/Graph.tsx
 !src/GroupDialogs.tsx
+!src/IssueReport.tsx
 !src/Library.tsx
 !src/Locations.tsx
 !src/OutlinePanel.tsx
@@ -75,12 +76,14 @@
 !src/Storylines.tsx
 !src/TranslationImport.tsx
 !src/Variables.tsx
+!src/Windowed.tsx
 !src/Workspace.tsx
 !src/api.ts
 !src/assets.css
 !src/branches.css
 !src/cast.css
 !src/castModel.ts
+!src/checks.css
 !src/dialogs.tsx
 !src/example.ts
 !src/graph.css
@@ -89,6 +92,7 @@
 !src/i18n.ts
 !src/impact.css
 !src/impact.ts
+!src/issueRoutes.ts
 !src/layout.ts
 !src/locations.css
 !src/main.tsx
@@ -113,10 +117,12 @@
 !src/workflow.ts
 !src/workspace.css
 !tests/cast.test.mjs
+!tests/checks.spec.ts
 !tests/desktop.windows.mjs
 !tests/grid.test.mjs
 !tests/groupMap.test.mjs
 !tests/impact.test.mjs
+!tests/issueRoutes.test.mjs
 !tests/languages.test.mjs
 !tests/layout.test.mjs
 !tests/outline.test.mjs

@@ -287,7 +287,7 @@ export function Settings({
       {user && (
         <div className="account-summary">
           {t("teamAccount")} <strong>{user.displayName}</strong> (@{user.username}) ·{" "}
-          {t(user.role === "editor" ? "teamEditor" : "teamRole")}
+          {t(user.role === "admin" ? "teamAdmin" : user.role === "editor" ? "teamEditor" : "teamRole")}
         </div>
       )}
       <Picker

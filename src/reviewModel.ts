@@ -27,7 +27,12 @@ export type Thread = {
   resolved: boolean
   events: ReviewEvent[]
 }
-export type ReviewList = { version: number; revision: number; threads?: Thread[] }
+export type ReviewList = {
+  access?: import("./projectAccess").Access
+  version: number
+  revision: number
+  threads?: Thread[]
+}
 export type ReviewItem = {
   thread: Thread
   current?: Anchor

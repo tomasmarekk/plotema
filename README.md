@@ -77,9 +77,16 @@ The Rust desktop shell embeds the built interface. It stores a SQLite database n
 
 ## Browser workspace
 
-Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS access, the container configuration and source distribution. A hosted workspace uses its own database. Choose a shared password for full workspace access or configure individual accounts with `PLOTEMA_ACCOUNTS`. Editors can write and manage projects. Reviewers have a dedicated reader with scene search and branching navigation. They can comment and reply but cannot save a script, resolve a thread or restore a revision.
+Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS access, the container configuration and source distribution. A hosted workspace uses its own database. Use a shared password for full editing access or configure individual accounts with `PLOTEMA_ACCOUNTS`.
 
-Access applies to the whole workspace. Reviewers receive the complete current document for every active project, including internal fields, plus the discussions and their original quotes. Use separate workspaces when teams need different project access. Concurrent script edits use revision checks and a save-as-copy option. There is no automatic merging or simultaneous text editing.
+**For teams with separate projects**, include an `admin` account. This permanently enables project permissions on that database. [Back up an existing workspace before enabling them](docs/hosting.md#enable-project-access-on-an-existing-workspace). Only administrators can see pre-existing projects until they grant access. Without an administrator, named accounts on an unmanaged database share all active projects.
+
+1. Open **Projects** to create, import or find work. Each new project or copy starts private to its creator and administrators.
+2. Open **Project access** from the project list or editor. Find a colleague by name or username and select **Add**. New members start as reviewers. Use the role menu to grant editing rights or transfer ownership. Select **Save changes**.
+3. Editors can write, export and restore revisions. Reviewers can navigate the script, comment and reply. Review access includes the entire current project, including internal fields, plus discussions and their original quotes. Share only with people who can see that material.
+4. To withdraw access, remove the person and save. An open editor or reader returns to the project list when it detects the loss of access. Writers can download their unsent comments and replies as plain text. An editor with unconfirmed script changes can also download a local JSON draft without media.
+
+Concurrent script edits use revision checks and a save-as-copy option. There is no automatic merging or simultaneous text editing.
 
 ## Reviewing a script
 

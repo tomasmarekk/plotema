@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo, useLayoutEffect } from "react"
 import { call, desktop, type TeamUser, type Failure } from "./api"
+import type { Translate } from "./i18n"
 import { uid, type Project } from "./model"
 import {
   snapshot,
@@ -19,6 +20,8 @@ import {
 export type { ReviewTarget } from "./reviewModel"
 
 interface Options {
+  readOnly?: boolean
+  onAccess?: import("./projectAccess").AccessCheck
   project: Project
   user?: TeamUser
   sceneId: string
@@ -34,12 +37,34 @@ type Update =
   | { action: "assign"; assignee: string }
   | { action: "prioritize"; priority: ReviewPriority }
   | { action: "reattach"; anchor: ReturnType<typeof anchorInput> }
-type Collection = Required<ReviewList>
+type Collection = Required<Omit<ReviewList, "access">>
 const empty: Thread[] = []
 const identityKey = "comment-author"
 export type Reviews = ReturnType<typeof useReviews>
 
-export function useReviews({ project, user, sceneId, visible, navigate, reveal, flush, reload }: Options) {
+// Recover only the writer's unsent text. Do not copy the quoted script,
+// old messages or any other author's comments into the download.
+export function unsentText(reviews: Pick<Reviews, "draft" | "replies">, t: Translate) {
+  const notes: string[] = []
+  if (reviews.draft?.body.trim()) notes.push(t("noteBody") + "\n" + reviews.draft.body)
+  for (const [id, body] of Object.entries(reviews.replies)) {
+    if (body.trim()) notes.push(t("noteReply") + " #" + id + "\n" + body)
+  }
+  return notes.join("\n\n")
+}
+
+export function useReviews({
+  project,
+  user,
+  sceneId,
+  visible,
+  navigate,
+  reveal,
+  flush,
+  reload,
+  onAccess,
+  readOnly,
+}: Options) {
   const { id } = project
   const [saved, setSaved] = useState<Collection>()
   const version = useRef(-1)
@@ -53,12 +78,22 @@ export function useReviews({ project, user, sceneId, visible, navigate, reveal, 
   const [replies, rewrite] = useState<Record<number, string>>({})
   const last = useRef<{ signature: string; requestId: string } | undefined>(undefined)
   const mutating = useRef(false)
+  const accessCheck = useRef(onAccess)
+  useLayoutEffect(() => {
+    accessCheck.current = onAccess
+    return () => {
+      accessCheck.current = undefined
+    }
+  }, [onAccess])
+  const sequence = useRef(0)
   const refresh = useCallback(async () => {
+    const request = ++sequence.current
     try {
       const next = await call<ReviewList>("reviewList", {
         id,
         since: version.current < 0 ? undefined : version.current,
       })
+      if (request === sequence.current && next.access) accessCheck.current?.(next.access)
       if (next.version < version.current) return
       version.current = next.version
       setSaved((prev) => {
@@ -71,16 +106,19 @@ export function useReviews({ project, user, sceneId, visible, navigate, reveal, 
       })
       warn(null)
     } catch (e) {
+      if (request !== sequence.current) return
+      if ((e as Failure)?.code === "forbidden") accessCheck.current?.(null)
       warn(e)
     }
   }, [id])
+  const managed = !!onAccess
   useEffect(() => {
     let stopped = false
     const tick = () => {
       if (!document.hidden && !stopped) void refresh()
     }
     tick()
-    const timer = window.setInterval(tick, visible ? 5000 : desktop ? 60000 : 20000)
+    const timer = window.setInterval(tick, visible ? 5000 : managed ? 8000 : desktop ? 60000 : 20000)
     document.addEventListener("visibilitychange", tick)
     window.addEventListener("online", tick)
     return () => {
@@ -89,7 +127,7 @@ export function useReviews({ project, user, sceneId, visible, navigate, reveal, 
       document.removeEventListener("visibilitychange", tick)
       window.removeEventListener("online", tick)
     }
-  }, [refresh, visible])
+  }, [refresh, visible, managed])
 
   const threads = saved?.threads ?? empty
   const counts = useMemo(() => {
@@ -227,7 +265,7 @@ export function useReviews({ project, user, sceneId, visible, navigate, reveal, 
     rename,
     project,
     sceneId,
-    readOnly: user?.role === "reviewer",
+    readOnly: readOnly || user?.role === "reviewer",
     visible,
     selected,
     view,

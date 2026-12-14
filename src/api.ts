@@ -2,8 +2,14 @@ import { invoke, isTauri } from "@tauri-apps/api/core"
 import type { Format } from "./model"
 
 export const desktop = isTauri()
-export type TeamUser = { username: string; displayName: string; role: "editor" | "reviewer" }
-export type Session = { authenticated: boolean; sourceAvailable: boolean; named?: boolean; user?: TeamUser }
+export type TeamUser = { username: string; displayName: string; role: "admin" | "editor" | "reviewer" }
+export type Session = {
+  authenticated: boolean
+  sourceAvailable: boolean
+  named?: boolean
+  managed?: boolean
+  user?: TeamUser
+}
 // Bind commands in this tab to the identity that opened the document. Another
 // tab may replace the shared cookie without replacing this tab's work.
 let actor: string | undefined

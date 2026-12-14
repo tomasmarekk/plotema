@@ -1,6 +1,9 @@
+import type { Access } from "./projectAccess"
+import type { TeamUser } from "./api"
+import { UserRoundCog } from "lucide-react"
 import { ReviewContext } from "./ReviewMark"
 import { ReviewPanel } from "./ReviewPanel"
-import { useReviews } from "./useReviews"
+import { useReviews, unsentText } from "./useReviews"
 import { displayOffset, selectedBlock, sceneAnchor, type ReviewTarget } from "./reviewModel"
 import { MessagesSquare, MessageSquarePlus } from "lucide-react"
 import { WorldContext, type OpenWorldTarget } from "./WorldLinks"
@@ -108,6 +111,8 @@ type Dialog =
   | "replace"
   | "newProject"
   | "library"
+  | "projectAccess"
+  | "leaveReviews"
   | "newScene"
   | "renameProject"
   | "rename"
@@ -121,6 +126,11 @@ type Dialog =
   | { kind: "choice"; value?: Choice; target?: string }
   | { kind: "character"; attach?: boolean; blockId?: string }
 type Props = {
+  managed?: {
+    access: Access
+    user: TeamUser
+    onAccess: (next: Access | null, local?: Project, comments?: string) => void
+  }
   initial: Project
   open: (p: Project | null) => void
   settings: Omit<ComponentProps<typeof Settings>, "close">
@@ -146,8 +156,11 @@ function loadLayout() {
   }
 }
 
+const ProjectAccessDialog = lazy(() =>
+  import("./ProjectAccessDialog").then((m) => ({ default: m.ProjectAccessDialog })),
+)
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
-export function Workspace({ initial, open, settings }: Props) {
+export function Workspace({ initial, open, settings, managed }: Props) {
   const t = useT()
   const { project, change, undo, canUndo, canRedo, flush, error, state } = useWorkspace(initial, () =>
     fail({ code: "staleEdit" }),
@@ -338,6 +351,14 @@ export function Workspace({ initial, open, settings }: Props) {
   function doAction(key: string) {
     switch (key) {
       case "library":
+        if (managed && unsentText(reviews, t)) setDialog("leaveReviews")
+        else if (managed)
+          void flush()
+            .then(() => open(null))
+            .catch(() => {})
+        else afterSave(key)
+        break
+      case "projectAccess":
       case "history":
       case "newProject":
         afterSave(key)
@@ -451,10 +472,16 @@ export function Workspace({ initial, open, settings }: Props) {
       }
     })
   }
+  function checkAccess(next: Access | null): void {
+    if (!managed || next === managed.access) return
+    if (next !== "owner" && dialog === "projectAccess") close()
+    managed.onAccess(next, state === "saved" ? undefined : project, unsentText(reviews, t))
+  }
   const reviews = useReviews({
     project,
     sceneId: scene.id,
     user: settings.user,
+    onAccess: managed ? checkAccess : undefined,
     visible: notesOpen,
     navigate: showPassage,
     reveal: revealNotes,
@@ -595,6 +622,7 @@ export function Workspace({ initial, open, settings }: Props) {
       [
         item("newProject", <FilePlus2 />),
         item("library", <FolderOpen />),
+        ...(managed?.access === "owner" ? [item("projectAccess", <UserRoundCog />)] : []),
         item("save", <Save />),
         item("history", <Clock />),
         item("translations", <Upload />),
@@ -699,6 +727,11 @@ export function Workspace({ initial, open, settings }: Props) {
                 {t(state)}
               </span>
               <i className="divider" />
+              {managed?.access === "owner" && (
+                <Icon label={t("projectAccess")} run={() => afterSave("projectAccess")}>
+                  <UserRoundCog />
+                </Icon>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -1119,6 +1152,31 @@ export function Workspace({ initial, open, settings }: Props) {
           go={go}
           close={() => play(undefined)}
         />
+      )}
+      {dialog === "leaveReviews" && (
+        <Popup
+          title={t("projects")}
+          button={t("open")}
+          danger
+          close={close}
+          submit={async () => {
+            await flush()
+            open(null)
+          }}
+        >
+          <p>{t("readerDiscard")}</p>
+        </Popup>
+      )}
+      {dialog === "projectAccess" && managed?.access === "owner" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <ProjectAccessDialog
+            id={id}
+            title={title}
+            user={managed.user}
+            close={close}
+            changed={checkAccess}
+          />
+        </Suspense>
       )}
       {dialog === "library" && <Library active={project} open={open} close={close} />}
       {typeof dialog === "object" && dialog.kind === "outline" && (

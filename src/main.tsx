@@ -12,6 +12,7 @@ import type { Project } from "./model"
 import "./style.css"
 import "./workspace.css"
 
+const ManagedStudio = lazy(() => import("./ManagedStudio").then((m) => ({ default: m.ManagedStudio })))
 const Reviewer = lazy(() => import("./Reviewer").then((m) => ({ default: m.Reviewer })))
 
 function SignIn({ again, done, auth }: { again: boolean; done: (s: Session) => void; auth: Session }) {
@@ -75,11 +76,19 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     try {
       fail(null)
       const s = next ?? (await session())
-      const sameUser = s.user?.username === auth?.user?.username && s.user?.role === auth?.user?.role
+      const sameUser =
+        s.managed === auth?.managed &&
+        s.user?.username === auth?.user?.username &&
+        s.user?.role === auth?.user?.role
       if (!sameUser) load(undefined)
       bindSession(s)
       authorize(s)
-      if (s.authenticated && s.user?.role !== "reviewer" && (!sameUser || initial === undefined))
+      if (
+        s.authenticated &&
+        !s.managed &&
+        s.user?.role !== "reviewer" &&
+        (!sameUser || initial === undefined)
+      )
         load(await initialProject())
     } catch (err) {
       fail(err)
@@ -105,7 +114,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
   return (
     <>
       {locked && <SignIn again={!!initial || !!auth.user} auth={auth} done={(s) => void connect(s)} />}
-      {auth?.user?.role === "reviewer" ? (
+      {auth?.user && (auth.managed || auth.user.role === "reviewer") ? (
         <div className="studio" inert={!!locked}>
           <Suspense
             fallback={
@@ -114,7 +123,15 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
               </div>
             }
           >
-            <Reviewer key={auth.user.username} user={auth.user} settings={settings} />
+            {auth.managed ? (
+              <ManagedStudio
+                key={auth.user.username + "/" + auth.user.role}
+                user={auth.user}
+                settings={settings}
+              />
+            ) : (
+              <Reviewer key={auth.user.username} user={auth.user} settings={settings} />
+            )}
           </Suspense>
         </div>
       ) : initial ? (

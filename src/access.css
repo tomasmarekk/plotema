@@ -1,0 +1,298 @@
+.project-desk {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  overflow: auto;
+}
+.project-desk .main-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  padding-inline: clamp(16px, 3vw, 44px);
+  font-size: 13px;
+}
+.project-desk .main-head small {
+  border-left: var(--hair);
+  padding-inline-start: 12px;
+}
+.project-desk > main {
+  display: block;
+  flex: none;
+  min-width: 0;
+  width: min(1136px, 100%);
+  margin-inline: auto;
+  padding: clamp(30px, 7vh, 76px) clamp(16px, 4vw, 48px) 36px;
+}
+.project-top {
+  gap: 14px;
+}
+.project-hint {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.project-notice,
+.access-notice {
+  background: var(--surface-secondary);
+  padding: 12px 15px;
+  border-radius: 10px;
+  border: var(--hair);
+  font-size: 13px;
+}
+.project-notice {
+  margin-top: 20px;
+}
+.project-tools {
+  margin-block: 30px 12px;
+}
+.project-tools .search {
+  width: min(330px, 100%);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.project-tools .search:focus-within {
+  box-shadow: 0 0 0 1px var(--accent-line);
+}
+.project-table {
+  border: var(--hair);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.project-table table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 13px;
+}
+.project-table :is(th, td) {
+  padding: 8px 12px;
+  vertical-align: middle;
+}
+.project-table th {
+  height: 39px;
+  background: var(--rail);
+  color: var(--muted);
+  font-size: 12px;
+}
+.project-table tr:not(:last-child) td {
+  border-bottom: var(--hair);
+}
+.project-table tbody tr:hover {
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+}
+.project-table .p-revision {
+  width: 114px;
+  font-variant-numeric: tabular-nums;
+}
+.project-table .p-access {
+  width: 136px;
+}
+.project-table .p-updatedAt {
+  width: 210px;
+}
+.project-table .p-actions {
+  width: 125px;
+}
+.project-table .p-actions .row {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.project-table :is(.p-revision, .p-updatedAt) {
+  color: var(--muted);
+}
+.project-table .project-link {
+  justify-content: flex-start;
+  display: flex;
+  width: 100%;
+  height: 36px;
+  min-width: 0;
+  gap: 12px;
+  padding-inline: 6px;
+  font-size: 14px;
+  font-weight: 550;
+  border-radius: 6px;
+}
+.project-link svg {
+  color: var(--muted);
+}
+.project-link:hover svg,
+.p-access [data-access="owner"] {
+  color: var(--accent-line);
+}
+.p-access [data-access="reviewer"] {
+  color: var(--secondary-text);
+}
+.project-pages {
+  margin-top: 14px;
+  justify-content: space-between;
+}
+.project-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 13px;
+  padding: 60px 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.access-project p {
+  font-size: 13px;
+  margin-top: 8px;
+}
+.access-project svg {
+  color: var(--accent-line);
+}
+.access-notice {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.people-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+}
+.people-picker[inert] {
+  opacity: 0.55;
+}
+.people-picker section h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 620;
+  margin: 0 0 4px;
+}
+.person-row {
+  display: flex;
+  gap: 8px;
+  min-height: 53px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: var(--hair);
+}
+.person-row:last-child {
+  border: 0;
+}
+.person-row[data-invalid="true"] .person-id strong {
+  color: var(--danger);
+}
+.person-row > svg {
+  color: var(--accent-line);
+}
+.person-id {
+  flex: 1;
+  min-width: 0;
+}
+.person-id strong {
+  display: block;
+  font-weight: 550;
+  font-size: 14px;
+}
+.person-id small {
+  font-size: 12px;
+}
+.person-row .role-menu {
+  min-width: 0;
+  gap: 6px;
+}
+.person-row .role-menu svg {
+  width: 13px;
+}
+.person-row .role-caption {
+  font-size: 13px;
+  color: var(--secondary-text);
+  padding-inline: 10px;
+}
+.role-pad {
+  width: 26px;
+}
+
+@media (max-width: 980px) {
+  .project-table .p-revision {
+    display: none;
+  }
+}
+@media (max-width: 780px) {
+  .project-table .p-updatedAt {
+    display: none;
+  }
+  .project-top {
+    justify-content: space-between;
+  }
+  .project-tools .search {
+    flex: 1 1 190px;
+  }
+}
+@media (max-width: 560px) {
+  .project-desk > main {
+    padding-block-start: 28px;
+  }
+  .project-top {
+    gap: 8px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .project-top > .spacer {
+    display: none;
+  }
+  .project-top > .row {
+    display: contents;
+  }
+  .project-top > .row > button {
+    justify-self: start;
+  }
+  .project-top > .row > button:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .project-top > .row > button:nth-child(2) {
+    justify-self: end;
+  }
+  .project-tools .search {
+    flex-basis: 100%;
+  }
+  .project-table :is(td, th) {
+    padding-inline: 5px;
+  }
+  .project-table .p-access {
+    width: 82px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .project-table .p-actions {
+    width: 96px;
+  }
+  .project-table .p-actions .row {
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .project-table .project-link {
+    white-space: normal;
+    height: auto;
+    min-height: 40px;
+    padding-inline: 4px;
+  }
+  .project-table .project-link span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .project-link svg {
+    display: none;
+  }
+  .person-row {
+    gap: 3px;
+  }
+  .role-pad {
+    width: 10px;
+  }
+  .person-row :is(.role-caption, .role-menu) {
+    padding-inline: 4px;
+  }
+  .project-desk .main-head small {
+    display: none;
+  }
+}

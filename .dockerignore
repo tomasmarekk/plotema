@@ -72,10 +72,12 @@
 !src/IssueReport.tsx
 !src/Library.tsx
 !src/Locations.tsx
+!src/ManagedStudio.tsx
 !src/OutlinePanel.tsx
 !src/Panels.tsx
 !src/PlayState.tsx
 !src/Production.tsx
+!src/ProjectAccessDialog.tsx
 !src/Readthrough.tsx
 !src/Review.tsx
 !src/ReviewMark.tsx
@@ -95,6 +97,7 @@
 !src/WorldNetwork.tsx
 !src/WorldTable.tsx
 !src/WorldTemplates.tsx
+!src/access.css
 !src/api.ts
 !src/assets.css
 !src/branches.css
@@ -120,6 +123,7 @@
 !src/outline.ts
 !src/play-state.css
 !src/production.css
+!src/projectAccess.ts
 !src/reading.css
 !src/reading.ts
 !src/review-panel.css
@@ -145,6 +149,7 @@
 !src/worldGrid.ts
 !src/worldHistory.ts
 !src/worldModel.ts
+!tests/accountServer.ts
 !tests/cast.test.mjs
 !tests/checks.spec.ts
 !tests/desktop.windows.mjs
@@ -154,7 +159,10 @@
 !tests/issueRoutes.test.mjs
 !tests/languages.test.mjs
 !tests/layout.test.mjs
+!tests/managedStudio.spec.ts
 !tests/outline.test.mjs
+!tests/projectAccess.spec.ts
+!tests/projectAccess.test.mjs
 !tests/reading.test.mjs
 !tests/reviews.spec.ts
 !tests/reviews.test.mjs

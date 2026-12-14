@@ -26,7 +26,8 @@ import {
   Settings2,
   X,
 } from "lucide-react"
-import { call, type TeamUser } from "./api"
+import type { Access, AccessCheck, Opened } from "./projectAccess"
+import { call, type TeamUser, type Failure } from "./api"
 import { Settings } from "./dialogs"
 import { failure, useT } from "./i18n"
 import { number, type Project, type Summary } from "./model"
@@ -36,26 +37,42 @@ import { sceneAnchor } from "./reviewModel"
 import { ReviewPanel } from "./ReviewPanel"
 import { choiceLabels, variableIndex } from "./stateModel"
 import { Icon, Menu, Popup } from "./ui"
-import { useReviews, type ReviewTarget } from "./useReviews"
+import { unsentText, useReviews, type ReviewTarget } from "./useReviews"
 import "./reviewer.css"
 
-type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
-type OpenProject = (id?: string) => void
+type Props = {
+  managed?: { initial: Project; onAccess: (next: Access | null, comments: string) => void; home: () => void }
+  user: TeamUser
+  settings: Omit<ComponentProps<typeof Settings>, "close">
+}
+const home = Symbol("projects")
+type Destination = string | typeof home
+type OpenProject = (id?: Destination) => void
 
-export function Reviewer({ user, settings }: Props) {
+export function Reviewer({ user, settings, managed }: Props) {
   const t = useT()
   const [projects, list] = useState<Summary[]>([])
-  const [project, read] = useState<Project>()
+  const [project, read] = useState<Project | undefined>(managed?.initial)
   const [error, fail] = useState<unknown>()
-  const [busy, wait] = useState(true)
+  const [busy, wait] = useState(!managed)
   const [preferences, configure] = useState(false)
   const request = useRef(0)
+  const unsent = useRef("")
+  const checkAccess: AccessCheck = (next) => managed?.onAccess(next, unsent.current)
 
-  async function load(id?: string) {
+  async function load(id?: Destination) {
+    if (id === home) return managed?.home()
     const token = ++request.current
     fail(undefined)
     wait(true)
     try {
+      if (managed) {
+        const next = await call<Opened>("openProject", { id: managed.initial.id })
+        if (request.current !== token) return
+        if (next.access === "reviewer") read(next.project)
+        else checkAccess(next.access)
+        return
+      }
       const available = await call<Summary[]>("list")
       if (request.current !== token) return
       list(available)
@@ -66,13 +83,16 @@ export function Reviewer({ user, settings }: Props) {
       const next = await call<Project>("get", { id: target })
       if (request.current === token) read(next)
     } catch (e) {
-      if (request.current === token) fail(e)
+      if (request.current === token) {
+        if (managed && (e as Failure)?.code === "forbidden") checkAccess(null)
+        else fail(e)
+      }
     } finally {
       if (request.current === token) wait(false)
     }
   }
   useEffect(() => {
-    void load()
+    if (!managed) void load()
     return () => {
       request.current++
     }
@@ -86,20 +106,34 @@ export function Reviewer({ user, settings }: Props) {
             <img src="/plotema.svg" alt="" width="26" />
             <strong>Plotema</strong>
           </div>
-          <Menu
-            label={t("projects")}
-            style="reviewer-project"
-            select={open}
-            items={projects.map((p) => ({
-              id: p.id,
-              label: p.title + " · " + t("revision") + " " + p.revision,
-              icon: p.id === project?.id ? <Check /> : <BookOpen />,
-              disabled: busy || locked || p.id === project?.id,
-            }))}
-          >
-            <span className="ellipsis">{project?.title ?? t("projects")}</span>
-            <ChevronDown />
-          </Menu>
+          {managed ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="reviewer-project"
+              aria-label={t("projects")}
+              isDisabled={busy || locked}
+              onPress={() => open(home)}
+            >
+              <ChevronLeft />
+              <span className="ellipsis">{project?.title}</span>
+            </Button>
+          ) : (
+            <Menu
+              label={t("projects")}
+              style="reviewer-project"
+              select={open}
+              items={projects.map((p) => ({
+                id: p.id,
+                label: p.title + " · " + t("revision") + " " + p.revision,
+                icon: p.id === project?.id ? <Check /> : <BookOpen />,
+                disabled: busy || locked || p.id === project?.id,
+              }))}
+            >
+              <span className="ellipsis">{project?.title ?? t("projects")}</span>
+              <ChevronDown />
+            </Menu>
+          )}
           {project && (
             <span className="reviewer-version" title={t("revision") + " " + project.revision}>
               {t("revision")} {project.revision}
@@ -131,7 +165,16 @@ export function Reviewer({ user, settings }: Props) {
   return (
     <div className="reviewer">
       {project ? (
-        <ReviewDesk key={project.id} project={project} user={user} header={header} load={load} busy={busy} />
+        <ReviewDesk
+          key={project.id}
+          project={project}
+          user={user}
+          onAccess={managed ? checkAccess : undefined}
+          unsent={unsent}
+          header={header}
+          load={load}
+          busy={busy}
+        />
       ) : (
         <>
           {header((id) => void load(id))}
@@ -310,6 +353,8 @@ function selectedText(host: HTMLElement, sceneId: string): ReviewTarget | undefi
 }
 
 function ReviewDesk({
+  unsent,
+  onAccess,
   project,
   user,
   header,
@@ -318,15 +363,17 @@ function ReviewDesk({
 }: {
   project: Project
   user: TeamUser
+  onAccess?: AccessCheck
+  unsent: { current: string }
   header: (open: OpenProject, locked: boolean) => ReactNode
-  load: (id: string) => Promise<void>
+  load: (id: Destination) => Promise<void>
   busy: boolean
 }) {
   const t = useT()
   const [target, focus] = useState(() => sceneAnchor(project.scenes[0].id))
   const [panel, show] = useState<"script" | "scenes" | "reviews">("script")
   const [narrow, resize] = useState(() => matchMedia("(max-width: 860px)").matches)
-  const [pending, confirm] = useState<string>()
+  const [pending, confirm] = useState<Destination>()
   const [selection, highlight] = useState<ReviewTarget>()
   const page = useRef<HTMLElement>(null)
   const scrolled = useRef<ReviewTarget | undefined>(undefined)
@@ -345,6 +392,8 @@ function ReviewDesk({
   const scene = scenes[index]
   const blocks = useMemo(() => readingBlocks(scene.blocks), [scene])
   const reviews = useReviews({
+    onAccess,
+    readOnly: true,
     project,
     user,
     sceneId: scene.id,
@@ -356,13 +405,16 @@ function ReviewDesk({
     reveal: () => show("reviews"),
     reload: () => load(project.id),
   })
+  useLayoutEffect(() => {
+    unsent.current = unsentText(reviews, t)
+  }, [reviews.draft, reviews.replies, t, unsent])
   const current = reviews.current?.jump
   const dirty = !!reviews.draft || Object.values(reviews.replies).some((body) => body.trim())
   const refresh = () => {
     void reviews.refresh()
     void load(project.id)
   }
-  function open(id?: string) {
+  function open(id?: Destination) {
     if (busy || reviews.busy) return
     if (!id || id === project.id) refresh()
     else if (dirty) confirm(id)

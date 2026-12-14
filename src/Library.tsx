@@ -23,7 +23,6 @@ export function Library({
   const [archived, toggle] = useState(false)
   const [list, setList] = useState<Summary[]>()
   const [error, setError] = useState<unknown>()
-  const [file, setFile] = useState<File>()
   const [pending, setPending] = useState(false)
   useEffect(() => {
     let cancelled = false
@@ -58,38 +57,7 @@ export function Library({
         close={() => set(undefined)}
       />
     )
-  if (dialog === "import")
-    return (
-      <Popup
-        title={t("import")}
-        button={t("import")}
-        disabled={!file}
-        close={() => set(undefined)}
-        submit={async () => {
-          if (!file) return
-          const format = file.name.split(".").pop()?.toLowerCase()
-          if (format === "plotema") return save(await importBundle(file))
-          if (!["fountain", "json", "fdx"].includes(format ?? "") || file.size > 8 * 1024 * 1024)
-            throw { code: "importError" }
-          await save(
-            await call<Project>("import", {
-              text: await file.text(),
-              format,
-              title: file.name.replace(/\.[^.]*$/, ""),
-            }),
-          )
-        }}
-      >
-        <p>{t("importHint")}</p>
-        <small>.plotema · {t("projectBundle")}</small>
-        <Input
-          type="file"
-          accept=".plotema,.json,.fountain,.fdx"
-          aria-label={t("chooseFile")}
-          onChange={(e) => setFile(e.target.files?.[0])}
-        />
-      </Popup>
-    )
+  if (dialog === "import") return <ImportProject save={save} close={() => set(undefined)} />
   if (dialog)
     return (
       <Popup
@@ -116,13 +84,7 @@ export function Library({
           <Plus />
           {t("newProject")}
         </Button>
-        <Button
-          variant="secondary"
-          onPress={() => {
-            setFile(undefined)
-            set("import")
-          }}
-        >
+        <Button variant="secondary" onPress={() => set("import")}>
           <Upload />
           {t("import")}
         </Button>
@@ -197,6 +159,48 @@ export function Library({
           {t("example")}
         </Button>
       )}
+    </Popup>
+  )
+}
+
+export function ImportProject({
+  save,
+  close,
+}: {
+  save: (project: Project) => Promise<void>
+  close: () => void
+}) {
+  const t = useT()
+  const [file, setFile] = useState<File>()
+  return (
+    <Popup
+      title={t("import")}
+      button={t("import")}
+      disabled={!file}
+      close={close}
+      submit={async () => {
+        if (!file) return
+        const format = file.name.split(".").pop()?.toLowerCase()
+        if (format === "plotema") return save(await importBundle(file))
+        if (!["fountain", "json", "fdx"].includes(format ?? "") || file.size > 8 * 1024 * 1024)
+          throw { code: "importError" }
+        await save(
+          await call<Project>("import", {
+            text: await file.text(),
+            format,
+            title: file.name.replace(/\.[^.]*$/, ""),
+          }),
+        )
+      }}
+    >
+      <p>{t("importHint")}</p>
+      <small>.plotema · {t("projectBundle")}</small>
+      <Input
+        type="file"
+        accept=".plotema,.json,.fountain,.fdx"
+        aria-label={t("chooseFile")}
+        onChange={(e) => setFile(e.target.files?.[0])}
+      />
     </Popup>
   )
 }

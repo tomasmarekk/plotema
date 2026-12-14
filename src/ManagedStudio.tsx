@@ -1,0 +1,532 @@
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
+import { Button, Input, Pagination, Spinner, Table } from "@heroui/react"
+import {
+  Archive,
+  ArchiveRestore,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Copy,
+  Folder,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  Upload,
+  Users,
+  X,
+} from "lucide-react"
+import { call, download, type TeamUser } from "./api"
+import { Settings, NameDialog } from "./dialogs"
+import { example } from "./example"
+import { failure, Language, useGridLabels, useT, type Key } from "./i18n"
+import { ImportProject } from "./Library"
+import { asCopy, makeProject, type Project } from "./model"
+import { roleKey, type Access, type Entry, type Opened } from "./projectAccess"
+import { ProjectAccessDialog } from "./ProjectAccessDialog"
+import { Reviewer } from "./Reviewer"
+import { Icon, Menu, Popup } from "./ui"
+import { Workspace } from "./Workspace"
+import "./access.css"
+
+type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
+type View = Opened & { instance: number }
+type Board = { view?: View; notice?: Key; recovery?: Project; comments?: string }
+
+export function ManagedStudio({ user, settings }: Props) {
+  const t = useT()
+  const counter = useRef(0)
+  const [{ view, notice, recovery, comments }, set] = useState<Board>({})
+  useEffect(() => {
+    if (!recovery && !comments) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [recovery, comments])
+  function enter(next: Opened) {
+    set({ view: { ...next, instance: ++counter.current } })
+  }
+  if (!view)
+    return (
+      <>
+        <Projects user={user} settings={settings} enter={enter} notice={notice} dismiss={() => set({})} />
+        {comments ? (
+          <Popup
+            title={t("accessChanged")}
+            button={t("accessNotes")}
+            close={() => set({ notice, recovery })}
+            submit={async () => {
+              await download(t("notePanel"), "txt", comments)
+              set({ notice, recovery })
+            }}
+          >
+            <p>{t("accessNotesHint")}</p>
+          </Popup>
+        ) : (
+          recovery && (
+            <Popup
+              title={t("accessChanged")}
+              button={t("accessDownload")}
+              close={() => set({ notice })}
+              submit={async () => {
+                await download(recovery.title, "json", JSON.stringify(recovery))
+                set({ notice })
+              }}
+            >
+              <p>{t("accessRecover")}</p>
+            </Popup>
+          )
+        )}
+      </>
+    )
+  const { project, access, instance } = view
+  function check(next: Access | null, local?: Project, notes?: string) {
+    set((previous) => {
+      const current = previous.view
+      if (current?.instance !== instance || current.access === next) return previous
+      if (next && current.access !== "reviewer" && next !== "reviewer")
+        return { view: { ...current, access: next } }
+      return { notice: next ? "accessChanged" : "forbidden", recovery: local, comments: notes }
+    })
+  }
+  if (access === "reviewer")
+    return (
+      <Reviewer
+        key={instance}
+        user={user}
+        settings={settings}
+        managed={{
+          initial: project,
+          onAccess: (next, notes) => check(next, undefined, notes),
+          home: () => set({}),
+        }}
+      />
+    )
+  return (
+    <Workspace
+      key={instance}
+      initial={project}
+      settings={settings}
+      open={(p) => (p ? enter({ project: p, access: p.id === project.id ? access : "owner" }) : set({}))}
+      managed={{ access, user, onAccess: check }}
+    />
+  )
+}
+
+type Dialog = "new" | "import" | "settings" | { kind: "share" | "archive"; entry: Entry }
+type Filter = "all" | Access
+const filters: Filter[] = ["all", "owner", "editor", "reviewer"]
+const pageSize = 30
+const columns = [
+  ["title", "projectName"],
+  ["access", "accessRole"],
+  ["revision", "revision"],
+  ["updatedAt", "accessUpdated"],
+] as const
+type Sort = { column: (typeof columns)[number][0]; direction: "ascending" | "descending" }
+function Projects({
+  user,
+  settings,
+  enter,
+  notice,
+  dismiss,
+}: Props & { enter: (next: Opened) => void; notice?: Key; dismiss: () => void }) {
+  const t = useT()
+  const locale = useContext(Language)
+  const grid = useGridLabels()
+  const writing = user.role !== "reviewer"
+  const [dialog, show] = useState<Dialog>()
+  const [archive, archived] = useState(false)
+  const [entries, list] = useState<Entry[]>()
+  const [query, search] = useState("")
+  const [filter, select] = useState<Filter>("all")
+  const [sort, order] = useState<Sort>({ column: "updatedAt", direction: "descending" })
+  const [page, go] = useState(0)
+  const [error, fail] = useState<unknown>()
+  const [pending, wait] = useState(false)
+  const [reload, retry] = useState(0)
+  const refresh = () => retry((x) => x + 1)
+  const close = () => show(undefined)
+  const label = (value: Filter) => t(value === "all" ? "all" : roleKey[value])
+  useEffect(() => {
+    let cancelled = false
+    let token = 0
+    const load = async () => {
+      const current = ++token
+      try {
+        const data = await call<Entry[]>("list", { archived: archive })
+        if (!cancelled && current === token) list(data)
+      } catch (e) {
+        if (!cancelled && current === token) fail(e)
+      }
+    }
+    const focus = () => {
+      if (!document.hidden) void load()
+    }
+    const timer = window.setInterval(focus, 30000)
+    document.addEventListener("visibilitychange", focus)
+    void load()
+    return () => {
+      cancelled = true
+      document.removeEventListener("visibilitychange", focus)
+      window.clearInterval(timer)
+    }
+  }, [archive, reload])
+  const visible = useMemo(() => {
+    const text = query.toLocaleLowerCase().trim()
+    const { column, direction } = sort
+    const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" })
+    return (entries ?? [])
+      .filter((p) => (filter === "all" || p.access === filter) && p.title.toLocaleLowerCase().includes(text))
+      .sort((a, b) => {
+        const result =
+          column === "revision" || column === "updatedAt"
+            ? a[column] - b[column]
+            : collator.compare(
+                column === "access" ? label(a.access) : a.title,
+                column === "access" ? label(b.access) : b.title,
+              )
+        return (direction === "ascending" ? result : -result) || collator.compare(a.title, b.title)
+      })
+  }, [entries, filter, query, sort, locale])
+  const pageIndex = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1))
+  const start = pageIndex * pageSize
+  const items = visible.slice(start, start + pageSize)
+  const dates = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
+    [locale],
+  )
+  const save = async (project: Project) =>
+    enter({ project: await call<Project>("save", { project }), access: "owner" })
+  const run = async (task: () => Promise<void>) => {
+    if (pending) return
+    wait(true)
+    fail(null)
+    try {
+      await task()
+    } catch (e) {
+      fail(e)
+      refresh()
+    } finally {
+      wait(false)
+    }
+  }
+  const open = (p: Entry) =>
+    void run(async () => {
+      if (archive) {
+        await call("unarchive", { id: p.id, revision: p.revision })
+      }
+      enter(await call<Opened>("openProject", { id: p.id }))
+    })
+  const sample = () => {
+    const p = example()
+    return save(
+      asCopy(p, entries?.some((v) => v.title === p.title) ? p.title + " – " + t("copyTitle") : p.title),
+    )
+  }
+  const canFilterByRole = user.role === "editor"
+  const screen = t(archive ? "archived" : "projects")
+  return (
+    <div className="project-desk">
+      <header className="main-head">
+        <div className="brand row">
+          <img src="/plotema.svg" width="26" alt="" />
+          <strong>Plotema</strong>
+        </div>
+        <span className="spacer" />
+        <span className="ellipsis" title={"@" + user.username}>
+          {user.displayName}
+        </span>
+        <small>{t(roleKey[user.role])}</small>
+        <Icon label={t("settings")} run={() => show("settings")}>
+          <Settings2 />
+        </Icon>
+      </header>
+      <main>
+        <div className="row wrap project-top">
+          <h1>{screen}</h1>
+          <span className="spacer" />
+          {writing && !archive && (
+            <div className="row wrap">
+              <Button size="sm" isDisabled={pending} variant="ghost" onPress={() => void run(sample)}>
+                <BookOpen />
+                {t("example")}
+              </Button>
+              <Button size="sm" isDisabled={pending} variant="tertiary" onPress={() => show("import")}>
+                <Upload />
+                {t("import")}
+              </Button>
+              <Button size="sm" isDisabled={pending} onPress={() => show("new")}>
+                <Plus />
+                {t("newProject")}
+              </Button>
+            </div>
+          )}
+        </div>
+        {writing && !archive && <p className="project-hint">{t("accessPrivate")}</p>}
+        {notice && (
+          <div className="row spread project-notice" role="status">
+            {t(notice)}
+            <Icon label={t("close")} run={dismiss}>
+              <X />
+            </Icon>
+          </div>
+        )}
+        <div className="row wrap project-tools">
+          <div className="search row">
+            <Search size={16} />
+            <Input
+              aria-label={t("accessSearch")}
+              placeholder={t("accessSearch")}
+              value={query}
+              onChange={(e) => {
+                search(e.target.value)
+                go(0)
+              }}
+            />
+            {query && (
+              <Icon
+                label={t("clear")}
+                run={() => {
+                  search("")
+                  go(0)
+                }}
+              >
+                <X />
+              </Icon>
+            )}
+          </div>
+          {canFilterByRole && !archive && (
+            <Menu
+              label={t("accessRole")}
+              select={(key) => {
+                select(key as Filter)
+                go(0)
+              }}
+              items={filters.map((f) => ({
+                id: f,
+                label: label(f),
+                icon: f === filter ? <Check /> : undefined,
+              }))}
+            >
+              {label(filter)}
+              <ChevronDown />
+            </Menu>
+          )}
+          <span className="spacer" />
+          {writing && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={pending}
+              onPress={() => {
+                list(undefined)
+                archived(!archive)
+                search("")
+                select("all")
+                go(0)
+                fail(null)
+              }}
+            >
+              {archive ? <FolderOpen /> : <Archive />}
+              {t(archive ? "projects" : "archived")}
+            </Button>
+          )}
+          <Icon
+            label={t("accessRefresh")}
+            disabled={pending}
+            run={() => {
+              fail(null)
+              refresh()
+            }}
+          >
+            <RefreshCw />
+          </Icon>
+        </div>
+        {!!error && <p role="alert">{failure(t, error)}</p>}
+        {!entries && !error && <Spinner aria-label={t("loading")} />}
+        {entries && (
+          <Table className="project-table" variant="secondary">
+            <Table.ScrollContainer>
+              <Table.Content
+                aria-label={screen}
+                sortDescriptor={sort}
+                onSortChange={(s) => {
+                  order({ column: s.column as Sort["column"], direction: s.direction })
+                  go(0)
+                }}
+              >
+                <Table.Header>
+                  {columns.map(([key, name]) => (
+                    <Table.Column
+                      key={key}
+                      id={key}
+                      allowsSorting
+                      isRowHeader={key === "title"}
+                      className={"p-" + key}
+                    >
+                      {({ sortDirection }) => (
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>
+                          {t(name)}
+                        </Table.SortableColumnHeader>
+                      )}
+                    </Table.Column>
+                  ))}
+                  <Table.Column id="actions" aria-label={t("accessActions")} className="p-actions" />
+                </Table.Header>
+                <Table.Body
+                  renderEmptyState={() => (
+                    <div className="project-empty">
+                      <FolderOpen size={29} />
+                      <p>
+                        {t(
+                          query || filter !== "all"
+                            ? "noResults"
+                            : archive
+                              ? "empty"
+                              : writing
+                                ? "noProjects"
+                                : "readerNoProjects",
+                        )}
+                      </p>
+                    </div>
+                  )}
+                >
+                  {items.map((p) => (
+                    <Table.Row key={p.id} id={p.id} textValue={p.title}>
+                      <Table.Cell className="p-title">
+                        <Button
+                          variant="ghost"
+                          className="project-link"
+                          isDisabled={pending}
+                          aria-label={archive ? t("unarchive") + " · " + p.title : p.title}
+                          onPress={() => open(p)}
+                        >
+                          {archive ? <ArchiveRestore /> : <Folder />}
+                          <span className="ellipsis" title={p.title}>
+                            {p.title}
+                          </span>
+                        </Button>
+                      </Table.Cell>
+                      <Table.Cell className="p-access">
+                        <span data-access={p.access}>{label(p.access)}</span>
+                      </Table.Cell>
+                      <Table.Cell className="p-revision">{p.revision}</Table.Cell>
+                      <Table.Cell className="p-updatedAt">{dates.format(p.updatedAt)}</Table.Cell>
+                      <Table.Cell className="p-actions">
+                        <div className="row">
+                          {p.access === "owner" && (
+                            <Icon
+                              label={t("projectAccess") + " · " + p.title}
+                              disabled={pending}
+                              run={() => show({ kind: "share", entry: p })}
+                            >
+                              <Users />
+                            </Icon>
+                          )}
+                          {!archive && p.access !== "reviewer" && (
+                            <Icon
+                              label={t("duplicate") + " · " + p.title}
+                              disabled={pending}
+                              run={() =>
+                                void run(async () =>
+                                  save(
+                                    asCopy(
+                                      await call<Project>("get", { id: p.id }),
+                                      p.title + " – " + t("copyTitle"),
+                                    ),
+                                  ),
+                                )
+                              }
+                            >
+                              <Copy />
+                            </Icon>
+                          )}
+                          {!archive && p.access === "owner" && (
+                            <Icon
+                              label={t("archive") + " · " + p.title}
+                              disabled={pending}
+                              run={() => show({ kind: "archive", entry: p })}
+                            >
+                              <Archive />
+                            </Icon>
+                          )}
+                        </div>
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table.Content>
+            </Table.ScrollContainer>
+          </Table>
+        )}
+        {!!visible.length && (
+          <Pagination aria-label={screen} className="project-pages" size="sm">
+            <Pagination.Summary aria-live="polite">
+              {start + 1}–{start + items.length} / {visible.length}
+            </Pagination.Summary>
+            {visible.length > pageSize && (
+              <Pagination.Content>
+                <Pagination.Item>
+                  <Pagination.Previous
+                    aria-label={grid("previous")}
+                    isDisabled={!pageIndex}
+                    onPress={() => go(pageIndex - 1)}
+                  >
+                    <Pagination.PreviousIcon />
+                  </Pagination.Previous>
+                </Pagination.Item>
+                <Pagination.Item>
+                  <Pagination.Next
+                    aria-label={grid("next")}
+                    isDisabled={start + items.length >= visible.length}
+                    onPress={() => go(pageIndex + 1)}
+                  >
+                    <Pagination.NextIcon />
+                  </Pagination.Next>
+                </Pagination.Item>
+              </Pagination.Content>
+            )}
+          </Pagination>
+        )}
+      </main>
+      {dialog === "settings" && <Settings {...settings} close={close} />}
+      {dialog === "new" && (
+        <NameDialog
+          title={t("newProject")}
+          save={(title) => save(makeProject(title, t("scene") + " 1"))}
+          close={close}
+        />
+      )}
+      {dialog === "import" && <ImportProject save={save} close={close} />}
+      {typeof dialog === "object" &&
+        (dialog.kind === "share" ? (
+          <ProjectAccessDialog
+            id={dialog.entry.id}
+            title={dialog.entry.title}
+            user={user}
+            close={close}
+            changed={refresh}
+          />
+        ) : (
+          <Popup
+            title={t("archive")}
+            close={close}
+            button={t("archive")}
+            submit={async () => {
+              await call("archive", { id: dialog.entry.id, revision: dialog.entry.revision })
+              close()
+              refresh()
+            }}
+          >
+            <b>{dialog.entry.title}</b>
+            {t("archiveHint")}
+          </Popup>
+        ))}
+    </div>
+  )
+}

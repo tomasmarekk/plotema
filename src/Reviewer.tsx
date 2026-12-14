@@ -30,7 +30,7 @@ import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { call, type TeamUser, type Failure } from "./api"
 import { Settings } from "./dialogs"
 import { failure, useT } from "./i18n"
-import { number, type Project, type Summary } from "./model"
+import { number, sceneLabel, type Project, type Summary } from "./model"
 import { groupIndex, outlineTree } from "./outline"
 import { readingBlocks } from "./reading"
 import { sceneAnchor } from "./reviewModel"
@@ -224,7 +224,9 @@ function SceneList({
     project.scenes.forEach((s, i) => {
       if (
         !text ||
-        [number(i), sections[i], s.title, s.heading].some((v) => v?.toLocaleLowerCase().includes(text)) ||
+        [number(i), s.productionNumber, sections[i], s.title, s.heading].some((v) =>
+          v?.toLocaleLowerCase().includes(text),
+        ) ||
         s.blocks.some(
           (b) =>
             b.text.toLocaleLowerCase().includes(text) ||
@@ -288,7 +290,7 @@ function SceneList({
                 aria-current={index === i}
                 onPress={() => choose(i)}
               >
-                <span className="ordinal">{number(i)}</span>
+                <span className="ordinal">{sceneLabel(scene, i)}</span>
                 <span className="ellipsis">{scene.title}</span>
                 {scene.choices.length > 0 && <GitBranch aria-label={t("choices")} />}
               </Button>
@@ -573,7 +575,9 @@ function ReviewDesk({
           <main className="reviewer-page" ref={page} tabIndex={0} aria-label={t("script")}>
             <article>
               <div className="reviewer-location">
-                {[sections[index], t("scene") + " " + number(index)].filter(Boolean).join("  /  ")}
+                {[sections[index], t("scene") + " " + sceneLabel(scenes[index], index)]
+                  .filter(Boolean)
+                  .join("  /  ")}
               </div>
               <section
                 className="reviewer-heading"
@@ -630,7 +634,11 @@ function ReviewDesk({
                         >
                           <span>{choice.label || t("continue")}</span>
                           <ArrowRight />
-                          <span>{next === undefined ? "—" : number(next) + "  " + scenes[next].title}</span>
+                          <span>
+                            {next === undefined
+                              ? "—"
+                              : sceneLabel(scenes[next], next) + "  " + scenes[next].title}
+                          </span>
                         </Button>
                         {condition && (
                           <small>

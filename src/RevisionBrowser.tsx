@@ -15,7 +15,7 @@ import {
 import { useT, failure, Language } from "./i18n"
 import { call } from "./api"
 import { Icon, Menu, Popup } from "./ui"
-import { type Project, number } from "./model"
+import { type Project, sceneLabel } from "./model"
 import { RevisionImpact } from "./RevisionImpact"
 import { Comparison } from "./MergeSummary"
 import { Windowed } from "./Windowed"
@@ -460,7 +460,7 @@ function Preview({ project }: { project: Project }) {
         {(s, i) => (
           <div key={s.id}>
             <strong>
-              {number(i)} · {s.title}
+              {sceneLabel(s, i)} · {s.title}
             </strong>
             {s.heading && <p>{s.heading}</p>}
             <Windowed items={s.blocks} size={18} label={t("lines")}>

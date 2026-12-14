@@ -118,6 +118,7 @@ export function filterLines(
       [
         row.id,
         row.scene.title,
+        row.scene.productionNumber,
         row.scene.section,
         row.speaker?.name,
         row.listener?.name,

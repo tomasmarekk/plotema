@@ -1,20 +1,58 @@
 import { sceneStart, groupIndex, outlineTree } from "./outline.ts"
 import type { Key, Translate } from "./i18n"
-import type { Project, Variable } from "./model"
+import type { Project, Scene, Variable } from "./model"
 import { types, valueLabel, variableIndex } from "./stateModel.ts"
 import { worldHistory } from "./worldHistory.ts"
 import { lineKinds } from "./lineFields.ts"
+import { titleFields, titleKeys } from "./screenplaySetup.ts"
+
+function sceneChanges(before: Scene | undefined, scene: Scene, t: Translate) {
+  const details = [scene.title]
+  const change = (key: Key, a: string, b: string) => {
+    if (a !== b) details.push(t(key) + " " + (before ? a + " → " : "") + b)
+  }
+  const flag = (value?: boolean) => t(value ? "onValue" : "offValue")
+  change(
+    "spNumber",
+    before?.productionNumber ?? t("spUnassigned"),
+    scene.productionNumber ?? t("spUnassigned"),
+  )
+  change("spOmitted", flag(before?.omitted), flag(scene.omitted))
+  change("spBreak", flag(before?.pageBreakBefore), flag(scene.pageBreakBefore))
+  const removed: number[] = [],
+    added: number[] = []
+  for (let i = 0; i < Math.max(before?.blocks.length ?? 0, scene.blocks.length); i++) {
+    const old = !!before?.blocks[i]?.pageBreakBefore
+    if (old !== !!scene.blocks[i]?.pageBreakBefore) (old ? removed : added).push(i + 1)
+  }
+  const positions = (list: number[]) =>
+    list.length
+      ? list.slice(0, 8).join(", ") + (list.length > 8 ? " … +" + (list.length - 8) : "")
+      : t("none")
+  change("spManual", positions(removed), positions(added))
+  return details.join(" · ")
+}
 
 export function projectChanges(a: Project, b: Project, t: Translate) {
   const previous = new Map(a.scenes.map((s, i) => [s.id, { s, i }]))
   const rows: { key: Key; name: string }[] = []
+  // Identify the affected credits without putting contact details into the outline summary.
+  for (const field of titleFields) {
+    const previous = a.titlePage?.[field] ?? "",
+      current = b.titlePage?.[field] ?? ""
+    if (previous !== current)
+      rows.push({
+        key: !previous ? "added" : !current ? "removed" : "edited",
+        name: t("spTitlePage") + " · " + t(field === "notes" ? "notes" : titleKeys[field]),
+      })
+  }
   b.scenes.forEach((s, i) => {
     const from = previous.get(s.id)
     if (!from || i !== from.i || JSON.stringify(s) !== JSON.stringify(from.s))
-      rows.push({ key: from ? "edited" : "added", name: s.title })
+      rows.push({ key: from ? "edited" : "added", name: sceneChanges(from?.s, s, t) })
     previous.delete(s.id)
   })
-  for (const { s } of previous.values()) rows.push({ key: "removed", name: s.title })
+  for (const { s } of previous.values()) rows.push({ key: "removed", name: sceneChanges(undefined, s, t) })
   const variables = variableIndex(a.variables)
   const domain = (v: Variable) =>
     v.kind === "number"

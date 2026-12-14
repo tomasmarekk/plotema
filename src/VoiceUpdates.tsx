@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { Checkbox, Label } from "@heroui/react"
 import { ArrowRight } from "lucide-react"
+import { sceneLabel } from "./model"
 import type { Failure } from "./api"
 import { useGridLabels, useT } from "./i18n"
 import { voiceUpdates, type RecordingIndex, type Session } from "./recordingModel"
@@ -92,7 +93,7 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
                   <Label className="rec-update">
                     <span className="row wrap">
                       <small className="ellipsis">
-                        {t("scene")} {line.sceneIndex + 1} · {line.scene.title}
+                        {t("scene")} {sceneLabel(line.scene, line.sceneIndex)} · {line.scene.title}
                       </small>
                       <span className="spacer" />
                       <small>{t(before)}</small>

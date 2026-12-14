@@ -259,7 +259,12 @@ export function cueMatches(
     if (scope === "incoming" && !prior?.has(c.scene.id)) continue
     const line = wording(c.block, locale)
     if (!line) continue
-    if (!text || [c.id, c.scene.title, c.speaker?.name, line].some((v) => v?.toLowerCase().includes(text)))
+    if (
+      !text ||
+      [c.id, c.scene.productionNumber, c.scene.title, c.speaker?.name, line].some((v) =>
+        v?.toLowerCase().includes(text),
+      )
+    )
       rows.push(c)
   }
   return rows

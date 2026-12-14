@@ -48,11 +48,19 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
     : request<T>("call", { action, payload, username: actor })
 }
 
-export async function download(title: string, format: Format | "txt" | "plotema" | "html", content: string) {
+export async function download(
+  title: string,
+  format: Format | "txt" | "plotema" | "html" | "pdf",
+  content: string,
+) {
   const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
   if (desktop) return invoke<boolean>("download", { filename, content })
   const link = document.createElement("a")
-  link.href = URL.createObjectURL(new Blob([content], { type: "application/octet-stream" }))
+  const blob =
+    format === "pdf"
+      ? new Blob([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], { type: "application/pdf" })
+      : new Blob([content], { type: "application/octet-stream" })
+  link.href = URL.createObjectURL(blob)
   link.download = filename
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)

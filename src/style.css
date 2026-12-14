@@ -264,6 +264,19 @@ button.scene-link.selected {
   font-size: 12px;
   color: var(--muted);
 }
+.scene-link .ordinal,
+.arc-head-tools small,
+.graph-index {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-destination span {
+  max-width: 42px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .scene-link .ellipsis {
   text-align: left;
   flex: 1;
@@ -703,45 +716,6 @@ footer i {
   width: 36px;
   height: 36px;
 }
-.print {
-  display: none;
-}
-@media print {
-  @page {
-    margin: 22mm;
-  }
-  body:has(.print),
-  body:has(.print) #root,
-  body:has(.print) .studio {
-    display: block !important;
-    overflow: visible !important;
-    height: auto !important;
-    background: white !important;
-    color: black !important;
-  }
-  body:has(.print) > :not(#root),
-  .studio:has(.print) > :not(.print) {
-    display: none !important;
-  }
-  .print {
-    display: block;
-    --foreground: black;
-    --ink: black;
-    --size: 12pt;
-    --script: "Courier Prime", monospace;
-  }
-  .print h1 {
-    text-align: center;
-    margin-bottom: 2cm;
-  }
-  .print .paragraph {
-    break-inside: avoid;
-  }
-  .print strong {
-    break-after: avoid;
-  }
-}
-
 /* Keep drafts mounted while an expired session is locked. */
 body:has(.session-lock) :is(.studio, .modal__backdrop:not(:has(.session-lock))) {
   visibility: hidden;

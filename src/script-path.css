@@ -46,3 +46,24 @@
   height: 14px;
   width: 14px;
 }
+.script-print-note,
+.script-break {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--secondary-text);
+  font: 500 12px/1.5 var(--font-sans);
+  margin: 8px 0;
+}
+.script-print-note {
+  flex-wrap: wrap;
+}
+.script-break {
+  margin-top: 24px;
+  opacity: 0.88;
+}
+.script-break::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--muted);
+}

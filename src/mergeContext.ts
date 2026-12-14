@@ -1,7 +1,8 @@
 import type { Key, Translate } from "./i18n"
 import type { MergeConflict } from "./mergeModel"
 import type { Asset, Block, Choice, Project, Scene, WorldKind, WorldLink } from "./model"
-import { number } from "./model.ts"
+import { sceneLabel } from "./model.ts"
+import { titleKeys } from "./screenplaySetup.ts"
 import { groupIndex, outlineTree } from "./outline.ts"
 import { choiceLabels, types, valueLabel, variableIndex } from "./stateModel.ts"
 import { worldKindKeys } from "./worldModel.ts"
@@ -46,6 +47,11 @@ const collections: Record<string, Key> = {
 }
 const fields: Record<string, Key> = {
   title: "title",
+  titlePage: "spTitlePage",
+  productionNumber: "spNumber",
+  $production: "spNumber",
+  omitted: "spOmitted",
+  pageBreakBefore: "spBreak",
   name: "name",
   heading: "heading",
   section: "section",
@@ -256,7 +262,7 @@ function version(project: Project, t: Translate) {
   const character = (id: string) => cast.get(id)?.name
   function sceneTitle(id: string) {
     const found = scenes.get(id)
-    return found && join(number(found.index), found.scene.title)
+    return found && join(sceneLabel(found.scene, found.index), found.scene.title)
   }
   function blockCaption(b: Block) {
     return join(character(b.speaker) || t(b.kind), clip(b.text))
@@ -504,6 +510,8 @@ function relatedRows(versions: Version[], t: Translate) {
 
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (area === "titlePage" && Object.hasOwn(titleKeys, key))
+    return t(titleKeys[key as keyof typeof titleKeys])
   if (key === "$order") return join(t(collections[collection] ?? "outline"), t("position"))
   if (whole) return t(collections[collection] ?? "changes")
   if (area === "entries" && sub === "values" && item) return v.entryField(p.id, item)?.name ?? t("wtField")
@@ -515,6 +523,7 @@ function label(p: Path, t: Translate, v: Version): string {
     if (key === "fields") return t("castFields")
   }
   if (area === "scenes" && sub === "blocks") {
+    if (inner === "pageBreakBefore") return t("spManual")
     if (inner === "meta" && detail === "values" && path[6])
       return v.production.get(path[6])?.name ?? t("lfField")
     if (inner === "meta" && detail === "translations" && path[6])
@@ -532,6 +541,7 @@ function label(p: Path, t: Translate, v: Version): string {
 function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "base" | "local" | "latest"> {
   const { area, id, sub, item, inner, key, collection, whole } = p
   const base = { field: label(p, t, v), title: t("script"), subtitle: "", order: Number.MAX_SAFE_INTEGER }
+  if (area === "titlePage") return { ...base, title: t("spTitlePage"), subtitle: v.project.title, order: -1 }
   if (area === "scenes") {
     const isChoice = sub === "choices"
     const pos = isChoice ? v.choices.get(item) : sub === "blocks" ? v.blocks.get(item) : undefined
@@ -643,6 +653,20 @@ function render(
   focus: number,
   related: ReturnType<typeof relatedRows>,
 ): string {
+  // The merge engine couples an issued number with its omission status. The
+  // final comparison also exposes the individual properties of that pair.
+  if (p.area === "scenes" && p.path.length === 3 && p.key === "$production") {
+    const item = value as Pick<Scene, "productionNumber" | "omitted"> | null
+    return join(item?.productionNumber || t("spUnassigned"), item?.omitted ? t("spOmitted") : "")
+  }
+  if (value == null && p.area === "scenes") {
+    if (p.path.length === 3 && p.key === "productionNumber") return t("spUnassigned")
+    if (
+      (p.path.length === 3 && (p.key === "omitted" || p.key === "pageBreakBefore")) ||
+      (p.sub === "blocks" && p.inner === "pageBreakBefore")
+    )
+      return t("offValue")
+  }
   if (value == null) return ""
   if (c.editable && typeof value === "string") return value
   const { area, id, item, sub, key, collection } = p
@@ -720,11 +744,16 @@ function render(
       }
       const description = display(raw, name, level + 1)
       if (!description) continue
-      const key = Object.hasOwn(fields, name)
-        ? fields[name]
-        : Object.hasOwn(collections, name)
-          ? collections[name]
-          : undefined
+      const key =
+        area === "titlePage" && Object.hasOwn(titleKeys, name)
+          ? titleKeys[name as keyof typeof titleKeys]
+          : name === "pageBreakBefore" && field === "blocks"
+            ? "spManual"
+            : Object.hasOwn(fields, name)
+              ? fields[name]
+              : Object.hasOwn(collections, name)
+                ? collections[name]
+                : undefined
       const caption =
         name === "label" && field === "relationships"
           ? "castRelation"

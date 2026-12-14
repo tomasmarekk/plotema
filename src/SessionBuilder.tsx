@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react"
 import { languages, useGridLabels, useT, type Key } from "./i18n"
-import { move, number } from "./model"
+import { move, sceneLabel } from "./model"
 import {
   addVariant,
   asRead,
@@ -201,7 +201,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
   const scenes = useMemo(() => {
     const sceneNames = new Map<string, string>()
     for (const entry of rows)
-      sceneNames.set(entry.scene.id, number(entry.sceneIndex) + " · " + entry.scene.title)
+      sceneNames.set(entry.scene.id, sceneLabel(entry.scene, entry.sceneIndex) + " · " + entry.scene.title)
     return Array.from(sceneNames, ([id, name]) => ({ id, name }))
   }, [rows])
   const tags = useMemo(() => {
@@ -361,7 +361,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
                 >
                   <span>
                     <small className="ellipsis">
-                      {number(entry.sceneIndex)} · {entry.scene.title}
+                      {sceneLabel(entry.scene, entry.sceneIndex)} · {entry.scene.title}
                     </small>
                     <span dir="auto">{line || l("missing")}</span>
                   </span>
@@ -427,7 +427,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
                   <small className="row">
                     {src && (
                       <span className="ellipsis">
-                        {number(src.sceneIndex)} · {src.scene.title}
+                        {sceneLabel(src.scene, src.sceneIndex)} · {src.scene.title}
                       </span>
                     )}
                     {row.variant && <b className="ellipsis">{row.variant}</b>}
@@ -702,7 +702,8 @@ function CueDialog({
               onPress={() => set(row.id)}
             >
               <small>
-                {number(row.sceneIndex)} · {row.scene.title} · {row.speaker?.name ?? t(row.block.kind)}
+                {sceneLabel(row.scene, row.sceneIndex)} · {row.scene.title} ·{" "}
+                {row.speaker?.name ?? t(row.block.kind)}
               </small>
               <span dir="auto">{wording(row.block, locale)}</span>
             </Button>

@@ -18,6 +18,9 @@ function lineFields(project: Project, id: string, t: Translate) {
     const j = i < 0 ? scene.choices.findIndex((c) => c.id === id) : -1
     if (i < 0 && j < 0) continue
     put("scene", scene.title, scene.id)
+    put("spNumber", scene.productionNumber ?? t("spUnassigned"))
+    put("spOmitted", t(scene.omitted ? "onValue" : "offValue"))
+    put("spBreak", t(scene.pageBreakBefore ? "onValue" : "offValue"))
     put("position", String(1 + Math.max(i, j)))
     if (j >= 0) {
       const choice = scene.choices[j]
@@ -33,6 +36,7 @@ function lineFields(project: Project, id: string, t: Translate) {
       put("effect", effect, choice.logic?.effects.length ? JSON.stringify(choice.logic.effects) : undefined)
     } else {
       const { kind, speaker, text, meta } = scene.blocks[i]
+      put("spManual", t(scene.blocks[i].pageBreakBefore ? "onValue" : "offValue"))
       const cast = (name?: string) => project.characters.find((c) => c.id === name)?.name
       put("type", t(kind))
       put("text", text)

@@ -14,7 +14,7 @@ import {
   Trash2,
   Unlink,
 } from "lucide-react"
-import { type Location, type Project, type Scene, number, uid } from "./model"
+import { type Location, type Project, type Scene, sceneLabel, uid } from "./model"
 import { useT } from "./i18n"
 import { Icon, Popup, Menu, StatusIcon, WritingArea } from "./ui"
 import { AssetMedia, AssetPicker } from "./Assets"
@@ -183,7 +183,7 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
                         aria-pressed={s === active}
                         onPress={() => choose(s.id)}
                       >
-                        {number(indexes.get(s.id)!)}
+                        {sceneLabel(s, indexes.get(s.id)!)}
                         <span className="location-caption">{s.title}</span>
                       </Button>
                     ),
@@ -218,7 +218,7 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
                     }}
                   >
                     <StatusIcon status={s.status} />
-                    <span className="ordinal">{number(indexes.get(s.id)!)}</span>
+                    <span className="ordinal">{sceneLabel(s, indexes.get(s.id)!)}</span>
                     {s.title}
                     <span className="spacer" />
                     <small className="ellipsis">{s.heading}</small>
@@ -278,7 +278,7 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
             {active && (
               <>
                 <h3>
-                  {t("scene")} {number(indexes.get(active.id)!)}
+                  {t("scene")} {sceneLabel(active, indexes.get(active.id)!)}
                 </h3>
                 <Button size="sm" variant="ghost" onPress={() => go(active.id)}>
                   {active.title}

@@ -6,6 +6,9 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
 import {
   MapPin,
+  FileCog,
+  Printer,
+  SeparatorHorizontal,
   History,
   Layers3,
   Check,
@@ -43,6 +46,7 @@ import {
   makeBlock,
   move,
   number,
+  sceneLabel,
   splitScene,
   type Character,
   type Scene,
@@ -62,7 +66,17 @@ const symbols = {
   transition: AlignRight,
 }
 export type ScriptAction =
-  "read" | "up" | "down" | "rename" | "delete" | "play" | "focus" | "inspector" | "shortcuts"
+  | "spSetup"
+  | "spPages"
+  | "read"
+  | "up"
+  | "down"
+  | "rename"
+  | "delete"
+  | "play"
+  | "focus"
+  | "inspector"
+  | "shortcuts"
 export type ScriptProps = {
   selected: string
   pick: (id: string) => void
@@ -119,7 +133,7 @@ export function Script({
     [title, name] = useState("")
   const stories = sceneStories(project, scene)
   const path = useScenePath(project, scene)
-  const sceneNumber = t("scene") + " " + number(index)
+  const sceneNumber = t("scene") + " " + sceneLabel(scene, index)
   const location = project.locations?.find((l) => l.id === scene.locationId)
   const current = blocks.find((b) => b.id === active) ?? blocks[0]
   const kind = current?.kind ?? "action",
@@ -297,6 +311,8 @@ export function Script({
               items={[
                 { id: "rename", label: t("rename"), icon: <Pencil /> },
                 { id: "play", label: t("current"), icon: <Play /> },
+                { id: "spSetup", label: t("spSetup"), icon: <FileCog /> },
+                { id: "spPages", label: t("spPages"), icon: <Printer /> },
                 { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
                 {
                   id: "down",
@@ -322,6 +338,12 @@ export function Script({
               {scene.title}
             </Button>
           </h1>
+          {(scene.omitted || scene.pageBreakBefore) && (
+            <div className="script-print-note">
+              {scene.omitted && <span>{t("spOmitNotice")}</span>}
+              {scene.pageBreakBefore && <span>{t("spManual")}</span>}
+            </div>
+          )}
           {(stories.length > 0 || location) && (
             <div className="story-reference">
               {stories.map((a) => (
@@ -363,6 +385,7 @@ export function Script({
               const speaker = project.characters.find((c) => c.id === b.speaker)
               return (
                 <div key={b.id} data-selected={active === b.id} className={"paragraph " + b.kind}>
+                  {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
                   <span className="lineno">{number(i)}</span>
                   <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
                   <Menu
@@ -371,6 +394,11 @@ export function Script({
                     items={[
                       { id: "add", label: t("paragraph"), icon: <Plus /> },
                       { id: "history", label: t("revLine"), icon: <History /> },
+                      {
+                        id: "pageBreak",
+                        label: t(b.pageBreakBefore ? "spJoin" : "spStartHere"),
+                        icon: <SeparatorHorizontal />,
+                      },
                       ...(reviews ? [{ id: "comment", label: t("noteAdd"), icon: <MessageSquare /> }] : []),
                       {
                         id: "split",
@@ -390,6 +418,8 @@ export function Script({
                     select={(id) => {
                       if (id === "delete") remove(i)
                       else if (id === "history") lineHistory(b.id)
+                      else if (id === "pageBreak")
+                        patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })
                       else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
                       else if (id === "split") {
                         name("")
@@ -525,7 +555,7 @@ export function Inspector({
   return (
     <div className="inspector">
       <h2>
-        <span className="ordinal">{number(project.scenes.indexOf(scene))}</span>
+        <span className="ordinal">{sceneLabel(scene, project.scenes.indexOf(scene))}</span>
         {scene.title}
       </h2>
       <section>

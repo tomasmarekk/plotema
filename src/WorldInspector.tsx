@@ -14,7 +14,7 @@ import {
   ScanText,
   X,
 } from "lucide-react"
-import { type WorldEntry, type WorldTemplate, type WorldLink, type Status, number } from "./model"
+import { type WorldEntry, type WorldTemplate, type WorldLink, type Status, sceneLabel } from "./model"
 import { useT, type Key, failure } from "./i18n"
 import { AssetMedia, AssetPicker } from "./Assets"
 import { Bar } from "./Panels"
@@ -44,7 +44,10 @@ function Mentions({ entry }: { entry: WorldEntry }) {
   const t = useT()
   const [err, fail] = useState(false)
   const matches = useMemo(() => mentions(project.scenes, entry), [entry, project.scenes])
-  const numbers = useMemo(() => new Map(project.scenes.map((s, i) => [s.id, number(i)])), [project.scenes])
+  const numbers = useMemo(
+    () => new Map(project.scenes.map((s, i) => [s.id, sceneLabel(s, i)])),
+    [project.scenes],
+  )
   return (
     <div className="world-mentions">
       <h3>

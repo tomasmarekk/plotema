@@ -36,7 +36,7 @@ import {
 } from "lucide-react"
 import { useGraphLabels, useGridLabels, useT } from "./i18n"
 
-import { makeBlock, number, type Block, type Choice, type Project, type Scene } from "./model"
+import { makeBlock, number, sceneLabel, type Block, type Choice, type Project, type Scene } from "./model"
 import { groupIndex, outlineTree, type GroupEntry } from "./outline"
 import { Field, Icon, Menu, Popup, StatusIcon, WritingArea } from "./ui"
 import {
@@ -482,7 +482,7 @@ function ScopedGraph(props: Props) {
   for (let item = current; item; item = byGroup.get(item.parent)) path.unshift(item)
   const incoming = slice.links.reduce((n, link) => n + Number(link.direction === "incoming"), 0)
   const outgoing = slice.links.length - incoming
-  const sceneName = (s: Scene) => number(slice.lookup.get(s.id)!.index) + " · " + s.title
+  const sceneName = (s: Scene) => sceneLabel(s, slice.lookup.get(s.id)!.index) + " · " + s.title
   const inspect = (target?: string) => show({ kind: "links", target })
   const nav = groups.length > 0 && (
     <div className="graph-scope">
@@ -1286,7 +1286,7 @@ function SceneGraph({
                           onDoubleClick={() => open(s.id)}
                         >
                           <StatusIcon status={s.status} />
-                          <span className="graph-index">{number(index + slice.offset)}</span>
+                          <span className="graph-index">{sceneLabel(s, index + slice.offset)}</span>
                           <span className="ellipsis" title={s.title}>
                             {s.title}
                           </span>
@@ -1387,7 +1387,7 @@ function SceneGraph({
                               aria-label={t("outgoing") + " · " + target}
                               onPress={() => reveal(c.target)}
                             >
-                              <span title={target}>{number(destination.index)}</span>
+                              <span title={target}>{sceneLabel(destination.scene, destination.index)}</span>
                               <ArrowUpRight />
                             </Button>
                           </div>

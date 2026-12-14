@@ -316,6 +316,10 @@
   .read-print-number {
     display: inline;
   }
+  .read-chapter[data-break="true"],
+  .read-block[data-break="true"] {
+    break-before: page;
+  }
   .read-chapter {
     padding: 0;
   }

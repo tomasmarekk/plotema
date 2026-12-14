@@ -17,7 +17,7 @@ import {
   Variable as SymbolIcon,
   X,
 } from "lucide-react"
-import { type Choice, type Project, type Variable, number, uid } from "./model"
+import { type Choice, type Project, type Variable, number, sceneLabel, uid } from "./model"
 import { Field, Icon, Menu, Picker, Popup } from "./ui"
 import { useT, type Key } from "./i18n"
 import { ChoiceDialog } from "./dialogs"
@@ -366,7 +366,7 @@ function Inspector({
         {matches.slice(0, limit).map(({ scene, index, choice, tests, effects }) => (
           <div key={choice.id} className="variable-ref">
             <Button size="sm" variant="ghost" onPress={() => go(scene.id)}>
-              <small>{number(index)}</small>
+              <small>{sceneLabel(scene, index)}</small>
               <span className="ellipsis">{scene.title}</span>
               <ArrowUpRight />
             </Button>

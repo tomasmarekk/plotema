@@ -60,6 +60,7 @@ import {
 import { failure, useGridLabels, useT, type Key } from "./i18n"
 import {
   number,
+  sceneLabel,
   palette,
   uid,
   type Asset,
@@ -969,7 +970,7 @@ function Appearances({ items, go, cast }: { items: Appearance[]; go: Props["go"]
         <section key={scene.id} className="cast-visit">
           <div className="cast-scene row">
             <Button size="sm" variant="ghost" onPress={() => go(scene.id)}>
-              <span className="ordinal">{number(index)}</span>
+              <span className="ordinal">{sceneLabel(scene, index)}</span>
               <strong className="ellipsis">{scene.title}</strong>
               <ArrowUpRight />
             </Button>

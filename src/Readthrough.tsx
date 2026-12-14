@@ -13,9 +13,10 @@ import {
   Search,
   X,
 } from "lucide-react"
-import { call, desktop, download } from "./api"
+import { PagePreview } from "./PagePreview"
+import { call, download } from "./api"
 import { failure, useT } from "./i18n"
-import { number, type Project, type Scene } from "./model"
+import { number, sceneLabel, type Project, type Scene } from "./model"
 import { groupIndex, outlineTree, type GroupEntry } from "./outline"
 import { moveEndpoint, readingBlocks, readingCopy, readingScope, type ReadingSelection } from "./reading"
 import { Icon, Menu, Picker } from "./ui"
@@ -56,7 +57,10 @@ const RangeBar = memo(function RangeBar({
   const endpoints = useMemo(
     () =>
       selection.kind === "range"
-        ? scenes.map(({ id, title }, i) => ({ id, name: number(i) + "  " + title }))
+        ? scenes.map((s, i) => ({
+            id: s.id,
+            name: sceneLabel(s, i) + "  " + (s.omitted ? "OMITTED" : s.title),
+          }))
         : [],
     [scenes, selection.kind],
   )
@@ -113,29 +117,38 @@ const Chapter = memo(function Chapter({
   index,
   cast,
   numbered,
+  visits,
 }: {
   scene: Scene
   index: number
   cast: Map<string, string>
   numbered: boolean
+  visits: boolean
 }) {
-  const heading = scene.heading.trim() || scene.title
+  const heading = scene.omitted ? "OMITTED" : scene.heading.trim() || scene.title
+  const display = scene.omitted ? "OMITTED" : scene.title
+  const label = visits ? number(index) : sceneLabel(scene, index)
   return (
-    <section className="read-chapter" aria-label={scene.title}>
+    <section className="read-chapter" aria-label={display} data-break={scene.pageBreakBefore}>
       <div className="read-reference">
-        {number(index)}
-        {heading !== scene.title && "  ·  " + scene.title}
+        {label}
+        {heading !== display && "  ·  " + display}
       </div>
       <h2>
-        {numbered && <span className="read-print-number">{number(index)} </span>}
+        {numbered && <span className="read-print-number">{scene.productionNumber ?? label} </span>}
         {heading}
       </h2>
-      {readingBlocks(scene.blocks).map(({ id, kind, cue, continued, body }) => (
-        <div key={id} className={"read-block " + kind + (continued ? " continued" : "")}>
-          {cue && <b>{cast.get(cue)}</b>}
-          <p>{body}</p>
-        </div>
-      ))}
+      {!scene.omitted &&
+        readingBlocks(scene.blocks).map(({ id, kind, cue, continued, body, pageBreakBefore }) => (
+          <div
+            key={id}
+            data-break={pageBreakBefore}
+            className={"read-block " + kind + (continued ? " continued" : "")}
+          >
+            {cue && <b>{cast.get(cue)}</b>}
+            <p>{body}</p>
+          </div>
+        ))}
     </section>
   )
 })
@@ -147,6 +160,7 @@ export function Readthrough(props: Props) {
 function Reader({ project, trail, groupId, close, jump }: Props) {
   const t = useT()
   const mode = t(trail === undefined ? "outline" : "trace")
+  const [preview, show] = useState(false)
   const [sidebar, toggle] = useState(() => innerWidth > 740)
   const [query, search] = useState("")
   const [position, select] = useState(0)
@@ -183,14 +197,18 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
         .filter(
           ({ scene, i, section }) =>
             !filter ||
-            [scene.title, scene.heading, section, number(start + i)].some((v) =>
-              v?.toLocaleLowerCase().includes(filter),
-            ),
+            [
+              scene.omitted ? "OMITTED" : scene.title,
+              scene.omitted ? "" : scene.heading,
+              section,
+              number(start + i),
+              scene.productionNumber,
+            ].some((v) => v?.toLocaleLowerCase().includes(filter)),
         ),
     [order, filter, sections, start, trail],
   )
   const selected = order[current]
-  const printable = typeof window.print === "function" && (!desktop || /Windows/i.test(navigator.userAgent))
+  const production = trail === undefined && project.scenes.some((s) => s.productionNumber)
 
   function navigate(index: number) {
     const target = chapters.current?.children[index] as HTMLElement | undefined
@@ -238,9 +256,9 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
     setBusy(true)
     try {
       const content = await call<string>("export", {
-        project: readingCopy(project, order),
+        project: readingCopy(project, order, trail !== undefined),
         format,
-        ...(scoped ? { firstSceneNumber: start + 1 } : {}),
+        ...(scoped && !production ? { firstSceneNumber: start + 1 } : {}),
       })
       const suffix = scoped ? rangeLabel(start, order.length) : mode
       await download(project.title.slice(0, 94) + " – " + suffix, format, content)
@@ -251,6 +269,17 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
     }
   }
 
+  if (preview && order.length)
+    return (
+      <PagePreview
+        project={project}
+        order={order}
+        start={start}
+        visits={trail !== undefined}
+        close={() => show(false)}
+        jump={jump}
+      />
+    )
   return (
     <Modal.Backdrop
       isOpen
@@ -298,18 +327,19 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                   <Pencil />
                   <span>{t("edit")}</span>
                 </Button>
-                {printable && (
-                  <Button size="sm" variant="ghost" aria-label={t("print")} onPress={() => window.print()}>
+                {!busy && (
+                  <Button size="sm" variant="ghost" aria-label={t("spPages")} onPress={() => show(true)}>
                     <Printer />
-                    <span>{t("print")}</span>
+                    <span>{t("spPages")}</span>
                   </Button>
                 )}
 
                 <Menu
                   style="read-export"
                   label={t("export")}
-                  select={(id) => void save(id)}
+                  select={(id) => (id === "pdf" ? show(true) : void save(id))}
                   items={[
+                    { id: "pdf", label: "PDF (.pdf)", icon: <FileText /> },
                     { id: "fountain", label: "Fountain (.fountain)", icon: <FileText /> },
                     { id: "fdx", label: "Final Draft (.fdx)", icon: <FileText /> },
                   ]}
@@ -374,9 +404,11 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                           aria-current={i === current ? "location" : undefined}
                           onPress={() => navigate(i)}
                         >
-                          <span className="ordinal">{number(start + i)}</span>
-                          <span className="ellipsis" title={scene.title}>
-                            {scene.title}
+                          <span className="ordinal">
+                            {production ? (scene.productionNumber ?? "–") : number(start + i)}
+                          </span>
+                          <span className="ellipsis" title={scene.omitted ? "OMITTED" : scene.title}>
+                            {scene.omitted ? "OMITTED" : scene.title}
                           </span>
                         </Button>
                       </div>
@@ -402,7 +434,8 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                         scene={scene}
                         index={start + index}
                         cast={cast}
-                        numbered={scoped}
+                        numbered={production ? !!scene.productionNumber : scoped}
+                        visits={trail !== undefined}
                       />
                     ))}
                   </div>

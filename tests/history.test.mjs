@@ -14,6 +14,7 @@ import {
   restoreReason,
 } from "../src/historyModel.ts"
 import { inspectLine, affectedApprovals } from "../src/lineChanges.ts"
+import { projectChanges } from "../src/projectChanges.ts"
 import catalog from "../src/messages.json" with { type: "json" }
 
 const t = (key) => catalog.ui[key].en
@@ -138,4 +139,62 @@ test("preview source resets and translated wording separately, including a paren
   ])
   assert.deepEqual(affectedApprovals(p, s.choices[0].id, "replacement", ""), [])
   assert.equal(line.meta.voice, "recorded")
+})
+
+test("history distinguishes scene and paragraph breaks, including disabled flags and restored scenes", () => {
+  const a = example(),
+    b = structuredClone(a)
+  const s = b.scenes[0]
+  s.productionNumber = "007b"
+  s.omitted = true
+  s.pageBreakBefore = true
+  s.blocks[2].pageBreakBefore = true
+  const id = s.blocks[2].id
+  const changed = inspectLine(a, b, id, t)
+  assert.deepEqual(
+    changed.map(({ label, before, after }) => [label, before, after]),
+    [
+      ["spNumber", "Unnumbered", "007b"],
+      ["spOmitted", "Off", "On"],
+      ["spBreak", "Off", "On"],
+      ["spManual", "Off", "On"],
+    ],
+  )
+  assert.deepEqual(
+    inspectLine(b, a, id, t).map((row) => row.after),
+    ["Unnumbered", "Off", "Off", "Off"],
+  )
+  assert.deepEqual(
+    inspectLine(a, b, s.choices[0].id, t).map((row) => row.label),
+    ["spNumber", "spOmitted", "spBreak"],
+  )
+  const structure = projectChanges(a, b, t)
+  assert.equal(structure.length, 1)
+  assert.match(
+    structure[0].name,
+    /The Night Watch.*Scene number Unnumbered → 007b.*Omitted Off → On.*Start on new page Off → On.*Manual page break None → 3/,
+  )
+})
+
+test("the structure summary identifies each changed title-page field without repeating private values", () => {
+  const a = example(),
+    b = structuredClone(a)
+  a.titlePage = { credit: "A film by", contact: "Production mailbox", authors: "A. Hill" }
+  b.titlePage = {
+    credit: "Written by",
+    authors: "A. Hill",
+    notes: "Reading draft",
+    draftDate: "Blue",
+    source: "Short story",
+  }
+  const summary = projectChanges(a, b, t)
+  assert.deepEqual(summary, [
+    { key: "edited", name: "Title page · Credit" },
+    { key: "added", name: "Title page · Based on" },
+    { key: "added", name: "Title page · Draft date" },
+    { key: "removed", name: "Title page · Contact" },
+    { key: "added", name: "Title page · Notes" },
+  ])
+  assert.ok(!JSON.stringify(summary).includes("Production mailbox"))
+  assert.deepEqual(inspectLine(a, b, a.scenes[0].blocks[0].id, t), [])
 })

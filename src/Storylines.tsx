@@ -39,6 +39,7 @@ import { useT } from "./i18n"
 import {
   move,
   number,
+  sceneLabel,
   palette,
   uid,
   type Beat,
@@ -194,7 +195,7 @@ function BeatForm({
       { id: "+", name: unplaced },
       ...columns.map(({ scene, index }) => ({
         id: scene.id,
-        name: number(index) + " · " + scene.title,
+        name: sceneLabel(scene, index) + " · " + scene.title,
       })),
     ],
     [columns, unplaced],
@@ -507,7 +508,7 @@ function BeatOrder({
                   <>
                     <Button variant="ghost" size="sm" onPress={() => go(col.scene.id)}>
                       <span className="ellipsis">
-                        {number(col.index)} · {col.scene.title}
+                        {sceneLabel(col.scene, col.index)} · {col.scene.title}
                       </span>
                       <ArrowUpRight />
                     </Button>
@@ -741,8 +742,8 @@ export function Storylines({ project, change, selected, select, go, play, create
                   const first = columns[g.start],
                     last = columns[g.end - 1]
                   const text =
-                    number(first.index) +
-                    (first === last ? " · " + first.scene.title : "–" + number(last.index))
+                    sceneLabel(first.scene, first.index) +
+                    (first === last ? " · " + first.scene.title : "–" + sceneLabel(last.scene, last.index))
                   return (
                     <Button
                       key={first.scene.id}
@@ -823,7 +824,7 @@ export function Storylines({ project, change, selected, select, go, play, create
                       column ? (
                         <div key={column.scene.id} className="arc-heading">
                           <div className="arc-head-tools">
-                            <small>{number(column.index)}</small>
+                            <small>{sceneLabel(column.scene, column.index)}</small>
                             <StatusIcon status={column.scene.status} />
                             <span className="ellipsis">{column.scene.section}</span>
                             <Icon

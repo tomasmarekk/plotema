@@ -90,6 +90,7 @@ export type LineMeta = {
   translations?: Record<string, { text: string; status: Status }>
 }
 export interface Block {
+  pageBreakBefore?: boolean
   meta?: LineMeta
   id: string
   kind: Kind
@@ -153,6 +154,9 @@ export interface Choice {
   effect: string
 }
 export interface Scene {
+  productionNumber?: string
+  omitted?: boolean
+  pageBreakBefore?: boolean
   section?: string
   storylineIds?: string[]
   castIds?: string[]
@@ -193,7 +197,16 @@ export interface OutlineGroup {
   children: OutlineItem[]
 }
 export type OutlineItem = OutlineGroup | { type: "scene"; id: string }
+export type TitlePage = {
+  credit?: string
+  authors?: string
+  source?: string
+  draftDate?: string
+  contact?: string
+  notes?: string
+}
 export interface Project extends Summary {
+  titlePage?: TitlePage
   lineFields?: LineField[]
   world?: World
   variables?: Variable[]
@@ -229,6 +242,8 @@ export type Page =
   | "dialogue"
 export const uid = () => crypto.randomUUID()
 export const number = (i: number) => String(i + 1).padStart(2, "0")
+export const sceneLabel = (scene: Pick<Scene, "productionNumber">, i: number) =>
+  scene.productionNumber ? "#" + scene.productionNumber : number(i)
 export const palette = ["#9ab9fc", "#f0b68a", "#84cebe", "#c5a6eb", "#dd96af", "#c3cf83"]
 export const makeBlock = (kind: Kind = "action", text = "", speaker = ""): Block => ({
   id: uid(),
@@ -292,7 +307,16 @@ export function search(project: Project, query: string, t?: Translate) {
   return project.scenes.filter(
     (s) =>
       grouped.has(s.id) ||
-      [s.title, s.heading, s.synopsis, s.notes, s.id, s.section ?? ""].some(match) ||
+      [
+        s.title,
+        s.productionNumber ?? "",
+        s.productionNumber ? "#" + s.productionNumber : "",
+        s.heading,
+        s.synopsis,
+        s.notes,
+        s.id,
+        s.section ?? "",
+      ].some(match) ||
       s.blocks.some(
         (b) =>
           match(b.text) ||

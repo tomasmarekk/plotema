@@ -59,25 +59,48 @@ export function readingScope(
 
 // Project only the fields needed by the Rust screenplay encoders. Structural
 // IDs belong to this export and must be unique even for visits to the same scene.
-export function readingCopy(project: Project, order: readonly Scene[]): Project {
+export function readingCopy(project: Project, order: readonly Scene[], visits = false): Project {
   const speakers = new Set<string>()
-  const scenes = order.map(({ title, heading, blocks }, i): Scene => ({
-    id: "s" + i,
-    title,
-    heading,
-    status: "draft",
-    notes: "",
-    synopsis: "",
-    choices: [],
-    blocks: blocks.map(({ kind, speaker, text }, j) => {
-      if (speaker) speakers.add(speaker)
-      return { id: "b" + i + "-" + j, kind, speaker, text }
+  const scenes = order.map(
+    ({ title, heading, blocks, productionNumber, omitted, pageBreakBefore }, i): Scene => ({
+      id: "s" + i,
+      title: omitted ? "OMITTED" : title,
+      heading: omitted ? "OMITTED" : heading,
+      // A replay can visit the same scene twice. Only a script range carries
+      // production numbers. A route uses its own visit order throughout.
+      ...(!visits && productionNumber ? { productionNumber, ...(omitted ? { omitted: true } : {}) } : {}),
+      ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
+      status: "draft",
+      notes: "",
+      synopsis: "",
+      choices: [],
+      blocks: omitted
+        ? [{ id: "b" + i + "-0", kind: "action", speaker: "", text: "" }]
+        : blocks.map(({ kind, speaker, text, pageBreakBefore }, j) => {
+            if (speaker) speakers.add(speaker)
+            return {
+              id: "b" + i + "-" + j,
+              kind,
+              speaker,
+              text,
+              ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
+            }
+          }),
     }),
-  }))
+  )
   const characters = project.characters
     .filter((c) => speakers.has(c.id))
     .map(({ id, name, color }) => ({ id, name, color, description: "" }))
-  return { id: project.id, title: project.title, revision: 0, updatedAt: 0, scenes, characters }
+  const { contact: _contact, ...titlePage } = project.titlePage ?? {}
+  return {
+    id: project.id,
+    title: project.title,
+    revision: 0,
+    updatedAt: 0,
+    scenes,
+    characters,
+    ...(Object.keys(titlePage).length ? { titlePage } : {}),
+  }
 }
 
 // Keep the same cue grouping and implicit parenthetical speaker as the Rust
@@ -86,6 +109,7 @@ export function readingBlocks(blocks: readonly Block[]) {
   let speaker: string | undefined
   return blocks.map((block, i) => {
     const { kind, text } = block
+    if (block.pageBreakBefore) speaker = undefined
     const parenthesis = kind === "parenthetical"
     const next = blocks[i + 1]
     const current =
@@ -98,6 +122,6 @@ export function readingBlocks(blocks: readonly Block[]) {
     const continued = current !== undefined && current === speaker
     speaker = current
     const body = parenthesis && !(text.startsWith("(") && text.endsWith(")")) ? "(" + text + ")" : text
-    return { id: block.id, kind, cue, continued, body }
+    return { id: block.id, kind, cue, continued, body, pageBreakBefore: block.pageBreakBefore }
   })
 }

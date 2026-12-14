@@ -6,7 +6,7 @@ import { Button, Spinner } from "@heroui/react"
 import { BookOpen, ArrowRight, ArrowLeft, RotateCcw, Flag, TriangleAlert } from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key } from "./i18n"
-import { number, type Analysis, type Project, type Scene } from "./model"
+import { sceneLabel, type Analysis, type Project, type Scene } from "./model"
 import { Popup } from "./ui"
 import { PlayState, type Frame } from "./PlayState"
 import "./play-state.css"
@@ -191,7 +191,7 @@ export function Playback({
                   </div>
                 )}
                 <div className="row scene-no">
-                  {t("scene")} {number(project.scenes.indexOf(scene))}
+                  {t("scene")} {sceneLabel(scene, project.scenes.indexOf(scene))}
                   {frame.flags.length > 0 && (
                     <>
                       <Flag size={14} />

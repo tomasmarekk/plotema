@@ -4,7 +4,7 @@ import { ArrowUpRight, Plus } from "lucide-react"
 import { AssetMedia, AssetPicker } from "./Assets"
 import { indexCast, patchCharacter, patchProfile } from "./castModel"
 import { useT } from "./i18n"
-import { number, type Character, type Project } from "./model"
+import { sceneLabel, type Character, type Project } from "./model"
 import { WritingArea } from "./ui"
 import "./cast.css"
 
@@ -121,7 +121,7 @@ export function CastInspector({ project, person: c, sceneId, change, go, open }:
               aria-current={scene.id === sceneId || undefined}
               onPress={() => go(scene.id, first?.block.id)}
             >
-              <span className="ordinal">{number(index)}</span>
+              <span className="ordinal">{sceneLabel(scene, index)}</span>
               <span className="ellipsis" title={scene.title}>
                 {scene.title}
               </span>

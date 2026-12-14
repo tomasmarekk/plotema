@@ -37,6 +37,8 @@ import {
   ChevronDown,
   PanelLeft,
   FileText,
+  FileCog,
+  Printer,
   Workflow,
   Variable as StateSymbol,
   Users,
@@ -77,7 +79,7 @@ import { Icon, Popup, Menu, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
 import { CharacterDialog, ExportDialog, NameDialog, Settings } from "./dialogs"
 import { Library } from "./Library"
-import { Checks, Playback, Reading } from "./Review"
+import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
@@ -99,6 +101,10 @@ import {
 } from "./outline"
 import { Find } from "./Find"
 
+const ScreenplaySetup = lazy(() =>
+  import("./ScreenplaySetup.tsx").then((m) => ({ default: m.ScreenplaySetup })),
+)
+const PagePreview = lazy(() => import("./PagePreview").then((m) => ({ default: m.PagePreview })))
 const Readthrough = lazy(() => import("./Readthrough").then((m) => ({ default: m.Readthrough })))
 const TranslationImport = lazy(() =>
   import("./TranslationImport").then((m) => ({ default: m.TranslationImport })),
@@ -123,6 +129,8 @@ type Dialog =
   | "delete"
   | "checks"
   | "settings"
+  | "spPages"
+  | "spSetup"
   | "export"
   | "history"
   | { kind: "lineHistory"; lineId: string; locale?: string }
@@ -654,6 +662,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         if (e.target instanceof HTMLInputElement && !e.target.classList.contains("slug")) return
         undo(k === "y" || e.shiftKey)
       } else if (k === "k" || k === "f") setDialog("search")
+      else if (k === "p") setDialog("spPages")
       else if (k === "h") setDialog("replace")
       else if (k === "enter") command("play")
       else if (k === "j") doAction("dock")
@@ -687,6 +696,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("save", <Save />),
         item("history", <Clock />),
         item("translations", <Upload />),
+        item("spSetup", <FileCog />),
+        item("spPages", <Printer />),
         item("export", <Download />),
         item("settings", <Cog />),
       ],
@@ -1322,15 +1333,24 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         />
       )}
       {dialog === "export" && (
-        <>
-          <ExportDialog project={project} close={close} />
-          <div className="print">
-            <h1>{title}</h1>
-            {scenes.map((s) => (
-              <Reading key={s.id} scene={s} project={project} />
-            ))}
-          </div>
-        </>
+        <ExportDialog project={project} close={close} preview={() => setDialog("spPages")} />
+      )}
+      {dialog === "spSetup" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <ScreenplaySetup project={project} sceneId={scene.id} close={close} change={change} />
+        </Suspense>
+      )}
+      {dialog === "spPages" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <PagePreview
+            project={project}
+            close={close}
+            jump={(id) => {
+              close()
+              go(id)
+            }}
+          />
+        </Suspense>
       )}
       {(dialog === "history" || (typeof dialog === "object" && dialog.kind === "lineHistory")) && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>

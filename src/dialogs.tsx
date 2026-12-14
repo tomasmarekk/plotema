@@ -8,7 +8,7 @@ import {
   makeScene,
   palette,
   uid,
-  number,
+  sceneLabel,
   type Character,
   type Choice,
   type Format,
@@ -20,7 +20,8 @@ import { bundle } from "./media"
 import { canAddScene, sceneLimit, validTitle } from "./outline"
 import { RuleEditor } from "./RuleEditor"
 import { validLogic } from "./stateModel"
-import { Field, Picker, Popup } from "./ui"
+import { screenplaySource } from "./pageProof"
+import { Field, Picker, Popup, SelectionMark } from "./ui"
 
 type Close = { close: () => void }
 export function NameDialog({
@@ -85,7 +86,7 @@ export function ChoiceDialog({
   const [title, name] = useState("")
   const options = [
     ...(atLimit ? [] : [{ id: "+", name: "+ " + t("newScene") }]),
-    ...project.scenes.map((s, i) => ({ id: s.id, name: number(i) + " · " + s.title })),
+    ...project.scenes.map((s, i) => ({ id: s.id, name: sceneLabel(s, i) + " · " + s.title })),
   ]
   const creating = draft.target === "+"
   const validDestination = creating
@@ -218,37 +219,62 @@ export function CharacterDialog({
   )
 }
 
-export function ExportDialog({ project, close }: { project: Project } & Close) {
+export function ExportDialog({ project, close, preview }: { project: Project; preview: () => void } & Close) {
   const t = useT()
-  const [format, setFormat] = useState<Format | "plotema">(project.assets?.length ? "plotema" : "json")
+  const [includeTitle, title] = useState(true),
+    [contact, reveal] = useState(false)
+  const [format, setFormat] = useState<Format | "plotema" | "pdf">(
+    project.assets?.length ? "plotema" : "json",
+  )
   return (
     <Popup
       title={t("export")}
       close={close}
       submit={async () => {
+        if (format === "pdf") return preview()
         const data =
           format === "plotema"
             ? await bundle(project)
             : format === "json"
               ? JSON.stringify(project)
-              : await call<string>("export", { project, format })
+              : await call<string>("export", {
+                  project: screenplaySource(project, includeTitle, contact),
+                  format,
+                })
         if (await download(project.title, format, data)) close()
       }}
-      button={t("export")}
+      button={t(format === "pdf" ? "spPages" : "export")}
     >
       <Picker
         label={t("format")}
         value={format}
-        change={(v) => setFormat(v as Format)}
+        change={(v) => setFormat(v as typeof format)}
         options={{
           plotema: "Plotema (.plotema)",
           json: "JSON (.json)",
+          pdf: "PDF (.pdf)",
           fountain: "Fountain (.fountain)",
           fdx: "Final Draft (.fdx)",
           csv: "CSV (.csv)",
         }}
       />
-      <p>{t(format === "plotema" ? "projectBundle" : format)}</p>
+      <p>{t(format === "plotema" ? "projectBundle" : format === "pdf" ? "spPdfHint" : format)}</p>
+      {(format === "fdx" || format === "fountain") && project.titlePage && (
+        <>
+          <SelectionMark
+            caption
+            checked={includeTitle}
+            label={t("spIncludeMeta")}
+            set={(v) => {
+              title(v)
+              reveal(false)
+            }}
+          />
+          {includeTitle && project.titlePage.contact && (
+            <SelectionMark caption checked={contact} label={t("spIncludeContact")} set={reveal} />
+          )}
+        </>
+      )}
       {format === "plotema" ? (
         <small>{t("bundleLimit")}</small>
       ) : format === "json" && project.assets?.length ? (
@@ -256,9 +282,9 @@ export function ExportDialog({ project, close }: { project: Project } & Close) {
       ) : (
         <small>{t("linearHint")}</small>
       )}
-      {!desktop && (
-        <Button variant="secondary" onPress={() => window.print()}>
-          {t("print")}
+      {format !== "pdf" && (
+        <Button variant="secondary" onPress={preview}>
+          {t("spPages")}
         </Button>
       )}
     </Popup>

@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react"
 import { useT, type Key } from "./i18n"
-import { number, type Analysis, type Choice, type Project } from "./model"
+import { sceneLabel, type Analysis, type Choice, type Project } from "./model"
 import { reproduce, routeLengths, type Reproduction } from "./issueRoutes"
 import { Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
@@ -134,7 +134,7 @@ export function IssueReport({
                       <TriangleAlert size={15} />
                       <span>
                         <span className="row">
-                          <small>{number(index)}</small>
+                          <small>{sceneLabel(scene, index)}</small>
                           <span className="ellipsis" title={scene.title}>
                             {scene.title}
                           </span>

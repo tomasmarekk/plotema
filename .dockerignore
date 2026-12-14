@@ -117,6 +117,7 @@
 !src/MergeEditor.tsx
 !src/MergeSummary.tsx
 !src/OutlinePanel.tsx
+!src/PagePreview.tsx
 !src/Panels.tsx
 !src/PlayState.tsx
 !src/Production.tsx
@@ -131,6 +132,7 @@
 !src/RevisionImpact.tsx
 !src/RevisionParts.tsx
 !src/RuleEditor.tsx
+!src/ScreenplaySetup.tsx
 !src/Script.tsx
 !src/SessionBuilder.tsx
 !src/Storylines.tsx
@@ -181,6 +183,8 @@
 !src/model.ts
 !src/outline.css
 !src/outline.ts
+!src/pageProof.css
+!src/pageProof.ts
 !src/play-state.css
 !src/production.css
 !src/projectAccess.ts
@@ -193,6 +197,8 @@
 !src/reviewModel.ts
 !src/reviewer.css
 !src/rule-editor.css
+!src/screenplaySetup.css
+!src/screenplaySetup.ts
 !src/script-path.css
 !src/stateModel.ts
 !src/storylineBoard.ts
@@ -234,6 +240,7 @@
 !tests/mergeModel.test.mjs
 !tests/mergeSplit.spec.ts
 !tests/outline.test.mjs
+!tests/pageProof.test.mjs
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs
 !tests/reading.test.mjs
@@ -244,6 +251,8 @@
 !tests/reviews.spec.ts
 !tests/reviews.test.mjs
 !tests/scale.spec.ts
+!tests/screenplay.spec.ts
+!tests/screenplaySetup.test.mjs
 !tests/source.test.mjs
 !tests/state.test.mjs
 !tests/storylines.test.mjs

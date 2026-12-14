@@ -47,7 +47,7 @@ import {
 import { Language, useT, type Key } from "./i18n"
 import { Icon, Menu, StatusIcon, WritingArea, type Item } from "./ui"
 import { Initials, type ScriptProps } from "./Script"
-import { number, search, type Project, type Scene, type OutlineItem, type Character } from "./model"
+import { sceneLabel, search, type Project, type Scene, type OutlineItem, type Character } from "./model"
 import {
   destinations,
   flattenOutline,
@@ -359,7 +359,7 @@ const SceneButton = memo(function SceneButton({
 }: {
   index: number
   active: boolean
-  sceneIndex: number
+  sceneIndex: string
   title: string
   start: boolean
   branch: boolean
@@ -377,7 +377,7 @@ const SceneButton = memo(function SceneButton({
       aria-current={active ? "step" : undefined}
       onPress={() => run(index, "select")}
     >
-      <span className="ordinal">{number(sceneIndex)}</span>
+      <span className="ordinal">{sceneIndex}</span>
       <span className="ellipsis" title={title}>
         {title}
       </span>
@@ -709,7 +709,7 @@ export function Outline(props: Props) {
             <SceneButton
               index={index}
               active={!!selected}
-              sceneIndex={r.index}
+              sceneIndex={sceneLabel(s, r.index)}
               title={r.title}
               start={sceneStart(project) === s.id}
               branch={s.choices.length > 1}

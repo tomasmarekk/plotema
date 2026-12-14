@@ -394,3 +394,70 @@ test("a template change shows affected entry names and each version's list meani
   assert.match(option.subtitle, /Condition.*Overdue/)
   assert.equal(option.title, "Vessel")
 })
+
+test("merge and final comparison identify exact title credits separately from script notes", () => {
+  const p = project(),
+    local = structuredClone(p)
+  local.titlePage = {
+    credit: "Written by",
+    authors: "  A. Knight\nB. Green  ",
+    notes: "Read-through",
+    source: "Short story",
+    contact: "Agency",
+    draftDate: "Blue",
+  }
+  const show = mergeContext(p, local, p, t)
+  const names = {
+    credit: "spCredit",
+    authors: "spAuthors",
+    notes: "spNotes",
+    source: "spSource",
+    contact: "spContact",
+    draftDate: "spDraftDate",
+  }
+  const changes = resultChanges(p, local).map(show)
+  assert.equal(changes.length, 6)
+  for (const [key, value] of Object.entries(local.titlePage)) {
+    const info = show(conflict(["titlePage", key], null, value, "Other", "value", true))
+    assert.equal(info.field, names[key])
+    assert.equal(info.title, "spTitlePage")
+    assert.equal(info.subtitle, p.title)
+    assert.equal(info.local, value)
+    assert.equal(changes.find((c) => c.field === info.field).latest, value)
+  }
+  assert.equal(show(conflict(["scenes", "dock", "notes"], "", "left", "right")).field, "notes")
+})
+
+test("scene number and omission form a single production decision, separate from manual breaks", () => {
+  const p = project(),
+    local = structuredClone(p),
+    other = structuredClone(p)
+  local.scenes[0].productionNumber = "020B"
+  local.scenes[0].omitted = true
+  local.scenes[0].pageBreakBefore = true
+  local.scenes[0].blocks[2].pageBreakBefore = true
+  other.scenes[0].productionNumber = "011-a"
+  const show = mergeContext(p, local, other, t)
+  const info = show(
+    conflict(
+      ["scenes", "dock", "$production"],
+      null,
+      { productionNumber: "020B", omitted: true },
+      { productionNumber: "011-a", omitted: false },
+    ),
+  )
+  assert.equal(info.title, "#020B · Pier")
+  assert.equal(info.field, "spNumber")
+  assert.equal(info.base, "spUnassigned")
+  assert.equal(info.local, "020B · spOmitted")
+  assert.equal(info.latest, "011-a")
+  const results = resultChanges(p, local).map(show)
+  const details = new Map(results.map((row) => [row.field, [row.local, row.latest]]))
+  assert.deepEqual(details.get("spNumber"), ["spUnassigned", "020B"])
+  for (const field of ["spOmitted", "spBreak", "spManual"])
+    assert.deepEqual(details.get(field), ["offValue", "onValue"])
+  assert.equal(results.find((row) => row.field === "spManual").lineId, "reply")
+  const moved = show(conflict([...line, "$scene"], "dock", "dock", "dock"))
+  assert.equal(moved.latest, "#011-a · Pier")
+  assert.equal(moved.local, "#020B · Pier")
+})

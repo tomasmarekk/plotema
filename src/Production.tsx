@@ -66,7 +66,7 @@ import { DialogueViews, LineReport } from "./DialogueViews"
 import { LineFields, EditLineValues } from "./LineFields.tsx"
 import { lineValueLabel, valueOfField } from "./lineFields"
 import { Language, failure, languages, useT, useGridLabels } from "./i18n"
-import type { Block, Project, Status, Voice } from "./model"
+import { sceneLabel, type Block, type Project, type Status, type Voice } from "./model"
 import { Field, Icon, Menu, Popup, StatusIcon, SelectionMark } from "./ui"
 import "./production.css"
 import "./dialogueViews.css"
@@ -404,7 +404,7 @@ function DialogueTable({
       case "scene":
         return (
           <span className="pg-clip" title={row.scene.title}>
-            {String(row.sceneIndex + 1).padStart(2, "0")} · {row.scene.title}
+            {sceneLabel(row.scene, row.sceneIndex)} · {row.scene.title}
           </span>
         )
       case "speaker":

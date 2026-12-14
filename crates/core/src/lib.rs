@@ -1,15 +1,19 @@
 //! Shared command boundary for native and browser clients.
+mod access;
 mod assets;
 mod bible;
 mod graph;
 mod interchange;
 mod logic;
 mod model;
+mod project_media;
 mod reviews;
 mod storage;
 mod world;
 
+pub use access::{Account, Role};
 use model::Project;
+use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -22,6 +26,8 @@ pub enum Error {
     Invalid(&'static str),
     #[error("Project or revision was not found")]
     NotFound,
+    #[error("This action requires project access")]
+    Forbidden,
     #[error("Media file was not found")]
     MissingAsset,
     #[error("This project changed since it was opened")]
@@ -42,6 +48,7 @@ impl Error {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Invalid(_) => "invalid",
+            Self::Forbidden => "forbidden",
             Self::NotFound | Self::MissingAsset => "not_found",
             Self::Conflict | Self::ReviewConflict => "conflict",
             Self::Database(_) | Self::Corrupt | Self::CorruptMedia | Self::CorruptReview => {
@@ -110,7 +117,34 @@ struct WorldCsv {
 }
 
 impl Store {
+    // Both entry points own their complete transaction. The first read fixes
+    // the authorization snapshot, and writes reserve the SQLite lock before
+    // even checking the workspace mode. No command handler begins a nested one.
+    fn begin(&self, action: &str) -> Result<Transaction<'_>> {
+        let behavior = match action {
+            "save"
+            | "archive"
+            | "unarchive"
+            | "restore"
+            | "putAsset"
+            | "reviewCreate"
+            | "reviewReply"
+            | "reviewUpdate"
+            | "updateProjectAccess" => TransactionBehavior::Immediate,
+            _ => TransactionBehavior::Deferred,
+        };
+        Ok(Transaction::new_unchecked(&self.0, behavior)?)
+    }
+
     pub fn call(&mut self, action: &str, payload: Value) -> Result<Value> {
+        let tx = self.begin(action)?;
+        self.require_unmanaged()?;
+        let value = self.dispatch(action, payload, None)?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    fn dispatch(&self, action: &str, payload: Value, actor: Option<&Account>) -> Result<Value> {
         match action {
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
@@ -144,7 +178,7 @@ impl Store {
                     _ => Commit::Unarchive,
                 };
                 project.revision = revision;
-                self.write(project, mode)
+                self.write(project, mode, actor)
             }
             "import" => {
                 let import: Import = parse(payload)?;
@@ -176,7 +210,7 @@ impl Store {
                 } = parse(payload)?;
                 project.validate()?;
                 match action {
-                    "save" => self.write(project, Commit::Save),
+                    "save" => self.write(project, Commit::Save, actor),
                     "validate" => Ok(Value::Null),
                     "analyze" => Ok(graph::analyze(&project)),
                     "play" => {

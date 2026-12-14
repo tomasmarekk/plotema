@@ -1,10 +1,10 @@
 use crate::{
-    Error, Result, assets,
+    Account, Error, Result, access, assets,
     model::{MAX_BYTES, Project},
-    reviews,
+    project_media, reviews,
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
@@ -45,6 +45,8 @@ impl Store {
              );",
         )?;
         reviews::init(&db)?;
+        access::init(&db)?;
+        project_media::init(&db)?;
         Ok(Self(db))
     }
 
@@ -89,7 +91,11 @@ impl Store {
 
     /// Only expose the active head to reviewers, even during an archive operation.
     pub fn review_project(&self, id: &str) -> Result<Value> {
-        Ok(json!(self.snapshot(id, None, true)?))
+        let tx = self.begin("get")?;
+        self.require_unmanaged()?;
+        let project = self.snapshot(id, None, true)?;
+        tx.commit()?;
+        Ok(json!(project))
     }
 
     pub(super) fn snapshot(
@@ -98,30 +104,47 @@ impl Store {
         revision: Option<i64>,
         active_only: bool,
     ) -> Result<Project> {
-        let bytes: Vec<u8> = self
+        let (stored_revision, bytes): (i64, Vec<u8>) = self
             .0
             .query_row(
-                "SELECT r.document FROM projects p JOIN revisions r
+                "SELECT r.revision, r.document FROM projects p JOIN revisions r
                  ON r.id = p.id AND r.revision = COALESCE(?2, p.revision)
                  WHERE p.id = ?1 AND (NOT ?3 OR p.archived = 0)",
                 params![id, revision, active_only],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
         let data =
             decompress_to_vec_zlib_with_limit(&bytes, MAX_BYTES).map_err(|_| Error::Corrupt)?;
         let project: Project = serde_json::from_slice(&data).map_err(|_| Error::Corrupt)?;
+        // Authorization is scoped to the requested row. A mismatched backup
+        // or damaged revision must never redirect a read or a restore.
+        if project.id != id || project.revision != stored_revision {
+            return Err(Error::Corrupt);
+        }
         project.validate().map_err(|_| Error::Corrupt)?;
         Ok(project)
     }
 
-    pub(super) fn write(&mut self, mut project: Project, mode: Commit) -> Result<Value> {
+    pub(super) fn write(
+        &self,
+        mut project: Project,
+        mode: Commit,
+        actor: Option<&Account>,
+    ) -> Result<Value> {
         // Check the head under the SQLite write lock, even with multiple app processes.
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        assets::require_files(&tx, project.assets.as_deref().unwrap_or_default())?;
+        let tx = &self.0;
+        if let Some(actor) = actor {
+            for asset in project.assets.as_deref().unwrap_or_default() {
+                if !project_media::allowed(tx, actor, &asset.hash)? {
+                    return Err(Error::Invalid(
+                        "Media is missing or does not match the project",
+                    ));
+                }
+            }
+        }
+        assets::require_files(tx, project.assets.as_deref().unwrap_or_default())?;
         let current: Option<(i64, bool, i64, Vec<u8>)> = tx
             .query_row(
                 "SELECT revision, archived, updated_at, document
@@ -172,7 +195,12 @@ impl Store {
                 bytes
             ],
         )?;
-        tx.commit()?;
+        if let Some(actor) = actor {
+            if project.revision == 1 {
+                access::create_owner(tx, actor, &project.id)?;
+            }
+            project_media::record(tx, &project)?;
+        }
         Ok(json!(project))
     }
 }

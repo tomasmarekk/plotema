@@ -1,0 +1,478 @@
+//! Project permissions for named workspaces. The server supplies a trusted
+//! principal and a directory of public identities, never credential material.
+use crate::{
+    Error::{Conflict, Forbidden, Invalid, MissingAsset, NotFound},
+    Result, Store, assets, parse, project_media,
+};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Admin,
+    Editor,
+    Reviewer,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Account {
+    pub username: String,
+    pub display_name: String,
+    pub role: Role,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Access {
+    Owner,
+    Editor,
+    Reviewer,
+}
+
+pub(super) fn init(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS managed_workspace (
+            enabled INTEGER PRIMARY KEY CHECK(enabled = 1)
+         );
+         CREATE TABLE IF NOT EXISTS project_access (
+            project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects(id),
+            version INTEGER NOT NULL,
+            owner TEXT
+         );
+         CREATE TABLE IF NOT EXISTS project_members (
+            project_id TEXT NOT NULL REFERENCES project_access(project_id),
+            username TEXT NOT NULL,
+            access TEXT NOT NULL CHECK(access IN ('editor', 'reviewer')),
+            PRIMARY KEY (project_id, username)
+         ) WITHOUT ROWID;",
+    )?;
+    Ok(())
+}
+
+pub(super) fn create_owner(db: &Connection, actor: &Account, id: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO project_access(project_id, version, owner) VALUES (?1, 1, ?2)",
+        params![id, actor.username],
+    )?;
+    Ok(())
+}
+
+fn effective(actor: &Account, owner: Option<&str>, grant: Option<&str>) -> Option<Access> {
+    if actor.role == Role::Admin {
+        return Some(Access::Owner);
+    }
+    let access = if owner == Some(&actor.username) {
+        Access::Owner
+    } else {
+        match grant {
+            Some("editor") => Access::Editor,
+            Some("reviewer") => Access::Reviewer,
+            _ => return None,
+        }
+    };
+    // An account downgrade also caps pre-existing ownership and editor grants.
+    Some(if actor.role == Role::Reviewer {
+        Access::Reviewer
+    } else {
+        access
+    })
+}
+
+struct Scope {
+    archived: bool,
+    access: Option<Access>,
+}
+
+fn scope(db: &Connection, actor: &Account, id: &str) -> Result<Option<Scope>> {
+    let mut query = db.prepare_cached(
+        "SELECT p.archived, a.owner, m.access
+         FROM projects p LEFT JOIN project_access a ON p.id = a.project_id
+         LEFT JOIN project_members m ON m.project_id = p.id AND m.username = ?2
+         WHERE p.id = ?1",
+    )?;
+    Ok(query
+        .query_row(params![id, actor.username], |r| {
+            Ok(Scope {
+                archived: r.get(0)?,
+                access: effective(
+                    actor,
+                    r.get::<_, Option<String>>(1)?.as_deref(),
+                    r.get::<_, Option<String>>(2)?.as_deref(),
+                ),
+            })
+        })
+        .optional()?)
+}
+
+pub(super) fn can_read_media(db: &Connection, actor: &Account, project_id: &str) -> Result<bool> {
+    Ok(matches!(
+        scope(db, actor, project_id)?,
+        Some(Scope {
+            access: Some(Access::Owner),
+            ..
+        }) | Some(Scope {
+            access: Some(Access::Editor),
+            archived: false
+        })
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Id {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct List {
+    #[serde(default)]
+    archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Member {
+    username: String,
+    access: Access,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Update {
+    id: String,
+    version: i64,
+    // Accept an explicit null, never silently clear a missing property.
+    #[serde(deserialize_with = "Option::deserialize")]
+    owner: Option<String>,
+    members: Vec<Member>,
+}
+
+fn validate_directory(actor: &Account, accounts: &[Account]) -> Result<()> {
+    let mut names = HashSet::new();
+    if !accounts.contains(actor) || !accounts.iter().any(|a| a.role == Role::Admin) {
+        return Err(Forbidden);
+    }
+    for user in accounts {
+        if !(1..=64).contains(&user.username.len())
+            || !user
+                .username
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            || user.display_name.trim().is_empty()
+            || user.display_name.len() > 128
+            || user.display_name.contains(char::is_control)
+            || !names.insert(user.username.to_ascii_lowercase())
+        {
+            return Err(Forbidden);
+        }
+    }
+    Ok(())
+}
+
+impl Store {
+    fn managed_list(&self, actor: &Account, payload: Value) -> Result<Value> {
+        let List { archived } = parse(payload)?;
+        if archived && actor.role == Role::Reviewer {
+            return Err(Forbidden);
+        }
+        let mut query = self.0.prepare(
+            "SELECT p.id, p.revision, r.title, r.updated_at, a.owner, m.access
+             FROM projects p JOIN revisions r USING (id, revision)
+             LEFT JOIN project_access a ON p.id = a.project_id
+             LEFT JOIN project_members m ON m.project_id = p.id AND m.username = ?2
+             WHERE p.archived = ?1 AND (?3 OR a.owner = ?2 OR m.username IS NOT NULL)
+             ORDER BY r.updated_at DESC, r.title, p.id",
+        )?;
+        let mut rows = query.query(params![archived, actor.username, actor.role == Role::Admin])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            let Some(access) = effective(
+                actor,
+                row.get::<_, Option<String>>(4)?.as_deref(),
+                row.get::<_, Option<String>>(5)?.as_deref(),
+            ) else {
+                continue;
+            };
+            if !archived || access == Access::Owner {
+                result.push(json!({
+                    "id":row.get::<_,String>(0)?,
+                    "revision":row.get::<_,i64>(1)?,
+                    "title":row.get::<_,String>(2)?,
+                    "updatedAt":row.get::<_,i64>(3)?,
+                    "access":access,
+                }));
+            }
+        }
+        Ok(Value::Array(result))
+    }
+
+    fn permissions(&self, id: &str, accounts: &[Account]) -> Result<Value> {
+        let (version, owner): (i64, Option<String>) = self
+            .0
+            .query_row(
+                "SELECT version, owner FROM project_access WHERE project_id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((0, None));
+        let mut query = self.0.prepare(
+            "SELECT username, access FROM project_members WHERE project_id = ?1 ORDER BY username",
+        )?;
+        let members = query
+            .query_map([id], |r| {
+                Ok(json!({
+                    "username":r.get::<_,String>(0)?, "access":r.get::<_,String>(1)?,
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(json!({"version":version,"owner":owner,"accounts":accounts,"members":members}))
+    }
+
+    fn update_permissions(
+        &self,
+        actor: &Account,
+        accounts: &[Account],
+        update: Update,
+    ) -> Result<Value> {
+        let Update {
+            id,
+            owner,
+            version,
+            members,
+        } = update;
+        if version < 0 {
+            return Err(Invalid("Invalid access version"));
+        }
+        let current: i64 = self
+            .0
+            .query_row(
+                "SELECT version FROM project_access WHERE project_id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        if version != current {
+            return Err(Conflict);
+        }
+        let directory: HashMap<_, _> = accounts
+            .iter()
+            .map(|a| (a.username.as_str(), a.role))
+            .collect();
+        match owner.as_deref() {
+            None if actor.role == Role::Admin => {}
+            None => return Err(Forbidden),
+            Some(name) if matches!(directory.get(name), Some(Role::Admin | Role::Editor)) => {}
+            _ => return Err(Invalid("Invalid project owner")),
+        }
+        let mut unique = HashSet::new();
+        for member in &members {
+            let name = member.username.as_str();
+            if Some(name) == owner.as_deref()
+                || !unique.insert(name)
+                || !matches!(
+                    (directory.get(name), member.access),
+                    (Some(Role::Editor), Access::Editor | Access::Reviewer)
+                        | (Some(Role::Reviewer), Access::Reviewer)
+                )
+            {
+                return Err(Invalid("Invalid project member or access level"));
+            }
+        }
+        self.0.execute(
+            "INSERT INTO project_access(project_id,version,owner) VALUES (?1,?2,?3)
+             ON CONFLICT(project_id) DO UPDATE SET version = excluded.version, owner = excluded.owner",
+            params![id, version+1, owner],
+        )?;
+        self.0
+            .execute("DELETE FROM project_members WHERE project_id = ?1", [&id])?;
+        let mut insert = self.0.prepare_cached(
+            "INSERT INTO project_members(project_id,username,access) VALUES (?1,?2,?3)",
+        )?;
+        for member in members {
+            let grant = match member.access {
+                Access::Reviewer => "reviewer",
+                Access::Editor => "editor",
+                Access::Owner => return Err(Invalid("Owner must be set separately")),
+            };
+            insert.execute(params![id, member.username, grant])?;
+        }
+        self.permissions(&id, accounts)
+    }
+}
+
+impl Store {
+    pub fn is_managed(&self) -> Result<bool> {
+        Ok(self
+            .0
+            .prepare_cached("SELECT 1 FROM managed_workspace")?
+            .exists([])?)
+    }
+
+    pub(super) fn require_unmanaged(&self) -> Result<()> {
+        if self.is_managed()? {
+            Err(Forbidden)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// One-way opt-in. Access checks are persisted even for connections that
+    /// were opened before the administrator enabled project permissions.
+    pub fn enable_project_access(&mut self) -> Result<()> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT OR IGNORE INTO managed_workspace(enabled) VALUES (1)",
+            [],
+        )? == 1
+        {
+            project_media::enable(&tx)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn managed_call(
+        &mut self,
+        actor: &Account,
+        accounts: &[Account],
+        action: &str,
+        payload: Value,
+    ) -> Result<Value> {
+        validate_directory(actor, accounts)?;
+        let tx = self.begin(action)?;
+        if !self.is_managed()? {
+            return Err(Forbidden);
+        }
+        let result = self.authorize(actor, accounts, action, payload)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    fn authorize(
+        &self,
+        actor: &Account,
+        accounts: &[Account],
+        action: &str,
+        mut payload: Value,
+    ) -> Result<Value> {
+        if actor.role == Role::Reviewer
+            && !matches!(
+                action,
+                "list" | "openProject" | "get" | "reviewList" | "reviewCreate" | "reviewReply"
+            )
+        {
+            return Err(Forbidden);
+        }
+        match action {
+            "list" => return self.managed_list(actor, payload),
+            "putAsset" => {
+                let result = self.put_asset(parse(payload)?)?;
+                let hash = result["hash"].as_str().ok_or(MissingAsset)?;
+                project_media::uploaded(&self.0, &actor.username, hash)?;
+                return Ok(result);
+            }
+            "getAsset" => {
+                let request: assets::Download = parse(payload)?;
+                if !project_media::allowed(&self.0, actor, &request.hash)? {
+                    return Err(MissingAsset);
+                }
+                return self.get_asset(request);
+            }
+            "import" => {
+                return self.dispatch(action, payload, Some(actor));
+            }
+            _ => {}
+        }
+
+        // Never authorize one ID and dispatch another. The work commands take
+        // their identity from the project, all references use the outer ID.
+        let work = match action {
+            "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv" => {
+                true
+            }
+            "get"
+            | "openProject"
+            | "history"
+            | "restore"
+            | "archive"
+            | "unarchive"
+            | "reviewCreate"
+            | "reviewReply"
+            | "reviewUpdate"
+            | "reviewList"
+            | "projectAccess"
+            | "updateProjectAccess" => false,
+            _ => return Err(Forbidden),
+        };
+        let reference = if work { &payload["project"] } else { &payload };
+        let id = reference["id"]
+            .as_str()
+            .ok_or(Invalid("Missing project ID"))?;
+        let Some(Scope { archived, access }) = scope(&self.0, actor, id)? else {
+            if work && reference["revision"].as_i64() == Some(0) {
+                return self.dispatch(action, payload, Some(actor));
+            }
+            return Err(if actor.role == Role::Admin {
+                NotFound
+            } else {
+                Forbidden
+            });
+        };
+        let access = access.ok_or(Forbidden)?;
+        if archived
+            && (access != Access::Owner
+                || !matches!(
+                    action,
+                    "unarchive" | "projectAccess" | "updateProjectAccess" | "history" | "get"
+                ))
+        {
+            return Err(Forbidden);
+        }
+        match action {
+            "openProject" => {
+                let request: Id = parse(payload)?;
+                return Ok(
+                    json!({"project":self.snapshot(&request.id,None,true)?,"access":access}),
+                );
+            }
+            "projectAccess" if access == Access::Owner => {
+                let request: Id = parse(payload)?;
+                return self.permissions(&request.id, accounts);
+            }
+            "updateProjectAccess" if access == Access::Owner => {
+                return self.update_permissions(actor, accounts, parse(payload)?);
+            }
+            "reviewList" => {
+                let mut result = self.review_list(parse(payload)?)?;
+                result["access"] = json!(access);
+                return Ok(result);
+            }
+            "reviewCreate" | "reviewReply" | "reviewUpdate"
+                if action != "reviewUpdate" || access != Access::Reviewer =>
+            {
+                payload["author"] = json!(actor.display_name);
+                payload["authorId"] = json!(actor.username);
+            }
+            "get" if access == Access::Reviewer => {
+                if payload.as_object().is_none_or(|fields| fields.len() != 1) {
+                    return Err(Forbidden);
+                }
+                return Ok(json!(self.snapshot(id, None, true)?));
+            }
+            "get" | "restore" | "history" if access != Access::Reviewer => {}
+            "archive" | "unarchive" if access == Access::Owner => {}
+            _ if work && access != Access::Reviewer => {}
+            _ => return Err(Forbidden),
+        }
+        self.dispatch(action, payload, Some(actor))
+    }
+}

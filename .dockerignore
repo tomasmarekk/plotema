@@ -10,6 +10,7 @@
 !README.md
 !crates/core/Cargo.toml
 !crates/core/README.md
+!crates/core/src/access.rs
 !crates/core/src/assets.rs
 !crates/core/src/bible.rs
 !crates/core/src/graph.rs
@@ -20,12 +21,15 @@
 !crates/core/src/lib.rs
 !crates/core/src/logic.rs
 !crates/core/src/model.rs
+!crates/core/src/project_media.rs
 !crates/core/src/reviews.rs
 !crates/core/src/storage.rs
 !crates/core/src/world.rs
+!crates/core/tests/access.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/logic.rs
 !crates/core/tests/outline.rs
+!crates/core/tests/project_media.rs
 !crates/core/tests/reviews.rs
 !crates/core/tests/translations.rs
 !crates/core/tests/workflows.rs

@@ -1,6 +1,6 @@
 # Plotema core
 
-The Tauri application and the self-hosted server call the same Rust entry point, `Store::call(action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. For projects with media, use the `.plotema` bundle in the application to transfer the referenced files alongside Plotema JSON.
+The Tauri application and the self-hosted server use the same Rust commands. Local and unmanaged workspaces use `Store::call(action, payload)`. Servers with project permissions use `Store::managed_call(actor, accounts, action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. For projects with media, use the `.plotema` bundle in the application to transfer the referenced files alongside Plotema JSON.
 
 ## Command contract
 
@@ -10,6 +10,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | --- | --- | --- |
 | `list` | Optional `archived` boolean, default false | Project summaries in descending update order |
 | `get` | `id`, optionally `revision` | Latest project or exact snapshot |
+| `openProject` | `id` | Active `project` and effective `access` together in managed workspaces |
+| `projectAccess` | `id` | Current `version`, `owner`, `members` and public `accounts` for a managed project owner |
+| `updateProjectAccess` | `id`, access `version`, `owner`, complete `members` array | Updated permissions in the same shape as `projectAccess` |
 | `save` | `project` | Saved project with server-assigned revision and Unix timestamp in milliseconds |
 | `validate` | `project` | `null` if the complete project meets model constraints. Leaves storage unchanged. |
 | `history` | `id` | Revision, title and timestamp for each snapshot, newest first |
@@ -28,19 +31,63 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `putAsset` | `mime`, `base64` | Immutable file metadata with `hash`, `mime` and decoded `bytes` |
 | `getAsset` | `hash` | Verified file content with `mime` and `base64` |
 
-Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found` and `storage`.
+Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
 
+## Managed project access
+
+When the server is configured with at least one administrator, it calls `Store::enable_project_access()`. This persists a one-way workspace setting and indexes historical media references in one transaction. Repeating the call is safe. Back up the database before switching modes. Keep credentials outside the database and retain an administrator account. The server checks `Store::is_managed()` at startup. A managed database rejects both `Store::call` and `Store::review_project`, including on a connection opened before the switch.
+
+The server authenticates the user and supplies a trusted `Account` and current directory of public accounts for every managed command. Each account has a `username`, `displayName` and workspace `role` of `admin`, `editor` or `reviewer`. The client cannot choose the principal or stamp a review identity. The core checks permissions and reads data in the same SQLite snapshot. Writes acquire an immediate transaction before checking membership. A grant removed on another connection takes effect on the next request.
+
+### Effective access
+
+Administrators have owner access to all projects. Projects that predate enrollment start at access version 0 with no assigned owner or members. A newly saved project starts at access version 1 with its creator as owner. This also applies to a copy or imported document. Changes to the screenplay, discussion and membership each advance independent versions. Project exports contain no membership or directory information.
+
+| Project access | Available operations |
+| --- | --- |
+| `reviewer` | List active assigned projects, read their current saved script, read comments, create threads and reply |
+| `editor` | Reviewer operations plus script edits, history, restoration, review updates, playback, analysis, translation tools and exports |
+| `owner` | Editor operations plus project membership, transfer, archive and unarchive |
+
+Workspace editors can create their own projects and can be reviewers on other projects. Workspace reviewers cannot create projects. A workspace downgrade to reviewer caps even a previously assigned owner or editor grant. Removing an account or changing its username leaves the old grant visible to an owner for cleanup. Names in grants and upload records match the exact stored username. Avoid recycling a username for a different person.
+
+Managed `list` returns only visible projects, with `access` on each summary. Only owners can see archived projects. Use `openProject` to fetch the latest active script and access level atomically. Reviewers may also use `get` with exactly one field, `id`. Every managed `reviewList` includes the current `access`, even when `since` matches. On a downgrade, stop privileged operations. On `forbidden`, close the inaccessible project and refresh the library. Archiving also ends active review access.
+
+### Replacing a membership list
+
+An owner first fetches `projectAccess` and then sends `updateProjectAccess` with the returned version. The following example transfers ownership to a workspace editor and keeps the previous owner as a project editor.
+
+```json
+{
+  "id": "crossing",
+  "version": 4,
+  "owner": "Alex",
+  "members": [
+    { "username": "Sam", "access": "editor" },
+    { "username": "Quinn", "access": "reviewer" }
+  ]
+}
+```
+
+The new owner must be a known editor or administrator. Only an administrator can explicitly set `owner` to `null`. Submit each remaining member once. Exclude the owner and administrators, who already have access. Workspace reviewers can receive only `reviewer` grants. A stale version returns `conflict`. Refresh the list before applying a revised change. An owner who transfers a project without retaining membership loses access on the next request.
+
+### Media and backups
+
+For managed uploads, the core records who supplied the actual file bytes, including a deduplicated upload. An editor or administrator can fetch or attach a file they uploaded or one referenced by a current or historical revision of a project they can edit. A project reviewer grant alone cannot grant file access. Checking a hash and saving the referencing revision share the same transaction. An inaccessible hash and a missing hash produce the same error.
+
+Back up the entire workspace database to preserve membership, upload records, media and review history. Restrict direct file access to trusted operators. Project permissions are enforced by the application and do not encrypt SQLite files. See the [access tests](tests/access.rs) and [media tests](tests/project_media.rs).
+
 ## Editorial review
 
-Each workspace keeps a separate discussion for each saved project. A comment leaves the script revision, its update time and its undo history untouched. Restoring an earlier script preserves the entire discussion, including references to removed passages. Archived projects return `not_found` for review reads and writes until restored to the library. The server can use `Store::review_project(id)` to read only the latest unarchived script for a reviewer.
+Each workspace keeps a separate discussion for each saved project. A comment leaves the script revision, its update time and its undo history untouched. Restoring an earlier script preserves the entire discussion, including references to removed passages. Archived projects reject review reads and writes until restored to the library. The error is `forbidden` in managed mode and `not_found` otherwise. Unmanaged servers can use `Store::review_project(id)` to read only the latest unarchived script for a reviewer.
 
 Review events and the original text they quote stay in the workspace database. Back up the database to preserve them. Project copies, imports and exports start without discussion history. Treat the database as sensitive even after removing a passage from a script.
 
 ### Adding a note
 
-All three writes include the project `id`, a fresh UUID `requestId` and a display name in `author`. Named sessions derive the display name and optional `authorId` from the signed-in user at the HTTP boundary. Desktop and shared-password display names are self-reported. Access checks belong to the transport. An assignee is a label and grants no permissions.
+All three writes include the project `id` and a fresh UUID `requestId`. Named sessions derive the display name and optional `authorId` from the signed-in user. Desktop and shared-password callers supply a self-reported display name in `author`. An assignee is a label and grants no permissions.
 
 The following `reviewCreate` payload selects the first four UTF-16 code units of a block in saved revision 7.
 

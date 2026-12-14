@@ -17,7 +17,7 @@ pub struct Asset {
     pub(super) name: String,
     pub mime: String,
     bytes: usize,
-    hash: String,
+    pub(super) hash: String,
     description: String,
 }
 
@@ -31,7 +31,7 @@ pub(super) struct Upload {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Download {
-    hash: String,
+    pub(super) hash: String,
 }
 
 fn check_hash(hash: &str) -> Result<()> {

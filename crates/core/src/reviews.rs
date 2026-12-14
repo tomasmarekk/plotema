@@ -5,7 +5,7 @@ use crate::{
     model::Project,
     parse,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -397,21 +397,19 @@ fn list_threads(db: &Connection, id: &str) -> Result<Value> {
 }
 
 impl Store {
-    pub(super) fn review_list(&mut self, request: List) -> Result<Value> {
+    pub(super) fn review_list(&self, request: List) -> Result<Value> {
         if request.since.is_some_and(|v| v < 0) {
             return Err(Invalid("Invalid review cursor"));
         }
-        let tx = self.0.transaction()?;
-        let state = state(&tx, &request.id)?;
+        let state = state(&self.0, &request.id)?;
         let mut response = json!({"revision": state.revision, "version": state.version});
         if request.since != Some(state.version) {
-            response["threads"] = list_threads(&tx, &request.id)?;
+            response["threads"] = list_threads(&self.0, &request.id)?;
         }
-        tx.commit()?;
         Ok(response)
     }
 
-    pub(super) fn review_change(&mut self, action: &str, payload: Value) -> Result<Value> {
+    pub(super) fn review_change(&self, action: &str, payload: Value) -> Result<Value> {
         let request = Request::parse(action, payload)?;
         let digest =
             Sha256::digest(serde_json::to_vec(&request).map_err(|_| Invalid("Invalid request"))?);
@@ -423,19 +421,8 @@ impl Store {
             change,
         } = request;
 
-        // Decompress and validate the script before taking the write lock.
-        // Defer a stale-anchor error until after checking for a committed retry.
-        let prepared = match &change {
-            Change::Create { anchor, .. } | Change::Reattach { anchor, .. } => self
-                .snapshot(&id, None, true)
-                .and_then(|p| anchor.clone().resolve(&p))
-                .map(Some),
-            _ => Ok(None),
-        };
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut current = state(&tx, &id)?;
+        let tx = &self.0;
+        let mut current = state(tx, &id)?;
         let receipt: Option<(i64, Vec<u8>)> = tx.query_row(
             "SELECT thread_id, digest FROM review_events WHERE project_id = ?1 AND request_id = ?2",
             params![id, request_id],
@@ -447,16 +434,15 @@ impl Store {
             }
             return Ok(json!({"threadId": thread_id}));
         }
-        let mut prepared = prepared?;
-        if prepared
-            .as_ref()
-            .is_some_and(|a| a.input.revision != current.revision)
-        {
-            return Err(Conflict);
-        }
+        // Check receipts before validating an anchor. A successful retry
+        // must still work when the script has advanced in the meantime.
+        let resolve = |anchor: AnchorInput| anchor.resolve(&self.snapshot(&id, None, true)?);
         let (mut thread, old_bytes) = match &change {
             Change::Create {
-                priority, assignee, ..
+                priority,
+                assignee,
+                anchor,
+                ..
             } => {
                 current.threads += 1;
                 (
@@ -465,13 +451,13 @@ impl Store {
                         version: 0,
                         priority: *priority,
                         assignee: assignee.clone(),
-                        anchor: prepared.take().ok_or(CorruptReview)?,
+                        anchor: resolve(anchor.clone())?,
                         resolved: false,
                     },
                     0,
                 )
             }
-            Change::Reply { thread_id, .. } => load_thread(&tx, &id, *thread_id, None)?,
+            Change::Reply { thread_id, .. } => load_thread(tx, &id, *thread_id, None)?,
             Change::Resolve { thread_id, version }
             | Change::Reopen { thread_id, version }
             | Change::Assign {
@@ -482,7 +468,7 @@ impl Store {
             }
             | Change::Reattach {
                 thread_id, version, ..
-            } => load_thread(&tx, &id, *thread_id, Some(*version))?,
+            } => load_thread(tx, &id, *thread_id, Some(*version))?,
         };
         let mut previous_anchor = None;
         let (action, body) = match change {
@@ -511,9 +497,9 @@ impl Store {
                     .into(),
                 )
             }
-            Change::Reattach { .. } => {
+            Change::Reattach { anchor, .. } => {
                 previous_anchor = Some(thread.anchor);
-                thread.anchor = prepared.ok_or(CorruptReview)?;
+                thread.anchor = resolve(anchor)?;
                 ("reattach", String::new())
             }
             _ => return Err(ReviewConflict),
@@ -575,7 +561,6 @@ impl Store {
                version = excluded.version, threads = excluded.threads, bytes = excluded.bytes",
             params![id, current.version, current.threads, current.bytes],
         )?;
-        tx.commit()?;
         Ok(json!({"threadId": thread.id}))
     }
 }

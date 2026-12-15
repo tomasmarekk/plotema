@@ -910,10 +910,6 @@ button.project-select {
   width: 24px;
   height: 24px;
 }
-.workbench-bar .tabs__tab {
-  padding: 0 15px;
-  gap: 7px;
-}
 .workbench-bar .tabs__tab[aria-selected="true"] {
   background: var(--surface-secondary);
 }
@@ -997,22 +993,9 @@ button.project-select {
   flex: 1;
   min-width: 0;
 }
-@container (max-width:1360px) {
-  .workbench-bar .tabs__tab {
-    padding: 0 9px;
-    gap: 5px;
-    font-size: 12px;
-  }
-}
 @container (max-width:1180px) {
   .workbench-bar .project-select {
     flex: 0 0 170px;
-  }
-  .workbench-bar .tabs__tab[aria-selected="false"] span {
-    display: none;
-  }
-  .workbench-bar .tabs__tab {
-    padding: 0 15px;
   }
 }
 @container (max-width:810px) {
@@ -1023,34 +1006,19 @@ button.project-select {
     gap: 3px;
     padding-inline: 5px;
   }
-  .workbench-bar .project-select span,
-  .workbench-bar .tabs__tab span {
+  .workbench-bar .project-select span {
     display: none;
-  }
-  .workbench-bar .tabs__tab {
-    padding: 0 10px;
   }
   .workbench-bar > .bar {
     padding: 0;
   }
-  .workbench-bar .tabs__tab svg {
-    width: 15px;
-    height: 15px;
-  }
 }
 @container (max-width:460px) {
-  .workbench-bar .tabs__tab {
-    padding: 0 7px;
-  }
   .workbench-bar .project-select {
     flex-basis: 35px;
     min-width: 35px;
   }
   .workbench-bar .project-select svg:last-child {
     display: none;
-  }
-  .workbench-bar > .bar > .tool {
-    min-width: 23px;
-    width: 23px;
   }
 }

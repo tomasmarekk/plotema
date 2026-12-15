@@ -8,6 +8,7 @@ import { useAlternateCounts } from "./useAlternateCounts"
 import { closeReference, emptyReferences, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import {
   Table2,
+  SlidersHorizontal,
   Workflow,
   ArrowLeft,
   ArrowRight,
@@ -20,6 +21,7 @@ import {
   BookmarkPlus,
   Command,
 } from "lucide-react"
+import { ViewBar, useViewSets } from "./ViewBar"
 import { viewTabs } from "./viewIcons"
 import { destinations, isPage, type Target, type Visit, type Destination } from "./navigation"
 import { useTrail, useBookmarks, VisibleRecord } from "./useNavigation"
@@ -151,6 +153,7 @@ const StoryTests = lazy(() => import("./StoryTestDesk").then((m) => ({ default: 
 const Delivery = lazy(() => import("./Delivery").then((m) => ({ default: m.Delivery })))
 const Production = lazy(() => import("./Production").then((m) => ({ default: m.Production })))
 
+const ViewSetEditor = lazy(() => import("./ViewSetEditor"))
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
@@ -159,6 +162,7 @@ const References = lazy(() => import("./References").then((m) => ({ default: m.R
 const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
 type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale" | "start" | "end">
 type Dialog =
+  | "vsEdit"
   | NavigationMode
   | { kind: "bookmarks"; target?: Target }
   | { kind: "outline"; data: OutlineDialog }
@@ -329,6 +333,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [readGroup, setReadGroup] = useState("")
   const [groupId, selectGroup] = useState("")
   const editOutline = (data: OutlineDialog) => setDialog({ kind: "outline", data })
+  const sets = useViewSets(settings.user?.username)
   const [layout, setLayout] = useState(loadLayout)
   const [references, setReferences] = useState(emptyReferences)
   const referenceScroll = useRef(new Map<string, number>())
@@ -1249,6 +1254,25 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     icon,
     disabled,
   })
+  const viewTools: (Item & { className?: string })[] = [
+    { ...item("refToggle", <Columns2 />), className: split && !cutsOpen ? "ref-on" : "" },
+    ...(page === "script"
+      ? [{ ...item("cutTitle", <BookMarked />), className: cutsOpen ? "ref-on" : "" }]
+      : []),
+  ]
+  if (contextual) {
+    viewTools.push(
+      { ...item("showOutline", <PanelLeft />), className: showLeft ? "chosen" : "" },
+      { ...item("dock", <PanelBottom />), className: showBottom ? "chosen" : "" },
+      { ...item("toggleInspector", <PanelRight />), className: showRight ? "chosen" : "" },
+    )
+  } else if (page !== "recordings" && page !== "storyTests") {
+    viewTools.push(
+      item("undo", <Undo2 />, !canUndo),
+      item("redo", <Redo2 />, !canRedo),
+      item("history", <Clock />),
+    )
+  }
   const menus: [Key, Item[]][] = [
     [
       "file",
@@ -1293,6 +1317,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       "view",
       [
         item("navPalette", <LayoutGrid />),
+        item("vsEdit", <SlidersHorizontal />),
         item("refToggle", <Columns2 />),
         item("refAlongside", <Columns2 />, !here),
         item("refChoose"),
@@ -1523,69 +1548,16 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               <ChevronDown />
             </Menu>
 
-            <Button
-              className="nav-switch"
-              size="sm"
-              variant="ghost"
-              aria-label={t("navPalette")}
-              onPress={() => launch("navAll")}
-            >
-              <LayoutGrid />
-              <span>{t("navGo")}</span>
-              <kbd>Ctrl G</kbd>
-            </Button>
-            <Bar label={t("view")} value={page} set={(v) => switchPage(v as Page)} tabs={viewTabs}>
-              <Icon
-                label={t("refToggle")}
-                run={() => doAction("refToggle")}
-                className={split && !cutsOpen ? "ref-on" : ""}
-              >
-                <Columns2 />
-              </Icon>
-              {page === "script" && (
-                <Icon
-                  label={t("cutTitle")}
-                  run={() => doAction("cutTitle")}
-                  className={cutsOpen ? "ref-on" : ""}
-                >
-                  <BookMarked />
-                </Icon>
-              )}
-              {contextual && (
-                <>
-                  <Icon
-                    label={t("showOutline")}
-                    run={() => doAction("showOutline")}
-                    className={showLeft ? "chosen" : ""}
-                  >
-                    <PanelLeft />
-                  </Icon>
-                  <Icon label={t("dock")} run={() => doAction("dock")} className={showBottom ? "chosen" : ""}>
-                    <PanelBottom />
-                  </Icon>
-                  <Icon
-                    label={t("toggleInspector")}
-                    run={() => command("inspector")}
-                    className={showRight ? "chosen" : ""}
-                  >
-                    <PanelRight />
-                  </Icon>
-                </>
-              )}
-              {!contextual && page !== "recordings" && page !== "storyTests" && (
-                <>
-                  <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
-                    <Undo2 />
-                  </Icon>
-                  <Icon label={t("redo")} run={() => undo(true)} disabled={!canRedo}>
-                    <Redo2 />
-                  </Icon>
-                  <Icon label={t("history")} run={() => doAction("history")}>
-                    <Clock />
-                  </Icon>
-                </>
-              )}
-            </Bar>
+            <ViewBar
+              page={page}
+              select={switchPage}
+              go={() => launch("navAll")}
+              settings={sets}
+              edit={() => setDialog("vsEdit")}
+              failed={(code) => fail({ code })}
+              tools={viewTools}
+              act={doAction}
+            />
           </div>
         )}
         <main>
@@ -2270,6 +2242,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         >
           <p>{t("recUnsaved")}</p>
         </Popup>
+      )}
+      {dialog === "vsEdit" && (
+        <Suspense
+          fallback={
+            <div className="busy">
+              <Spinner />
+            </div>
+          }
+        >
+          <ViewSetEditor settings={sets} close={close} page={page} />
+        </Suspense>
       )}
       {dialog === "settings" && (
         <Settings

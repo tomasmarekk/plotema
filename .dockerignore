@@ -359,7 +359,9 @@
 !src/TopicDraft.tsx
 !src/TranslationImport.tsx
 !src/Variables.tsx
+!src/ViewBar.tsx
 !src/ViewOptions.tsx
+!src/ViewSetEditor.tsx
 !src/VoiceUpdates.tsx
 !src/WaveIntake.tsx
 !src/Windowed.tsx
@@ -535,6 +537,7 @@
 !src/useWorkspace.ts
 !src/variables.css
 !src/viewIcons.tsx
+!src/viewSets.css
 !src/viewSets.ts
 !src/wav.ts
 !src/workflow.ts
@@ -667,6 +670,8 @@
 !tests/timingTracks.test.mjs
 !tests/translationMemory.test.mjs
 !tests/variables.spec.ts
+!tests/viewSetNavigation.spec.ts
+!tests/viewSets.spec.ts
 !tests/viewSets.test.mjs
 !tests/wav.spec.ts
 !tests/wav.test.mjs

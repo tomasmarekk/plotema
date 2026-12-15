@@ -464,6 +464,22 @@ Open **Recording** and choose a speaker, or select lines in **Dialogue** and use
 
 Drafts, issued sessions and take logs are workspace data accessible to project editors and owners. They are excluded from project JSON, portable projects and the review reader. Back up the workspace database to retain them.
 
+### Reviewing studio audio
+
+Open an issued session in **Recording**. Use **Import WAVs** to choose or drop one cut file per take. Keep the issued filename or add a suffix such as `_T02` before `.wav`. The suffix identifies the read without overwriting an existing take. Assign other names manually. Create a take or attach audio to an empty take to preserve its notes and spoken text.
+
+- In a hosted workspace, checking files sends them to your server. **Import takes** saves the included files one at a time. Stopping leaves completed imports in place. The same file is skipped if it is already attached to this read.
+- Choose up to 2,000 files at once, with up to 128 takes per read. Each WAV can be up to 6 MiB. Use mono or stereo at 8–192 kHz with 16-, 24- or 32-bit PCM or 32-bit float samples.
+- In **Audio takes**, choose a performance and a comparison. Switch between A and B at the same playback position. With the waveform focused, press Space to play or pause and the arrow keys to seek by 100 ms. Hold Shift to step by one second. Review warnings for silence, full-scale samples, clips shorter than 100 ms and reads that overrun the time slot.
+- **Download original WAV** preserves embedded data that may identify the studio or performer. Use **Download WAV without metadata** for a clean copy. Removing audio keeps the log, clears the selection for that take and leaves any copies already linked to the script intact.
+
+Choose a take in **Take log**, then open **Audio delivery**. A changed read or an outstanding pickup excludes the recording from delivery. Review the selection before confirming. Each ZIP or linking operation accepts up to 32 MiB of selected originals.
+
+- **Export selected WAVs** packages clean copies under their issued filenames. **Audio report CSV** covers the full session, including missing audio, measurements, selection status and original file checksums. It excludes script text and private notes.
+- In a source-language session, **Link to script** adds clean copies to project media and sets the dialogue clips in one undoable revision. Select one variant per line. Review replacements for lines with existing audio. Each new clip starts at the beginning. **Match line durations to audio** keeps gaps intact and applies a minimum duration of 100 ms. Dialogue status stays unchanged.
+
+Original takes remain in the workspace database. Linked copies travel with the portable project and must fit the 6 MiB media limit after their WAV headers are rebuilt.
+
 ## Delivering a playable story
 
 Open **File → Delivery** to build a standalone story for a game, an interactive reading or a playback test. The editor keeps the build settings while this project is open. **Export build settings** writes a reusable JSON file. **Load build settings** rejects a missing entry scene.

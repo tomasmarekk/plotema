@@ -1,3 +1,4 @@
+import { BackupAccess, BackupIndicator } from "./BackupAccess"
 import type { TagAnchor } from "./model"
 import { setElement, setTag, validTagAnchor } from "./breakdownModel"
 import { detachFactBlocks, factCharacterUses, removeFactCharacter } from "./knowledgeModel"
@@ -7,6 +8,7 @@ import { AlternateContext } from "./AlternateLinks"
 import { useAlternateCounts } from "./useAlternateCounts"
 import { closeReference, emptyReferences, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import {
+  HardDrive,
   Table2,
   SlidersHorizontal,
   Workflow,
@@ -177,6 +179,7 @@ type Dialog =
   | "replace"
   | "newProject"
   | "library"
+  | "backupTitle"
   | "projectAccess"
   | "leaveReviews"
   | "newScene"
@@ -567,7 +570,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   function doAction(key: string) {
     if (
-      ["library", "history", "edArchive", "newProject", "discard"].includes(key) &&
+      ["library", "history", "edArchive", "newProject", "discard", "backupTitle"].includes(key) &&
       protectRecording(() => {
         recording(undefined)
         markRecording(false)
@@ -584,6 +587,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       return
     }
     switch (key) {
+      case "backupTitle":
+        if (desktop) setDialog(key)
+        break
       case "library":
         if (managed && unsentText(reviews, t)) setDialog("leaveReviews")
         else if (managed)
@@ -1265,6 +1271,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("newProject", <FilePlus2 />),
         item("library", <FolderOpen />),
+        ...(desktop ? [item("backupTitle", <HardDrive />)] : []),
         ...(managed?.access === "owner" ? [item("projectAccess", <UserRoundCog />)] : []),
         item("save", <Save />),
         item("history", <Clock />),
@@ -1393,6 +1400,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             </div>
             <span className="spacer" />
             <div className="row actions">
+              {desktop && <BackupIndicator run={() => doAction("backupTitle")} />}
               <span className="row save-state" role="status">
                 {state === "saved" ? <Check /> : <LoaderCircle />}
                 {t(state)}
@@ -2206,6 +2214,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
+      {dialog === "backupTitle" && <BackupAccess close={close} flush={flush} />}
       {dialog === "library" && <Library active={project} open={open} close={close} />}
       {typeof dialog === "object" && dialog.kind === "outline" && (
         <GroupDialog

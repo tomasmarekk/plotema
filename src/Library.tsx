@@ -3,6 +3,7 @@ import { Button, Input, Spinner } from "@heroui/react"
 import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy } from "lucide-react"
 import { importBundle } from "./media"
 import { call } from "./api"
+import { BackupAccess, BackupButton } from "./BackupAccess"
 import { example, exampleId } from "./example"
 import { failure, useT } from "./i18n"
 import { asCopy, makeProject, type Project, type Summary } from "./model"
@@ -19,7 +20,7 @@ export function Library({
   active?: Project
 }) {
   const t = useT()
-  const [dialog, set] = useState<"new" | "import" | Summary>()
+  const [dialog, set] = useState<"new" | "import" | "backup" | Summary>()
   const [archived, toggle] = useState(false)
   const [list, setList] = useState<Summary[]>()
   const [error, setError] = useState<unknown>()
@@ -49,6 +50,7 @@ export function Library({
       setPending(false)
     }
   }
+  if (dialog === "backup") return <BackupAccess close={() => set(undefined)} />
   if (dialog === "new")
     return (
       <NameDialog
@@ -88,6 +90,7 @@ export function Library({
           <Upload />
           {t("import")}
         </Button>
+        <BackupButton run={() => set("backup")} />
         <span className="spacer" />
         <Button variant="ghost" onPress={() => toggle(!archived)}>
           {archived ? <ChevronLeft /> : <Archive />}

@@ -4,6 +4,7 @@ import { Button, Link, Spinner, Input, Label, TextField } from "@heroui/react"
 import { bindSession, desktop, login, logout, session, type Session, type Failure } from "./api"
 import { Language, Messages, failure, languages, useLanguage, useT } from "./i18n"
 import { preferences, type Preferences } from "./dialogs"
+import { BackupAccess, BackupButton } from "./BackupAccess"
 import { Library } from "./Library"
 import { Workspace } from "./Workspace"
 import { initialProject } from "./useWorkspace"
@@ -68,6 +69,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     [initial, load] = useState<Project | null>(),
     [error, fail] = useState<unknown>()
   const [key, reset] = useState(0)
+  const [recovery, showRecovery] = useState(false)
   const open = (p: Project | null) => {
     load(p)
     reset((k) => k + 1)
@@ -148,6 +150,8 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
               <>
                 <p role="alert">{failure(t, error)}</p>
                 <Button onPress={() => void connect()}>{t("retry")}</Button>
+                <BackupButton run={() => showRecovery(true)} />
+                {recovery && <BackupAccess close={() => showRecovery(false)} />}
               </>
             ) : (
               <Spinner aria-label={t("loading")} />

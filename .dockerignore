@@ -260,6 +260,8 @@
 !src/Assets.tsx
 !src/AudioDialog.tsx
 !src/AudioHandoff.tsx
+!src/BackupAccess.tsx
+!src/BackupDialog.tsx
 !src/Bookmarks.tsx
 !src/Branches.tsx
 !src/BreakdownDesk.tsx
@@ -420,6 +422,7 @@
 !src/api.ts
 !src/approval-impact.css
 !src/assets.css
+!src/backup.css
 !src/bookmarkModel.ts
 !src/bookmarks.css
 !src/branches.css
@@ -742,6 +745,7 @@
 !tests/wav.test.mjs
 !tests/workflow.test.mjs
 !tests/workspace.spec.ts
+!tests/workspaceBackup.spec.ts
 !tests/workspaceChange.test.mjs
 !tests/world.spec.ts
 !tests/world.test.mjs

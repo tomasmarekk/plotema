@@ -143,7 +143,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
       ) : (
         !locked &&
         (initial === null ? (
-          <Library open={open} />
+          <Library open={open} shared={!desktop && !settings.user} />
         ) : (
           <div className="loading">
             {error ? (

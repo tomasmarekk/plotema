@@ -1,0 +1,249 @@
+import { expect, type Page, type Locator } from "@playwright/test"
+import { readFile } from "node:fs/promises"
+import type { Project, Summary, Analysis } from "../src/model"
+import type { Listing, Stored, Template } from "../src/projectTemplates"
+import { button, test, users } from "./accountServer"
+
+test.use({
+  managed: true,
+  trace: "off",
+  screenshot: "off",
+  video: "off",
+  viewport: { width: 1366, height: 840 },
+})
+
+const modal = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true })
+async function request<T>(page: Page, action: string, payload: object = {}): Promise<T> {
+  const { origin } = new URL(page.url())
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(response.status(), action).toBe(200)
+  return response.json()
+}
+async function created(page: Page, title: string) {
+  const desk = modal(page, "New project")
+  await desk.getByRole("textbox", { name: "Title" }).fill(title)
+  await button(desk, "Create").click()
+  await expect(page.locator(".project-select")).toContainText(title)
+  const summary = (await request<Summary[]>(page, "list")).find((p) => p.title === title)
+  return request<Project>(page, "get", { id: summary!.id })
+}
+async function fileMenu(page: Page, name: string) {
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name, exact: true }).click()
+  return modal(page, name)
+}
+async function saveTemplate(page: Page, desk: Locator, name: string) {
+  await button(desk, "Save template").click()
+  const save = modal(page, "Save template")
+  await save.getByRole("textbox", { name: "Template name" }).fill(name)
+  await button(save, "Save").click()
+  await expect(save).toHaveCount(0)
+  const reference = (await request<Listing[]>(page, "templateList")).find((x) => x.name === name)
+  return request<Stored>(page, "templateGet", { id: reference!.id })
+}
+async function exported(page: Page, desk: Locator): Promise<Template> {
+  await button(desk, "Export template").click()
+  const download = page.waitForEvent("download")
+  await button(modal(page, "Export template"), "Export").click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/\.plotema-template\.json$/)
+  return JSON.parse(await readFile(await file.path(), "utf8"))
+}
+
+test("a draft stays with its author while template export, library and script remain independent", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  const line = "The bell rings twice in the empty carriage."
+  const title = "The 4:10 to Dawn"
+  await expect(desk.getByText(/Only the new project gets these first-scene edits/)).toBeVisible()
+  await desk.getByLabel("Scene name").fill("Lost property")
+  await desk.getByLabel("Scene heading").fill("INT. NIGHT TRAIN")
+  await desk.getByLabel("Synopsis").fill("An abandoned scarf")
+  await desk.getByLabel("Opening action").fill(line)
+  await button(desk, "Cancel").click()
+  await button(modal(page, "Unsaved changes"), "Cancel").click()
+  await expect(desk.getByLabel("Opening action")).toHaveValue(line)
+  await button(desk, "Branching story").click()
+  const spin = desk.getByRole("textbox", { name: "Routes" })
+  await spin.fill("3")
+  await spin.press("Tab")
+  await expect(desk.locator(".pt-map text")).toHaveCount(7)
+  const data = await exported(page, desk)
+  for (const secret of ["Lost property", "INT. NIGHT TRAIN", "An abandoned scarf", line])
+    expect(JSON.stringify(data)).not.toContain(secret)
+  expect(data.links).toHaveLength(8)
+  const stored = await saveTemplate(page, desk, "A three-way fork")
+  expect(stored.template).toEqual({ ...data, name: "A three-way fork" })
+  await button(desk, "First scene").click()
+  await expect(desk.getByLabel("Opening action")).toHaveValue(line)
+  const p = await created(page, title)
+  expect(p.scenes).toHaveLength(7)
+  expect(p.scenes[0]).toMatchObject({
+    title: "Lost property",
+    heading: "INT. NIGHT TRAIN",
+    synopsis: "An abandoned scarf",
+    blocks: [{ kind: "action", text: line }],
+  })
+  const analysis = await request<Analysis>(page, "analyze", { project: p })
+  expect(analysis).toMatchObject({ complete: true, reachable: 7, endings: 2 })
+  const other = await fileMenu(page, "New project")
+  await button(other, "A three-way fork").click()
+  const q = await created(page, "New passengers")
+  expect(q.scenes[0]).toMatchObject({
+    title: "Opening image",
+    synopsis: "",
+    heading: "",
+    blocks: [{ text: "" }],
+  })
+  expect(new Set([...p.scenes, ...q.scenes].map((s) => s.id)).size).toBe(14)
+  expect(q.scenes[0].choices.map((c) => c.target)).toEqual(q.scenes.slice(1, 4).map((s) => s.id))
+  expect(await request(page, "get", { id: p.id })).toEqual(p)
+})
+
+test("series episode counts and storyline assignments survive creation and independent reuse", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  await button(desk, "Series").click()
+  const count = desk.getByRole("textbox", { name: "Episodes" })
+  await count.fill("2")
+  await count.press("Tab")
+  await desk.getByRole("button", { name: "Storylines 2" }).click()
+  await expect(desk.locator(".pt-schema")).toHaveCount(2)
+  const p = await created(page, "Morning shift")
+  expect(p.scenes).toHaveLength(10)
+  expect(await request(page, "analyze", { project: p })).toMatchObject({
+    reachable: 10,
+    endings: 1,
+    complete: true,
+  })
+  expect(p.outline).toHaveLength(2)
+  expect(p.scenes[8].storylineIds).toEqual(p.storylines!.map((a) => a.id))
+  const source = await fileMenu(page, "Save as project template")
+  await expect(source.locator(".pt-paper")).toContainText("Group 2")
+  const plain = await exported(page, source)
+  expect(plain.storylines).toEqual([])
+  expect(plain.outline[0]).toMatchObject({ type: "group", kind: "episode", title: "Group 1" })
+  expect(JSON.stringify(plain)).not.toContain("Cold open")
+  await source.getByText("Storyline names and assignments", { exact: true }).click()
+  await source.getByText("Group and scene titles", { exact: true }).click()
+  await expect(source.locator(".pt-paper")).toContainText("Cold open")
+  const saved = await saveTemplate(page, source, "Weekly serial")
+  expect(saved.template.storylines).toHaveLength(2)
+  expect(saved.template.storylines[1].scenes).toEqual([2, 3, 7, 8])
+  expect(JSON.stringify(saved.template)).not.toContain(p.id)
+  await expect(source).toHaveCount(0)
+  expect(await request(page, "get", { id: p.id })).toEqual(p)
+})
+
+test("build a reusable outline from a saved project without importing conditions or source wording", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "Sample project").click()
+  await expect(page.locator(".scene-title")).toHaveText("The Night Watch")
+  const source = await fileMenu(page, "New project")
+  await button(source, "Use a project").click()
+  await expect(source.locator(".pt-paper")).toContainText("Scene 1")
+  await expect(source.getByRole("checkbox", { name: "Choice text" })).toBeDisabled()
+  await source.getByText("Scene connections", { exact: true }).click()
+  await source.getByText("World templates", { exact: true }).click()
+  await expect(source.getByText(/Connections become unconditional/)).toBeVisible()
+  const t = await exported(page, source)
+  expect(t.links.length).toBeGreaterThan(2)
+  expect(t.links.every((l) => /^Choice \d+$/.test(l.label))).toBe(true)
+  expect(t.worldTemplates.length).toBeGreaterThan(0)
+  expect(JSON.stringify(t)).not.toMatch(/Night Watch|Check the logbook|Mara Vale|The Last Signal/)
+  const p = await created(page, "Another watch")
+  expect(p.characters).toEqual([])
+  expect(p.world?.entries).toEqual([])
+  expect(p.scenes.every((s) => s.blocks.length === 1 && s.blocks[0].text === "")).toBe(true)
+  for (const scene of p.scenes)
+    for (const choice of scene.choices) {
+      expect(choice.condition).toBe("")
+      expect(choice.effect).toBe("")
+      expect(choice.logic).toBeUndefined()
+      expect(choice.prior).toBeUndefined()
+    }
+})
+
+test("an unlinked outline identifies a later playback start separately from the opening draft", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  const template: Template = {
+    format: "plotema-template-1",
+    name: "Later start".padEnd(120, "x"),
+    description: "",
+    outline: ["Prologue", "At the gate", "Inside"].map((title) => ({ type: "scene", title })),
+    start: 1,
+    links: [],
+    storylines: [],
+    lineFields: [],
+    worldTemplates: [],
+  }
+  await desk.locator('input[type="file"]').setInputFiles({
+    name: "gate.plotema-template.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(template)),
+  })
+  const entry = desk.locator(".pt-tree").filter({ hasText: "First playable scene" })
+  await expect(entry).toContainText("At the gate")
+  expect(await exported(page, desk)).toEqual(template)
+  await button(desk, "First scene").click()
+  await expect(entry).toContainText("At the gate")
+  await desk.getByLabel("Opening action").fill("A bell rings.")
+  const p = await created(page, "A later start")
+  expect(p.startSceneId).toBe(p.scenes[1].id)
+  expect(p.scenes[0].blocks[0].text).toBe("A bell rings.")
+  expect(p.scenes[1].blocks[0].text).toBe("")
+  const source = await fileMenu(page, "Save as project template")
+  await expect(source.locator(".pt-tree").filter({ hasText: "First playable scene" })).toContainText(
+    "Scene 2",
+  )
+  const exportedPlan = await exported(page, source)
+  expect(exportedPlan.start).toBe(1)
+  expect(exportedPlan.links).toEqual([])
+})
+
+test("the new project dialog keeps its title and actions visible on a compact screen", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await page.setViewportSize({ width: 390, height: 780 })
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  await button(desk, "Audio drama").click()
+  await expect(desk.getByRole("checkbox", { name: "Link scenes for playback" })).toBeChecked()
+  await desk.getByText("Link scenes for playback", { exact: true }).click()
+  await desk.getByRole("button", { name: "Fields 2" }).click()
+  await expect(desk.locator(".pt-field")).toHaveCount(2)
+  for (const el of [
+    desk.getByRole("heading", { name: "New project" }),
+    desk.getByLabel("Title"),
+    button(desk, "Create"),
+  ]) {
+    await expect(el).toBeInViewport({ ratio: 0.98 })
+  }
+  expect(
+    await desk.evaluate((e) => [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth]),
+  ).toEqual([0, 0])
+  const p = await created(page, "Audio test")
+  expect(p.scenes.every((s) => s.choices.length === 0)).toBe(true)
+  expect(p.lineFields?.map((f) => f.name)).toEqual(["Music cue", "Microphone direction"])
+})

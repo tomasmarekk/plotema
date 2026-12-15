@@ -18,11 +18,11 @@ import {
   X,
 } from "lucide-react"
 import { call, download, type TeamUser } from "./api"
-import { Settings, NameDialog } from "./dialogs"
+import { Settings } from "./dialogs"
 import { example } from "./example"
 import { failure, Language, useGridLabels, useT, type Key } from "./i18n"
-import { ImportProject } from "./Library"
-import { asCopy, makeProject, type Project } from "./model"
+import { ImportProject, NewProject } from "./Library"
+import { asCopy, type Project } from "./model"
 import { roleKey, type Access, type Entry, type Opened } from "./projectAccess"
 import { ProjectAccessDialog } from "./ProjectAccessDialog"
 import { Reviewer } from "./Reviewer"
@@ -512,13 +512,7 @@ function Projects({
         )}
       </main>
       {dialog === "settings" && <Settings {...settings} close={close} />}
-      {dialog === "new" && (
-        <NameDialog
-          title={t("newProject")}
-          save={(title) => save(makeProject(title, t("scene") + " 1"))}
-          close={close}
-        />
-      )}
+      {dialog === "new" && <NewProject save={save} close={close} />}
       {dialog === "import" && <ImportProject save={save} close={close} />}
       {typeof dialog === "object" &&
         (dialog.kind === "share" ? (

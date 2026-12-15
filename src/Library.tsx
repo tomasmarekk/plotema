@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState, type ComponentProps } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
 import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy } from "lucide-react"
 import { importBundle } from "./media"
@@ -6,15 +6,32 @@ import { call } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
 import { example, exampleId } from "./example"
 import { failure, useT } from "./i18n"
-import { asCopy, makeProject, type Project, type Summary } from "./model"
-import { NameDialog } from "./dialogs"
+import { asCopy, type Project, type Summary } from "./model"
 import { Icon, Popup } from "./ui"
+
+const Creator = lazy(() => import("./NewProject"))
+export function NewProject(props: ComponentProps<typeof Creator>) {
+  const t = useT()
+  return (
+    <Suspense
+      fallback={
+        <div className="busy">
+          <Spinner aria-label={t("loading")} />
+        </div>
+      }
+    >
+      <Creator {...props} />
+    </Suspense>
+  )
+}
 
 export function Library({
   open,
   close,
   active,
+  shared,
 }: {
+  shared: boolean
   open: (p: Project | null) => void
   close?: () => void
   active?: Project
@@ -52,13 +69,7 @@ export function Library({
   }
   if (dialog === "backup") return <BackupAccess close={() => set(undefined)} />
   if (dialog === "new")
-    return (
-      <NameDialog
-        title={t("newProject")}
-        save={(title) => save(makeProject(title, t("scene") + " 1"))}
-        close={() => set(undefined)}
-      />
-    )
+    return <NewProject shared={shared} active={active} save={save} close={() => set(undefined)} />
   if (dialog === "import") return <ImportProject save={save} close={() => set(undefined)} />
   if (dialog)
     return (

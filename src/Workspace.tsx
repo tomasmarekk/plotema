@@ -104,7 +104,6 @@ import { Language, useT, failure, type Key } from "./i18n"
 import { dualShortcut } from "./DualRow"
 import {
   addScene,
-  makeProject,
   makeScene,
   removeScene,
   sceneDependents,
@@ -118,7 +117,7 @@ import {
 import { Icon, Popup, Menu, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
 import { CharacterDialog, ExportDialog, NameDialog, ScriptSettings, Settings } from "./dialogs"
-import { Library } from "./Library"
+import { Library, NewProject } from "./Library"
 import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
@@ -193,6 +192,7 @@ type Dialog =
   | "search"
   | "replace"
   | "newProject"
+  | "ptSave"
   | "library"
   | "backupTitle"
   | "wlibOpen"
@@ -200,6 +200,7 @@ type Dialog =
   | "swLayout"
   | "projectAccess"
   | "leaveReviews"
+  | "leaveForNew"
   | "newScene"
   | "renameProject"
   | "rename"
@@ -635,6 +636,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "wlibOpen",
         "wctTitle",
         "newProject",
+        "ptSave",
         "discard",
         "backupTitle",
         "wlTitle",
@@ -690,6 +692,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "backupTitle":
         if (desktop) setDialog(key)
         break
+      case "newProject":
+        if (unsentText(reviews, t)) setDialog("leaveForNew")
+        else afterSave(key)
+        break
       case "library":
         if (managed && unsentText(reviews, t)) setDialog("leaveReviews")
         else if (managed)
@@ -702,7 +708,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "history":
       case "wrTitle":
       case "edArchive":
-      case "newProject":
+      case "ptSave":
         afterSave(key)
         break
       case "save":
@@ -1385,6 +1391,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         ...(desktop ? [item("backupTitle", <HardDrive />)] : []),
         ...(managed?.access === "owner" ? [item("projectAccess", <UserRoundCog />)] : []),
         item("save", <Save />),
+        item("ptSave", <FilePlus2 />),
         item("history", <Clock />),
         item("translations", <Upload />),
         item("spSetup", <FileCog />),
@@ -2270,12 +2277,15 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
-      {dialog === "newProject" && (
-        <NameDialog
-          title={t("newProject")}
+      {(dialog === "newProject" || dialog === "ptSave") && (
+        <NewProject
+          shared={!desktop && !settings.user}
+          active={project}
           close={close}
-          save={async (title) =>
-            open(await call<Project>("save", { project: makeProject(title, t("scene") + " 1") }))
+          save={
+            dialog === "newProject"
+              ? async (project) => open(await call<Project>("save", { project }))
+              : undefined
           }
         />
       )}
@@ -2332,15 +2342,16 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           close={() => play(undefined)}
         />
       )}
-      {dialog === "leaveReviews" && (
+      {(dialog === "leaveReviews" || dialog === "leaveForNew") && (
         <Popup
-          title={t("projects")}
+          title={t(dialog === "leaveForNew" ? "newProject" : "projects")}
           button={t("open")}
           danger
           close={close}
           submit={async () => {
             await flush()
-            open(null)
+            if (dialog === "leaveForNew") setDialog("newProject")
+            else open(null)
           }}
         >
           <p>{t("readerDiscard")}</p>
@@ -2374,7 +2385,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         </Suspense>
       )}
       {dialog === "backupTitle" && <BackupAccess close={close} flush={flush} />}
-      {dialog === "library" && <Library active={project} open={open} close={close} />}
+      {dialog === "library" && (
+        <Library shared={!desktop && !settings.user} active={project} open={open} close={close} />
+      )}
       {typeof dialog === "object" && dialog.kind === "outline" && (
         <GroupDialog
           dialog={dialog.data}

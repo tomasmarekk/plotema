@@ -363,6 +363,7 @@
 !src/MergeSummary.tsx
 !src/NameMatches.tsx
 !src/Navigator.tsx
+!src/NewProject.tsx
 !src/ObjectiveDesk.tsx
 !src/ObjectiveEditor.tsx
 !src/ObjectiveJournal.tsx
@@ -438,6 +439,8 @@
 !src/SuggestionList.tsx
 !src/TakeDesk.tsx
 !src/TakePlayer.tsx
+!src/TemplateActions.tsx
+!src/TemplatePreview.tsx
 !src/TestCoverage.tsx
 !src/TestPath.tsx
 !src/TimingAudio.tsx
@@ -594,6 +597,8 @@
 !src/production.css
 !src/projectAccess.ts
 !src/projectChanges.ts
+!src/projectTemplates.css
+!src/projectTemplates.ts
 !src/reading.css
 !src/reading.ts
 !src/recording.css
@@ -785,6 +790,8 @@
 !tests/projectAccess.test.mjs
 !tests/projectSearch.spec.ts
 !tests/projectSearch.test.mjs
+!tests/projectTemplates.spec.ts
+!tests/projectTemplates.test.mjs
 !tests/reactiveDialogue.spec.ts
 !tests/reading.test.mjs
 !tests/recording.spec.ts
@@ -834,6 +841,7 @@
 !tests/tabPages.test.mjs
 !tests/takePlayer.test.mjs
 !tests/team.spec.ts
+!tests/templateCollaboration.spec.ts
 !tests/timing.spec.ts
 !tests/timing.test.mjs
 !tests/timingAudio.test.mjs

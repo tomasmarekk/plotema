@@ -241,6 +241,7 @@ fn materialize(
                     storyline_ids: None,
                     cast_ids: None,
                     location_id: None,
+                    floor_id: None,
                     asset_ids: None,
                     pin: None,
                 });

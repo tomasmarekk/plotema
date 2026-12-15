@@ -1,5 +1,6 @@
 //! Story and production references share the lifetimes of the project snapshot.
 //! Unassigned characters and locations can exist before a scene uses them.
+pub(crate) mod maps;
 pub(crate) mod relationship_paths;
 
 use crate::{
@@ -307,6 +308,7 @@ impl Project {
             optional_ref(location.map_id.as_deref(), &images, "Invalid map image")?;
             check_files(location.asset_ids.as_deref())?;
         }
+        self.validate_maps(&locations, &images)?;
 
         let mut storylines = HashSet::new();
         let mut beats = HashSet::new();
@@ -338,11 +340,7 @@ impl Project {
                 timing.validate(&audio)?;
             }
             if let Some(pin) = &scene.pin {
-                for axis in [&pin.x, &pin.y] {
-                    if !axis.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n)) {
-                        return Err(Invalid("Pin coordinates must be between zero and one"));
-                    }
-                }
+                pin.coordinates()?;
             }
         }
         Ok(())

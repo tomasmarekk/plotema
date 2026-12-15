@@ -2,7 +2,7 @@ use crate::{
     Error::Invalid,
     Result,
     assets::Asset,
-    bible::{Location, Pin, Profile, Relationship, Storyline},
+    bible::{Location, Pin, Profile, Relationship, Storyline, maps},
     breakdown::{Element, Tag},
     character_arcs::CharacterArc,
     chronology::{Schedule, StoryEvent},
@@ -44,6 +44,18 @@ pub struct Project {
     pub storylines: Option<Vec<Storyline>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locations: Option<Vec<Location>>,
+    #[serde(
+        default,
+        deserialize_with = "maps::read_floors",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub floors: Option<Vec<maps::Floor>>,
+    #[serde(
+        default,
+        deserialize_with = "maps::read_marks",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub map_marks: Option<Vec<maps::Mark>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assets: Option<Vec<Asset>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -190,6 +202,12 @@ pub struct Scene {
     pub cast_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "maps::read_floor_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub floor_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asset_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

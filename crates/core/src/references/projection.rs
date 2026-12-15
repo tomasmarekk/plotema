@@ -38,6 +38,20 @@ pub(super) fn read(p: &Project, kind: Kind, id: &str) -> (Value, Value) {
                     }
                 }
             }
+            if matches!(
+                kind,
+                Kind::Scene | Kind::Character | Kind::Location | Kind::Entry
+            ) {
+                for mark in p.map_marks.iter().flatten() {
+                    if mark
+                        .link
+                        .as_ref()
+                        .is_some_and(|link| link.target == id && world_kind(link.kind) == kind)
+                    {
+                        context.link(Kind::Location, &mark.location_id);
+                    }
+                }
+            }
             (value, context.finish(p))
         }
         None => (Value::Null, json!(Context::default())),
@@ -148,6 +162,15 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             let place = p.locations.as_ref()?.iter().find(|row| row.id == id)?;
             c.optional(Kind::Asset, &place.map_id);
             c.links(Kind::Asset, place.asset_ids.as_deref().unwrap_or_default());
+            for floor in p.floors.iter().flatten().filter(|f| f.location_id == id) {
+                c.floors.push(floor);
+                c.optional(Kind::Asset, &floor.asset_id);
+            }
+            for mark in p.map_marks.iter().flatten().filter(|m| m.location_id == id) {
+                if let Some(link) = &mark.link {
+                    c.link(world_kind(link.kind), &link.target);
+                }
+            }
             for scene in &p.scenes {
                 if scene.location_id.as_deref() == Some(id) {
                     c.link(Kind::Scene, &scene.id);
@@ -344,9 +367,17 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.link(Kind::Character, &person.id);
                 }
             }
+            let floor_owners: HashSet<_> = p
+                .floors
+                .iter()
+                .flatten()
+                .filter(|f| f.asset_id.as_deref() == Some(id))
+                .map(|f| f.location_id.as_str())
+                .collect();
             for place in p.locations.iter().flatten() {
                 if place.map_id.as_deref() == Some(id)
                     || place.asset_ids.iter().flatten().any(|key| key == id)
+                    || floor_owners.contains(place.id.as_str())
                 {
                     c.link(Kind::Location, &place.id);
                 }

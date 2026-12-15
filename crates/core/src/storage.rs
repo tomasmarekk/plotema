@@ -113,6 +113,14 @@ impl Store {
             project.character_arcs = None;
             project.world_tracks = None;
             project.responses = None;
+            project.floors = None;
+            project.map_marks = None;
+            for scene in &mut project.scenes {
+                if scene.floor_id.take().is_some_and(|id| !id.is_empty()) {
+                    // This pin has no meaning on the default plan.
+                    scene.pin = None;
+                }
+            }
         }
         Ok(project)
     }

@@ -57,6 +57,8 @@ fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<
             characters: vec![],
             storylines: None,
             locations: None,
+            floors: None,
+            map_marks: None,
             assets: None,
             relationships: None,
             character_arcs: None,
@@ -245,6 +247,7 @@ impl Script {
             storyline_ids: None,
             cast_ids: None,
             location_id: None,
+            floor_id: None,
             asset_ids: None,
             pin: None,
         });

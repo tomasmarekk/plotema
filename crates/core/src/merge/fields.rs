@@ -194,7 +194,9 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     }
     // Both halves identify one typed record. The same ID may name a
     // character, a location and a world entry in the same project.
-    if path.len() == 5 && path[0] == "worldTracks" && path[2] == "states" && path[4] == "link" {
+    if path.len() == 5 && path[0] == "worldTracks" && path[2] == "states" && path[4] == "link"
+        || path.len() == 3 && path[0] == "mapMarks" && path[2] == "link"
+    {
         return decide(ctx, path, sides, "value");
     }
     // Both parts select a single event. Merging them independently could
@@ -247,6 +249,19 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             .flat_map(|v| v.as_object().unwrap().keys())
             .collect();
         let mut object = Map::new();
+        // Never combine points from one plan with a floor or shape from
+        // another. Text, links and colors are still independent edits.
+        let placement = if path.len() == 2 {
+            super::dependencies::maps::placement(&path[0])
+        } else {
+            &[]
+        };
+        if !placement.is_empty()
+            && let Some(Value::Object(values)) =
+                coupled(ctx, path, sides, None, placement, "$placement")?
+        {
+            object.extend(values);
+        }
         let styled = path.len() == 4
             && path[0] == "scenes"
             && path[2] == "blocks"
@@ -270,6 +285,9 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 .iter()
                 .any(|side| side.and_then(|v| v.get("mode")) != base.and_then(|v| v.get("mode")));
         for key in keys {
+            if placement.contains(&key.as_str()) {
+                continue;
+            }
             if world_event && matches!(key.as_str(), "expected" | "next") {
                 continue;
             }

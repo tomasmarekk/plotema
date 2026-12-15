@@ -64,6 +64,25 @@ pub(super) fn visit(p: &mut Project, names: &Index, visit: &mut Visitor<'_>) -> 
             location.asset_ids.as_deref().unwrap_or_default(),
         )?;
     }
+    for floor in p.floors.iter().flatten() {
+        let id = &floor.location_id;
+        let row = Field::new("locations", "location", id, &names.locations[id]).detail(&floor.name);
+        Field {
+            parent_id: Some(&floor.id),
+            ..row
+        }
+        .read(visit, "floorName", &floor.name)?;
+        row.assets(visit, names, floor.asset_id.as_deref(), &[])?;
+    }
+    for mark in p.map_marks.iter_mut().flatten() {
+        let id = &mark.location_id;
+        let row = Field {
+            parent_id: Some(&mark.id),
+            ..Field::new("locations", "location", id, &names.locations[id]).detail(&mark.label)
+        };
+        row.read(visit, "markLabel", &mark.label)?;
+        row.write(visit, "markNotes", &mut mark.notes)?;
+    }
     for asset in p.assets.iter_mut().flatten() {
         let row = Field::new("assets", "asset", &asset.id, &asset.name);
         row.read(visit, "name", &asset.name)?;

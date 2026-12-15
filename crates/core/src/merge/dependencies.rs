@@ -1,5 +1,6 @@
 //! Deletions and domain edits can affect otherwise independent records. Group
 //! each such decision with the fields whose meaning depends on that decision.
+pub(super) mod maps;
 mod production;
 mod publication;
 use super::{Context, Doc, Key, Result, Side, Sides, Value, fields, order};
@@ -174,7 +175,11 @@ impl Rules {
             self.choose(owner, field, chosen);
             match (owner.area, *field) {
                 ("blocks", "timing/audioId") => self.choose(owner, "timing/offsetMs", chosen),
-                ("scenes", "locationId") => self.choose(owner, "pin", chosen),
+                ("scenes" | "mapMarks", "locationId" | "floorId") => {
+                    for field in maps::placement(owner.area) {
+                        self.choose(owner, field, chosen);
+                    }
+                }
                 ("entries", "templateId") => self.choose(owner, "values", chosen),
                 ("worldEvents", "expected" | "next") => {
                     self.choose(owner, "expected", chosen);
@@ -266,6 +271,7 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
             "scenes" | "outline" => {
                 link("outline", &row["$parent"], "$parent");
                 link("locations", &row["locationId"], "locationId");
+                link("floors", &row["floorId"], "floorId");
                 for (field, area) in [("castIds", "characters"), ("storylineIds", "storylines")] {
                     for id in row[field].as_array().into_iter().flatten() {
                         reference(area, id, field, Some(id));
@@ -326,11 +332,17 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                 link("entries", &row["entryId"], "entryId");
                 link("worldStates", &row["initial"], "initial");
             }
-            "worldStates" => {
-                link("worldTracks", &row["$track"], "$track");
-                link("assets", &row["assetId"], "assetId");
+            "worldStates" | "mapMarks" => {
+                if owner.area == "worldStates" {
+                    link("worldTracks", &row["$track"], "$track");
+                    link("assets", &row["assetId"], "assetId");
+                } else {
+                    link("locations", &row["locationId"], "locationId");
+                    link("floors", &row["floorId"], "floorId");
+                }
                 if let Some(target) = row.get("link") {
                     let area = match target["kind"].as_str() {
+                        Some("scene") => "scenes",
                         Some("character") => "characters",
                         Some("location") => "locations",
                         Some("entry") => "entries",
@@ -371,6 +383,10 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                 }
             }
             "locations" => link("assets", &row["mapId"], "mapId"),
+            "floors" => {
+                link("locations", &row["locationId"], "locationId");
+                link("assets", &row["assetId"], "assetId");
+            }
             "events" => {
                 link("scenes", &row["sceneId"], "sceneId");
                 link("locations", &row["locationId"], "locationId");
@@ -425,6 +441,7 @@ fn dependent_fields(area: &str) -> (&'static [&'static str], &'static [&'static 
         "assets" => (&["hash", "mime", "bytes"], &[]),
         "variables" => (&["kind", "min", "max", "options"], &["initial"]),
         "locations" => (&["mapId"], &[]),
+        "floors" => (&["assetId", "locationId"], &[]),
         "templates" => (&["fields"], &[]),
         _ => (&[], &[]),
     }
@@ -453,6 +470,9 @@ fn detachable(base: &Doc, (owner, field, _): &Reference) -> bool {
             | ("knowledge", "blockId")
             | ("worldEvents", "blockId")
             | ("worldStates", "link" | "assetId")
+            | ("floors", "assetId")
+            | ("mapMarks", "link")
+            | ("scenes", "floorId" | "locationId")
             | ("facts", "initial")
             | ("objectives", "characterId" | "locationId" | "storylineId")
             | ("stages", "trigger" | "requires")
@@ -518,7 +538,16 @@ fn deletions(
                 queue.extend(neighbors[target].iter().copied());
                 if let Some(incoming) = edges[retained].get(target) {
                     for reference in incoming.keys() {
-                        if docs[deleted].rows.contains_key(&reference.0)
+                        if reference.0.area == "scenes"
+                            && reference.1 == "floorId"
+                            && !docs[deleted].rows.contains_key(&reference.0)
+                            && !docs[0].rows.contains_key(&reference.0)
+                        {
+                            // A new scene still owns its words and its location
+                            // if the other author removed only its floor.
+                            rules.choose(&reference.0, "floorId", chosen);
+                            rules.choose(&reference.0, "pin", chosen);
+                        } else if docs[deleted].rows.contains_key(&reference.0)
                             || detachable(&docs[0], reference)
                         {
                             rules.reference(reference, chosen);
@@ -592,8 +621,10 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
     // Independently created definitions may share an ID but assign different
     // meanings to the same numeric literal. Resolve their uses together.
     for (key, left) in &docs[1].rows {
-        if matches!(key.area, "templates" | "variables" | "locations" | "assets")
-            && !docs[0].rows.contains_key(key)
+        if matches!(
+            key.area,
+            "templates" | "variables" | "locations" | "floors" | "assets"
+        ) && !docs[0].rows.contains_key(key)
             && let Some(right) = docs[2].rows.get(key)
             && differs(left, right, dependent_fields(key.area).0)
         {
@@ -602,6 +633,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
     }
     let edges = docs.each_ref().map(|d| collect(d, &watch));
     deletions(ctx, &mut rules, docs, &edges, moved)?;
+    let placements = maps::changes(docs, &watch);
     for target in watch {
         let values = docs.each_ref().map(|d| d.rows.get(&target));
         let base = values[0].unwrap_or(&Value::Null);
@@ -617,6 +649,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
         let mut owners = BTreeSet::new();
         let mut image_owners = BTreeSet::new();
         let mut trigger = values[0].is_none()
+            || placements.contains_key(&target)
             || target.area == "assets"
                 && values[1..]
                     .iter()
@@ -676,7 +709,6 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
                 }
                 let linked = match (target.area, *field) {
                     ("variables", "logic") => "logic",
-                    ("locations", "locationId") if owner.area == "scenes" => "pin",
                     ("templates", "templateId") => "values",
                     _ => continue,
                 };
@@ -698,7 +730,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
         let marker = match target.area {
             "assets" => "$file",
             "variables" => "$logic",
-            "locations" => "$pins",
+            "locations" | "floors" => "$pins",
             _ => "$values",
         };
         let chosen = if values[0].is_none() {
@@ -720,8 +752,8 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             }
             chosen
         };
-        if target.area == "locations"
-            && let Some(map) = values[chosen].unwrap()["mapId"]
+        if let Some(field) = maps::image_field(target.area)
+            && let Some(map) = values[chosen].unwrap()[field]
                 .as_str()
                 .filter(|s| !s.is_empty())
         {
@@ -729,6 +761,9 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             if !both(&file) {
                 rules.choose(&file, "", chosen);
             }
+        }
+        if let Some(owners) = placements.get(&target) {
+            maps::resolve(&mut rules, docs, owners, chosen);
         }
         for owner in image_owners {
             rules.choose(owner, "assetId", chosen);

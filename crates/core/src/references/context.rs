@@ -3,6 +3,7 @@
 use super::{Kind, visit};
 use crate::{
     assets::Asset,
+    bible::maps::Floor,
     breakdown::Tag,
     model::{Block, Choice, Project, Scene},
     objectives::{ObjectiveStage, TriggerKind},
@@ -32,6 +33,8 @@ pub(super) struct Context<'a> {
     labels: Vec<Label<'a>>,
     assets: Vec<&'a Asset>,
     pub(super) truncated: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) floors: Vec<&'a Floor>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) tags: Option<Vec<&'a Tag>>,
     #[serde(skip_serializing_if = "Option::is_none")]

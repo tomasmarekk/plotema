@@ -46,6 +46,8 @@ struct Impact {
     world_links: usize,
     #[serde(skip_serializing_if = "crate::world_tracks::is_zero")]
     world_states: usize,
+    #[serde(skip_serializing_if = "crate::world_tracks::is_zero")]
+    map_marks: usize,
     relationships: usize,
     character_arcs: usize,
     initial_holders: usize,
@@ -345,6 +347,13 @@ impl Plan<'_> {
                 {
                     self.impact.world_states += usize::from(self.replace(&mut link.target));
                 }
+            }
+        }
+        for mark in project.map_marks.iter_mut().flatten() {
+            if let Some(link) = &mut mark.link
+                && link.kind == Target::Character
+            {
+                self.impact.map_marks += usize::from(self.replace(&mut link.target));
             }
         }
         for objective in project.objectives.iter_mut().flatten() {

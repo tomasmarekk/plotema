@@ -22,6 +22,7 @@ import {
   FilePenLine,
   Radio,
   UserRoundPen,
+  MessageSquareQuote,
   BookMarked,
   Bookmark,
   BookmarkPlus,
@@ -167,6 +168,7 @@ const ViewSetEditor = lazy(() => import("./ViewSetEditor"))
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const ResponseDesk = lazy(() => import("./ResponseDesk"))
+const DialoguePass = lazy(() => import("./DialoguePass"))
 const CastNames = lazy(() => import("./CastNames"))
 const WordReview = lazy(() => import("./WordReview").then((m) => ({ default: m.WordReview })))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
@@ -200,6 +202,7 @@ type Dialog =
   | "settings"
   | { kind: "responses"; eventId?: string; variantId?: string; lineIds?: string[] }
   | { kind: "castNames"; id: string }
+  | { kind: "dialoguePass"; id: string; lineId: string }
   | "wrTitle"
   | "edArchive"
   | "spPages"
@@ -243,9 +246,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const cardGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const sidesGuard = useRef<((finish: () => void) => boolean) | null>(null)
+  const passGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const pasteGuard = useRef<((finish: () => void) => boolean) | null>(null)
   function protectRecording(next: () => void) {
     if (sidesGuard.current?.(next)) return true
+    if (passGuard.current?.(next)) return true
     if (pasteGuard.current?.(next)) return true
     if (alternateGuard.current?.(next)) return true
     if (cardGuard.current?.(next)) return true
@@ -276,6 +281,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applyRange,
     applyCast,
     applyNames,
+    applyPass,
     applyAlternates,
     acceptSuggestion,
     loadLatest,
@@ -597,6 +603,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "edArchive",
         "wrTitle",
         "cnTitle",
+        "vpTitle",
         "rsTitle",
         "newProject",
         "discard",
@@ -619,6 +626,16 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       return
     }
     switch (key) {
+      case "vpTitle": {
+        const speaker = page === "script" ? scene.blocks.find((b) => b.id === selected)?.speaker : undefined
+        if (project.characters.length)
+          afterSave({
+            kind: "dialoguePass",
+            id: speaker || person || project.characters[0].id,
+            lineId: speaker ? selected : "",
+          })
+        break
+      }
       case "cnTitle": {
         const speaker = page === "script" ? scene.blocks.find((b) => b.id === selected)?.speaker : undefined
         if (project.characters.length)
@@ -1395,6 +1412,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("checks", <ShieldCheck />),
         item("storyTests", <ListChecks />),
+        item("vpTitle", <MessageSquareQuote />, !project.characters.length),
         item("rsTitle", <Radio />),
         item("wlTitle", <ChartNoAxesColumn />),
         item("noteAdd", <MessageSquarePlus />),
@@ -1815,6 +1833,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         showStory={showStory}
                         sides={(character) => setDialog({ kind: "sides", character })}
                         renameCharacter={(id) => afterSave({ kind: "castNames", id })}
+                        dialoguePass={(id) => afterSave({ kind: "dialoguePass", id, lineId: "" })}
                         applyCast={applyCast}
                         replay={(test) => play({ start: test.route.start, test })}
                         flush={flush}
@@ -2434,6 +2453,22 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             canUndo={canUndo}
             canRedo={canRedo}
             open={(sceneId, targetId) => showPassage({ sceneId, targetId, kind: "block" }, true)}
+          />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "dialoguePass" && !!project.characters.length && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <DialoguePass
+            project={project}
+            initial={dialog.id}
+            lineId={dialog.lineId}
+            guard={passGuard}
+            apply={applyPass}
+            flush={flush}
+            assets={new Map((project.assets ?? []).map((a) => [a.id, a]))}
+            close={close}
+            go={go}
+            undo={undo}
           />
         </Suspense>
       )}

@@ -314,6 +314,8 @@
 !src/CutInsert.tsx
 !src/Cuts.tsx
 !src/Delivery.tsx
+!src/DialoguePass.tsx
+!src/DialoguePatterns.tsx
 !src/DialogueViews.tsx
 !src/DualRow.tsx
 !src/EditionSetup.tsx
@@ -354,6 +356,8 @@
 !src/PagePreview.tsx
 !src/Panels.tsx
 !src/Paper.tsx
+!src/PassLines.tsx
+!src/PassReview.tsx
 !src/Passage.tsx
 !src/PasteCast.tsx
 !src/PastePreview.tsx
@@ -494,6 +498,8 @@
 !src/delivery.css
 !src/deliveryModel.ts
 !src/dialogs.tsx
+!src/dialogue-pass.css
+!src/dialoguePassModel.ts
 !src/dialogueView.ts
 !src/dialogueViews.css
 !src/dual-dialogue.css
@@ -690,6 +696,8 @@
 !tests/delivery.spec.ts
 !tests/delivery.test.mjs
 !tests/desktop.windows.mjs
+!tests/dialoguePass.spec.ts
+!tests/dialoguePassModel.test.mjs
 !tests/dialogueView.test.mjs
 !tests/dialogueViews.spec.ts
 !tests/dualDialogue.spec.ts

@@ -45,6 +45,7 @@ import {
   Trash2,
   UserRound,
   UserRoundPen,
+  MessageSquareQuote,
   X,
 } from "lucide-react"
 import { download } from "./api"
@@ -90,6 +91,7 @@ import "./cast.css"
 interface Props {
   flush: () => Promise<Project>
   renameCharacter: (id: string) => void
+  dialoguePass: (id: string) => void
   applyCast: ApplyCast
   undo: () => void
   panel?: string
@@ -732,6 +734,7 @@ function Breakdown({
 
 function CharacterSheet({
   renameCharacter,
+  dialoguePass,
   sides,
   network,
   record,
@@ -848,6 +851,9 @@ function CharacterSheet({
           <Files />
           <span>{t("sdTitle")}</span>
         </Button>
+        <Icon label={t("vpTitle")} run={() => dialoguePass(c.id)} disabled={!credits.spoken}>
+          <MessageSquareQuote />
+        </Icon>
         <Icon label={t("recOpen")} run={() => record(c.id)} disabled={!credits.spoken}>
           <Mic />
         </Icon>

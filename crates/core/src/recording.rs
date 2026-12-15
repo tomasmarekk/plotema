@@ -1,5 +1,10 @@
 //! Recording desks belong to a workspace. An issued packet is immutable, even
 //! when the underlying script is changed, restored, archived or translated.
+mod archive;
+mod audio;
+mod link;
+mod wave;
+
 use crate::{
     Caller,
     Error::{Conflict, CorruptRecording as Corrupt, Invalid, NotFound, RecordingConflict},
@@ -20,6 +25,7 @@ use uuid::Uuid;
 const MAX_ITEMS: i64 = 2_000;
 const MAX_STORAGE: i64 = 512 * 1024 * 1024;
 const MAX_TAKES: usize = 128;
+const MAX_WAVE: usize = 6 * 1024 * 1024;
 
 pub(super) fn handles(action: &str) -> bool {
     matches!(
@@ -30,6 +36,12 @@ pub(super) fn handles(action: &str) -> bool {
             | "recordingIssue"
             | "recordingExport"
             | "recordingLog"
+            | "recordingAudioCheck"
+            | "recordingAudioAdd"
+            | "recordingAudioGet"
+            | "recordingAudioRemove"
+            | "recordingAudioExport"
+            | "recordingAudioLink"
             | "recordingApply"
             | "recordingDraftList"
             | "recordingDraftGet"
@@ -88,7 +100,7 @@ pub(super) fn init(db: &Connection) -> Result<()> {
                 REFERENCES recording_takes(project_id, session_id, take_id)
          );"
     )?;
-    Ok(())
+    audio::init(db)
 }
 
 #[derive(Deserialize)]
@@ -112,6 +124,34 @@ enum Request {
         format: String,
     },
     Log(LogRequest),
+    AudioCheck {
+        base64: String,
+    },
+    AudioAdd(audio::Add),
+    AudioGet {
+        session_id: String,
+        take_id: String,
+        format: audio::Format,
+    },
+    AudioRemove {
+        session_id: String,
+        version: i64,
+        take_id: String,
+        hash: String,
+    },
+    AudioExport {
+        session_id: String,
+        version: i64,
+        revision: i64,
+        read_ids: Vec<String>,
+    },
+    AudioLink {
+        session_id: String,
+        version: i64,
+        revision: i64,
+        read_ids: Vec<String>,
+        fit: bool,
+    },
     Apply {
         session_id: String,
         version: i64,
@@ -216,6 +256,8 @@ struct Take {
     actual: String,
     note: String,
     created_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio: Option<Box<wave::Audio>>,
 }
 
 #[derive(Default, Serialize)]
@@ -394,8 +436,9 @@ fn create(db: &Connection, id: &str, key: String, issue: Issue) -> Result<Sessio
 fn logs(db: &Connection, id: &str, key: &str) -> Result<Logs> {
     let mut result = Logs::new();
     let mut query = db.prepare(
-        "SELECT read_id,take_id,actual,note,created_at FROM recording_takes
-         WHERE project_id=?1 AND session_id=?2 ORDER BY version",
+        "SELECT t.read_id,t.take_id,t.actual,t.note,t.created_at,a.metadata
+         FROM recording_takes t LEFT JOIN recording_audio a USING(project_id,session_id,take_id)
+         WHERE t.project_id=?1 AND t.session_id=?2 ORDER BY t.version",
     )?;
     let mut rows = query.query(params![id, key])?;
     while let Some(row) = rows.next()? {
@@ -404,6 +447,10 @@ fn logs(db: &Connection, id: &str, key: &str) -> Result<Logs> {
             actual: row.get(2)?,
             note: row.get(3)?,
             created_at: row.get(4)?,
+            audio: row
+                .get::<_, Option<String>>(5)?
+                .map(|data| serde_json::from_str(&data).map_err(|_| Corrupt))
+                .transpose()?,
         });
     }
     let mut query = db.prepare(
@@ -453,7 +500,7 @@ impl Session {
         }))
     }
 
-    // Apply is the sole recording command that edits the saved screenplay.
+    // Applying a recording status is independent of linking chosen audio.
     // The client chooses lines. All statuses come from private workspace data.
     fn apply(&self, store: &Store, head: &mut Project, line_ids: Vec<String>) -> Result<()> {
         struct Outcome<'a> {
@@ -542,14 +589,7 @@ impl Session {
         Ok(())
     }
 
-    fn change(&mut self, db: &Connection, id: &str, request: LogRequest) -> Result<Logs> {
-        let LogRequest {
-            read_id,
-            version,
-            change,
-            ..
-        } = request;
-        let key = &self.summary.session_id;
+    fn check_read(&self, read_id: &str) -> Result<()> {
         if !self
             .issue
             .plan
@@ -559,6 +599,37 @@ impl Session {
         {
             return Err(Invalid("Unknown recording read"));
         }
+        Ok(())
+    }
+
+    fn append_take(
+        &self,
+        db: &Connection,
+        id: &str,
+        read_id: &str,
+        take_id: &str,
+        actual: &str,
+        note: &str,
+    ) -> Result<()> {
+        check_text(actual, 16 * 1024)?;
+        check_text(note, 4096)?;
+        db.execute(
+            "INSERT INTO recording_takes(project_id,session_id,take_id,read_id,version,actual,note,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![id,self.summary.session_id,uuid(take_id)?,read_id,self.summary.version,actual,note,timestamp(db)?],
+        )?;
+        Ok(())
+    }
+
+    fn change(&mut self, db: &Connection, id: &str, request: LogRequest) -> Result<Logs> {
+        let LogRequest {
+            read_id,
+            version,
+            change,
+            ..
+        } = request;
+        let key = &self.summary.session_id;
+        self.check_read(&read_id)?;
         // A retry can only acknowledge the same append, including the version
         // from which it was made. It never repeats a selection or a pickup.
         if let Change::Take {
@@ -592,13 +663,7 @@ impl Session {
                 actual,
                 note,
             } => {
-                check_text(&actual, 16 * 1024)?;
-                check_text(&note, 4096)?;
-                db.execute(
-                    "INSERT INTO recording_takes(project_id,session_id,take_id,read_id,version,actual,note,created_at)
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                    params![id,key,uuid(&take_id)?,read_id,version,actual,note,timestamp(db)?],
-                )?;
+                self.append_take(db, id, &read_id, &take_id, &actual, &note)?;
             }
             Change::Choose { take_id } => {
                 let chosen = if take_id.is_empty() {
@@ -629,6 +694,11 @@ impl Session {
                 )?;
             }
         }
+        self.changed(db, id)
+    }
+
+    fn changed(&mut self, db: &Connection, id: &str) -> Result<Logs> {
+        let key = &self.summary.session_id;
         // Validate the resulting log before committing any change. An overflow
         // rolls back the append and its idempotency receipt in the same row.
         let logs = logs(db, id, key)?;
@@ -835,6 +905,54 @@ impl Store {
                 let logs = session.change(db, id, request)?;
                 session.response(self, id, current, logs)
             }
+            Request::AudioCheck { base64 } => audio::check(base64),
+            Request::AudioGet {
+                session_id,
+                take_id,
+                format,
+            } => audio::get(db, id, &uuid(&session_id)?, &uuid(&take_id)?, format),
+            Request::AudioAdd(request) => {
+                let mut session = load(db, id, &uuid(&request.session_id)?)?.ok_or(NotFound)?;
+                let logs = session.add_audio(db, id, request)?;
+                session.response(self, id, current, logs)
+            }
+            Request::AudioRemove {
+                session_id,
+                version,
+                take_id,
+                hash,
+            } => {
+                let mut session = load(db, id, &uuid(&session_id)?)?.ok_or(NotFound)?;
+                let logs = session.remove_audio(db, id, version, &uuid(&take_id)?, &hash)?;
+                session.response(self, id, current, logs)
+            }
+            Request::AudioExport {
+                session_id,
+                version,
+                revision,
+                read_ids,
+            } => {
+                let session = load(db, id, &uuid(&session_id)?)?.ok_or(NotFound)?;
+                if session.summary.version != version {
+                    return Err(RecordingConflict);
+                }
+                session.export_audio(self, &head(revision)?, read_ids)
+            }
+            Request::AudioLink {
+                session_id,
+                version,
+                revision,
+                read_ids,
+                fit,
+            } => link::apply(
+                self,
+                id,
+                &uuid(&session_id)?,
+                version,
+                revision,
+                (read_ids, fit),
+                caller,
+            ),
             Request::Apply {
                 session_id,
                 version,

@@ -137,15 +137,32 @@ impl Store {
         let data = STANDARD
             .decode(upload.base64)
             .map_err(|_| Invalid("Invalid base64 media"))?;
-        if data.len() > MAX_FILE || !signature(&upload.mime, &data) {
+        let hash = self.store_file(&upload.mime, &data)?;
+        Ok(json!({"hash":hash, "mime":upload.mime, "bytes":data.len()}))
+    }
+
+    pub(super) fn store_wav(&self, name: String, data: &[u8]) -> Result<Asset> {
+        let mime = "audio/wav";
+        Ok(Asset {
+            id: uuid::Uuid::new_v4().to_string(),
+            name,
+            mime: mime.into(),
+            bytes: data.len(),
+            hash: self.store_file(mime, data)?,
+            description: String::new(),
+        })
+    }
+
+    fn store_file(&self, mime: &str, data: &[u8]) -> Result<String> {
+        if data.len() > MAX_FILE || !signature(mime, data) {
             return Err(Invalid("Media signature does not match the declared type"));
         }
-        let hash = hash_of(&data);
+        let hash = hash_of(data);
         self.0.execute(
             "INSERT INTO media(hash, mime, data) VALUES (?1, ?2, ?3) ON CONFLICT(hash) DO NOTHING",
-            params![hash, upload.mime, data],
+            params![hash, mime, data],
         )?;
-        Ok(json!({"hash":hash, "mime":upload.mime, "bytes":data.len()}))
+        Ok(hash)
     }
 
     pub(super) fn get_asset(&self, download: Download) -> Result<Value> {

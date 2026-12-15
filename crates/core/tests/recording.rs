@@ -1,3 +1,4 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use plotema_core::{Account, Role, Store};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -396,11 +397,24 @@ fn per_read_take_limits_rollback_and_leave_other_reads_available() {
     append["version"] = json!(129);
     append["takeId"] = json!(Uuid::new_v4().to_string());
     reject(&mut store, "recordingLog", append.clone(), "invalid");
+    // Both rows roll back when the append pushes a read over the limit.
+    reject(&mut store, "recordingAudioAdd", attach(129), "invalid");
+    reject(
+        &mut store,
+        "recordingAudioGet",
+        audio_get("original"),
+        "not_found",
+    );
+    let mut other = attach(129);
+    other["readId"] = json!(OTHER);
+    let attached = call(&mut store, "recordingAudioAdd", other);
+    assert_eq!(attached["summary"]["version"], 130);
     append["readId"] = json!(OTHER);
+    append["version"] = json!(130);
     let result = call(&mut store, "recordingLog", append);
-    assert_eq!(result["summary"]["version"], 130);
+    assert_eq!(result["summary"]["version"], 131);
     assert_eq!(result["logs"][READ]["takes"].as_array().unwrap().len(), 128);
-    assert_eq!(result["logs"][OTHER]["takes"].as_array().unwrap().len(), 1);
+    assert_eq!(result["logs"][OTHER]["takes"].as_array().unwrap().len(), 2);
 }
 
 fn apply(revision: i64, version: i64, ids: &[&str]) -> Value {
@@ -631,7 +645,7 @@ fn translated_sessions_never_apply_to_the_source_even_with_matching_words() {
     assert_eq!(call(&mut store, "get", json!({"id":"p"}))["revision"], 1);
 }
 
-fn requests() -> [(&'static str, Value); 11] {
+fn requests() -> [(&'static str, Value); 17] {
     [
         ("recordingList", json!({"id":"p"})),
         (
@@ -641,6 +655,15 @@ fn requests() -> [(&'static str, Value); 11] {
         ("recordingGet", reference()),
         ("recordingIssue", issue()),
         ("recordingLog", take()),
+        ("recordingAudioCheck", check()),
+        ("recordingAudioAdd", attach(1)),
+        ("recordingAudioGet", audio_get("original")),
+        ("recordingAudioRemove", remove(1, "")),
+        ("recordingAudioExport", batch(1, 1, &[READ])),
+        (
+            "recordingAudioLink",
+            json!({"id":"p","sessionId":SESSION,"version":1,"revision":1,"readIds":[READ],"fit":true}),
+        ),
         ("recordingApply", apply(1, 2, &["source_line"])),
         (
             "recordingExport",
@@ -778,6 +801,30 @@ fn access_requires_active_project_editor_even_when_workspace_role_is_editor() {
         )
         .unwrap();
     assert_eq!(project["scenes"][0]["blocks"][1]["meta"]["voice"], "pickup");
+    let attached = store
+        .managed_call(&accounts[1], &accounts, "recordingAudioAdd", attach(3))
+        .unwrap();
+    let metadata = &attached["logs"][READ]["takes"][0]["audio"];
+    assert_eq!(metadata["sampleRate"], 8000);
+    let original = store
+        .managed_call(
+            &accounts[0],
+            &accounts,
+            "recordingAudioGet",
+            audio_get("original"),
+        )
+        .unwrap();
+    assert_eq!(original["base64"], check()["base64"]);
+    assert!(
+        store
+            .managed_call(
+                &accounts[1],
+                &accounts,
+                "getAsset",
+                json!({"hash":metadata["hash"]})
+            )
+            .is_err()
+    );
     store.managed_call(&accounts[0],&accounts,"updateProjectAccess",json!({
         "id":"p","version":1,"owner":null,"members":[{"username":"Editor","access":"reviewer"}]
     })).unwrap();
@@ -807,4 +854,410 @@ fn access_requires_active_project_editor_even_when_workspace_role_is_editor() {
             "forbidden"
         );
     }
+}
+
+// A 100 ms mono take with a private chunk that cannot appear in deliveries.
+fn wav() -> Vec<u8> {
+    let mut data =
+        b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0".to_vec();
+    data.extend_from_slice(b"iXML\x06\0\0\0SECRETdata");
+    data.extend_from_slice(&1600_u32.to_le_bytes());
+    data.extend_from_slice(&[0x42; 1600]);
+    let size = (data.len() - 8) as u32;
+    data[4..8].copy_from_slice(&size.to_le_bytes());
+    data
+}
+
+fn check() -> Value {
+    json!({"id":"p","base64":STANDARD.encode(wav())})
+}
+
+fn attach(version: i64) -> Value {
+    json!({"id":"p","sessionId":SESSION,"takeId":TAKE,"readId":READ,
+        "version":version,"base64":STANDARD.encode(wav())})
+}
+
+fn remove(version: i64, hash: &str) -> Value {
+    json!({"id":"p","sessionId":SESSION,"takeId":TAKE,"version":version,"hash":hash})
+}
+
+fn audio_get(format: &str) -> Value {
+    json!({"id":"p","sessionId":SESSION,"takeId":TAKE,"format":format})
+}
+
+fn batch(revision: i64, version: i64, reads: &[&str]) -> Value {
+    json!({"id":"p","sessionId":SESSION,"revision":revision,"version":version,"readIds":reads})
+}
+
+#[test]
+fn original_is_private_and_get_returns_verified_audio_in_each_format() {
+    let mut store = setup();
+    let before = call(&mut store, "recordingIssue", issue());
+    let mut metadata = call(&mut store, "recordingAudioCheck", check());
+    let peaks = metadata.as_object_mut().unwrap().remove("peaks").unwrap();
+    assert_eq!(peaks.as_array().unwrap().len(), 256);
+    assert_eq!(metadata["durationMs"], 100);
+    assert_eq!(metadata["bytes"], wav().len());
+    assert_eq!(call(&mut store, "recordingGet", reference()), before);
+    reject(
+        &mut store,
+        "recordingAudioGet",
+        audio_get("original"),
+        "not_found",
+    );
+    let mut add = attach(1);
+    add["actual"] = json!("Private line");
+    add["note"] = json!("Private note");
+    let added = call(&mut store, "recordingAudioAdd", add.clone());
+    assert_eq!(added["summary"]["version"], 2);
+    assert_eq!(added["summary"]["selected"], 0);
+    let logged = &added["logs"][READ]["takes"][0];
+    assert_eq!(logged["audio"], metadata);
+    assert_eq!(logged["note"], add["note"]);
+    assert_eq!(logged["actual"], add["actual"]);
+    assert_eq!(call(&mut store, "recordingAudioAdd", add), added);
+    let get = call(&mut store, "recordingAudioGet", audio_get("original"));
+    assert_eq!(get["base64"], check()["base64"]);
+    assert_eq!(get["peaks"], peaks);
+    for format in ["clean", "preview"] {
+        let response = call(&mut store, "recordingAudioGet", audio_get(format));
+        let bytes = STANDARD
+            .decode(response["base64"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(bytes.len(), 1644);
+        assert_eq!(&bytes[44..], &wav()[58..]);
+        assert!(!bytes.windows(6).any(|s| s == b"SECRET"));
+        assert_eq!(response["peaks"], peaks);
+    }
+    let mut wrong = audio_get("original");
+    wrong["sessionId"] = json!(OTHER);
+    reject(&mut store, "recordingAudioGet", wrong.clone(), "not_found");
+    let mut other = script();
+    other["id"] = json!("other");
+    call(&mut store, "save", json!({"project":other}));
+    wrong["id"] = json!("other");
+    wrong["sessionId"] = json!(SESSION);
+    reject(&mut store, "recordingAudioGet", wrong, "not_found");
+    reject(
+        &mut store,
+        "getAsset",
+        json!({"hash":metadata["hash"]}),
+        "not_found",
+    );
+    let project = call(&mut store, "get", json!({"id":"p"}));
+    assert_eq!(project["revision"], 1);
+    assert!(project.get("assets").is_none());
+    for text in [
+        project.to_string(),
+        export(&mut store, "html"),
+        export(&mut store, "csv"),
+    ] {
+        assert!(!text.contains(metadata["hash"].as_str().unwrap()));
+        assert!(!text.contains("Private"));
+    }
+    call(&mut store, "archive", json!({"id":"p","revision":1}));
+    reject(
+        &mut store,
+        "recordingAudioGet",
+        audio_get("original"),
+        "not_found",
+    );
+    call(&mut store, "unarchive", json!({"id":"p","revision":2}));
+    assert_eq!(
+        call(&mut store, "recordingAudioGet", audio_get("original")),
+        get
+    );
+}
+
+#[test]
+fn manual_attachment_removal_and_delayed_retries_do_not_change_take_details() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("studio.db");
+    let mut first = Store::open(&path).unwrap();
+    call(&mut first, "save", json!({"project":script()}));
+    call(&mut first, "recordingIssue", issue());
+    let manual = call(&mut first, "recordingLog", take());
+    call(&mut first, "recordingLog", choose(2, TAKE));
+    let mut conflicting = attach(3);
+    conflicting["actual"] = json!("Different");
+    reject(&mut first, "recordingAudioAdd", conflicting, "conflict");
+    let mut second = Store::open(&path).unwrap();
+    let attached = call(&mut first, "recordingAudioAdd", attach(3));
+    let hash = attached["logs"][READ]["takes"][0]["audio"]["hash"]
+        .as_str()
+        .unwrap();
+    assert_eq!(attached["summary"]["selected"], 1);
+    assert_eq!(call(&mut second, "recordingAudioAdd", attach(3)), attached);
+    let mut changed = attach(3);
+    let mut data = wav();
+    data[100] ^= 1;
+    changed["base64"] = json!(STANDARD.encode(data));
+    reject(
+        &mut second,
+        "recordingAudioAdd",
+        changed.clone(),
+        "conflict",
+    );
+    reject(&mut second, "recordingAudioAdd", attach(4), "conflict");
+    let mut duplicate = attach(4);
+    duplicate["takeId"] = json!(OTHER);
+    reject(&mut second, "recordingAudioAdd", duplicate, "invalid");
+    let marked = call(&mut first, "recordingLog", pickup(4, "A longer pause"));
+    assert_eq!(call(&mut second, "recordingAudioAdd", attach(3)), marked);
+    reject(
+        &mut second,
+        "recordingAudioRemove",
+        remove(4, hash),
+        "conflict",
+    );
+    reject(
+        &mut second,
+        "recordingAudioRemove",
+        remove(5, &"0".repeat(64)),
+        "conflict",
+    );
+    drop(first);
+    drop(second);
+    let mut reopened = Store::open(&path).unwrap();
+    assert_eq!(call(&mut reopened, "recordingGet", reference()), marked);
+    let removed = call(&mut reopened, "recordingAudioRemove", remove(5, hash));
+    assert_eq!(removed["summary"]["version"], 6);
+    assert_eq!(removed["summary"]["selected"], 0);
+    assert_eq!(removed["logs"][READ]["pickup"], "A longer pause");
+    assert_eq!(
+        removed["logs"][READ]["takes"],
+        manual["logs"][READ]["takes"]
+    );
+    reject(
+        &mut reopened,
+        "recordingAudioGet",
+        audio_get("clean"),
+        "not_found",
+    );
+    reject(&mut reopened, "recordingAudioAdd", attach(3), "conflict");
+    changed["version"] = json!(6);
+    let replaced = call(&mut reopened, "recordingAudioAdd", changed);
+    assert_ne!(replaced["logs"][READ]["takes"][0]["audio"]["hash"], hash);
+    reject(
+        &mut reopened,
+        "recordingAudioRemove",
+        remove(7, hash),
+        "conflict",
+    );
+    assert_eq!(call(&mut reopened, "recordingGet", reference()), replaced);
+}
+
+#[test]
+fn invalid_or_corrupt_recordings_cannot_be_uploaded_played_or_delivered() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("studio.db");
+    let mut store = Store::open(&path).unwrap();
+    call(&mut store, "save", json!({"project":script()}));
+    let before = call(&mut store, "recordingIssue", issue());
+    for (field, bad) in [
+        ("base64", json!("!")),
+        ("base64", json!(STANDARD.encode("RIFF"))),
+        ("base64", json!("a".repeat(8 * 1024 * 1024 + 4))),
+        ("takeId", json!("")),
+        ("readId", json!(SESSION)),
+        ("note", json!("a".repeat(4097))),
+        ("actual", json!("a\0b")),
+        ("command", json!("AudioGet")),
+        ("hash", json!("injected")),
+    ] {
+        let mut upload = attach(1);
+        upload[field] = bad;
+        reject(&mut store, "recordingAudioAdd", upload, "invalid");
+    }
+    reject(
+        &mut store,
+        "recordingAudioGet",
+        audio_get("unknown"),
+        "invalid",
+    );
+    assert_eq!(call(&mut store, "recordingGet", reference()), before);
+    call(&mut store, "recordingAudioAdd", attach(1));
+    call(&mut store, "recordingLog", choose(2, TAKE));
+    let mut data = wav();
+    data[500] ^= 1;
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute("UPDATE recording_audio SET data=?1", [data])
+        .unwrap();
+    for format in ["original", "clean", "preview"] {
+        reject(
+            &mut store,
+            "recordingAudioGet",
+            audio_get(format),
+            "storage",
+        );
+    }
+    reject(
+        &mut store,
+        "recordingAudioExport",
+        batch(1, 3, &[READ]),
+        "storage",
+    );
+}
+
+// Inspect the binary directory and follow its offsets, just as a ZIP reader
+// would. Nothing apart from the two listed audio files should be present.
+fn assert_archive(bytes: &[u8], files: &[(&str, &[u8])]) {
+    let word = |pos| u16::from_le_bytes(bytes[pos..pos + 2].try_into().unwrap()) as usize;
+    let dword = |pos| u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+    let end = bytes.len() - 22;
+    assert_eq!(&bytes[end..end + 4], b"PK\x05\x06");
+    assert_eq!(word(end + 8), files.len());
+    assert_eq!(word(end + 10), files.len());
+    assert_eq!(word(end + 20), 0);
+    let mut directory = dword(end + 16);
+    assert_eq!(directory + dword(end + 12), end);
+    let mut offset = 0;
+    for (name, data) in files {
+        assert_eq!(&bytes[directory..directory + 4], b"PK\x01\x02");
+        assert_eq!(dword(directory + 42), offset);
+        assert_eq!(word(directory + 10), 0);
+        assert_eq!(dword(directory + 16), crc32fast::hash(data) as usize);
+        assert_eq!(dword(directory + 20), data.len());
+        assert_eq!(dword(directory + 24), data.len());
+        assert_eq!(word(directory + 28), name.len());
+        assert_eq!(word(directory + 30) + word(directory + 32), 0);
+        assert_eq!(
+            &bytes[directory + 46..directory + 46 + name.len()],
+            name.as_bytes()
+        );
+        assert_eq!(&bytes[offset..offset + 4], b"PK\x03\x04");
+        assert_eq!(
+            &bytes[offset + 4..offset + 30],
+            &bytes[directory + 6..directory + 32]
+        );
+        let payload = offset + 30 + name.len();
+        assert_eq!(&bytes[offset + 30..payload], name.as_bytes());
+        assert_eq!(&bytes[payload..payload + data.len()], *data);
+        offset = payload + data.len();
+        directory += 46 + name.len();
+    }
+    assert_eq!(offset, dword(end + 16));
+    assert_eq!(directory, end);
+}
+
+#[test]
+fn localized_audio_zip_uses_packet_names_and_order_and_excludes_all_private_metadata() {
+    let mut store = setup();
+    let mut localized = issue();
+    localized["plan"]["locale"] = json!("FR");
+    let issued = call(&mut store, "recordingIssue", localized);
+    let mut first = attach(1);
+    first["note"] = json!("Private producer note");
+    call(&mut store, "recordingAudioAdd", first);
+    call(&mut store, "recordingLog", choose(2, TAKE));
+    let mut second = attach(3);
+    second["readId"] = json!(OTHER);
+    second["takeId"] = json!(OTHER);
+    let mut alternate = wav();
+    alternate[100] ^= 1;
+    second["base64"] = json!(STANDARD.encode(&alternate));
+    call(&mut store, "recordingAudioAdd", second);
+    let mut selection = choose(4, OTHER);
+    selection["readId"] = json!(OTHER);
+    call(&mut store, "recordingLog", selection);
+    let base64 = call(
+        &mut store,
+        "recordingAudioExport",
+        batch(1, 5, &[OTHER, READ]),
+    );
+    assert_eq!(
+        base64,
+        call(
+            &mut store,
+            "recordingAudioExport",
+            batch(1, 5, &[READ, OTHER])
+        )
+    );
+    let zip = STANDARD.decode(base64.as_str().unwrap()).unwrap();
+    let clean = call(&mut store, "recordingAudioGet", audio_get("clean"));
+    let data = STANDARD.decode(clean["base64"].as_str().unwrap()).unwrap();
+    let mut alternate = data.clone();
+    alternate[100 - 14] ^= 1;
+    let rows = &issued["packet"]["reads"];
+    assert_archive(
+        &zip,
+        &[
+            (rows[0]["filename"].as_str().unwrap(), &data),
+            (rows[1]["filename"].as_str().unwrap(), &alternate),
+        ],
+    );
+    assert!(rows[0]["filename"].as_str().unwrap().ends_with("_fr.wav"));
+    let text = String::from_utf8_lossy(&zip);
+    for private in ["SECRET", "Private", "Presque", "source_line", SESSION, TAKE] {
+        assert!(!text.contains(private));
+    }
+    assert_eq!(
+        call(&mut store, "recordingGet", reference())["summary"]["version"],
+        5
+    );
+    let mut project = call(&mut store, "get", json!({"id":"p"}));
+    project["scenes"][0]["blocks"][1]["meta"]["translations"]["fr"]["status"] = json!("review");
+    call(&mut store, "save", json!({"project":project}));
+    reject(
+        &mut store,
+        "recordingAudioExport",
+        batch(2, 5, &[READ]),
+        "invalid",
+    );
+}
+
+#[test]
+fn delivery_checks_each_selected_read_and_both_versions_before_exporting() {
+    let mut store = setup();
+    call(&mut store, "recordingIssue", issue());
+    call(&mut store, "recordingLog", take());
+    call(&mut store, "recordingLog", choose(2, TAKE));
+    reject(
+        &mut store,
+        "recordingAudioExport",
+        batch(1, 3, &[READ]),
+        "invalid",
+    );
+    call(&mut store, "recordingAudioAdd", attach(3));
+    for ids in [
+        &[][..],
+        &[READ, READ],
+        &[READ, OTHER],
+        &[SESSION],
+        &[READ; 2001],
+    ] {
+        reject(
+            &mut store,
+            "recordingAudioExport",
+            batch(1, 4, ids),
+            "invalid",
+        );
+    }
+    for args in [batch(1, 3, &[READ]), batch(2, 4, &[READ])] {
+        reject(&mut store, "recordingAudioExport", args, "conflict");
+    }
+    let delivery = call(&mut store, "recordingAudioExport", batch(1, 4, &[READ]));
+    call(&mut store, "recordingLog", pickup(4, "Try again"));
+    reject(
+        &mut store,
+        "recordingAudioExport",
+        batch(1, 5, &[READ]),
+        "invalid",
+    );
+    call(&mut store, "recordingLog", pickup(5, ""));
+    let mut project = call(&mut store, "get", json!({"id":"p"}));
+    project["title"] = json!("Updated");
+    let mut project = call(&mut store, "save", json!({"project":project}));
+    assert_eq!(
+        call(&mut store, "recordingAudioExport", batch(2, 6, &[READ])),
+        delivery
+    );
+    project["scenes"][0]["blocks"][0]["text"] = json!("Rewritten cue");
+    call(&mut store, "save", json!({"project":project}));
+    reject(
+        &mut store,
+        "recordingAudioExport",
+        batch(3, 6, &[READ]),
+        "invalid",
+    );
 }

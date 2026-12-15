@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 aho-corasick = "1"
 base64 = "0.23"
+crc32fast = "1"
 miniz_oxide = "0.8"
 plotema-runtime = { path = "../runtime" }
 regex = "1"

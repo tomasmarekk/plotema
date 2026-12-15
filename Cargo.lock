@@ -2318,6 +2318,7 @@ version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
+ "crc32fast",
  "miniz_oxide 0.8.9",
  "plotema-runtime",
  "regex",

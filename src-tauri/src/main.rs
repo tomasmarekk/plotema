@@ -65,9 +65,51 @@ fn supported_download(filename: &str) -> bool {
             ".srt",
             ".vtt",
             ".xlf",
+            ".wav",
+            ".zip",
         ]
         .iter()
         .any(|e| filename.ends_with(e))
+}
+
+fn download_bytes(filename: &str, content: String) -> Result<Vec<u8>, Failure> {
+    if filename.ends_with(".pdf") {
+        let bytes = STANDARD.decode(content).map_err(storage)?;
+        if !bytes.starts_with(b"%PDF-") || !bytes.ends_with(b"%%EOF\n") {
+            return Err(storage("Invalid PDF"));
+        }
+        return Ok(bytes);
+    }
+    let wave = filename.ends_with(".wav");
+    if !wave && !filename.ends_with(".zip") {
+        return Ok(content.into_bytes());
+    }
+    // A standard float WAV header may add 14 bytes. ZIP entries also
+    // include up to 2,000 public filenames and directory records.
+    let limit: usize = if wave {
+        6 * 1024 * 1024 + 14
+    } else {
+        33 * 1024 * 1024
+    };
+    if content.len() > limit.div_ceil(3) * 4 {
+        return Err(storage("Recording download exceeds its limit"));
+    }
+    let bytes = STANDARD.decode(content).map_err(storage)?;
+    let signature = if wave {
+        bytes.len() >= 44
+            && bytes.starts_with(b"RIFF")
+            && &bytes[8..12] == b"WAVE"
+            && bytes[4..8] == ((bytes.len() - 8) as u32).to_le_bytes()
+    } else {
+        bytes.len() >= 98
+            && bytes.starts_with(b"PK\x03\x04")
+            && bytes[bytes.len() - 22..].starts_with(b"PK\x05\x06")
+            && bytes.ends_with(&[0, 0])
+    };
+    if !signature || bytes.len() > limit {
+        return Err(storage("Invalid recording download"));
+    }
+    Ok(bytes)
 }
 
 // Only write a file explicitly chosen in the OS dialog. The webview never supplies a path.
@@ -81,15 +123,7 @@ async fn download(
         return Err(storage("Invalid filename"));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let content = if filename.ends_with(".pdf") {
-            let bytes = STANDARD.decode(content.as_bytes()).map_err(storage)?;
-            if !bytes.starts_with(b"%PDF-") || !bytes.ends_with(b"%%EOF\n") {
-                return Err(storage("Invalid PDF"));
-            }
-            bytes
-        } else {
-            content.into_bytes()
-        };
+        let content = download_bytes(&filename, content)?;
         let Some(file) = app
             .dialog()
             .file()
@@ -103,6 +137,46 @@ async fn download(
     })
     .await
     .map_err(storage)?
+}
+
+#[test]
+fn recording_downloads_decode_binary_data_only_for_its_matching_extension() {
+    for name in ["line.wav", "session.zip"] {
+        assert!(supported_download(name));
+        assert!(download_bytes(name, "malformed!".into()).is_err());
+        assert!(download_bytes(name, STANDARD.encode("plain text")).is_err());
+    }
+    for name in [
+        "../line.wav",
+        "session.zip.exe",
+        r"c:\session.zip",
+        "line.wav:extra.wav",
+    ] {
+        assert!(!supported_download(name));
+    }
+    let mut wave = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\xef\xff".to_vec();
+    assert_eq!(
+        download_bytes("line.wav", STANDARD.encode(&wave)).ok(),
+        Some(wave.clone())
+    );
+    assert!(download_bytes("session.zip", STANDARD.encode(&wave)).is_err());
+    wave.pop();
+    assert!(download_bytes("line.wav", STANDARD.encode(wave)).is_err());
+    let mut zip = b"PK\x03\x04".to_vec();
+    zip.extend_from_slice(&[0; 100]);
+    zip.extend_from_slice(b"PK\x05\x06");
+    zip.extend_from_slice(&[0; 18]);
+    assert_eq!(
+        download_bytes("session.zip", STANDARD.encode(&zip)).ok(),
+        Some(zip.clone())
+    );
+    assert!(download_bytes("line.wav", STANDARD.encode(&zip)).is_err());
+    zip.pop();
+    assert!(download_bytes("session.zip", STANDARD.encode(zip)).is_err());
+    assert_eq!(
+        download_bytes("notes.txt", "hello".into()).ok(),
+        Some(b"hello".to_vec())
+    );
 }
 
 fn main() {

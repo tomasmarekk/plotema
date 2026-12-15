@@ -7,7 +7,7 @@ import { ReviewPanel } from "./ReviewPanel"
 import { useReviews, unsentText } from "./useReviews"
 import { displayOffset, selectedBlock, sceneAnchor, type ReviewTarget } from "./reviewModel"
 import { MessagesSquare, MessageSquarePlus } from "lucide-react"
-import { WorldContext, type OpenWorldTarget } from "./WorldLinks"
+import { WorldContext, type EventLink, type OpenWorldTarget } from "./WorldLinks"
 import { withoutTarget } from "./worldModel"
 import type { Reproduction } from "./issueRoutes"
 import {
@@ -23,6 +23,7 @@ import {
 import { Button, Spinner } from "@heroui/react"
 import {
   AudioLines,
+  CalendarRange,
   SlidersHorizontal,
   GitMerge,
   Layers3,
@@ -86,6 +87,7 @@ import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
 const Cast = lazy(() => import("./Cast").then((m) => ({ default: m.Cast })))
+const Chronology = lazy(() => import("./Chronology").then((m) => ({ default: m.Chronology })))
 const Storylines = lazy(() => import("./Storylines").then((m) => ({ default: m.Storylines })))
 import { Bar, Diagnostics, Properties, Resize } from "./Panels"
 import { Outline } from "./OutlinePanel"
@@ -215,6 +217,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
   const { scenes, id, title } = project
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
+  const [eventId, selectEvent] = useState("")
+  const [eventScene, seedEvent] = useState(false)
+  const [eventLink, linkEvents] = useState<EventLink>()
+  function chronology(link: EventLink) {
+    selectEvent(link.first)
+    linkEvents(link)
+    switchPage("chronology")
+  }
   const [person, setPerson] = useState(""),
     [story, setStory] = useState(""),
     [location, setLocation] = useState("")
@@ -329,6 +339,12 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         break
     }
   }
+  useEffect(() => {
+    if (page !== "chronology") {
+      seedEvent(false)
+      linkEvents(undefined)
+    }
+  }, [page])
   function switchPage(mode: Page) {
     setPage(mode)
     if (mode === "recordings") recording((prev) => prev ?? { serial: 0 })
@@ -370,6 +386,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       .catch(() => {})
   function command(action: ScriptAction) {
     switch (action) {
+      case "chronology":
+        selectEvent(project.events?.find((e) => e.sceneId === scene.id)?.id ?? "")
+        seedEvent(!project.events?.some((e) => e.sceneId === scene.id))
+        switchPage("chronology")
+        break
       case "focus":
         focus(!focused)
         break
@@ -503,6 +524,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "timing":
       case "recordings":
       case "characters":
+      case "chronology":
       case "storylines":
       case "locations":
       case "assets":
@@ -746,6 +768,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("world"),
         item("characters"),
         item("storylines"),
+        item("chronology", <CalendarRange />),
         item("locations"),
         item("assets"),
         item("read", <BookOpen />, !canPlaySelection),
@@ -768,7 +791,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     ],
   ]
   return (
-    <WorldContext.Provider value={{ project, change, open: openTarget }}>
+    <WorldContext.Provider value={{ project, change, open: openTarget, chronology }}>
       <div
         inert={!!playing || busy || reading !== undefined}
         className={"workspace " + (focused ? "focused" : "")}
@@ -953,6 +976,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 ["script", <FileText />],
                 ["structure", <FolderTree />],
                 ["storylines", <Layers3 />],
+                ["chronology", <CalendarRange />],
                 ["map", <Workflow />],
                 ["variables", <StateSymbol />],
                 ["world", <Globe2 />],
@@ -1062,6 +1086,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     select={setPerson}
                     go={go}
                     remove={(value) => setDialog({ kind: "removeCharacter", value })}
+                  />
+                ) : page === "chronology" ? (
+                  <Chronology
+                    scene={scene}
+                    selected={eventId}
+                    select={selectEvent}
+                    fromScene={eventScene}
+                    link={eventLink}
                   />
                 ) : page === "storylines" ? (
                   <Storylines

@@ -1,3 +1,4 @@
+import { formatStoryTime, span } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { MergeConflict } from "./mergeModel"
 import type { Asset, Block, Choice, Project, Scene, WorldKind, WorldLink } from "./model"
@@ -37,6 +38,8 @@ const collections: Record<string, Key> = {
   relationships: "castRelation",
   variables: "ruleVariable",
   storylines: "arcOne",
+  events: "storyEvent",
+  after: "eventAfter",
   beats: "arcBeats",
   templates: "worldTemplate",
   entries: "worldEntry",
@@ -53,6 +56,14 @@ const fields: Record<string, Key> = {
   omitted: "spOmitted",
   pageBreakBefore: "spBreak",
   timing: "timing",
+  calendarOrigin: "calendarOrigin",
+  characterIds: "characters",
+  start: "eventTime",
+  duration: "eventDuration",
+  branch: "eventBranch",
+  after: "eventAfter",
+  delay: "eventDelay",
+  eventId: "storyEvent",
   audioId: "tmClip",
   offsetMs: "tmOffset",
   durationMs: "tmSpan",
@@ -129,6 +140,8 @@ const fields: Record<string, Key> = {
 }
 const targets: Record<string, string> = {
   audioId: "assets",
+  eventId: "events",
+  characterIds: "characters",
   speaker: "characters",
   listener: "characters",
   from: "characters",
@@ -211,6 +224,7 @@ function classify(raw: string[]) {
   if (
     (area === "scenes" && (sub === "blocks" || sub === "choices")) ||
     (area === "storylines" && sub === "beats") ||
+    (area === "events" && sub === "after") ||
     (area === "entries" && sub === "links") ||
     (area === "templates" && sub === "fields") ||
     (area === "lineFields" && sub === "options") ||
@@ -225,7 +239,10 @@ function classify(raw: string[]) {
   }
   const whole = key !== "$order" && path.length === depth
   const list = path.at(-2)
-  if (key === "$order" && (list === "assetIds" || list === "castIds" || list === "storylineIds"))
+  if (
+    key === "$order" &&
+    (list === "characterIds" || list === "assetIds" || list === "castIds" || list === "storylineIds")
+  )
     collection = targets[list]
   return { path, area, id, sub, item, inner, detail, key, collection, whole }
 }
@@ -234,6 +251,7 @@ function version(project: Project, t: Translate) {
   const cast = byId(project.characters),
     assets = byId(project.assets),
     locations = byId(project.locations)
+  const events = byId(project.events)
   const arcs = byId(project.storylines),
     relations = byId(project.relationships),
     variables = variableIndex(project.variables)
@@ -317,6 +335,9 @@ function version(project: Project, t: Translate) {
         const pos = choices.get(id)
         return pos && choiceCaption(pos.scene.choices[pos.index])
       }
+      case "after":
+      case "events":
+        return events.get(id)?.title
       case "characters":
         return character(id)
       case "locations":
@@ -389,6 +410,14 @@ function version(project: Project, t: Translate) {
               add("variables", v, () => join(name, choiceCaption(c, true)))
             }
         }
+      }
+      for (const e of events.values()) {
+        const event = () => join(t("chronology"), e.title)
+        add("scenes", e.sceneId, event)
+        add("locations", e.locationId, event)
+        e.characterIds.forEach((c) => add("characters", c, event))
+        e.storylineIds.forEach((a) => add("storylines", a, event))
+        e.after.forEach((a) => add("events", a.eventId, event))
       }
       add("scenes", project.startSceneId, () => t("start"))
       for (const r of relations.values()) {
@@ -666,6 +695,7 @@ function render(
     const item = value as Pick<Scene, "productionNumber" | "omitted"> | null
     return join(item?.productionNumber || t("spUnassigned"), item?.omitted ? t("spOmitted") : "")
   }
+  if (value == null && p.area === "events" && p.sub === "start") return t("unscheduled")
   if (value == null && p.area === "scenes" && p.sub === "blocks" && p.inner === "timing") {
     if (p.key === "durationMs") return t("tmEstimate")
     if (p.key === "gapMs" || p.key === "offsetMs") return "0"
@@ -689,6 +719,9 @@ function render(
     if (value == null) return ""
     if (typeof value === "boolean") return t(value ? "onValue" : "offValue")
     if (typeof value === "number") {
+      if (area === "events" && field === "start")
+        return formatStoryTime(value, v.project.calendarOrigin, t("storyDay"))
+      if (area === "events" && (field === "duration" || field === "delay")) return span(value, t("storyDays"))
       if (field === "bytes") return value + " B"
       const variable = field === "initial" ? v.variables.get(id) : undefined
       return variable ? valueLabel(variable, value, t) : String(value)

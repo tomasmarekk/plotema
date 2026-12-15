@@ -39,6 +39,21 @@ export type CharacterProfile = {
   assetIds?: string[]
   fields?: { name: string; value: string }[]
 }
+export interface StoryEvent {
+  id: string
+  title: string
+  description: string
+  color: string
+  status: Status
+  start?: number
+  duration: number
+  sceneId?: string
+  locationId?: string
+  characterIds: string[]
+  storylineIds: string[]
+  branch: string
+  after: { eventId: string; delay: number }[]
+}
 export interface Storyline {
   id: string
   title: string
@@ -213,6 +228,8 @@ export type TitlePage = {
   notes?: string
 }
 export interface Project extends Summary {
+  events?: StoryEvent[]
+  calendarOrigin?: string
   titlePage?: TitlePage
   lineFields?: LineField[]
   world?: World
@@ -236,6 +253,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "chronology"
   | "timing"
   | "recordings"
   | "world"
@@ -297,6 +315,10 @@ export function search(project: Project, query: string, t?: Translate) {
   const match = (str: string) => str.toLocaleLowerCase().includes(q)
   const speakers = new Set(project.characters.filter((c) => match(c.name)).map((c) => c.id))
   const grouped = new Set<string>()
+  for (const event of project.events ?? []) {
+    if (event.sceneId && [event.title, event.description, event.branch].some(match))
+      grouped.add(event.sceneId)
+  }
   if (project.outline) {
     for (const { group, start, count } of groupIndex(project.outline)) {
       if (![group.title, group.summary].some(match)) continue

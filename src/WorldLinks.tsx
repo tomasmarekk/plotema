@@ -1,6 +1,17 @@
 import { createContext, useContext, useMemo, useState } from "react"
 import { Button, Input } from "@heroui/react"
-import { ArrowUpRight, BookOpen, Check, Link2, Pencil, Plus, Search, Unlink, X } from "lucide-react"
+import {
+  CalendarRange,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  Link2,
+  Pencil,
+  Plus,
+  Search,
+  Unlink,
+  X,
+} from "lucide-react"
 import { useT } from "./i18n"
 import { Field, Icon, Menu, Popup } from "./ui"
 import { Windowed } from "./Windowed"
@@ -16,7 +27,18 @@ import {
 import "./world-links.css"
 
 export type OpenWorldTarget = (kind: WorldKind, id: string, block?: string) => void
-type Connections = { project: Project; change: (p: Project, key?: string) => void; open: OpenWorldTarget }
+export type EventLink = {
+  field: "character" | "location" | "arc" | "scene"
+  id: string
+  first: string
+  count: number
+}
+type Connections = {
+  chronology: (link: EventLink) => void
+  project: Project
+  change: (p: Project, key?: string) => void
+  open: OpenWorldTarget
+}
 export const WorldContext = createContext<Connections | null>(null)
 export const useWorld = () => useContext(WorldContext)!
 
@@ -225,7 +247,7 @@ export function WorldReferences({
   id: string
   compact?: boolean
 }) {
-  const { project, open } = useWorld()
+  const { project, open, chronology } = useWorld()
   const t = useT()
   const [active, show] = useState(false)
   const [dialog, set] = useState<"new" | Incoming>()
@@ -238,6 +260,21 @@ export function WorldReferences({
     [project.world],
   )
   const entries = project.world?.entries ?? []
+  const link = useMemo<EventLink | undefined>(() => {
+    if (kind === "variable" || !project.events?.length) return
+    const events = project.events.filter((e) =>
+      kind === "character"
+        ? e.characterIds.includes(id)
+        : kind === "storyline"
+          ? e.storylineIds.includes(id)
+          : kind === "location"
+            ? e.locationId === id
+            : e.sceneId === id,
+    )
+    const first = events.find((e) => e.start !== undefined) ?? events[0]
+    if (first)
+      return { field: kind === "storyline" ? "arc" : kind, id, first: first.id, count: events.length }
+  }, [project.events, kind, id])
   const content = (
     <section className="world-refs">
       <div className="row spread">
@@ -272,6 +309,19 @@ export function WorldReferences({
   )
   return (
     <>
+      {link && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={compact ? "world-compact" : "entry"}
+          aria-label={t("chronology") + " · " + link.count}
+          onPress={() => chronology(link)}
+        >
+          <CalendarRange size={15} />
+          {!compact && t("chronology") + " · "}
+          {link.count}
+        </Button>
+      )}
       {compact ? (
         <Button
           variant="ghost"

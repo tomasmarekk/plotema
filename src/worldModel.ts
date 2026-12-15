@@ -1,3 +1,4 @@
+import { detachEventTarget } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { Project, WorldTemplate, WorldEntry, WorldLink, WorldKind, WorldField, Scene } from "./model"
 import { validTitle } from "./outline.ts"
@@ -181,6 +182,7 @@ export function blankEntry(id: string, templateId: string, name: string): WorldE
   }
 }
 export function withoutTarget(project: Project, kind: WorldKind, id: string): Project {
+  project = detachEventTarget(project, kind, id)
   const w = project.world
   if (!w) return project
   let changed = false

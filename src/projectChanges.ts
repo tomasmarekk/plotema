@@ -1,3 +1,4 @@
+import { formatStoryTime } from "./chronologyModel.ts"
 import { sceneStart, groupIndex, outlineTree } from "./outline.ts"
 import type { Key, Translate } from "./i18n"
 import type { Project, Scene, Variable } from "./model"
@@ -103,6 +104,25 @@ export function projectChanges(a: Project, b: Project, t: Translate) {
     })
   }
   for (const field of fields.values()) rows.push({ key: "removed", name: t("lfManage") + " · " + field.name })
+  if (a.calendarOrigin !== b.calendarOrigin)
+    rows.push({ key: "calendarOrigin", name: (a.calendarOrigin || "—") + " → " + (b.calendarOrigin || "—") })
+  const events = new Map(a.events?.map((e) => [e.id, e]))
+  const when = (value: number | undefined, origin?: string) =>
+    value === undefined ? t("unscheduled") : formatStoryTime(value, origin, t("storyDay"))
+  for (const event of b.events ?? []) {
+    const old = events.get(event.id)
+    events.delete(event.id)
+    if (JSON.stringify(old) === JSON.stringify(event)) continue
+    const name = old && old.title !== event.title ? old.title + " → " + event.title : event.title
+    const time =
+      (old && old.start !== event.start ? when(old.start, a.calendarOrigin) + " → " : "") +
+      when(event.start, b.calendarOrigin)
+    rows.push({
+      key: old ? "edited" : "added",
+      name: [t("chronology"), name, event.branch, time].filter(Boolean).join(" · "),
+    })
+  }
+  for (const old of events.values()) rows.push({ key: "removed", name: t("chronology") + " · " + old.title })
   for (const key of ["storylines", "locations", "assets", "relationships"] as const) {
     if (JSON.stringify(a[key]) !== JSON.stringify(b[key]))
       rows.push({

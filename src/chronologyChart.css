@@ -1,0 +1,474 @@
+.cx-chart {
+  --cx-grid: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --cx-secondary: color-mix(in srgb, var(--foreground) 77%, var(--muted));
+  --cx-base: color-mix(in srgb, var(--surface) 44%, var(--background));
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  position: relative;
+  background: var(--cx-base);
+  color: var(--foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.cx-tools,
+.cx-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 6px 11px;
+  background: var(--panel);
+}
+.cx-tools {
+  border-bottom: var(--edge);
+}
+.cx-tools button.tool {
+  height: 29px;
+  width: 29px;
+  min-width: 29px;
+  border-radius: 7px;
+  color: var(--secondary-text);
+}
+.cx-tools button[aria-pressed="true"],
+.cx-group[aria-expanded="true"] {
+  color: var(--foreground);
+  background: var(--surface-tertiary);
+}
+.cx-tools .cx-group {
+  font-size: 12.5px;
+  padding: 0 10px;
+  gap: 8px;
+  height: 29px;
+  min-width: 36px;
+  flex-shrink: 1;
+  max-width: min(210px, 44%);
+  border: var(--edge);
+  background: var(--surface);
+  color: var(--foreground);
+  border-radius: 8px;
+}
+.cx-group svg:last-child {
+  width: 13px;
+  color: var(--secondary-text);
+}
+.cx-tools > i {
+  height: 16px;
+  border-left: var(--edge);
+  margin: 0 5px;
+}
+.cx-count {
+  padding: 1px 5px;
+  color: var(--foreground);
+  border-radius: 6px;
+  background: var(--surface-tertiary);
+}
+.cx-help {
+  width: min(310px, 88vw);
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.cx-help p {
+  margin-top: 7px;
+  color: var(--secondary-text);
+}
+.cx-viewport {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+}
+.cx-axis {
+  position: relative;
+  flex: none;
+  height: 49px;
+  background: var(--panel);
+  border-bottom: var(--edge);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.cx-clock {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  font-size: 11px;
+  line-height: 17px;
+  letter-spacing: 0.01em;
+  color: var(--cx-secondary);
+  border-right: var(--edge);
+  overflow: hidden;
+  cursor: default;
+  white-space: nowrap;
+}
+.cx-clock b {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--foreground);
+}
+.cx-ticks {
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+.cx-tick {
+  position: absolute;
+  inset-block: 0;
+  white-space: nowrap;
+  font-size: 11px;
+  padding-left: 7px;
+  color: var(--cx-secondary);
+}
+.cx-tick b {
+  font-size: 11.5px;
+  display: block;
+  line-height: 24px;
+  color: var(--foreground);
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-tick span {
+  position: absolute;
+  bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.cx-tick::after {
+  content: "";
+  position: absolute;
+  inset: auto auto 0 0;
+  height: 15px;
+  border-left: 1px solid color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+.cx-board {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 24%, transparent) transparent;
+}
+.cx-board:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--foreground) 43%, transparent);
+  outline-offset: -1px;
+}
+.cx-screen {
+  position: sticky;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+}
+.cx-axis:active,
+.cx-screen:active,
+.cx-event:active {
+  cursor: grabbing;
+}
+.cx-lines {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.cx-lines i,
+.cx-lines b,
+.cx-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--cx-grid);
+}
+.cx-lines b {
+  background: color-mix(in srgb, var(--accent-line) 55%, transparent);
+}
+.cx-cursor {
+  pointer-events: none;
+  background: color-mix(in srgb, var(--foreground) 23%, transparent);
+}
+.cx-row {
+  position: absolute;
+  width: 100%;
+  border-bottom: 1px solid var(--cx-grid);
+}
+.cx-row[data-end="true"] {
+  border-bottom: 1px solid color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+.cx-name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  cursor: default;
+  color: var(--foreground);
+  background: var(--panel);
+  border-bottom: var(--edge);
+  border-right: var(--edge);
+  overflow: hidden;
+}
+.cx-name > div {
+  padding: 10px 12px 7px 17px;
+  left: 0;
+  width: 100%;
+  position: absolute;
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+}
+.cx-name > div::before {
+  content: "";
+  position: absolute;
+  width: 3px;
+  height: 13px;
+  top: 12px;
+  left: 8px;
+  border-radius: 4px;
+  background: var(--cx-color);
+}
+.cx-name strong {
+  font-weight: 550;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+}
+.cx-name small {
+  margin-top: 1px;
+  color: var(--secondary-text);
+  font-size: 11px;
+}
+.cx-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+.cx-event {
+  --cx-line: color-mix(in srgb, var(--cx-color) 76%, var(--foreground));
+  --cx-wash: color-mix(in srgb, var(--cx-color) 15%, var(--surface));
+  position: absolute;
+  top: 9px;
+  bottom: 6px;
+  background: var(--cx-wash);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cx-color) 32%, transparent);
+  display: flex;
+  align-items: center;
+  cursor: grab;
+}
+.cx-event:hover {
+  --cx-wash: color-mix(in srgb, var(--cx-color) 22%, var(--surface));
+  z-index: 1;
+}
+.cx-event[aria-selected="true"] {
+  z-index: 2;
+  --cx-wash: color-mix(in srgb, var(--cx-color) 25%, var(--surface));
+  outline: 1.5px solid var(--foreground);
+  outline-offset: 1px;
+}
+.cx-event[data-moving="true"] {
+  z-index: 3;
+  box-shadow: 0 3px 14px #0003;
+}
+.cx-event[data-point="true"] {
+  background: color-mix(in srgb, var(--cx-wash) 56%, var(--cx-base));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cx-color) 24%, transparent);
+}
+.cx-interval {
+  height: 3px;
+  background: var(--cx-line);
+  position: absolute;
+  top: -1px;
+  left: 0;
+  border-radius: 3px;
+}
+.cx-marker {
+  position: absolute;
+  top: -3px;
+  left: -1px;
+  height: 8px;
+  width: 3px;
+  border-radius: 4px;
+  background: var(--cx-line);
+}
+.cx-event[data-point="true"] .cx-marker {
+  width: 8px;
+  left: -4px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.cx-content {
+  line-height: 17px;
+  padding-inline: 9px;
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  pointer-events: none;
+}
+.cx-content div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+.cx-content strong {
+  font-weight: 570;
+  font-size: 12.5px;
+}
+.cx-content > span {
+  display: block;
+  color: var(--cx-secondary);
+  font-size: 11px;
+  font-weight: 460;
+}
+.cx-content svg {
+  color: var(--secondary-text);
+}
+.cx-content .cx-warning {
+  color: #95520a;
+  stroke-width: 2.5;
+}
+[data-theme="dark"] .cx-content .cx-warning {
+  color: #ffd492;
+}
+.cx-preview {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  padding: 8px 11px;
+  align-items: center;
+  gap: 12px;
+  font-weight: 590;
+  pointer-events: none;
+  z-index: 3;
+  white-space: nowrap;
+  box-shadow: 0 3px 14px #0002;
+}
+.cx-preview span {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.cx-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 11px;
+  padding: 15px;
+  background: var(--cx-base);
+}
+.cx-empty p {
+  text-align: center;
+  max-width: 295px;
+  color: var(--secondary-text);
+  font-size: 13px;
+}
+.cx-foot {
+  height: 39px;
+  border-top: var(--edge);
+  padding-left: 0;
+  gap: 0;
+}
+.cx-foot > span {
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.15;
+  color: var(--secondary-text);
+  padding-inline: 4px;
+}
+.cx-foot > div {
+  position: relative;
+  display: flex;
+  flex: 1;
+  height: 24px;
+  align-items: center;
+  border-radius: 4px;
+  background: var(--cx-grid);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+.cx-foot > div[aria-disabled="true"] {
+  cursor: default;
+}
+.cx-foot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: color-mix(in srgb, var(--foreground) 37%, transparent);
+}
+.cx-foot .cx-thumb {
+  position: absolute;
+  inset-block: 0;
+  border: 1px solid color-mix(in srgb, var(--foreground) 50%, transparent);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  border-radius: 4px;
+}
+.cx-foot b {
+  position: absolute;
+  height: 100%;
+  width: 2px;
+  background: var(--foreground);
+}
+@container (max-width:540px) {
+  .cx-tools {
+    padding: 5px;
+    gap: 2px;
+  }
+  .cx-tools button.tool {
+    width: 27px;
+    min-width: 27px;
+  }
+  .cx-tools > i {
+    margin: 0 2px;
+  }
+  .cx-tools .cx-group {
+    gap: 4px;
+    padding: 0 7px;
+  }
+  .cx-name > div {
+    padding: 9px 5px 5px 12px;
+  }
+  .cx-name > div::before {
+    left: 4px;
+  }
+  .cx-name strong,
+  .cx-content strong {
+    font-size: 11.5px;
+  }
+  .cx-clock,
+  .cx-content > span,
+  .cx-foot > span {
+    font-size: 10px;
+  }
+  .cx-foot > span {
+    overflow-wrap: anywhere;
+  }
+  .cx-preview {
+    font-size: 11px;
+  }
+}
+@container (max-width:340px) {
+  .cx-tools .cx-group span {
+    display: none;
+  }
+  .cx-tools .cx-group {
+    min-width: 44px;
+  }
+}

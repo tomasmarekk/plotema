@@ -19,6 +19,7 @@
 !crates/core/src/backup.rs
 !crates/core/src/bible.rs
 !crates/core/src/bible/maps.rs
+!crates/core/src/bible/maps/handoff.rs
 !crates/core/src/bible/relationship_paths.rs
 !crates/core/src/bin/common/mod.rs
 !crates/core/src/bin/plotema-backup.rs
@@ -162,6 +163,7 @@
 !crates/core/tests/actor_sides.rs
 !crates/core/tests/alternates.rs
 !crates/core/tests/arc_paths.rs
+!crates/core/tests/atlas_handoff.rs
 !crates/core/tests/backup_cli.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/bookmarks.rs

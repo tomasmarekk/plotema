@@ -324,6 +324,7 @@ impl Store {
                 self.project_template(action, payload, caller)
             }
             action if card_order::handles(action) => self.cards(action, payload, caller),
+            "atlasHandoff" => self.atlas_handoff(payload),
             action if alternates::handles(action) => self.alternates(action, payload, caller),
             action if cuts::handles(action) => self.cuts(action, payload, caller),
             "wordExport" | "wordPreview" | "wordApply" => self.word_review(action, payload, caller),

@@ -1,5 +1,7 @@
 //! A location's original map is always the base plan. An additional floor
 //! has an identity independent of its optional background image.
+mod handoff;
+
 use super::{Pin, optional_ref};
 use crate::{
     Error::Invalid,

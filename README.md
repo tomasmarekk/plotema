@@ -30,6 +30,32 @@ Use **Search project** or **Ctrl+K** to find wording, a name or an ID. For examp
 2. Select **Replace all** or **Replace selection** to inspect the proposed wording. Click a single result to preview just that occurrence. The summary distinguishes changed fields from individual matches and reports new recording pickups and approvals that would need review.
 3. **Back** returns to the selection. **Confirm** applies the reviewed edits as one undo step. If another editor has saved a newer revision, resolve that difference before retrying. Narrow a search that reaches the 100,000 occurrence limit before replacing all results.
 
+## Planning on scene cards
+
+Open **Scene cards** for a wall of scenes in script order. Select a card to edit its synopsis, follow its choices and incoming links or attach a reference image. Use **Scene details** to change the title, heading or status. **Open in script** takes you to the same scene. These edits are part of the current script.
+
+- Use the content menu to compare **Synopses**, **Opening lines** or **Story beats**. The first image attached to the scene is the reference image. The colored edge follows the first linked storyline. The other dots show additional storylines. A flag marks the playback entry scene.
+- The strip above the cards shows top-level groups. Select a group to focus on it. The green line shows the share of scenes marked final. **Filter cards** also includes nested groups, speakers, listeners, silent cast members, storylines, status and location. The total duration adds up the matching scenes except omitted ones. Alternate routes can put more time on the wall than a single playthrough.
+- Choose **Add a scene**. If the project has unplaced story beats, choose one to start with its title and description. Confirm the wording and choose an insertion point. The beat becomes linked to the new scene. Creating a scene here leaves playable choices untouched.
+- Use checkboxes to select cards across pages. Shift-click extends a range in the filtered order. **Show selection only** reveals hidden selections. **Edit selected scenes** can set a status or add the same storyline to the whole selection. Clear the selection when you finish.
+- With a card focused, use arrows, Home, End and Page Up or Page Down to navigate. Space toggles a checkmark. Alt and an arrow propose moving the current card or selected bundle relative to a neighbor.
+
+### Trying and saving a different order
+
+1. Drag a card onto the left or right side of another card. The contents of a selection move together in their original relative order. Alternatively, choose **Move selection** to specify a position before or after a scene, or at the start or end of any group. Empty groups can receive cards.
+2. **Try another order** starts a proposal without a move. Try more moves, undo or redo them within the proposal, or export the result. The script stays unchanged until you apply the proposal.
+3. Choose **Save order** to keep an alternative. **Share with project editors** lets collaborators open it and save their own copies. Only its owner can update or delete an order. People using a shared password share an identity. Orders stay in the workspace database and are separate from portable project files.
+4. **Saved orders** reopens an arrangement with the current wording. Adding or removing scenes or changing the group hierarchy can make an older arrangement incompatible. You can still delete your own incompatible orders.
+5. **Review order** compares positions and groups. **Apply to script** commits the complete arrangement as one revision. Ctrl+Z reverses the change. Playback entry, choice destinations, line identities and production numbers remain attached to their original scenes. Recheck pagination and recording sheets after a move.
+
+### Sharing the outline
+
+**Export scene cards** works from the current script and from a proposed order. Choose all, matching or selected scenes. Omitted scenes are excluded by default. Choose whether to include scene headings, cast and beat titles. Internal notes, dialogue text and choice rules stay out of these files. Read through the synopses and other included fields before distributing a copy.
+
+- **Treatment** creates a continuous HTML outline for reading or printing.
+- **Printable cards** produces an HTML sheet of cut-apart cards. Long synopses can increase the height of a card. Open the file in a browser to print it or save a PDF.
+- **Scene breakdown** produces a CSV in the selected order, with word counts, dialogue line counts and durations in milliseconds.
+
 ## Tracking relationships through a story
 
 Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.

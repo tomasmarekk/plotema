@@ -48,7 +48,7 @@ impl Writer<'_> {
         let width = columns(self.layout.width) as f64 * CELL;
         let center = |s: &str| x + (width - measure(s)) / 2.0;
         for line in part.cue {
-            self.print("character", line, center(line), Some(first.block))?;
+            self.print("character", line, center(line), Some(first.block), &[])?;
             self.cursor += 1;
         }
         for row in part.rows {
@@ -57,12 +57,18 @@ impl Writer<'_> {
             } else {
                 0.0
             };
-            self.print(row.kind, &row.text, x + inset, Some(row.block))?;
+            self.print(
+                row.kind,
+                &row.text,
+                x + inset,
+                Some(row.block),
+                &row.emphasis,
+            )?;
             self.cursor += 1;
         }
         if part.more {
             let block = part.rows.last().unwrap().block;
-            self.print("more", "(MORE)", center("(MORE)"), Some(block))?;
+            self.print("more", "(MORE)", center("(MORE)"), Some(block), &[])?;
             self.cursor += 1;
         }
         Ok(())

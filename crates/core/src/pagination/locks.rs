@@ -408,8 +408,13 @@ impl Printed<'_> {
         // A paragraph can gain or lose a partner even if its wording is
         // untouched. Compare the newly wrapped rows at their actual width.
         let (old_tail, new_tail) = {
-            let (_, mut new) = body::lines(block, width, paired)?;
-            new.retain(|line| !line.is_empty());
+            let (_, rows) = body::lines(block, width, paired)?;
+            // Styling does not change the page boundary of a printed row.
+            let new: Vec<_> = rows
+                .into_iter()
+                .map(|line| line.text)
+                .filter(|text| !text.is_empty())
+                .collect();
             let prefix = old
                 .iter()
                 .zip(&new)

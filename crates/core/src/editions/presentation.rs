@@ -23,7 +23,11 @@ fn content(page: &Page) -> Vec<&Line> {
 }
 
 fn equal(a: &Line, b: &Line) -> bool {
-    a.kind == b.kind && a.bold == b.bold && a.text == b.text && a.x == b.x
+    a.kind == b.kind
+        && a.bold == b.bold
+        && a.text == b.text
+        && a.x == b.x
+        && a.emphasis == b.emphasis
 }
 
 fn same(a: &[&Line], b: &[&Line]) -> bool {

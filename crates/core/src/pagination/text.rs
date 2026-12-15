@@ -1,4 +1,6 @@
 use super::{CELL, Invalid, LIMIT, MAX_LINES, Result};
+use crate::emphasis::{self, Emphasis};
+use std::borrow::Cow;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -10,39 +12,145 @@ pub(super) fn measure(text: &str) -> f64 {
         * CELL
 }
 
-/// Keep authored line breaks, including internal blank lines. Wrapping makes
-/// one pass over extended grapheme clusters, even for an unbroken CJK speech.
-pub(super) fn wrap(value: &str, width: usize) -> Result<Vec<String>> {
-    let value = value.trim();
-    if value.is_empty() {
-        return Ok(Vec::new());
+pub(super) struct Printed {
+    pub text: String,
+    pub emphasis: Vec<Emphasis>,
+}
+
+/// A printable glyph can be shorter than its source (NFC), longer (tabs,
+/// uppercase expansions), or made up of several separately styled scalars.
+/// Keep the union of those styles together on the whole visible cluster.
+fn prepare(text: &str, marks: Vec<Emphasis>, upper: bool) -> (Cow<'_, str>, Vec<Emphasis>) {
+    if text.is_ascii() && !text.contains(char::is_control) {
+        let value = if upper {
+            Cow::Owned(text.to_ascii_uppercase())
+        } else {
+            Cow::Borrowed(text)
+        };
+        return (value, marks);
     }
+    if marks.is_empty() {
+        let mut value = if upper {
+            text.to_uppercase()
+        } else {
+            text.to_string()
+        };
+        if !value.is_ascii() {
+            value = value.nfc().collect();
+        }
+        if value.contains(char::is_control) {
+            value = value.replace('\t', "    ").replace(char::is_control, " ");
+        }
+        return (Cow::Owned(value), Vec::new());
+    }
+    let mut value = String::with_capacity(text.len());
     let mut result = Vec::new();
-    // Print canonical equivalents identically. Only this borrowed projection
-    // is composed, leaving editable text and revision offsets untouched.
-    let composed;
-    let value = if value.is_ascii() {
-        value
+    let (mut input, mut output) = (0, 0);
+    let mut remaining = marks.as_slice();
+    for glyph in text.graphemes(true) {
+        let old = value.len();
+        if glyph == "\t" {
+            value.push_str("    ");
+        } else if glyph.starts_with(char::is_control) {
+            value.push(' ');
+        } else if upper {
+            value.extend(glyph.chars().flat_map(char::to_uppercase).nfc());
+        } else {
+            value.extend(glyph.nfc());
+        }
+        let end = output + value[old..].encode_utf16().count();
+        input += glyph.encode_utf16().count();
+        let mut style = Emphasis {
+            start: output,
+            end,
+            ..Emphasis::default()
+        };
+        while let Some(mark) = remaining.first().filter(|m| m.start < input) {
+            style.bold |= mark.bold;
+            style.italic |= mark.italic;
+            style.underline |= mark.underline;
+            if mark.end > input {
+                break;
+            }
+            remaining = &remaining[1..];
+        }
+        emphasis::push(&mut result, style);
+        output = end;
+    }
+    (Cow::Owned(value), result)
+}
+
+pub(super) fn wrap(value: &str, width: usize) -> Result<Vec<String>> {
+    wrap_with(value, width, &[], false, |text, _| text)
+}
+
+pub(super) fn marked(
+    value: &str,
+    width: usize,
+    marks: &[Emphasis],
+    upper: bool,
+) -> Result<Vec<Printed>> {
+    wrap_with(value, width, marks, upper, |text, emphasis| Printed {
+        text,
+        emphasis,
+    })
+}
+
+/// Keep authored line breaks, including internal blank lines. Track the
+/// source cursor separately from the UTF-16 offsets of each printed row.
+fn wrap_with<T>(
+    value: &str,
+    width: usize,
+    marks: &[Emphasis],
+    upper: bool,
+    line: impl Fn(String, Vec<Emphasis>) -> T,
+) -> Result<Vec<T>> {
+    let mut result = Vec::new();
+    let mut source = if marks.is_empty() {
+        0
     } else {
-        composed = value.nfc().collect::<String>();
-        composed.as_str()
+        leading_units(value)
     };
-    let cleaned = value.replace("\r\n", "\n");
-    for hard in cleaned.split(['\r', '\n', '\u{2028}', '\u{2029}']) {
+    let mut cr = false;
+    for raw in value
+        .trim()
+        .split_inclusive(['\r', '\n', '\u{2028}', '\u{2029}'])
+    {
+        let hard = raw.trim();
+        let styles = if marks.is_empty() {
+            Vec::new()
+        } else {
+            let from = source + leading_units(raw);
+            source += raw.encode_utf16().count();
+            emphasis::slice(marks, from, from + hard.encode_utf16().count())
+        };
+        let merged = cr && raw == "\n";
+        cr = raw.ends_with('\r');
+        if merged {
+            continue;
+        }
         if result.len() >= MAX_LINES {
             return Err(Invalid(LIMIT));
         }
-        let hard = hard.trim();
         if hard.is_empty() {
-            result.push(String::new());
+            result.push(line(String::new(), Vec::new()));
             continue;
         }
-        let normalized;
-        let text = if hard.contains(char::is_control) {
-            normalized = hard.replace('\t', "    ").replace(char::is_control, " ");
-            normalized.as_str()
-        } else {
-            hard
+        let (text, styles) = prepare(hard, styles, upper);
+        let (mut byte, mut units) = (0, 0);
+        let mut emit = |begin: usize, row: &str| -> Result<()> {
+            if result.len() >= MAX_LINES {
+                return Err(Invalid(LIMIT));
+            }
+            let mut row_marks = Vec::new();
+            if !styles.is_empty() {
+                let from = units + text[byte..begin].encode_utf16().count();
+                units = from + row.encode_utf16().count();
+                byte = begin + row.len();
+                row_marks = emphasis::slice(&styles, from, units);
+            }
+            result.push(line(row.to_string(), row_marks));
+            Ok(())
         };
         let (mut begin, mut used) = (0, 0);
         let mut space = None;
@@ -60,19 +168,22 @@ pub(super) fn wrap(value: &str, width: usize) -> Result<Vec<String>> {
                 let (next, consumed) = space.take().unwrap_or((i, used));
                 let row = text[begin..next].trim_end();
                 if !row.is_empty() {
-                    if result.len() >= MAX_LINES {
-                        return Err(Invalid(LIMIT));
-                    }
-                    result.push(row.to_string());
+                    emit(begin, row)?;
                 }
                 begin = next;
                 used -= consumed;
             }
             used += size;
         }
-        result.push(text[begin..].to_string());
+        emit(begin, &text[begin..])?;
     }
     Ok(result)
+}
+
+pub(super) fn leading_units(text: &str) -> usize {
+    text[..text.len() - text.trim_start().len()]
+        .encode_utf16()
+        .count()
 }
 
 #[cfg(test)]

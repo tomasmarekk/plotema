@@ -4,6 +4,7 @@
 use crate::{
     Error::{Invalid, PdfGlyphs, PdfSize},
     Result,
+    emphasis::{self, Emphasis},
     pagination::{self, Layout, Page},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -197,6 +198,75 @@ fn swatch(value: &str) -> (u8, u8, u8) {
         _ => (255, 255, 255),
     }
 }
+
+// A type change never advances the baseline. Keep the text as searchable
+// CID strings, shearing it about that baseline for italic and drawing the
+// underline separately. The CJK fallback has only a regular face, so inline
+// bold there uses a light stroke on the same glyph (no duplicate text).
+fn span(
+    commands: &mut String,
+    fonts: &mut [Font; 3],
+    text: &str,
+    style: Emphasis,
+    line_bold: bool,
+    start: f64,
+    y: f64,
+) -> Result<f64> {
+    let primary = usize::from(line_bold || style.bold);
+    let mut x = start;
+    let mut run = None;
+    for c in text.chars() {
+        let (face, (cid, width)) = if let Some(code) = fonts[primary].code(c) {
+            (primary, code)
+        } else if style.bold
+            && let Some(code) = fonts[0].code(c)
+        {
+            (0, code)
+        } else {
+            (2, fonts[2].code(c).ok_or(PdfGlyphs)?)
+        };
+        let stroke = style.bold && face != 1;
+        if run != Some(face) {
+            if let Some(old) = run {
+                finish_span(commands, style.bold && old != 1);
+            }
+            if stroke {
+                commands.push_str("q 0.32 w 1 j BT 2 Tr ");
+            } else {
+                commands.push_str("BT ");
+            }
+            write!(commands, "/F{face} 12 Tf ").unwrap();
+            if style.italic {
+                write!(commands, "1 0 0.20 1 {x:.2} {y:.2} Tm <").unwrap();
+            } else {
+                write!(commands, "{x:.2} {y:.2} Td <").unwrap();
+            }
+            run = Some(face);
+        }
+        write!(commands, "{cid:04X}").unwrap();
+        x += f64::from(width) * 0.012;
+        if commands.len() > LIMIT {
+            return Err(PdfSize);
+        }
+    }
+    if let Some(face) = run {
+        finish_span(commands, style.bold && face != 1);
+    }
+    if style.underline && x > start {
+        let bottom = y - 2.1;
+        writeln!(
+            commands,
+            "q 0.55 w {start:.2} {bottom:.2} m {x:.2} {bottom:.2} l S Q"
+        )
+        .unwrap();
+    }
+    Ok(x)
+}
+
+fn finish_span(commands: &mut String, stroke: bool) {
+    commands.push_str(if stroke { "> Tj ET Q\n" } else { "> Tj ET\n" });
+}
+
 fn draw(page: &Page, height: f64, fonts: &mut [Font; 3]) -> Result<String> {
     let mut commands = String::new();
     for line in &page.lines {
@@ -213,31 +283,22 @@ fn draw(page: &Page, height: f64, fonts: &mut [Font; 3]) -> Result<String> {
             )
             .unwrap();
         }
-        let mut run = None;
         let mut x = line.x;
         let y = height - line.y;
-        for c in line.text.chars() {
-            let primary = usize::from(line.bold);
-            let (face, (cid, width)) = if let Some(code) = fonts[primary].code(c) {
-                (primary, code)
-            } else {
-                (2, fonts[2].code(c).ok_or(PdfGlyphs)?)
-            };
-            if run != Some(face) {
-                if run.is_some() {
-                    commands.push_str("> Tj ET\n")
-                }
-                write!(commands, "BT /F{face} 12 Tf {x:.2} {y:.2} Td <").unwrap();
-                run = Some(face);
+        if line.emphasis.is_empty() {
+            span(
+                &mut commands,
+                fonts,
+                &line.text,
+                Emphasis::default(),
+                line.bold,
+                x,
+                y,
+            )?;
+        } else {
+            for (text, style) in emphasis::runs(&line.text, &line.emphasis) {
+                x = span(&mut commands, fonts, text, style, line.bold, x, y)?;
             }
-            write!(commands, "{cid:04X}").unwrap();
-            x += f64::from(width) * 0.012;
-            if commands.len() > LIMIT {
-                return Err(PdfSize);
-            }
-        }
-        if run.is_some() {
-            commands.push_str("> Tj ET\n")
         }
     }
     Ok(commands)

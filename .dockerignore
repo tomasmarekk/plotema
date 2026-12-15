@@ -147,6 +147,7 @@
 !crates/core/tests/dual_pages.rs
 !crates/core/tests/editions.rs
 !crates/core/tests/emphasis_exchange.rs
+!crates/core/tests/emphasis_print.rs
 !crates/core/tests/history.rs
 !crates/core/tests/knowledge.rs
 !crates/core/tests/line_history.rs

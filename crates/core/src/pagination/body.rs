@@ -2,9 +2,14 @@ mod dual;
 
 use super::{
     CELL, Invalid, LEFT, LIMIT, Layout, Line, MAX_LINES, MAX_PAGES, MAX_TEXT, Page, Project, RIGHT,
-    Result, baseline, cells, locks::Plan, measure, wrap,
+    Result, baseline, cells,
+    locks::Plan,
+    measure,
+    text::{self, Printed},
+    wrap,
 };
 use crate::{
+    emphasis::{self, Emphasis},
     model::{Block, Kind, Scene},
     screenplay,
 };
@@ -100,6 +105,7 @@ impl Heading {
 
 struct Row {
     text: String,
+    emphasis: Vec<Emphasis>,
     kind: &'static str,
     block: usize,
 }
@@ -108,36 +114,50 @@ pub(super) fn lines(
     block: &Block,
     width: f64,
     paired: bool,
-) -> Result<(&'static str, Vec<String>)> {
-    Ok(match block.kind {
-        Kind::Action => ("action", wrap(&block.text, cells(width - LEFT - RIGHT))?),
-        Kind::Transition => (
-            "transition",
-            wrap(&block.text.to_uppercase(), cells(width - LEFT - RIGHT))?,
-        ),
+) -> Result<(&'static str, Vec<Printed>)> {
+    let (kind, columns) = match block.kind {
+        Kind::Action => ("action", cells(width - LEFT - RIGHT)),
+        Kind::Transition => ("transition", cells(width - LEFT - RIGHT)),
         Kind::Parenthetical => (
             "parenthetical",
-            wrap(
-                &screenplay::parenthetical(block.text.trim()),
-                if paired {
-                    dual::columns(width) - 2 * dual::INDENT
-                } else {
-                    cells(width - ASIDE - 208.8)
-                },
-            )?,
+            if paired {
+                dual::columns(width) - 2 * dual::INDENT
+            } else {
+                cells(width - ASIDE - 208.8)
+            },
         ),
         Kind::Dialogue => (
             "dialogue",
-            wrap(
-                &block.text,
-                if paired {
-                    dual::columns(width)
-                } else {
-                    cells(width - 2.0 * DIALOGUE)
-                },
-            )?,
+            if paired {
+                dual::columns(width)
+            } else {
+                cells(width - 2.0 * DIALOGUE)
+            },
         ),
-    })
+    };
+    let rows = if block.kind == Kind::Parenthetical {
+        let trimmed = block.text.trim();
+        let value = screenplay::parenthetical(trimmed);
+        let start = text::leading_units(&block.text);
+        let mut styles = emphasis::slice(
+            &block.emphasis,
+            start,
+            start + trimmed.encode_utf16().count(),
+        );
+        if value.len() > trimmed.len() {
+            // Generated parentheses are not part of the authored selection.
+            emphasis::shift(&mut styles, 1);
+        }
+        text::marked(&value, columns, &styles, false)?
+    } else {
+        text::marked(
+            &block.text,
+            columns,
+            &block.emphasis,
+            block.kind == Kind::Transition,
+        )?
+    };
+    Ok((kind, rows))
 }
 
 /// One action, transition or uninterrupted speech, including parentheticals.
@@ -192,7 +212,7 @@ impl Run {
                 for (ordinal, (offset, _)) in lines
                     .iter()
                     .enumerate()
-                    .filter(|(_, s)| !s.is_empty())
+                    .filter(|(_, s)| !s.text.is_empty())
                     .enumerate()
                 {
                     if let Some((_, slot)) = breaks.next_if(|&(row, _)| row == ordinal) {
@@ -205,8 +225,9 @@ impl Run {
                     }
                 }
             }
-            run.rows.extend(lines.into_iter().map(|text| Row {
-                text,
+            run.rows.extend(lines.into_iter().map(|line| Row {
+                text: line.text,
+                emphasis: line.emphasis,
                 kind,
                 block: i,
             }));
@@ -306,6 +327,7 @@ impl Writer<'_> {
         text: &str,
         x: f64,
         block: Option<usize>,
+        emphasis: &[Emphasis],
     ) -> Result<()> {
         if text.is_empty() {
             return Ok(());
@@ -319,19 +341,20 @@ impl Writer<'_> {
         let mut line = Line::new(kind, text.into(), x, baseline(self.cursor));
         line.scene = Some(self.scene);
         line.block = block;
+        line.emphasis = emphasis.to_vec();
         self.layout.pages.last_mut().unwrap().lines.push(line);
         Ok(())
     }
 
     fn heading(&mut self, head: Heading) -> Result<()> {
         if let Some(number) = &head.number {
-            self.print("number", number, head.left, None)?;
-            self.print("number", number, head.right, None)?;
+            self.print("number", number, head.left, None, &[])?;
+            self.print("number", number, head.right, None, &[])?;
         }
         // Use the unsplit title for the outline, even if a long word wraps.
         let mut bookmark = Some(head.bookmark);
         for line in head.text {
-            self.print("heading", &line, head.start, None)?;
+            self.print("heading", &line, head.start, None, &[])?;
             self.layout
                 .pages
                 .last_mut()
@@ -445,7 +468,7 @@ impl Writer<'_> {
                     self.cursor += 1;
                 }
                 for name in cue {
-                    self.print("character", name, CHARACTER, Some(rows[0].block))?;
+                    self.print("character", name, CHARACTER, Some(rows[0].block), &[])?;
                     self.cursor += 1;
                 }
                 for row in &rows[..take] {
@@ -455,13 +478,13 @@ impl Writer<'_> {
                         "transition" => self.layout.width - RIGHT - measure(&row.text),
                         _ => LEFT,
                     };
-                    self.print(row.kind, &row.text, x, Some(row.block))?;
+                    self.print(row.kind, &row.text, x, Some(row.block), &row.emphasis)?;
                     self.cursor += 1;
                 }
                 start += take;
                 if start < run.rows.len() {
                     if marker {
-                        self.print("more", "(MORE)", CHARACTER, Some(rows[take - 1].block))?;
+                        self.print("more", "(MORE)", CHARACTER, Some(rows[take - 1].block), &[])?;
                     }
                     self.new_page()?;
                     while start < end && run.rows[start].text.is_empty() {

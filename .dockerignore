@@ -465,6 +465,8 @@
 !src/picturePool.ts
 !src/pictureTrack.ts
 !src/play-state.css
+!src/presenceCsv.ts
+!src/presenceModel.ts
 !src/priorChoices.ts
 !src/production.css
 !src/projectAccess.ts
@@ -608,6 +610,7 @@
 !tests/payoffModel.test.mjs
 !tests/picturePool.test.mjs
 !tests/pictureTrack.test.mjs
+!tests/presence.test.mjs
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs
 !tests/projectSearch.spec.ts

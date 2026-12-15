@@ -69,6 +69,7 @@ impl Store {
         card_order::init(&db)?;
         story_tests::init(&db)?;
         crate::sides::init(&db)?;
+        crate::project_templates::library::init(&db)?;
         recording::init(&db)?;
         access::init(&db)?;
         project_media::init(&db)?;

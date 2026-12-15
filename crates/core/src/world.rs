@@ -24,7 +24,7 @@ pub struct World {
 pub(super) struct WorldTemplate {
     pub(super) id: String,
     pub(super) name: String,
-    color: String,
+    pub(super) color: String,
     pub(super) fields: Vec<WorldField>,
 }
 

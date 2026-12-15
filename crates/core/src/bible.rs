@@ -32,7 +32,7 @@ pub(super) fn aliases(names: &str) -> impl Iterator<Item = &str> {
 pub struct Storyline {
     pub(super) id: String,
     pub(super) title: String,
-    color: String,
+    pub(super) color: String,
     pub(super) summary: String,
     pub(super) status: Status,
     pub(super) beats: Vec<Beat>,

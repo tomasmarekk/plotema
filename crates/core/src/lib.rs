@@ -36,6 +36,7 @@ mod pdf;
 mod production;
 mod project_copy;
 mod project_media;
+mod project_templates;
 mod recording;
 mod references;
 mod report;
@@ -279,6 +280,8 @@ impl Store {
             | "storyTestDelete"
             | "sidesSave"
             | "sidesDelete"
+            | "templateSave"
+            | "templateDelete"
             | "putAsset"
             | "reviewCreate"
             | "reviewReply"
@@ -316,6 +319,10 @@ impl Store {
             action if editions::handles(action) => self.editions(action, payload, caller),
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),
             action if sides::handles(action) => self.sides(action, payload),
+            "templateExtract" => self.project_template(action, payload, caller),
+            action if project_templates::library::personal(action) => {
+                self.project_template(action, payload, caller)
+            }
             action if card_order::handles(action) => self.cards(action, payload, caller),
             action if alternates::handles(action) => self.alternates(action, payload, caller),
             action if cuts::handles(action) => self.cuts(action, payload, caller),

@@ -430,6 +430,9 @@ impl Store {
             "import" => {
                 return self.dispatch(action, payload, Caller::Managed(actor));
             }
+            action if crate::project_templates::library::personal(action) => {
+                return self.dispatch(action, payload, Caller::Managed(actor));
+            }
             _ => {}
         }
 
@@ -447,6 +450,7 @@ impl Store {
             | "openProject"
             | "history"
             | "checkpointCreate"
+            | "templateExtract"
             | "viewList"
             | "viewSave"
             | "viewDelete"
@@ -591,6 +595,7 @@ impl Store {
             "viewList" | "viewSave" | "viewDelete" | "projectSearch" | "projectReplace"
                 if access != Access::Reviewer => {}
             "bookmarkList" | "bookmarkSave" if access != Access::Reviewer => {}
+            "templateExtract" if access != Access::Reviewer => {}
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
             "responseBuild" | "responseRehearse" if access != Access::Reviewer => {}
             "wordExport" | "wordPreview" | "wordApply" if access != Access::Reviewer => {}

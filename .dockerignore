@@ -109,6 +109,8 @@
 !crates/core/src/production.rs
 !crates/core/src/project_copy.rs
 !crates/core/src/project_media.rs
+!crates/core/src/project_templates.rs
+!crates/core/src/project_templates/library.rs
 !crates/core/src/recording.rs
 !crates/core/src/recording/archive.rs
 !crates/core/src/recording/audio.rs
@@ -197,6 +199,7 @@
 !crates/core/tests/pdf.rs
 !crates/core/tests/production.rs
 !crates/core/tests/project_media.rs
+!crates/core/tests/project_templates.rs
 !crates/core/tests/recording.rs
 !crates/core/tests/recording_links.rs
 !crates/core/tests/references.rs
@@ -213,6 +216,7 @@
 !crates/core/tests/search_fields.rs
 !crates/core/tests/story_tests.rs
 !crates/core/tests/storyboard.rs
+!crates/core/tests/template_library.rs
 !crates/core/tests/timing.rs
 !crates/core/tests/topics.rs
 !crates/core/tests/translations.rs

@@ -1,0 +1,111 @@
+# Plotema runtime
+
+Load an exported `plotema-runtime-1` JSON file in a Rust application, a command-line host or a build pipeline. The same Rust player drives the editor's runtime preview. The crate needs no database, editor process or network connection.
+
+The host owns the display, game clock, audio playback and storage. The library resolves dialogue and choices, checks conditions, advances the graph and preserves state.
+
+## Run the sample
+
+Run these commands from the repository root with a stable Rust toolchain.
+
+```sh
+cargo run --locked -p plotema-runtime --example ferry
+cargo run --locked -p plotema-runtime -- validate crates/runtime/examples/ferry.json
+cargo run --locked -p plotema-runtime -- play crates/runtime/examples/ferry.json --interactive
+cargo build --locked --release -p plotema-runtime
+```
+
+The executable is `target/release/plotema-runtime` or `target/release/plotema-runtime.exe` on Windows. The commands below assume it is on your PATH.
+
+```sh
+plotema-runtime play crates/runtime/examples/ferry.json --locale fr --choose light --save quay.save.json
+plotema-runtime play crates/runtime/examples/ferry.json --resume quay.save.json --choose cross
+```
+
+The first command lights the lantern, consumes one battery unit and stays at the quay. The second takes the newly available crossing. The final state is `ending` at scene `west`, with the French line “Juste à temps.”
+
+## Integrate the library
+
+In a Rust application's `Cargo.toml`, set the path relative to its manifest.
+
+```toml
+[dependencies]
+plotema-runtime = { path = "../plotema/crates/runtime" }
+```
+
+```rust
+use plotema_runtime::{Result, Story};
+
+fn render(package: &[u8], locale: &str) -> Result<Vec<u8>> {
+    let story = Story::from_json(package)?;
+    let mut player = story.start();
+    player.set_locale(locale)?;
+
+    for line in &player.scene().lines {
+        let text = player.text(&line.id).unwrap();
+        println!("{} ms  {}", line.start_ms, text);
+    }
+    for id in player.available() {
+        println!("[{id}] {}", player.text(id).unwrap());
+    }
+    player.save()
+}
+```
+
+Load the immutable `Story` once. Each `story.start()` creates a player with its own flags, variables, locale and position. Use `story.start_at(scene_id)` to enter another scene with fresh defaults. Use `story.resume(bytes)` to continue a saved session. Cloning a player creates an independent branch for a preview or an in-memory undo stack.
+
+Read `player.scene().lines` in order. Schedule each line at its scene-relative `start_ms` for `duration_ms`. Lines can overlap, share a start time or follow a gap left by filtered directions. Resolve character IDs with `story.character(id)`. An empty speaker is allowed. Optional `audio` gives a lowercase SHA-256 hash, MIME type and offset in milliseconds into the clip. Resolve audio in the host's own asset store. The package carries references only. Verify the file's digest and MIME type before playback.
+
+Read all choices from `player.scene().choices`, or use `player.available()` for the currently enabled IDs in author order. Send the selected stable ID to `player.choose(id)`. A missing, disabled or out-of-scene choice returns an error and leaves state unchanged. After a successful choice, render the new scene even if the route loops to the same ID.
+
+- `playing` means at least one choice is available.
+- `blocked` means there are choices and none currently pass. A game event can unlock a choice through `set_flag` or `set_variable`.
+- `ending` means the scene has no outgoing choices. Its lines still play.
+
+The [complete example](examples/ferry.rs) uses a game-supplied battery value and resumes the [sample story](examples/ferry.json) after switching on the lantern.
+
+## Language and rules
+
+`player.text(id)` works for both lines and choice labels anywhere in the story. It returns `None` for an unknown ID. The source string is required for every ID. A blank source stays blank. `set_locale("")` selects the source. Tags match case-insensitively, with no automatic regional substitution. For example, requesting `fr-CA` in a package that only contains `fr` uses the source. A valid but unavailable locale, a missing translation or a blank translation also uses the source. `player.is_fallback(id)` identifies a nonblank source used in place of a translation.
+
+`player.set_flag(name, bool)` accepts positive flag names referenced in the package. A choice with condition `key` needs the flag set, and `!key` needs it clear. A flag effect sets or clears the bit using the same notation. Empty conditions and effects have no flag requirement or write. The flag condition and the typed tests must both pass.
+
+`player.set_variable(id, value)` accepts integers inside the declared domain. Number variables have inclusive bounds. Switches use 0 and 1. Enum values are zero-based option indices. Mode `all` requires every test to pass, and `any` requires one match. An empty test list passes in both modes. Numeric comparisons support `eq`, `ne`, `lt`, `le`, `gt` and `ge`. Switches and enums support equality and inequality. A choice can set any variable, toggle a switch or add to a number with clamping to its bounds. It can write a given variable once.
+
+## Command-line contract
+
+| Command or option | Behavior |
+| --- | --- |
+| `validate FILE` | Check the package and print its SHA-256, entry scene, locale list and counts. |
+| `play FILE` | Print the resulting scene and state as one JSON object. |
+| `--scene ID` | Start at another scene with defaults. Mutually exclusive with `--resume`. |
+| `--resume PATH` | Restore position, variables, flags and language from a save. |
+| `--locale TAG` | Choose the language for the result, overriding a resumed locale. |
+| `--set ID=N` | Override a variable before replay. Repeat for distinct variables. |
+| `--flag NAME`, `--clear-flag NAME` | Set or clear a referenced flag before replay. |
+| `--choose ID` | Take a choice. Repeat in route order. |
+| `--path PATH` | Read a JSON array such as `["light","cross"]` instead of supplying `--choose`. |
+| `--interactive` | Continue from the scripted result by entering choice numbers. Quit with `q` or EOF. |
+| `--save PATH` | Write the final save to a new file. Existing files are protected. |
+| `--version`, `--help` | Print the program version or command syntax. |
+
+A successful `validate` or `play` exits with code 0. Both `blocked` and `ending` are valid results. A failed operation exits with code 1 and prints a JSON error to stderr. Interactive prompts also go to stderr. Only the final result goes to stdout.
+
+Playback fields include `sha256`, `sceneId`, `locale`, `status`, `flags`, `values`, `available`, `lines` and `choices`. The two arrays contain resolved `text` and a `fallback` boolean. `choices` includes disabled choices. Use `available` to decide which IDs the user can activate. Flags and variable keys are sorted for repeatable output.
+
+## Package and save boundaries
+
+- Packages, saves and CLI path files are each limited to 16 MiB. A package supports 1–10,000 scenes, 100,000 combined lines and choices, 1,000 variables and 128 locales. A scripted route supports up to 100,000 steps. The runtime keeps current state without accumulating a transcript.
+- Every scene target, cast reference, rule operand and source string is checked before playback. Line and choice IDs share one namespace. Self-loops, disconnected scenes, overlapping lines and scenes without dialogue are valid. Validation checks structure and references. Use the editor's story checks to inspect reachability and continuity.
+- `plotema-save-1` stores a SHA-256 fingerprint of the original package bytes. Even reformatting the JSON changes that fingerprint. Keep the matching package with its saves. Resume checks the fingerprint, scene, locale, variable domains and flag names. The fingerprint identifies a package. A host that needs tamper resistance must authenticate its own saves.
+- The package contains player-visible text and story logic. Treat the full file as readable by anyone receiving it.
+
+## Verification
+
+```sh
+cargo test --locked -p plotema-runtime
+cargo clippy --locked -p plotema-runtime --all-targets -- -D warnings
+cargo fmt -p plotema-runtime --check
+```
+
+Licensed under [AGPL-3.0-only](../../LICENSE).

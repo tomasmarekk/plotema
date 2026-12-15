@@ -2318,6 +2318,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "miniz_oxide 0.8.9",
+ "plotema-runtime",
  "roxmltree",
  "rusqlite",
  "serde",
@@ -2330,6 +2331,16 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "uuid",
+]
+
+[[package]]
+name = "plotema-runtime"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

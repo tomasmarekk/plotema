@@ -78,6 +78,17 @@
 !crates/core/tests/views.rs
 !crates/core/tests/workflows.rs
 !crates/core/tests/world.rs
+!crates/runtime/Cargo.toml
+!crates/runtime/README.md
+!crates/runtime/examples/ferry.json
+!crates/runtime/examples/ferry.rs
+!crates/runtime/src/lib.rs
+!crates/runtime/src/main.rs
+!crates/runtime/src/package.rs
+!crates/runtime/src/player.rs
+!crates/runtime/src/rules.rs
+!crates/runtime/tests/cli.rs
+!crates/runtime/tests/playback.rs
 !crates/server/Cargo.toml
 !crates/server/src/auth.rs
 !crates/server/src/config.rs

@@ -1,0 +1,153 @@
+{
+  "format": "plotema-runtime-1",
+  "projectId": "ferry",
+  "revision": 4,
+  "title": "The Last Ferry",
+  "startSceneId": "quay",
+  "variables": [
+    {
+      "id": "charge",
+      "name": "Battery",
+      "kind": "number",
+      "initial": 2,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "lamp",
+      "name": "Lantern",
+      "kind": "switch",
+      "initial": 0
+    },
+    {
+      "id": "side",
+      "name": "Bank",
+      "kind": "enum",
+      "initial": 0,
+      "options": [
+        "East",
+        "West"
+      ]
+    }
+  ],
+  "characters": [
+    {
+      "id": "jo",
+      "name": "Jo"
+    },
+    {
+      "id": "ren",
+      "name": "Ren"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "quay",
+      "title": "At the quay",
+      "lines": [
+        {
+          "id": "fog",
+          "kind": "action",
+          "speaker": "",
+          "startMs": 0,
+          "durationMs": 1200
+        },
+        {
+          "id": "greeting",
+          "kind": "dialogue",
+          "speaker": "jo",
+          "listener": "ren",
+          "startMs": 900,
+          "durationMs": 2000
+        }
+      ],
+      "choices": [
+        {
+          "id": "light",
+          "target": "quay",
+          "condition": "!ready",
+          "effect": "ready",
+          "logic": {
+            "mode": "all",
+            "tests": [
+              {
+                "variable": "charge",
+                "op": "gt",
+                "value": 0
+              }
+            ],
+            "effects": [
+              {
+                "variable": "lamp",
+                "op": "toggle",
+                "value": 0
+              },
+              {
+                "variable": "charge",
+                "op": "add",
+                "value": -1
+              }
+            ]
+          }
+        },
+        {
+          "id": "cross",
+          "target": "west",
+          "condition": "ready",
+          "effect": "!ready",
+          "logic": {
+            "mode": "all",
+            "tests": [
+              {
+                "variable": "lamp",
+                "op": "eq",
+                "value": 1
+              },
+              {
+                "variable": "side",
+                "op": "ne",
+                "value": 1
+              }
+            ],
+            "effects": [
+              {
+                "variable": "side",
+                "op": "set",
+                "value": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "west",
+      "title": "West bank",
+      "lines": [
+        {
+          "id": "arrival",
+          "kind": "dialogue",
+          "speaker": "ren",
+          "startMs": 0,
+          "durationMs": 1250
+        }
+      ],
+      "choices": []
+    }
+  ],
+  "strings": {
+    "fog": "The fog closes in.",
+    "greeting": "Can you see the other bank?",
+    "light": "Switch on the lantern.",
+    "cross": "Cross the river.",
+    "arrival": "Just in time."
+  },
+  "translations": {
+    "fr": {
+      "greeting": "Tu vois l’autre rive ?",
+      "light": "Allumer la lanterne.",
+      "cross": "Traverser.",
+      "arrival": "Juste à temps."
+    }
+  }
+}

@@ -70,7 +70,7 @@ function IntegerField({
     </TextField>
   )
 }
-function VariableDialog({
+export function VariableDialog({
   project,
   original,
   copy,
@@ -97,6 +97,7 @@ function VariableDialog({
     [project, original],
   )
   const problem = variableProblem(project.variables ?? [], draft, refs)
+  const responseCount = refs.filter((ref) => "variant" in ref).length
   const options = draft.options ?? []
   const canChoose = draft.kind !== "enum" || options.every((s) => s.trim())
   const disabled = !!problem || !canChoose
@@ -216,7 +217,10 @@ function VariableDialog({
       />
       {!!refs.length && (
         <small>
-          {t("varUsage")} · {refs.length} {t("choices").toLocaleLowerCase()}
+          {t("varUsage")}
+          {refs.length > responseCount &&
+            " · " + (refs.length - responseCount) + " " + t("choices").toLocaleLowerCase()}
+          {responseCount > 0 && " · " + responseCount + " " + t("rsVariants").toLocaleLowerCase()}
         </small>
       )}
     </Popup>
@@ -266,6 +270,7 @@ type Props = {
   change: (next: Project) => void
   go: (id: string) => void
   edit: (scene: string, c: Choice) => void
+  response?: (eventId: string, variantId: string) => void
   selected: string
   select: (id: string) => void
 }
@@ -290,6 +295,7 @@ function Inspector({
   worldCount,
   go,
   edit,
+  response,
   form,
   close,
 }: {
@@ -298,6 +304,7 @@ function Inspector({
   worldCount: number
   go: Props["go"]
   edit: Props["edit"]
+  response: Props["response"]
   form: (d: Form) => void
   close: () => void
 }) {
@@ -305,13 +312,16 @@ function Inspector({
   const [limit, more] = useState(40)
   const [query, filter] = useState("")
   const Symbol = symbols[v.kind]
-  const matches = refs.filter(
-    ({ scene, choice }) =>
-      !query ||
-      [scene.title, choice.label, choice.id].some((s) =>
-        s.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-      ),
-  )
+  const q = query.toLocaleLowerCase()
+  const searchLabel = t(refs.some((ref) => "event" in ref) ? "worldFindLink" : "filterScenes")
+  const matches = refs.filter((ref) => {
+    if (!q) return true
+    const labels =
+      "choice" in ref
+        ? [ref.scene.title, ref.choice.label, ref.choice.id]
+        : [ref.event.key, ref.event.id, ref.variant.id, ...ref.variant.lineIds]
+    return labels.some((s) => s.toLocaleLowerCase().includes(q))
+  })
   return (
     <aside className="variable-inspector">
       <div className="row var-inspector-tools">
@@ -358,42 +368,58 @@ function Inspector({
         {!refs.length && !worldCount && <p>{t("varUnused")}</p>}
         {refs.length > 7 && (
           <Input
-            aria-label={t("filterScenes")}
-            placeholder={t("filterScenes")}
+            aria-label={searchLabel}
+            placeholder={searchLabel}
             value={query}
             onChange={(e) => filter(e.target.value)}
           />
         )}
-        {matches.slice(0, limit).map(({ scene, index, choice, tests, effects }) => (
-          <div key={choice.id} className="variable-ref">
-            <Button size="sm" variant="ghost" onPress={() => go(scene.id)}>
-              <small>{sceneLabel(scene, index)}</small>
-              <span className="ellipsis">{scene.title}</span>
-              <ArrowUpRight />
-            </Button>
-            <Button
-              variant="tertiary"
-              size="sm"
-              aria-label={t("editChoice") + " · " + (choice.label || t("continue"))}
-              onPress={() => edit(scene.id, choice)}
+        {matches.slice(0, limit).map((ref) => {
+          const label =
+            "choice" in ref
+              ? ref.choice.label || t("continue")
+              : ref.event.key + " · " + t("rsVariant") + " " + (ref.index + 1)
+          return (
+            <div
+              key={"choice" in ref ? "choice:" + ref.choice.id : "response:" + ref.variant.id}
+              className="variable-ref"
             >
-              <span className="row">
-                <span className="ellipsis">{choice.label || t("continue")}</span>
-                <Pencil />
-              </span>
-              {tests.map((r, i) => (
-                <small key={"r" + i}>
-                  {t("condition")} · {testLabel(v, r, t)}
-                </small>
-              ))}
-              {effects.map((e, i) => (
-                <small key={"e" + i}>
-                  {t("effect")} · {effectLabel(v, e, t)}
-                </small>
-              ))}
-            </Button>
-          </div>
-        ))}
+              {"choice" in ref ? (
+                <Button size="sm" variant="ghost" onPress={() => go(ref.scene.id)}>
+                  <small>{sceneLabel(ref.scene, ref.index)}</small>
+                  <span className="ellipsis">{ref.scene.title}</span>
+                  <ArrowUpRight />
+                </Button>
+              ) : (
+                <small>{t("rsTitle")}</small>
+              )}
+              <Button
+                variant="tertiary"
+                size="sm"
+                aria-label={t("choice" in ref ? "editChoice" : "rsTitle") + " · " + label}
+                isDisabled={"variant" in ref && !response}
+                onPress={() =>
+                  "choice" in ref ? edit(ref.scene.id, ref.choice) : response?.(ref.event.id, ref.variant.id)
+                }
+              >
+                <span className="row">
+                  <span className="ellipsis">{label}</span>
+                  {"choice" in ref ? <Pencil /> : <ArrowUpRight />}
+                </span>
+                {ref.tests.map((r, i) => (
+                  <small key={"r" + i}>
+                    {t("condition")} · {testLabel(v, r, t)}
+                  </small>
+                ))}
+                {ref.effects.map((e, i) => (
+                  <small key={"e" + i}>
+                    {t("effect")} · {effectLabel(v, e, t)}
+                  </small>
+                ))}
+              </Button>
+            </div>
+          )
+        })}
         {refs.length > 0 && !matches.length && <p>{t("noResults")}</p>}
         {matches.length > limit && (
           <Button size="sm" variant="secondary" onPress={() => more(limit + 40)}>
@@ -406,7 +432,7 @@ function Inspector({
   )
 }
 
-export function Variables({ project, change, go, edit, selected, select }: Props) {
+export function Variables({ project, change, go, edit, response, selected, select }: Props) {
   const t = useT()
   const [form, show] = useState<Form>()
   const [query, search] = useState("")
@@ -639,6 +665,7 @@ export function Variables({ project, change, go, edit, selected, select }: Props
                 worldCount={worldCount(current.id)}
                 go={go}
                 edit={edit}
+                response={response}
                 form={show}
                 close={() => reveal(false)}
               />

@@ -1,4 +1,4 @@
-import type { Choice, Emphasis, Panel, Project, Shot } from "./model"
+import type { Choice, ChoiceLogic, Emphasis, Panel, Project, Shot } from "./model"
 import { sameEmphasis } from "./emphasis.ts"
 import { samePrior } from "./priorChoices.ts"
 
@@ -90,6 +90,21 @@ const isObject = (value: unknown): value is RecordValue =>
 const keyed = (items: unknown[]): items is { id: string }[] =>
   items.every((item) => isObject(item) && typeof item.id === "string")
 
+function sameLogic(a?: ChoiceLogic, b?: ChoiceLogic) {
+  if (!a || !b) return a === b
+  return (
+    a.mode === b.mode &&
+    (["tests", "effects"] as const).every(
+      (group) =>
+        a[group].length === b[group].length &&
+        a[group].every((rule, i) => {
+          const next = b[group][i]
+          return rule.variable === next.variable && rule.op === next.op && rule.value === next.value
+        }),
+    )
+  )
+}
+
 // Server snapshots and the panel editor may serialize properties in a
 // different order. Only changes in the edit itself should affect the review.
 export function samePanel(a: Panel, b?: Panel) {
@@ -129,6 +144,7 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       choices: new Map<string, string>(),
       stages: new Map<string, string>(),
       knowledge: new Map<string, string>(),
+      variants: new Map<string, string>(),
     }
     for (const scene of project.scenes) {
       for (const key of ["blocks", "choices"] as const)
@@ -138,6 +154,8 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       for (const row of goal.stages) owners.stages.set(row.id, goal.id)
     for (const fact of project.facts ?? [])
       for (const row of fact.events) owners.knowledge.set(row.id, fact.id)
+    for (const event of project.responses ?? [])
+      for (const row of event.variants) owners.variants.set(row.id, event.id)
     return owners
   }
   const owners = byParent(after)
@@ -146,6 +164,7 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     choices: new Map<string, { parent: string; item: unknown }>(),
     stages: new Map<string, { parent: string; item: unknown }>(),
     knowledge: new Map<string, { parent: string; item: unknown }>(),
+    variants: new Map<string, { parent: string; item: unknown }>(),
   }
   for (const scene of before.scenes) {
     for (const key of ["blocks", "choices"] as const)
@@ -155,11 +174,18 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     for (const item of goal.stages) previous.stages.set(item.id, { parent: goal.id, item })
   for (const fact of before.facts ?? [])
     for (const item of fact.events) previous.knowledge.set(item.id, { parent: fact.id, item })
+  for (const event of before.responses ?? [])
+    for (const item of event.variants) previous.variants.set(item.id, { parent: event.id, item })
   function add(path: string[], local: unknown, latest: unknown, kind: MergeConflict["kind"]) {
     items.push({ id: String(items.length), path, kind, base: local, local, latest, editable: false })
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    if (path[0] === "responses" && path[2] === "variants" && path[4] === "logic") {
+      if (!sameLogic(a as ChoiceLogic | undefined, b as ChoiceLogic | undefined))
+        add(path, a ?? null, b ?? null, "value")
+      return
+    }
     // Keep the entire prior-choice gate together, just as in conflict resolution.
     if (path.length === 5 && path[0] === "scenes" && path[2] === "choices") {
       if (path[4] === "once" && !a && !b) return
@@ -238,7 +264,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
         const line =
           path[0] === "facts" && collection === "events"
             ? "knowledge"
-            : collection === "blocks" || collection === "choices" || collection === "stages"
+            : collection === "blocks" ||
+                collection === "choices" ||
+                collection === "stages" ||
+                collection === "variants"
               ? collection
               : undefined
         const byId = new Map(left.map((row) => [row.id, row]))
@@ -258,7 +287,17 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
           if (prev) compare(prev, row, [...path, row.id])
           else if (moved) {
             add(
-              [...path, row.id, line === "stages" ? "$objective" : line === "knowledge" ? "$fact" : "$scene"],
+              [
+                ...path,
+                row.id,
+                line === "stages"
+                  ? "$objective"
+                  : line === "knowledge"
+                    ? "$fact"
+                    : line === "variants"
+                      ? "$response"
+                      : "$scene",
+              ],
               moved.parent,
               path[1],
               "value",
@@ -277,6 +316,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
             const { events, ...fact } = row as RecordValue
             add([...path, row.id], null, fact, "add")
             compare([], events, [...path, row.id, "events"])
+          } else if (collection === "responses") {
+            const { variants, ...event } = row as RecordValue
+            add([...path, row.id], null, event, "add")
+            compare([], variants, [...path, row.id, "variants"])
           } else add([...path, row.id], null, row, "add")
         }
         for (const row of left) {
@@ -294,6 +337,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
             const { events, ...fact } = row as RecordValue
             add([...path, row.id], fact, null, "delete")
             compare(events, [], [...path, row.id, "events"])
+          } else if (collection === "responses") {
+            const { variants, ...event } = row as RecordValue
+            add([...path, row.id], event, null, "delete")
+            compare(variants, [], [...path, row.id, "variants"])
           } else add([...path, row.id], row, null, "delete")
         }
         return

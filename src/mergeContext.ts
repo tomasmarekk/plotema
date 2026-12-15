@@ -15,6 +15,7 @@ import type {
   KnowledgeEvent,
   ProductionTag,
   Project,
+  ResponseVariant,
   Scene,
   Shot,
   TagAnchor,
@@ -66,6 +67,8 @@ const collections: Record<string, Key> = {
   stages: "objStage",
   facts: "knFact",
   knowledge: "storyEvent",
+  responses: "rsEvent",
+  variants: "rsVariant",
   elements: "beElement",
   breakdown: "bdManage",
   turns: "relTurn",
@@ -80,6 +83,16 @@ const collections: Record<string, Key> = {
   lineFields: "lfManage",
   options: "varOptions",
   links: "worldLinks",
+}
+const responseLabels: Record<string, Key> = {
+  key: "rsEventKey",
+  description: "rsPrivate",
+  policy: "rsPolicy",
+  cooldownMs: "rsSpacing",
+  priority: "rsPriority",
+  once: "rsOnce",
+  lineIds: "rsSource",
+  $response: "rsEvent",
 }
 const arcLabels: Record<string, Key> = {
   initial: "caStart",
@@ -214,6 +227,7 @@ const targets: Record<string, string> = {
   elementId: "elements",
   $objective: "objectives",
   $fact: "facts",
+  $response: "responses",
   recipientId: "characters",
   characterId: "characters",
   storylineId: "storylines",
@@ -307,6 +321,7 @@ function classify(raw: string[]) {
     (area === "characterArcs" && sub === "points") ||
     (area === "objectives" && sub === "stages") ||
     (area === "facts" && sub === "events") ||
+    (area === "responses" && sub === "variants") ||
     (area === "events" && sub === "after") ||
     (area === "entries" && sub === "links") ||
     (area === "templates" && sub === "fields") ||
@@ -339,6 +354,10 @@ function version(project: Project, t: Translate) {
   const glossary = byId(project.glossary)
   const writingTerms = byId(project.writingTerms)
   const facts = byId(project.facts)
+  const responses = byId(project.responses)
+  const variants = new Map<string, { variant: ResponseVariant; owner: string; index: number }>()
+  for (const event of responses.values())
+    event.variants.forEach((variant, index) => variants.set(variant.id, { variant, owner: event.id, index }))
   const elements = byId(project.elements)
   const tags = byId(project.breakdown)
   const knowledge = new Map<string, { event: KnowledgeEvent; owner: string }>()
@@ -385,6 +404,27 @@ function version(project: Project, t: Translate) {
   }
   function blockCaption(b: Block) {
     return join(character(b.speaker) || t(b.kind), clip(b.text))
+  }
+  function responseLine(id: string) {
+    return blocks.has(id) ? anchor(id) : join(t("rsGone"), id)
+  }
+  function logicCaption(logic: ResponseVariant["logic"]) {
+    if (!logic) return t("none")
+    const { condition, effect } = choiceLabels({ logic, condition: "", effect: "" }, variables, t)
+    return join(
+      t(logic.mode === "any" ? "anyTests" : "allTests"),
+      condition,
+      effect ? join(t("effect"), effect) : "",
+    )
+  }
+  function variantCaption(id: string) {
+    const row = variants.get(id)
+    if (!row) return
+    return join(t("rsVariant") + " " + (row.index + 1), clip(responseLine(row.variant.lineIds[0]), 100))
+  }
+  function variantRules(id: string) {
+    const row = variants.get(id)!
+    return join(responses.get(row.owner)?.key, variantCaption(id), logicCaption(row.variant.logic))
   }
   function anchor(blockId?: string) {
     if (!blockId) return t("keUnplaced")
@@ -484,6 +524,10 @@ function version(project: Project, t: Translate) {
       }
       case "facts":
         return facts.get(id)?.title
+      case "responses":
+        return responses.get(id)?.key
+      case "variants":
+        return variantCaption(id)
       case "elements": {
         const element = elements.get(id)
         return element && join(element.name, categoryLabel(element.category, t))
@@ -610,6 +654,13 @@ function version(project: Project, t: Translate) {
             }
         }
       }
+      for (const { variant } of variants.values()) {
+        const caption = () => variantRules(variant.id)
+        const logic = variant.logic
+        if (logic)
+          for (const variable of new Set([...logic.tests, ...logic.effects].map((rule) => rule.variable)))
+            add("variables", variable, caption)
+      }
       for (const e of events.values()) {
         const event = () => join(t("chronology"), e.title)
         add("scenes", e.sceneId, event)
@@ -681,6 +732,10 @@ function version(project: Project, t: Translate) {
     tags,
     passage,
     knowledge,
+    variants,
+    variantRules,
+    responseLine,
+    logicCaption,
     anchor,
     action,
     eventCaption,
@@ -736,6 +791,20 @@ function relatedRows(versions: Version[], t: Translate) {
             join(v.reference("scenes", scene.id), pin ? point(pin.x, pin.y) : t("wtUnset")),
           )
         }
+    } else if (key === "responses") {
+      for (const { variant, owner } of v.variants.values()) {
+        add(
+          owner,
+          variant.id,
+          join(
+            t("rsPriority") + " " + variant.priority,
+            variant.once ? t("rsOnce") : "",
+            t("rsCooldown") + " " + variant.cooldownMs / 1000,
+            v.variantRules(variant.id),
+            ...variant.lineIds.slice(1).map(v.responseLine),
+          ),
+        )
+      }
     } else if (key === "$logic") {
       for (const { scene } of v.scenes.values())
         for (const choice of scene.choices) {
@@ -744,6 +813,12 @@ function relatedRows(versions: Version[], t: Translate) {
           for (const clause of [...choice.logic.tests, ...choice.logic.effects])
             add(clause.variable, choice.id, caption)
         }
+      for (const { variant } of v.variants.values()) {
+        if (!variant.logic) continue
+        const caption = v.variantRules(variant.id)
+        for (const rule of [...variant.logic.tests, ...variant.logic.effects])
+          add(rule.variable, "variant:" + variant.id, caption)
+      }
     } else if (key === "lineFields") {
       for (const { scene } of v.scenes.values())
         for (const b of scene.blocks)
@@ -773,7 +848,13 @@ function relatedRows(versions: Version[], t: Translate) {
     const changed: string[] = [],
       rest: string[] = []
     for (const [owner, value] of rows) {
-      const different = versions.some((side) => maps.get(side)?.get(id)?.get(owner) !== value)
+      // When one author removes a whole event, compare surviving responses
+      // to their original versions so newly edited rows stay visible first.
+      const different = versions.some((side) => {
+        const other = maps.get(side)?.get(id)
+        if (key === "responses" && !other) return false
+        return other?.get(owner) !== value
+      })
       const list = different ? changed : rest
       if (list.length < 12) list.push(clip(value, 480))
     }
@@ -808,6 +889,8 @@ function label(p: Path, t: Translate, v: Version): string {
     return t(titleKeys[key as keyof typeof titleKeys])
   if (key === "$order") return join(t(collections[collection] ?? "outline"), t("position"))
   if (whole) return t(collections[collection] ?? "changes")
+  if (area === "responses" && Object.hasOwn(responseLabels, key))
+    return t(key === "cooldownMs" && sub === "variants" ? "rsCooldown" : responseLabels[key])
   if (area === "objectives") {
     const stage = sub === "stages"
     const locale = sub === "translations" ? item : stage && inner === "translations" ? detail : ""
@@ -1086,6 +1169,7 @@ function render(
       return value ? priorLabel(value as NonNullable<Choice["prior"]>, v.prompts(), t) : t("none")
   }
   if (value == null && p.area === "objectives" && p.inner === "trigger") return t("objDraft")
+  if (value == null && p.area === "responses" && p.inner === "logic") return t("none")
   if (p.area === "facts" && p.inner === "blockId") return v.anchor(text(value))
   if (p.area === "scenes" && p.sub === "blocks" && p.inner === "dualWith")
     return value ? v.anchor(text(value)) : t("offValue")
@@ -1120,6 +1204,14 @@ function render(
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (area === "responses") {
+      if (field === "policy")
+        return t(value === "ordered" ? "rsOrdered" : value === "rotate" ? "rsRotate" : "rsShuffle")
+      if (field === "cooldownMs" && typeof value === "number") return String(value / 1000)
+      if (field === "lineIds" && Array.isArray(value))
+        return value.map((id, i) => i + 1 + ". " + v.responseLine(id)).join("\n")
+      if (field === "logic") return v.logicCaption(value as ResponseVariant["logic"])
+    }
     if (field === "dualWith" && area === "scenes") return v.anchor(text(value))
     if (collection === "scenes" && field === "shots" && Array.isArray(value)) {
       const sides = [c.base, c.local, c.latest]
@@ -1279,17 +1371,21 @@ function render(
       const description = display(raw, name, level + 1)
       if (!description) continue
       const key =
-        area === "characterArcs" && Object.hasOwn(arcLabels, name)
-          ? arcLabels[name]
-          : area === "titlePage" && Object.hasOwn(titleKeys, name)
-            ? titleKeys[name as keyof typeof titleKeys]
-            : name === "pageBreakBefore" && field === "blocks"
-              ? "spManual"
-              : Object.hasOwn(fields, name)
-                ? fields[name]
-                : Object.hasOwn(collections, name)
-                  ? collections[name]
-                  : undefined
+        area === "responses" && Object.hasOwn(responseLabels, name)
+          ? name === "cooldownMs" && field === "variants"
+            ? "rsCooldown"
+            : responseLabels[name]
+          : area === "characterArcs" && Object.hasOwn(arcLabels, name)
+            ? arcLabels[name]
+            : area === "titlePage" && Object.hasOwn(titleKeys, name)
+              ? titleKeys[name as keyof typeof titleKeys]
+              : name === "pageBreakBefore" && field === "blocks"
+                ? "spManual"
+                : Object.hasOwn(fields, name)
+                  ? fields[name]
+                  : Object.hasOwn(collections, name)
+                    ? collections[name]
+                    : undefined
       const caption =
         area === "facts" && name === "initial"
           ? "knAtStart"
@@ -1351,6 +1447,7 @@ function render(
   }
   const content = display(value, p.whole || key === "$references" ? collection : key)
   if (key !== "$references") return content
+  if (area === "responses") return [content, related(area, id, v)].filter(Boolean).join("\n")
   const lines = area === "scenes" && collection === "scenes" ? related(area, id, v) : ""
   const nested = collection === "choices" || collection === "stages" || collection === "blocks"
   const used = v.usage(nested ? collection : area, nested ? item : id)
@@ -1381,6 +1478,8 @@ export function mergeContext(base: Project, local: Project, latest: Project, t: 
     // A split can move a paragraph while its original scene still exists.
     const active =
       versions.find((v) => {
+        if (p.area === "responses" && p.sub === "variants" && p.item && p.item !== "$order")
+          return v.variants.has(p.item)
         if (p.area === "facts" && p.sub === "events" && p.item && p.item !== "$order")
           return v.knowledge.has(p.item)
         if (p.area === "objectives" && p.sub === "stages" && p.item && p.item !== "$order")

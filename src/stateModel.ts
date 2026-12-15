@@ -1,6 +1,16 @@
 import { withoutTarget } from "./worldModel.ts"
 import type { Translate, Key } from "./i18n"
-import type { Choice, ChoiceLogic, Project, RuleTest, RuleEffect, Scene, Variable } from "./model"
+import type {
+  Choice,
+  ChoiceLogic,
+  Project,
+  ResponseEvent,
+  ResponseVariant,
+  RuleTest,
+  RuleEffect,
+  Scene,
+  Variable,
+} from "./model"
 import { validTitle } from "./outline.ts"
 
 export const variableLimit = 1000
@@ -50,28 +60,33 @@ export function validLogic(vars: Variable[], logic?: ChoiceLogic) {
   }
   return true
 }
-export type Usage = { scene: Scene; index: number; choice: Choice; tests: RuleTest[]; effects: RuleEffect[] }
+type UsageSource = { scene: Scene; choice: Choice } | { event: ResponseEvent; variant: ResponseVariant }
+export type Usage = UsageSource & { index: number; tests: RuleTest[]; effects: RuleEffect[] }
 export function usageIndex(project: Project) {
   const index = new Map<string, Usage[]>()
-  project.scenes.forEach((scene, i) => {
-    for (const choice of scene.choices) {
-      if (!choice.logic) continue
-      const refs = new Map<string, Usage>()
-      function forId(id: string) {
-        let ref = refs.get(id)
-        if (!ref) {
-          ref = { scene, index: i, choice, tests: [], effects: [] }
-          refs.set(id, ref)
-          const usages = index.get(id) ?? []
-          usages.push(ref)
-          index.set(id, usages)
-        }
-        return ref
+  function collect(source: UsageSource, position: number, logic: ChoiceLogic) {
+    const refs = new Map<string, Usage>()
+    function forId(id: string) {
+      let ref = refs.get(id)
+      if (!ref) {
+        ref = { ...source, index: position, tests: [], effects: [] }
+        refs.set(id, ref)
+        const usages = index.get(id) ?? []
+        usages.push(ref)
+        index.set(id, usages)
       }
-      for (const r of choice.logic.tests) forId(r.variable).tests.push(r)
-      for (const e of choice.logic.effects) forId(e.variable).effects.push(e)
+      return ref
     }
+    for (const r of logic.tests) forId(r.variable).tests.push(r)
+    for (const e of logic.effects) forId(e.variable).effects.push(e)
+  }
+  project.scenes.forEach((scene, i) => {
+    for (const choice of scene.choices) if (choice.logic) collect({ scene, choice }, i, choice.logic)
   })
+  for (const event of project.responses ?? [])
+    event.variants.forEach((variant, i) => {
+      if (variant.logic) collect({ event, variant }, i, variant.logic)
+    })
   return index
 }
 function bounded(n?: number) {
@@ -187,7 +202,7 @@ export function unmetPrior(c: Choice, taken: { has: (id: string) => boolean }): 
 }
 
 export function choiceLabels(
-  c: Choice,
+  c: Pick<Choice, "logic" | "condition" | "effect" | "once" | "prior">,
   vars: Map<string, Variable>,
   t?: Translate,
   labels?: ReadonlyMap<string, string>,

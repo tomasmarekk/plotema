@@ -272,6 +272,22 @@ export interface ChoiceLogic {
   tests: RuleTest[]
   effects: RuleEffect[]
 }
+export interface ResponseEvent {
+  id: string
+  key: string
+  description: string
+  policy: "ordered" | "rotate" | "shuffle"
+  cooldownMs: number
+  variants: ResponseVariant[]
+}
+export interface ResponseVariant {
+  id: string
+  lineIds: string[]
+  priority: number
+  once: boolean
+  cooldownMs: number
+  logic?: ChoiceLogic
+}
 export interface Choice {
   translations?: LineMeta["translations"]
   logic?: ChoiceLogic
@@ -386,6 +402,7 @@ export interface Project extends Summary {
   lineFields?: LineField[]
   world?: World
   variables?: Variable[]
+  responses?: ResponseEvent[]
   outline?: OutlineItem[]
   startSceneId?: string
   storylines?: Storyline[]

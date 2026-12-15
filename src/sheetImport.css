@@ -1,0 +1,567 @@
+.si-desk.modal__dialog {
+  --si-accent: color-mix(in srgb, var(--accent-line) 74%, var(--foreground));
+  --si-tint: color-mix(in srgb, var(--accent-line) 13%, transparent);
+  --si-tip: color-mix(in srgb, #d97e16 75%, var(--foreground));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 400 13px/1.45 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.si-desk strong,
+.si-desk b {
+  font-weight: 620;
+}
+.si-desk small,
+.si-desk code,
+.si-desk .button,
+.si-desk .input,
+.si-desk .label,
+.si-desk .select {
+  font-size: 12px;
+}
+.si-desk small,
+.si-desk code,
+.si-path,
+.si-steps {
+  color: var(--secondary-text);
+}
+.si-desk .button {
+  gap: 7px;
+  min-width: 0;
+}
+.si-desk .tool {
+  width: 29px;
+  height: 29px;
+  flex-shrink: 0;
+}
+.si-desk .button.si-active,
+.si-scenes .button[aria-current] {
+  background: var(--si-tint);
+  color: var(--si-accent);
+}
+.si-top {
+  padding: 10px 15px;
+  flex: none;
+  border-bottom: var(--hair);
+  background: var(--rail);
+  gap: 10px;
+}
+.si-top strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  min-width: 0;
+}
+.si-top > .button,
+.si-glyph {
+  flex: none;
+}
+.si-top .button:last-child {
+  padding-inline: 15px;
+}
+.si-steps {
+  font-size: 12px;
+  flex: none;
+  gap: 10px;
+  margin-right: 14px;
+}
+.si-steps [aria-current] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.si-body,
+.si-view {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+.si-view {
+  flex-direction: column;
+}
+.si-options {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 0 0 295px;
+  background: var(--panel);
+  border-right: var(--hair);
+}
+.si-panel-head {
+  padding: 8px 14px;
+  min-height: 46px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: var(--hair);
+  background: var(--panel);
+}
+.si-panel-head > .tool {
+  display: none;
+}
+.si-options section {
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: var(--hair);
+  min-width: 0;
+}
+.si-options .checkbox,
+.si-options .checkbox__content {
+  display: flex;
+  justify-content: flex-start;
+  max-width: 100%;
+  min-width: 0;
+}
+.si-options .checkbox .pg-clip {
+  white-space: normal;
+  overflow: visible;
+}
+.si-options :is(.si-heading, .si-link),
+.si-scenes > .button {
+  width: 100%;
+  border-radius: 8px;
+}
+.si-options .si-heading {
+  flex: none;
+  padding-inline: 10px;
+  justify-content: flex-start;
+  min-height: 30px;
+}
+.si-options .si-map,
+.si-options .si-scenes {
+  padding-inline: 8px;
+  gap: 3px;
+  border: 0;
+}
+.si-map > .row {
+  padding-inline: 7px;
+  margin-bottom: 6px;
+}
+.si-link.button {
+  padding: 6px 8px;
+  justify-content: start;
+  height: 48px;
+  flex: none;
+  gap: 10px;
+}
+.si-link code {
+  font-size: 11px;
+  width: 25px;
+  height: 25px;
+  line-height: 25px;
+  background: var(--si-tint);
+  border-radius: 5px;
+  color: var(--si-accent);
+  flex: none;
+}
+.si-link svg,
+.si-tab svg {
+  color: var(--muted);
+  flex: none;
+}
+.si-col-label {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  text-align: left;
+  align-items: stretch;
+}
+.si-col-label > span {
+  font-size: 13px;
+  font-weight: 550;
+}
+.si-col-label small,
+.si-tab small {
+  font-weight: 450;
+  color: var(--si-accent);
+}
+.si-link[data-muted="true"] code {
+  background: var(--background);
+}
+.si-tools,
+.si-bottom {
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--panel);
+  flex: none;
+  min-height: 46px;
+}
+.si-tools {
+  flex-wrap: wrap;
+  border-bottom: var(--hair);
+}
+.si-search {
+  height: 30px;
+  min-width: min(164px, 100%);
+  width: min(40%, 300px);
+  cursor: text;
+  padding: 0 9px;
+  border-radius: var(--radius);
+  background: var(--default);
+  gap: 5px;
+  color: var(--secondary-text);
+}
+.si-search svg {
+  flex: none;
+}
+.si-search .input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  height: 100%;
+  padding: 0 5px;
+  width: 100%;
+  box-shadow: none;
+  color: var(--foreground);
+}
+.si-search:focus-within {
+  outline: 2px solid var(--si-accent);
+}
+.si-tools .pagination {
+  margin-inline-start: auto;
+  width: auto;
+  flex: none;
+  flex-direction: row;
+}
+.si-tools .pagination > * {
+  align-self: center;
+}
+.si-bottom {
+  border-top: var(--hair);
+  font-size: 12px;
+}
+.si-bottom > span:last-child {
+  flex: none;
+}
+.si-desk .si-table {
+  padding: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 0;
+  background: var(--background);
+}
+.si-table .table__scroll-container {
+  height: 100%;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 0;
+}
+.si-table table {
+  min-width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 0;
+}
+.si-table :is(td, th) {
+  padding: 0;
+  border-bottom: var(--hair);
+  border-right: var(--hair);
+  border-radius: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  height: 39px;
+}
+.si-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.si-table th {
+  background: var(--panel);
+  height: 57px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+}
+.si-table :is(td, th):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  text-align: right;
+  padding-right: 10px;
+}
+.si-table td:first-child code {
+  font-size: 11px;
+}
+.si-table .button {
+  width: 100%;
+  display: flex;
+  align-items: start;
+  justify-content: center;
+  flex-direction: column;
+  border-radius: 0;
+  padding: 7px 12px;
+  gap: 1px;
+  height: 100%;
+  font-weight: 450;
+  white-space: nowrap;
+  min-width: 0;
+}
+.si-table .si-tab {
+  position: relative;
+  padding-right: 28px;
+}
+.si-tab > * {
+  max-width: 100%;
+  text-align: left;
+}
+.si-tab code {
+  font-size: 11px;
+  margin-right: 3px;
+}
+.si-tab span {
+  font-weight: 580;
+  font-size: 13px;
+}
+.si-tab svg {
+  position: absolute;
+  right: 9px;
+  top: 20px;
+}
+.si-table .si-cell {
+  display: block;
+  text-align: left;
+  min-height: 38px;
+  font-size: 13px;
+}
+.si-cell > span {
+  display: -webkit-box;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.si-cell[data-muted="true"],
+.si-desk [data-muted="true"] :is(small, code) {
+  color: var(--muted);
+}
+.si-cell[data-error="true"] {
+  color: var(--si-tip);
+  background: color-mix(in srgb, var(--si-tip) 10%, transparent);
+}
+.si-cell[data-edited="true"] {
+  color: var(--si-accent);
+  background: var(--si-tint);
+}
+.si-desk .si-table .button:focus-visible {
+  outline-offset: -3px;
+}
+.si-warning,
+.si-issues,
+.si-tip,
+.si-strip {
+  padding: 9px 16px;
+  border-bottom: var(--hair);
+  flex: none;
+}
+.si-warning,
+.si-issues,
+.si-tip {
+  color: var(--si-tip);
+  background: color-mix(in srgb, var(--si-tip) 7%, var(--background));
+}
+.si-issues {
+  max-height: 28%;
+  overflow: auto;
+}
+.si-issues .row {
+  padding: 3px 7px;
+}
+.si-problem.button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  padding: 7px;
+}
+.si-problem code {
+  min-width: 42px;
+}
+.si-problem svg {
+  margin-left: auto;
+  flex: none;
+}
+.si-samples > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: var(--hair);
+  padding: 8px 0;
+  font-size: 13px;
+}
+.si-samples code {
+  color: var(--secondary-text);
+  min-width: 26px;
+}
+.si-scenes > .button {
+  justify-content: flex-start;
+  min-height: 34px;
+}
+.si-scenes code {
+  min-width: 24px;
+}
+.si-scenes .input {
+  margin-bottom: 6px;
+}
+.si-dropped {
+  overflow-wrap: anywhere;
+  max-height: 10em;
+  overflow: auto;
+}
+.si-result {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+  padding: 32px;
+}
+.si-result article {
+  margin: auto;
+  max-width: 740px;
+  overflow-wrap: anywhere;
+}
+.si-result h2 {
+  font-size: 25px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  margin: 4px 0 22px;
+}
+.si-result h3 {
+  margin: 20px 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.si-line {
+  border-top: var(--hair);
+  padding: 15px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.si-line code {
+  font-size: 11px;
+}
+.si-line i {
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+}
+.si-line p {
+  white-space: pre-wrap;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.si-translation {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  align-items: baseline;
+  color: var(--secondary-text);
+  white-space: pre-wrap;
+}
+.si-translation code {
+  color: var(--si-accent);
+}
+.si-route {
+  margin-bottom: 12px;
+}
+.si-route .button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+  min-height: 40px;
+  height: auto;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.si-route .button span:nth-last-child(2) {
+  color: var(--si-accent);
+}
+.si-route .si-translation {
+  margin: 5px 14px;
+}
+@media (max-width: 1000px) {
+  .si-steps {
+    display: none;
+  }
+  .si-options {
+    flex-basis: 260px;
+  }
+}
+@media (max-width: 799px) {
+  .si-options {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(325px, 95vw);
+    z-index: 3;
+    box-shadow: 0 0 28px #0003;
+  }
+  .si-panel-head > .tool {
+    display: flex;
+  }
+  .si-result {
+    padding: 20px;
+  }
+  .si-top strong {
+    font-size: 13px;
+  }
+  .si-top {
+    gap: 5px;
+    padding: 8px;
+  }
+  .si-glyph,
+  .si-path,
+  .si-tools > small,
+  .si-bottom .spacer,
+  .si-bottom > span:last-child {
+    display: none;
+  }
+  .si-tools {
+    gap: 8px;
+    padding-inline: 7px;
+    flex-wrap: wrap;
+  }
+  .si-tools .pagination {
+    gap: 6px;
+  }
+  .si-tools .pagination__summary {
+    font-size: 11px;
+  }
+  .si-search {
+    min-width: min(146px, 100%);
+    width: auto;
+    flex: 1;
+  }
+  .si-search + .spacer {
+    display: none;
+  }
+  .si-tools strong {
+    max-width: 36%;
+  }
+  .si-bottom {
+    max-height: 68px;
+    overflow: auto;
+  }
+}

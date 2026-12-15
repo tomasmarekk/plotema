@@ -17,7 +17,7 @@ const mimeByExtension: Record<string, string> = {
 }
 export const maxFile = 6 * 1024 * 1024
 
-export function fileBase64(file: File) {
+export function fileBase64(file: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(",")[1])

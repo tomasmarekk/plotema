@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ComponentProps } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
-import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy } from "lucide-react"
+import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy, Table2 } from "lucide-react"
 import { importBundle } from "./media"
 import { call } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
@@ -9,6 +9,7 @@ import { failure, useT } from "./i18n"
 import { asCopy, type Project, type Summary } from "./model"
 import { Icon, Popup } from "./ui"
 
+const SheetImport = lazy(() => import("./SheetImport"))
 const Creator = lazy(() => import("./NewProject"))
 export function NewProject(props: ComponentProps<typeof Creator>) {
   const t = useT()
@@ -186,14 +187,38 @@ export function ImportProject({
 }) {
   const t = useT()
   const [file, setFile] = useState<File>()
+  const [sheet, show] = useState(false)
+  const [paste, setPaste] = useState(false)
+  const table = !!file && /\.(xlsx|csv|tsv)$/i.test(file.name)
+  if (sheet || paste)
+    return (
+      <Suspense
+        fallback={
+          <div className="busy">
+            <Spinner aria-label={t("loading")} />
+          </div>
+        }
+      >
+        <SheetImport
+          file={paste ? undefined : file}
+          save={save}
+          close={() => {
+            show(false)
+            setFile(undefined)
+            setPaste(false)
+          }}
+        />
+      </Suspense>
+    )
   return (
     <Popup
       title={t("import")}
-      button={t("import")}
+      button={t(table ? "continue" : "import")}
       disabled={!file}
       close={close}
       submit={async () => {
         if (!file) return
+        if (table) return show(true)
         const format = file.name.split(".").pop()?.toLowerCase()
         if (format === "plotema") return save(await importBundle(file))
         if (!["fountain", "json", "fdx"].includes(format ?? "") || file.size > 8 * 1024 * 1024)
@@ -209,12 +234,17 @@ export function ImportProject({
     >
       <p>{t("importHint")}</p>
       <small>.plotema · {t("projectBundle")}</small>
+      <small>.xlsx · .csv · .tsv — {t("siImport")}</small>
       <Input
         type="file"
-        accept=".plotema,.json,.fountain,.fdx"
+        accept=".plotema,.json,.fountain,.fdx,.xlsx,.csv,.tsv"
         aria-label={t("chooseFile")}
         onChange={(e) => setFile(e.target.files?.[0])}
       />
+      <Button type="button" variant="secondary" onPress={() => setPaste(true)}>
+        <Table2 />
+        {t("siPaste")}
+      </Button>
     </Popup>
   )
 }

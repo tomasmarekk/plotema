@@ -441,6 +441,9 @@
 !src/ScriptRows.tsx
 !src/ScriptSheet.tsx
 !src/SessionBuilder.tsx
+!src/SheetGrid.tsx
+!src/SheetImport.tsx
+!src/SheetResult.tsx
 !src/ShotEditor.tsx
 !src/ShotViews.tsx
 !src/SidesBuilder.tsx
@@ -656,6 +659,8 @@
 !src/session-recovery.css
 !src/sessionAudio.css
 !src/sessionRecovery.ts
+!src/sheetImport.css
+!src/sheetModel.ts
 !src/shot-editor.css
 !src/shotModel.ts
 !src/sides.css
@@ -853,6 +858,8 @@
 !tests/scriptPlace.test.mjs
 !tests/sessionRecovery.spec.ts
 !tests/sessionRecovery.test.mjs
+!tests/sheetImport.spec.ts
+!tests/sheetModel.test.mjs
 !tests/shotEditor.spec.ts
 !tests/shotModel.test.mjs
 !tests/sides.spec.ts

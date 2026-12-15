@@ -20,6 +20,7 @@ mod report;
 mod reviews;
 mod screenplay;
 mod storage;
+mod timing;
 mod views;
 mod world;
 
@@ -261,6 +262,8 @@ impl Store {
             "lineReport" => report::csv(parse(payload)?).map(Value::String),
             "paginate" => Ok(json!(pagination::paginate(parse(payload)?)?)),
             "screenplayPdf" => pdf::export(payload).map(Value::String),
+            "sceneTiming" => timing::preview(parse(payload)?),
+            "subtitles" => timing::subtitles(parse(payload)?).map(Value::String),
             "save" | "validate" | "analyze" | "play" | "export" => {
                 let Work {
                     project,

@@ -256,6 +256,7 @@ impl Script {
             speaker: speaker.to_owned(),
             text: text.to_owned(),
             page_break_before,
+            timing: None,
             meta: None,
         });
         Ok(())

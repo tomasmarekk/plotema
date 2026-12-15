@@ -436,7 +436,8 @@ impl Store {
         // their identity from the project, all references use the outer ID.
         let work = match action {
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
-            | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf" => true,
+            | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
+            | "sceneTiming" | "subtitles" => true,
             "get"
             | "openProject"
             | "history"
@@ -466,7 +467,13 @@ impl Store {
             if work
                 && !matches!(
                     action,
-                    "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
+                    "mergePreview"
+                        | "mergeApply"
+                        | "lineReport"
+                        | "paginate"
+                        | "screenplayPdf"
+                        | "sceneTiming"
+                        | "subtitles"
                 )
                 && reference["revision"].as_i64() == Some(0)
             {

@@ -48,6 +48,7 @@
 !crates/core/src/reviews.rs
 !crates/core/src/screenplay.rs
 !crates/core/src/storage.rs
+!crates/core/src/timing.rs
 !crates/core/src/views.rs
 !crates/core/src/world.rs
 !crates/core/tests/access.rs
@@ -67,6 +68,7 @@
 !crates/core/tests/report.rs
 !crates/core/tests/reviews.rs
 !crates/core/tests/screenplay.rs
+!crates/core/tests/timing.rs
 !crates/core/tests/translations.rs
 !crates/core/tests/views.rs
 !crates/core/tests/workflows.rs

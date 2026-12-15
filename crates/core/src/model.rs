@@ -6,6 +6,7 @@ use crate::{
     logic::{ChoiceLogic, Variable},
     production::{Field, Schema},
     screenplay::TitlePage,
+    timing::Timing,
     world::World,
 };
 use serde::{Deserialize, Serialize};
@@ -218,6 +219,8 @@ pub struct Block {
     pub text: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page_break_before: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<Timing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<LineMeta>,
 }

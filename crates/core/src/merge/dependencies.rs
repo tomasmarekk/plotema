@@ -161,6 +161,7 @@ impl Rules {
         } else {
             self.choose(owner, field, chosen);
             match (owner.area, *field) {
+                ("blocks", "timing/audioId") => self.choose(owner, "timing/offsetMs", chosen),
                 ("scenes", "locationId") => self.choose(owner, "pin", chosen),
                 ("entries", "templateId") => self.choose(owner, "values", chosen),
                 _ => {}
@@ -250,6 +251,7 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                 link("scenes", &row["$scene"], "$scene");
                 link("characters", &row["speaker"], "speaker");
                 link("characters", &row["meta"]["listener"], "meta/listener");
+                link("assets", &row["timing"]["audioId"], "timing/audioId");
             }
             "choices" => {
                 link("scenes", &row["$scene"], "$scene");
@@ -308,6 +310,7 @@ fn differs(a: &Value, b: &Value, fields: &[&str]) -> bool {
 
 fn dependent_fields(area: &str) -> (&'static [&'static str], &'static [&'static str]) {
     match area {
+        "assets" => (&["hash", "mime", "bytes"], &[]),
         "variables" => (&["kind", "min", "max", "options"], &["initial"]),
         "locations" => (&["mapId"], &[]),
         "templates" => (&["fields"], &[]),
@@ -435,7 +438,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
     let mut rules = Rules::default();
     production::plan(ctx, docs, moved, &mut rules)?;
     let mut watch = BTreeSet::new();
-    for (key, base) in &docs[0].rows {
+    for key in docs[0].rows.keys() {
         match (docs[1].rows.get(key), docs[2].rows.get(key)) {
             (Some(l), Some(r)) => {
                 if differs(l, r, dependent_fields(key.area).0) {
@@ -449,25 +452,11 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             }
             _ => {}
         }
-        if key.area == "assets"
-            && let (Some(left), Some(right)) = (docs[1].rows.get(key), docs[2].rows.get(key))
-        {
-            let fields = ["hash", "mime", "bytes"];
-            if differs(left, right, &fields)
-                && differs(left, base, &fields)
-                && differs(right, base, &fields)
-            {
-                let chosen = decision(ctx, key, [Some(base), Some(left), Some(right)], "$file")?;
-                for field in fields {
-                    rules.choose(key, field, chosen);
-                }
-            }
-        }
     }
     // Independently created definitions may share an ID but assign different
     // meanings to the same numeric literal. Resolve their uses together.
     for (key, left) in &docs[1].rows {
-        if matches!(key.area, "templates" | "variables" | "locations")
+        if matches!(key.area, "templates" | "variables" | "locations" | "assets")
             && !docs[0].rows.contains_key(key)
             && let Some(right) = docs[2].rows.get(key)
             && differs(left, right, dependent_fields(key.area).0)
@@ -490,7 +479,11 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             .flat_map(|table| table.get(&target).into_iter().flat_map(|m| m.keys()))
             .collect();
         let mut owners = BTreeSet::new();
-        let mut trigger = values[0].is_none();
+        let mut trigger = values[0].is_none()
+            || target.area == "assets"
+                && values[1..]
+                    .iter()
+                    .all(|v| differs(v.unwrap(), base, domain));
         let mut affected = BTreeSet::new();
         for (one, other) in [(1, 2), (2, 1)] {
             if !differs(base, values[one].unwrap(), domain) {
@@ -521,6 +514,19 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             let opposite = values[other].unwrap();
             trigger |= differs(base, opposite, related);
             for (owner, field, _) in &incoming {
+                if target.area == "assets" && *field == "timing/audioId" {
+                    // A new trim or assignment cannot silently target different
+                    // bytes. Keep independent duration, gap and text changes.
+                    let old = docs[0].rows.get(owner).unwrap_or(&Value::Null);
+                    let row = docs[other].rows.get(owner).unwrap_or(&Value::Null);
+                    if row["timing"]["audioId"] == target.id
+                        && differs(&old["timing"], &row["timing"], &["audioId", "offsetMs"])
+                    {
+                        trigger = true;
+                        owners.insert((owner, *field, "timing/offsetMs"));
+                    }
+                    continue;
+                }
                 let linked = match (target.area, *field) {
                     ("variables", "logic") => "logic",
                     ("locations", "locationId") => "pin",
@@ -543,6 +549,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             continue;
         }
         let marker = match target.area {
+            "assets" => "$file",
             "variables" => "$logic",
             "locations" => "$pins",
             _ => "$values",

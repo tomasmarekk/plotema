@@ -82,6 +82,39 @@ pub(super) fn entity(
     }
 }
 
+// Two fields can represent one decision. A clip offset belongs to its
+// audio file, just as an omission belongs to its production number.
+fn paired(
+    ctx: &mut Context,
+    path: &mut Vec<String>,
+    sides: Sides,
+    first: &str,
+    second: &str,
+    marker: &str,
+) -> Result<Option<Value>> {
+    let pairs = sides.map(|side| {
+        let row = side?;
+        let mut pair = Map::new();
+        pair.insert(first.into(), row.get(first)?.clone());
+        if let Some(value) = row.get(second) {
+            pair.insert(second.into(), value.clone());
+        }
+        Some(Value::Object(pair))
+    });
+    let pairs = pairs.each_ref().map(Option::as_ref);
+    let [base, local, latest] = pairs;
+    if local == latest || local == base {
+        return Ok(latest.cloned());
+    }
+    if latest == base {
+        return Ok(local.cloned());
+    }
+    path.push(marker.into());
+    let result = decide(ctx, path, pairs, "value");
+    path.pop();
+    result
+}
+
 fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Option<Value>> {
     let [base, local, latest] = sides;
     if local == latest || local == base {
@@ -99,7 +132,8 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
         && sides.iter().flatten().any(|v| v.get("values").is_some()))
         || (path.len() == 6 && path[2] == "blocks" && path[4] == "meta" && path[5] == "values");
     let title_page = path.len() == 1 && path[0] == "titlePage";
-    if (production || title_page) && (local.is_none() || latest.is_none()) {
+    let timing = path.len() == 5 && path[2] == "blocks" && path[4] == "timing";
+    if (production || title_page || timing) && (local.is_none() || latest.is_none()) {
         let empty = Value::Object(Map::new());
         let merged = leaf(
             ctx,
@@ -121,38 +155,33 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             .collect();
         let mut object = Map::new();
         for key in keys {
+            if timing
+                && (key == "audioId" || key == "offsetMs")
+                && sides[1..].iter().any(|side| {
+                    side.and_then(|v| v.get("audioId")) != base.and_then(|v| v.get("audioId"))
+                })
+            {
+                if key == "audioId"
+                    && let Some(Value::Object(pair)) =
+                        paired(ctx, path, sides, "audioId", "offsetMs", "audioId")?
+                {
+                    object.extend(pair);
+                }
+                continue;
+            }
             if path.len() == 2 && path[0] == "scenes" {
                 if key == "omitted" {
                     continue;
                 }
                 if key == "productionNumber" {
-                    // Issuing, withdrawing or moving a production number and
-                    // marking that number omitted are one editorial decision.
-                    // A scene without a number cannot be omitted.
-                    let labels = sides.map(|side| {
-                        let scene = side?;
-                        let mut label = Map::new();
-                        label.insert(
-                            "productionNumber".into(),
-                            scene.get("productionNumber")?.clone(),
-                        );
-                        if let Some(omitted) = scene.get("omitted") {
-                            label.insert("omitted".into(), omitted.clone());
-                        }
-                        Some(Value::Object(label))
-                    });
-                    let labels = labels.each_ref().map(Option::as_ref);
-                    let [base, local, latest] = labels;
-                    let label = if local == latest || local == base {
-                        latest.cloned()
-                    } else if latest == base {
-                        local.cloned()
-                    } else {
-                        path.push("$production".into());
-                        let result = decide(ctx, path, labels, "value")?;
-                        path.pop();
-                        result
-                    };
+                    let label = paired(
+                        ctx,
+                        path,
+                        sides,
+                        "productionNumber",
+                        "omitted",
+                        "$production",
+                    )?;
                     if let Some(Value::Object(label)) = label {
                         object.extend(label);
                     }

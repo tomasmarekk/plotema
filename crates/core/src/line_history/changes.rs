@@ -125,6 +125,9 @@ impl<'a> Line<'a> {
         if !self.speaker.is_empty() {
             line["speaker"] = json!(self.speaker);
         }
+        if let Some(timing) = self.block().and_then(|b| b.timing.as_ref()) {
+            line["timing"] = json!(timing);
+        }
         if let Some(targets) = self.targets().filter(|t| !t.is_empty()) {
             line["translations"] = json!(targets);
         }
@@ -291,6 +294,7 @@ pub(super) fn delta<'a>(
     };
     if a.production() != b.production()
         || cells(a) != cells(b)
+        || a.block().and_then(|b| b.timing.as_ref()) != b.block().and_then(|b| b.timing.as_ref())
         || a.scene.production_number != b.scene.production_number
         || a.scene.omitted != b.scene.omitted
         || a.scene.page_break_before != b.scene.page_break_before

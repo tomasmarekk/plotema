@@ -1,0 +1,523 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use plotema_core::{Account, Role, Store};
+use serde_json::{Value, json};
+
+fn project() -> Value {
+    json!({
+        "id":"p","revision":0,"updatedAt":0,"title":"Signals",
+        "characters":[{"id":"a","name":"Ari & Bo","color":"#fedcba","description":""}],
+        "scenes":[
+            {"id":"s","title":"Departure","heading":"","synopsis":"","notes":"Private","status":"draft",
+             "blocks":[
+                {"id":"action","kind":"action","text":"Stage business","speaker":"",
+                    "timing":{"durationMs":3000,"gapMs":-100}},
+                {"id":"a1","kind":"dialogue","text":"Open <door>","speaker":"a",
+                    "meta":{"direction":"Secret direction","translations":{"pt-BR":{"text":"Abrir","status":"review"}}},
+                    "timing":{"durationMs":1000,"gapMs":-1500}},
+                {"id":"b1","kind":"dialogue","text":"Two","speaker":"",
+                    "meta":{"translations":{"PT-br":{"text":"Dois","status":"draft"}}},
+                    "timing":{"durationMs":400,"gapMs":-2000}},
+                {"id":"blank","kind":"dialogue","text":"  ","speaker":"a",
+                    "meta":{"translations":{"pt-BR":{"text":"Unspoken","status":"final"}}},
+                    "timing":{"durationMs":100,"gapMs":100}}
+             ],"choices":[]},
+            {"id":"t","title":"Arrival","heading":"","synopsis":"","notes":"","status":"draft",
+             "blocks":[
+                {"id":"aside","kind":"parenthetical","text":"(quietly)","speaker":"",
+                    "timing":{"gapMs":200,"durationMs":200}},
+                {"id":"cut","kind":"transition","text":"CUT TO:","speaker":"","timing":{"durationMs":100}},
+                {"id":"c1","kind":"dialogue","text":"Again!","speaker":"a",
+                    "timing":{"durationMs":1000,"gapMs":750}}
+             ],"choices":[]},
+            {"id":"empty","title":"Empty","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]}
+        ]
+    })
+}
+
+fn call(db: &mut Store, action: &str, payload: Value) -> Value {
+    db.call(action, payload)
+        .unwrap_or_else(|e| panic!("{action}: {e}"))
+}
+
+fn invalid(db: &mut Store, action: &str, payload: Value) {
+    assert_eq!(db.call(action, payload).unwrap_err().code(), "invalid");
+}
+
+fn save(db: &mut Store, project: &Value) -> Value {
+    call(db, "save", json!({"project":project}))
+}
+
+fn preview(db: &mut Store, project: &Value, id: &str, locale: &str) -> Value {
+    call(
+        db,
+        "sceneTiming",
+        json!({"project":project,"sceneId":id,"locale":locale}),
+    )
+}
+
+fn export(project: &Value, ids: Value, format: &str) -> Value {
+    json!({"project":project,"sceneIds":ids,"format":format,"speakers":false})
+}
+
+fn audio(db: &mut Store, id: &str, byte: u8) -> Value {
+    let mut wav = b"RIFF0000WAVE".to_vec();
+    wav.push(byte);
+    let mut file = call(
+        db,
+        "putAsset",
+        json!({"mime":"audio/wav","base64":STANDARD.encode(wav)}),
+    );
+    file["id"] = json!(id);
+    file["name"] = json!("Clip");
+    file["description"] = json!("");
+    file
+}
+
+#[test]
+fn timeline_orders_overlaps_uses_max_end_and_matches_the_translation_clock() {
+    let mut db = Store::open(":memory:").unwrap();
+    let script = project();
+    let original = preview(&mut db, &script, "s", "");
+    assert_eq!(
+        original,
+        json!({"durationMs":3000,"cues":[
+            {"lineId":"action","startMs":0,"endMs":3000,"clamped":true,"estimated":false,"missing":false,"text":"Stage business"},
+            {"lineId":"a1","startMs":1500,"endMs":2500,"clamped":false,"estimated":false,"missing":false,"text":"Open <door>"},
+            {"lineId":"b1","startMs":1500,"endMs":1900,"clamped":true,"estimated":false,"missing":false,"text":"Two"},
+            {"lineId":"blank","startMs":2000,"endMs":2100,"clamped":false,"estimated":false,"missing":false,"text":"  "}
+        ]})
+    );
+    let mut expected = original.clone();
+    expected["cues"][1]["text"] = json!("Abrir");
+    expected["cues"][2]["text"] = json!("Dois");
+    assert_eq!(preview(&mut db, &script, "s", "pt-br"), expected);
+    let partial = preview(&mut db, &script, "t", "pt-BR");
+    assert_eq!(partial["durationMs"], 2250);
+    assert_eq!(
+        partial["cues"][2],
+        json!({
+            "lineId":"c1","startMs":1250,"endMs":2250,"text":"Again!","estimated":false,"clamped":false,"missing":true
+        })
+    );
+    assert_eq!(
+        preview(&mut db, &script, "empty", ""),
+        json!({"durationMs":0,"cues":[]})
+    );
+}
+
+#[test]
+fn estimates_are_source_based_multilingual_and_prevent_zero_length_cues() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut script = project();
+    let mut durations = Vec::new();
+    for text in [
+        "",
+        "Wait for the light",
+        "明日は晴れです",
+        "éééééééééééééééééééé",
+        "e\u{301}".repeat(20).as_str(),
+    ] {
+        script["scenes"][0]["blocks"] = json!([{"id":"a","kind":"dialogue","speaker":"a","text":text,
+            "meta":{"translations":{"cs":{"text":"Jiná slova","status":"final"}}}
+        }]);
+        let source = preview(&mut db, &script, "s", "");
+        let target = preview(&mut db, &script, "s", "CS");
+        assert_eq!(source["durationMs"], target["durationMs"]);
+        assert_eq!(source["cues"][0]["estimated"], true);
+        durations.push(source["durationMs"].as_i64().unwrap());
+    }
+    assert_eq!(durations, [1000, 1500, 1400, 1300, 1300]);
+    script["scenes"][0]["blocks"][0]["text"] = json!("勢".repeat(25_000));
+    assert_eq!(preview(&mut db, &script, "s", "")["durationMs"], 3_600_000);
+}
+
+#[test]
+fn srt_repeated_visits_include_all_silent_time_without_silent_captions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut req = export(&project(), json!(["s", "empty", "t", "s"]), "srt");
+    req["speakers"] = json!(true);
+    assert_eq!(
+        call(&mut db, "subtitles", req),
+        concat!(
+            "1\r\n00:00:01,500 --> 00:00:02,500\r\nAri &amp; Bo: Open &lt;door&gt;\r\n\r\n",
+            "2\r\n00:00:01,500 --> 00:00:01,900\r\nTwo\r\n\r\n",
+            "3\r\n00:00:04,250 --> 00:00:05,250\r\nAri &amp; Bo: Again!\r\n\r\n",
+            "4\r\n00:00:06,750 --> 00:00:07,750\r\nAri &amp; Bo: Open &lt;door&gt;\r\n\r\n",
+            "5\r\n00:00:06,750 --> 00:00:07,150\r\nTwo\r\n\r\n",
+        )
+    );
+}
+
+#[test]
+fn webvtt_localization_is_strict_without_exposing_blank_source_or_direction() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut req = export(&project(), json!(["s"]), "vtt");
+    req["locale"] = json!("Pt-Br");
+    assert_eq!(
+        call(&mut db, "subtitles", req.clone()),
+        concat!(
+            "WEBVTT\n\n",
+            "00:00:01.500 --> 00:00:02.500\nAbrir\n\n",
+            "00:00:01.500 --> 00:00:01.900\nDois\n\n"
+        )
+    );
+    req["sceneIds"] = json!(["s", "t"]);
+    invalid(&mut db, "subtitles", req.clone());
+    req["project"]["scenes"][1]["blocks"][2]["meta"] =
+        json!({"translations":{"pt-BR":{"text":" \t\r\n","status":"final"}}});
+    invalid(&mut db, "subtitles", req);
+}
+
+#[test]
+fn literal_caption_payload_cannot_inject_another_cue_and_large_clocks_do_not_wrap() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["scenes"][0]["blocks"] = json!([
+        {"id":"pause","kind":"action","text":"","speaker":"","timing":{"durationMs":3_600_000,"gapMs":3_600_000}},
+        {"id":"line","kind":"dialogue","text":" A <b> &\r\n\n  \n00:00:03.000 --> 00:00:04.000\r東京\u{0}字","speaker":"","timing":{"durationMs":100}}
+    ]);
+    doc["scenes"][0]["omitted"] = json!(true);
+    doc["scenes"][0]["productionNumber"] = json!("02");
+    let vtt = call(&mut db, "subtitles", export(&doc, json!(["s"]), "vtt"));
+    assert_eq!(
+        vtt,
+        "WEBVTT\n\n02:00:00.000 --> 02:00:00.100\nA &lt;b&gt; &amp;\n00:00:03.000 --&gt; 00:00:04.000\n東京 字\n\n"
+    );
+    let long = call(
+        &mut db,
+        "subtitles",
+        export(&doc, json!(vec!["s"; 600]), "vtt"),
+    );
+    assert!(long.as_str().unwrap().ends_with("1200:00:59.900 --> 1200:01:00.000\nA &lt;b&gt; &amp;\n00:00:03.000 --&gt; 00:00:04.000\n東京 字\n\n"));
+}
+
+#[test]
+fn validation_requires_integer_bounds_and_real_audio_references() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    let file = audio(&mut db, "clip", 1);
+    let mut image = file.clone();
+    image["mime"] = json!("image/jpeg");
+    image["id"] = json!("image");
+    doc["assets"] = json!([file, image]);
+    for timing in [
+        json!({"durationMs":99}),
+        json!({"durationMs":3_600_001}),
+        json!({"durationMs":100.5}),
+        json!({"gapMs":-3_600_001}),
+        json!({"gapMs":3_600_001}),
+        json!({"gapMs":"500"}),
+        json!({"audioId":""}),
+        json!({"audioId":"absent"}),
+        json!({"audioId":"image"}),
+        json!({"offsetMs":0}),
+        json!({"audioId":"clip","offsetMs":-1}),
+        json!({"audioId":"clip","offsetMs":3_600_001}),
+        json!({"duration":1}),
+    ] {
+        doc["scenes"][0]["blocks"][0]["timing"] = timing;
+        invalid(&mut db, "validate", json!({"project":doc}));
+        invalid(&mut db, "sceneTiming", json!({"project":doc,"sceneId":"t"}));
+        invalid(&mut db, "subtitles", export(&doc, json!(["t"]), "vtt"));
+    }
+    doc["assets"] = json!([file]);
+    doc["scenes"][0]["blocks"][0]["timing"] =
+        json!({"gapMs":-3_600_000,"durationMs":100,"audioId":"clip","offsetMs":3_600_000});
+    let saved = save(&mut db, &doc);
+    assert_eq!(preview(&mut db, &saved, "s", "")["cues"][0]["endMs"], 100);
+}
+
+#[test]
+fn timing_changes_are_indexed_and_text_restore_preserves_the_current_clip() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["assets"] = json!([audio(&mut db, "clip", 1)]);
+    let first = save(&mut db, &doc);
+    let mut next = first.clone();
+    let timing = json!({"durationMs":4400,"gapMs":130,"audioId":"clip","offsetMs":60});
+    next["scenes"][0]["blocks"][1]["timing"] = timing.clone();
+    next = save(&mut db, &next);
+    let history = call(
+        &mut db,
+        "lineHistory",
+        json!({"id":"p","revision":2,"lineId":"a1"}),
+    );
+    assert_eq!(history["entries"][0]["changes"], json!(["production"]));
+    assert_eq!(history["entries"][0]["line"]["timing"], timing);
+    assert_eq!(
+        history["entries"][1]["line"]["timing"],
+        first["scenes"][0]["blocks"][1]["timing"]
+    );
+    assert_eq!(call(&mut db, "get", json!({"id":"p","revision":1})), first);
+    next["scenes"][0]["blocks"][1]["text"] = json!("Rewritten");
+    save(&mut db, &next);
+    let restored = call(
+        &mut db,
+        "restoreText",
+        json!({"id":"p","lineId":"a1","revision":3,"fromRevision":1}),
+    );
+    assert_eq!(restored["scenes"][0]["blocks"][1]["timing"], timing);
+    assert_eq!(restored["scenes"][0]["blocks"][1]["text"], "Open <door>");
+    let text = call(
+        &mut db,
+        "export",
+        json!({"project":restored,"format":"json"}),
+    );
+    let imported = call(
+        &mut db,
+        "import",
+        json!({"text":text,"format":"json","title":""}),
+    );
+    assert_eq!(imported["scenes"], restored["scenes"]);
+    let mut edited = restored;
+    edited["scenes"][0]["blocks"][1]["kind"] = json!("action");
+    edited["scenes"][0]["blocks"][1]["speaker"] = json!("");
+    let changed = save(&mut db, &edited);
+    assert_eq!(changed["scenes"][0]["blocks"][1]["timing"], timing);
+    let previous = call(
+        &mut db,
+        "restore",
+        json!({"id":"p","revision":5,"fromRevision":1}),
+    );
+    assert_eq!(previous["scenes"], first["scenes"]);
+}
+
+#[test]
+fn rejected_requests_are_bounded_and_do_not_create_empty_downloads() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    for ids in [
+        json!([]),
+        json!(["unknown"]),
+        json!(["empty"]),
+        json!(vec!["s"; 10_001]),
+    ] {
+        invalid(&mut db, "subtitles", export(&doc, ids, "vtt"));
+    }
+    invalid(
+        &mut db,
+        "sceneTiming",
+        json!({"project":doc,"sceneId":"missing"}),
+    );
+    invalid(
+        &mut db,
+        "sceneTiming",
+        json!({"project":doc,"sceneId":"s","locale":"invalid__"}),
+    );
+    invalid(&mut db, "subtitles", export(&doc, json!(["s"]), "csv"));
+    let mut req = export(&doc, json!(["s"]), "vtt");
+    req["locale"] = json!("not a tag");
+    invalid(&mut db, "subtitles", req);
+    doc["scenes"][0]["blocks"] = Value::Array((0..11).map(|i|
+        json!({"id":format!("x{i}"),"kind":"action","speaker":"","text":"","timing":{"durationMs":100}})
+    ).collect());
+    let err = db
+        .call("subtitles", export(&doc, json!(vec!["s"; 10_000]), "vtt"))
+        .unwrap_err();
+    assert!(err.to_string().contains("100,000"));
+    doc["scenes"][0]["blocks"] =
+        json!([{"id":"long","kind":"dialogue","text":"&".repeat(4_000),"speaker":""}]);
+    let err = db
+        .call("subtitles", export(&doc, json!(vec!["s"; 1_000]), "vtt"))
+        .unwrap_err();
+    assert!(err.to_string().contains("16 MiB"));
+}
+
+#[test]
+fn only_project_editors_can_calculate_a_timeline_or_export_subtitles() {
+    let users = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    let script = project();
+    let requests = [
+        ("sceneTiming", json!({"project":script,"sceneId":"s"})),
+        ("subtitles", export(&script, json!(["t"]), "srt")),
+    ];
+    for (action, req) in &requests {
+        assert_eq!(
+            db.workspace_call(Some(&users[2]), action, req.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    db.enable_project_access().unwrap();
+    for (action, req) in &requests {
+        assert_eq!(
+            db.managed_call(&users[1], &users, action, req.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    db.managed_call(&users[0], &users, "save", json!({"project":script}))
+        .unwrap();
+    for (version, access) in [(1, "editor"), (2, "reviewer")] {
+        db.managed_call(&users[0],&users,"updateProjectAccess",json!({
+            "id":"p","version":version,"owner":"admin","members":[{"username":"writer","access":access}]
+        })).unwrap();
+        for (action, req) in &requests {
+            let result = db.managed_call(&users[1], &users, action, req.clone());
+            if access == "editor" {
+                result.unwrap();
+            } else {
+                assert_eq!(result.unwrap_err().code(), "forbidden");
+            }
+        }
+    }
+    db.managed_call(&users[0], &users, "archive", json!({"id":"p","revision":1}))
+        .unwrap();
+    for (action, req) in requests {
+        assert_eq!(
+            db.managed_call(&users[0], &users, action, req)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}
+
+fn merge(db: &mut Store, local: &Value, id: Option<&str>, side: &str) -> Value {
+    let mut args = json!({"project":local,"latestRevision":2});
+    let preview = call(db, "mergePreview", args.clone());
+    assert!(preview["problem"].is_null(), "{preview}");
+    let conflicts = preview["conflicts"].as_array().unwrap();
+    if let Some(id) = id {
+        assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+        assert_eq!(conflicts[0]["id"], id);
+        assert_eq!(conflicts[0]["editable"], false);
+        args["resolutions"] = json!([{"id":id,"side":side}]);
+        let chosen = call(db, "mergePreview", args.clone());
+        assert!(chosen["problem"].is_null(), "{chosen}");
+    } else {
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+    }
+    call(db, "mergeApply", args)
+}
+
+#[test]
+fn independent_gap_duration_and_dialogue_changes_merge_while_same_field_conflicts() {
+    for conflict in [true, false] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut local = save(&mut db, &project());
+        let mut latest = local.clone();
+        local["scenes"][0]["blocks"][1]["timing"]["durationMs"] = json!(850);
+        latest["scenes"][0]["blocks"][1]["timing"]["gapMs"] = json!(450);
+        latest["scenes"][0]["blocks"][1]["text"] = json!("Let us in.");
+        if conflict {
+            latest["scenes"][0]["blocks"][1]["timing"]["durationMs"] = json!(3500);
+        }
+        save(&mut db, &latest);
+        let merged = merge(
+            &mut db,
+            &local,
+            conflict.then_some("value/scenes/s/blocks/a1/timing/durationMs"),
+            "local",
+        );
+        let block = &merged["scenes"][0]["blocks"][1];
+        assert_eq!(block["text"], "Let us in.");
+        assert_eq!(block["timing"], json!({"durationMs":850,"gapMs":450}));
+    }
+}
+
+#[test]
+fn clearing_timing_merges_with_an_independent_audio_attachment() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["assets"] = json!([audio(&mut db, "clip", 1)]);
+    let mut local = save(&mut db, &doc);
+    let mut latest = local.clone();
+    local["scenes"][0]["blocks"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("timing");
+    latest["scenes"][0]["blocks"][1]["timing"]["audioId"] = json!("clip");
+    save(&mut db, &latest);
+    let merged = merge(&mut db, &local, None, "");
+    assert_eq!(
+        merged["scenes"][0]["blocks"][1]["timing"],
+        json!({"audioId":"clip"})
+    );
+}
+
+#[test]
+fn changing_clip_and_trimming_old_audio_require_one_coherent_choice() {
+    for side in ["local", "latest"] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut doc = project();
+        doc["assets"] = json!([audio(&mut db, "clip", 1), audio(&mut db, "new", 2)]);
+        doc["scenes"][0]["blocks"][1]["timing"] = json!({"audioId":"clip","offsetMs":500});
+        let mut local = save(&mut db, &doc);
+        let mut latest = local.clone();
+        local["scenes"][0]["blocks"][1]["timing"] = json!({"audioId":"new","gapMs":50});
+        latest["scenes"][0]["blocks"][1]["timing"] =
+            json!({"audioId":"clip","offsetMs":675,"durationMs":900});
+        save(&mut db, &latest);
+        let merged = merge(
+            &mut db,
+            &local,
+            Some("value/scenes/s/blocks/a1/timing/audioId"),
+            side,
+        );
+        let t = &merged["scenes"][0]["blocks"][1]["timing"];
+        assert_eq!(t["durationMs"], 900);
+        assert_eq!(t["gapMs"], 50);
+        if side == "local" {
+            assert_eq!(t["audioId"], "new");
+            assert!(t.get("offsetMs").is_none());
+        } else {
+            assert_eq!(t["audioId"], "clip");
+            assert_eq!(t["offsetMs"], 675);
+        }
+    }
+}
+
+#[test]
+fn removing_or_replacing_audio_conflicts_with_new_clip_use_without_losing_other_edits() {
+    for replace in [true, false] {
+        for side in ["local", "latest"] {
+            let mut db = Store::open(":memory:").unwrap();
+            let mut doc = project();
+            let old = audio(&mut db, "clip", 1);
+            doc["assets"] = json!([old]);
+            let mut local = save(&mut db, &doc);
+            let mut latest = local.clone();
+            local["assets"] = if replace {
+                json!([audio(&mut db, "clip", 2)])
+            } else {
+                json!([])
+            };
+            local["scenes"][0]["blocks"][1]["timing"]["gapMs"] = json!(500);
+            latest["scenes"][0]["blocks"][1]["timing"]["audioId"] = json!("clip");
+            latest["scenes"][0]["blocks"][1]["timing"]["offsetMs"] = json!(610);
+            latest["scenes"][0]["blocks"][1]["text"] = json!("New words");
+            save(&mut db, &latest);
+            let conflict = if replace {
+                "dependency/assets/clip/$file"
+            } else {
+                "dependency/assets/clip/$references"
+            };
+            let result = merge(&mut db, &local, Some(conflict), side);
+            let line = &result["scenes"][0]["blocks"][1];
+            assert_eq!(line["timing"]["gapMs"], 500);
+            assert_eq!(line["text"], "New words");
+            if side == "local" {
+                assert!(line["timing"].get("audioId").is_none());
+                assert!(line["timing"].get("offsetMs").is_none());
+                assert_eq!(result["assets"], local["assets"]);
+            } else {
+                assert_eq!(line["timing"]["audioId"], "clip");
+                assert_eq!(line["timing"]["offsetMs"], 610);
+                assert_eq!(result["assets"], latest["assets"]);
+            }
+        }
+    }
+}

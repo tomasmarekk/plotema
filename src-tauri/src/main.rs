@@ -68,6 +68,8 @@ async fn download(
             ".plotema",
             ".html",
             ".pdf",
+            ".srt",
+            ".vtt",
         ]
         .iter()
         .any(|e| filename.ends_with(e))

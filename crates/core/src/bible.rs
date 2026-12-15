@@ -134,11 +134,14 @@ impl Project {
     ) -> Result<()> {
         let mut files = HashSet::new();
         let mut images = HashSet::new();
+        let mut audio = HashSet::new();
         for asset in self.assets.as_deref().unwrap_or_default() {
             check_id(&mut files, &asset.id)?;
             asset.validate()?;
             if asset.mime.starts_with("image/") {
                 images.insert(asset.id.as_str());
+            } else if asset.mime.starts_with("audio/") {
+                audio.insert(asset.id.as_str());
             }
         }
         let check_files = |ids| references(ids, &files, "Unknown asset");
@@ -192,6 +195,9 @@ impl Project {
             references(scene.cast_ids.as_deref(), cast, "Unknown cast member")?;
             optional_ref(scene.location_id.as_deref(), &locations, "Unknown location")?;
             check_files(scene.asset_ids.as_deref())?;
+            for timing in scene.blocks.iter().filter_map(|b| b.timing.as_ref()) {
+                timing.validate(&audio)?;
+            }
             if let Some(pin) = &scene.pin {
                 for axis in [&pin.x, &pin.y] {
                     if !axis.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n)) {

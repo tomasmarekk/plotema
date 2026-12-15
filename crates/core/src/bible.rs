@@ -309,6 +309,7 @@ impl Project {
         }
 
         for scene in &self.scenes {
+            scene.validate_shots(&files, &images)?;
             references(
                 scene.storyline_ids.as_deref(),
                 &storylines,

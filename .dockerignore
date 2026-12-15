@@ -103,6 +103,8 @@
 !crates/core/src/search/scan.rs
 !crates/core/src/storage.rs
 !crates/core/src/story_tests.rs
+!crates/core/src/storyboard.rs
+!crates/core/src/storyboard/report.rs
 !crates/core/src/timing.rs
 !crates/core/src/views.rs
 !crates/core/src/world.rs
@@ -140,6 +142,7 @@
 !crates/core/tests/search.rs
 !crates/core/tests/search_fields.rs
 !crates/core/tests/story_tests.rs
+!crates/core/tests/storyboard.rs
 !crates/core/tests/timing.rs
 !crates/core/tests/translations.rs
 !crates/core/tests/views.rs

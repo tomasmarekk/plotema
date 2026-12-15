@@ -131,6 +131,11 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     if latest == base {
         return Ok(local.cloned());
     }
+    // Shot order and panel durations form a single edit. Concurrent cuts
+    // (including removal of all shots) require an explicit choice per scene.
+    if path.len() == 3 && path[0] == "scenes" && path[2] == "shots" {
+        return decide(ctx, path, sides, "value");
+    }
     // Reattaching a quote is one decision. Never take the offset from a
     // different selection, even if both users stayed on the same line.
     if path.len() == 3 && path[0] == "breakdown" && path[2] == "anchor" {

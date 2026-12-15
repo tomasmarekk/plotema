@@ -10,6 +10,7 @@ use crate::{
     objectives::Objective,
     production::{Field, Schema},
     screenplay::TitlePage,
+    storyboard::Shot,
     timing::Timing,
     world::World,
 };
@@ -150,6 +151,8 @@ pub struct Scene {
     pub status: Status,
     pub blocks: Vec<Block>,
     pub choices: Vec<Choice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots: Vec<Shot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storyline_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

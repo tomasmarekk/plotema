@@ -185,6 +185,7 @@ impl Script {
             status: Status::Draft,
             blocks: vec![],
             choices: vec![],
+            shots: vec![],
             storyline_ids: None,
             cast_ids: None,
             location_id: None,

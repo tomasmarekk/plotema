@@ -193,7 +193,7 @@ pub(super) fn preview(request: Preview) -> Result<Value> {
     Ok(json!(timeline(scene, lang)))
 }
 
-fn timestamp(ms: i64, point: char) -> String {
+pub(super) fn timestamp(ms: i64, point: char) -> String {
     format!(
         "{:02}:{:02}:{:02}{point}{:03}",
         ms / HOUR,

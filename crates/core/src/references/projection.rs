@@ -99,6 +99,11 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             }
             for scene in &p.scenes {
                 if scene.cast_ids.iter().flatten().any(|key| key == id)
+                    || scene
+                        .shots
+                        .iter()
+                        .flat_map(|s| &s.cast_ids)
+                        .any(|key| key == id)
                     || scene.blocks.iter().any(|b| {
                         b.speaker == id
                             || b.meta.as_ref().and_then(|meta| meta.listener.as_deref()) == Some(id)
@@ -297,6 +302,11 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             for scene in &p.scenes {
                 if scene.asset_ids.iter().flatten().any(|key| key == id)
                     || scene
+                        .shots
+                        .iter()
+                        .flat_map(|s| &s.panels)
+                        .any(|p| p.image_id.as_deref() == Some(id))
+                    || scene
                         .blocks
                         .iter()
                         .filter_map(|b| b.timing.as_ref())
@@ -424,6 +434,28 @@ fn script<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             }
         }
         scene_links(c, scene);
+        if !scene.shots.is_empty() {
+            // Orphaned links remain on the cut for repair, but cannot open
+            // a reference or resolve an image from a different revision.
+            let cast: HashSet<_> = p.characters.iter().map(|person| &person.id).collect();
+            let images: HashSet<_> = p.assets.iter().flatten().map(|asset| &asset.id).collect();
+            for shot in &scene.shots {
+                for id in &shot.cast_ids {
+                    if cast.contains(id) {
+                        c.link(Kind::Character, id);
+                    }
+                }
+                for id in shot
+                    .panels
+                    .iter()
+                    .filter_map(|panel| panel.image_id.as_ref())
+                {
+                    if images.contains(id) {
+                        c.link(Kind::Asset, id);
+                    }
+                }
+            }
+        }
         return Some(record);
     }
     None

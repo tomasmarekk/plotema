@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import { WorldReferences } from "./WorldLinks"
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
@@ -537,6 +538,7 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
   const t = useT()
   const board = useMemo(() => storylineBoard(project), [project])
   const active = board.byId.get(selected) ?? board.tracks[0]
+  useVisibleRecord("storylines", "storyline", active?.story.id)
   const [dialog, show] = useState<Dialog | undefined>(() => {
     const story = active?.story
     const value = story?.beats.find((b) => b.id === beat)

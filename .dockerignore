@@ -17,6 +17,7 @@
 !crates/core/src/bin/common/mod.rs
 !crates/core/src/bin/plotema-build.rs
 !crates/core/src/bin/plotema-test.rs
+!crates/core/src/bookmarks.rs
 !crates/core/src/calendar.rs
 !crates/core/src/card_order.rs
 !crates/core/src/card_order/plans.rs
@@ -85,6 +86,7 @@
 !crates/core/src/world.rs
 !crates/core/tests/access.rs
 !crates/core/tests/bible.rs
+!crates/core/tests/bookmarks.rs
 !crates/core/tests/build_cli.rs
 !crates/core/tests/card_order.rs
 !crates/core/tests/card_report.rs
@@ -161,6 +163,7 @@
 !src-tauri/src/main.rs
 !src-tauri/tauri.conf.json
 !src/Assets.tsx
+!src/Bookmarks.tsx
 !src/Branches.tsx
 !src/BuildReport.tsx
 !src/CaptureTest.tsx
@@ -194,6 +197,7 @@
 !src/MergeComparison.tsx
 !src/MergeEditor.tsx
 !src/MergeSummary.tsx
+!src/Navigator.tsx
 !src/ObjectiveDesk.tsx
 !src/ObjectiveEditor.tsx
 !src/ObjectiveJournal.tsx
@@ -253,6 +257,8 @@
 !src/access.css
 !src/api.ts
 !src/assets.css
+!src/bookmarkModel.ts
+!src/bookmarks.css
 !src/branches.css
 !src/captureTest.css
 !src/cardModel.ts
@@ -299,6 +305,8 @@
 !src/mergeModel.ts
 !src/messages.json
 !src/model.ts
+!src/navigation.ts
+!src/navigator.css
 !src/objectiveEditor.css
 !src/objectiveForm.ts
 !src/objectiveModel.ts
@@ -344,9 +352,11 @@
 !src/timingSound.ts
 !src/timingTracks.css
 !src/ui.tsx
+!src/useNavigation.ts
 !src/useReviews.ts
 !src/useWorkspace.ts
 !src/variables.css
+!src/viewIcons.tsx
 !src/workflow.ts
 !src/workspace.css
 !src/workspaceChange.ts
@@ -358,6 +368,7 @@
 !src/worldHistory.ts
 !src/worldModel.ts
 !tests/accountServer.ts
+!tests/bookmarks.test.mjs
 !tests/cast.test.mjs
 !tests/checks.spec.ts
 !tests/chronology.spec.ts
@@ -385,6 +396,8 @@
 !tests/mergeModel.test.mjs
 !tests/mergeObjectives.test.mjs
 !tests/mergeSplit.spec.ts
+!tests/navigation.spec.ts
+!tests/navigation.test.mjs
 !tests/objectiveForm.test.mjs
 !tests/objectives.spec.ts
 !tests/objectives.test.mjs

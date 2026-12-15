@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import type { RelationshipEdit } from "./RelationshipEditor"
 import { Portrait } from "./CastPortrait"
 import { RelationshipDesk } from "./RelationshipDesk"
@@ -169,6 +170,7 @@ export function Cast(props: Props) {
   )
   const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
   const active = project.characters.find((c) => c.id === selected) ?? project.characters[0]
+  useVisibleRecord("characters", "character", active?.id)
   const matches = findCast(project.characters, query)
   const last = Math.max(0, Math.ceil(matches.length / rosterPageSize) - 1)
   const start = Math.min(rosterPage, last) * rosterPageSize

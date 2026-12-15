@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import { WorldReferences } from "./WorldLinks"
 import { worldBacklinks } from "./worldModel"
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react"
@@ -470,6 +471,7 @@ export function Variables({ project, change, go, edit, selected, select }: Props
     start = index * pageSize
   const subset = rows.slice(start, start + pageSize)
   const current = subset.find((r) => r.v.id === selected)?.v ?? subset[0]?.v
+  useVisibleRecord("variables", "variable", current?.id)
   const choose = (id: string) => {
     select(id)
     reveal(true)

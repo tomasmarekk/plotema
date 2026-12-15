@@ -1,0 +1,264 @@
+import { expect, type Page } from "@playwright/test"
+import { example } from "../src/example"
+import type { Project } from "../src/model"
+import type { BookmarksData } from "../src/navigation"
+import { button, test, users } from "./accountServer"
+
+test.use({
+  managed: true,
+  trace: "off",
+  screenshot: "off",
+  video: "off",
+  viewport: { width: 1480, height: 940 },
+})
+async function invoke<T = Project>(page: Page, action: string, payload: object): Promise<T> {
+  const { origin } = new URL(page.url())
+  const res = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(res.status()).toBe(200)
+  return res.json()
+}
+
+async function enter(page: Page, project: Project) {
+  const saved = await invoke(page, "save", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await expect(page.locator(".scene-title")).toHaveText("The Night Watch")
+
+  return saved
+}
+
+const dialog = (page: Page) => page.getByRole("dialog")
+const field = (page: Page) => dialog(page).getByRole("textbox", { name: "Go to" })
+const tab = (page: Page, name: string) =>
+  page.locator(".workbench-bar").getByRole("tab", { name, exact: true })
+async function jump(page: Page, query: string) {
+  await page.keyboard.press("Control+g")
+  await field(page).fill(query)
+  await field(page).press("Enter")
+}
+const books = (page: Page, p: Project) => invoke<BookmarksData>(page, "bookmarkList", { id: p.id })
+const lines = (page: Page) => page.locator(".manuscript textarea[id^='b-']")
+const title = (page: Page) => page.locator(".scene-title")
+const done = (page: Page) => expect(dialog(page)).toHaveCount(0)
+async function add(page: Page, label: string, note: string, folder?: string) {
+  const form = dialog(page)
+  await form.getByLabel("Custom label").fill(label)
+  await form.getByLabel("Bookmark note").fill(note)
+  if (folder) {
+    await button(form, "New folder").click()
+    await form.getByRole("textbox", { name: /^Name/ }).fill(folder)
+  }
+  await button(form, "Save").click()
+  await done(page)
+}
+
+test("navigation restores the selection after visiting a character and distinguishes history from script undo", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const original = await enter(page, example())
+  const input = lines(page).nth(2)
+  await input.focus()
+  await input.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(3, 14))
+  await jump(page, "Eli Ward")
+  await expect(tab(page, "Characters")).toHaveAttribute("aria-selected", "true")
+  await expect(page.locator(".cast-roster")).toBeVisible()
+  await page.keyboard.press("Control+[")
+  await expect(input).toBeFocused()
+  expect(
+    await input.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd]),
+  ).toEqual([3, 14])
+  await page.keyboard.press("Control+]")
+  await expect(page.locator(".cast-roster")).toBeVisible()
+  await jump(page, "#5")
+  await expect(title(page)).toHaveText("The Reef")
+  await button(page, "Go back").click()
+  await expect(tab(page, "Characters")).toHaveAttribute("aria-selected", "true")
+  await tab(page, "Scene cards").click()
+  await expect(button(page, "Go forward")).toBeDisabled()
+  await button(page, "Quick navigation").click()
+  await dialog(page).getByRole("tab", { name: "Recent" }).click()
+  await expect(dialog(page).getByRole("button", { name: /^Eli Ward/ })).toBeVisible()
+  await button(dialog(page), "Clear recent places").click()
+  await page.keyboard.press("Escape")
+  await expect(button(page, "Go back")).toBeDisabled()
+  expect(await invoke(page, "get", { id: original.id })).toEqual(original)
+})
+
+test("commands and numbered scenes are available from the same keyboard launcher and a narrow layout", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.scenes[4].productionNumber = "81A"
+  await enter(page, project)
+  await page.keyboard.press("Control+Shift+p")
+  await expect(dialog(page).getByRole("tab", { name: "Commands" })).toHaveAttribute("aria-selected", "true")
+  await field(page).fill("New project")
+  await field(page).press("Enter")
+  await expect(dialog(page).getByLabel("Title")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await jump(page, "#81A")
+  await expect(title(page)).toHaveText("The Reef")
+  await jump(page, ">Settings")
+  await expect(dialog(page).getByText("Language", { exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await page.setViewportSize({ width: 370, height: 830 })
+  await button(page, "Quick navigation").click()
+  await expect(dialog(page).locator(".nav-tile")).toHaveCount(17)
+  expect(await dialog(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await button(dialog(page), "Story tests").click()
+  await expect(tab(page, "Story tests")).toHaveAttribute("aria-selected", "true")
+  await button(page, "Go back").click()
+  await expect(title(page)).toHaveText("The Reef")
+})
+
+test("a named line bookmark follows a move between scenes, keeps notes on deletion and reconnects on restore", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page, example())
+  const input = lines(page).nth(2)
+  await input.focus()
+  await page.keyboard.press("Control+Alt+b")
+  await add(page, "Motif", "Check the callback", "Pass two")
+  const saved = await books(page, p)
+  const b = p.scenes[0].blocks[2]
+  expect(saved.items[0]).toMatchObject({
+    kind: "block",
+    targetId: b.id,
+    note: "Check the callback",
+    folderId: saved.folders[0].id,
+  })
+  expect(await invoke(page, "get", { id: p.id })).toEqual(p)
+  async function reopen() {
+    await page.reload()
+    await button(page, p.title).click()
+    await expect(button(page, "Bookmarks")).toBeVisible()
+  }
+  const next = structuredClone(p)
+  next.scenes[4].blocks.push(...next.scenes[0].blocks.splice(2, 1))
+  const moved = await invoke(page, "save", { project: next })
+  await reopen()
+  await jump(page, "Motif")
+  await expect(title(page)).toHaveText("The Reef")
+  await expect(page.locator('[id="b-' + b.id + '"]')).toBeFocused()
+  const modified = structuredClone(moved)
+  modified.scenes[4].blocks.pop()
+  const removed = await invoke(page, "save", { project: modified })
+  await reopen()
+  await button(page, "Bookmarks").click()
+  await expect(dialog(page).getByText("Target unavailable", { exact: true })).toBeVisible()
+  await expect(dialog(page)).toContainText("Check the callback")
+  await button(dialog(page), "Edit · Motif").click()
+  await dialog(page).getByLabel("Bookmark note").fill("Check this on restore")
+  await button(dialog(page), "Save").click()
+  await expect(dialog(page)).toContainText("Check this on restore")
+  await invoke(page, "save", { project: { ...moved, revision: removed.revision } })
+  await reopen()
+  await button(page, "Bookmarks").click()
+  await button(dialog(page), "Pass two").click()
+  await button(dialog(page), "Open · Motif").click()
+  await expect(page.locator('[id="b-' + b.id + '"]')).toBeFocused()
+})
+
+test("a conflicting bookmark edit retains a local draft and merges an untouched label only after review", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page, example())
+  await button(page, "Bookmark here").click()
+  await add(page, "Signal", "Original")
+  await button(page, "Bookmarks").click()
+  await button(dialog(page), "Edit · Signal").click()
+  const note = dialog(page).getByLabel("Bookmark note")
+  await note.fill("Local draft")
+  const saved = await books(page, p)
+  saved.items[0].label = "Elsewhere"
+  await invoke(page, "bookmarkSave", { id: p.id, ...saved })
+  await button(dialog(page), "Save").click()
+  await button(dialog(page).getByRole("alert"), "Reload bookmarks").click()
+  await expect(note).toHaveValue("Local draft")
+  await expect(dialog(page).getByLabel("Custom label")).toHaveValue("Elsewhere")
+  expect((await books(page, p)).items[0].note).toBe("Original")
+  await button(dialog(page), "Save").click()
+  await expect(button(dialog(page), "Open · Elsewhere")).toBeVisible()
+  expect((await books(page, p)).items[0]).toMatchObject({ note: "Local draft", label: "Elsewhere" })
+})
+
+test("the palette bookmarks a result without opening it and groups can be deleted without losing their contents", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page, example())
+  await page.keyboard.press("Control+g")
+  await field(page).fill("Eli Ward")
+  await field(page).press("Control+d")
+  await add(page, "The caller", "Check motivation", "Notes")
+  await expect(title(page)).toHaveText("The Night Watch")
+  await button(page, "Bookmarks").click()
+  await button(dialog(page), "Notes").click()
+  await button(dialog(page), "More actions · Notes").click()
+  await page.getByRole("menuitem", { name: "Delete folder" }).click()
+  await button(dialog(page), "Delete").click()
+  await button(dialog(page), "Unfiled").click()
+  await expect(dialog(page)).toContainText("Check motivation")
+  const latest = await books(page, p)
+  expect(latest.folders).toEqual([])
+  expect(latest.items[0]).toMatchObject({ kind: "character", folderId: "", targetId: "eli" })
+  await button(dialog(page), "Open · The caller").click()
+  await expect(tab(page, "Characters")).toHaveAttribute("aria-selected", "true")
+  await button(page, "Bookmark here").click()
+  await expect(dialog(page).getByLabel("Custom label")).toHaveValue("The caller")
+})
+
+test("permanent cue and event lists leave shortcuts active while a modal keeps them inside", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.events = [
+    {
+      id: "evening",
+      title: "Night watch",
+      start: 1100,
+      duration: 20,
+      sceneId: "watch",
+      characterIds: [],
+      storylineIds: [],
+      color: "#a4baff",
+      description: "",
+      status: "draft",
+      branch: "",
+      after: [],
+    },
+  ]
+  await enter(page, project)
+  for (const [view, selector] of [
+    ["Timing", ".tt-body"],
+    ["Chronology", ".cx-board"],
+  ]) {
+    await tab(page, view).click()
+    const board = page.locator(selector)
+    await expect(board).toBeVisible()
+    await board.focus()
+    await page.keyboard.press("Control+g")
+    await expect(field(page)).toBeFocused()
+    await field(page).press("Control+[")
+    await expect(field(page)).toBeVisible()
+    await field(page).press("Escape")
+    await done(page)
+    await expect(tab(page, view)).toHaveAttribute("aria-selected", "true")
+    await page.keyboard.press("Control+[")
+    await expect(title(page)).toHaveText("The Night Watch")
+  }
+})

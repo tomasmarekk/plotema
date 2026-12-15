@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import { useMemo, useState } from "react"
 import { Button } from "@heroui/react"
 import {
@@ -137,6 +138,7 @@ export function ObjectiveDesk({ focus, select, editChoice, launch, flush, run }:
     ) ??
     visible[0]
   const stage = selected?.s
+  useVisibleRecord("objectives", stage ? "stage" : "objective", stage?.id ?? o?.id)
   const { node, choice, destination } = triggerInfo(index, stage?.trigger)
   const dependents = stage ? ordered.filter((x) => x.s.requires.includes(stage.id)) : []
   const related: ObjectiveLink[] = []

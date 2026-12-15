@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import { withoutTarget } from "./worldModel.ts"
 import { WorldReferences } from "./WorldLinks"
 import { useState, type PointerEvent } from "react"
@@ -37,6 +38,7 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
   const [query, filter] = useState("")
   const [placing, place] = useState<string>()
   const location = locations.find((l) => l.id === selected) ?? locations[0]
+  useVisibleRecord("locations", "location", location?.id)
   const matches = (s: string) => s.toLowerCase().includes(query.toLowerCase())
   const close = () => set(undefined)
   function patch(data: Partial<Location>, key?: string, p = project) {

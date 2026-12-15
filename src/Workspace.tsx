@@ -1,3 +1,18 @@
+import "./navigator.css"
+import {
+  Table2,
+  Workflow,
+  ArrowLeft,
+  ArrowRight,
+  LayoutGrid,
+  Bookmark,
+  BookmarkPlus,
+  Command,
+} from "lucide-react"
+import { viewTabs } from "./viewIcons"
+import { destinations, isPage, type Target, type Visit, type Destination } from "./navigation"
+import { useTrail, useBookmarks, VisibleRecord } from "./useNavigation"
+import type { NavigationMode } from "./Navigator"
 import { detachObjectiveTarget, type ObjectiveFocus } from "./objectiveModel"
 import type { BuildOptions } from "./deliveryModel"
 import type { TestPlay } from "./storyTests"
@@ -15,6 +30,7 @@ import { withoutTarget } from "./worldModel"
 import type { Reproduction } from "./issueRoutes"
 import {
   useEffect,
+  useMemo,
   useRef,
   useCallback,
   useState,
@@ -25,17 +41,8 @@ import {
 } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
-  Target,
-  Columns3,
-  AudioLines,
   PackageOpen,
-  CalendarRange,
-  SlidersHorizontal,
   GitMerge,
-  Layers3,
-  Globe2,
-  MapPinned,
-  Images,
   Upload,
   BookOpen,
   Settings as Cog,
@@ -44,33 +51,27 @@ import {
   X,
   ChevronDown,
   PanelLeft,
-  FileText,
   FileCog,
   BookCopy,
   Printer,
-  Workflow,
-  Variable as StateSymbol,
-  Users,
   Play,
   Download,
   Check,
   LoaderCircle,
   PanelRight,
   PanelBottom,
-  Table2,
   Flag,
   Maximize2,
   Focus,
   FilePlus2,
   Save,
   FolderOpen,
-  FolderTree,
   History as Clock,
   Undo2,
   Redo2,
 } from "lucide-react"
 import { useWorkspace } from "./useWorkspace"
-import { call, download } from "./api"
+import { call, desktop, download } from "./api"
 import { useT, failure, type Key } from "./i18n"
 import {
   addScene,
@@ -128,7 +129,12 @@ const StoryTests = lazy(() => import("./StoryTestDesk").then((m) => ({ default: 
 const Delivery = lazy(() => import("./Delivery").then((m) => ({ default: m.Delivery })))
 const Production = lazy(() => import("./Production").then((m) => ({ default: m.Production })))
 
+const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
+const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
+type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale" | "start" | "end">
 type Dialog =
+  | NavigationMode
+  | { kind: "bookmarks"; target?: Target }
   | { kind: "outline"; data: OutlineDialog }
   | { kind: "removeCharacter"; value: Character }
   | { kind: "addToStory"; id: string }
@@ -265,7 +271,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [page, setPage] = useState<Page>("script"),
     [dialog, setDialog] = useState<Dialog>()
   const [recent, remember] = useState<Recent[]>([])
-  const [jumpTo, revealMatch] = useState<{ page: Page; hit: Hit; serial: number }>()
+  const [jumpTo, revealMatch] = useState<{ page: Page; hit: Jump; serial: number }>()
   useEffect(() => {
     if (jumpTo && page !== jumpTo.page) revealMatch(undefined)
   }, [page, jumpTo])
@@ -462,6 +468,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     performAction(key)
   }
   function performAction(key: string) {
+    if (isPage(key)) {
+      switchPage(key)
+      return
+    }
     switch (key) {
       case "library":
         if (managed && unsentText(reviews, t)) setDialog("leaveReviews")
@@ -544,24 +554,26 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         setPage("script")
         configure({ bottom: true, dock: "flags" })
         break
-      case "objectives":
-      case "storyTests":
-      case "delivery":
-      case "world":
-      case "variables":
-      case "structure":
-      case "cards":
-      case "script":
-      case "map":
-      case "dialogue":
-      case "timing":
-      case "recordings":
-      case "characters":
-      case "chronology":
-      case "storylines":
-      case "locations":
-      case "assets":
-        switchPage(key)
+      case "navPalette":
+        launch("navAll")
+        break
+      case "navCommands":
+        launch("navCommands")
+        break
+      case "navBack":
+        moveBack(false)
+        break
+      case "navForward":
+        moveBack(true)
+        break
+      case "bookmarks":
+        markHere()
+        break
+      case "navBookmarkHere":
+        if (here) markHere(here)
+        break
+      case "navBookmarkScene":
+        markHere({ kind: "scene", targetId: scene.id })
         break
       default:
         setDialog(key as Dialog)
@@ -593,7 +605,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       }
     })
   }
-  function findTarget(hit: Hit) {
+  function findTarget(hit: Jump) {
     close()
     const { id, kind, field, locale, sceneId, parentId } = hit
     const reveal = (page: Page) => {
@@ -691,6 +703,99 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     found && (found.kind === "relationship" || found.kind === "turn")
       ? project.relationships?.find((r) => r.id === (found.parentId || found.id))
       : undefined
+  const books = useBookmarks(project, flush)
+  const showingPalette = dialog === "navAll" || dialog === "navCommands" || dialog === "navRecent"
+  const browsing = typeof dialog === "object" && dialog.kind === "bookmarks"
+  const navigationIndex = useMemo(
+    () => (showingPalette || browsing ? destinations(project, t) : undefined),
+    [project, showingPalette, browsing, settings.prefs.language],
+  )
+  function markHere(target?: Target) {
+    setDialog({ kind: "bookmarks", target })
+    books.start()
+  }
+  function launch(mode: NavigationMode) {
+    setDialog(mode)
+    books.start()
+  }
+  function restoreVisit(v: Visit, known?: Destination) {
+    close()
+    focus(false)
+    setFlyout(undefined)
+    const target = v.target
+    if (!target) {
+      switchPage(v.page)
+      return
+    }
+    const d = known ?? (navigationIndex ?? destinations(project, t)).resolve(target)
+    if (!d) {
+      fail({ code: "navTargetGone" })
+      return
+    }
+    if (d.sceneId && d.kind !== "choice") {
+      const line = d.kind === "block" ? d.targetId : ""
+      switchPage(v.page)
+      choose(d.sceneId, line)
+      if (v.page === "map")
+        setScope(
+          v.scope && pathToScene(outlineTree(project), d.sceneId).some((g) => g.id === v.scope)
+            ? v.scope
+            : "",
+        )
+      if (v.page === "script" && line)
+        requestAnimationFrame(() => {
+          const node = document.getElementById("b-" + line)
+          if (!(node instanceof HTMLTextAreaElement)) return
+          node.focus({ preventScroll: true })
+          const [start, end] = v.caret ?? [0, 0]
+          node.setSelectionRange(start, end)
+          node.scrollIntoView({ block: "center", inline: "nearest" })
+        })
+      return
+    }
+    findTarget({
+      id: d.targetId,
+      kind: d.kind,
+      parentId: d.parentId,
+      sceneId: d.sceneId,
+      field: "",
+      start: 0,
+      end: 0,
+    })
+  }
+  function navigate(v: Visit, d?: Destination) {
+    navigation.explicit()
+    restoreVisit(v, d)
+  }
+  const mainTarget: Target | undefined =
+    page === "structure" && currentGroup
+      ? project.outline
+        ? { kind: "group", targetId: currentGroup.group.id }
+        : undefined
+      : ["script", "map", "timing", "dialogue", "structure", "cards"].includes(page)
+        ? (page === "script" && !!blockId && selected === blockId) ||
+          (["timing", "dialogue"].includes(page) && !!selected)
+          ? { kind: "block", targetId: selected }
+          : { kind: "scene", targetId: scene.id }
+        : undefined
+  const navigation = useTrail(
+    {
+      page,
+      target: mainTarget,
+      sceneId: mainTarget ? scene.id : undefined,
+      scope: page === "map" ? scope : undefined,
+    },
+    project,
+    t,
+    restoreVisit,
+  )
+  const here = navigation.current.target
+  const canBack = navigation.state.past.length > 0,
+    canForward = navigation.state.future.length > 0
+  function moveBack(forward: boolean) {
+    close()
+    navigation.step(forward)
+  }
   function checkAccess(next: Access | null): void {
     if (!managed || next === managed.access) return
     if (next !== "owner" && dialog === "projectAccess") close()
@@ -806,7 +911,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         dialog ||
         reading !== undefined ||
         e.isComposing ||
-        document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *)')
+        document.querySelector(
+          '[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *, .workspace *)',
+        )
       )
         return
       if (e.key === "Escape") {
@@ -818,6 +925,25 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       }
       if (!(e.ctrlKey || e.metaKey) || playing) return
       const k = e.key.toLowerCase()
+      if (e.defaultPrevented) return
+      if ((!e.altKey && !e.shiftKey && k === "g") || (!e.altKey && e.shiftKey && k === "p")) {
+        e.preventDefault()
+        launch(e.shiftKey ? "navCommands" : "navAll")
+        return
+      }
+      if (!e.shiftKey && e.altKey && k === "b") {
+        e.preventDefault()
+        markHere(here)
+        return
+      }
+      if (!e.shiftKey && !e.altKey && (k === "[" || k === "]")) {
+        e.preventDefault()
+        if (k === "[" ? canBack : canForward) {
+          if (e.target instanceof HTMLElement) e.target.blur()
+          moveBack(k === "]")
+        }
+        return
+      }
       if (e.target instanceof HTMLElement && e.target.closest(".review-panel,.recording-workspace")) return
       if (page === "recordings" && ["z", "y", "s"].includes(k)) return
       if (k === "m" && e.altKey) comment()
@@ -890,22 +1016,13 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     [
       "view",
       [
-        item("script"),
-        item("structure"),
-        item("cards", <Columns3 />),
-        item("map"),
-        item("variables"),
-        item("dialogue"),
-        item("timing", <SlidersHorizontal />),
-        item("recordings", <AudioLines />),
-        item("world"),
-        item("characters"),
-        item("storylines"),
-        item("chronology", <CalendarRange />),
-        item("objectives", <Target />),
-        item("locations"),
-        item("assets"),
-        item("delivery", <PackageOpen />),
+        item("navPalette", <LayoutGrid />),
+        item("navBack", <ArrowLeft />, !canBack),
+        item("navForward", <ArrowRight />, !canForward),
+        item("bookmarks", <Bookmark />),
+        item("navBookmarkHere", <BookmarkPlus />, !here),
+        ...(page === "script" && here?.kind === "block" ? [item("navBookmarkScene", <BookmarkPlus />)] : []),
+        ...viewTabs.map(([key, icon]) => item(key, icon)),
         item("read", <BookOpen />, !canPlaySelection),
         item("showOutline"),
         item("toggleInspector"),
@@ -922,6 +1039,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
         item("current", <Play />, !canPlaySelection),
+        item("navCommands", <Command />),
         item("shortcuts"),
       ],
     ],
@@ -931,6 +1049,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       value={{ project, change, open: openTarget, chronology, objectives: showObjectives }}
     >
       <div
+        onSelectCapture={(e) => navigation.remember(e.target)}
+        onBlurCapture={(e) => navigation.remember(e.target)}
         inert={!!playing || busy || reading !== undefined}
         className={"workspace " + (focused ? "focused" : "")}
         style={
@@ -956,6 +1076,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               ))}
             </div>
             <span className="spacer" />
+            <div className="row nav-arrows">
+              <Icon label={t("navBack")} disabled={!canBack} run={() => moveBack(false)}>
+                <ArrowLeft />
+              </Icon>
+              <Icon label={t("navForward")} disabled={!canForward} run={() => moveBack(true)}>
+                <ArrowRight />
+              </Icon>
+            </div>
             <Button
               size="sm"
               variant="ghost"
@@ -967,6 +1095,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               <span>{t("projectSearch")}</span>
               <kbd>Ctrl K</kbd>
             </Button>
+            <div className="row nav-stars">
+              <Icon label={t("bookmarks")} run={() => markHere()}>
+                <Bookmark />
+              </Icon>
+              <Icon label={t("navBookmarkHere")} disabled={!here} run={() => markHere(here)}>
+                <BookmarkPlus />
+              </Icon>
+            </div>
             <span className="spacer" />
             <div className="row actions">
               <span className="row save-state" role="status">
@@ -1110,30 +1246,18 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               <ChevronDown />
             </Menu>
 
-            <Bar
-              label={t("view")}
-              value={page}
-              set={(v) => switchPage(v as Page)}
-              tabs={[
-                ["script", <FileText />],
-                ["structure", <FolderTree />],
-                ["cards", <Columns3 />],
-                ["storylines", <Layers3 />],
-                ["chronology", <CalendarRange />],
-                ["map", <Workflow />],
-                ["variables", <StateSymbol />],
-                ["objectives", <Target />],
-                ["world", <Globe2 />],
-                ["characters", <Users />],
-                ["locations", <MapPinned />],
-                ["dialogue", <Table2 />],
-                ["timing", <SlidersHorizontal />],
-                ["recordings", <AudioLines />],
-                ["assets", <Images />],
-                ["delivery", <PackageOpen />],
-                ["storyTests", <ListChecks />],
-              ]}
+            <Button
+              className="nav-switch"
+              size="sm"
+              variant="ghost"
+              aria-label={t("navPalette")}
+              onPress={() => launch("navAll")}
             >
+              <LayoutGrid />
+              <span>{t("navGo")}</span>
+              <kbd>Ctrl G</kbd>
+            </Button>
+            <Bar label={t("view")} value={page} set={(v) => switchPage(v as Page)} tabs={viewTabs}>
               {contextual && (
                 <>
                   <Icon
@@ -1185,237 +1309,239 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               />
             </>
           )}
-          <div className="center-pane">
-            <div className="active-view">
-              {rec && (
-                <Suspense fallback={page === "recordings" ? <Spinner /> : null}>
-                  <Recordings
-                    key={rec.serial}
-                    visible={page === "recordings"}
-                    apply={applyRecording}
-                    project={project}
-                    flush={flush}
-                    seed={rec.seed}
-                    onDirty={markRecording}
-                    go={go}
-                  />
-                </Suspense>
-              )}
-              <Suspense fallback={<Spinner />}>
-                {page === "recordings" ? null : page === "script" ? (
-                  <ReviewContext.Provider value={reviews.marks}>
-                    <Script
-                      key={scene.id + settings.prefs.font + settings.prefs.size}
-                      {...scriptProps}
-                      {...{ command, undo, canUndo, canRedo, focused }}
-                    />
-                  </ReviewContext.Provider>
-                ) : page === "objectives" ? (
-                  <Objectives
-                    key={jumpTo?.serial}
-                    focus={objectiveFocus}
-                    select={setObjectiveFocus}
-                    editChoice={checkActions.edit}
-                    run={task}
-                    launch={(test) => play({ start: "", test })}
-                    flush={flush}
-                  />
-                ) : page === "storyTests" ? (
-                  state === "saved" ? (
-                    <StoryTests
-                      key={project.revision + "/" + testFocus.serial}
+          <VisibleRecord.Provider value={navigation.report}>
+            <div className="center-pane">
+              <div className="active-view">
+                {rec && (
+                  <Suspense fallback={page === "recordings" ? <Spinner /> : null}>
+                    <Recordings
+                      key={rec.serial}
+                      visible={page === "recordings"}
+                      apply={applyRecording}
                       project={project}
-                      selected={testFocus.id}
-                      select={(id) => focusTest((prev) => ({ ...prev, id }))}
-                      launch={(test) => play({ start: test?.route.start ?? "", test })}
+                      flush={flush}
+                      seed={rec.seed}
+                      onDirty={markRecording}
                       go={go}
-                      edit={checkActions.edit}
                     />
-                  ) : (
-                    <Spinner aria-label={t("loading")} />
-                  )
-                ) : page === "delivery" ? (
-                  <Delivery
-                    key={jumpTo?.serial}
-                    initial={found?.locale ? { id: found.id, locale: found.locale } : undefined}
-                    objective={showObjectives}
-                    project={project}
-                    change={change}
-                    go={(s, b) => {
-                      const choice =
-                        b && project.scenes.find((item) => item.id === s)?.choices.find((c) => c.id === b)
-                      go(s, choice ? "" : b)
-                      if (choice) setDialog({ kind: "choice", value: choice })
-                    }}
-                    flush={flush}
-                    state={state}
-                    history={lineHistory}
-                    settings={deliveryOptions}
-                    update={configureDelivery}
-                  />
-                ) : page === "timing" ? (
-                  <SceneTiming
-                    {...{ project, scene, selected, choose, go, change }}
-                    suspended={!!dialog || !!playing || busy || reading !== undefined || !!issue}
-                  />
-                ) : page === "cards" ? (
-                  <SceneCards
-                    {...{ project, scene, choose, go, change, flush }}
-                    saved={state === "saved"}
-                    guard={cardGuard}
-                    apply={applyOrder}
-                  />
-                ) : page === "structure" ? (
-                  <Outline key={jumpTo?.serial} {...hierarchy} wide choose={choose} />
-                ) : page === "world" ? (
-                  <World
-                    key={worldFocus.request}
-                    initial={worldFocus.id}
-                    remember={(id) => pointWorld((old) => ({ ...old, id }))}
-                  />
-                ) : page === "characters" ? (
-                  <Cast
-                    key={jumpTo?.serial}
-                    panel={found?.kind === "character" ? activatedPanel(found.field) : undefined}
-                    initialNetwork={
-                      link
-                        ? {
-                            peer: link.to,
-                            edit:
-                              found?.kind === "turn"
-                                ? { kind: "turn", relationshipId: link.id, id: found.id }
-                                : { kind: "relationship", from: link.from, to: link.to, id: link.id },
-                          }
-                        : undefined
-                    }
-                    sceneId={scene.id}
-                    launch={(path, name) =>
-                      play({
-                        start: "",
-                        test: { name, route: { start: "", path, initial: [], initialValues: {} } },
-                      })
-                    }
-                    record={(speaker) => prepare([], "", speaker)}
-                    project={project}
-                    change={change}
-                    selected={person}
-                    select={setPerson}
-                    go={go}
-                    remove={(value) => setDialog({ kind: "removeCharacter", value })}
-                  />
-                ) : page === "chronology" ? (
-                  <Chronology
-                    key={jumpTo?.serial}
-                    scene={scene}
-                    selected={eventId}
-                    select={selectEvent}
-                    fromScene={eventScene}
-                    link={eventLink}
-                  />
-                ) : page === "storylines" ? (
-                  <Storylines
-                    key={jumpTo?.serial}
-                    beat={found?.kind === "beat" ? found.id : undefined}
-                    project={project}
-                    change={change}
-                    selected={story}
-                    select={setStory}
-                    go={go}
-                    play={play}
-                    create={(id) => setDialog({ kind: "addToStory", id })}
-                  />
-                ) : page === "variables" ? (
-                  <Variables
-                    key={jumpTo?.serial}
-                    project={project}
-                    change={change}
-                    go={go}
-                    selected={variableId}
-                    select={selectVariable}
-                    edit={(id, value) => {
-                      choose(id)
-                      setDialog({ kind: "choice", value })
-                    }}
-                  />
-                ) : page === "assets" ? (
-                  <AssetLibrary
-                    key={jumpTo?.serial}
-                    initial={found?.kind === "asset" ? found.id : undefined}
-                    project={project}
-                    timing={(s, b) => {
-                      choose(s, b)
-                      switchPage("timing")
-                    }}
-                    change={change}
-                    go={go}
-                    cast={showCast}
-                    location={showLocation}
-                  />
-                ) : page === "locations" ? (
-                  <Locations
-                    key={jumpTo?.serial}
-                    project={project}
-                    change={change}
-                    selected={location}
-                    select={setLocation}
-                    sceneId={scene.id}
-                    choose={choose}
-                    go={go}
-                  />
-                ) : page === "map" ? (
-                  graph(false)
-                ) : (
-                  grid(false)
+                  </Suspense>
                 )}
-              </Suspense>
-            </div>
-            {showBottom && (
-              <>
-                <Resize
-                  axis="y"
-                  value={h}
-                  min={155}
-                  max={Math.max(165, innerHeight - 356)}
-                  label={t("dock")}
-                  reverse
-                  resize={(h) => configure({ h })}
-                />
-                <div className="dock">
-                  <Bar
+                <Suspense fallback={<Spinner />}>
+                  {page === "recordings" ? null : page === "script" ? (
+                    <ReviewContext.Provider value={reviews.marks}>
+                      <Script
+                        key={scene.id + settings.prefs.font + settings.prefs.size}
+                        {...scriptProps}
+                        {...{ command, undo, canUndo, canRedo, focused }}
+                      />
+                    </ReviewContext.Provider>
+                  ) : page === "objectives" ? (
+                    <Objectives
+                      key={jumpTo?.serial}
+                      focus={objectiveFocus}
+                      select={setObjectiveFocus}
+                      editChoice={checkActions.edit}
+                      run={task}
+                      launch={(test) => play({ start: "", test })}
+                      flush={flush}
+                    />
+                  ) : page === "storyTests" ? (
+                    state === "saved" ? (
+                      <StoryTests
+                        key={project.revision + "/" + testFocus.serial}
+                        project={project}
+                        selected={testFocus.id}
+                        select={(id) => focusTest((prev) => ({ ...prev, id }))}
+                        launch={(test) => play({ start: test?.route.start ?? "", test })}
+                        go={go}
+                        edit={checkActions.edit}
+                      />
+                    ) : (
+                      <Spinner aria-label={t("loading")} />
+                    )
+                  ) : page === "delivery" ? (
+                    <Delivery
+                      key={jumpTo?.serial}
+                      initial={found?.locale ? { id: found.id, locale: found.locale } : undefined}
+                      objective={showObjectives}
+                      project={project}
+                      change={change}
+                      go={(s, b) => {
+                        const choice =
+                          b && project.scenes.find((item) => item.id === s)?.choices.find((c) => c.id === b)
+                        go(s, choice ? "" : b)
+                        if (choice) setDialog({ kind: "choice", value: choice })
+                      }}
+                      flush={flush}
+                      state={state}
+                      history={lineHistory}
+                      settings={deliveryOptions}
+                      update={configureDelivery}
+                    />
+                  ) : page === "timing" ? (
+                    <SceneTiming
+                      {...{ project, scene, selected, choose, go, change }}
+                      suspended={!!dialog || !!playing || busy || reading !== undefined || !!issue}
+                    />
+                  ) : page === "cards" ? (
+                    <SceneCards
+                      {...{ project, scene, choose, go, change, flush }}
+                      saved={state === "saved"}
+                      guard={cardGuard}
+                      apply={applyOrder}
+                    />
+                  ) : page === "structure" ? (
+                    <Outline key={jumpTo?.serial} {...hierarchy} wide choose={choose} />
+                  ) : page === "world" ? (
+                    <World
+                      key={worldFocus.request}
+                      initial={worldFocus.id}
+                      remember={(id) => pointWorld((old) => ({ ...old, id }))}
+                    />
+                  ) : page === "characters" ? (
+                    <Cast
+                      key={jumpTo?.serial}
+                      panel={found?.kind === "character" ? activatedPanel(found.field) : undefined}
+                      initialNetwork={
+                        link
+                          ? {
+                              peer: link.to,
+                              edit:
+                                found?.kind === "turn"
+                                  ? { kind: "turn", relationshipId: link.id, id: found.id }
+                                  : { kind: "relationship", from: link.from, to: link.to, id: link.id },
+                            }
+                          : undefined
+                      }
+                      sceneId={scene.id}
+                      launch={(path, name) =>
+                        play({
+                          start: "",
+                          test: { name, route: { start: "", path, initial: [], initialValues: {} } },
+                        })
+                      }
+                      record={(speaker) => prepare([], "", speaker)}
+                      project={project}
+                      change={change}
+                      selected={person}
+                      select={setPerson}
+                      go={go}
+                      remove={(value) => setDialog({ kind: "removeCharacter", value })}
+                    />
+                  ) : page === "chronology" ? (
+                    <Chronology
+                      key={jumpTo?.serial}
+                      scene={scene}
+                      selected={eventId}
+                      select={selectEvent}
+                      fromScene={eventScene}
+                      link={eventLink}
+                    />
+                  ) : page === "storylines" ? (
+                    <Storylines
+                      key={jumpTo?.serial}
+                      beat={found?.kind === "beat" ? found.id : undefined}
+                      project={project}
+                      change={change}
+                      selected={story}
+                      select={setStory}
+                      go={go}
+                      play={play}
+                      create={(id) => setDialog({ kind: "addToStory", id })}
+                    />
+                  ) : page === "variables" ? (
+                    <Variables
+                      key={jumpTo?.serial}
+                      project={project}
+                      change={change}
+                      go={go}
+                      selected={variableId}
+                      select={selectVariable}
+                      edit={(id, value) => {
+                        choose(id)
+                        setDialog({ kind: "choice", value })
+                      }}
+                    />
+                  ) : page === "assets" ? (
+                    <AssetLibrary
+                      key={jumpTo?.serial}
+                      initial={found?.kind === "asset" ? found.id : undefined}
+                      project={project}
+                      timing={(s, b) => {
+                        choose(s, b)
+                        switchPage("timing")
+                      }}
+                      change={change}
+                      go={go}
+                      cast={showCast}
+                      location={showLocation}
+                    />
+                  ) : page === "locations" ? (
+                    <Locations
+                      key={jumpTo?.serial}
+                      project={project}
+                      change={change}
+                      selected={location}
+                      select={setLocation}
+                      sceneId={scene.id}
+                      choose={choose}
+                      go={go}
+                    />
+                  ) : page === "map" ? (
+                    graph(false)
+                  ) : (
+                    grid(false)
+                  )}
+                </Suspense>
+              </div>
+              {showBottom && (
+                <>
+                  <Resize
+                    axis="y"
+                    value={h}
+                    min={155}
+                    max={Math.max(165, innerHeight - 356)}
                     label={t("dock")}
-                    value={dock}
-                    set={(v) => configure({ dock: v as Dock })}
-                    tabs={[
-                      ["map", <Workflow />],
-                      ["dialogue", <Table2 />],
-                      ["issues", <ShieldCheck />],
-                      ["flags", <Flag />],
-                    ]}
-                  >
-                    {(dock === "map" || dock === "dialogue") && (
-                      <Icon label={t("open")} run={() => switchPage(dock)}>
-                        <Maximize2 />
-                      </Icon>
-                    )}
-                    <Icon label={t("close")} run={() => configure({ bottom: false })}>
-                      <X />
-                    </Icon>
-                  </Bar>
-                  <div className="dock-body">
-                    <Suspense fallback={<Spinner />}>
-                      {dock === "map" ? (
-                        graph(true)
-                      ) : dock === "dialogue" ? (
-                        grid(true)
-                      ) : (
-                        <Diagnostics project={project} {...checkActions} mode={dock} />
+                    reverse
+                    resize={(h) => configure({ h })}
+                  />
+                  <div className="dock">
+                    <Bar
+                      label={t("dock")}
+                      value={dock}
+                      set={(v) => configure({ dock: v as Dock })}
+                      tabs={[
+                        ["map", <Workflow />],
+                        ["dialogue", <Table2 />],
+                        ["issues", <ShieldCheck />],
+                        ["flags", <Flag />],
+                      ]}
+                    >
+                      {(dock === "map" || dock === "dialogue") && (
+                        <Icon label={t("open")} run={() => switchPage(dock)}>
+                          <Maximize2 />
+                        </Icon>
                       )}
-                    </Suspense>
+                      <Icon label={t("close")} run={() => configure({ bottom: false })}>
+                        <X />
+                      </Icon>
+                    </Bar>
+                    <div className="dock-body">
+                      <Suspense fallback={<Spinner />}>
+                        {dock === "map" ? (
+                          graph(true)
+                        ) : dock === "dialogue" ? (
+                          grid(true)
+                        ) : (
+                          <Diagnostics project={project} {...checkActions} mode={dock} />
+                        )}
+                      </Suspense>
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
-          </div>
+                </>
+              )}
+            </div>
+          </VisibleRecord.Provider>
           {notesOpen && (
             <>
               {width > 990 && (
@@ -1490,6 +1616,61 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         <div className="busy">
           <Spinner aria-label={t("loading")} />
         </div>
+      )}
+      {navigationIndex && (
+        <Suspense
+          fallback={
+            <div className="busy">
+              <Spinner />
+            </div>
+          }
+        >
+          {showingPalette && (
+            <Navigator
+              project={project}
+              trail={navigation.state}
+              menus={menus}
+              initial={dialog}
+              data={books.data}
+              resolve={navigationIndex}
+              clear={navigation.clear}
+              mark={markHere}
+              close={close}
+              act={(key) => {
+                close()
+                doAction(key)
+              }}
+              open={navigate}
+            />
+          )}
+          {browsing &&
+            (books.data ? (
+              <Bookmarks
+                data={books.data}
+                add={dialog.target}
+                close={close}
+                shared={!desktop && !settings.user}
+                save={books.save}
+                reload={books.reload}
+                resolve={navigationIndex.resolve}
+                open={(target) => {
+                  const d = navigationIndex.resolve(target)
+                  if (d) navigate({ page: d.page, target }, d)
+                }}
+              />
+            ) : (
+              <Popup title={t("bookmarks")} close={close}>
+                {books.error ? (
+                  <>
+                    <p role="alert">{failure(t, books.error)}</p>
+                    <Button onPress={() => void books.reload().catch(() => {})}>{t("bmReload")}</Button>
+                  </>
+                ) : (
+                  <Spinner aria-label={t("loading")} />
+                )}
+              </Popup>
+            ))}
+        </Suspense>
       )}
       {(dialog === "search" || dialog === "replace") && (
         <Suspense
@@ -1694,6 +1875,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("tabHint"), "Tab"],
             [t("lineHint"), "Shift + Enter"],
             [t("block"), "Ctrl / ⌘ + 1–4"],
+            [t("navPalette"), "Ctrl / ⌘ + G"],
+            [t("navCommands"), "Ctrl / ⌘ + Shift + P"],
+            [t("navBack"), "Ctrl / ⌘ + ["],
+            [t("navForward"), "Ctrl / ⌘ + ]"],
+            [t("navBookmarkHere"), "Ctrl / ⌘ + Alt + B"],
             [t("projectSearch"), "Ctrl / ⌘ + K / F"],
             [t("replace"), "Ctrl / ⌘ + H"],
             [t("dock"), "Ctrl / ⌘ + J"],

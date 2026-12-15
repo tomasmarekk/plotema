@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import { useState, useEffect, useMemo } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
@@ -125,6 +126,7 @@ export function Chronology({
   const current =
     events.find((e) => e.id === selected) ??
     (list ? events[0] : (events.find((e) => e.start !== undefined) ?? events[0]))
+  useVisibleRecord("chronology", "event", current?.id)
   const unplaced = useMemo(
     () => [...index.events.values()].filter((e) => e.start === undefined).length,
     [index],

@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import { useContext, useMemo, useRef, useState, type CSSProperties } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
@@ -207,6 +208,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
   )
   const current = rows[index]
   const entry = current?.entry
+  useVisibleRecord("world", "entry", entry?.id)
   const page = Math.floor(index / pageSize)
   const center = useRef<HTMLDivElement>(null)
   function pick(id: string, openPanel = true) {

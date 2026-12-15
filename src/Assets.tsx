@@ -1,3 +1,4 @@
+import { useVisibleRecord } from "./useNavigation"
 import { useWorld } from "./WorldLinks"
 import { withoutWorldAsset } from "./worldModel"
 import { unlinkAudio } from "./timing"
@@ -265,6 +266,7 @@ export function AssetLibrary({
     [dialog, open] = useState<"upload" | "remove" | "rename">()
   const assets = project.assets ?? [],
     a = assets.find((a) => a.id === active) ?? assets[0]
+  useVisibleRecord("assets", "asset", a?.id)
   const [name, edit] = useState("")
   const patch = (patch: Partial<Asset>, key?: string) =>
     change({ ...project, assets: assets.map((v) => (v === a ? { ...v, ...patch } : v)) }, key)

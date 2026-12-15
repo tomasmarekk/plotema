@@ -524,6 +524,7 @@ export function example(): Project {
           const scene = scenes.find((s) => s.id === item.id)
           if (scene) scene.section = child.title
         }
+  scenes[0].shots = signalShots(scenes[0])
   return {
     outline,
     world: islandWorld(),
@@ -541,6 +542,100 @@ export function example(): Project {
     revision: 0,
     updatedAt: 0,
   }
+}
+
+export function signalShots(scene: Scene, images: string[] = []): NonNullable<Scene["shots"]> {
+  const panel = (id: string, line: number, durationMs: number, action: string, i: number) => ({
+    id,
+    action,
+    durationMs,
+    imageId: images[i],
+    lineId: scene.blocks[line]?.id,
+  })
+  return [
+    {
+      id: "tower",
+      title: "Across the shoals",
+      framing: "Extreme wide",
+      movement: "Locked off",
+      lens: "24 mm",
+      setup: "Cliff edge",
+      minutes: 35,
+      notes: "Time the sweep of the beam to the first sound of the receiver.",
+      castIds: [],
+      panels: [
+        panel(
+          "beam",
+          0,
+          2700,
+          "The light cuts through fog. Leave space on the left for the ship that never appears.",
+          0,
+        ),
+      ],
+    },
+    {
+      id: "needle",
+      title: "Carrier wave",
+      framing: "Insert",
+      movement: "Push in",
+      lens: "90 mm macro",
+      setup: "Radio desk",
+      minutes: 20,
+      notes: "Use the clean plate before misting the glass.",
+      castIds: [],
+      panels: [
+        panel("dial", 1, 2800, "The needle hits the stop. Let the mechanical buzz rise.", 1),
+        panel("signal", 2, 1900, "Hold on the meter as the voice breaks through.", 1),
+      ],
+    },
+    {
+      id: "listening",
+      title: "Recognition",
+      framing: "Close-up",
+      movement: "Slow push",
+      lens: "75 mm",
+      setup: "Window side",
+      minutes: 25,
+      notes: "Play the silence before Mara answers. Keep Eli out of frame.",
+      castIds: ["mara"],
+      panels: [
+        panel("listening-eye", 2, 4857, "Stay on the listener. The words register before she moves.", 2),
+        panel("silence", 3, 2190, "Her hand goes still. Catch the light in her eyes.", 2),
+      ],
+    },
+    {
+      id: "static",
+      title: "The pause",
+      framing: "Insert",
+      movement: "Static",
+      lens: "90 mm macro",
+      setup: "Radio desk",
+      minutes: 5,
+      notes: "Take a second pass with the lamp off.",
+      castIds: [],
+      panels: [panel("hiss", 5, 1300, "The needle drops. The desk falls into shadow.", 1)],
+    },
+    {
+      id: "warning",
+      title: "Keep the light on",
+      framing: "Wide",
+      movement: "Locked off",
+      lens: "24 mm",
+      setup: "Cliff edge",
+      minutes: 10,
+      notes: "Hold the outgoing frame for the dialogue choice.",
+      castIds: [],
+      panels: [
+        panel(
+          "night",
+          6,
+          5526,
+          "Outside, the light sweeps the water again. His last words carry over the sea.",
+          0,
+        ),
+      ],
+    },
+  ]
 }
 
 export function signalBreakdown(scenes: Scene[]) {

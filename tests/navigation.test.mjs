@@ -20,10 +20,11 @@ const page = (page) => ({ page })
 const line = (id, sceneId = "watch") => ({ page: "script", sceneId, target: point("block", id) })
 const byName = (a) => ({ id: a, title: a, detail: "" })
 test("each view has a single place and records with the same raw ID are distinct", () => {
-  assert.equal(pages.length, 19)
-  assert.equal(new Set(pages).size, 19)
+  assert.equal(pages.length, 20)
+  assert.equal(new Set(pages).size, 20)
   assert.ok(pages.includes("knowledge"))
   assert.ok(pages.includes("breakdown"))
+  assert.ok(pages.includes("storyboard"))
   const p = example()
   p.characters[0].id = "watch"
   const index = destinations(p, t)

@@ -1,4 +1,4 @@
-import type { Project } from "./model"
+import type { Panel, Project, Shot } from "./model"
 
 export type MergeConflict = {
   id: string
@@ -88,6 +88,34 @@ const isObject = (value: unknown): value is RecordValue =>
 const keyed = (items: unknown[]): items is { id: string }[] =>
   items.every((item) => isObject(item) && typeof item.id === "string")
 
+// Server snapshots and the panel editor may serialize properties in a
+// different order. Only changes in the edit itself should affect the review.
+export function samePanel(a: Panel, b?: Panel) {
+  return (
+    !!b &&
+    a.id === b.id &&
+    a.action === b.action &&
+    a.durationMs === b.durationMs &&
+    a.imageId === b.imageId &&
+    a.lineId === b.lineId
+  )
+}
+export function sameShotDetails(a: Shot, b?: Shot) {
+  return (
+    !!b &&
+    a.id === b.id &&
+    a.title === b.title &&
+    a.framing === b.framing &&
+    a.movement === b.movement &&
+    a.lens === b.lens &&
+    a.setup === b.setup &&
+    a.minutes === b.minutes &&
+    a.notes === b.notes &&
+    a.castIds.length === b.castIds.length &&
+    a.castIds.every((id, i) => id === b.castIds[i])
+  )
+}
+
 // Show both perspectives: what will change in the saved project, and what
 // will be different from the writer's unsent draft. Inputs share the same
 // paths as the Rust comparison so the inspector can label every change.
@@ -130,6 +158,23 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    // Rust merges the whole scene cut as one decision. Shot and panel IDs
+    // can recur in other scenes and never indicate a move across scenes.
+    if (path.length === 3 && path[0] === "scenes" && path[2] === "shots") {
+      const left = (a ?? []) as Shot[]
+      const right = (b ?? []) as Shot[]
+      if (
+        left.length !== right.length ||
+        left.some(
+          (shot, i) =>
+            !sameShotDetails(shot, right[i]) ||
+            shot.panels.length !== right[i].panels.length ||
+            shot.panels.some((panel, j) => !samePanel(panel, right[i].panels[j])),
+        )
+      )
+        add(path, left.length ? left : null, right.length ? right : null, "value")
+      return
+    }
     // A passage and its coordinates form a single choice in the Rust merge.
     if (path.length === 3 && path[0] === "breakdown" && path[2] === "anchor") {
       if (

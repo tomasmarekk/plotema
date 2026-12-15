@@ -4,7 +4,7 @@ import { knowledgeLabels } from "./knowledgeModel.ts"
 import { categoryLabel, statusLabels } from "./breakdownModel.ts"
 import { formatStoryTime, span } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
-import type { MergeConflict } from "./mergeModel"
+import { samePanel, sameShotDetails, type MergeConflict } from "./mergeModel.ts"
 import type {
   Asset,
   Beat,
@@ -14,6 +14,7 @@ import type {
   ProductionTag,
   Project,
   Scene,
+  Shot,
   TagAnchor,
   WorldKind,
   WorldLink,
@@ -121,6 +122,7 @@ const fields: Record<string, Key> = {
   summary: "synopsis",
   synopsis: "synopsis",
   notes: "notes",
+  shots: "storyboard",
   color: "color",
   kind: "type",
   startSceneId: "start",
@@ -534,6 +536,16 @@ function version(project: Project, t: Translate) {
         media(scene.assetIds, name)
         add("locations", scene.locationId, () => join(name, scene.pin && point(scene.pin.x, scene.pin.y)))
         scene.castIds?.forEach((c) => add("characters", c, () => join(name, t("sceneCast"))))
+        scene.shots?.forEach((shot, i) => {
+          const label = () => join(name, t("seShot") + " " + (i + 1), shot.title)
+          for (const id of shot.castIds) add("characters", id, label)
+          shot.panels.forEach((panel, j) => {
+            const caption = () => join(label(), t("sePanel") + " " + (j + 1), panel.action)
+            add("assets", panel.imageId, caption)
+            if (panel.lineId && blocks.get(panel.lineId)?.scene === scene)
+              add("blocks", panel.lineId, caption)
+          })
+        })
         scene.storylineIds?.forEach((a) => add("storylines", a, () => name))
         for (const b of scene.blocks) {
           add("assets", b.timing?.audioId, () => join(name, t("tmClip"), b.text))
@@ -927,6 +939,65 @@ function firstDifference(c: MergeConflict) {
     longest.findIndex((value, i) => lists.some((list) => list[i] !== value)),
   )
 }
+
+// Each side represents a complete cut. Keep it in playback order, including
+// late changes that a simple excerpt of the opening shots would hide.
+function boardSummary(shots: Shot[], sides: Shot[][], sceneId: string, v: Version, t: Translate) {
+  const rows: { s: number; p: number; changed: boolean }[] = []
+  for (const [s, shot] of shots.entries()) {
+    const peers = sides.map((other) => other[s])
+    const revised = peers.some((other) => !sameShotDetails(shot, other))
+    for (const [p, panel] of shot.panels.entries()) {
+      const changed = (p === 0 && revised) || peers.some((other) => !samePanel(panel, other?.panels[p]))
+      rows.push({ s, p, changed })
+    }
+  }
+  const selected = rows.filter((row) => row.changed).slice(0, 12)
+  if (selected.length < 12)
+    selected.push(...rows.filter((row) => !row.changed).slice(0, 12 - selected.length))
+  selected.sort((a, b) => a.s - b.s || a.p - b.p)
+  const lines = [join(t("sbShots") + " " + shots.length, t("sbPanels") + " " + rows.length)]
+  let prior = -1
+  for (const { s, p, changed } of selected) {
+    const shot = shots[s]
+    if (s !== prior) {
+      prior = s
+      const cast = shot.castIds.map((id) => clip(v.cast.get(id)?.name || t("sbMissingCast"), 80))
+      lines.push(
+        join(
+          t("seShot") + " " + (s + 1),
+          shot.title,
+          shot.framing && join(t("seFraming"), shot.framing),
+          shot.movement && join(t("seMovement"), shot.movement),
+          shot.lens && join(t("seLens"), shot.lens),
+          shot.setup && join(t("seSetup"), shot.setup),
+          join(t("seMinutes"), String(shot.minutes)),
+          cast.length ? join(t("seCast"), cast.join(", ")) : "",
+          shot.notes && join(t("seNotes"), changed ? shot.notes : clip(shot.notes)),
+        ),
+      )
+    }
+    const panel = shot.panels[p]
+    const pos = panel.lineId && v.blocks.get(panel.lineId)
+    const cue =
+      pos && pos.scene.id === sceneId
+        ? join(t("tmCue") + " " + (pos.index + 1), v.blockCaption(pos.scene.blocks[pos.index]))
+        : panel.lineId
+          ? t("sbMissingLine")
+          : ""
+    lines.push(
+      join(
+        t("sePanel") + " " + (p + 1),
+        panel.durationMs + " ms",
+        changed ? panel.action : clip(panel.action),
+        panel.imageId ? (v.assets.get(panel.imageId)?.name ?? t("sbMissingImage")) : "",
+        cue,
+      ),
+    )
+  }
+  if (rows.length > selected.length) lines.push("… +" + (rows.length - selected.length))
+  return lines.join("\n")
+}
 function render(
   c: MergeConflict,
   p: Path,
@@ -976,6 +1047,12 @@ function render(
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (collection === "scenes" && field === "shots" && Array.isArray(value)) {
+      const sides = [c.base, c.local, c.latest]
+        .map((side) => (Array.isArray(side) ? side : (side as Scene | null)?.shots))
+        .filter(Array.isArray)
+      return boardSummary(value, sides, id, v, t)
+    }
     if (area === "elements" && typeof value === "string") {
       if (field === "category") return categoryLabel(value, t)
       if (field === "status" && Object.hasOwn(statusLabels, value))
@@ -1180,6 +1257,11 @@ function render(
 
 function assetFor(p: Path, value: unknown, v: Version) {
   if (value == null || p.sub === "values" || p.detail === "values" || p.area === "lineFields") return
+  if (p.area === "scenes" && p.sub === "shots" && Array.isArray(value)) {
+    const ids = new Set((value as Shot[]).flatMap((shot) => shot.panels.map((panel) => panel.imageId)))
+    ids.delete(undefined)
+    if (ids.size === 1) return v.assets.get([...ids][0]!)
+  }
   if (p.area === "assets" && p.id !== "$order") return v.assets.get(p.id)
   if (p.key === "$pins" && p.area === "locations") return v.assets.get(v.locations.get(p.id)?.mapId ?? "")
   if (p.key === "assetIds" && Array.isArray(value) && value.length === 1) return v.assets.get(value[0])

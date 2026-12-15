@@ -14,6 +14,7 @@ import {
   Brain,
   Tags,
   SlidersHorizontal,
+  Clapperboard,
   FileCog,
   Printer,
   SeparatorHorizontal,
@@ -77,6 +78,7 @@ const symbols = {
   transition: AlignRight,
 }
 export type ScriptAction =
+  | "storyboard"
   | "bdSceneTitle"
   | "bdTagLine"
   | "beAddScene"
@@ -511,6 +513,7 @@ export function Script({
                         { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
                         ...(alternates?.items ?? []),
                         { id: "history", label: t("revLine"), icon: <History /> },
+                        { id: "storyboard", label: t("storyboard"), icon: <Clapperboard /> },
                         { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
                         {
                           id: "pageBreak",
@@ -539,6 +542,7 @@ export function Script({
                           command(id, b.id)
                         else if (id === "alternates") alternates?.open(b.id)
                         else if (id === "history") lineHistory(b.id)
+                        else if (id === "storyboard") command("storyboard", b.id)
                         else if (id === "timing") showTiming(b.id)
                         else if (id === "pageBreak")
                           patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })

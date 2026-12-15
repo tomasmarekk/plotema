@@ -15,7 +15,7 @@ import {
   Unlink,
   Upload,
 } from "lucide-react"
-import { type Asset, type Project } from "./model"
+import { number, sceneLabel, type Asset, type Project } from "./model"
 import { useT } from "./i18n"
 import { Icon, Popup, Field, Menu } from "./ui"
 import { mediaUrl, mimeTypes, uploadMedia } from "./media"
@@ -30,29 +30,37 @@ type Attachment = {
 }
 const image = (a: Asset) => a.mime.startsWith("image/")
 export function AssetMedia({ asset, className = "" }: { asset?: Asset; className?: string }) {
+  const t = useT()
+  // A cut replaces the old frame immediately, even before passive effect cleanup.
+  return asset?.hash ? (
+    <MediaSource key={asset.hash} asset={asset} className={className} />
+  ) : (
+    <small>{t("mediaMissing")}</small>
+  )
+}
+function MediaSource({ asset, className }: { asset: Asset; className: string }) {
   const [url, set] = useState(""),
     [error, fail] = useState(false)
   const t = useT(),
-    hash = asset?.hash
+    hash = asset.hash
   useEffect(() => {
     let active = true,
       source = ""
-    set("")
-    fail(false)
-    if (!hash) return
     mediaUrl(hash)
       .then((value) => {
         source = value
         if (active) set(value)
         else URL.revokeObjectURL(value)
       })
-      .catch(() => fail(true))
+      .catch(() => {
+        if (active) fail(true)
+      })
     return () => {
       active = false
       if (source) URL.revokeObjectURL(source)
     }
   }, [hash])
-  if (!asset || error) return <small>{t("mediaMissing")}</small>
+  if (error) return <small>{t("mediaMissing")}</small>
   if (!url) return <Spinner size="sm" />
   return image(asset) ? (
     <img src={url} alt={asset.name} className={className} draggable={false} onError={() => fail(true)} />
@@ -239,7 +247,22 @@ export function withoutAsset(p: Project, id: string): Project {
       mapId: l.mapId === id ? undefined : l.mapId,
     })),
     scenes: p.scenes.map((s) => {
-      const next = unlinkAudio(s, id)
+      let next = unlinkAudio(s, id)
+      if (s.shots?.some((shot) => shot.panels.some((panel) => panel.imageId === id))) {
+        next = {
+          ...next,
+          shots: s.shots.map((shot) =>
+            shot.panels.some((panel) => panel.imageId === id)
+              ? {
+                  ...shot,
+                  panels: shot.panels.map((panel) =>
+                    panel.imageId === id ? { ...panel, imageId: undefined } : panel,
+                  ),
+                }
+              : shot,
+          ),
+        }
+      }
       return s.assetIds?.includes(id) ? { ...next, assetIds: omit(s.assetIds) } : next
     }),
   }
@@ -250,12 +273,14 @@ export function AssetLibrary({
   project,
   change,
   timing,
+  storyboard,
   go,
   cast,
   location,
 }: {
   initial?: string
   timing: (sceneId: string, blockId: string) => void
+  storyboard: (sceneId: string, shotId: string, panelId: string) => void
   go: (id: string) => void
   cast: (id: string) => void
   location: (id: string) => void
@@ -263,6 +288,7 @@ export function AssetLibrary({
   const t = useT()
   const { open: visit } = useWorld()
   const [active, pick] = useState(initial ?? ""),
+    [visible, expand] = useState(40),
     [dialog, open] = useState<"upload" | "remove" | "rename">()
   const assets = project.assets ?? [],
     a = assets.find((a) => a.id === active) ?? assets[0]
@@ -281,6 +307,22 @@ export function AssetLibrary({
         ...project.scenes.flatMap((s) => {
           const first = s.blocks.find((b) => b.timing?.audioId === a.id)
           return first ? [{ name: s.title, run: () => timing(s.id, first.id), type: t("timing") }] : []
+        }),
+        ...project.scenes.flatMap((s, sceneIndex) => {
+          const uses: { type: string; name: string; run: () => void }[] = []
+          s.shots?.forEach((shot, i) => {
+            shot.panels.forEach((panel, j) => {
+              if (panel.imageId === a.id)
+                uses.push({
+                  type: t("storyboard"),
+                  name: [number(i) + "." + number(j), sceneLabel(s, sceneIndex), s.title, shot.title]
+                    .filter(Boolean)
+                    .join(" · "),
+                  run: () => storyboard(s.id, shot.id, panel.id),
+                })
+            })
+          })
+          return uses
         }),
         ...(project.world?.entries
           .filter((e) => e.assetIds.includes(a.id))
@@ -302,7 +344,14 @@ export function AssetLibrary({
             {t("addAsset")}
           </Button>
         </div>
-        <AssetList assets={assets} select={(a) => pick(a.id)} selected={a?.id} />
+        <AssetList
+          assets={assets}
+          select={(a) => {
+            pick(a.id)
+            expand(40)
+          }}
+          selected={a?.id}
+        />
       </aside>
       {!a ? (
         <div className="media-empty">
@@ -354,13 +403,20 @@ export function AssetLibrary({
             <h3>
               {t("usage")} · {links.length}
             </h3>
-            {links.map(({ name, type, run }, i) => (
+            {links.slice(0, visible).map(({ name, type, run }, i) => (
               <Button size="sm" variant="ghost" key={i} onPress={run}>
                 <small>{type}</small>
-                <span className="ellipsis">{name}</span>
+                <span className="ellipsis" title={name}>
+                  {name}
+                </span>
                 <ArrowUpRight />
               </Button>
             ))}
+            {links.length > visible && (
+              <Button size="sm" variant="tertiary" onPress={() => expand(visible + 40)}>
+                +{links.length - visible}
+              </Button>
+            )}
             <small>SHA-256</small>
             <code>{a.hash}</code>
           </aside>

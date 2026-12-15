@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { mergeContext } from "../src/mergeContext.ts"
 import { resultChanges } from "../src/mergeModel.ts"
-import { makeProject, makeScene, makeChoice } from "../src/model.ts"
+import { makeProject, makeScene, makeChoice, splitScene } from "../src/model.ts"
 
 const t = (key) => key
 const conflict = (path, base, local, latest, kind = "value", editable = false) => ({
@@ -68,6 +68,134 @@ function project() {
   ]
   return p
 }
+
+function boardProject() {
+  const p = project()
+  p.assets = [
+    { id: "frame-a", name: "Harbour light", mime: "image/png" },
+    { id: "frame-b", name: "Distant light", mime: "image/png" },
+  ]
+  p.scenes[0].shots = [
+    {
+      id: "shot-id",
+      title: "Listener",
+      framing: "Profile",
+      movement: "Track right",
+      lens: "40 mm",
+      setup: "Jetty",
+      minutes: 0,
+      notes: "Hold for sound.",
+      castIds: ["actor"],
+      panels: [
+        { id: "panel-id", action: "A glint.", durationMs: 1350, imageId: "frame-a", lineId: "reply" },
+        { id: "other-panel", action: "Rae turns.", durationMs: 650 },
+      ],
+    },
+  ]
+  return p
+}
+
+test("the complete cut is one decision with per-side camera, cue, cast, action and image context", () => {
+  const base = boardProject()
+  const local = structuredClone(base)
+  const latest = structuredClone(base)
+  local.scenes[0].shots[0].panels[0].durationMs = 1780
+  local.scenes[0].shots[0].castIds.push("pilot")
+  latest.scenes[0].shots[0].panels[0].imageId = "frame-b"
+  latest.scenes[0].shots[0].panels.reverse()
+  const path = ["scenes", "dock", "shots"]
+  const changes = resultChanges(local, latest)
+  assert.deepEqual(
+    changes.map((c) => c.path),
+    [path],
+  )
+  assert.equal(changes[0].editable, false)
+  const show = mergeContext(base, local, latest, t)
+  const view = show(conflict(path, base.scenes[0].shots, local.scenes[0].shots, latest.scenes[0].shots))
+  assert.equal(view.field, "storyboard")
+  assert.equal(view.sceneId, "dock")
+  assert.match(view.title, /Pier/)
+  assert.match(view.base, /Listener.*Profile.*Track right.*40 mm.*Jetty.*seMinutes · 0.*Rae.*Hold for sound/)
+  assert.match(view.local, /Rae, Jules/)
+  assert.match(view.local, /sePanel 1.*1780 ms.*A glint.*Harbour light.*tmCue 3.*Jules.*Hear that/)
+  assert.match(view.latest, /sePanel 1.*Rae turns[\s\S]*sePanel 2.*1350 ms.*Distant light/)
+  assert.doesNotMatch(view.local, /shot-id|panel-id|reply|frame-a/)
+  assert.equal(view.baseAsset, base.assets[0])
+  assert.equal(view.latestAsset, latest.assets[1])
+  assert.match(
+    show(conflict(["assets", "frame-a", "$references"], base.assets[0], local.assets[0], null, "dependency"))
+      .local,
+    /Pier.*seShot 1.*Listener.*sePanel 1.*A glint/,
+  )
+  assert.match(
+    show(conflict(["scenes", "dock", "$references"], base.scenes[0], local.scenes[0], null, "dependency"))
+      .local,
+    /storyboard.*sbPanels 2/,
+  )
+})
+
+test("splitting a scene retains the original storyboard and flags moved cues, absent cast and lost art", () => {
+  const base = boardProject()
+  const local = structuredClone(splitScene(base, "dock", "call", "The interruption"))
+  assert.deepEqual(local.scenes[0].shots, base.scenes[0].shots)
+  assert.equal(local.scenes[1].shots, undefined)
+  assert.equal(local.scenes[1].blocks[1].id, "reply")
+  local.assets = []
+  local.characters = local.characters.filter((c) => c.id !== "actor")
+  const view = mergeContext(
+    base,
+    local,
+    base,
+    t,
+  )(conflict(["scenes", "dock", "shots"], base.scenes[0].shots, local.scenes[0].shots, null))
+  for (const key of ["sbMissingImage", "sbMissingLine", "sbMissingCast"])
+    assert.match(view.local, new RegExp(key))
+  assert.doesNotMatch(view.local, /Hear that|frame-a|actor/)
+  assert.equal(view.localAsset, undefined)
+  assert.equal(view.latest, "")
+})
+
+test("local panel IDs and object key order do not imply moves or edits, empty tracks compare like absent ones", () => {
+  const base = boardProject()
+  base.scenes[1].shots = structuredClone(base.scenes[0].shots)
+  const next = structuredClone(base)
+  const shot = next.scenes[0].shots[0]
+  shot.panels[0] = Object.fromEntries(Object.entries(shot.panels[0]).reverse())
+  assert.deepEqual(resultChanges(base, next), [])
+  next.scenes[1].shots = []
+  const [change] = resultChanges(base, next)
+  assert.deepEqual(change.path, ["scenes", "city", "shots"])
+  assert.equal(change.latest, null)
+  const empty = structuredClone(next)
+  delete empty.scenes[1].shots
+  assert.deepEqual(resultChanges(empty, next), [])
+})
+
+test("the cut comparison includes late edits in separate shots and bounds unchanged context", () => {
+  const base = boardProject()
+  const s = base.scenes[0].shots[0]
+  s.panels = Array.from({ length: 100 }, (_, i) => ({
+    id: "frame-" + i,
+    action: "View " + i,
+    durationMs: 1500,
+  }))
+  base.scenes[0].shots.push({
+    ...s,
+    id: "last",
+    title: "Closing",
+    panels: [{ id: "end", action: "Horn.", durationMs: 200 }],
+  })
+  const next = structuredClone(base)
+  next.scenes[0].shots[0].panels[91].action = "The key falls."
+  next.scenes[0].shots[1].notes = "Let the silence play out."
+  const [change] = resultChanges(base, next)
+  const view = mergeContext(base, base, next, t)(change)
+  assert.match(view.local, /sePanel 92.*View 91/)
+  assert.match(view.latest, /sePanel 92.*The key falls/)
+  assert.match(view.latest, /seShot 2.*Let the silence play out/)
+  assert.match(view.latest, /… \+89/)
+  assert.equal((view.latest.match(/sePanel /g) ?? []).length, 12)
+})
 
 function knowledgeProject() {
   const p = project()

@@ -285,6 +285,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [person, setPerson] = useState(""),
     [story, setStory] = useState(""),
     [location, setLocation] = useState("")
+  const [boardSeed, seedBoard] = useState<{ sceneId: string; panelId: string }>()
   const [breakdownSeed, seedBreakdown] = useState<{ sceneId: string; blockId?: string }>()
   const [knowledgeSeed, setKnowledgeSeed] = useState<{ person?: string; fact?: string; blockId?: string }>()
   const showCast = (id: string) => {
@@ -415,6 +416,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
   }
   useEffect(() => {
+    if (page !== "storyboard") seedBoard(undefined)
     if (page !== "breakdown") seedBreakdown(undefined)
     if (page !== "knowledge") setKnowledgeSeed(undefined)
     if (page !== "chronology") {
@@ -471,6 +473,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     switch (action) {
       case "beAddScene":
         setDialog({ kind: "productionTag", anchor: { sceneId: scene.id } })
+        break
+      case "storyboard":
+        if (target) choose(scene.id, target)
+        switchPage("storyboard")
         break
       case "bdSceneTitle":
       case "bdTagLine": {
@@ -888,9 +894,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       ? project.outline
         ? { kind: "group", targetId: currentGroup.group.id }
         : undefined
-      : ["script", "map", "timing", "dialogue", "structure", "cards"].includes(page)
+      : ["script", "map", "storyboard", "timing", "dialogue", "structure", "cards"].includes(page)
         ? (page === "script" && !!blockId && selected === blockId) ||
-          (["timing", "dialogue"].includes(page) && !!selected)
+          (["storyboard", "timing", "dialogue"].includes(page) && !!selected)
           ? { kind: "block", targetId: selected }
           : { kind: "scene", targetId: scene.id }
         : undefined
@@ -1606,8 +1612,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         settings={deliveryOptions}
                         update={configureDelivery}
                       />
-                    ) : page === "timing" ? (
+                    ) : page === "timing" || page === "storyboard" ? (
                       <SceneTiming
+                        board={page === "storyboard"}
+                        initialPanel={boardSeed?.sceneId === scene.id ? boardSeed.panelId : undefined}
+                        mode={(board, id) => {
+                          if (id) choose(scene.id, id)
+                          switchPage(board ? "storyboard" : "timing")
+                        }}
                         {...{ project, scene, selected, choose, go, change }}
                         suspended={!!dialog || !!playing || busy || reading !== undefined || !!issue}
                       />
@@ -1736,6 +1748,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         key={jumpTo?.serial}
                         initial={found?.kind === "asset" ? found.id : undefined}
                         project={project}
+                        storyboard={(s, _shot, panelId) => {
+                          choose(s)
+                          seedBoard({ sceneId: s, panelId })
+                          switchPage("storyboard")
+                        }}
                         timing={(s, b) => {
                           choose(s, b)
                           switchPage("timing")
@@ -2411,6 +2428,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               scenes: scenes.map((s) => ({
                 ...s,
                 castIds: s.castIds?.filter((cid) => cid !== id),
+                shots: s.shots?.map((shot) =>
+                  shot.castIds.includes(id)
+                    ? { ...shot, castIds: shot.castIds.filter((c) => c !== id) }
+                    : shot,
+                ),
                 blocks: s.blocks.map((b) => ({
                   ...b,
                   speaker: b.speaker === id ? "" : b.speaker,

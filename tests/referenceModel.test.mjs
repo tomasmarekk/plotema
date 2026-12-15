@@ -583,3 +583,19 @@ test("reference limits flag overflow only when distinct links or media actually 
   assert.deepEqual(result.context.assets, p.assets.slice(0, 64))
   assert.equal(result.context.truncated, true)
 })
+
+test("picture references link both ways and orphaned IDs never displace a valid image", () => {
+  const p = story()
+  const bay = p.scenes[1]
+  bay.shots = [
+    {
+      castIds: ["ash"],
+      panels: [...Array.from({ length: 300 }, (_, i) => ({ imageId: "lost" + i })), { imageId: "other" }],
+    },
+  ]
+  const board = read(p, "scene", "bay")
+  assert.ok(links(board, "character").includes("ash"))
+  assert.ok(links(board, "asset").includes("other"))
+  assert.ok(links(read(p, "asset", "other"), "scene").includes("bay"))
+  assert.ok(links(read(p, "character", "ash"), "scene").includes("bay"))
+})

@@ -244,6 +244,15 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       for (const c of scene.choices) choiceLinks(c)
       links("character", scene.castIds)
       links("asset", scene.assetIds)
+      if (scene.shots?.length) {
+        const cast = new Set(p.characters.map((c) => c.id))
+        const assets = new Set(p.assets?.map((a) => a.id))
+        for (const shot of scene.shots) {
+          for (const who of shot.castIds) if (cast.has(who)) link("character", who)
+          for (const panel of shot.panels)
+            if (panel.imageId && assets.has(panel.imageId)) link("asset", panel.imageId)
+        }
+      }
       if ((p.facts?.length || p.breakdown?.length) && kind !== "choice") {
         const ids = new Set(kind === "block" ? [id] : scene.blocks.map((b) => b.id))
         for (const tag of p.breakdown ?? []) {
@@ -306,7 +315,11 @@ export function liveReference(p: Project, target: Target): ReferenceData {
           link("character", r.from === id ? r.to : r.from)
         }
       for (const s of p.scenes)
-        if (s.castIds?.includes(id) || s.blocks.some((b) => b.speaker === id || b.meta?.listener === id))
+        if (
+          s.castIds?.includes(id) ||
+          s.shots?.some((shot) => shot.castIds.includes(id)) ||
+          s.blocks.some((b) => b.speaker === id || b.meta?.listener === id)
+        )
           link("scene", s)
       for (const e of p.events ?? []) if (e.characterIds.includes(id)) link("event", e)
       for (const o of p.objectives ?? []) if (o.characterId === id) link("objective", o)
@@ -343,7 +356,12 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       record = p.assets?.find(match) ?? null
       if (!record) break
       for (const s of p.scenes)
-        if (s.assetIds?.includes(id) || s.blocks.some((b) => b.timing?.audioId === id)) link("scene", s)
+        if (
+          s.assetIds?.includes(id) ||
+          s.shots?.some((shot) => shot.panels.some((panel) => panel.imageId === id)) ||
+          s.blocks.some((b) => b.timing?.audioId === id)
+        )
+          link("scene", s)
       for (const c of p.characters)
         if (c.profile?.portrait === id || c.profile?.assetIds?.includes(id)) link("character", c)
       for (const l of p.locations ?? []) if (l.mapId === id || l.assetIds?.includes(id)) link("location", l)

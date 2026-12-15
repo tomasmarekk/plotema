@@ -1,5 +1,6 @@
 import {
   CalendarRange,
+  Clapperboard,
   Brain,
   Tags,
   Columns3,
@@ -37,6 +38,7 @@ export const viewIcons = {
   locations: <MapPinned />,
   dialogue: <Table2 />,
   breakdown: <Tags />,
+  storyboard: <Clapperboard />,
   timing: <SlidersHorizontal />,
   recordings: <AudioLines />,
   assets: <Images />,

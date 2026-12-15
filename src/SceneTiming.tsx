@@ -2,6 +2,8 @@ import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, mem
 import { Button, ComboBox, Input, ListBox, Spinner, Tabs } from "@heroui/react"
 import {
   Captions,
+  PanelsTopLeft,
+  SlidersHorizontal,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +31,8 @@ import { TimingTracks } from "./TimingTracks"
 import { useTimingAudio } from "./TimingAudio"
 import { SubtitleExport } from "./SubtitleExport"
 import "./sceneTiming.css"
+import { pictureTrack } from "./pictureTrack"
+import { Storyboard } from "./Storyboard"
 
 type Props = {
   project: Project
@@ -37,6 +41,9 @@ type Props = {
   choose: (id: string, b?: string) => void
   go: (id: string, b?: string) => void
   change: (next: Project, key?: string) => void
+  board: boolean
+  initialPanel?: string
+  mode: (board: boolean, lineId?: string) => void
   suspended: boolean
 }
 
@@ -98,17 +105,26 @@ export function SceneTiming(props: Props) {
   const options = useMemo(() => subtitleLocales(project.scenes), [project.scenes])
   const locale = options.includes(language) ? language : ""
   return (
-    <section className="tc" aria-label={t("tmTitle")}>
+    <section className="tc" aria-label={t(props.board ? "sbTitle" : "tmTitle")}>
       <div className="tc-head row">
         <strong className="row">
           <Clapperboard size={16} />
-          {t("tmTitle")}
+          {t(props.board ? "sbTitle" : "tmTitle")}
         </strong>
         <SceneSelector scenes={project.scenes} scene={scene} choose={choose} />
         <Icon label={t("returnScript")} run={() => go(scene.id, selected)}>
           <CornerUpLeft />
         </Icon>
         <span className="spacer" />
+        <Button
+          size="sm"
+          variant="tertiary"
+          aria-label={t(props.board ? "timing" : "storyboard")}
+          onPress={() => props.mode(!props.board)}
+        >
+          {props.board ? <SlidersHorizontal /> : <PanelsTopLeft />}
+          <span>{t(props.board ? "timing" : "storyboard")}</span>
+        </Button>
         {options.length > 0 && (
           <Menu
             label={t("tmSubtitleTrack")}
@@ -127,7 +143,7 @@ export function SceneTiming(props: Props) {
         </Button>
       </div>
       <Clock
-        key={scene.id}
+        key={JSON.stringify([scene.id, props.board])}
         {...props}
         locale={locale}
         limit={limit}
@@ -160,7 +176,7 @@ function Clock(props: ClockProps) {
     return () => {
       active = false
     }
-  }, [scene, locale, project.assets, project.characters])
+  }, [scene.id, scene.blocks, locale, project.characters])
   const aligned = useMemo(
     () =>
       data &&
@@ -180,18 +196,27 @@ function Clock(props: ClockProps) {
         <Spinner aria-label={t("loading")} />
       </div>
     )
-  if (!data.plan.cues.length)
+  if (!props.board && !data.plan.cues.length)
     return (
       <div className="tc-empty">
         <p>{t("emptyScene")}</p>
         <Button onPress={() => go(scene.id)}>{t("returnScript")}</Button>
       </div>
     )
-  return <Playback {...props} plan={data.plan} pending={scene !== data.scene || locale !== data.locale} />
+  return (
+    <Playback
+      {...props}
+      plan={data.plan}
+      pending={scene.blocks !== data.scene.blocks || locale !== data.locale}
+    />
+  )
 }
 
 type PlaybackProps = ClockProps & { plan: TimingPlan; pending: boolean }
 function Playback({
+  board,
+  initialPanel,
+  mode,
   project,
   scene,
   selected,
@@ -209,8 +234,16 @@ function Playback({
   const indices = useMemo(() => new Map(rows.map((r) => [r.cue.lineId, r.i])), [rows])
   const findActive = useMemo(() => indexTimes(plan.cues), [plan])
   const current = rows[indices.get(selected) ?? 0],
-    cue = current.cue
-  const [clock, seekTo] = useState(cue.startMs)
+    cue = current?.cue
+  const track = useMemo(() => pictureTrack(board ? (scene.shots ?? []) : []), [board, scene.shots])
+  const duration = Math.max(plan.durationMs, track.duration)
+  const [clock, seekTo] = useState(() =>
+    board
+      ? (track.byId.get(initialPanel ?? "")?.start ??
+        track.frames.find((f) => f.panel.lineId === selected)?.start ??
+        0)
+      : cue.startMs,
+  )
   const [target, setTarget] = useState<string>()
   const jump = target === undefined ? undefined : parseClock(target)
   const [running, run] = useState(false),
@@ -221,10 +254,11 @@ function Playback({
   const [height, setHeight] = useState(0)
   const body = useRef<HTMLDivElement>(null)
   const [relative, split] = useState(0.39)
-  const position = Math.min(clock, plan.durationMs)
+  const position = Math.min(clock, duration)
+  const panel = track.at(position)
   const playing = running && !suspended && !pending
-  const start = loop === "tmLoopCue" ? cue.startMs : 0,
-    end = loop === "tmLoopCue" ? cue.endMs : plan.durationMs
+  const start = loop === "tmLoopCue" && cue ? cue.startMs : 0,
+    end = loop === "tmLoopCue" && cue ? cue.endMs : duration
   const elapsed = useRef(position)
   const active = findActive(position)
   const playError = useTimingAudio(project, scene, plan, playing, position, muted, speed)
@@ -232,25 +266,28 @@ function Playback({
   const pause = useCallback(() => run(false), [])
   const seek = useCallback(
     (ms: number) => {
-      const next = Math.max(0, Math.min(plan.durationMs, Math.round(ms)))
+      const next = Math.max(0, Math.min(duration, Math.round(ms)))
       elapsed.current = next
       seekTo(next)
     },
-    [plan.durationMs],
+    [duration],
   )
   useLayoutEffect(() => {
     if (suspended || pending) pause()
   }, [suspended, pending, pause])
   useLayoutEffect(() => {
-    if (old.current.plan !== plan || old.current.cue.lineId !== cue.lineId) {
+    if (old.current.plan !== plan || old.current.cue?.lineId !== cue?.lineId) {
       const prior = old.current.cue
       pause()
-      if (prior.lineId !== cue.lineId || prior.startMs !== cue.startMs || prior.endMs !== cue.endMs)
+      if (
+        !board &&
+        (prior.lineId !== cue.lineId || prior.startMs !== cue.startMs || prior.endMs !== cue.endMs)
+      )
         seek(cue.startMs)
       else seek(elapsed.current)
     }
     old.current = { cue, plan }
-  }, [plan, cue, seek, pause])
+  }, [plan, cue, seek, pause, board])
   useEffect(() => {
     if (!playing) return
     const base = performance.now(),
@@ -278,6 +315,7 @@ function Playback({
     }
   }, [playing, start, end, speed, loop, seek, pause])
   function toggle() {
+    if (!end) return
     if (playing) {
       pause()
       return
@@ -296,7 +334,7 @@ function Playback({
     [indices, plan, choose, scene.id, pause, seek],
   )
   const open = useCallback((id: string) => go(scene.id, id), [go, scene.id])
-  const openSelected = useCallback(() => open(cue.lineId), [open, cue.lineId])
+  const openSelected = useCallback(() => open(cue.lineId), [open, cue?.lineId])
   const edit = useCallback(
     (id: string, patch: Partial<Timing>) => {
       const index = indices.get(id)
@@ -312,7 +350,7 @@ function Playback({
     },
     [indices, project, scene, change, pause],
   )
-  const editCurrent = useCallback((patch: Partial<Timing>) => edit(cue.lineId, patch), [edit, cue.lineId])
+  const editCurrent = useCallback((patch: Partial<Timing>) => edit(cue.lineId, patch), [edit, cue?.lineId])
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       if (
@@ -344,7 +382,8 @@ function Playback({
     return () => document.removeEventListener("keydown", handle)
   }, [suspended, pending, playing, start, end, seek, pause])
   useLayoutEffect(() => {
-    const el = body.current!
+    const el = body.current
+    if (!el) return
     const resize = () => setHeight(el.clientHeight)
     resize()
     const observer = new ResizeObserver(resize)
@@ -358,9 +397,153 @@ function Playback({
   const tracksHeight = Math.round(Math.max(103, Math.min(height - 180, Math.max(167, relative * height))))
   const lanes = body.current
   const step = (delta: number) => {
+    if (board) {
+      const f = track.frames[(panel?.index ?? 0) + delta]
+      if (f) {
+        pause()
+        seek(f.start)
+      }
+      return
+    }
     const next = rows[current.i + delta]
     if (next) select(next.cue.lineId)
   }
+  const transport = (
+    <>
+      {" "}
+      <div className="tc-transport row">
+        <div className="tc-display row">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="tc-position"
+            aria-label={t("tmGo")}
+            onPress={() => {
+              pause()
+              setTarget(formatClock(position))
+            }}
+          >
+            <time>{formatClock(position)}</time>
+          </Button>
+          <span>/</span>
+          <time>{formatClock(duration)}</time>
+          {pending && <Spinner size="sm" />}
+        </div>
+        <div className="tc-play row">
+          <Icon
+            label={t("tmBack")}
+            run={() => {
+              pause()
+              seek(start)
+            }}
+          >
+            <Rewind />
+          </Icon>
+          <Icon
+            label={t(board ? "sbPrev" : "tmPrev")}
+            run={() => step(-1)}
+            disabled={board ? !panel?.index : current.i === 0}
+          >
+            <SkipBack />
+          </Icon>
+          <Button
+            className="tc-toggle"
+            size="sm"
+            isIconOnly
+            isDisabled={pending || !duration}
+            aria-label={t(playing ? "tmPause" : "play")}
+            onPress={toggle}
+          >
+            {playing ? <Pause /> : <Play />}
+          </Button>
+          <Icon
+            label={t(board ? "sbNext" : "tmNext")}
+            run={() => step(1)}
+            disabled={
+              board ? !panel || panel.index === track.frames.length - 1 : current.i === rows.length - 1
+            }
+          >
+            <SkipForward />
+          </Icon>
+          <Menu
+            style={"tc-loop" + (loop === "tmLoopOff" ? "" : " chosen")}
+            label={t(loop)}
+            items={(board ? ["tmLoopOff", "tmLoop"] : ["tmLoopOff", "tmLoop", "tmLoopCue"]).map((id) => ({
+              id,
+              label: t(id as Key),
+            }))}
+            select={(id) => cycle(id as typeof loop)}
+          >
+            {loop === "tmLoopCue" ? <Repeat1 /> : <Repeat />}
+          </Menu>
+        </div>
+        <div className="tc-controls row">
+          {playError && (
+            <small role="alert" className="tc-warn">
+              {t("tmAudioError")}
+            </small>
+          )}
+          <Menu
+            label={t("tmSpeed")}
+            style="tc-speed"
+            items={[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => ({ id: String(n), label: n + "×" }))}
+            select={(v) => rate(Number(v))}
+          >
+            {speed}× <ChevronDown />
+          </Menu>
+          <Icon label={t(muted ? "tmUnmute" : "tmMute")} run={() => mute(!muted)}>
+            {muted ? <VolumeX /> : <Volume2 />}
+          </Icon>
+        </div>
+      </div>
+      {target !== undefined && (
+        <Popup
+          title={t("tmGo")}
+          close={() => setTarget(undefined)}
+          button={t("tmGo")}
+          disabled={jump === undefined || jump > duration}
+          submit={() => {
+            if (jump !== undefined && jump <= duration) {
+              seek(jump)
+              setTarget(undefined)
+            }
+          }}
+        >
+          <Input
+            aria-label={t("tmGo")}
+            autoFocus
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            maxLength={24}
+          />
+          <small>00:00.000 — {formatClock(duration)}</small>
+        </Popup>
+      )}{" "}
+    </>
+  )
+  if (board)
+    return (
+      <Storyboard
+        {...{
+          project,
+          scene,
+          selected,
+          track,
+          plan,
+          position,
+          playing,
+          change,
+          go,
+          mode,
+          pause,
+          seek,
+          transport,
+          active,
+          rows,
+        }}
+      />
+    )
   return (
     <div ref={body} className="tc-deck" data-pane={pane}>
       <Tabs className="tc-panes" selectedKey={pane} onSelectionChange={(id) => show(id as Key)}>
@@ -424,78 +607,7 @@ function Playback({
             )
         }}
       />
-      <div className="tc-transport row">
-        <div className="tc-display row">
-          <Button
-            size="sm"
-            variant="ghost"
-            className="tc-position"
-            aria-label={t("tmGo")}
-            onPress={() => {
-              pause()
-              setTarget(formatClock(position))
-            }}
-          >
-            <time>{formatClock(position)}</time>
-          </Button>
-          <span>/</span>
-          <time>{formatClock(plan.durationMs)}</time>
-          {pending && <Spinner size="sm" />}
-        </div>
-        <div className="tc-play row">
-          <Icon
-            label={t("tmBack")}
-            run={() => {
-              pause()
-              seek(start)
-            }}
-          >
-            <Rewind />
-          </Icon>
-          <Icon label={t("tmPrev")} run={() => step(-1)} disabled={current.i === 0}>
-            <SkipBack />
-          </Icon>
-          <Button
-            className="tc-toggle"
-            size="sm"
-            isIconOnly
-            isDisabled={pending}
-            aria-label={t(playing ? "tmPause" : "play")}
-            onPress={toggle}
-          >
-            {playing ? <Pause /> : <Play />}
-          </Button>
-          <Icon label={t("tmNext")} run={() => step(1)} disabled={current.i === rows.length - 1}>
-            <SkipForward />
-          </Icon>
-          <Menu
-            style={"tc-loop" + (loop === "tmLoopOff" ? "" : " chosen")}
-            label={t(loop)}
-            items={["tmLoopOff", "tmLoop", "tmLoopCue"].map((id) => ({ id, label: t(id as Key) }))}
-            select={(id) => cycle(id as typeof loop)}
-          >
-            {loop === "tmLoopCue" ? <Repeat1 /> : <Repeat />}
-          </Menu>
-        </div>
-        <div className="tc-controls row">
-          {playError && (
-            <small role="alert" className="tc-warn">
-              {t("tmAudioError")}
-            </small>
-          )}
-          <Menu
-            label={t("tmSpeed")}
-            style="tc-speed"
-            items={[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => ({ id: String(n), label: n + "×" }))}
-            select={(v) => rate(Number(v))}
-          >
-            {speed}× <ChevronDown />
-          </Menu>
-          <Icon label={t(muted ? "tmUnmute" : "tmMute")} run={() => mute(!muted)}>
-            {muted ? <VolumeX /> : <Volume2 />}
-          </Icon>
-        </div>
-      </div>
+      {transport}
       <div className="tc-tracks" style={{ height: tracksHeight }}>
         <TimingTracks
           scene={scene}
@@ -513,30 +625,6 @@ function Playback({
           pause={pause}
         />
       </div>
-      {target !== undefined && (
-        <Popup
-          title={t("tmGo")}
-          close={() => setTarget(undefined)}
-          button={t("tmGo")}
-          disabled={jump === undefined || jump > plan.durationMs}
-          submit={() => {
-            if (jump !== undefined && jump <= plan.durationMs) {
-              seek(jump)
-              setTarget(undefined)
-            }
-          }}
-        >
-          <Input
-            aria-label={t("tmGo")}
-            autoFocus
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-            onFocus={(e) => e.target.select()}
-            maxLength={24}
-          />
-          <small>00:00.000 — {formatClock(plan.durationMs)}</small>
-        </Popup>
-      )}
     </div>
   )
 }

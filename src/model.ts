@@ -251,7 +251,27 @@ export interface Choice {
   condition: string
   effect: string
 }
+export type Panel = {
+  id: string
+  action: string
+  durationMs: number
+  imageId?: string
+  lineId?: string
+}
+export type Shot = {
+  id: string
+  title: string
+  framing: string
+  movement: string
+  lens: string
+  setup: string
+  minutes: number
+  notes: string
+  castIds: string[]
+  panels: Panel[]
+}
 export interface Scene {
+  shots?: Shot[]
   productionNumber?: string
   omitted?: boolean
   pageBreakBefore?: boolean
@@ -341,6 +361,7 @@ export type Page =
   | "delivery"
   | "chronology"
   | "timing"
+  | "storyboard"
   | "recordings"
   | "world"
   | "variables"

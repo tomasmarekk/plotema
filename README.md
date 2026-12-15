@@ -455,9 +455,20 @@ Page locks follow surviving scenes and paragraphs in script order. Check the pre
 
 The archive lives in the workspace database. Back up the database to keep issued layouts. Exchanging a project file transfers the script without its edition archive. Keep a copy of the exported PDF when you need the exact original file.
 
+## Renaming a character
+
+Open **Edit → Rename character** from a dialogue line to start with its speaker, or choose **Rename character** on a profile in **Characters**. Enter the **New display name**. For a credit change alone, choose **Change linked credits only**. Speaker labels and cast lists follow the same character ID. Actor, speaker and listener assignments stay intact.
+
+1. Select **Keep the old name as an alias** if you still use it for speaker lookup. Use **Add spelling** for short forms or nicknames. For example, enter `LEA VALE` for the credit, set **Replace with** beside `Mara Vale` to `Lea Vale` for prose and add `Mara` → `Lea`. Leave a replacement blank to check that spelling without changing it. You can review up to 24 spellings, each up to 256 UTF-8 bytes.
+2. Choose **Find mentions**. The longest spelling at a given position wins, and replacements are never searched again. Turn off **Whole words** for names embedded in unspaced text. You can also keep the display name and check an old nickname.
+3. Check shared names and aliases in context. Filter by spelling, scene, speaker or text. **Select filtered matches** covers all matching pages. Check **Selected only** before choosing **Review changes**. Translations are read-only.
+4. Compare **Before** and **After**, then **Apply changes** to save one revision. **Undo** reverses the rename and wording edits together.
+
+Replacement text inherits emphasis shared by the entire match. Changing dialogue, direction or the immediately preceding parenthetical can send final lines and translations back to **In review** and recorded lines to **Pickup**. Check affected translations in **Localization** and tagged passages in **Breakdown**. Existing tags retain their original quotes. Previously issued recording packets and review documents can still show the old name.
+
 ## Reconciling imported characters
 
-A script may credit the same role as `Dana Vale`, `Dana (O.S.)` and `Station 14`. If one record simply needs a different name, edit its name in **Characters**. If only a few lines have the wrong speaker, use **F2** on each line in **Script** to choose the right speaker. A merge treats the selected records as one identity across the whole project.
+A script may credit the same role as `Dana Vale`, `Dana (O.S.)` and `Station 14`. To change a single record's name and review mentions in the script, [rename the character](#renaming-a-character). If only a few lines have the wrong speaker, use **F2** on each line in **Script** to choose the right speaker. A merge treats the selected records as one identity across the whole project.
 
 1. Open the character to keep and choose **Merge characters** below the roster. To look for repeated names and aliases throughout the project, open **Cast breakdown → Merge characters**. **Entire cast** lets you start from a different character.
 2. Select up to 100 additional records. Compare IDs, actor credits and line counts. Use **Keep instead** to change the surviving identity. Name matches, short names, delivery cues and similar spellings are suggestions. Roles may share an actor or a name for story reasons.

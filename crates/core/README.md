@@ -25,6 +25,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `cardPlanDelete` | `id`, `planId`, `version` | `null` |
 | `projectSearch` | Active project `id`, `revision`, `query`, optional `project` draft, `offset`, `limit` and `selection` | Page of occurrences with total and area counts |
 | `projectReplace` | Same `id`, `revision`, optional `project`, `query` including `replacement`, and required `selection` | Validated unsaved `project`, count of occurrences `changed` and count of changed `fields` |
+| `castNameScan` | Active project `id`, `revision`, character and [spelling options](#renaming-a-character) | Original fields with matches, alias and collision information |
+| `castNamePreview` | Scan payload plus `ordinals` | Validated candidate `project`, empty `fields` and the same alias and collision information |
+| `castNameApply` | Same payload as `castNamePreview` | Saved project with one attributed revision |
 | `mergePreview` | Unsaved `project`, optional `latestRevision` and `resolutions` | Read-only three-way proposal with `revision`, `conflicts`, `notices`, `problem` and `result` |
 | `mergeApply` | Same unsaved `project`, reviewed `latestRevision` and all required `resolutions` | Validated saved project |
 | `validate` | `project` | `null` if the complete project meets model constraints. Leaves storage unchanged. |
@@ -193,6 +196,32 @@ Each hit identifies the item with `area`, `kind`, `id`, `field`, `ordinal`, `tit
 With both `selection` and `query.replacement`, each preview hit also includes `rewrittenBefore` and `rewrittenAfter`. These excerpts show up to 90 Unicode scalars on either side of the proposed replacement. They include the effects of all selected changes in the same field, even those on other pages. Unselected text stays intact. The original excerpts and offsets remain available for comparison. The preview does not materialize the full rewritten field. `projectReplace` validates the complete draft before returning it.
 
 Search-specific failures return an `error` value of `empty`, `pattern`, `limit`, `selection` or `invalid`. Query work is bounded by the compiled expression size, 192 MiB of searchable text including repeated references, 96 MiB of possible repeated scanning and two million candidate matches. The resulting project must pass full validation including the 8 MiB serialized size limit. No partial draft is returned on failure. See the [query tests](tests/search.rs) and [field coverage](tests/search_fields.rs).
+
+## Renaming a character
+
+All three commands require editor access to an active project and the exact saved revision. Send the following payload to `castNameScan`. All fields are required. The server reads the project from storage.
+
+```json
+{
+  "id": "harbor",
+  "revision": 8,
+  "characterId": "mara",
+  "name": "Lea Vale",
+  "keepAlias": true,
+  "sensitive": false,
+  "wholeWords": true,
+  "adaptCase": true,
+  "forms": [{"from": "Mara Vale", "to": "Lea Vale"}, {"from": "Mara", "to": "Lea"}]
+}
+```
+
+1. Read `collisions` (other characters whose names or aliases match the proposed name), `sharedForms` (zero-based spelling indices used by other characters) and `aliasAdded`. Collisions return character IDs and leave identities separate. Keeping the former name requires it to fit a single alias.
+2. Flatten `fields[].matches[]` in response order, numbering every occurrence from zero **before** filtering. Each field has `area`, `kind`, `id`, `field`, original `text` and optional `sceneId`, `parentId`, `blockKind` and `locale`. Each match gives a zero-based `form` index, UTF-16 range `[start, end)` and literal `replacement`. Translations and unchanged matches count toward numbering but cannot be selected.
+3. Add `ordinals` in strictly increasing order, for example `[0, 3]` for the first and fourth matches. Call `castNamePreview`, then send the identical payload to `castNameApply` after review. Each call recomputes matches. Rescan after changing any option or on `conflict`. Empty `forms` and `ordinals` allow a display-only rename. Keeping the current name allows wording-only edits. A no-op or invalid selection fails without saving.
+
+Up to 24 trimmed, single-line `from` and `to` pairs are allowed, each string 1–256 UTF-8 bytes. The display name accepts 1–1,024 bytes. Set `to` equal to `from` for reference only. Source spellings must be unique after NFC normalization and optional Unicode simple case folding. Whole words protect compound names and allow possessive suffixes. The earliest match wins, then the longest at that position. Replacements never trigger more matches. `adaptCase` preserves uniform upper or lower case.
+
+The [field allowlist](src/search/cast_name.rs) covers script paragraphs, directions, choice labels, scene and outline prose, profile and story descriptions, relationships, objectives, facts and translations. The entire scan is limited to 100,000 matches and 8 MiB of proposed replacement text, even for a small selection. Script replacements inherit common emphasis. Changed performance context can reopen approvals and mark pickups. IDs, assignments, production tags, translated wording, breakdown anchors and issued packets stay intact. See the [integration tests](tests/cast_name.rs).
 
 ## Cast presence
 

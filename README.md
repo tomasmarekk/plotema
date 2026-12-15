@@ -400,6 +400,24 @@ Use **Export subtitles** for the selected scene, or **Read → Export → Export
 
 The player supports up to 16 simultaneous audio cues and displays up to 32 simultaneous paragraphs. Waveforms are available for decodable clips up to five minutes long. Playback timing depends on the device and media loading. Check exported subtitles against the final recording. A portable project includes both the timing and its linked media.
 
+## Cutting a storyboard
+
+Open **Storyboard** from **Go to**, **Timing** or the menu beside a script paragraph. In a new copy of **The Last Signal**, choose **The Night Watch**. On the picture track, jump to `00:07.400`. Eli is speaking while the shot **Recognition** stays on Mara. The sample uses written panels. Add your own images to preview an animatic.
+
+A shot groups the camera settings, people in frame, setup, estimated crew minutes and production notes. A panel describes one timed part of that shot. A shot can span several lines, and several panels can refer to the same line. Crew time is counted once per shot.
+
+1. Choose **New shot** to start with a blank setup or reuse camera settings. Set the framing, movement and lens, add the people on screen and describe the action. Select an existing image or upload one. A script link and an image are both optional.
+2. **Draft from cues** appends one shot per selected line. It distributes gaps and overlapping lines across consecutive panels. Review the resulting cuts, especially when people speak at once. Existing shots stay in place.
+3. Scrub the picture track or use **Go to time**. Drag a panel's right edge to change its duration and move later panels with it. With the track focused, Left and Right select panels. Hold Shift to change the current duration by 100 ms. Home and End jump to the beginning and end. Zoom in to separate narrow panels.
+4. **Split at playhead** divides a panel within its shot. In **Shot actions**, use **Start a new shot here** to turn a panel boundary into a cut. Joining shots keeps all panels and the first shot's metadata. Use Undo to restore the previous arrangement.
+5. The animatic plays until both picture and script finish. If sound runs longer, the player holds the last panel. To move a cut onto a linked line, choose **Align cut to cue start** when both adjacent panels can keep a valid duration. Cutting picture leaves dialogue, audio offsets and subtitle timing unchanged.
+
+Use **Shot list → Group by setup** to review coverage together. The original shot numbers and in and out times stay visible. The CSV has one row per panel and uses scene-local shot and panel IDs. Print the HTML boards from a browser. Reports include names, cast, action and camera details. Dialogue is excluded. Enable private notes and embedded images separately. Embedded images are limited to 48 MiB of source data, counting repeated placements.
+
+The current scene export includes an explicitly opened omitted scene. The project export skips omitted scenes unless you opt in. A scene supports 1,000 shots and 3,000 panels. A panel lasts between one millisecond and one hour.
+
+When a script line disappears or moves to another scene, the panel remains in the original cut. Use **Check links** to locate it and **Edit shot and panel** to choose a new line. Deleting a library image detaches it from panels. A portable project carries the edit and linked media. If two editors change the same scene's picture track, review both versions and choose the cut to keep when merging.
+
 ## Preparing a recording session
 
 Open **Recording** and choose a speaker, or select lines in **Dialogue** and use **Prepare recording**. A session covers one speaker and one language. For translated sessions only approved translations are eligible. Use a public title and role name that the recipient may see. The internal draft name stays in the workspace.

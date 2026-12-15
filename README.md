@@ -690,6 +690,33 @@ With `--check`, the compiler prints the JSON report on standard output. Otherwis
 
 See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration, variable overrides and saved sessions. Saves can only resume against identical package bytes. Keep the editable project separately for future revisions.
 
+## Workspace backups
+
+On desktop, open **File → Workspace backups** or use **Workspace backups** in Projects. A `.plotema-backup` contains all saved projects, including archived projects, their history, uploaded media, comments, recording takes and private drafts stored in this workspace. Changes still in an open form or an unfinished recording are outside the snapshot. Device preferences and backup schedules stay on the original device.
+
+**Keep backups private.** They are unencrypted. Choose protected storage on a separate drive and keep an offline copy. Allow space for both the snapshot and the archive during creation, and another database image in temporary storage during verification. Only open backups from trusted sources.
+
+### Make and check a backup
+
+1. Choose **Back up now**. Give the backup a new filename. The default name uses UTC. Existing files are never replaced.
+2. Review the date, size and counts in the confirmation. Save the SHA-256 value separately if you need to identify the original snapshot later. It covers the archive header fields and database image, so a checksum over the entire file will differ.
+3. Use **Check a backup** to verify a file again. Compare the digest against your own record. The check covers the archive, database integrity and current project heads. It cannot prove who made the backup. Rehearse a restore and check important older revisions and recordings too.
+
+### Schedule automatic copies
+
+Choose **Set up automatic backups**, select an interval of 15 minutes, 1 hour, 6 hours or 24 hours, choose 3, 7, 14 or 30 copies, then **Choose backup folder**. Plotema creates its own subfolder and makes the first backup. While the app is open, it checks for saved changes on that schedule. The first due check after a restart may make a new copy even without edits. Use **Run now** to force another copy.
+
+After a successful backup, Plotema retires older tracked copies beyond your limit. Manual backups stay separate. If the drive disconnects, reconnect it and use **Run now**. Choosing another folder starts a new history and leaves the previous files in place. You can still check those files individually. **Edit schedule → Turn off automatic backups** leaves existing copies on disk.
+
+### Recover into a separate window
+
+1. Choose a history entry or **Check a backup**. This option is also available on the desktop startup error screen if the original database cannot open.
+2. Verify the details and choose **Restore a copy**. Pick a private parent directory. Plotema creates a new `Plotema Recovery …` folder, leaving your open workspace untouched.
+3. Choose **Open this copy**. The **Recovered workspace** indicator identifies the new window. Edits there belong to the copy and its schedule starts off. To return to it later, choose **Open a recovered folder** and select that folder. Keep its hidden marker with the database.
+4. To bring just one recovered project into the original workspace, export it as a `.plotema` file from the recovered window and import it in the original window. Keep the recovered workspace for the full revision history.
+
+Use a matching Plotema release when recovering. For a hosted workspace, the administrator runs [plotema-backup on the database host](docs/hosting.md#backup-and-recovery). Web accounts cannot download or restore an entire workspace. The desktop app refuses to restore workspaces with managed access.
+
 ## Working copies and handoffs
 
 | Format | What travels |
@@ -701,7 +728,7 @@ See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration
 | CSV | Production data, cast reports or a translation batch. Review returned translations against source IDs and context before applying. |
 | Actor brief | A text file containing the selected public fields and the character's own dialogue. Check the preview for story spoilers. |
 
-A project export includes only the current revision. Preserve a [database backup](docs/hosting.md) for complete history. The database is unencrypted. Uploaded media remains available to older revisions after removal from the current project. There is no automatic garbage collection. Keep workspace and project files private unless you intend to share their full contents.
+A project export includes only the current revision. Preserve a [workspace backup](#workspace-backups) for complete history. The database is unencrypted. Uploaded media remains available to older revisions after removal from the current project. There is no automatic garbage collection. Keep workspace and project files private unless you intend to share their full contents.
 
 The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,000 script blocks and choices combined, 8 MiB of project JSON, 6 MiB per media file and 128 MiB of media per portable bundle. Supported image and audio types are PNG, JPEG, WebP, MP3, WAV and Ogg. Decoding depends on the platform. For model constraints, boolean flag syntax, diagnostic bounds, CSV columns and importer behavior, see the [Rust core contract](crates/core/README.md).
 

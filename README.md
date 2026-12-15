@@ -114,6 +114,20 @@ In either multi-scene view, use the bar arrows or **Alt+Page Up** and **Alt+Page
 
 These preferences apply across projects on this device. Resume saves only scene and paragraph IDs and selection positions locally for each project and named account. People sharing a login and browser profile share that position. Resume follows a moved paragraph by ID. If you delete it, the selection is lost. Turning resume off clears the current project’s saved position. The open tab can still remember the scene.
 
+## Writing along a playable path
+
+To revise a conversation in the order someone will hear it, choose **Play** and take the decisions leading to it. Select **Edit path in script**. The manuscript opens on the latest visit, with earlier scenes above it. For example, in **The Last Signal**, take **Answer the call**, **Continue**, **Ask Eli about the light** and **Cut the power**. The path skips the logbook scenes and ends in **Black Water**.
+
+You can also open a recorded path with the pencil and page icon in **Story tests**, or use **Script view → Write a path from here** to start with just the current scene and default values. Opening a test retains its original start and overrides. The editor checks whether the decisions still lead to the recorded scenes. Run the test itself to compare the full baseline, including variable changes and objective progress.
+
+- Use the arrows above the script or **Alt+Page Up** and **Alt+Page Down** in a paragraph to move one visit at a time. The counter shows the visit in this path. Printed scene numbers still follow the script. Returning to a scene gives it another position in the path. **Edits apply to all visits** and to every other branch that uses this scene.
+- Select the path name or a connector between scenes. Search by visit, scene or decision. Select a visit to see the choices available at that point. A lock marks a choice that cannot be taken with that history. Use the pencil to change its rules or **Add choice** to write a new branch.
+- **Next scene** follows the current decision. **Follow** takes a different one and replaces the rest of the path. **End path here** trims later visits. **Restore original path** brings back the route you opened. None of these actions removes scenes or changes a saved test. The normal script undo history covers changes to the scenes and choices themselves.
+- **Play to here** replays the decisions to that visit. Use **Back to script** to resume writing or **Edit path in script** to bring a new playthrough into the editor. To keep a route for another session, choose **Save as test** in the player.
+- If a decision disappears, moves, becomes locked or leads somewhere different, playback stops before that decision. Later scenes remain available for editing. Choose **Last playable step** to inspect the break. Fix the rule, undo the edit or follow another choice. If the starting scene has changed, open a fresh path.
+
+The path is temporary. **Leave path** restores your previous script view. Opening a scene outside the path, opening a scene collection or leaving the project also closes it.
+
 ## Revising a selection of scenes
 
 Use **View → Scene collections** to read and edit scenes together in outline order. You can also start from **Script view**, a character sheet or a storyline. The last two fill in the character or storyline for you.

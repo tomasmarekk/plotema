@@ -66,6 +66,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
+| `scriptPath` | `project`, `route`, `scenes`, `visit` | Last playable visit, first interruption and the choice menu at a visit |
 | `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
 | `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
@@ -949,6 +950,14 @@ Every selected line must still match its original words and speaker, with no cha
 A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
+
+## Checking a script path
+
+`scriptPath` checks a draft against a fixed sequence of visits. It requires project editing access and does not write a revision. Pass `project`, a `route` with the same four fields used by story tests, the expected scene IDs in `scenes` and a zero-based `visit`. Include the starting scene and every repeat. The scene list must have exactly one more entry than `route.path`, with up to 100,000 decisions. An empty start uses the project's current entry.
+
+- `through` is the index of the last visit reached through the expected choices. Each step checks the choice ID, source, requirements and destination before applying its effects.
+- `stop` is null on success. A changed or missing starting scene returns `start`, `through: -1` and a null menu. Otherwise the first failed decision at `route.path[through]` yields `missing`, `moved`, `locked` or `redirected`. Invalid initial overrides on a matching start fail validation.
+- `menu.visit` is the requested visit or the last playable one if the interruption comes earlier. The menu exposes `available`, `blocked` and `values` as in `play`. The cost of returning a menu is independent of the number of earlier visits to the same decision. Use `play` with the corresponding prefix to inspect the journal. Use story tests to compare saved outcomes.
 
 ## Choice conditions
 

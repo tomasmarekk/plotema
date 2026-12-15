@@ -95,15 +95,17 @@ fn guards_apply_atomically_and_distinguish_blocked_from_an_ending() {
 fn effects_clamp_and_any_mode_still_requires_the_legacy_flag() {
     let mut pkg = package();
     let route = &mut pkg["scenes"][0]["choices"][0];
-    route["condition"] = json!("  Čas.1  ");
-    route["effect"] = json!("!Čas.1");
+    route["condition"] = json!("  Δelta.1  ");
+    route["effect"] = json!("!Δelta.1");
     route["logic"]["mode"] = json!("any");
     route["logic"]["tests"] = json!([{"variable":"charge","op":"le","value":2},{"variable":"charge","op":"ge","value":4}]);
     route["logic"]["effects"][1]["value"] = json!(-1000000);
     let story = read(&pkg).unwrap();
     let mut p = story.start();
     assert_eq!(p.status(), "blocked");
-    p.set_flag("Čas.1", true).unwrap();
+    assert!(p.set_flag("δelta.1", true).is_err());
+    assert_eq!(p.status(), "blocked");
+    p.set_flag("Δelta.1", true).unwrap();
     p.set_variable("charge", 3).unwrap();
     assert!(!p.can_choose("light"));
     p.set_variable("charge", 4).unwrap();
@@ -116,7 +118,7 @@ fn effects_clamp_and_any_mode_still_requires_the_legacy_flag() {
     pkg["scenes"][0]["choices"][0]["logic"]["effects"][1]["value"] = json!(1000000);
     let story = read(&pkg).unwrap();
     let mut p = story.start();
-    p.set_flag("Čas.1", true).unwrap();
+    p.set_flag("Δelta.1", true).unwrap();
     p.choose("light").unwrap();
     assert_eq!(p.values()["charge"], 5);
 }

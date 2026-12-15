@@ -3,6 +3,7 @@
 use crate::{
     Error::Invalid,
     Result,
+    emphasis::{Emphasis, runs},
     interchange::{check_size, csv_cell},
     model::{Block, Kind, MAX_BYTES, MAX_ID_BYTES, Project, Status, check_locale},
 };
@@ -61,7 +62,11 @@ pub(crate) struct Row {
     pub(crate) filename: String,
     pub(crate) scene: usize,
     pub(crate) cue: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) cue_emphasis: Vec<Emphasis>,
     pub(crate) text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) emphasis: Vec<Emphasis>,
     pub(crate) direction: String,
     pub(crate) listener: String,
     pub(crate) variant: String,
@@ -304,8 +309,8 @@ pub(crate) fn project(project: &Project, plan: &Plan) -> Result<Packet> {
             ));
         }
         let text = words(line.block, &plan.locale)?;
-        let cue = index
-            .cue(read)?
+        let cue_block = index.cue(read)?;
+        let cue = cue_block
             .map(|block| words(block, &plan.locale))
             .transpose()?
             .unwrap_or_default();
@@ -320,6 +325,17 @@ pub(crate) fn project(project: &Project, plan: &Plan) -> Result<Packet> {
             scene: line.number,
             cue: cue.into(),
             text: text.into(),
+            // Styling is part of the issued wording. Source offsets cannot
+            // describe a translation, even if it happens to have the same size.
+            emphasis: if plan.locale.is_empty() {
+                line.block.emphasis.clone()
+            } else {
+                Vec::new()
+            },
+            cue_emphasis: cue_block
+                .filter(|_| plan.locale.is_empty())
+                .map(|b| b.emphasis.clone())
+                .unwrap_or_default(),
             direction: read.direction.clone(),
             listener: read.listener.clone(),
             variant: read.variant.clone(),
@@ -483,6 +499,38 @@ impl fmt::Display for Esc<'_> {
     }
 }
 
+struct Styled<'a>(&'a str, &'a [Emphasis]);
+
+impl fmt::Display for Styled<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.1.is_empty() {
+            return Esc(self.0).fmt(out);
+        }
+        for (text, mark) in runs(self.0, self.1) {
+            if mark.bold {
+                out.write_str("<strong>")?;
+            }
+            if mark.italic {
+                out.write_str("<em>")?;
+            }
+            if mark.underline {
+                out.write_str("<u>")?;
+            }
+            write!(out, "{}", Esc(text))?;
+            if mark.underline {
+                out.write_str("</u>")?;
+            }
+            if mark.italic {
+                out.write_str("</em>")?;
+            }
+            if mark.bold {
+                out.write_str("</strong>")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 const STYLES: &str = r#"
 *{box-sizing:border-box}
 body{margin:0;color:#141e25;background:#edf0f2;font:11pt/1.45 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}
@@ -623,7 +671,7 @@ fn html(packet: &Packet) -> Result<String> {
                 out,
                 r#"<p class="note"><span class="label">Cue</span><bdi lang="{}">{}</bdi></p>"#,
                 Esc(lang),
-                Esc(&row.cue)
+                Styled(&row.cue, &row.cue_emphasis)
             )
             .unwrap();
         }
@@ -648,7 +696,7 @@ fn html(packet: &Packet) -> Result<String> {
             out,
             r#"</p><p class="words" dir="auto" lang="{}">{}</p><p class="file">{}</p></article>"#,
             Esc(lang),
-            Esc(&row.text),
+            Styled(&row.text, &row.emphasis),
             Esc(&row.filename)
         )
         .unwrap();
@@ -726,6 +774,53 @@ mod tests {
             "inTime":"","outTime":"","direction":"Softly.","listener":"Control"}]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn only_the_issued_source_wording_and_selected_cue_carry_styles() {
+        let mut source = script();
+        let mut plan = plan();
+        let unstyled = project(&source, &plan).unwrap();
+        let baseline = csv(&unstyled).unwrap();
+        let plain = serde_json::to_value(&unstyled).unwrap();
+        assert_eq!(serde_json::from_value::<Packet>(plain).unwrap(), unstyled);
+        source.scenes[1].blocks[1].emphasis = vec![Emphasis {
+            start: 4,
+            end: 9,
+            bold: true,
+            italic: true,
+            underline: true,
+        }];
+        source.scenes[0].blocks[0].emphasis = vec![Emphasis {
+            start: 7,
+            end: 12,
+            italic: true,
+            ..Emphasis::default()
+        }];
+        let issue = project(&source, &plan).unwrap();
+        let paper = html(&issue).unwrap();
+        assert!(paper.contains("All <strong><em><u>clear</u></em></strong>."));
+        assert!(paper.contains("Are we <em>clear</em>?"));
+        assert_eq!(csv(&issue).unwrap(), baseline);
+        assert!(
+            changes(&script(), &source, &plan)
+                .unwrap()
+                .values()
+                .all(Vec::is_empty)
+        );
+        plan.locale = "pt-BR".to_owned();
+        let translated = project(&source, &plan).unwrap();
+        assert!(
+            translated.reads[0].emphasis.is_empty() && translated.reads[0].cue_emphasis.is_empty()
+        );
+        assert!(html(&translated).unwrap().contains("Tudo certo."));
+        plan.locale.clear();
+        plan.reads[0].cue_id.clear();
+        source.scenes[1].blocks[1].text = "All <end>.".into();
+        let redacted = project(&source, &plan).unwrap();
+        assert!(redacted.reads[0].cue_emphasis.is_empty());
+        assert!(html(&redacted).unwrap().contains("<u>&lt;end&gt;</u>"));
+        assert_eq!(html(&issue).unwrap(), paper);
     }
 
     #[test]

@@ -475,6 +475,17 @@ Open **Edit → Rename character** from a dialogue line to start with its speake
 
 Replacement text inherits emphasis shared by the entire match. Changing dialogue, direction or the immediately preceding parenthetical can send final lines and translations back to **In review** and recorded lines to **Pickup**. Check affected translations in **Localization** and tagged passages in **Breakdown**. Existing tags retain their original quotes. Previously issued recording packets and review documents can still show the old name.
 
+## Tracking an object through a story
+
+A passenger can board a train by two routes. At the gate the conductor takes a pass. Only the longer route visits the ticket office. To check this handoff, create a **Boarding pass** entry in **World**, then open **Tools → World continuity**.
+
+1. Choose **New track**. Name it **Custody**, add **At the office**, **With the passenger** and **Collected**, then set the initial state to **At the office**. A state can link to a character, location or another world entry and carry a reference image. Use a second track for an independent property such as wear.
+2. In the script, select the pickup paragraph and choose **World at this line**. Add an event that changes the state to **With the passenger**. At the gate, set **Expected state** to **With the passenger** and **Next state** to **Collected**. Events on the same paragraph run in the displayed order. A check alone leaves the state untouched. An explicit next state applies even when the check fails.
+3. Compare **Script order** with **Playable paths**. Script order visits each included scene once. Playable paths start at the story entry, follow available choices and account for repeat visits. Select the gate event to compare a **Conflicting path** with a **Supporting path**. Open the last change to check the pickup in context, or use **Replay this path → Inspect world** to inspect states on that visit.
+4. To fix the story, add a pickup to the shortcut or change the scene so the pass is optional. Review **Needs attention** again. If a check stopped early, retry that track before drawing conclusions. A missing example on an incomplete check leaves that outcome unknown.
+
+Plotema checks the events you mark. It does not infer handoffs from prose. Moving a paragraph keeps its events attached. Removing it leaves the events available to reattach. Remove the tracks before deleting their owning entry. **Export continuity** includes the tracks matching the filters, identifiers, labels, check results and indicators for available examples. Script paragraphs, notes and images are omitted. Review the labels before sharing the file.
+
 ## Reusing a world across episodes
 
 Open the destination project and choose **Tools → World library**. The same command is available in **World** and **Locations**. Choose another active project you can edit in this workspace. The source stays unchanged. A copy has its own identity and can develop independently in a sequel, alternate timeline or adaptation.

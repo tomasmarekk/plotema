@@ -248,6 +248,39 @@ The result contains `project` and `characterIds` in selection order. After inspe
 
 Limits are 500 selected characters, 500 relationships, 128 MiB of distinct original media counted once per hash, and 8 MiB for the resulting serialized project. See the [transfer tests](tests/cast_copy.rs).
 
+## World continuity
+
+An optional `worldTracks` array belongs to the project. Each track refers to an existing world entry and has 1–64 states. For example, a track on a pass with an optional pickup might look like this.
+
+```json
+{
+  "id": "custody",
+  "entryId": "pass",
+  "title": "Custody",
+  "notes": "",
+  "initial": "office",
+  "states": [
+    { "id": "office", "label": "At the office" },
+    { "id": "held", "label": "With the passenger", "link": { "kind": "character", "target": "passenger" } },
+    { "id": "collected", "label": "Collected" }
+  ],
+  "events": [
+    { "id": "take", "blockId": "pickup", "next": "held", "note": "" },
+    { "id": "deliver", "blockId": "gate", "expected": "held", "next": "collected", "note": "" }
+  ]
+}
+```
+
+Track IDs, state IDs and event IDs must each be unique across the project within their own collection. State labels must be unique within the track after trimming and lowercasing. The optional state `link` targets a character, a location or another entry. An optional `assetId` references an existing image. Omit unused properties. The limits are 1,000 tracks, 10,000 states and 10,000 events per project, subject to the 8 MiB project limit. Track notes and event notes each allow 65,536 bytes.
+
+Events run in paragraph order with array order as the tie breaker. Each event checks `expected` against the current state and then applies `next` even after a mismatch. At least one of the two is required. An absent `blockId` leaves the event unplaced. These editorial checks never gate a choice. Runtime builds, reviewer projections and world library transfers exclude the tracks.
+
+- Call `worldContinuity` with `project`, `mode` and an optional `trackId`. Mode `outline` skips omitted scenes. Mode `paths` explores available choices from the entry scene with each track evaluated independently. The reply contains `complete`, `results` and `routes`. Each result identifies the track, event and scene, with an empty scene ID for a detached event. Possible issues are `unplaced`, `unreachable` and `mismatch`. The latter includes `actual`, the state observed on a failing visit.
+- The optional `success` and `failure` indexes can both be present. Index 0 is the empty route. Follow each `{parent, choice}` backward to 0 and reverse the collected choice IDs to replay the example in paths mode. An incomplete result preserves observations but cannot establish absence. Retry a single track with its own search budget.
+- Call `worldContinuityAt` with the same inputs and a `blockId`. In paths mode supply a `path` of choice IDs ending in that scene. Playback overrides `start`, `initial` and `initialValues` are optional. Omit playback inputs in outline mode. Each row in `rows` includes `trackId`, `before`, `after` and ordered `events` with `eventId`, `before`, `after` and `passed`. The optional `origin` on a row or event identifies the last actual change before it, by `eventId` and zero-based visit `step`. Prior visits to the same scene run through their final paragraph.
+
+See the [continuity tests](tests/world_continuity.rs) for guarded choices, cycles, unplaced events, permissions and revision handling.
+
 ## World library
 
 Call `worldCopySource` with `id` and the current `revision` of an active editable project. Optional `atRevision` reads an earlier saved version after checking the current head. The reply contains `id`, `revision` of the returned snapshot, `title`, `world` with `templates` and `entries`, `locations`, referenced `assets` and a list of external `targets` with `kind`, `target` and `name`. It includes labels for linked characters, scenes, storylines and variables. Text and assets may be sensitive.

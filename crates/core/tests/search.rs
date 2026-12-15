@@ -1,0 +1,499 @@
+use plotema_core::{Account, Role, Store};
+use serde_json::{Value, json};
+
+fn project(text: &str) -> Value {
+    json!({"id":"p","revision":0,"updatedAt":0,"title":"Harbor","characters":[
+        {"id":"pilot","name":"Oak","description":"An expert navigator.","color":"#3f4e5a"}
+    ],"scenes":[
+        {"id":"dock","title":"The dock","heading":"","synopsis":"","notes":"Oak","status":"final",
+        "blocks":[{"id":"cue","kind":"parenthetical","text":"quietly","speaker":""},
+            {"id":"reply","kind":"dialogue","text":text,"speaker":"pilot","meta":{"voice":"recorded",
+              "translations":{"pt-BR":{"text":"Oak","status":"final"}}}}],
+        "choices":[{"id":"go","label":"Oak","condition":"","effect":"","target":"end"}]},
+        {"id":"end","title":"Destination","heading":"","synopsis":"","notes":"","status":"draft",
+        "blocks":[{"id":"after","kind":"action","speaker":"","text":"Oak"}],"choices":[]}
+    ]})
+}
+
+fn setup(text: &str) -> (Store, Value) {
+    let mut store = Store::open(":memory:").unwrap();
+    let saved = store
+        .call("save", json!({"project":project(text)}))
+        .unwrap();
+    (store, saved)
+}
+
+fn request(query: Value) -> Value {
+    json!({"id":"p","revision":1,"query":query})
+}
+fn search(db: &mut Store, query: Value) -> Value {
+    db.call("projectSearch", request(query)).unwrap()
+}
+fn selection(all: bool, ordinals: &[usize]) -> Value {
+    json!({"all":all,"ordinals":ordinals})
+}
+fn replacement(query: Value, all: bool, ordinals: &[usize]) -> Value {
+    let mut r = request(query);
+    r["selection"] = selection(all, ordinals);
+    r
+}
+
+#[test]
+fn literals_keep_exact_unicode_and_full_utf16_offsets() {
+    let (mut db, _) = setup("🎞️ Écho e\u{301}cho ÉCHO");
+    let mut query = json!({"text":"écho","areas":["script"]});
+    let result = search(&mut db, query.clone());
+    assert_eq!(result["total"], 2);
+    let hits = &result["hits"];
+    assert_eq!(hits[0]["match"], "Écho");
+    assert_eq!(hits[0]["start"], 4);
+    assert_eq!(hits[0]["end"], 8);
+    assert_eq!(hits[0]["before"], "🎞️ ");
+    assert_eq!(hits[1]["match"], "ÉCHO");
+    assert_eq!(hits[1]["start"], 15);
+    assert_eq!(hits[1]["end"], 19);
+    assert_eq!(hits[1]["after"], "");
+    query["sensitive"] = json!(true);
+    assert_eq!(search(&mut db, query.clone())["total"], 0);
+    query["text"] = json!("e\u{301}cho");
+    assert_eq!(search(&mut db, query)["total"], 1);
+}
+
+#[test]
+fn unicode_word_boundaries_respect_joined_words_and_overlapping_phrases() {
+    let (mut db, _) = setup("I can't. CAN, can-do; can2 canapé. xa a a. 👩‍💻");
+    let query = json!({"text":"can","words":true,"areas":["script"]});
+    assert_eq!(search(&mut db, query)["total"], 2);
+    let phrase = search(
+        &mut db,
+        json!({"text":"a a","words":true,"areas":["script"]}),
+    );
+    assert_eq!(phrase["total"], 1);
+    assert!(
+        phrase["hits"][0]["before"]
+            .as_str()
+            .unwrap()
+            .ends_with("xa ")
+    );
+    assert_eq!(
+        search(&mut db, json!({"text":"👩","words":true}))["total"],
+        0
+    );
+    assert_eq!(
+        search(&mut db, json!({"text":"👩‍💻","words":true}))["total"],
+        1
+    );
+}
+
+#[test]
+fn queries_count_other_areas_and_intersect_scenes_speakers_kinds_and_locales() {
+    let (mut db, _) = setup("Oak OAK");
+    let mut q = json!({"text":"oak","areas":["script"],"sceneIds":[],"kinds":[]});
+    let result = search(&mut db, q.clone());
+    assert_eq!(result["total"], 3);
+    assert_eq!(result["areas"]["script"], 3);
+    for area in [
+        "scenes",
+        "characters",
+        "translations",
+        "production",
+        "choices",
+    ] {
+        assert_eq!(result["areas"][area], 1, "{area}");
+    }
+    let first = &result["hits"][0];
+    assert_eq!(first["id"], "reply");
+    assert_eq!(first["sceneId"], "dock");
+    assert_eq!(first["title"], "The dock");
+    assert_eq!(first["blockKind"], "dialogue");
+    assert_eq!(first["detail"], "Oak");
+    assert_eq!(first["editable"], true);
+    q["speakerId"] = json!("pilot");
+    q["kinds"] = json!(["dialogue"]);
+    assert_eq!(search(&mut db, q.clone())["total"], 2);
+    q["sceneIds"] = json!(["end"]);
+    assert_eq!(search(&mut db, q.clone())["total"], 0);
+    q["sceneIds"] = json!(["dock"]);
+    q["areas"] = json!([]);
+    q["locale"] = json!("pt-br");
+    let only = search(&mut db, q.clone());
+    assert_eq!(only["total"], 1);
+    assert_eq!(only["hits"][0]["locale"], "pt-BR");
+    q["locale"] = json!("");
+    q["replacement"] = json!("");
+    let writable = search(&mut db, q);
+    assert_eq!(writable["total"], 3);
+    assert!(writable["areas"].get("production").is_none());
+}
+
+#[test]
+fn pages_and_filtered_preview_keep_ordinals_and_apply_to_the_same_occurrences() {
+    let (mut db, original) = setup("Oak Oak Oak Oak");
+    let q = json!({"text":"oak","areas":["script"],"replacement":"oak!"});
+    let mut page = request(q.clone());
+    page["offset"] = json!(2);
+    page["limit"] = json!(2);
+    let window = db.call("projectSearch", page.clone()).unwrap();
+    assert_eq!(window["total"], 5);
+    assert_eq!(window["hits"][0]["ordinal"], 2);
+    assert_eq!(window["hits"][1]["ordinal"], 3);
+    page["selection"] = selection(false, &[4, 0, 3]);
+    let selected = db.call("projectSearch", page).unwrap();
+    assert_eq!(selected["total"], 3);
+    assert_eq!(selected["areas"], json!({"script":3}));
+    assert_eq!(selected["hits"][0]["ordinal"], 4);
+    assert_eq!(selected["hits"][0]["id"], "after");
+    let include = db
+        .call("projectReplace", replacement(q.clone(), false, &[4, 0, 3]))
+        .unwrap();
+    let exclude = db
+        .call("projectReplace", replacement(q, true, &[2, 1]))
+        .unwrap();
+    assert_eq!(include, exclude);
+    assert_eq!(include["changed"], 3);
+    assert_eq!(include["fields"], 2);
+    let draft = &include["project"];
+    assert_eq!(draft["revision"], 1);
+    assert_eq!(draft["scenes"][0]["blocks"][1]["text"], "oak! Oak Oak oak!");
+    assert_eq!(draft["scenes"][1]["blocks"][0]["text"], "oak!");
+    let meta = &draft["scenes"][0]["blocks"][1]["meta"];
+    assert_eq!(meta["status"], "review");
+    assert_eq!(meta["voice"], "pickup");
+    assert_eq!(meta["translations"]["pt-BR"]["status"], "review");
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), original);
+    assert_eq!(
+        db.call("history", json!({"id":"p"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let saved = db.call("save", json!({"project":draft})).unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(saved["scenes"], draft["scenes"]);
+}
+
+#[test]
+fn regex_replacements_are_literal_and_deleting_a_cue_invalidates_the_next_recording() {
+    let (mut db, original) = setup("Gate 12 and Gate 8");
+    let q = json!({"text":r"Gate (\d+)","regex":true,"replacement":r"$1\x"});
+    let result = db
+        .call("projectReplace", replacement(q, true, &[]))
+        .unwrap();
+    assert_eq!(result["changed"], 2);
+    assert_eq!(result["fields"], 1);
+    assert_eq!(
+        result["project"]["scenes"][0]["blocks"][1]["text"],
+        r"$1\x and $1\x"
+    );
+    let same = json!({"text":"quietly","replacement":"quietly"});
+    let unchanged = db
+        .call("projectReplace", replacement(same, true, &[]))
+        .unwrap();
+    assert_eq!(
+        unchanged,
+        json!({"project":original,"changed":0,"fields":0})
+    );
+    let clear = json!({"text":"quietly","replacement":"","kinds":["parenthetical"]});
+    let cleared = db
+        .call("projectReplace", replacement(clear, true, &[]))
+        .unwrap();
+    let lines = &cleared["project"]["scenes"][0]["blocks"];
+    assert_eq!(lines[0]["text"], "");
+    assert_eq!(lines[1]["meta"]["voice"], "pickup");
+    assert_eq!(lines[1]["text"], "Gate 12 and Gate 8");
+}
+
+#[test]
+fn draft_uses_authenticated_head_while_stale_invalid_and_archived_requests_fail() {
+    let (mut db, mut draft) = setup("Stored");
+    draft["scenes"][0]["blocks"][1]["text"] = json!("Unsent");
+    let mut request = replacement(json!({"text":"Unsent","replacement":"New"}), true, &[]);
+    request["project"] = draft.clone();
+    assert_eq!(
+        db.call("projectSearch", request.clone()).unwrap()["total"],
+        1
+    );
+    let changed = db.call("projectReplace", request.clone()).unwrap();
+    assert_eq!(changed["project"]["scenes"][0]["blocks"][1]["text"], "New");
+    for pointer in ["/project/id", "/project/revision", "/project/scenes/0/id"] {
+        let mut bad = request.clone();
+        *bad.pointer_mut(pointer).unwrap() = if pointer.ends_with("revision") {
+            json!(2)
+        } else {
+            json!("end")
+        };
+        assert_eq!(
+            db.call("projectReplace", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    db.call("save", json!({"project":draft})).unwrap();
+    for action in ["projectSearch", "projectReplace"] {
+        assert_eq!(
+            db.call(action, request.clone()).unwrap_err().code(),
+            "conflict"
+        );
+    }
+    request.as_object_mut().unwrap().remove("project");
+    assert_eq!(
+        db.call("projectSearch", request.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    db.call("archive", json!({"id":"p","revision":2})).unwrap();
+    request["revision"] = json!(3);
+    assert_eq!(
+        db.call("projectReplace", request).unwrap_err().code(),
+        "not_found"
+    );
+}
+
+#[test]
+fn malformed_patterns_oversized_queries_and_invalid_selections_cannot_apply() {
+    let (mut db, original) = setup("Find me");
+    for pattern in [
+        "[",
+        "(?=x)",
+        "^",
+        "a*",
+        "a?",
+        "(?:go|)",
+        r"\b",
+        "^$",
+        "a{99999999}",
+    ] {
+        assert_eq!(
+            search(&mut db, json!({"text":pattern,"regex":true})),
+            json!({"error":"pattern"}),
+            "{pattern}"
+        );
+    }
+    for (q, error) in [
+        (json!({"text":""}), "empty"),
+        (json!({"text":"é".repeat(513)}), "limit"),
+        (json!({"text":"x","replacement":"z".repeat(8193)}), "limit"),
+        (json!({"text":"x","areas":["archive"]}), "invalid"),
+        (json!({"text":"x","kinds":["script"]}), "invalid"),
+        (json!({"text":"x","locale":"fr_FR"}), "invalid"),
+    ] {
+        assert_eq!(search(&mut db, q), json!({"error":error}));
+    }
+    let q = json!({"text":"Find","replacement":"X"});
+    for (all, picks) in [
+        (true, vec![0]),
+        (false, vec![]),
+        (false, vec![1]),
+        (true, vec![0, 0]),
+        (false, vec![100000]),
+    ] {
+        assert_eq!(
+            db.call("projectReplace", replacement(q.clone(), all, &picks))
+                .unwrap(),
+            json!({"error":"selection"})
+        );
+    }
+    let too_many = replacement(q.clone(), false, &(0..10001).collect::<Vec<_>>());
+    assert_eq!(
+        db.call("projectReplace", too_many).unwrap(),
+        json!({"error":"limit"})
+    );
+    assert_eq!(
+        db.call("projectReplace", request(q.clone())).unwrap(),
+        json!({"error":"selection"})
+    );
+    for limit in [0, 101] {
+        let mut r = request(q.clone());
+        r["limit"] = json!(limit);
+        assert_eq!(
+            db.call("projectSearch", r).unwrap(),
+            json!({"error":"limit"})
+        );
+    }
+    let mut invalid = request(q);
+    invalid["projectId"] = json!("another");
+    assert_eq!(
+        db.call("projectSearch", invalid).unwrap_err().code(),
+        "invalid"
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), original);
+}
+
+#[test]
+fn wide_excerpts_and_late_offsets_do_not_shorten_the_actual_replacement() {
+    let original = format!(
+        "{}{}{}",
+        "🪶".repeat(120),
+        "界".repeat(450),
+        "⛵".repeat(120)
+    );
+    let (mut db, _) = setup(&original);
+    let q = json!({"text":"界+","regex":true,"replacement":"north"});
+    let result = search(&mut db, q.clone());
+    let hit = &result["hits"][0];
+    assert_eq!(hit["start"], 240);
+    assert_eq!(hit["end"], 690);
+    assert_eq!(hit["before"], "🪶".repeat(90));
+    assert_eq!(hit["after"], "⛵".repeat(90));
+    assert_eq!(hit["match"], format!("{}…", "界".repeat(320)));
+    let updated = db
+        .call("projectReplace", replacement(q, true, &[]))
+        .unwrap();
+    assert_eq!(
+        updated["project"]["scenes"][0]["blocks"][1]["text"],
+        original.replace(&"界".repeat(450), "north")
+    );
+}
+
+#[test]
+fn truncation_prevents_silent_partial_replace_all_but_explicit_ordinals_still_work() {
+    let (mut db, saved) = setup(&"x".repeat(100001));
+    let q = json!({"text":"x","areas":["script"],"replacement":"y","sensitive":true});
+    let mut page = request(q.clone());
+    page["offset"] = json!(99998);
+    let result = db.call("projectSearch", page).unwrap();
+    assert_eq!(result["truncated"], true);
+    assert_eq!(result["total"], 100000);
+    assert_eq!(result["hits"].as_array().unwrap().len(), 2);
+    assert_eq!(result["hits"][1]["ordinal"], 99999);
+    assert_eq!(result["hits"][1]["start"], 99999);
+    assert_eq!(
+        db.call("projectReplace", replacement(q.clone(), true, &[0]))
+            .unwrap(),
+        json!({"error":"limit"})
+    );
+    let updated = db
+        .call("projectReplace", replacement(q, false, &[99999]))
+        .unwrap();
+    assert_eq!(updated["changed"], 1);
+    assert_eq!(updated["fields"], 1);
+    let text = updated["project"]["scenes"][0]["blocks"][1]["text"]
+        .as_str()
+        .unwrap();
+    assert!(text.ends_with("xyx"));
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), saved);
+}
+
+#[test]
+fn replacement_validates_fields_and_project_size_and_rejects_excess_regex_work() {
+    let (mut db, saved) = setup(&"a".repeat(24000));
+    let q = json!({"text":"a.*z|a","areas":["script"],"regex":true});
+    assert_eq!(search(&mut db, q), json!({"error":"limit"}));
+    let q = json!({"text":"a","areas":["script"],"replacement":"x".repeat(8192)});
+    assert_eq!(
+        db.call("projectReplace", replacement(q, true, &[]))
+            .unwrap(),
+        json!({"error":"limit"})
+    );
+    // The raw replacement fits the write budget, but escaping line breaks
+    // increases its encoded size above the project limit.
+    let q = json!({"text":"a","areas":["script"],"replacement":"\n".repeat(202)});
+    assert_eq!(
+        db.call("projectReplace", replacement(q, true, &[]))
+            .unwrap(),
+        json!({"error":"invalid"})
+    );
+    let q = json!({"text":"Oak","locale":"pt-BR","replacement":"x".repeat(8192)});
+    let mut payload = replacement(q, true, &[]);
+    let mut draft = saved.clone();
+    draft["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-BR"]["text"] =
+        json!("Oak".repeat(9));
+    payload["project"] = draft;
+    assert_eq!(
+        db.call("projectReplace", payload).unwrap(),
+        json!({"error":"invalid"})
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), saved);
+}
+
+#[test]
+fn only_editors_of_the_active_project_can_search_or_prepare_replacements() {
+    let users = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("limited", Role::Editor),
+        ("reader", Role::Reviewer),
+        ("other", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let (mut db, saved) = setup("Private");
+    let request = replacement(json!({"text":"Private","replacement":"Draft"}), true, &[]);
+    for action in ["projectSearch", "projectReplace"] {
+        assert_eq!(
+            db.workspace_call(Some(&users[3]), action, request.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+        assert!(db.workspace_call(None, action, request.clone()).is_ok());
+    }
+    db.enable_project_access().unwrap();
+    db.managed_call(&users[0],&users,"updateProjectAccess",json!({"id":"p","version":0,"owner":"admin","members":[
+        {"username":"writer","access":"editor"},{"username":"limited","access":"reviewer"},{"username":"reader","access":"reviewer"}
+    ]})).unwrap();
+    for action in ["projectSearch", "projectReplace"] {
+        assert_eq!(
+            db.call(action, request.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+        for user in &users[2..] {
+            assert_eq!(
+                db.managed_call(user, &users, action, request.clone())
+                    .unwrap_err()
+                    .code(),
+                "forbidden"
+            );
+        }
+        let mut spoof = request.clone();
+        spoof["project"] = saved.clone();
+        spoof["project"]["id"] = json!("secret");
+        assert_eq!(
+            db.managed_call(&users[1], &users, action, spoof.clone())
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+        spoof["id"] = json!("secret");
+        assert_eq!(
+            db.managed_call(&users[1], &users, action, spoof)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+        assert!(
+            db.managed_call(&users[1], &users, action, request.clone())
+                .is_ok()
+        );
+    }
+    assert_eq!(
+        db.managed_call(&users[0], &users, "get", json!({"id":"p"}))
+            .unwrap(),
+        saved
+    );
+    db.managed_call(&users[0], &users, "archive", json!({"id":"p","revision":1}))
+        .unwrap();
+    for action in ["projectSearch", "projectReplace"] {
+        assert_eq!(
+            db.managed_call(&users[0], &users, action, request.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}
+
+#[test]
+fn adjacent_replacements_with_identical_net_wording_do_not_create_pickups() {
+    let (mut db, original) = setup("aaaa");
+    let q = json!({"text":"^a|aaa","regex":true,"replacement":"aa","areas":["script"],"kinds":["dialogue"]});
+    let result = db
+        .call("projectReplace", replacement(q, true, &[]))
+        .unwrap();
+    assert_eq!(result, json!({"project":original,"changed":0,"fields":0}));
+}

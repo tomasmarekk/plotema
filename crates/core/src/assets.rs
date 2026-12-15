@@ -18,7 +18,7 @@ pub struct Asset {
     pub mime: String,
     bytes: usize,
     pub(super) hash: String,
-    description: String,
+    pub(super) description: String,
 }
 
 #[derive(Deserialize)]

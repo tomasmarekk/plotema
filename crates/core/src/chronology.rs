@@ -22,28 +22,28 @@ const MAX_LINKS: usize = 100_000;
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StoryEvent {
-    id: String,
-    title: String,
-    description: String,
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) description: String,
     color: String,
-    status: Status,
+    pub(super) status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     start: Option<i64>,
     duration: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    scene_id: Option<String>,
+    pub(super) scene_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    location_id: Option<String>,
-    character_ids: Vec<String>,
-    storyline_ids: Vec<String>,
-    branch: String,
-    after: Vec<Prerequisite>,
+    pub(super) location_id: Option<String>,
+    pub(super) character_ids: Vec<String>,
+    pub(super) storyline_ids: Vec<String>,
+    pub(super) branch: String,
+    pub(super) after: Vec<Prerequisite>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Prerequisite {
-    event_id: String,
+pub(super) struct Prerequisite {
+    pub(super) event_id: String,
     delay: i64,
 }
 

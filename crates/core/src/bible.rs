@@ -17,20 +17,20 @@ pub struct Storyline {
     pub(super) id: String,
     pub(super) title: String,
     color: String,
-    summary: String,
-    status: Status,
-    beats: Vec<Beat>,
+    pub(super) summary: String,
+    pub(super) status: Status,
+    pub(super) beats: Vec<Beat>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Beat {
-    id: String,
-    title: String,
-    description: String,
+pub(super) struct Beat {
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    scene_id: Option<String>,
-    status: Status,
+    pub(super) scene_id: Option<String>,
+    pub(super) status: Status,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -38,11 +38,11 @@ struct Beat {
 pub struct Location {
     pub(super) id: String,
     pub(super) name: String,
-    description: String,
+    pub(super) description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    map_id: Option<String>,
+    pub(super) map_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    asset_ids: Option<Vec<String>>,
+    pub(super) asset_ids: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,15 +55,15 @@ pub struct Pin {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Relationship {
-    id: String,
-    from: String,
-    to: String,
-    label: String,
-    description: String,
+    pub(super) id: String,
+    pub(super) from: String,
+    pub(super) to: String,
+    pub(super) label: String,
+    pub(super) description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     tone: Option<Tone>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    turns: Option<Vec<Turn>>,
+    pub(super) turns: Option<Vec<Turn>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -77,12 +77,12 @@ enum Tone {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Turn {
-    id: String,
+pub(super) struct Turn {
+    pub(super) id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    scene_id: Option<String>,
-    label: String,
-    description: String,
+    pub(super) scene_id: Option<String>,
+    pub(super) label: String,
+    pub(super) description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     tone: Option<Tone>,
 }
@@ -91,46 +91,46 @@ struct Turn {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Profile {
     #[serde(skip_serializing_if = "Option::is_none")]
-    role: Option<String>,
+    pub(super) role: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    age: Option<String>,
+    pub(super) age: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    gender: Option<String>,
+    pub(super) gender: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    aliases: Option<String>,
+    pub(super) aliases: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    occupation: Option<String>,
+    pub(super) occupation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    goals: Option<String>,
+    pub(super) goals: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    conflict: Option<String>,
+    pub(super) conflict: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    arc: Option<String>,
+    pub(super) arc: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    backstory: Option<String>,
+    pub(super) backstory: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    personality: Option<String>,
+    pub(super) personality: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    voice: Option<String>,
+    pub(super) voice: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    actor: Option<String>,
+    pub(super) actor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pronunciation: Option<String>,
+    pub(super) pronunciation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    notes: Option<String>,
+    pub(super) notes: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    portrait: Option<String>,
+    pub(super) portrait: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    asset_ids: Option<Vec<String>>,
+    pub(super) asset_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    fields: Option<Vec<Field>>,
+    pub(super) fields: Option<Vec<Field>>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Field {
-    name: String,
-    value: String,
+pub(super) struct Field {
+    pub(super) name: String,
+    pub(super) value: String,
 }
 
 pub(super) fn optional_ref(

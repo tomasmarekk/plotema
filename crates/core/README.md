@@ -14,6 +14,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `projectAccess` | `id` | Current `version`, `owner`, `members` and public `accounts` for a managed project owner |
 | `updateProjectAccess` | `id`, access `version`, `owner`, complete `members` array | Updated permissions in the same shape as `projectAccess` |
 | `save` | `project` | Saved project with server-assigned revision and Unix timestamp in milliseconds |
+| `projectSearch` | Active project `id`, `revision`, `query`, optional `project` draft, `offset`, `limit` and `selection` | Page of occurrences with total and area counts |
+| `projectReplace` | Same `id`, `revision`, optional `project`, `query` including `replacement`, and required `selection` | Validated unsaved `project`, count of occurrences `changed` and count of changed `fields` |
 | `mergePreview` | Unsaved `project`, optional `latestRevision` and `resolutions` | Read-only three-way proposal with `revision`, `conflicts`, `notices`, `problem` and `result` |
 | `mergeApply` | Same unsaved `project`, reviewed `latestRevision` and all required `resolutions` | Validated saved project |
 | `validate` | `project` | `null` if the complete project meets model constraints. Leaves storage unchanged. |
@@ -73,6 +75,37 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Find and replace
+
+Both commands require editor access to an active project. They read the authorized project at its current revision. A stale revision returns `conflict`. An optional unsaved `project` must be valid and carry the same ID and revision as the request. Neither command changes the database. Review the returned draft, keep the previous version for undo and use `save` to commit it. The usual revision check still applies.
+
+```json
+{
+  "id": "harbor",
+  "revision": 8,
+  "query": {
+    "text": "old pier",
+    "words": true,
+    "areas": ["script"],
+    "kinds": ["dialogue"],
+    "replacement": "east pier"
+  },
+  "selection": {"all": true, "ordinals": [2]}
+}
+```
+
+In this example, `projectSearch` previews every writable dialogue occurrence except the third. Send the same payload to `projectReplace` to produce the draft. Omit `selection` when browsing all results. Set `all` to false to include only the listed zero-based ordinals. Supply at most 10,000 distinct ordinals. The selection applies before paging and keeps the original ordinals. Discard selections when the query, input draft or revision changes.
+
+- `text` is a nonempty string of up to 1,024 UTF-8 bytes. Literal matching preserves whitespace and Unicode composition. Matching ignores case by default. Set `sensitive` to true for case-sensitive matching, `words` to require Unicode word boundaries at both ends or `regex` to use Rust regular expressions. Patterns capable of empty matches are rejected. Matches are non-overlapping and stay within one field.
+- `areas` accepts `script`, `scenes`, `choices`, `production`, `translations`, `characters`, `locations`, `assets`, `storylines`, `relationships`, `objectives`, `chronology`, `structure`, `world` and `variables`. Filters intersect. Limit block types with `kinds`, scenes and their children with `sceneIds`, blocks spoken by a character with `speakerId`, and translated wording with a case-insensitive exact `locale`. Omitted or empty lists leave that dimension unrestricted.
+- Without `replacement`, results include read-only values such as identifiers and resolved names. Supplying `replacement` limits the search to editable fields. Replacement text is literal even in regex mode, up to 8,192 UTF-8 bytes. An empty string deletes the selected wording. Changing source copy can return final translations to review. Changing recorded dialogue or its performance context can also mark it for pickup.
+
+`projectSearch` accepts a zero-based `offset` and a `limit` of 1–100, default 40. It returns `hits`, `total`, `truncated` and sparse `areas` counts. Browsing counts other areas before applying the area filter. A selection preview counts only the selected occurrences. Counts are bounded at 100,000. When `truncated` is true, use explicit ordinals or narrow the query. A blanket replacement is refused.
+
+Each hit identifies the item with `area`, `kind`, `id`, `field`, `ordinal`, `title` and `editable`. Depending on the field it can include `sceneId`, `blockKind`, `parentId`, `locale` and `detail`. The half-open range `[start, end)` uses UTF-16 code units within the original field. The excerpts `before` and `after` contain up to 90 Unicode scalars each. A `match` over 320 scalars is abbreviated for display. Replacement always uses the complete match.
+
+Search-specific failures return an `error` value of `empty`, `pattern`, `limit`, `selection` or `invalid`. Query work is bounded by the compiled expression size, 192 MiB of searchable text including repeated references, 96 MiB of possible repeated scanning and two million candidate matches. The resulting project must pass full validation including the 8 MiB serialized size limit. No partial draft is returned on failure. See the [query tests](tests/search.rs) and [field coverage](tests/search_fields.rs).
 
 ## Relationship turning points
 

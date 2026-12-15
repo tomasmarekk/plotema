@@ -66,6 +66,14 @@
 !crates/core/src/runtime/catalog.rs
 !crates/core/src/runtime/journal.rs
 !crates/core/src/screenplay.rs
+!crates/core/src/search.rs
+!crates/core/src/search/fields.rs
+!crates/core/src/search/fields/bible.rs
+!crates/core/src/search/fields/script.rs
+!crates/core/src/search/fields/stories.rs
+!crates/core/src/search/fields/world.rs
+!crates/core/src/search/matcher.rs
+!crates/core/src/search/scan.rs
 !crates/core/src/storage.rs
 !crates/core/src/story_tests.rs
 !crates/core/src/timing.rs
@@ -93,6 +101,8 @@
 !crates/core/tests/reviews.rs
 !crates/core/tests/runtime.rs
 !crates/core/tests/screenplay.rs
+!crates/core/tests/search.rs
+!crates/core/tests/search_fields.rs
 !crates/core/tests/story_tests.rs
 !crates/core/tests/timing.rs
 !crates/core/tests/translations.rs

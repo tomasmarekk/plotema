@@ -22,7 +22,7 @@ pub(super) enum VariableKind {
 pub struct Variable {
     pub id: String,
     pub(super) name: String,
-    description: String,
+    pub(super) description: String,
     pub(super) kind: VariableKind,
     pub initial: i32,
     #[serde(skip_serializing_if = "Option::is_none")]

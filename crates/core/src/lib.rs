@@ -23,6 +23,7 @@ mod report;
 mod reviews;
 mod runtime;
 mod screenplay;
+mod search;
 mod storage;
 mod story_tests;
 mod timing;
@@ -231,6 +232,7 @@ impl Store {
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
             "viewList" | "viewSave" | "viewDelete" => self.views(action, payload, caller),
             "lineHistory" => self.line_history(payload),
+            "projectSearch" | "projectReplace" => self.search(action, parse(payload)?),
             "restoreText" => {
                 let (project, source_revision) = self.restore_text(payload)?;
                 self.write(project, Commit::RestoreText(source_revision), caller)

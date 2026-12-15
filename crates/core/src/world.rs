@@ -15,22 +15,22 @@ const MAX_LINKS: usize = 100_000;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct World {
-    templates: Vec<WorldTemplate>,
-    entries: Vec<WorldEntry>,
+    pub(super) templates: Vec<WorldTemplate>,
+    pub(super) entries: Vec<WorldEntry>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WorldTemplate {
-    id: String,
-    name: String,
+pub(super) struct WorldTemplate {
+    pub(super) id: String,
+    pub(super) name: String,
     color: String,
-    fields: Vec<WorldField>,
+    pub(super) fields: Vec<WorldField>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum FieldKind {
+pub(super) enum FieldKind {
     Text,
     Paragraph,
     Number,
@@ -40,10 +40,10 @@ enum FieldKind {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WorldField {
-    id: String,
-    name: String,
-    kind: FieldKind,
+pub(super) struct WorldField {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) kind: FieldKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     options: Option<Vec<ListOption>>,
 }
@@ -57,7 +57,7 @@ struct ListOption {
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
-enum FieldValue {
+pub(super) enum FieldValue {
     Text(String),
     Number(i32),
     Switch(bool),
@@ -65,24 +65,24 @@ enum FieldValue {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorldEntry {
-    id: String,
-    template_id: String,
-    name: String,
-    description: String,
-    aliases: String,
-    tags: String,
-    status: Status,
-    values: BTreeMap<String, FieldValue>,
-    links: Vec<WorldLink>,
-    asset_ids: Vec<String>,
+pub(super) struct WorldEntry {
+    pub(super) id: String,
+    pub(super) template_id: String,
+    pub(super) name: String,
+    pub(super) description: String,
+    pub(super) aliases: String,
+    pub(super) tags: String,
+    pub(super) status: Status,
+    pub(super) values: BTreeMap<String, FieldValue>,
+    pub(super) links: Vec<WorldLink>,
+    pub(super) asset_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cover: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Target {
+pub(super) enum Target {
     Scene,
     Entry,
     Character,
@@ -106,10 +106,10 @@ impl Target {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WorldLink {
-    kind: Target,
-    target: String,
-    label: String,
+pub(super) struct WorldLink {
+    pub(super) kind: Target,
+    pub(super) target: String,
+    pub(super) label: String,
 }
 
 #[derive(Default)]
@@ -158,7 +158,7 @@ impl WorldField {
         Ok(())
     }
 
-    fn option_name(&self, id: &str) -> Option<&str> {
+    pub(super) fn option_name(&self, id: &str) -> Option<&str> {
         self.options
             .as_ref()?
             .iter()

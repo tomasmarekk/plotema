@@ -447,6 +447,8 @@ impl Store {
             | "viewSave"
             | "viewDelete"
             | "lineHistory"
+            | "projectSearch"
+            | "projectReplace"
             | "restoreText"
             | "restore"
             | "archive"
@@ -536,7 +538,8 @@ impl Store {
             }
             "get" | "restore" | "history" | "checkpointCreate" | "lineHistory" | "restoreText"
                 if access != Access::Reviewer => {}
-            "viewList" | "viewSave" | "viewDelete" if access != Access::Reviewer => {}
+            "viewList" | "viewSave" | "viewDelete" | "projectSearch" | "projectReplace"
+                if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action
                 if (recording::handles(action) || editions::handles(action))

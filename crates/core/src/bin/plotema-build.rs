@@ -8,12 +8,14 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const HELP: &str = "plotema-build PROJECT [--options OPTIONS.json] [--check | --output FILE]
+const HELP: &str =
+    "plotema-build PROJECT [--responses] [--options OPTIONS.json] [--check | --output FILE]
 
 PROJECT is an editable JSON export, a .plotema project or - for stdin.
 The default build follows all links from the project start, exports dialogue
 and choice text in the source language, and excludes audio references.
 --options uses the JSON settings exported from Delivery.
+--responses requires --options with the settings from Reactive dialogue.
 --check prints a JSON report to stdout without writing a package.
 Otherwise the report goes to stderr and the exact package bytes go to
 stdout or to a new file. Existing files are never replaced.
@@ -51,11 +53,13 @@ fn run() -> Result<bool, String> {
         println!("plotema-build {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
     }
+    let mut responses = false;
     let mut check = false;
     let mut destination = None;
     let mut settings = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--responses") if !responses => responses = true,
             Some("--check") if !check && destination.is_none() => check = true,
             Some("--output") if !check && destination.is_none() => {
                 destination = Some(PathBuf::from(args.next().ok_or("Missing output path")?))
@@ -68,7 +72,9 @@ fn run() -> Result<bool, String> {
     }
     let project = common::project(Path::new(&source))?;
     let options = if let Some(path) = settings {
-        common::file(&path, 65_536)?
+        common::file(&path, if responses { 256 * 1024 } else { 65_536 })?
+    } else if responses {
+        return Err("Select response events using --options".into());
     } else {
         json!({"startSceneId":"","reachableOnly":true,"directions":false,"audio":false,
           "locales":[],"requireFinal":true,"allowFallback":false})
@@ -77,7 +83,12 @@ fn run() -> Result<bool, String> {
     payload["project"] = project;
     payload["options"] = options;
     payload["emit"] = Value::Bool(!check);
-    let result = plotema_core::build_runtime(payload).map_err(|e| e.to_string())?;
+    let result = if responses {
+        plotema_core::build_responses(payload)
+    } else {
+        plotema_core::build_runtime(payload)
+    }
+    .map_err(|e| e.to_string())?;
     let report = &result["report"];
     if check {
         println!("{report}")

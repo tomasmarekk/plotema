@@ -114,11 +114,13 @@
 !crates/core/src/references/projection.rs
 !crates/core/src/references/targets.rs
 !crates/core/src/report.rs
+!crates/core/src/response_model.rs
 !crates/core/src/reviews.rs
 !crates/core/src/reviews/suggestion.rs
 !crates/core/src/runtime.rs
 !crates/core/src/runtime/catalog.rs
 !crates/core/src/runtime/journal.rs
+!crates/core/src/runtime/responses.rs
 !crates/core/src/screenplay.rs
 !crates/core/src/script_range.rs
 !crates/core/src/search.rs
@@ -188,6 +190,8 @@
 !crates/core/tests/references.rs
 !crates/core/tests/relationships.rs
 !crates/core/tests/report.rs
+!crates/core/tests/response_delivery.rs
+!crates/core/tests/response_model.rs
 !crates/core/tests/review_suggestions.rs
 !crates/core/tests/reviews.rs
 !crates/core/tests/runtime.rs

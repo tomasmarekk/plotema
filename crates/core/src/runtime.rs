@@ -2,6 +2,7 @@
 //! The CLI, native app and remote workspace share this path, including preview.
 mod catalog;
 pub(crate) mod journal;
+pub(crate) mod responses;
 
 use crate::{
     Error::Invalid,
@@ -77,6 +78,20 @@ struct Variable<'a> {
     max: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     options: Option<&'a [String]>,
+}
+
+impl<'a> From<&'a crate::logic::Variable> for Variable<'a> {
+    fn from(v: &'a crate::logic::Variable) -> Self {
+        Variable {
+            id: &v.id,
+            name: &v.name,
+            kind: v.kind,
+            initial: v.initial,
+            min: v.min,
+            max: v.max,
+            options: v.options.as_deref(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -328,15 +343,7 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
         .variables
         .iter()
         .flatten()
-        .map(|v| Variable {
-            id: &v.id,
-            name: &v.name,
-            kind: v.kind,
-            initial: v.initial,
-            min: v.min,
-            max: v.max,
-            options: v.options.as_deref(),
-        })
+        .map(Variable::from)
         .collect();
     catalog.report.characters = characters.len();
     catalog.report.audio = clips.len();

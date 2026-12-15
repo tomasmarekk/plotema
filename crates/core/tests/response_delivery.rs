@@ -1,0 +1,267 @@
+use plotema_core::{Account, Role, Store, build_responses};
+use plotema_runtime::responses::Bank;
+use serde_json::{Value, json};
+use std::process::Command;
+
+fn project() -> Value {
+    json!({"id":"p","revision":0,"updatedAt":0,"title":"Hidden production",
+    "characters":[{"id":"ann","name":"Ann","description":"Hidden bio","color":"#12ccee"},
+    {"id":"lee","name":"Lee","description":"","color":"#11ffee"}],
+    "scenes":[{"id":"s","title":"Hidden scene","heading":"","synopsis":"","notes":"Hidden note","status":"final",
+        "blocks":[
+            {"id":"a","kind":"dialogue","speaker":"ann","text":"I hear it.","meta":{"direction":"Hidden direction","translations":{"fr":{"status":"final","text":"Je l'entends."}}}},
+            {"id":"b","kind":"dialogue","speaker":"lee","text":"All aboard.","meta":{"translations":{"fr":{"status":"draft","text":"En voiture."}}}},
+            {"id":"c","kind":"dialogue","speaker":"ann","text":"Hidden dialogue"},
+            {"id":"d","kind":"action","speaker":"","text":"Hidden action"}
+        ],"choices":[]}],
+    "variables":[
+        {"id":"wait","name":"Minutes","kind":"number","description":"Hidden variable","min":0,"max":60,"initial":0},
+        {"id":"other","name":"Hidden domain","kind":"switch","description":"","initial":0}],
+    "responses":[{"id":"bell","key":"train.arrival","policy":"rotate","description":"Hidden explanation","cooldownMs":1000,
+        "variants":[
+            {"id":"double","lineIds":["b","a"],"once":true,"priority":10,"cooldownMs":0,
+            "logic":{"mode":"all","tests":[{"variable":"wait","op":"ge","value":10}],"effects":[{"variable":"wait","op":"set","value":0}]}},
+            {"id":"plain","lineIds":["a"],"priority":0,"once":false,"cooldownMs":0}]},
+        {"id":"other","key":"HiddenEvent","policy":"ordered","description":"","cooldownMs":0,"variants":[]}
+    ]})
+}
+fn options() -> Value {
+    json!({"eventIds":["bell"],"locale":"","requireFinal":true,"allowFallback":false})
+}
+fn build(p: &Value, op: &Value) -> Value {
+    build_responses(json!({"project":p,"options":op,"emit":true})).unwrap()
+}
+fn save() -> (Store, Value) {
+    let mut store = Store::open(":memory:").unwrap();
+    let saved = store.call("save", json!({"project":project()})).unwrap();
+    (store, saved)
+}
+fn request() -> Value {
+    json!({"id":"p","revision":1,"options":options(),"emit":true})
+}
+fn rehearsal() -> Value {
+    json!({"id":"p","revision":1,"eventId":"bell","seed":12,"steps":[
+     {"atMs":0,"values":{}},{"atMs":500,"values":{}},{"atMs":1000,"values":{"wait":12}}]})
+}
+
+#[test]
+fn export_is_explicit_minimal_and_replays_identically_without_the_workspace() {
+    let (mut store, p) = save();
+    let result = store.call("responseBuild", request()).unwrap();
+    assert_eq!(result, build(&p, &options()));
+    let data = result["content"].as_str().unwrap();
+    assert!(!data.contains("Hidden"));
+    let bank = Bank::from_json(data.as_bytes()).unwrap();
+    assert_eq!(bank.fingerprint(), result["report"]["sha256"]);
+    assert_eq!(result["report"]["lines"], 2);
+    assert_eq!(bank.line("a").unwrap().name, "Ann");
+    assert_eq!(bank.variant("double").unwrap().line_ids, ["b", "a"]);
+    let mut session = bank.start(12);
+    let mut steps = rehearsal();
+    let exact = store.call("responseRehearse", steps.clone()).unwrap();
+    assert_eq!(exact["history"][0]["selected"], "plain");
+    assert_eq!(exact["history"][1]["selected"], Value::Null);
+    assert_eq!(exact["before"]["wait"], 12);
+    assert_eq!(exact["values"]["wait"], 0);
+    for (i, step) in steps["steps"].as_array().unwrap().iter().enumerate() {
+        let d = session
+            .fire(
+                "train.arrival",
+                step["atMs"].as_u64().unwrap(),
+                &serde_json::from_value(step["values"].clone()).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(json!(d.selected), exact["history"][i]["selected"]);
+        if i == 2 {
+            assert_eq!(json!(d), exact["decision"])
+        }
+    }
+    steps["steps"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"atMs":2500,"values":{"wait":12}}));
+    let again = store.call("responseRehearse", steps).unwrap();
+    assert_eq!(again["decision"]["selected"], "plain");
+    assert_eq!(again["decision"]["candidates"][0]["reason"], "once");
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), p);
+}
+
+#[test]
+fn localization_approval_fallback_and_excluded_events_are_explicit() {
+    let mut op = options();
+    op["locale"] = json!("FR");
+    let mut p = project();
+    let blocked = build(&p, &op);
+    assert_eq!(
+        blocked["report"]["issues"][0]["code"],
+        "rsUnapprovedTranslation"
+    );
+    assert!(blocked.get("content").is_none());
+    op["allowFallback"] = json!(true);
+    let result = build(&p, &op);
+    assert_eq!(result["report"]["fallback"], 1);
+    let doc = result["content"].as_str().unwrap();
+    assert!(
+        doc.contains("All aboard.")
+            && doc.contains("Je l'entends.")
+            && !doc.contains("En voiture.")
+    );
+    p["scenes"][0]["blocks"][1]["meta"]["status"] = json!("draft");
+    assert!(build(&p, &op).get("content").is_none());
+    op["requireFinal"] = json!(false);
+    assert!(
+        build(&p, &op)["content"]
+            .as_str()
+            .unwrap()
+            .contains("En voiture.")
+    );
+    op["eventIds"] = json!(["bell", "other"]);
+    assert_eq!(
+        build(&p, &op)["report"]["issues"][0]["code"],
+        "rsIncomplete"
+    );
+    for ids in [json!([]), json!(["bell", "bell"]), json!(["unknown"])] {
+        op["eventIds"] = ids;
+        assert!(build_responses(json!({"project":p,"options":op,"emit":true})).is_err());
+    }
+}
+
+#[test]
+fn broken_references_block_export_and_preview_without_disclosing_a_different_line() {
+    for (id, code) in [
+        ("gone", "rsGone"),
+        ("d", "rsNotDialogue"),
+        ("omitted", "rsOmitted"),
+        ("blank", "rsBlank"),
+        ("nameless", "rsNoSpeaker"),
+    ] {
+        let mut p = project();
+        match id {
+            "omitted" => {
+                p["scenes"][0]["productionNumber"] = json!("2");
+                p["scenes"][0]["omitted"] = json!(true);
+            }
+            "blank" => p["scenes"][0]["blocks"][0]["text"] = json!("  "),
+            "nameless" => p["scenes"][0]["blocks"][0]["speaker"] = json!(""),
+            _ => p["responses"][0]["variants"][0]["lineIds"][0] = json!(id),
+        }
+        let result = build(&p, &options());
+        assert_eq!(result["report"]["issues"][0]["code"], code);
+        assert!(result.get("content").is_none());
+        let mut db = Store::open(":memory:").unwrap();
+        db.call("save", json!({"project":p})).unwrap();
+        let rehearsal = db.call("responseRehearse", rehearsal()).unwrap();
+        assert!(rehearsal.get("decision").is_none());
+        assert_eq!(rehearsal["report"]["blocked"], true);
+    }
+}
+
+#[test]
+fn access_control_revision_and_clock_checked_before_export_and_simulation() {
+    let (mut db, p) = save();
+    for steps in [
+        json!([]),
+        json!([{"atMs":2,"values":{}},{"atMs":1,"values":{}}]),
+        json!([{"atMs":1,"values":{"other":1}}]),
+        json!([{"atMs":1,"values":{"wait":-1}}]),
+        json!(vec![json!({"atMs":1,"values":{}}); 201]),
+    ] {
+        let mut bad = rehearsal();
+        bad["steps"] = steps;
+        assert!(db.call("responseRehearse", bad).is_err());
+    }
+    let users = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Editor),
+        ("outside", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, writer, reader, outside] = &users;
+    db.enable_project_access().unwrap();
+    db.managed_call(admin,&users,"updateProjectAccess",json!({"id":"p","version":0,"owner":"admin","members":[{"username":"writer","access":"editor"},{"username":"reader","access":"reviewer"}]})).unwrap();
+    for (action, mut payload) in [
+        ("responseBuild", request()),
+        ("responseRehearse", rehearsal()),
+    ] {
+        db.managed_call(writer, &users, action, payload.clone())
+            .unwrap();
+        for denied in [reader, outside] {
+            assert_eq!(
+                db.managed_call(denied, &users, action, payload.clone())
+                    .unwrap_err()
+                    .code(),
+                "forbidden"
+            );
+        }
+        payload["revision"] = json!(0);
+        assert_eq!(
+            db.managed_call(writer, &users, action, payload)
+                .unwrap_err()
+                .code(),
+            "conflict"
+        );
+    }
+    assert_eq!(
+        db.managed_call(writer, &users, "get", json!({"id":"p"}))
+            .unwrap(),
+        p
+    );
+}
+
+#[test]
+fn compiler_requires_a_selection_and_never_overwrites_an_existing_package() {
+    let root = tempfile::tempdir().unwrap();
+    let input = root.path().join("source.json");
+    let opts = root.path().join("settings.json");
+    let package = root.path().join("bank.json");
+    std::fs::write(&input, project().to_string()).unwrap();
+    std::fs::write(&opts, options().to_string()).unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_plotema-build"));
+    cmd.arg(input).arg("--responses");
+    assert_eq!(cmd.output().unwrap().status.code(), Some(2));
+    cmd.arg("--options").arg(opts).arg("--output").arg(&package);
+    let result = cmd.output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&package).unwrap(),
+        build(&project(), &options())["content"]
+    );
+    assert_eq!(cmd.output().unwrap().status.code(), Some(2));
+}
+
+#[test]
+fn blockers_are_visible_after_hundreds_of_allowed_translation_fallbacks() {
+    let mut p = project();
+    let mut op = options();
+    op["locale"] = json!("pt");
+    op["allowFallback"] = json!(true);
+    let mut blocks = Vec::new();
+    let mut variants = Vec::new();
+    for i in 0..251 {
+        let lines = [format!("a{i}"), format!("b{i}")];
+        for id in &lines {
+            blocks.push(json!({"id":id,"kind":"dialogue","text":"Welcome","speaker":"ann"}));
+        }
+        variants.push(
+            json!({"id":format!("v{i}"),"lineIds":lines,"cooldownMs":0,"priority":0,"once":false}),
+        );
+    }
+    blocks[501]["meta"] = json!({"status":"draft"});
+    p["scenes"][0]["blocks"] = json!(blocks);
+    p["responses"][0]["variants"] = json!(variants);
+    let result = build(&p, &op);
+    assert_eq!(result["report"]["issueCount"], 503);
+    assert_eq!(result["report"]["issues"].as_array().unwrap().len(), 500);
+    assert_eq!(result["report"]["issues"][0]["code"], "rsUnapproved");
+    assert_eq!(result["report"]["issues"][0]["lineId"], "b250");
+    assert!(result.get("content").is_none());
+}

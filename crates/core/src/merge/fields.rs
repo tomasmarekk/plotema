@@ -199,6 +199,11 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     if path.len() == 5 && path[0] == "scenes" && path[2] == "choices" && path[4] == "prior" {
         return decide(ctx, path, sides, "value");
     }
+    // Keep a response's eligibility and effects together. A mode change
+    // must not reinterpret a different writer's tests or fire new effects.
+    if path.len() == 5 && path[0] == "responses" && path[2] == "variants" && path[4] == "logic" {
+        return decide(ctx, path, sides, "value");
+    }
     // The setup set and its semantics are one authoring decision.
     if path.len() == 5 && path[0] == "storylines" && path[2] == "beats" && path[4] == "payoff" {
         return decide(ctx, path, sides, "value");

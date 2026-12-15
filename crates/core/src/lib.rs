@@ -35,6 +35,7 @@ mod project_media;
 mod recording;
 mod references;
 mod report;
+mod response_model;
 mod reviews;
 mod runtime;
 mod screenplay;
@@ -145,6 +146,11 @@ type Result<T> = std::result::Result<T, Error>;
 /// is identified by its content hash, never read from local storage.
 pub fn build_runtime(payload: Value) -> Result<Value> {
     runtime::build(parse(payload)?)
+}
+
+/// Compile explicitly selected dialogue events using the same checks as the editor.
+pub fn build_responses(payload: Value) -> Result<Value> {
+    runtime::responses::offline(payload)
 }
 
 // Only managed callers participate in ownership and media grants. Attribution
@@ -394,6 +400,7 @@ impl Store {
             "relationshipPaths" => bible::relationship_paths::analyze(parse(payload)?),
             "eventShift" => chronology::shift(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),
+            "responseBuild" | "responseRehearse" => self.response_command(action, payload),
             "runtimeBuild" => build_runtime(payload),
             "runtimePlay" => runtime::play(parse(payload)?),
             "subtitles" => timing::subtitles(parse(payload)?).map(Value::String),

@@ -3,7 +3,7 @@
 use super::{Invalid, Project, Result, Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) const COLLECTIONS: [&str; 17] = [
+pub(super) const COLLECTIONS: [&str; 18] = [
     "characters",
     "storylines",
     "locations",
@@ -17,6 +17,7 @@ pub(super) const COLLECTIONS: [&str; 17] = [
     "elements",
     "breakdown",
     "variables",
+    "responses",
     "lineFields",
     "events",
     "templates",
@@ -42,6 +43,12 @@ impl Key {
     pub fn path(&self, item: &Value) -> Vec<String> {
         match self.area {
             "project" => vec![],
+            "variants" => vec![
+                "responses".into(),
+                item["$response"].as_str().unwrap_or_default().into(),
+                "variants".into(),
+                self.id.clone(),
+            ],
             "knowledge" => vec![
                 "facts".into(),
                 item["$fact"].as_str().unwrap_or_default().into(),
@@ -72,6 +79,7 @@ impl Key {
             "blocks" | "choices" => vec!["scenes".into(), self.id.clone(), self.area.into()],
             "stages" => vec!["objectives".into(), self.id.clone(), "stages".into()],
             "knowledge" => vec!["facts".into(), self.id.clone(), "events".into()],
+            "variants" => vec!["responses".into(), self.id.clone(), "variants".into()],
             "templates" | "entries" => vec!["world".into(), self.area.into()],
             _ => vec![self.area.into()],
         }
@@ -135,6 +143,13 @@ impl Doc {
                 &mut root
             };
             for mut row in take_list(owner, area) {
+                if area == "responses" {
+                    let event = row["id"].as_str().unwrap().to_owned();
+                    for mut variant in take_list(&mut row, "variants") {
+                        variant["$response"] = json!(event);
+                        doc.insert("variants", &event, variant)?;
+                    }
+                }
                 if area == "facts" {
                     let fact = row["id"].as_str().unwrap().to_owned();
                     for mut event in take_list(&mut row, "events") {
@@ -222,6 +237,7 @@ impl Doc {
         let container = match area {
             "stages" => "$objective",
             "knowledge" => "$fact",
+            "variants" => "$response",
             _ => "$scene",
         };
         for id in self
@@ -244,6 +260,9 @@ impl Doc {
                 }
                 if area == "facts" {
                     item["events"] = Value::Array(self.sequence("knowledge", &key.id));
+                }
+                if area == "responses" {
+                    item["variants"] = Value::Array(self.sequence("variants", &key.id));
                 }
                 rows.push(item);
             }

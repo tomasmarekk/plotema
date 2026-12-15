@@ -110,6 +110,7 @@ impl Store {
         if reviewer {
             project.writing_terms = None;
             project.character_arcs = None;
+            project.responses = None;
         }
         Ok(project)
     }

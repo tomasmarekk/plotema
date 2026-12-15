@@ -11,6 +11,7 @@ use crate::{
     logic::{ChoiceLogic, Prior, Variable},
     objectives::Objective,
     production::{Field, Schema},
+    response_model::ResponseEvent,
     screenplay::TitlePage,
     storyboard::Shot,
     timing::Timing,
@@ -74,6 +75,12 @@ pub struct Project {
     pub start_scene_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variables: Option<Vec<Variable>>,
+    #[serde(
+        default,
+        deserialize_with = "crate::response_model::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub responses: Option<Vec<ResponseEvent>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub world: Option<World>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -459,6 +466,7 @@ impl Project {
         self.validate_bible(&speakers, &scenes)?;
         let schedule = Schedule::new(self, &speakers, &scenes)?;
         let variables = self.validate_variables()?;
+        self.validate_responses(&variables)?;
         self.validate_prior_choices()?;
         let schema = Schema::new(self.line_fields.as_deref().unwrap_or_default())?;
         if let Some(world) = &self.world {

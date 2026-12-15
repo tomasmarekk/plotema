@@ -274,11 +274,17 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                 link("characters", &row["meta"]["listener"], "meta/listener");
                 link("assets", &row["timing"]["audioId"], "timing/audioId");
             }
-            "choices" => {
-                link("scenes", &row["$scene"], "$scene");
-                link("scenes", &row["target"], "target");
-                for clause in row["prior"]["tests"].as_array().into_iter().flatten() {
-                    link("choices", &clause["choice"], "prior");
+            "choices" | "variants" => {
+                if owner.area == "choices" {
+                    link("scenes", &row["$scene"], "$scene");
+                    link("scenes", &row["target"], "target");
+                    for clause in row["prior"]["tests"].as_array().into_iter().flatten() {
+                        link("choices", &clause["choice"], "prior");
+                    }
+                } else {
+                    // A missing script line is repairable. The event and the
+                    // variable domains used by its rules must still exist.
+                    link("responses", &row["$response"], "$response");
                 }
                 for kind in ["tests", "effects"] {
                     for clause in row["logic"][kind].as_array().into_iter().flatten() {

@@ -168,6 +168,7 @@ export interface ChoiceLogic {
   effects: RuleEffect[]
 }
 export interface Choice {
+  translations?: LineMeta["translations"]
   logic?: ChoiceLogic
   id: string
   label: string
@@ -253,6 +254,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "delivery"
   | "chronology"
   | "timing"
   | "recordings"

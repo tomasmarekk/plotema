@@ -1,0 +1,441 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Button, Spinner } from "@heroui/react"
+import {
+  ArrowUpRight,
+  Boxes,
+  ChevronDown,
+  Download,
+  FileJson,
+  Languages,
+  PackageOpen,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Upload,
+} from "lucide-react"
+import { call, download } from "./api"
+import { failure, useT, type Key } from "./i18n"
+import { sceneStart } from "./outline"
+import { type Project, sceneLabel } from "./model"
+import { Bar } from "./Panels"
+import { WorldSearch } from "./WorldLinks"
+import { Icon, Popup, SelectionMark } from "./ui"
+import { Windowed } from "./Windowed"
+import { RuntimeStrings } from "./RuntimeStrings"
+import { RuntimeTest } from "./RuntimeTest"
+import { BuildReport } from "./BuildReport"
+import { runtimeLocales } from "./runtimeText"
+import {
+  changeLanguage,
+  deliveryIndex,
+  parseSettings,
+  releaseDefaults,
+  selectedLocales,
+  type Build,
+  type BuildOptions,
+  type BuildReport as Report,
+  type DeliveryIndex,
+} from "./deliveryModel"
+import "./delivery.css"
+
+type Props = {
+  project: Project
+  change: (p: Project, key?: string) => void
+  go: (scene: string, id?: string) => void
+  history: (lineId: string, locale?: string) => void
+  flush: () => Promise<Project>
+  state: "saved" | "saving" | "unsaved"
+  settings?: BuildOptions
+  update: (options: BuildOptions) => void
+}
+type Result = { project: Project; options: BuildOptions; report?: Report; error?: unknown }
+
+function EntryScenes({
+  index,
+  active,
+  choose,
+  close,
+}: {
+  index: DeliveryIndex
+  active: string
+  choose: (id: string) => void
+  close: () => void
+}) {
+  const t = useT(),
+    [q, set] = useState("")
+  const query = q.trim().toLocaleLowerCase()
+  const items = [...index.scenes.values()].filter(({ scene }) =>
+    [scene.title, scene.id, scene.heading, scene.productionNumber].some((s) =>
+      s?.toLocaleLowerCase().includes(query),
+    ),
+  )
+  return (
+    <Popup wide title={t("rtStart")} close={close}>
+      <WorldSearch label={t("filterScenes")} value={q} update={set} />
+      <Button size="sm" variant={!active ? "secondary" : "ghost"} onPress={() => choose("")}>
+        {t("rtDefault")}
+      </Button>
+      <div className="dl-scenes">
+        <Windowed
+          key={query}
+          items={items}
+          size={24}
+          label={t("scenes")}
+          initialIndex={items.findIndex((i) => i.scene.id === active)}
+        >
+          {({ scene, index }) => (
+            <Button
+              variant={scene.id === active ? "secondary" : "ghost"}
+              size="sm"
+              key={scene.id}
+              onPress={() => choose(scene.id)}
+            >
+              <small>{sceneLabel(scene, index)}</small>
+              <span className="ellipsis">{scene.title}</span>
+              <code className="ellipsis">{scene.id}</code>
+            </Button>
+          )}
+        </Windowed>
+        {!items.length && <p>{t("noResults")}</p>}
+      </div>
+    </Popup>
+  )
+}
+export function Delivery({ project, change, go, history, settings, update, flush, state }: Props) {
+  const t = useT(),
+    [page, view] = useState("runtimeBuild")
+  const [locale, setLocale] = useState(settings?.locales[0] ?? "")
+  const [focus, reveal] = useState("")
+  const [entry, choose] = useState(false),
+    [busy, wait] = useState(false)
+  const [error, fail] = useState<unknown>()
+  const [result, set] = useState<Result>(),
+    [retry, again] = useState(0)
+  const file = useRef<HTMLInputElement>(null)
+  const checking = page !== "runtimeText"
+  const index = useMemo(() => (checking ? deliveryIndex(project) : undefined), [project, checking])
+  const options = useMemo(() => {
+    if (!settings) return releaseDefaults
+    return settings.startSceneId && index && !index.scenes.has(settings.startSceneId)
+      ? { ...settings, startSceneId: "" }
+      : settings
+  }, [settings, index])
+  const start = index?.scenes.get(options.startSceneId || sceneStart(project))!
+  const tags = useMemo(() => (checking ? runtimeLocales(project) : []), [project.scenes, checking])
+  const available = useMemo(() => selectedLocales(tags, options, locale), [tags, options, locale])
+  const ready =
+    result?.project === project && result.options === options && state === "saved" ? result : undefined
+  const report = ready?.report
+  const patch = (part: Partial<BuildOptions>) => update({ ...options, ...part })
+
+  useEffect(() => {
+    if (!checking || state !== "saved") return
+    let active = true
+    const timer = setTimeout(() => {
+      call<Build>("runtimeBuild", { project, options, emit: false })
+        .then(({ report }) => {
+          if (active) set({ project, options, report })
+        })
+        .catch((error) => {
+          if (active) set({ project, options, error })
+        })
+    }, 175)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [checking, state, project, options, retry])
+
+  function navigate(key: string) {
+    reveal("")
+    view(key)
+  }
+  function localize(tag: string, id = "") {
+    setLocale(tag)
+    reveal(id)
+    view("runtimeText")
+  }
+  async function exportPackage() {
+    if (!report || report.blocked || busy) return
+    wait(true)
+    try {
+      const saved = await flush()
+      if (saved.revision !== project.revision || saved.id !== project.id) throw { code: "staleEdit" }
+      const data = await call<Build>("runtimeBuild", { project: saved, options, emit: true })
+      if (!data.content || report.sha256 !== data.report.sha256) throw { code: "staleEdit" }
+      await download(project.title + "-r" + saved.revision + ".runtime", "json", data.content)
+    } catch (e) {
+      fail(e)
+    } finally {
+      wait(false)
+    }
+  }
+  async function importSettings(f: File) {
+    try {
+      const next = f.size <= 65536 && parseSettings(await f.text(), project)
+      if (!next) {
+        fail(t("rtInvalid"))
+        return
+      }
+      update(next)
+      setLocale(next.locales[0] ?? "")
+    } catch (e) {
+      fail(e)
+    }
+  }
+  function option(key: "directions" | "audio" | "allowFallback" | "requireFinal", label: Key) {
+    return (
+      <SelectionMark
+        caption
+        label={t(label)}
+        checked={options[key]}
+        set={(value) => patch({ [key]: value })}
+      />
+    )
+  }
+  return (
+    <div className="dl-workspace">
+      <Bar
+        label={t("delivery")}
+        value={page}
+        set={navigate}
+        tabs={[
+          ["runtimeBuild", <Boxes />],
+          ["runtimeText", <Languages />],
+          ["runtimeTest", <Play />],
+        ]}
+      >
+        <small>
+          {t("revision")} {project.revision}
+        </small>
+        {checking && (
+          <Button size="sm" isDisabled={busy || !report || report.blocked} onPress={exportPackage}>
+            {busy ? <Spinner size="sm" /> : <Download />}
+            {t("rtPackage")}
+          </Button>
+        )}
+      </Bar>
+      {!index ? (
+        <RuntimeStrings {...{ project, change, locale, setLocale, go, focus, history }} />
+      ) : (
+        <div className="dl-body">
+          {page === "runtimeBuild" && (
+            <aside className="dl-config">
+              <section>
+                <div className="dl-row">
+                  <h3>
+                    <PackageOpen />
+                    {t("runtimeExport")}
+                  </h3>
+                  <span className="spacer" />
+                  <input
+                    ref={file}
+                    type="file"
+                    accept=".json,application/json"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      e.target.value = ""
+                      if (f) void importSettings(f)
+                    }}
+                  />
+                  <Icon label={t("rtLoad")} run={() => file.current?.click()}>
+                    <Upload />
+                  </Icon>
+                  <Icon
+                    label={t("rtOptions")}
+                    run={() =>
+                      void download(
+                        project.title + ".options",
+                        "json",
+                        JSON.stringify(options, null, 2),
+                      ).catch(fail)
+                    }
+                  >
+                    <FileJson />
+                  </Icon>
+                  <Icon
+                    label={t("reset")}
+                    run={() => {
+                      update(releaseDefaults)
+                      setLocale("")
+                    }}
+                  >
+                    <RotateCcw />
+                  </Icon>
+                </div>
+                <p>{t("rtBuildHint")}</p>
+              </section>
+              <section>
+                <h3>{t("rtStart")}</h3>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={t("rtStart")}
+                  className="dl-entry"
+                  onPress={() => choose(true)}
+                >
+                  <small>{sceneLabel(start.scene, start.index)}</small>
+                  <span className="ellipsis">{start.scene.title}</span>
+                  <ChevronDown />
+                </Button>
+                <h3>{t("rtScope")}</h3>
+                <div className="dl-scope">
+                  {([true, false] as const).map((v) => (
+                    <Button
+                      size="sm"
+                      aria-pressed={options.reachableOnly === v}
+                      variant={options.reachableOnly === v ? "secondary" : "ghost"}
+                      key={String(v)}
+                      onPress={() => patch({ reachableOnly: v })}
+                    >
+                      {t(v ? "rtReachable" : "rtAll")}
+                    </Button>
+                  ))}
+                </div>
+                <p>{t(options.reachableOnly ? "rtScopeHint" : "rtFull")}</p>
+                {option("directions", "rtDirections")}
+                {option("audio", "rtAudio")}
+                {options.audio && <p>{t("rtAudioHint")}</p>}
+              </section>
+              <section>
+                <div className="dl-row">
+                  <h3>
+                    {t("rtLanguages")} · {options.locales.length}
+                  </h3>
+                  <span className="spacer" />
+                  <Icon label={t("runtimeText")} run={() => localize(locale)}>
+                    <ArrowUpRight />
+                  </Icon>
+                </div>
+                {!!available.length ? (
+                  <div className="dl-tags">
+                    <Windowed items={available} size={20} label={t("rtLanguages")}>
+                      {([id, name]) => {
+                        const included = options.locales.includes(id)
+                        return (
+                          <Button
+                            key={id}
+                            size="sm"
+                            variant={included ? "secondary" : "ghost"}
+                            aria-pressed={included}
+                            isDisabled={!included && options.locales.length >= 16}
+                            onPress={() => update(changeLanguage(options, id, !included))}
+                          >
+                            {name}
+                          </Button>
+                        )
+                      }}
+                    </Windowed>
+                  </div>
+                ) : (
+                  <p>{t("rtNone")}</p>
+                )}
+                {available.length >= 16 && <p>{t("rtCountHint")}</p>}
+                {!options.locales.length ? (
+                  <Button size="sm" variant="tertiary" onPress={() => localize(locale)}>
+                    <Languages />
+                    {t("runtimeText")}
+                  </Button>
+                ) : (
+                  <>
+                    {option("requireFinal", "rtFinal")}
+                    {option("allowFallback", "rtFallback")}
+                  </>
+                )}
+              </section>
+              <section className="dl-privacy">
+                <ShieldCheck />
+                <small>{t("rtPrivacy")}</small>
+              </section>
+            </aside>
+          )}
+          {!ready ? (
+            <div className="dl-pending">
+              <Spinner aria-label={t("loading")} />
+              {t(state === "saved" ? "loading" : state)}
+            </div>
+          ) : ready.error || !report ? (
+            <div className="dl-pending" role="alert">
+              {failure(t, ready.error)}
+              <Button
+                size="sm"
+                onPress={() => {
+                  set(undefined)
+                  again(retry + 1)
+                }}
+              >
+                <RefreshCw />
+                {t("retry")}
+              </Button>
+            </div>
+          ) : page === "runtimeTest" ? (
+            report.blocked ? (
+              <div className="dl-pending">
+                <p>{t("rtBlockedHint")}</p>
+                <Button size="sm" onPress={() => navigate("runtimeBuild")}>
+                  {t("runtimeBuild")}
+                </Button>
+              </div>
+            ) : (
+              <RuntimeTest
+                key={report.sha256}
+                {...{ project, index, options, go, localize }}
+                initial={locale}
+              />
+            )
+          ) : (
+            <div className="dl-report">
+              <div className="dl-row dl-report-top">
+                <h3>{t("rtSummary")}</h3>
+                <Icon
+                  label={t("rtRecheck")}
+                  run={() => {
+                    set(undefined)
+                    again(retry + 1)
+                  }}
+                >
+                  <RefreshCw />
+                </Icon>
+                <span className="spacer" />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={report.blocked}
+                  onPress={() => navigate("runtimeTest")}
+                >
+                  <Play />
+                  {t("rtSim")}
+                </Button>
+              </div>
+              <BuildReport
+                index={index}
+                options={options}
+                report={report}
+                edit={(item) => go(item.sceneId, item.lineId)}
+                localize={localize}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {index && entry && (
+        <EntryScenes
+          index={index}
+          active={options.startSceneId}
+          close={() => choose(false)}
+          choose={(id) => {
+            patch({ startSceneId: id })
+            choose(false)
+          }}
+        />
+      )}
+      {!!error && (
+        <Popup title={t("delivery")} close={() => fail(undefined)}>
+          <p role="alert">{typeof error === "string" ? error : failure(t, error)}</p>
+        </Popup>
+      )}
+    </div>
+  )
+}

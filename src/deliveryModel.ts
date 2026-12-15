@@ -1,0 +1,159 @@
+import type { Kind, Project } from "./model"
+import type { Key } from "./i18n"
+import { validRuntimeLocale } from "./runtimeText.ts"
+
+export type BuildOptions = {
+  startSceneId: string
+  reachableOnly: boolean
+  directions: boolean
+  audio: boolean
+  locales: string[]
+  requireFinal: boolean
+  allowFallback: boolean
+}
+
+export const releaseDefaults: BuildOptions = {
+  startSceneId: "",
+  reachableOnly: true,
+  directions: false,
+  audio: false,
+  locales: [],
+  requireFinal: true,
+  allowFallback: false,
+}
+
+export function parseSettings(text: string, project: Project): BuildOptions | undefined {
+  try {
+    if (text.length > 65536) return
+    const value = JSON.parse(text)
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Object.keys(value).length !== Object.keys(releaseDefaults).length
+    )
+      return
+    for (const [key, base] of Object.entries(releaseDefaults)) {
+      if (!Object.hasOwn(value, key) || typeof value[key] !== typeof base) return
+    }
+    const { startSceneId, locales } = value
+    if (startSceneId && !project.scenes.some((s) => s.id === startSceneId)) return
+    if (
+      !Array.isArray(locales) ||
+      locales.length > 16 ||
+      locales.some((l) => typeof l !== "string" || !validRuntimeLocale(l))
+    )
+      return
+    const tags = locales.map((l) => l.toLowerCase())
+    if (new Set(tags).size !== tags.length) return
+    return { ...value, locales: tags.sort() }
+  } catch {
+    return
+  }
+}
+
+export type Coverage = {
+  locale: string
+  total: number
+  translated: number
+  final: number
+  fallback: number
+}
+export type BuildIssue = {
+  code: "missing" | "unapproved" | "flag" | "omitted" | "empty" | "speaker"
+  lineId?: string
+  sceneId: string
+  locale?: string
+}
+export type BuildReport = {
+  scenes: number
+  lines: number
+  dialogue: number
+  choices: number
+  characters: number
+  audio: number
+  bytes: number
+  sha256: string
+  excluded: number
+  blocked: boolean
+  issues: BuildIssue[]
+  truncated: boolean
+  coverage: Coverage[]
+}
+export type Build = { report: BuildReport; content?: string }
+export type Step = {
+  sceneId: string
+  flags: string[]
+  values: Record<string, number>
+  available: string[]
+  status: "playing" | "ending" | "blocked"
+  lines: {
+    id: string
+    kind: Kind
+    speaker: string
+    listener?: string
+    startMs: number
+    durationMs: number
+    text: string
+    fallback: boolean
+  }[]
+  choices: { id: string; target: string; text: string; fallback: boolean }[]
+}
+
+export const issueLabels: Record<BuildIssue["code"], Key> = {
+  missing: "rtMissing",
+  unapproved: "rtReview",
+  flag: "rtFlag",
+  omitted: "rtOmitted",
+  empty: "rtEmpty",
+  speaker: "rtSpeaker",
+}
+export function blocking(issue: BuildIssue, options: BuildOptions) {
+  return (
+    issue.code === "flag" ||
+    (!options.allowFallback && (issue.code === "missing" || issue.code === "unapproved"))
+  )
+}
+export function deliveryIndex(project: Project) {
+  const scenes = new Map(project.scenes.map((scene, index) => [scene.id, { scene, index }]))
+  const cast = new Map(project.characters.map((c) => [c.id, c]))
+  const choices = new Map(project.scenes.flatMap((s) => s.choices.map((c) => [c.id, c] as const)))
+  const blocks = new Map(project.scenes.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)))
+  return { scenes, cast, choices, blocks }
+}
+export type DeliveryIndex = ReturnType<typeof deliveryIndex>
+
+export function selectedLocales(projectTags: string[], options: BuildOptions, locale: string) {
+  const tags = new Map<string, string>()
+  for (const s of [...projectTags, ...options.locales, locale]) {
+    const key = s.toLowerCase()
+    if (key && !tags.has(key)) tags.set(key, s)
+  }
+  return [...tags].sort(([a], [b]) => a.localeCompare(b, "en"))
+}
+
+export function changeLanguage(options: BuildOptions, locale: string, include: boolean) {
+  const tags = new Set(options.locales)
+  const l = locale.toLowerCase()
+  if (include && tags.size < 16 && validRuntimeLocale(l)) tags.add(l)
+  if (!include) tags.delete(l)
+  return { ...options, locales: [...tags].sort() }
+}
+export function cueTime(ms: number) {
+  const digits = (s: number, n = 2) => String(Math.floor(s)).padStart(n, "0")
+  return (
+    (ms >= 3600000 ? digits(ms / 3600000) + ":" : "") +
+    digits((ms / 60000) % 60) +
+    ":" +
+    digits((ms / 1000) % 60) +
+    "." +
+    digits(ms % 1000, 3)
+  )
+}
+export function issueContext(index: DeliveryIndex, issue: BuildIssue) {
+  const id = issue.lineId ?? ""
+  const block = index.blocks.get(id)
+  return {
+    text: block?.text ?? index.choices.get(id)?.label ?? "",
+    speaker: index.cast.get(block?.speaker ?? "")?.name,
+  }
+}

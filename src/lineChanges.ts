@@ -25,6 +25,10 @@ function lineFields(project: Project, id: string, t: Translate) {
     if (j >= 0) {
       const choice = scene.choices[j]
       const { condition, effect } = choiceLabels(choice, variableIndex(project.variables), t)
+      for (const [locale, translation] of Object.entries(choice.translations ?? {})) {
+        put("translation", translation.text, undefined, locale)
+        put("status", t(translation.status), undefined, locale)
+      }
       put("type", t("choices"))
       put("text", choice.label || t("continue"), choice.label ? "label" : "auto")
       put("target", project.scenes.find((s) => s.id === choice.target)?.title, choice.target)
@@ -96,12 +100,23 @@ export function affectedApprovals(project: Project, id: string, replacement: str
     status: boolean
     pickup: boolean
     locales: string[]
-    kind: Block["kind"]
+    kind: Block["kind"] | "choices"
     speaker: string
   }[] = []
   for (const scene of project.scenes) {
     const i = scene.blocks.findIndex((b) => b.id === id)
-    if (i < 0) continue
+    if (i < 0) {
+      const choice = scene.choices.find((c) => c.id === id)
+      if (!choice) continue
+      const locales = locale
+        ? [locale]
+        : Object.entries(choice.translations ?? {})
+            .filter(([, v]) => v.status === "final")
+            .map(([tag]) => tag)
+      if (locales.length)
+        changes.push({ id, kind: "choices", speaker: "", status: false, pickup: false, locales })
+      break
+    }
     const line = scene.blocks[i]
     const affected = [line]
     if (

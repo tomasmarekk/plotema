@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useState } from "react"
+import { Button, Spinner } from "@heroui/react"
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  GitBranch,
+  Languages,
+  LockKeyhole,
+  RotateCcw,
+  TriangleAlert,
+} from "lucide-react"
+import { call } from "./api"
+import { useT, failure } from "./i18n"
+import { Icon, Menu, SelectionMark } from "./ui"
+import { Windowed } from "./Windowed"
+import { choiceLabels, valueLabel, variableIndex } from "./stateModel"
+import { sceneStart } from "./outline"
+import { type Project, sceneLabel } from "./model"
+import { CopyText } from "./BuildReport"
+import { cueTime, type BuildOptions, type DeliveryIndex, type Step } from "./deliveryModel"
+
+export function RuntimeTest({
+  project,
+  index,
+  options,
+  initial,
+  go,
+  localize,
+}: {
+  project: Project
+  index: DeliveryIndex
+  options: BuildOptions
+  initial: string
+  go: (scene: string, id?: string) => void
+  localize: (locale: string, id: string) => void
+}) {
+  const t = useT(),
+    [locale, set] = useState(options.locales.includes(initial.toLowerCase()) ? initial.toLowerCase() : "")
+  const [path, travel] = useState<string[]>([]),
+    [conditions, show] = useState(true)
+  const [retry, again] = useState(0)
+  const [result, display] = useState<{
+    path: string[]
+    locale: string
+    retry: number
+    step?: Step
+    error?: unknown
+  }>()
+  const valid = result?.path === path && result.locale === locale && result.retry === retry
+  const step = valid ? result.step : undefined
+  const ready = new Set(step?.available)
+  const vars = useMemo(() => variableIndex(project.variables), [project.variables])
+  const trail = useMemo(
+    () => [options.startSceneId || sceneStart(project), ...path.map((id) => index.choices.get(id)!.target)],
+    [project, options.startSceneId, index, path],
+  )
+  const active = index.scenes.get(trail.at(-1)!)!
+  const back = (n: number) => travel(path.slice(0, n))
+  useEffect(() => {
+    let active = true
+    call<Step>("runtimePlay", { project, options, path, locale })
+      .then((step) => {
+        if (active) display({ path, locale, retry, step })
+      })
+      .catch((error) => {
+        if (active) display({ path, locale, retry, error })
+      })
+    return () => {
+      active = false
+    }
+  }, [project, options, path, locale, retry])
+  return (
+    <div className="dl-test">
+      <article>
+        <div className="dl-row dl-test-tools">
+          <Icon label={t("rtRestart")} disabled={!path.length} run={() => back(0)}>
+            <RotateCcw />
+          </Icon>
+          <Icon label={t("back")} disabled={!path.length} run={() => back(path.length - 1)}>
+            <ArrowLeft />
+          </Icon>
+          <Menu
+            label={t("language")}
+            select={(v) => set(v === "-" ? "" : v)}
+            items={[{ id: "-", label: t("revSource") }, ...options.locales.map((id) => ({ id, label: id }))]}
+          >
+            <Languages />
+            {locale || t("revSource")}
+            <ChevronDown />
+          </Menu>
+          <span className="spacer" />
+          <SelectionMark label={t("rtShow")} caption checked={conditions} set={show} />
+          <Icon label={t("issueScene")} run={() => go(active.scene.id)}>
+            <ArrowUpRight />
+          </Icon>
+        </div>
+        <div className="dl-transcript" key={path.length}>
+          <div>
+            <div className="dl-row">
+              <small>
+                {t("scene")} {sceneLabel(active.scene, active.index)}
+              </small>
+              <code className="ellipsis">{active.scene.id}</code>
+            </div>
+            <h2>{active.scene.title}</h2>
+            {valid && result.error ? (
+              <p role="alert">
+                {failure(t, result.error)}
+                <Button onPress={() => again(retry + 1)}>{t("retry")}</Button>
+              </p>
+            ) : !step ? (
+              <Spinner aria-label={t("loading")} />
+            ) : (
+              <>
+                {!step.lines.length && <p>{t("rtNoSpeech")}</p>}
+                <Windowed label={t("lines")} items={step.lines} size={80}>
+                  {(line) => {
+                    const speaker = index.cast.get(line.speaker),
+                      listener = index.cast.get(line.listener ?? "")
+                    return (
+                      <div className="dl-cue" key={line.id}>
+                        <time title={line.id}>{cueTime(line.startMs)}</time>
+                        <div>
+                          <b>
+                            {speaker && <i style={{ background: speaker.color }} />}
+                            {speaker?.name || t(line.kind)}
+                            {listener && " → " + listener.name}
+                          </b>
+                          <p dir="auto">{line.text || t("emptyBlock")}</p>
+                          {line.fallback && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="dl-warn"
+                              onPress={() => localize(locale, line.id)}
+                            >
+                              <TriangleAlert />
+                              {t("revSource")} · {t("runtimeText")}
+                            </Button>
+                          )}
+                        </div>
+                        <Icon label={t("edit") + " · " + line.id} run={() => go(step.sceneId, line.id)}>
+                          <ArrowUpRight />
+                        </Icon>
+                      </div>
+                    )
+                  }}
+                </Windowed>
+                <div className="dl-branches">
+                  {step.status === "ending" ? (
+                    <h3>
+                      <CheckCircle2 />
+                      {t("ending")}
+                    </h3>
+                  ) : step.status === "blocked" ? (
+                    <h3 className="dl-warn">
+                      <LockKeyhole />
+                      {t("rtNoMore")}
+                    </h3>
+                  ) : (
+                    <h3>{t("choices")}</h3>
+                  )}
+                  <Windowed label={t("choices")} size={36} items={step.choices}>
+                    {(choice) => {
+                      const { condition, effect } = choiceLabels(index.choices.get(choice.id)!, vars, t)
+                      const caption = choice.text || t("continue")
+                      return (
+                        <div key={choice.id} className="dl-option">
+                          <div className="dl-row">
+                            <Button
+                              variant="secondary"
+                              aria-label={caption}
+                              isDisabled={!ready.has(choice.id) || path.length >= 100000}
+                              onPress={() => travel([...path, choice.id])}
+                            >
+                              {ready.has(choice.id) ? <GitBranch /> : <LockKeyhole />}
+                              <span dir="auto">{caption}</span>
+                            </Button>
+                            <Icon
+                              label={t("editChoice") + " · " + caption}
+                              run={() => go(step.sceneId, choice.id)}
+                            >
+                              <ArrowUpRight />
+                            </Icon>
+                          </div>
+                          {conditions && (
+                            <small>
+                              {[
+                                condition && t("condition") + " " + condition,
+                                effect && t("effect") + " " + effect,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </small>
+                          )}
+                          {choice.fallback && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="dl-warn"
+                              onPress={() => localize(locale, choice.id)}
+                            >
+                              <TriangleAlert />
+                              {t("revSource")} · {t("runtimeText")}
+                            </Button>
+                          )}
+                        </div>
+                      )
+                    }}
+                  </Windowed>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </article>
+      <aside className="dl-debug">
+        <section>
+          <div className="dl-row">
+            <h3>
+              {t("rtTrace")} · {trail.length}
+            </h3>
+            <span className="spacer" />
+            <CopyText label={t("rtRoute")} text={path.length ? JSON.stringify(path) : ""} />
+          </div>
+          <Windowed items={trail} size={12} label={t("rtTrace")} last>
+            {(id, i) => (
+              <Button
+                key={i}
+                size="sm"
+                variant={i === path.length ? "secondary" : "ghost"}
+                onPress={() => back(i)}
+              >
+                <small>{i + 1}</small>
+                <span className="ellipsis">{index.scenes.get(id)?.scene.title}</span>
+              </Button>
+            )}
+          </Windowed>
+        </section>
+        {!!step && (
+          <>
+            <section>
+              <h3>{t("variables")}</h3>
+              {!vars.size && <p>{t("none")}</p>}
+              <Windowed items={[...vars.values()]} size={24} label={t("variables")}>
+                {(v) => (
+                  <div key={v.id} className="dl-state" data-changed={step.values[v.id] !== v.initial}>
+                    <span>{v.name}</span>
+                    <b>{valueLabel(v, step.values[v.id], t)}</b>
+                  </div>
+                )}
+              </Windowed>
+            </section>
+            <section>
+              <h3>{t("flags")}</h3>
+              {!step.flags.length && <p>{t("none")}</p>}
+              <Windowed label={t("flags")} size={24} items={step.flags}>
+                {(f) => <code key={f}>{f}</code>}
+              </Windowed>
+            </section>
+          </>
+        )}
+      </aside>
+    </div>
+  )
+}

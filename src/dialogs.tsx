@@ -219,7 +219,12 @@ export function CharacterDialog({
   )
 }
 
-export function ExportDialog({ project, close, preview }: { project: Project; preview: () => void } & Close) {
+export function ExportDialog({
+  project,
+  close,
+  preview,
+  delivery,
+}: { project: Project; preview: () => void; delivery: () => void } & Close) {
   const t = useT()
   const [includeTitle, title] = useState(true),
     [contact, reveal] = useState(false)
@@ -282,6 +287,9 @@ export function ExportDialog({ project, close, preview }: { project: Project; pr
       ) : (
         <small>{t("linearHint")}</small>
       )}
+      <Button variant="secondary" onPress={delivery}>
+        {t("delivery")} · {t("runtimeExport")}
+      </Button>
       {format !== "pdf" && (
         <Button variant="secondary" onPress={preview}>
           {t("spPages")}

@@ -130,7 +130,13 @@ export function currentLine(project: Project, id: string): LineVersion | undefin
         translations: block.meta?.translations,
       }
     const choice = scene.choices.find((c) => c.id === id)
-    if (choice) return { ...location, kind: "choices", text: choice.label }
+    if (choice)
+      return {
+        ...location,
+        kind: "choices",
+        text: choice.label,
+        ...(choice.translations && { translations: choice.translations }),
+      }
   }
 }
 export function localeOptions(today: LineVersion | undefined, entries: LineEvent[], initial?: string) {

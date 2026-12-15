@@ -1,3 +1,4 @@
+import { reviewChoiceTranslations } from "./runtimeText.ts"
 import { choiceLabels, variableIndex } from "./stateModel.ts"
 import type { Block, Project, Scene, LineMeta } from "./model"
 
@@ -13,14 +14,42 @@ export function trackChanges(previous: Project, next: Project): Project {
   let adjusted = false
   const scenes = next.scenes.map((scene) => {
     const from = old.get(scene.id)
-    if (!from || scene.blocks === from.blocks) return scene
+    if (!from) return scene
+    if (from.choices !== scene.choices) {
+      const byId = new Map(from.choices.map((c) => [c.id, c]))
+      let reviewed = false
+      const choices = scene.choices.map((c) => {
+        const prior = byId.get(c.id)
+        if (!prior || prior.label === c.label) return c
+        const next = reviewChoiceTranslations(prior, c)
+        if (next !== c) reviewed = true
+        return next
+      })
+      if (reviewed) {
+        adjusted = true
+        scene = { ...scene, choices }
+      }
+    }
+    if (scene.blocks === from.blocks) return scene
     const index = new Map(from.blocks.map((b, i) => [b.id, i]))
     let changed = false
     const blocks = scene.blocks.map((b, i) => {
       const j = index.get(b.id)
       if (j === undefined) return b
       const prior = from.blocks[j]
-      if (prior.kind !== "dialogue" && b.kind !== "dialogue") return b
+      if (prior.kind !== "dialogue" && b.kind !== "dialogue") {
+        if (prior.text === b.text && prior.kind === b.kind) return b
+        const current = b.meta?.translations
+        if (!current || !Object.values(current).some((v) => v.status === "final")) return b
+        changed = true
+        const translations = Object.fromEntries(
+          Object.entries(current).map(([k, v]) => [
+            k,
+            v.status === "final" ? { ...v, status: "review" as const } : v,
+          ]),
+        )
+        return { ...b, meta: { ...b.meta, translations } }
+      }
       if (
         prior.kind === b.kind &&
         prior.speaker === b.speaker &&

@@ -558,6 +558,8 @@ function label(p: Path, t: Translate, v: Version): string {
     if (key === "notes") return t("castPrivateNotes")
     if (key === "fields") return t("castFields")
   }
+  if (area === "scenes" && sub === "choices" && inner === "translations" && detail)
+    return join(t("translation"), detail, path.length > 6 ? t(fields[key] ?? "text") : "")
   if (area === "scenes" && sub === "blocks") {
     if (inner === "pageBreakBefore") return t("spManual")
     if (inner === "meta" && detail === "values" && path[6])

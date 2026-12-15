@@ -1,3 +1,4 @@
+import type { BuildOptions } from "./deliveryModel"
 import type { RecordingSeed } from "./recordingModel"
 import type { Access } from "./projectAccess"
 import type { TeamUser } from "./api"
@@ -23,6 +24,7 @@ import {
 import { Button, Spinner } from "@heroui/react"
 import {
   AudioLines,
+  PackageOpen,
   CalendarRange,
   SlidersHorizontal,
   GitMerge,
@@ -115,6 +117,7 @@ const TranslationImport = lazy(() =>
   import("./TranslationImport").then((m) => ({ default: m.TranslationImport })),
 )
 const Graph = lazy(() => import("./Graph").then((m) => ({ default: m.Graph })))
+const Delivery = lazy(() => import("./Delivery").then((m) => ({ default: m.Delivery })))
 const Production = lazy(() => import("./Production").then((m) => ({ default: m.Production })))
 
 type Dialog =
@@ -218,6 +221,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const { scenes, id, title } = project
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
   const [eventId, selectEvent] = useState("")
+  const [deliveryOptions, configureDelivery] = useState<BuildOptions>()
   const [eventScene, seedEvent] = useState(false)
   const [eventLink, linkEvents] = useState<EventLink>()
   function chronology(link: EventLink) {
@@ -515,6 +519,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         setPage("script")
         configure({ bottom: true, dock: "flags" })
         break
+      case "delivery":
       case "world":
       case "variables":
       case "structure":
@@ -733,6 +738,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("spPages", <Printer />),
         item("edArchive", <BookCopy />),
         item("export", <Download />),
+        item("delivery", <PackageOpen />),
         item("settings", <Cog />),
       ],
     ],
@@ -771,6 +777,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("chronology", <CalendarRange />),
         item("locations"),
         item("assets"),
+        item("delivery", <PackageOpen />),
         item("read", <BookOpen />, !canPlaySelection),
         item("showOutline"),
         item("toggleInspector"),
@@ -986,6 +993,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 ["timing", <SlidersHorizontal />],
                 ["recordings", <AudioLines />],
                 ["assets", <Images />],
+                ["delivery", <PackageOpen />],
               ]}
             >
               {contextual && (
@@ -1064,6 +1072,22 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       {...{ command, undo, canUndo, canRedo, focused }}
                     />
                   </ReviewContext.Provider>
+                ) : page === "delivery" ? (
+                  <Delivery
+                    project={project}
+                    change={change}
+                    go={(s, b) => {
+                      const choice =
+                        b && project.scenes.find((item) => item.id === s)?.choices.find((c) => c.id === b)
+                      go(s, choice ? "" : b)
+                      if (choice) setDialog({ kind: "choice", value: choice })
+                    }}
+                    flush={flush}
+                    state={state}
+                    history={lineHistory}
+                    settings={deliveryOptions}
+                    update={configureDelivery}
+                  />
                 ) : page === "timing" ? (
                   <SceneTiming
                     {...{ project, scene, selected, choose, go, change }}
@@ -1388,7 +1412,15 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         />
       )}
       {dialog === "export" && (
-        <ExportDialog project={project} close={close} preview={() => setDialog("spPages")} />
+        <ExportDialog
+          project={project}
+          close={close}
+          preview={() => setDialog("spPages")}
+          delivery={() => {
+            close()
+            switchPage("delivery")
+          }}
+        />
       )}
       {dialog === "spSetup" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>

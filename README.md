@@ -36,6 +36,17 @@ A paragraph bookmark follows the paragraph's ID when it moves between scenes. **
 
 Bookmarks belong to the desktop workspace or signed-in editor. **Everyone using a shared workspace password can read and edit the same bookmarks and notes.** Use individual accounts to keep collections separate. Bookmarks stay in the workspace database and are excluded from project exports and script revisions. Changing bookmarks does not affect script undo.
 
+### Writing with another scene or profile in view
+
+In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**, type `Mara Vale` and press **Ctrl+Enter**. Her profile opens alongside the script and the words you selected stay selected. Choose the plus button in the reference strip, type `#5` and press **Enter** to add **The Reef**. Use **Swap views** to bring that scene into the main editor and keep your previous place alongside it.
+
+- **Open alongside** is available from Go to results, the outline, the character list and bookmarks. Follow links in the reference to open related records. Opening the same record at the same revision selects its existing tab.
+- **Live** follows the working draft. Edit scene headings, dialogue, action, synopsis, notes, choice wording and character notes directly. Both panes share autosave and the same undo history. Choose **Open in main view** for structural edits or the full set of fields.
+- Select **Live** or the revision number to open a saved copy in a separate tab. Use the checkpoints filter for named saves. A **Read only** tab keeps the wording, speaker names, media and linked records from that revision. If a record is missing there, try another revision. **Open live draft** returns to the current record. Opening these tabs leaves the saved project unchanged.
+- Choose **Stack vertically** or **Side by side** and drag the divider, or focus it and use the arrow keys. Narrow windows stack the panes automatically. The inspector returns when you hide the references. **View → Toggle split view** or `Ctrl+\` hides and reopens the tabs. They last until you leave the project. Bookmark destinations you want to open in another session.
+
+A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
+
 ## Finding and replacing text across a project
 
 Use **Search project** or **Ctrl+K** to find wording, a name or an ID. For example, search for `Meridian` in the sample to see the ship in dialogue, scene material and world records. The sidebar counts occurrences by area. Narrow the results to the current scene or one of its outline groups. Add paragraph types, a speaker or a translation language as needed.

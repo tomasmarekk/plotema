@@ -15,6 +15,7 @@ import {
   Columns2,
   MessageSquareDiff,
   ClipboardPaste,
+  BookMarked,
   Bookmark,
   BookmarkPlus,
   Command,
@@ -151,6 +152,7 @@ const Production = lazy(() => import("./Production").then((m) => ({ default: m.P
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
+const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
 const References = lazy(() => import("./References").then((m) => ({ default: m.References })))
 const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
 type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale" | "start" | "end">
@@ -265,6 +267,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     restoreText,
     applyRecording,
     applyAudio,
+    saveCut,
+    insertCut,
     applyRange,
     applyCast,
     applyAlternates,
@@ -327,7 +331,16 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [references, setReferences] = useState(emptyReferences)
   const referenceScroll = useRef(new Map<string, number>())
   const selectedRef = references.tabs.find((tab) => tabKey(tab) === references.selected)
+  const [cutShelf, setCutShelf] = useState<{ cutId: string }>()
+  function showCuts(cutId = "") {
+    focus(false)
+    review(false)
+    setFlyout(undefined)
+    setReferences((prev) => ({ ...prev, shown: false }))
+    setCutShelf({ cutId })
+  }
   function hideReferences() {
+    setCutShelf(undefined)
     setReferences((prev) => ({ ...prev, shown: false }))
   }
   const { left, right, bottom, l, r, h, dock } = layout
@@ -537,7 +550,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         if (canPlaySelection) play(currentGroup ? scenes[currentGroup.start].id : scene.id)
         break
       case "inspector":
-        if (references.shown) {
+        if (references.shown || cutsOpen) {
           hideReferences()
           review(false)
           if (width <= 920) setFlyout("right")
@@ -670,6 +683,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "navCommands":
         launch("navCommands")
         break
+      case "cutTitle":
+        if (page === "script") cutsOpen ? setCutShelf(undefined) : showCuts()
+        break
       case "altTitle":
         openAlternates(selected)
         break
@@ -677,7 +693,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         command("pasteScript")
         break
       case "refToggle":
-        if (split) hideReferences()
+        if (split && !cutsOpen) hideReferences()
         else if (selectedRef) alongside(selectedRef)
         else if (here) openHere()
         else launch("refChoose")
@@ -938,6 +954,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     focus(false)
     review(false)
     setFlyout(undefined)
+    setCutShelf(undefined)
     setReferences((prev) => openReference(prev, { kind, targetId, title, revision }))
   }
   function openHere() {
@@ -1089,12 +1106,20 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         if (playing) play(undefined)
         else if (notesOpen) review(false)
         else if (flyout) setFlyout(undefined)
+        else if (cutsOpen && e.target instanceof Element && e.target.closest(".cuts-pane"))
+          setCutShelf(undefined)
         else if (focused) focus(false)
         return
       }
       if (!(e.ctrlKey || e.metaKey) || playing) return
       const k = e.key.toLowerCase()
       if (e.defaultPrevented) return
+      if (page === "script" && k === "x" && e.altKey && !e.shiftKey && !e.getModifierState("AltGraph")) {
+        e.preventDefault()
+        doAction("cutTitle")
+        return
+      }
+      if (e.target instanceof HTMLElement && e.target.closest(".cuts-pane")) return
       const inReferences = e.target instanceof HTMLElement && !!e.target.closest(".reference-pane")
       if (
         page === "script" &&
@@ -1192,7 +1217,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     return () => window.removeEventListener("keydown", shortcuts)
   })
   const contextual = page === "script" || page === "map" || page === "dialogue"
-  const split = !!selectedRef && references.shown && !focused && !notesOpen
+  const cutsOpen = !!cutShelf && page === "script" && !focused && !notesOpen
+  const split = cutsOpen || (!!selectedRef && references.shown && !focused && !notesOpen)
   const showLeft = contextual && (width <= 740 ? flyout === "left" : left) && !focused,
     showRight = !split && !notesOpen && contextual && (width <= 920 ? flyout === "right" : right) && !focused
   const available = width - (showLeft && width > 740 ? Math.min(l, width * 0.29) : 0)
@@ -1254,6 +1280,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("newScene"),
         item("pasteScript", <ClipboardPaste />, page !== "script"),
+        item("cutTitle", <BookMarked />, page !== "script"),
         item("newGroup"),
         item("newCharacter"),
         item("newChoice", undefined, !!currentGroup || page === "variables" || page === "world"),
@@ -1508,10 +1535,19 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               <Icon
                 label={t("refToggle")}
                 run={() => doAction("refToggle")}
-                className={split ? "ref-on" : ""}
+                className={split && !cutsOpen ? "ref-on" : ""}
               >
                 <Columns2 />
               </Icon>
+              {page === "script" && (
+                <Icon
+                  label={t("cutTitle")}
+                  run={() => doAction("cutTitle")}
+                  className={cutsOpen ? "ref-on" : ""}
+                >
+                  <BookMarked />
+                </Icon>
+              )}
               {contextual && (
                 <>
                   <Icon
@@ -1589,6 +1625,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         <Script
                           key={scene.id + settings.prefs.font + settings.prefs.size}
                           {...scriptProps}
+                          cuts={{ named: !!managed, save: saveCut, open: showCuts }}
                           {...{ command, undo, canUndo, canRedo, focused, flush, applyRange, passageFocus }}
                         />
                       </ReviewContext.Provider>
@@ -1897,7 +1934,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 )}
               </div>
             </VisibleRecord.Provider>
-            {split && selectedRef && (
+            {split && (
               <>
                 <Resize
                   axis={stacked ? "y" : "x"}
@@ -1905,28 +1942,50 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   min={stacked ? 160 : 320}
                   max={referenceMax}
                   reverse
-                  label={t("refPane")}
+                  label={t(cutsOpen ? "cutTitle" : "refPane")}
                   resize={(size) => configure(stacked ? { referenceHeight: size } : { referenceWidth: size })}
                 />
                 <Suspense fallback={<Spinner />}>
-                  <References
-                    project={project}
-                    change={change}
-                    lineHistory={lineHistory}
-                    active={selectedRef}
-                    state={references}
-                    set={setReferences}
-                    open={alongside}
-                    choose={() => launch("refChoose")}
-                    mainView={mainView}
-                    current={here}
-                    stacked={stacked}
-                    forceStack={forceStack}
-                    orient={() => configure({ stacked: !stacked })}
-                    hide={hideReferences}
-                    size={referenceSize}
-                    scrolls={referenceScroll.current}
-                  />
+                  {cutsOpen && cutShelf ? (
+                    <Cuts
+                      key={cutShelf.cutId}
+                      initial={cutShelf.cutId}
+                      project={project}
+                      scene={scene}
+                      active={selected}
+                      named={!!managed}
+                      flush={flush}
+                      insert={insertCut}
+                      go={go}
+                      focus={passageFocus}
+                      size={referenceSize}
+                      stacked={stacked}
+                      forceStack={forceStack}
+                      orient={() => configure({ stacked: !stacked })}
+                      close={() => setCutShelf(undefined)}
+                    />
+                  ) : (
+                    selectedRef && (
+                      <References
+                        project={project}
+                        change={change}
+                        lineHistory={lineHistory}
+                        active={selectedRef}
+                        state={references}
+                        set={setReferences}
+                        open={alongside}
+                        choose={() => launch("refChoose")}
+                        mainView={mainView}
+                        current={here}
+                        stacked={stacked}
+                        forceStack={forceStack}
+                        orient={() => configure({ stacked: !stacked })}
+                        hide={hideReferences}
+                        size={referenceSize}
+                        scrolls={referenceScroll.current}
+                      />
+                    )
+                  )}
                 </Suspense>
               </>
             )}
@@ -2346,6 +2405,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("pasteScript"), "Ctrl / ⌘ + Alt + V"],
             [t("pgSelect"), "Alt + Shift + ↑ / ↓"],
             [t("pgMove"), "Alt + ↑ / ↓"],
+            [t("cutRemove"), "Ctrl / ⌘ + Shift + X"],
+            [t("cutTitle"), "Ctrl / ⌘ + Alt + X"],
             [t("bdTagLine"), "Ctrl / ⌘ + Alt + T"],
             [t("spkQuick"), "F2"],
             [t("projectSearch"), "Ctrl / ⌘ + K / F"],

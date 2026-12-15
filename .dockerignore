@@ -250,6 +250,9 @@
 !src/ChronologyTools.tsx
 !src/Continuity.tsx
 !src/ConversationDesk.tsx
+!src/CutFields.tsx
+!src/CutInsert.tsx
+!src/Cuts.tsx
 !src/Delivery.tsx
 !src/DialogueViews.tsx
 !src/EditionSetup.tsx
@@ -390,6 +393,9 @@
 !src/continuityModel.ts
 !src/conversations.css
 !src/conversations.ts
+!src/cut-form.css
+!src/cutModel.ts
+!src/cuts.css
 !src/delivery.css
 !src/deliveryModel.ts
 !src/dialogs.tsx
@@ -546,6 +552,8 @@
 !tests/continuityModel.test.mjs
 !tests/conversations.spec.ts
 !tests/conversations.test.mjs
+!tests/cutModel.test.mjs
+!tests/cuts.spec.ts
 !tests/delivery.spec.ts
 !tests/delivery.test.mjs
 !tests/desktop.windows.mjs

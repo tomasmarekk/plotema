@@ -4,6 +4,7 @@ import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
+import type { ApplyCut, InsertCut } from "./cutModel"
 import type { ApplyRange } from "./passageModel"
 import type { ApplyCast } from "./castMergeModel"
 import type { Order } from "./cardModel"
@@ -152,6 +153,9 @@ export function useWorkspace(
   const restoreText: RestoreText = (revision, lineId, fromRevision, locale) =>
     applyRevision("restoreText", revision, { lineId, fromRevision, locale: locale || undefined })
 
+  const saveCut: ApplyCut = (revision, data) => applyRevision("cutSave", revision, data)
+  const insertCut: InsertCut = (revision, data) =>
+    applyRevision("cutInsertApply", revision, { ...data, acknowledge: true })
   const applyRange: ApplyRange = (revision, data) => applyRevision("rangeApply", revision, data)
   const applyCast: ApplyCast = (revision, data) => applyRevision("castMergeApply", revision, data)
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
@@ -167,6 +171,8 @@ export function useWorkspace(
       | "cardApply"
       | "alternateApply"
       | "pasteApply"
+      | "cutSave"
+      | "cutInsertApply"
       | "rangeApply"
       | "castMergeApply",
     revision: number,
@@ -180,7 +186,8 @@ export function useWorkspace(
     pending.current = (async () => {
       try {
         const saved = await call<Project>(action, { id: head.id, revision, ...data })
-        if (action === "recordingAudioLink" && saved.revision === revision) return head
+        if ((action === "recordingAudioLink" || action === "cutSave") && saved.revision === revision)
+          return head
         past.current = [...past.current.slice(-79), head]
         future.current = []
         last.current.key = ""
@@ -245,6 +252,8 @@ export function useWorkspace(
     applyMerge,
     applyRecording,
     applyAudio,
+    saveCut,
+    insertCut,
     applyRange,
     applyCast,
     applyOrder,

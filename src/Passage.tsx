@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Check,
   ClipboardCopy,
+  ArchiveRestore,
   CopyPlus,
   Download,
   MoveRight,
@@ -16,7 +17,9 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { download } from "./api"
 import { useT, failure, type Key } from "./i18n"
 import { Lookup } from "./KnowledgeEditor"
-import { number, sceneLabel, type Block, type Scene } from "./model"
+import { CutFields, Toggle } from "./CutFields"
+import { defaultTitle, validDetails } from "./cutModel"
+import { number, uid, sceneLabel, type Block, type Scene } from "./model"
 import { caption, stationary, type Edit, type Preview, type Selection } from "./passageModel"
 import { Icon, Picker, Popup } from "./ui"
 import { exportText, preview, type Handoff, type Passage, type Snapshot, type Task } from "./usePassage"
@@ -66,6 +69,9 @@ export function PassageTools({ p, blocks }: { p: Passage; blocks: Block[] }) {
         </Icon>
         <Icon label={t("pgCopy")} run={() => p.show("copy")} disabled={p.busy}>
           <ClipboardCopy />
+        </Icon>
+        <Icon label={t("cutAdd")} run={() => p.show("save")} disabled={p.busy}>
+          <ArchiveRestore />
         </Icon>
         <Icon label={t("pgDelete")} run={() => p.show("delete")} disabled={p.busy}>
           <Trash2 />
@@ -140,7 +146,18 @@ export function PassageDialog({ p }: { p: Passage }) {
   const t = useT()
   const { task, close } = p
   if (!task) return null
-  if (task.kind === "copy") return <ExportDialog task={task} close={close} />
+  if (task.kind === "save") return <CaptureDialog p={p} task={task} />
+  if (task.kind === "copy")
+    return (
+      <PassageExport
+        title={task.data.scene.title}
+        span={label(task.data.range)}
+        omitted={task.data.scene.omitted}
+        manual={task.manual}
+        read={(format) => exportText(task.data, format)}
+        close={close}
+      />
+    )
   if (task.kind === "error")
     return (
       <Popup title={t("pgSelect")} close={close}>
@@ -378,10 +395,111 @@ function Effects({ target, data: { project, scene }, edit, check, cast }: Contex
   )
 }
 
+function CaptureDialog({ p, task }: { p: Passage; task: Extract<Task, { kind: "save" }> }) {
+  const t = useT()
+  const { data } = task
+  const { range, scene, project } = data
+  const [cutId] = useState(uid)
+  const [value, set] = useState({
+    title: defaultTitle(scene.title, range.start, range.blockIds.length),
+    note: "",
+    shared: false,
+  })
+  const [remove, toggle] = useState(task.remove)
+  const [check, result] = useState<Preview>()
+  const [error, fail] = useState<unknown>()
+  const [locked, lock] = useState(false)
+  const edit = useMemo<Edit>(
+    () => ({ action: "delete", sceneId: scene.id, blockIds: range.blockIds }),
+    [scene, range],
+  )
+  const cast = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project.characters])
+  useEffect(() => {
+    if (!remove) return
+    let alive = true
+    fail(undefined)
+    preview(data, edit).then(
+      (v) => {
+        if (alive) result(v)
+      },
+      (e) => {
+        if (alive) fail(e)
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [remove, data, edit])
+  return (
+    <Popup
+      title={t("cutAdd")}
+      wide
+      close={p.close}
+      button={t(remove ? "cutRemove" : "cutKeep")}
+      disabled={locked || !validDetails(value) || (remove && (!check || !!error))}
+      danger={remove}
+      submit={async () => {
+        lock(true)
+        try {
+          await p.save(data, {
+            ...value,
+            cutId,
+            sceneId: scene.id,
+            blockIds: range.blockIds,
+            remove,
+            acknowledge: remove,
+          })
+        } finally {
+          lock(false)
+        }
+      }}
+    >
+      <div className="passage-form" inert={locked}>
+        <div className="passage-source">
+          <strong>{scene.title}</strong>
+          <span>
+            {t("pgRange")} {label(range)}
+          </span>
+        </div>
+        <div className="cut-excerpt" dir="auto">
+          {caption(scene.blocks[range.start], cast) || t(scene.blocks[range.start].kind)}
+        </div>
+        <CutFields value={value} set={set} named={p.named} />
+        <div className="cut-option">
+          <Toggle label={t("cutRemoval")} checked={remove} set={toggle} />
+          <p>{t("cutHow")}</p>
+        </div>
+        {remove &&
+          (error ? (
+            <p role="alert">{failure(t, error)}</p>
+          ) : check ? (
+            <Effects target={scene} {...{ data, edit, check, cast }} />
+          ) : (
+            <span role="status">{t("loading")}</span>
+          ))}
+      </div>
+    </Popup>
+  )
+}
+
 type Format = "plain" | "fountain"
-function ExportDialog({ task, close }: { task: Extract<Task, { kind: "copy" }>; close: () => void }) {
-  const t = useT(),
-    { data, manual } = task
+export function PassageExport({
+  title,
+  span,
+  omitted,
+  manual,
+  read,
+  close,
+}: {
+  title: string
+  span: string
+  omitted?: boolean
+  manual?: Handoff
+  read: (format: Format) => Promise<Handoff>
+  close: () => void
+}) {
+  const t = useT()
+  const fetchText = useRef(read)
   const area = useRef<HTMLTextAreaElement>(null)
   const [format, choose] = useState<Format>("fountain")
   const [result, receive] = useState<Handoff | undefined>(manual)
@@ -393,7 +511,7 @@ function ExportDialog({ task, close }: { task: Extract<Task, { kind: "copy" }>; 
       return
     }
     let alive = true
-    exportText(data, format).then(
+    fetchText.current(format).then(
       (value) => {
         if (alive) receive(value)
       },
@@ -404,7 +522,7 @@ function ExportDialog({ task, close }: { task: Extract<Task, { kind: "copy" }>; 
     return () => {
       alive = false
     }
-  }, [data, format, manual])
+  }, [format, manual])
   function select() {
     area.current?.focus()
     area.current?.select()
@@ -422,11 +540,7 @@ function ExportDialog({ task, close }: { task: Extract<Task, { kind: "copy" }>; 
   async function save() {
     if (!result) return
     try {
-      await download(
-        data.scene.title + " " + label(data.range),
-        format === "fountain" ? "fountain" : "txt",
-        result.text,
-      )
+      await download(title + " " + span, format === "fountain" ? "fountain" : "txt", result.text)
     } catch (e) {
       fail(e)
     }
@@ -435,9 +549,9 @@ function ExportDialog({ task, close }: { task: Extract<Task, { kind: "copy" }>; 
     <Popup title={t("pgCopy")} close={close} wide>
       <div className="passage-form">
         <div className="passage-source">
-          <strong>{data.scene.title}</strong>
+          <strong>{title}</strong>
           <span>
-            {t("pgRange")} {label(data.range)}
+            {t("pgRange")} {span}
           </span>
         </div>
         <Picker
@@ -461,7 +575,7 @@ function ExportDialog({ task, close }: { task: Extract<Task, { kind: "copy" }>; 
           value={result?.text ?? ""}
         />
         <p className="passage-note">{t("pgText")}</p>
-        {data.scene.omitted && <p className="passage-warnings">{t("pgOmitted")}</p>}
+        {omitted && <p className="passage-warnings">{t("pgOmitted")}</p>}
         {result && !result.pasteable && <p className="passage-warnings">{t("pgLoss")}</p>}
         {!!error && <p role="alert">{failure(t, error)}</p>}
         {status && (

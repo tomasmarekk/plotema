@@ -1,3 +1,4 @@
+import type { CutEditor } from "./cutModel"
 import { PassageDialog, PassageRow, PassageTools } from "./Passage"
 import { usePassage, type PassageFocus } from "./usePassage"
 import { selectRange, type ApplyRange } from "./passageModel"
@@ -16,6 +17,7 @@ import {
   CalendarRange,
   ClipboardPaste,
   TextSelect,
+  BookMarked,
   Brain,
   Tags,
   SlidersHorizontal,
@@ -147,10 +149,12 @@ export function Script({
   flush,
   applyRange,
   passageFocus,
+  cuts,
 }: ScriptProps & {
   flush: () => Promise<Project>
   applyRange: ApplyRange
   passageFocus: PassageFocus
+  cuts: CutEditor
   command: (action: ScriptAction, blockId?: string) => void
   undo: (redo?: boolean) => void
   canUndo: boolean
@@ -205,7 +209,7 @@ export function Script({
       const pos = offset ?? input.value.length
       input.setSelectionRange(pos, pos)
     })
-  const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus })
+  const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus, cuts })
   useEffect(() => {
     const el = active ? document.getElementById("b-" + active) : null
     if (el && document.activeElement !== el) {
@@ -435,6 +439,7 @@ export function Script({
               label={t("sceneMenu")}
               style="tool"
               items={[
+                { id: "cuts", label: t("cutTitle"), icon: <BookMarked /> },
                 { id: "rename", label: t("rename"), icon: <Pencil /> },
                 { id: "play", label: t("current"), icon: <Play /> },
                 { id: "objectives", label: t("objScene"), icon: <Target /> },
@@ -458,7 +463,7 @@ export function Script({
                   icon: <Trash2 />,
                 },
               ]}
-              select={(id) => command(id as ScriptAction)}
+              select={(id) => (id === "cuts" ? cuts.open() : command(id as ScriptAction))}
             >
               <Ellipsis />
             </Menu>

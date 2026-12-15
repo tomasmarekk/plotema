@@ -1,0 +1,60 @@
+.cut-excerpt {
+  color: var(--secondary-text);
+  border-inline-start: 2px solid var(--accent-line);
+  padding: 4px 10px;
+  font: 14px/1.35 var(--script);
+}
+.cut-toggle {
+  align-self: start;
+  max-width: 100%;
+}
+.cut-toggle label {
+  white-space: normal;
+  line-height: 1.35;
+  font-size: 13px;
+  font-weight: 550;
+}
+.cut-option,
+.cut-policy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.cut-option {
+  border-top: var(--hair);
+  padding-top: 12px;
+}
+.cut-option p,
+.cut-policy p,
+.cut-mapping small {
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.cut-mapping {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border: var(--hair);
+  border-radius: 8px;
+}
+.cut-mapping small {
+  display: block;
+  margin-top: 3px;
+}
+.cut-mapping input {
+  min-width: 0;
+}
+@container (max-width:380px) {
+  .passage-tools .edit-tools .tool {
+    width: 24px;
+    min-width: 24px;
+  }
+  .passage-tools .edit-tools .passage-move {
+    width: 24px;
+    min-width: 24px;
+  }
+  .passage-tools .edit-tools strong {
+    font-size: 11px;
+  }
+}

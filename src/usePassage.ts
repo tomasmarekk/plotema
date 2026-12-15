@@ -12,11 +12,13 @@ import {
   type Preview,
   type Selection,
 } from "./passageModel"
+import type { CutEditor, SaveCut } from "./cutModel"
 import type { Project, Scene } from "./model"
 
 export type FocusTarget = { blocks: Scene["blocks"]; id: string; offset: number }
 export type PassageFocus = RefObject<FocusTarget | null>
 export type PassageProps = {
+  cuts: CutEditor
   passageFocus: PassageFocus
   scene: Scene
   active: string
@@ -41,13 +43,24 @@ export function preview({ project }: Snapshot, edit: Edit) {
   return call<Preview>("rangePreview", { id: project.id, revision: project.revision, ...edit })
 }
 export type Task =
+  | { kind: "save"; data: Snapshot; remove: boolean }
   | { kind: "copy"; data: Snapshot; manual?: Handoff }
   | { kind: "edit"; data: Snapshot; edit: Edit; check?: Preview; caret?: number }
   | { kind: "error"; error: unknown }
 
 export type Passage = ReturnType<typeof usePassage>
 
-export function usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus }: PassageProps) {
+export function usePassage({
+  scene,
+  active,
+  set,
+  go,
+  focus,
+  flush,
+  applyRange,
+  passageFocus,
+  cuts,
+}: PassageProps) {
   const { blocks } = scene
   const [selection, select] = useState<Selection>()
   const [task, open] = useState<Task>()
@@ -179,9 +192,22 @@ export function usePassage({ scene, active, set, go, focus, flush, applyRange, p
         open({ kind: "edit", data, edit, check, caret })
       })
   }
-  function show(action: Action | "copy", direct = false) {
+  async function save(data: Snapshot, request: SaveCut) {
+    const saved = await cuts.save(data.project.revision, request)
+    if (!available.current) return
+    const list = saved.scenes.find((s) => s.id === scene.id)!.blocks
+    const index = request.remove ? data.range.start : data.range.cursor
+    const id = list[Math.min(index, list.length - 1)]?.id ?? ""
+    passageFocus.current = { blocks: list, id, offset: 0 }
+    set(id)
+    select(undefined)
+    open(undefined)
+    cuts.open(request.cutId)
+  }
+  function show(action: Action | "copy" | "save", direct = false) {
     if (!range) return
     void start(range, async (data) => {
+      if (action === "save") return open({ kind: "save", data, remove: direct })
       if (action === "copy") {
         if (!direct) return open({ kind: "copy", data })
         const handoff = await exportText(data, "fountain")
@@ -229,6 +255,7 @@ export function usePassage({ scene, active, set, go, focus, flush, applyRange, p
     if (e.key === "Escape") finish()
     else if (cmd && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") all()
     else if (cmd && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c") show("copy", true)
+    else if (cmd && !e.altKey && e.shiftKey && e.key.toLowerCase() === "x") show("save", true)
     else if (cmd) return false
     else if (e.altKey && delta && !e.shiftKey) {
       if (!e.repeat) move(delta)
@@ -242,5 +269,21 @@ export function usePassage({ scene, active, set, go, focus, flush, applyRange, p
   function extend(i: number) {
     if (range && !busy) choose(selectRange(blocks, range.anchor, i))
   }
-  return { begin, all, finish, range, keys, move, show, extend, task, close, commit, busy, copied }
+  return {
+    save,
+    named: cuts.named,
+    begin,
+    all,
+    finish,
+    range,
+    keys,
+    move,
+    show,
+    extend,
+    task,
+    close,
+    commit,
+    busy,
+    copied,
+  }
 }

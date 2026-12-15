@@ -109,7 +109,8 @@ import {
   locate,
   siblings,
 } from "./outline"
-import { Find } from "./Find"
+import { activatedPanel, type Hit, type Recent } from "./findModel"
+const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })))
 
 const ScreenplaySetup = lazy(() =>
   import("./ScreenplaySetup.tsx").then((m) => ({ default: m.ScreenplaySetup })),
@@ -258,6 +259,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [lineMode, setMode] = useState(false)
   const [page, setPage] = useState<Page>("script"),
     [dialog, setDialog] = useState<Dialog>()
+  const [recent, remember] = useState<Recent[]>([])
+  const [jumpTo, revealMatch] = useState<{ page: Page; hit: Hit; serial: number }>()
+  useEffect(() => {
+    if (jumpTo && page !== jumpTo.page) revealMatch(undefined)
+  }, [page, jumpTo])
   const [scope, setScope] = useState("")
   const [readGroup, setReadGroup] = useState("")
   const [groupId, selectGroup] = useState("")
@@ -581,6 +587,104 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       }
     })
   }
+  function findTarget(hit: Hit) {
+    close()
+    const { id, kind, field, locale, sceneId, parentId } = hit
+    const reveal = (page: Page) => {
+      revealMatch((old) => ({ page, hit, serial: (old?.serial ?? 0) + 1 }))
+      switchPage(page)
+    }
+    if (locale && (kind === "block" || kind === "choice")) {
+      reveal("delivery")
+      return
+    }
+    switch (kind) {
+      case "block":
+      case "choice":
+      case "scene": {
+        const source = project.scenes.find((s) => s.id === (sceneId || id))
+        if (!source) return
+        if (kind === "choice") {
+          const choice = source.choices.find((c) => c.id === id)
+          if (choice) checkActions.edit(source.id, choice)
+          return
+        }
+        go(source.id, kind === "block" ? id : "")
+        if ((kind === "block" && field === "text") || field === "heading") {
+          const raw = kind === "block" ? source.blocks.find((b) => b.id === id)?.text : source.heading
+          if (!raw) return
+          requestAnimationFrame(() => {
+            const node =
+              kind === "block"
+                ? document.getElementById("b-" + id)
+                : document.querySelector(".manuscript .slug")
+            if (!(node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement)) return
+            node.focus({ preventScroll: true })
+            node.setSelectionRange(displayOffset(raw, hit.start), displayOffset(raw, hit.end))
+            node.scrollIntoView({ block: "center", inline: "nearest" })
+          })
+        } else if (kind === "block" || ["notes", "synopsis"].includes(field)) {
+          review(false)
+          focus(false)
+          if (width <= 920) setFlyout("right")
+          else configure({ right: true })
+        }
+        break
+      }
+      case "character":
+        setPerson(id)
+        reveal("characters")
+        break
+      case "relationship":
+      case "turn": {
+        const link = project.relationships?.find((r) => r.id === (parentId || id))
+        if (link) {
+          setPerson(link.from)
+          reveal("characters")
+        }
+        break
+      }
+      case "asset":
+        reveal("assets")
+        break
+      case "stage":
+      case "objective":
+        setObjectiveFocus({ id: parentId || id, stageId: kind === "stage" ? id : undefined, locale })
+        reveal("objectives")
+        break
+      case "storyline":
+      case "beat":
+        setStory(parentId || id)
+        reveal("storylines")
+        break
+      case "event":
+        selectEvent(id)
+        linkEvents(undefined)
+        seedEvent(false)
+        reveal("chronology")
+        break
+      case "group":
+        selectGroup(id)
+        reveal("structure")
+        break
+      case "variable":
+        selectVariable(id)
+        reveal("variables")
+        break
+      case "location":
+        setLocation(id)
+        reveal("locations")
+        break
+      case "entry":
+        openTarget(kind, id)
+        break
+    }
+  }
+  const found = jumpTo?.hit
+  const link =
+    found && (found.kind === "relationship" || found.kind === "turn")
+      ? project.relationships?.find((r) => r.id === (found.parentId || found.id))
+      : undefined
   function checkAccess(next: Access | null): void {
     if (!managed || next === managed.access) return
     if (next !== "owner" && dialog === "projectAccess") close()
@@ -1100,6 +1204,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   </ReviewContext.Provider>
                 ) : page === "objectives" ? (
                   <Objectives
+                    key={jumpTo?.serial}
                     focus={objectiveFocus}
                     select={setObjectiveFocus}
                     editChoice={checkActions.edit}
@@ -1123,6 +1228,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   )
                 ) : page === "delivery" ? (
                   <Delivery
+                    key={jumpTo?.serial}
+                    initial={found?.locale ? { id: found.id, locale: found.locale } : undefined}
                     objective={showObjectives}
                     project={project}
                     change={change}
@@ -1144,7 +1251,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     suspended={!!dialog || !!playing || busy || reading !== undefined || !!issue}
                   />
                 ) : page === "structure" ? (
-                  <Outline {...hierarchy} wide choose={choose} />
+                  <Outline key={jumpTo?.serial} {...hierarchy} wide choose={choose} />
                 ) : page === "world" ? (
                   <World
                     key={worldFocus.request}
@@ -1153,6 +1260,19 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "characters" ? (
                   <Cast
+                    key={jumpTo?.serial}
+                    panel={found?.kind === "character" ? activatedPanel(found.field) : undefined}
+                    initialNetwork={
+                      link
+                        ? {
+                            peer: link.to,
+                            edit:
+                              found?.kind === "turn"
+                                ? { kind: "turn", relationshipId: link.id, id: found.id }
+                                : { kind: "relationship", from: link.from, to: link.to, id: link.id },
+                          }
+                        : undefined
+                    }
                     sceneId={scene.id}
                     launch={(path, name) =>
                       play({
@@ -1170,6 +1290,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "chronology" ? (
                   <Chronology
+                    key={jumpTo?.serial}
                     scene={scene}
                     selected={eventId}
                     select={selectEvent}
@@ -1178,6 +1299,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "storylines" ? (
                   <Storylines
+                    key={jumpTo?.serial}
+                    beat={found?.kind === "beat" ? found.id : undefined}
                     project={project}
                     change={change}
                     selected={story}
@@ -1188,6 +1311,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "variables" ? (
                   <Variables
+                    key={jumpTo?.serial}
                     project={project}
                     change={change}
                     go={go}
@@ -1200,6 +1324,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "assets" ? (
                   <AssetLibrary
+                    key={jumpTo?.serial}
+                    initial={found?.kind === "asset" ? found.id : undefined}
                     project={project}
                     timing={(s, b) => {
                       choose(s, b)
@@ -1212,6 +1338,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "locations" ? (
                   <Locations
+                    key={jumpTo?.serial}
                     project={project}
                     change={change}
                     selected={location}
@@ -1350,7 +1477,26 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         </div>
       )}
       {(dialog === "search" || dialog === "replace") && (
-        <Find project={project} go={go} change={change} close={close} replace={dialog === "replace"} />
+        <Suspense
+          fallback={
+            <div className="busy">
+              <Spinner />
+            </div>
+          }
+        >
+          <Find
+            project={project}
+            scene={scene}
+            groupId={currentGroup?.group.id}
+            recent={recent}
+            history={remember}
+            saved={state === "saved"}
+            open={findTarget}
+            change={change}
+            close={close}
+            replace={dialog === "replace"}
+          />
+        </Suspense>
       )}
       {dialog === "newProject" && (
         <NameDialog
@@ -1533,7 +1679,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("tabHint"), "Tab"],
             [t("lineHint"), "Shift + Enter"],
             [t("block"), "Ctrl / ⌘ + 1–4"],
-            [t("search"), "Ctrl / ⌘ + K"],
+            [t("projectSearch"), "Ctrl / ⌘ + K / F"],
             [t("replace"), "Ctrl / ⌘ + H"],
             [t("dock"), "Ctrl / ⌘ + J"],
             [t("save"), "Ctrl / ⌘ + S"],

@@ -1,3 +1,4 @@
+import type { RelationshipEdit } from "./RelationshipEditor"
 import { Portrait } from "./CastPortrait"
 import { RelationshipDesk } from "./RelationshipDesk"
 import { RelationshipEditor } from "./RelationshipEditor"
@@ -75,6 +76,8 @@ import { Icon, Menu, Picker, Popup } from "./ui"
 import "./cast.css"
 
 interface Props {
+  panel?: string
+  initialNetwork?: { peer: string; edit: RelationshipEdit }
   sceneId: string
   launch: (path: string[], name: string) => void
   record: (speaker: string) => void
@@ -152,8 +155,10 @@ export function Cast(props: Props) {
   const [query, search] = useState("")
   const [rosterPage, turn] = useState(0)
   const [list, show] = useState(() => innerWidth >= 740)
-  const [tab, page] = useState<string>("castProfile")
-  const [network, map] = useState<{ peer?: string }>()
+  const [tab, page] = useState<string>(props.panel ?? "castProfile")
+  const [network, map] = useState<{ peer?: string; edit?: RelationshipEdit } | undefined>(
+    props.initialNetwork,
+  )
   const [breakdown, compare] = useState(false)
   const newId = useRef("")
   const input = useRef<HTMLInputElement>(null)
@@ -213,6 +218,7 @@ export function Cast(props: Props) {
         credits={credits}
         assets={assets}
         initialPeer={network.peer}
+        initialEdit={network.edit}
         close={() => map(undefined)}
         open={(id) => {
           search("")

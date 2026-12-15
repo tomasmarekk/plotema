@@ -171,6 +171,7 @@
 !src/EditionSetup.tsx
 !src/EditionViewer.tsx
 !src/Find.tsx
+!src/FindFilters.tsx
 !src/Graph.tsx
 !src/GroupDialogs.tsx
 !src/History.tsx
@@ -261,6 +262,8 @@
 !src/editions.css
 !src/editions.ts
 !src/example.ts
+!src/find.css
+!src/findModel.ts
 !src/graph.css
 !src/grid.ts
 !src/groupMap.ts
@@ -376,6 +379,8 @@
 !tests/pageProof.test.mjs
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs
+!tests/projectSearch.spec.ts
+!tests/projectSearch.test.mjs
 !tests/reading.test.mjs
 !tests/recording.spec.ts
 !tests/recording.test.mjs

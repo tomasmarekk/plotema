@@ -245,6 +245,7 @@ export function withoutAsset(p: Project, id: string): Project {
 }
 
 export function AssetLibrary({
+  initial,
   project,
   change,
   timing,
@@ -252,6 +253,7 @@ export function AssetLibrary({
   cast,
   location,
 }: {
+  initial?: string
   timing: (sceneId: string, blockId: string) => void
   go: (id: string) => void
   cast: (id: string) => void
@@ -259,7 +261,7 @@ export function AssetLibrary({
 } & Props) {
   const t = useT()
   const { open: visit } = useWorld()
-  const [active, pick] = useState(""),
+  const [active, pick] = useState(initial ?? ""),
     [dialog, open] = useState<"upload" | "remove" | "rename">()
   const assets = project.assets ?? [],
     a = assets.find((a) => a.id === active) ?? assets[0]

@@ -41,6 +41,7 @@ import {
 import "./delivery.css"
 
 type Props = {
+  initial?: { id: string; locale: string }
   objective: (focus: ObjectiveFocus) => void
   project: Project
   change: (p: Project, key?: string) => void
@@ -104,11 +105,22 @@ function EntryScenes({
     </Popup>
   )
 }
-export function Delivery({ objective, project, change, go, history, settings, update, flush, state }: Props) {
+export function Delivery({
+  initial,
+  objective,
+  project,
+  change,
+  go,
+  history,
+  settings,
+  update,
+  flush,
+  state,
+}: Props) {
   const t = useT(),
-    [page, view] = useState("runtimeBuild")
-  const [locale, setLocale] = useState(settings?.locales[0] ?? "")
-  const [focus, reveal] = useState("")
+    [page, view] = useState(initial ? "runtimeText" : "runtimeBuild")
+  const [locale, setLocale] = useState(initial?.locale ?? settings?.locales[0] ?? "")
+  const [focus, reveal] = useState(initial?.id ?? "")
   const [entry, choose] = useState(false),
     [busy, wait] = useState(false)
   const [error, fail] = useState<unknown>()
@@ -124,7 +136,10 @@ export function Delivery({ objective, project, change, go, history, settings, up
       : settings
   }, [settings, index])
   const start = index?.scenes.get(options.startSceneId || sceneStart(project))!
-  const tags = useMemo(() => (checking ? runtimeLocales(project) : []), [project.scenes, checking])
+  const tags = useMemo(
+    () => (checking ? runtimeLocales(project) : []),
+    [project.scenes, project.objectives, checking],
+  )
   const available = useMemo(() => selectedLocales(tags, options, locale), [tags, options, locale])
   const ready =
     result?.project === project && result.options === options && state === "saved" ? result : undefined

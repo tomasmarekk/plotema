@@ -37,6 +37,7 @@ type Props = {
   assets: Map<string, Asset>
   credits: Map<string, Credits>
   sceneId: string
+  initialEdit?: RelationshipEdit
   initialPeer?: string
   select: (id: string) => void
   close: () => void
@@ -131,6 +132,7 @@ export function RelationshipDesk({
   close,
   launch,
   sceneId,
+  initialEdit,
   initialPeer,
 }: Props) {
   const t = useT()
@@ -140,7 +142,7 @@ export function RelationshipDesk({
   const [position, seek] = useState(sceneId)
   const [query, search] = useState("")
   const [scope, filter] = useState<Key>("relAll")
-  const [edit, write] = useState<RelationshipEdit>()
+  const [edit, write] = useState<RelationshipEdit | undefined>(initialEdit)
   const [paths, compare] = useState(false)
   const [previewRoute, trace] = useState<{ project: Project; trail: string[]; step: number }>()
   const route = paths && previewRoute?.project === project ? previewRoute : undefined

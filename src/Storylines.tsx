@@ -65,6 +65,7 @@ import {
 import "./storylines.css"
 
 type Props = {
+  beat?: string
   project: Project
   change: (project: Project, key?: string) => void
   selected: string
@@ -532,11 +533,15 @@ function BeatOrder({
   )
 }
 
-export function Storylines({ project, change, selected, select, go, play, create }: Props) {
+export function Storylines({ beat, project, change, selected, select, go, play, create }: Props) {
   const t = useT()
   const board = useMemo(() => storylineBoard(project), [project])
   const active = board.byId.get(selected) ?? board.tracks[0]
-  const [dialog, show] = useState<Dialog>()
+  const [dialog, show] = useState<Dialog | undefined>(() => {
+    const story = active?.story
+    const value = story?.beats.find((b) => b.id === beat)
+    return story && value ? { kind: "beat", story, value } : undefined
+  })
   const [query, search] = useState("")
   const [only, limit] = useState(false)
   const [order, inOrder] = useState(false)

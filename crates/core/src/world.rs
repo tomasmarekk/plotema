@@ -12,14 +12,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const MAX_ENTRIES: usize = 10_000;
 const MAX_LINKS: usize = 100_000;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct World {
     pub(super) templates: Vec<WorldTemplate>,
     pub(super) entries: Vec<WorldEntry>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WorldTemplate {
     pub(super) id: String,
@@ -28,7 +28,7 @@ pub(super) struct WorldTemplate {
     pub(super) fields: Vec<WorldField>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum FieldKind {
     Text,
@@ -38,24 +38,24 @@ pub(super) enum FieldKind {
     List,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WorldField {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) kind: FieldKind,
     #[serde(skip_serializing_if = "Option::is_none")]
-    options: Option<Vec<ListOption>>,
+    pub(super) options: Option<Vec<ListOption>>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ListOption {
-    id: String,
-    name: String,
+pub(super) struct ListOption {
+    pub(super) id: String,
+    pub(super) name: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub(super) enum FieldValue {
     Text(String),
@@ -184,7 +184,7 @@ type Targets<'a> = HashMap<(Target, &'a str), &'a str>;
 impl World {
     // Index every target before following links. Forward references and cycles
     // between different entries are valid and require no recursive traversal.
-    fn targets<'a>(&'a self, project: &'a Project) -> Targets<'a> {
+    pub(super) fn targets<'a>(&'a self, project: &'a Project) -> Targets<'a> {
         let mut targets = HashMap::new();
         for scene in &project.scenes {
             targets.insert((Target::Scene, scene.id.as_str()), scene.title.as_str());

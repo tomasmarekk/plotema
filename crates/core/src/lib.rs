@@ -34,6 +34,7 @@ mod packet;
 mod pagination;
 mod pdf;
 mod production;
+mod project_copy;
 mod project_media;
 mod recording;
 mod references;
@@ -54,6 +55,7 @@ mod word_review;
 mod workload;
 mod workload_xlsx;
 mod world;
+mod world_copy;
 mod writing_terms;
 
 pub use access::{Account, Role};
@@ -259,6 +261,7 @@ impl Store {
             | "wordApply"
             | "pasteApply"
             | "castCopyApply"
+            | "worldCopyApply"
             | "castMergeApply"
             | "castNameApply"
             | "dialoguePassApply"
@@ -319,6 +322,9 @@ impl Store {
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "castCopySource" | "castCopyPreview" | "castCopyApply" => {
                 self.cast_copy(action, payload, caller)
+            }
+            "worldCopySource" | "worldCopyPreview" | "worldCopyApply" => {
+                self.world_copy(action, payload, caller)
             }
             "castMergePreview" | "castMergeApply" => {
                 self.cast_merge(parse(payload)?, action == "castMergeApply", caller)

@@ -3,22 +3,19 @@
 //! again at commit time, inside the transaction that checked both grants.
 use crate::{
     Caller,
-    Error::{Conflict, CorruptMedia, Invalid},
+    Error::Invalid,
     Result, Store,
-    assets::{self, Asset},
     bible::{Field, Profile, Relationship},
     model::{Character, Project, check_name},
     parse,
-    storage::Commit,
+    project_copy::{Media, key},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 const LIMIT: usize = 500;
-const MAX_MEDIA_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,10 +47,6 @@ struct Selection {
     asset_ids: Vec<String>,
 }
 
-fn key(name: &str) -> String {
-    name.trim().nfc().collect::<String>().to_lowercase()
-}
-
 fn summary(project: Project) -> Value {
     let mut ids = HashSet::new();
     for profile in project.characters.iter().filter_map(|c| c.profile.as_ref()) {
@@ -72,99 +65,6 @@ fn summary(project: Project) -> Value {
     }
     json!({"id":project.id,"title":project.title,"revision":project.revision,
         "characters":project.characters,"assets":assets,"relationships":relationships})
-}
-
-type AssetKey<'a> = (&'a str, &'a str, &'a str, &'a str, usize);
-
-fn metadata(asset: &Asset) -> AssetKey<'_> {
-    (
-        &asset.hash,
-        &asset.name,
-        &asset.description,
-        &asset.mime,
-        asset.bytes,
-    )
-}
-
-// Different captions on the same bytes are distinct library items. Use one
-// destination ID for identical items, without changing any existing references.
-struct Media<'a> {
-    store: &'a Store,
-    source: HashMap<&'a str, &'a Asset>,
-    library: HashMap<AssetKey<'a>, String>,
-    canonical: HashMap<&'a str, String>,
-    originals: HashMap<&'a str, (&'a str, usize)>,
-    bytes: usize,
-    mapped: HashMap<&'a str, String>,
-    added: Vec<Asset>,
-}
-
-impl<'a> Media<'a> {
-    fn new(store: &'a Store, source: &'a Project, target: &'a [Asset]) -> Self {
-        let mut library = HashMap::new();
-        let mut canonical = HashMap::new();
-        for asset in target {
-            let id = library
-                .entry(metadata(asset))
-                .or_insert_with(|| asset.id.clone());
-            canonical.insert(asset.id.as_str(), id.clone());
-        }
-        Self {
-            store,
-            source: source
-                .assets
-                .iter()
-                .flatten()
-                .map(|a| (a.id.as_str(), a))
-                .collect(),
-            library,
-            canonical,
-            originals: HashMap::new(),
-            bytes: 0,
-            mapped: HashMap::new(),
-            added: Vec::new(),
-        }
-    }
-
-    fn copy(&mut self, id: &str) -> Result<String> {
-        if let Some(local) = self.mapped.get(id) {
-            return Ok(local.clone());
-        }
-        let &asset = self.source.get(id).ok_or(Invalid("Unknown source asset"))?;
-        // Bound total work before reading any blobs, charging each hash once
-        // even if it is selected under multiple names or on multiple profiles.
-        let expected = (asset.mime.as_str(), asset.bytes);
-        match self.originals.insert(&asset.hash, expected) {
-            None => {
-                self.bytes += asset.bytes;
-                if self.bytes > MAX_MEDIA_BYTES {
-                    return Err(Invalid("Selected cast media exceeds 128 MiB"));
-                }
-            }
-            Some(prior) if prior != expected => return Err(CorruptMedia),
-            Some(_) => {}
-        }
-        let local = self.library.entry(metadata(asset)).or_insert_with(|| {
-            let mut item = asset.clone();
-            item.id = Uuid::new_v4().to_string();
-            let id = item.id.clone();
-            self.added.push(item);
-            id
-        });
-        self.mapped.insert(&asset.id, local.clone());
-        Ok(local.clone())
-    }
-
-    fn finish(self) -> Result<Vec<Asset>> {
-        // Recheck the originals on apply. No uploader receipts are created.
-        for (hash, expected) in self.originals {
-            let (mime, data) = self.store.verified_media(hash)?;
-            if (mime.as_str(), data.len()) != expected {
-                return Err(CorruptMedia);
-            }
-        }
-        Ok(self.added)
-    }
 }
 
 fn custom_names(fields: &[Field]) -> HashMap<String, Option<usize>> {
@@ -257,15 +157,7 @@ fn copy_details(
                     .portrait
                     .as_deref()
                     .ok_or(Invalid("Missing portrait"))?;
-                let local = media.copy(id)?;
-                if to
-                    .portrait
-                    .as_deref()
-                    .and_then(|id| media.canonical.get(id))
-                    != Some(&local)
-                {
-                    to.portrait = Some(local);
-                }
+                media.image(id, &mut to.portrait)?;
                 continue;
             }
             _ => return Err(Invalid("Unknown character field")),
@@ -279,21 +171,11 @@ fn copy_details(
         copy_custom(from, to, &selection.custom)?;
     }
     if !selection.asset_ids.is_empty() {
-        let mut available: HashSet<_> = from.asset_ids.iter().flatten().collect();
-        let local = to.asset_ids.get_or_insert_default();
-        let mut seen: HashSet<_> = local
-            .iter()
-            .map(|id| media.canonical[id.as_str()].clone())
-            .collect();
-        for id in &selection.asset_ids {
-            if !available.remove(id) {
-                return Err(Invalid("Select distinct attachments from this character"));
-            }
-            let id = media.copy(id)?;
-            if seen.insert(id.clone()) {
-                local.push(id);
-            }
-        }
+        media.attach(
+            from.asset_ids.as_deref().unwrap_or_default(),
+            &selection.asset_ids,
+            to.asset_ids.get_or_insert_default(),
+        )?;
     }
     Ok(())
 }
@@ -414,14 +296,6 @@ fn transfer(
 }
 
 impl Store {
-    fn cast_head(&self, id: &str, revision: i64) -> Result<Project> {
-        let project = self.snapshot(id, None, true)?;
-        if project.revision != revision {
-            return Err(Conflict);
-        }
-        Ok(project)
-    }
-
     pub(super) fn cast_copy(
         &self,
         action: &str,
@@ -433,7 +307,7 @@ impl Store {
         }
         if action == "castCopySource" {
             let request: Source = parse(payload)?;
-            return Ok(summary(self.cast_head(&request.id, request.revision)?));
+            return Ok(summary(self.copy_head(&request.id, request.revision)?));
         }
         if payload["characters"].as_array().is_none_or(|rows| {
             !(1..=LIMIT).contains(&rows.len()) || rows.iter().any(|r| !r.is_object())
@@ -446,23 +320,15 @@ impl Store {
             ));
         }
         let request: Request = parse(payload)?;
-        if request.id == request.source_id {
-            return Err(Invalid("Select a different source project"));
-        }
-        let mut project = self.cast_head(&request.id, request.revision)?;
-        let source = self.cast_head(&request.source_id, request.source_revision)?;
+        let (mut project, source) = self.copy_projects(
+            &request.id,
+            request.revision,
+            &request.source_id,
+            request.source_revision,
+        )?;
         let before = project.encoded()?;
         let ids = transfer(self, &mut project, source, request)?;
-        project.validate()?;
-        if project.encoded()? == before {
-            return Err(Invalid("No cast changes selected"));
-        }
-        let project = if action == "castCopyApply" {
-            self.write(project, Commit::Save, caller)?
-        } else {
-            assets::require_files(&self.0, project.assets.as_deref().unwrap_or_default())?;
-            json!(project)
-        };
+        let project = self.finish_copy(project, before, action == "castCopyApply", caller)?;
         let mut response = json!({"characterIds":ids});
         response["project"] = project;
         Ok(response)

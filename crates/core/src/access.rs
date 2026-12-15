@@ -464,6 +464,9 @@ impl Store {
             | "castCopySource"
             | "castCopyPreview"
             | "castCopyApply"
+            | "worldCopySource"
+            | "worldCopyPreview"
+            | "worldCopyApply"
             | "castMergePreview"
             | "castMergeApply"
             | "castNameScan"
@@ -590,8 +593,10 @@ impl Store {
             "responseBuild" | "responseRehearse" if access != Access::Reviewer => {}
             "wordExport" | "wordPreview" | "wordApply" if access != Access::Reviewer => {}
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
-            "castCopySource" if access != Access::Reviewer => {}
-            "castCopyPreview" | "castCopyApply" if access != Access::Reviewer => {
+            "castCopySource" | "worldCopySource" if access != Access::Reviewer => {}
+            "castCopyPreview" | "castCopyApply" | "worldCopyPreview" | "worldCopyApply"
+                if access != Access::Reviewer =>
+            {
                 let source = payload["sourceId"]
                     .as_str()
                     .ok_or(Invalid("Missing source project ID"))?;

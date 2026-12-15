@@ -106,6 +106,7 @@
 !crates/core/src/pagination/text.rs
 !crates/core/src/pdf.rs
 !crates/core/src/production.rs
+!crates/core/src/project_copy.rs
 !crates/core/src/project_media.rs
 !crates/core/src/recording.rs
 !crates/core/src/recording/archive.rs
@@ -149,6 +150,7 @@
 !crates/core/src/workload.rs
 !crates/core/src/workload_xlsx.rs
 !crates/core/src/world.rs
+!crates/core/src/world_copy.rs
 !crates/core/src/writing_terms.rs
 !crates/core/tests/access.rs
 !crates/core/tests/actor_sides.rs
@@ -218,6 +220,7 @@
 !crates/core/tests/workload.rs
 !crates/core/tests/workspace_backup.rs
 !crates/core/tests/world.rs
+!crates/core/tests/world_copy.rs
 !crates/core/tests/writing_terms.rs
 !crates/core/tests/xliff.rs
 !crates/runtime/Cargo.toml

@@ -475,6 +475,21 @@ Open **Edit → Rename character** from a dialogue line to start with its speake
 
 Replacement text inherits emphasis shared by the entire match. Changing dialogue, direction or the immediately preceding parenthetical can send final lines and translations back to **In review** and recorded lines to **Pickup**. Check affected translations in **Localization** and tagged passages in **Breakdown**. Existing tags retain their original quotes. Previously issued recording packets and review documents can still show the old name.
 
+## Reusing a world across episodes
+
+Open the destination project and choose **Tools → World library**. The same command is available in **World** and **Locations**. Choose another active project you can edit in this workspace. The source stays unchanged. A copy has its own identity and can develop independently in a sequel, alternate timeline or adaptation.
+
+1. Choose **Entries**, **Locations** or **Templates**. Inspect a record by name and check the ones to include. Search matches across pages. Filter entries by template to narrow a large collection. **Check names** shows conflicts in the current group.
+2. Selecting an entry includes its template. A new template contains the whole schema, including unused fields and list items. To reuse a local template, choose **Match fields → Match existing**. Check the proposed matches and adjust or skip fields. The choices apply to every selected entry in that template. Text and long text are compatible. List values need a unique matching label in each list.
+3. Give a new record a distinct name or match a specific existing record. Existing entries must use the matched template. A new copy starts with its text and compatible values selected. On existing records, select each replacement or use **Fill empty fields**. Zero and off are values. Aliases and tags replace their respective fields as a whole. A blank source field never clears a local value.
+4. Choose covers, attachments and maps explicitly. Files include their descriptions. Existing attachments remain. When replacing a map, check the scene pins on the new image. Their coordinates stay fixed.
+5. For linked entries and locations, include both records and check the link, or choose an existing local target. Links to characters, scenes, storylines and variables always need an explicit local target. Changing a match clears affected selections. The operation never copies a linked scene or imports its script.
+6. **Preview** lists the proposed changes. **Save to project** creates one revision. New entries start as drafts. Changes to final entries return them to review. **Undo** reverses the transfer in the active project. Earlier revisions can retain the copied data. Anyone with access to this project may see it.
+
+With **Remember matches on this device** enabled, the device stores up to ten sets of IDs and revision numbers for the destination and current account. Use **Compare again** to see the previous source, current source and local values together. **Source changes** filters the list to changed and new source records. Matched records start with no overwrites selected. Missing matches are counted and skipped. The previous source is the snapshot at transfer time, including fields you chose to leave local. **Forget match** removes a saved comparison from this device. It leaves project data intact.
+
+A transfer can include 256 templates, 500 entries, 500 locations, 5,000 links and 128 MiB of distinct original files. The resulting project must still fit its normal limits. If either project changes before saving, reopen the library and review the current versions.
+
 ## Reusing a cast in another project
 
 Open the destination episode, book or game. In **Characters**, choose **Copy cast** and pick an active project in this workspace. You need permission to edit both projects. Copied profiles are independent. Changing a character in one episode leaves other episodes intact.

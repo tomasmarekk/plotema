@@ -248,6 +248,60 @@ The result contains `project` and `characterIds` in selection order. After inspe
 
 Limits are 500 selected characters, 500 relationships, 128 MiB of distinct original media counted once per hash, and 8 MiB for the resulting serialized project. See the [transfer tests](tests/cast_copy.rs).
 
+## World library
+
+Call `worldCopySource` with `id` and the current `revision` of an active editable project. Optional `atRevision` reads an earlier saved version after checking the current head. The reply contains `id`, `revision` of the returned snapshot, `title`, `world` with `templates` and `entries`, `locations`, referenced `assets` and a list of external `targets` with `kind`, `target` and `name`. It includes labels for linked characters, scenes, storylines and variables. Text and assets may be sensitive.
+
+Send the following form to `worldCopyPreview`. Here an incoming template maps to an existing one. The new entry copies one field and links to a new location and an existing character.
+
+```json
+{
+  "id": "episode-two",
+  "revision": 8,
+  "sourceId": "season",
+  "sourceRevision": 27,
+  "templates": [
+    {
+      "id": "equipment",
+      "targetId": "props",
+      "name": "",
+      "fields": [{ "id": "surface", "targetId": "finish" }]
+    }
+  ],
+  "entries": [
+    {
+      "id": "clock",
+      "targetId": "",
+      "name": "Station clock",
+      "properties": ["description", "tags"],
+      "fields": ["surface"],
+      "assetIds": [],
+      "links": [
+        { "index": 0, "targetId": "" },
+        { "index": 1, "targetId": "caretaker" }
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "id": "hall",
+      "targetId": "",
+      "name": "Ticket hall",
+      "description": true,
+      "map": false,
+      "assetIds": []
+    }
+  ]
+}
+```
+
+- Each record pairs a source `id` with a distinct local `targetId` and empty `name`, or an empty `targetId` with a new name. Include each selected entry's template once. New templates require `fields: []` and clone the complete schema with fresh IDs. Existing templates accept explicit one-to-one field pairs. Kinds must agree except for text and long text. List values resolve by unique label after trimming, NFC normalization and lowercasing.
+- `properties` selects whole nonempty values from `description`, `aliases`, `tags` and `cover`. Entry `fields` contains source field IDs. Zero and false are valid. A selected cover is attached automatically. A selected location map does not add a separate gallery attachment. Attachments are additive. Media uses the same content and metadata checks as cast transfers.
+- Each `index` is a zero-based position in the source entry's links. For a selected entry or location, use an empty link `targetId` to resolve its assigned identity, including forward references and cycles. Otherwise supply a local target of the same kind. Self-links and duplicate targets are invalid.
+- The response contains `project`, `templateIds`, `entryIds` and `locationIds` in request order. Send the original request to `worldCopyApply` and keep **only the IDs returned by apply**. The transaction checks current edit access to both active projects, both head revisions, media integrity and the resulting project. Only a nonempty change creates a destination revision. The source is read-only throughout.
+
+Limits are 256 templates, 500 entries, 500 locations, 5,000 links, 128 MiB of distinct files by hash and 8 MiB for the resulting project document. See the [integration tests](tests/world_copy.rs).
+
 ## Renaming a character
 
 All three commands require editor access to an active project and the exact saved revision. Send the following payload to `castNameScan`. All fields are required. The server reads the project from storage.

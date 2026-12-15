@@ -97,14 +97,14 @@ fn paragraph(lines: &[&str], script: &mut Script) -> Result<()> {
         script.scene()?.synopsis = synopsis.trim().into();
     } else if let Some(transition) = line.strip_prefix('>').filter(|_| !line.ends_with('<')) {
         script.block(Kind::Transition, "", transition.trim())?;
-    } else if line.ends_with("TO:") && !line.starts_with('!') && line == line.to_uppercase() {
+    } else if line.ends_with("TO:") && !line.starts_with(['!', '@']) && line == line.to_uppercase()
+    {
         script.block(Kind::Transition, "", line)?;
     } else if lines.len() > 1 && (line.starts_with('@') || is_cue(line)) {
-        let cue = line
-            .trim_start_matches('@')
-            .trim_end_matches('^')
-            .trim_end();
-        let speaker = script.speaker(cue)?;
+        let cue = line.strip_prefix('@').unwrap_or(line);
+        let right = cue.strip_suffix('^');
+        let start = script.next_block();
+        let speaker = script.speaker(right.unwrap_or(cue).trim_end())?;
         for part in &lines[1..] {
             let part = part.trim();
             let kind = if part.starts_with('(') && part.ends_with(')') {
@@ -113,6 +113,9 @@ fn paragraph(lines: &[&str], script: &mut Script) -> Result<()> {
                 Kind::Dialogue
             };
             script.block(kind, &speaker, part)?;
+        }
+        if right.is_some() {
+            script.pair_right(start);
         }
         return Ok(());
     } else {
@@ -188,14 +191,32 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     Ok(())
 }
 
-// A standalone parenthetical at the end of a selection must not reveal a
-// speaker from the following, unselected paragraph.
-pub(super) fn block_cue(scene: &Scene, index: usize, end: usize) -> &str {
-    if index + 1 == end {
-        &scene.blocks[index].speaker
-    } else {
-        cue(scene, index)
+// A standalone excerpt has no partner outside its boundaries. Preserve a
+// pairing only when both anchor lines and spoken words on each side survive.
+pub(super) fn pair_starts(scene: &Scene, range: &std::ops::Range<usize>) -> Vec<usize> {
+    if !scene.blocks[range.clone()]
+        .iter()
+        .any(|b| b.dual_with.is_some())
+    {
+        return vec![];
     }
+    let spoken = |start: usize, end: usize| {
+        scene.blocks[start..end]
+            .iter()
+            .any(|b| b.kind == Kind::Dialogue && !b.text.trim().is_empty())
+    };
+    runs(scene)
+        .windows(2)
+        .filter_map(|pair| {
+            let (left, right) = (&pair[0], &pair[1]);
+            (right.right
+                && range.contains(&left.last?)
+                && range.contains(&right.first?)
+                && spoken(range.start.max(left.range.start), left.range.end)
+                && spoken(right.range.start, range.end.min(right.range.end)))
+            .then(|| right.range.start - range.start)
+        })
+        .collect()
 }
 
 pub(super) fn write_blocks(
@@ -206,10 +227,10 @@ pub(super) fn write_blocks(
 ) -> Result<()> {
     let passage = selection.is_some();
     let range = selection.unwrap_or(0..scene.blocks.len());
-    let end = range.end;
+    let speakers = cues(&scene.blocks[range.clone()]);
+    let mut pairs = pair_starts(scene, &range).into_iter().peekable();
     let mut current = None;
-    for index in range {
-        let block = &scene.blocks[index];
+    for (index, block) in scene.blocks[range].iter().enumerate() {
         if block.page_break_before {
             if !out.is_empty() {
                 out.push('\n');
@@ -217,8 +238,7 @@ pub(super) fn write_blocks(
             out.push_str("===\n");
             current = None;
         }
-        let speaker = matches!(block.kind, Kind::Dialogue | Kind::Parenthetical)
-            .then(|| block_cue(scene, index, end));
+        let speaker = speakers[index];
         if (speaker.is_none() || speaker != current) && !out.is_empty() {
             out.push('\n');
         }
@@ -230,7 +250,12 @@ pub(super) fn write_blocks(
                 .get(id)
                 .copied()
                 .unwrap_or(if passage { "" } else { "UNKNOWN" });
-            writeln!(out, "@{name}").unwrap();
+            let dual = if pairs.next_if_eq(&index).is_some() {
+                " ^"
+            } else {
+                ""
+            };
+            writeln!(out, "@{name}{dual}").unwrap();
         }
         current = speaker;
         match block.kind {

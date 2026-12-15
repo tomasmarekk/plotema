@@ -41,12 +41,9 @@ pub(super) fn check_output(text: &str) -> Result<()> {
 }
 
 fn transcript(out: &mut String, scene: &Scene, names: &Names, range: Range<usize>) -> Result<()> {
-    let end = range.end;
-    for index in range {
-        let b = &scene.blocks[index];
-        if matches!(b.kind, Kind::Dialogue | Kind::Parenthetical)
-            && let Some(name) = names.get(fountain::block_cue(scene, index, end))
-        {
+    let blocks = &scene.blocks[range];
+    for (b, speaker) in blocks.iter().zip(super::cues(blocks)) {
+        if let Some(name) = speaker.and_then(|id| names.get(id)) {
             write!(out, "{name}: ").unwrap();
         }
         if b.kind == Kind::Parenthetical {
@@ -88,8 +85,13 @@ fn round_trips(
     }
     let cues = cast(&parsed.project);
     let mut actors = HashMap::new();
-    let end = range.end;
-    for (index, result) in range.zip(&incoming.blocks) {
+    if fountain::pair_starts(scene, &range)
+        != fountain::pair_starts(incoming, &(0..incoming.blocks.len()))
+    {
+        return false;
+    }
+    let speakers = super::cues(&scene.blocks[range.clone()]);
+    for ((index, result), speaker) in range.zip(&incoming.blocks).zip(speakers) {
         let original = &scene.blocks[index];
         if original.kind != result.kind || original.page_break_before != result.page_break_before {
             return false;
@@ -102,15 +104,13 @@ fn round_trips(
         if !matches {
             return false;
         }
-        if matches!(original.kind, Kind::Dialogue | Kind::Parenthetical) {
-            let id = fountain::block_cue(scene, index, end);
-            if names.get(id) != cues.get(result.speaker.as_str())
+        if let Some(id) = speaker
+            && (names.get(id) != cues.get(result.speaker.as_str())
                 || actors
                     .insert(&result.speaker, id)
-                    .is_some_and(|prior| prior != id)
-            {
-                return false;
-            }
+                    .is_some_and(|prior| prior != id))
+        {
+            return false;
         }
     }
     true

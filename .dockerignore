@@ -137,6 +137,7 @@
 !crates/core/tests/continuity.rs
 !crates/core/tests/cut_insert.rs
 !crates/core/tests/cuts.rs
+!crates/core/tests/dual_interchange.rs
 !crates/core/tests/editions.rs
 !crates/core/tests/history.rs
 !crates/core/tests/knowledge.rs

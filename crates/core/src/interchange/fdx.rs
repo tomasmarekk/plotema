@@ -75,6 +75,68 @@ fn enabled(value: Option<&str>) -> bool {
     })
 }
 
+// Only direct script paragraphs can supply a side. ScriptNote, scene
+// summaries and other embedded FDX content are never spoken lines.
+fn read_dual(group: Node, script: &mut Script) -> Result<()> {
+    let mut speaker = String::new();
+    let mut characters = 0;
+    let mut left_spoken = false;
+    let mut interrupted = false;
+    let mut right = None;
+    script.page_break |= enabled(group.attribute("StartsNewPage"));
+    for p in group.children().filter(|n| n.has_tag_name("Paragraph")) {
+        let value = text(p);
+        script.page_break |= enabled(p.attribute("StartsNewPage"));
+        match p.attribute("Type") {
+            Some("Character") => {
+                characters += 1;
+                if characters == 2 && left_spoken {
+                    right = Some(script.next_block());
+                }
+                speaker = script.speaker(&value)?;
+            }
+            Some("Parenthetical") => script.block(Kind::Parenthetical, &speaker, &value)?,
+            Some("Dialogue") => {
+                left_spoken |= characters == 1 && !speaker.is_empty();
+                script.block(Kind::Dialogue, &speaker, &value)?;
+            }
+            Some("Action" | "General" | "Transition") => {
+                // Keep visible paragraphs in reading order even in a malformed
+                // group. Do not join the voices around an interruption.
+                interrupted = true;
+                speaker.clear();
+                let kind = if p.attribute("Type") == Some("Transition") {
+                    Kind::Transition
+                } else {
+                    Kind::Action
+                };
+                script.block(kind, "", &value)?;
+            }
+            _ => {
+                interrupted = true;
+                continue;
+            }
+        }
+        read_notes(p, script)?;
+    }
+    if !interrupted
+        && characters == 2
+        && let Some(start) = right
+    {
+        script.pair_right(start);
+    }
+    Ok(())
+}
+
+fn read_notes(p: Node, script: &mut Script) -> Result<()> {
+    for note in p.children().filter(|n| n.has_tag_name("ScriptNote")) {
+        for line in note.children().filter(|n| n.has_tag_name("Paragraph")) {
+            script.note(&text(line))?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     let doc = Document::parse_with_options(
         input,
@@ -95,20 +157,26 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
         .find(|n| n.has_tag_name("Content"))
         .ok_or(Invalid("Missing FDX content"))?;
     let mut speaker = String::new();
-    // Include dual dialogue paragraphs in reading order. Never treat paragraphs
-    // embedded in notes, synopses or other metadata as screenplay text.
-    for p in content.descendants().filter(|p| {
-        p.has_tag_name("Paragraph")
-            && p.parent().is_some_and(|parent| {
-                parent == content
-                    || (parent.has_tag_name("DualDialogue")
-                        && parent.parent().is_some_and(|n| {
-                            n == content
-                                || (n.has_tag_name("Paragraph") && n.parent() == Some(content))
-                        }))
-            })
-    }) {
+    for p in content.children() {
+        if p.has_tag_name("DualDialogue") {
+            speaker.clear();
+            read_dual(p, script)?;
+            continue;
+        }
+        if !p.has_tag_name("Paragraph") {
+            continue;
+        }
         script.page_break |= enabled(p.attribute("StartsNewPage"));
+        if matches!(
+            p.attribute("Type"),
+            None | Some("" | "General" | "DualDialogue" | "Dual Dialogue")
+        ) && let Some(group) = p.children().find(|n| n.has_tag_name("DualDialogue"))
+        {
+            speaker.clear();
+            read_dual(group, script)?;
+            read_notes(p, script)?;
+            continue;
+        }
         let value = text(p);
         match p.attribute("Type") {
             Some("Scene Heading" | "Omitted Scene") => {
@@ -162,11 +230,7 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
             }
             _ => {}
         }
-        for note in p.children().filter(|n| n.has_tag_name("ScriptNote")) {
-            for line in note.children().filter(|n| n.has_tag_name("Paragraph")) {
-                script.note(&text(line))?;
-            }
-        }
+        read_notes(p, script)?;
     }
     Ok(())
 }
@@ -276,37 +340,54 @@ pub(super) fn write(
         )
         .unwrap();
         check_size(&out)?;
+        let speeches = runs(scene);
         let mut current = None;
-        for (index, block) in scene.blocks.iter().enumerate() {
-            let mut page_break = block.page_break_before;
-            if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
-                let speaker = cue(scene, index);
-                if (page_break || current != Some(speaker))
-                    && (!speaker.is_empty() || current.is_some())
-                {
-                    paragraph(
-                        &mut out,
-                        "Character",
-                        names.get(speaker).copied().unwrap_or_default(),
-                        std::mem::take(&mut page_break),
-                    );
-                }
-                current = Some(speaker);
-            } else {
+        for (i, run) in speeches.iter().enumerate() {
+            let left = speeches.get(i + 1).is_some_and(|next| next.right);
+            if left {
+                writeln!(
+                    out,
+                    "<Paragraph Type=\"General\"{}><DualDialogue>",
+                    new_page(scene.blocks[run.range.start].page_break_before)
+                )
+                .unwrap();
                 current = None;
             }
-            match block.kind {
-                Kind::Action => paragraph(&mut out, "Action", &block.text, page_break),
-                Kind::Dialogue => paragraph(&mut out, "Dialogue", &block.text, page_break),
-                Kind::Parenthetical => paragraph(
-                    &mut out,
-                    "Parenthetical",
-                    &parenthetical(&block.text),
-                    page_break,
-                ),
-                Kind::Transition => paragraph(&mut out, "Transition", &block.text, page_break),
+            for index in run.range.clone() {
+                let block = &scene.blocks[index];
+                let mut page_break = block.page_break_before && !left;
+                if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
+                    if (page_break || current != Some(run.speaker))
+                        && (!run.speaker.is_empty() || current.is_some())
+                    {
+                        paragraph(
+                            &mut out,
+                            "Character",
+                            names.get(run.speaker).copied().unwrap_or_default(),
+                            std::mem::take(&mut page_break),
+                        );
+                    }
+                    current = Some(run.speaker);
+                } else {
+                    current = None;
+                }
+                match block.kind {
+                    Kind::Action => paragraph(&mut out, "Action", &block.text, page_break),
+                    Kind::Dialogue => paragraph(&mut out, "Dialogue", &block.text, page_break),
+                    Kind::Parenthetical => paragraph(
+                        &mut out,
+                        "Parenthetical",
+                        &parenthetical(&block.text),
+                        page_break,
+                    ),
+                    Kind::Transition => paragraph(&mut out, "Transition", &block.text, page_break),
+                }
+                check_size(&out)?;
             }
-            check_size(&out)?;
+            if run.right {
+                out.push_str("</DualDialogue></Paragraph>\n");
+                current = None;
+            }
         }
     }
     out.push_str("</Content>\n<TitlePage><Content>\n");

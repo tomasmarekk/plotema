@@ -123,20 +123,6 @@ pub(crate) fn heading(scene: &Scene, renumber: bool) -> &str {
     value
 }
 
-pub(crate) fn cue(scene: &Scene, index: usize) -> &str {
-    let block = &scene.blocks[index];
-    if block.kind == Kind::Parenthetical
-        && block.speaker.is_empty()
-        && let Some(next) = scene
-            .blocks
-            .get(index + 1)
-            .filter(|b| b.kind == Kind::Dialogue)
-    {
-        return &next.speaker;
-    }
-    &block.speaker
-}
-
 pub(crate) fn parenthetical(text: &str) -> String {
     if text.starts_with('(') && text.ends_with(')') {
         text.into()

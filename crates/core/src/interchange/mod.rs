@@ -12,7 +12,7 @@ use crate::{
     Result,
     logic::Variables,
     model::*,
-    screenplay::{TitlePage, cue, heading, parenthetical},
+    screenplay::{TitlePage, cues, heading, parenthetical, runs},
 };
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -80,7 +80,29 @@ fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<
         "plain" if pasting => paste::plain(text, &mut script)?,
         _ => return Err(Invalid("Unknown import format")),
     }
+    for scene in &mut script.project.scenes {
+        retain_pairs(scene);
+    }
     Ok(script)
+}
+
+// Import and cast reconciliation should not create dormant links. A cue can
+// become unassigned, be recast to its partner or be corrected to an action.
+fn retain_pairs(scene: &mut Scene) {
+    if !scene.blocks.iter().any(|b| b.dual_with.is_some()) {
+        return;
+    }
+    let active: Vec<usize> = runs(scene)
+        .into_iter()
+        .filter(|run| run.right)
+        .filter_map(|run| run.first)
+        .collect();
+    let mut active = active.into_iter().peekable();
+    for (index, block) in scene.blocks.iter_mut().enumerate() {
+        if active.next_if_eq(&index).is_none() {
+            block.dual_with = None;
+        }
+    }
 }
 
 pub fn export(
@@ -145,6 +167,26 @@ struct Script {
 }
 
 impl Script {
+    fn next_block(&self) -> usize {
+        self.project.scenes.last().map_or(0, |s| s.blocks.len())
+    }
+
+    // The marker belongs on spoken words, even when either side starts or
+    // ends in direction. Resolve only inside this scene, never into a project
+    // that happens to receive these paragraphs through Insert script.
+    fn pair_right(&mut self, start: usize) {
+        let Some(scene) = self.project.scenes.last_mut() else {
+            return;
+        };
+        let (left, right) = scene.blocks.split_at_mut(start);
+        if let Some(first) = right.iter_mut().find(|b| b.kind == Kind::Dialogue)
+            && let Some(last) = left.iter().rev().find(|b| b.kind != Kind::Parenthetical)
+            && last.kind == Kind::Dialogue
+        {
+            first.dual_with = Some(last.id.clone());
+        }
+    }
+
     fn heading(&mut self, heading: &str) -> Result<()> {
         if self.project.scenes.len() >= MAX_SCENES
             || (self.pasting && self.project.scenes.len() >= paste::SCENES)

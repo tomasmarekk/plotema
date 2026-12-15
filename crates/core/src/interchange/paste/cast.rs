@@ -231,7 +231,13 @@ pub(super) fn reconcile(
                 && b.speaker.is_empty()
                 && cue.is_none_or(|&i| selections[i].is_some());
         }
+        crate::interchange::retain_pairs(s);
         if !applying {
+            for (row, block) in blocks.iter_mut().zip(&s.blocks) {
+                if block.dual_with.is_some() {
+                    row["dualDialogue"] = json!(true);
+                }
+            }
             let mut row = json!({"heading":s.heading,"title":s.title,"omitted":s.omitted,
                 "pageBreakBefore":s.page_break_before,"synopsis":s.synopsis,"notes":s.notes,
                 "choices":s.choices.len(),"blocks":blocks});

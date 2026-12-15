@@ -9,6 +9,7 @@ mod card_order;
 mod card_report;
 mod chronology;
 mod editions;
+mod facts;
 mod graph;
 mod history;
 mod interchange;
@@ -324,6 +325,8 @@ impl Store {
             "sceneTiming" => timing::preview(parse(payload)?),
             "chronology" => chronology::analyze(parse(payload)?),
             "continuity" => graph::continuity::check(parse(payload)?),
+            "knowledge" => graph::knowledge::check(parse(payload)?),
+            "knowledgeAt" => graph::knowledge::at(parse(payload)?),
             "relationshipPaths" => bible::relationship_paths::analyze(parse(payload)?),
             "eventShift" => chronology::shift(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),

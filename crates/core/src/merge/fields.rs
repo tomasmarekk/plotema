@@ -86,22 +86,24 @@ pub(super) fn entity(
     }
 }
 
-// Two fields can represent one decision. A clip offset belongs to its
+// Several fields can represent one decision. A clip offset belongs to its
 // audio file, just as an omission belongs to its production number.
-fn paired(
+fn coupled(
     ctx: &mut Context,
     path: &mut Vec<String>,
     sides: Sides,
     first: &str,
-    second: &str,
+    related: &[&str],
     marker: &str,
 ) -> Result<Option<Value>> {
     let pairs = sides.map(|side| {
         let row = side?;
         let mut pair = Map::new();
         pair.insert(first.into(), row.get(first)?.clone());
-        if let Some(value) = row.get(second) {
-            pair.insert(second.into(), value.clone());
+        for &field in related {
+            if let Some(value) = row.get(field) {
+                pair.insert(field.into(), value.clone());
+            }
         }
         Some(Value::Object(pair))
     });
@@ -167,16 +169,34 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             .flat_map(|v| v.as_object().unwrap().keys())
             .collect();
         let mut object = Map::new();
+        let knowledge = path.len() == 4 && path[0] == "facts" && path[2] == "events";
         let stage = path.len() == 4 && path[0] == "objectives" && path[2] == "stages";
         let paired_requirements = stage
             && sides[1..]
                 .iter()
                 .any(|side| side.and_then(|v| v.get("mode")) != base.and_then(|v| v.get("mode")));
         for key in keys {
+            // Changing the subject of a disclosure cannot implicitly combine
+            // with another author's new recipient or assertion type.
+            if knowledge && matches!(key.as_str(), "kind" | "characterId" | "recipientId") {
+                if key == "kind"
+                    && let Some(Value::Object(action)) = coupled(
+                        ctx,
+                        path,
+                        sides,
+                        "kind",
+                        &["characterId", "recipientId"],
+                        "$action",
+                    )?
+                {
+                    object.extend(action);
+                }
+                continue;
+            }
             if paired_requirements && (key == "mode" || key == "requires") {
                 if key == "mode"
                     && let Some(Value::Object(pair)) =
-                        paired(ctx, path, sides, "mode", "requires", "$requires")?
+                        coupled(ctx, path, sides, "mode", &["requires"], "$requires")?
                 {
                     object.extend(pair);
                 }
@@ -190,7 +210,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             {
                 if key == "audioId"
                     && let Some(Value::Object(pair)) =
-                        paired(ctx, path, sides, "audioId", "offsetMs", "audioId")?
+                        coupled(ctx, path, sides, "audioId", &["offsetMs"], "audioId")?
                 {
                     object.extend(pair);
                 }
@@ -201,12 +221,12 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                     continue;
                 }
                 if key == "productionNumber" {
-                    let label = paired(
+                    let label = coupled(
                         ctx,
                         path,
                         sides,
                         "productionNumber",
-                        "omitted",
+                        &["omitted"],
                         "$production",
                     )?;
                     if let Some(Value::Object(label)) = label {
@@ -232,7 +252,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
         });
         if matches!(
             name,
-            "assetIds" | "castIds" | "characterIds" | "storylineIds" | "requires"
+            "assetIds" | "castIds" | "characterIds" | "storylineIds" | "requires" | "initial"
         ) {
             let ids = arrays.map(|list| {
                 list.iter()

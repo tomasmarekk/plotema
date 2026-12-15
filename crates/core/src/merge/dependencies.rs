@@ -176,6 +176,11 @@ impl Rules {
                 ("blocks", "timing/audioId") => self.choose(owner, "timing/offsetMs", chosen),
                 ("scenes", "locationId") => self.choose(owner, "pin", chosen),
                 ("entries", "templateId") => self.choose(owner, "values", chosen),
+                ("knowledge", "characterId" | "recipientId") => {
+                    for field in ["kind", "characterId", "recipientId"] {
+                        self.choose(owner, field, chosen);
+                    }
+                }
                 _ => {}
             }
         }
@@ -282,6 +287,17 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                     reference("scenes", &turn["sceneId"], "turns", Some(turn));
                 }
             }
+            "facts" => {
+                for id in row["initial"].as_array().into_iter().flatten() {
+                    reference("characters", id, "initial", Some(id));
+                }
+            }
+            "knowledge" => {
+                link("facts", &row["$fact"], "$fact");
+                link("blocks", &row["blockId"], "blockId");
+                link("characters", &row["characterId"], "characterId");
+                link("characters", &row["recipientId"], "recipientId");
+            }
             "objectives" => {
                 link("characters", &row["characterId"], "characterId");
                 link("locations", &row["locationId"], "locationId");
@@ -385,6 +401,8 @@ fn detachable(base: &Doc, (owner, field, _): &Reference) -> bool {
     matches!(
         (owner.area, *field),
         ("relationships", "turns")
+            | ("knowledge", "blockId")
+            | ("facts", "initial")
             | ("objectives", "characterId" | "locationId" | "storylineId")
             | ("stages", "trigger" | "requires")
     ) && !base.rows.contains_key(owner)
@@ -501,6 +519,9 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
     production::plan(ctx, docs, moved, &mut rules)?;
     publication::plan(ctx, docs, &mut rules)?;
     let mut watch = BTreeSet::new();
+    let has_facts = docs
+        .iter()
+        .any(|doc| doc.rows[&Key::project()].get("facts").is_some());
     for key in docs[0].rows.keys() {
         match (docs[1].rows.get(key), docs[2].rows.get(key)) {
             (Some(l), Some(r)) => {
@@ -508,7 +529,9 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
                     watch.insert(key.clone());
                 }
             }
-            (Some(_), None) | (None, Some(_)) if !matches!(key.area, "blocks" | "lineFields") => {
+            (Some(_), None) | (None, Some(_))
+                if key.area != "lineFields" && (key.area != "blocks" || has_facts) =>
+            {
                 watch.insert(key.clone());
             }
             _ => {}

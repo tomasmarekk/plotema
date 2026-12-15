@@ -99,6 +99,13 @@ pub(super) fn visit(p: &mut Project, names: &Index, visit: &mut Visitor<'_>) -> 
     for item in p.objectives.iter_mut().flatten() {
         objective(item, names, visit)?;
     }
+    for fact in p.facts.iter_mut().flatten() {
+        let title = fact.title.clone();
+        let row = Field::new("knowledge", "fact", &fact.id, &title);
+        row.write(visit, "title", &mut fact.title)?;
+        row.read(visit, "id", &fact.id)?;
+        row.write(visit, "notes", &mut fact.notes)?;
+    }
     for event in p.events.iter_mut().flatten() {
         let row = Field::new("chronology", "event", &event.id, &event.title);
         row.read(visit, "title", &event.title)?;

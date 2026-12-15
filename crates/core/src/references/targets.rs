@@ -15,6 +15,7 @@ pub(crate) enum Kind {
     Beat,
     Objective,
     Stage,
+    Fact,
     Event,
     Variable,
     Entry,
@@ -69,6 +70,9 @@ pub(crate) fn visit<'a>(p: &'a Project, mut f: impl FnMut(Kind, &'a str, &'a str
         for stage in &objective.stages {
             f(Kind::Stage, &stage.id, &stage.title);
         }
+    }
+    for fact in p.facts.iter().flatten() {
+        f(Kind::Fact, &fact.id, &fact.title);
     }
     for event in p.events.iter().flatten() {
         f(Kind::Event, &event.id, &event.title);

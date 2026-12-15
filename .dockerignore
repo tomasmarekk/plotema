@@ -33,8 +33,12 @@
 !crates/core/src/editions.rs
 !crates/core/src/editions/presentation.rs
 !crates/core/src/editions/sheet.rs
+!crates/core/src/facts.rs
 !crates/core/src/graph.rs
 !crates/core/src/graph/continuity.rs
+!crates/core/src/graph/guarded.rs
+!crates/core/src/graph/knowledge.rs
+!crates/core/src/graph/knowledge/snapshot.rs
 !crates/core/src/graph/regression.rs
 !crates/core/src/graph/regression/compare.rs
 !crates/core/src/graph/regression/tests.rs
@@ -108,6 +112,7 @@
 !crates/core/tests/continuity.rs
 !crates/core/tests/editions.rs
 !crates/core/tests/history.rs
+!crates/core/tests/knowledge.rs
 !crates/core/tests/line_history.rs
 !crates/core/tests/logic.rs
 !crates/core/tests/merge.rs

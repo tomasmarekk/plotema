@@ -1,4 +1,6 @@
 pub(crate) mod continuity;
+mod guarded;
+pub(crate) mod knowledge;
 pub(crate) mod regression;
 
 use crate::{
@@ -213,20 +215,28 @@ impl<'a> Graph<'a> {
         }
         graph
     }
+
+    fn available(&self, id: &str, scene: usize, state: &State) -> Result<&Link<'a>> {
+        let link = self.links.get(id).ok_or(Invalid("Unknown choice"))?;
+        if link.source != scene || !link.allowed(state) {
+            return Err(Invalid("Choice unavailable on this path"));
+        }
+        Ok(link)
+    }
 }
 
-pub fn play(
-    project: &Project,
+fn begin<'a>(
+    project: &'a Project,
     start: Option<&str>,
     path: &[String],
-    initial: &[String],
+    initial: &'a [String],
     initial_values: &BTreeMap<String, i32>,
-) -> Result<Value> {
+) -> Result<(Graph<'a>, usize, State<'a>)> {
     if path.len() > MAX_LINES || initial.len() > MAX_LINES {
         return Err(Invalid("Playback exceeds the step or flag limit"));
     }
     let mut graph = Graph::new(project);
-    let mut scene = match start {
+    let scene = match start {
         Some(id) => project
             .scenes
             .iter()
@@ -251,18 +261,23 @@ pub fn play(
         }
         state.set(variable, value);
     }
+    Ok((graph, scene, state))
+}
+
+pub fn play(
+    project: &Project,
+    start: Option<&str>,
+    path: &[String],
+    initial: &[String],
+    initial_values: &BTreeMap<String, i32>,
+) -> Result<Value> {
+    let (graph, mut scene, mut state) = begin(project, start, path, initial, initial_values)?;
     let mut trail = vec![&project.scenes[scene].id];
     let journal = crate::runtime::journal::draft(project.objectives.iter().flatten())?;
     let mut progress = journal.start(trail[0]);
     let mut last_changes = Vec::new();
     for (index, id) in path.iter().enumerate() {
-        let link = graph
-            .links
-            .get(id.as_str())
-            .ok_or(Invalid("Unknown choice"))?;
-        if link.source != scene || !link.allowed(&state) {
-            return Err(Invalid("Choice unavailable on this path"));
-        }
+        let link = graph.available(id, scene, &state)?;
         link.apply(&mut state, |variable, before, after| {
             if index + 1 == path.len() {
                 last_changes.push(json!({"variable":variable, "before":before, "after":after}));

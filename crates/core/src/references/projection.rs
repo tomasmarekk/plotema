@@ -116,6 +116,16 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.link(Kind::Objective, &objective.id);
                 }
             }
+            for fact in p.facts.iter().flatten() {
+                if fact.initial.iter().any(|holder| holder == id)
+                    || fact
+                        .events
+                        .iter()
+                        .any(|e| e.character_id == id || e.recipient_id.as_deref() == Some(id))
+                {
+                    c.link(Kind::Fact, &fact.id);
+                }
+            }
             Some(json!(person))
         }
         Kind::Location => {
@@ -184,6 +194,18 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                 }
             }
             None
+        }
+        Kind::Fact => {
+            let fact = p.facts.as_ref()?.iter().find(|f| f.id == id)?;
+            c.links(Kind::Character, &fact.initial);
+            for event in &fact.events {
+                c.link(Kind::Character, &event.character_id);
+                c.optional(Kind::Character, &event.recipient_id);
+            }
+            for event in &fact.events {
+                c.optional(Kind::Block, &event.block_id);
+            }
+            Some(json!(fact))
         }
         Kind::Event => {
             let event = p.events.as_ref()?.iter().find(|row| row.id == id)?;
@@ -329,6 +351,24 @@ fn script<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
         }
         c.ordinal = Some(ordinal);
         c.line_fields = p.line_fields.as_deref();
+        if kind != Kind::Choice
+            && let Some(facts) = p.facts.as_ref().filter(|v| !v.is_empty())
+        {
+            let ids: std::collections::HashSet<_> = if kind == Kind::Block {
+                [id].into()
+            } else {
+                scene.blocks.iter().map(|b| b.id.as_str()).collect()
+            };
+            for fact in facts {
+                if fact
+                    .events
+                    .iter()
+                    .any(|event| event.block_id.as_deref().is_some_and(|b| ids.contains(b)))
+                {
+                    c.link(Kind::Fact, &fact.id);
+                }
+            }
+        }
         scene_links(c, scene);
         return Some(record);
     }

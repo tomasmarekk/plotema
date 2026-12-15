@@ -28,6 +28,7 @@ const AREAS: &[&str] = &[
     "storylines",
     "relationships",
     "objectives",
+    "knowledge",
     "chronology",
     "structure",
     "world",

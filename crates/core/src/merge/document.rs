@@ -3,13 +3,14 @@
 use super::{Invalid, Project, Result, Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) const COLLECTIONS: [&str; 11] = [
+pub(super) const COLLECTIONS: [&str; 12] = [
     "characters",
     "storylines",
     "locations",
     "assets",
     "relationships",
     "objectives",
+    "facts",
     "variables",
     "lineFields",
     "events",
@@ -36,6 +37,12 @@ impl Key {
     pub fn path(&self, item: &Value) -> Vec<String> {
         match self.area {
             "project" => vec![],
+            "knowledge" => vec![
+                "facts".into(),
+                item["$fact"].as_str().unwrap_or_default().into(),
+                "events".into(),
+                self.id.clone(),
+            ],
             "stages" => vec![
                 "objectives".into(),
                 item["$objective"].as_str().unwrap_or_default().into(),
@@ -59,6 +66,7 @@ impl Key {
             "outline" => vec!["outline".into(), self.id.clone(), "children".into()],
             "blocks" | "choices" => vec!["scenes".into(), self.id.clone(), self.area.into()],
             "stages" => vec!["objectives".into(), self.id.clone(), "stages".into()],
+            "knowledge" => vec!["facts".into(), self.id.clone(), "events".into()],
             "templates" | "entries" => vec!["world".into(), self.area.into()],
             _ => vec![self.area.into()],
         }
@@ -122,6 +130,13 @@ impl Doc {
                 &mut root
             };
             for mut row in take_list(owner, area) {
+                if area == "facts" {
+                    let fact = row["id"].as_str().unwrap().to_owned();
+                    for mut event in take_list(&mut row, "events") {
+                        event["$fact"] = json!(fact);
+                        doc.insert("knowledge", &fact, event)?;
+                    }
+                }
                 if area == "objectives" {
                     let objective = row["id"].as_str().unwrap().to_owned();
                     normalize_translations(locale_keys, &mut row, "/translations", "objective:");
@@ -199,10 +214,10 @@ impl Doc {
 
     fn sequence(&mut self, area: &'static str, parent: &str) -> Vec<Value> {
         let mut rows = Vec::new();
-        let container = if area == "stages" {
-            "$objective"
-        } else {
-            "$scene"
+        let container = match area {
+            "stages" => "$objective",
+            "knowledge" => "$fact",
+            _ => "$scene",
         };
         for id in self
             .order
@@ -221,6 +236,9 @@ impl Doc {
                 item.as_object_mut().unwrap().remove(container);
                 if area == "objectives" {
                     item["stages"] = Value::Array(self.sequence("stages", &key.id));
+                }
+                if area == "facts" {
+                    item["events"] = Value::Array(self.sequence("knowledge", &key.id));
                 }
                 rows.push(item);
             }

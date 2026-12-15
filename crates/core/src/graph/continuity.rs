@@ -1,7 +1,10 @@
 //! Continuity is editorial. A payoff never enables or prevents a choice.
 //! First evaluate the guarded graph, then replay each rule over that graph.
 //! This avoids multiplying unrelated setup histories together.
-use super::{Graph, MAX_STATES, SearchBudget, State};
+use super::{
+    MAX_STATES,
+    guarded::{Paths, Reading, Step},
+};
 use crate::{
     Error::Invalid,
     Result,
@@ -19,59 +22,6 @@ pub(crate) struct Request {
     project: Project,
     mode: Reading,
     beat_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Reading {
-    Outline,
-    Paths,
-}
-
-#[derive(Default)]
-struct Node<'a> {
-    scene: usize,
-    edges: Vec<(usize, &'a str)>,
-    expanded: bool,
-}
-
-// Once the full state graph is known, each rule can track its own 16 bits
-// independently. A cutoff leaves the unexpanded frontier explicitly unknown.
-fn reachable(project: &Project) -> Vec<Node<'_>> {
-    let graph = Graph::for_analysis(project);
-    let mut budget = SearchBudget::new();
-    let mut states = vec![(graph.entry, State::default())];
-    let mut seen = HashMap::from([(states[0].clone(), 0)]);
-    let mut nodes = vec![Node {
-        scene: graph.entry,
-        ..Default::default()
-    }];
-    let mut cursor = 0;
-    'search: while cursor < states.len() {
-        let (source, current) = states[cursor].clone();
-        for choice in &project.scenes[source].choices {
-            let link = &graph.links[choice.id.as_str()];
-            let next = match budget.follow(link, &current, states.len()) {
-                Ok(Some(next)) => next,
-                Ok(None) => continue,
-                Err(()) => break 'search,
-            };
-            let state = (link.target, next);
-            let index = *seen.entry(state.clone()).or_insert_with(|| {
-                let index = states.len();
-                states.push(state);
-                nodes.push(Node {
-                    scene: link.target,
-                    ..Default::default()
-                });
-                index
-            });
-            nodes[cursor].edges.push((index, &choice.id));
-        }
-        nodes[cursor].expanded = true;
-        cursor += 1;
-    }
-    nodes
 }
 
 struct Rule<'a> {
@@ -101,53 +51,9 @@ impl Rule<'_> {
     }
 }
 
-struct Step<'a> {
-    node: usize,
-    mask: u16,
-    parent: usize,
-    choice: &'a str,
-}
-
-// Share route prefixes across rules, including a playable zero-choice
-// witness at index 0. No partial paths are ever returned as evidence.
-struct Paths<'a> {
-    nodes: Vec<Node<'a>>,
-    slots: Vec<Value>,
-    prefixes: HashMap<(usize, &'a str), usize>,
-    remaining: usize,
-}
-
 impl<'a> Paths<'a> {
-    fn witness(&mut self, steps: &[Step<'a>], mut i: usize) -> Option<usize> {
-        let mut path = Vec::new();
-        while i != 0 {
-            path.push(steps[i].choice);
-            i = steps[i].parent;
-        }
-        let mut parent = 0;
-        for choice in path.into_iter().rev() {
-            if let Some(&known) = self.prefixes.get(&(parent, choice)) {
-                parent = known;
-                continue;
-            }
-            if self.slots.len() >= MAX_STATES {
-                return None;
-            }
-            let slot = self.slots.len();
-            self.slots.push(json!({"parent":parent,"choice":choice}));
-            self.prefixes.insert((parent, choice), slot);
-            parent = slot;
-        }
-        Some(parent)
-    }
-
     fn check(&mut self, project: &'a Project, rule: &Rule<'_>, report: &mut Report) {
-        let mut steps = vec![Step {
-            node: 0,
-            mask: 0,
-            parent: 0,
-            choice: "",
-        }];
+        let mut steps = vec![Step::first(0u16)];
         let mut visited = HashSet::from([(0usize, 0u16)]);
         let mut cursor = 0;
         let mut early = false;
@@ -166,7 +72,7 @@ impl<'a> Paths<'a> {
                 mask |= rule.before;
                 if rule.ready(mask) {
                     if report.success.is_none() {
-                        report.success = self.witness(&steps, cursor);
+                        report.success = self.witness(&mut steps, cursor);
                         if report.success.is_none() {
                             break;
                         }
@@ -176,7 +82,7 @@ impl<'a> Paths<'a> {
                     continue;
                 }
                 if !early {
-                    let Some(witness) = self.witness(&steps, cursor) else {
+                    let Some(witness) = self.witness(&mut steps, cursor) else {
                         break;
                     };
                     report.issues.push(json!({"code":"early","sceneId":id,"missing":rule.missing(mask),"witness":witness}));
@@ -188,7 +94,7 @@ impl<'a> Paths<'a> {
                 // In any-mode all satisfied masks have equal futures.
                 mask = rule.all;
                 if rule.payoff.required && !skipped && project.scenes[scene].choices.is_empty() {
-                    let Some(witness) = self.witness(&steps, cursor) else {
+                    let Some(witness) = self.witness(&mut steps, cursor) else {
                         break;
                     };
                     report
@@ -208,12 +114,7 @@ impl<'a> Paths<'a> {
                     if steps.len() >= MAX_STATES {
                         break 'search;
                     }
-                    steps.push(Step {
-                        node: target,
-                        mask,
-                        parent: cursor,
-                        choice,
-                    });
+                    steps.push(Step::next(target, mask, cursor, choice));
                 }
             }
             cursor += 1;
@@ -287,12 +188,7 @@ pub(crate) fn check(request: Request) -> Result<Value> {
             .as_deref()
             .and_then(|id| scenes.get(id).copied())
     };
-    let mut paths = Paths {
-        nodes: Vec::new(),
-        slots: vec![Value::Null],
-        prefixes: HashMap::new(),
-        remaining: 2_000_000,
-    };
+    let mut paths = Paths::new();
     let mut results = Vec::new();
     for story in project.storylines.iter().flatten() {
         if !story.beats.iter().any(|b| b.payoff.is_some()) {
@@ -347,9 +243,7 @@ pub(crate) fn check(request: Request) -> Result<Value> {
                 match mode {
                     Reading::Outline => outline(&project, &rule, last, &mut report),
                     Reading::Paths => {
-                        if paths.nodes.is_empty() {
-                            paths.nodes = reachable(&project);
-                        }
+                        paths.prepare(&project);
                         paths.check(&project, &rule, &mut report);
                     }
                 }

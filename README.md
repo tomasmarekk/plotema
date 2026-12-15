@@ -397,7 +397,29 @@ Drag a row onto a group to put it inside, or to the upper or lower edge to place
 - **Story map** opens only the selected scenes. Follow a link across the boundary or use the path above the graph to go up a level. Use **Group view** to see a single level of the outline. Open a group to step into it. Each connection shows the number of choices that lead to the next group. Click its row to find the original choices, see their conditions and edit one of them. The full graph, group views and individual scopes keep separate layouts.
 - **Set as start** changes where **Play** begins. Moving a chapter preserves the entry scene and all choice destinations. Deleting the entry scene makes the first remaining scene the new starting point.
 
-Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline. To preserve the full structure when transferring work, use JSON or a portable project.
+Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline.
+
+### Importing a Fountain outline
+
+Open **Projects → Import** and choose a UTF-8 `.fountain` file. Start a section with `#` on a new paragraph. Another hash opens a nested folder. A summary after a section belongs to the folder. A summary after a scene heading belongs to that scene.
+
+```text
+# Night shift
+
+= A clerk has one hour to find the parcel.
+
+## Left luggage
+
+INT. STATION - NIGHT
+
+= The last locker is empty.
+
+A key turns.
+```
+
+Open **Structure** to rename the folders or change their type. In **Script**, select **Top-level group** to work on the whole section. Scenes before the first section stay outside the folders. A jump from `#` to `###` creates one child. Repeated titles create distinct folders. An outline can contain up to 10,000 groups in 12 levels.
+
+**Insert script** places incoming scenes in the destination group and skips source folders and their summaries. Screenplay exports omit the outline and summaries. The dialogue CSV includes each scene’s innermost section name. To keep the complete structure, export a portable project or JSON.
 
 ## Preparing a screenplay
 

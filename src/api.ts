@@ -50,7 +50,7 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
 
 export async function download(
   title: string,
-  format: Format | "txt" | "plotema" | "html" | "pdf",
+  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt",
   content: string,
 ) {
   const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
@@ -59,7 +59,9 @@ export async function download(
   const blob =
     format === "pdf"
       ? new Blob([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], { type: "application/pdf" })
-      : new Blob([content], { type: "application/octet-stream" })
+      : new Blob([content], {
+          type: format === "vtt" ? "text/vtt;charset=utf-8" : "application/octet-stream",
+        })
   link.href = URL.createObjectURL(blob)
   link.download = filename
   link.click()

@@ -1,5 +1,5 @@
 import type { Key, Translate } from "./i18n"
-import type { Kind, LineMeta, Project, Summary } from "./model"
+import type { Kind, LineMeta, Project, Summary, Timing } from "./model"
 
 export const operations = {
   create: "revCreated",
@@ -46,6 +46,7 @@ export type Revision = Omit<Summary, "id"> & {
 }
 
 export type LineVersion = {
+  timing?: Timing
   sceneId: string
   sceneTitle: string
   kind: Kind | "choices"
@@ -123,6 +124,7 @@ export function currentLine(project: Project, id: string): LineVersion | undefin
       return {
         ...location,
         kind: block.kind,
+        timing: block.timing,
         speaker: project.characters.find((c) => c.id === block.speaker)?.name,
         text: block.text,
         translations: block.meta?.translations,

@@ -297,6 +297,11 @@ function Passage({
         {line ? [line.sceneTitle, line.speaker || t(line.kind)].join(" · ") : t("removed")}
       </p>
       <Wording text={text ?? ""} from={other ?? ""} missing={text === undefined} />
+      {line?.timing && (
+        <small>
+          {t("tmSpan")} {line.timing.durationMs ?? t("tmEstimate")} · {t("tmGap")} {line.timing.gapMs ?? 0}
+        </small>
+      )}
       {locale && line && (
         <div className="rev-original">
           <small>{t("revSource")}</small>

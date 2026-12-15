@@ -1,0 +1,199 @@
+import { readFile } from "node:fs/promises"
+import { expect, type Page, type Locator } from "@playwright/test"
+import { example } from "../src/example"
+import type { Asset, Project } from "../src/model"
+import { button, test, users } from "./accountServer"
+
+test.use({
+  managed: true,
+  trace: "off",
+  video: "off",
+  screenshot: "off",
+  viewport: { width: 1540, height: 1010 },
+})
+
+async function invoke<T = Project>(page: Page, action: string, payload: object): Promise<T> {
+  const { origin } = new URL(page.url())
+  const res = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(res.status()).toBe(200)
+  return res.json()
+}
+const timing = (page: Page) => page.getByRole("tab", { name: "Timing", exact: true })
+async function enter(page: Page, project: Project) {
+  const saved = await invoke(page, "save", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await expect(page.locator(".scene-title")).toHaveText("The Night Watch")
+  await timing(page).click()
+  await expect(page.locator(".tc-monitor")).toContainText("Fog swallows")
+  return saved
+}
+
+async function shot(page: Page, name: string) {
+  if (!process.env.PLOTEMA_TIMING_SHOTS) return
+  await page.mouse.move(1, 1)
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: "target/timing-" + name + ".png", animations: "disabled" })
+}
+async function numeric(input: Locator, value: number) {
+  await input.fill(String(value))
+  await input.press("Tab")
+}
+function wave() {
+  const rate = 8000
+  const wav = Buffer.alloc(44 + rate * 2 * 3)
+  wav.write("RIFF", 0)
+  wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write("WAVEfmt ", 8)
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(rate, 24)
+  wav.writeUInt32LE(rate * 2, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write("data", 36)
+  wav.writeUInt32LE(wav.length - 44, 40)
+  for (let i = 0; i < 3 * rate; i++) {
+    const t = i / rate
+    wav.writeInt16LE(
+      Math.round(600 * Math.sin(440 * Math.PI * t) * Math.sin(4 * Math.PI * t) * Math.exp(-t)),
+      44 + i * 2,
+    )
+  }
+  return wav.toString("base64")
+}
+test("time an interruption, bind a sound, check playback and reopen the saved cues", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(60000)
+  page.setDefaultTimeout(7500)
+  await signIn(page, "editor")
+  const clip = await invoke<Pick<Asset, "hash" | "mime" | "bytes">>(page, "putAsset", {
+    base64: wave(),
+    mime: "audio/wav",
+  })
+  const project = example()
+  project.assets = [{ ...clip, id: "audition", description: "", name: "Signal.wav" }]
+  const saved = await enter(page, project)
+  await expect(page.locator(".tc-in-head")).toContainText("Cue 01")
+  await shot(page, "base")
+  await button(page, "Cue 3 · Eli Ward").click()
+  const inspector = page.locator(".tc-inspector")
+  const duration = inspector.getByRole("textbox", { name: "Duration (ms)", exact: true })
+  await numeric(duration, 4200)
+  await numeric(inspector.getByRole("textbox", { name: "Gap before (ms)", exact: true }), -550)
+  await expect(page.locator(".tc-monitor")).toContainText("North Point")
+  await expect(page.locator(".tc-monitor")).toContainText("needle trembles")
+  await inspector.getByRole("combobox").fill("Signal")
+  await page.getByRole("option", { name: "Signal.wav" }).click()
+  await expect(button(inspector, "Fit to audio")).toBeEnabled()
+  await expect(inspector.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+  await numeric(inspector.getByRole("textbox", { name: "Start offset (ms)" }), 500)
+  await expect(button(inspector, "Fit to audio")).toContainText("00:02.500")
+  await button(inspector, "Fit to audio").click()
+  await expect(duration).toHaveValue("2500")
+  await shot(page, "audio")
+  const bar = page.locator(".tc-transport")
+  const before = await bar.locator("time").first().innerText()
+  await button(bar, "Play").click()
+  await expect(bar.locator("time").first()).not.toHaveText(before)
+  await button(bar, "Pause").click()
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const loaded = await invoke(page, "get", { id: saved.id })
+  expect(loaded.scenes[0].blocks[2].timing).toEqual({
+    durationMs: 2500,
+    gapMs: -550,
+    audioId: "audition",
+    offsetMs: 500,
+  })
+  await page.reload()
+  await button(page, project.title).click()
+  await timing(page).click()
+  await button(page, "Cue 3 · Eli Ward").click()
+  await expect(duration).toHaveValue("2500")
+  await expect(inspector.getByRole("combobox")).toHaveValue("Signal.wav")
+  await button(inspector, "Show in script").click()
+  await expect(page.locator(".scene-title")).toHaveText("The Night Watch")
+  await button(page, "More actions 3").click()
+  await page.getByRole("menuitem", { name: "Scene timing", exact: true }).click()
+  await expect(page.locator(".tc-in-head")).toContainText("Cue 03")
+  await button(bar, "Go to time").click()
+  const jump = page.getByRole("dialog", { name: "Go to time" })
+  await jump.getByRole("textbox").fill("99:99")
+  await expect(button(jump, "Go to time")).toBeDisabled()
+  await jump.getByRole("textbox").fill("12.125")
+  await button(jump, "Go to time").click()
+  await expect(bar.locator("time").first()).toHaveText("00:12.125")
+  await expect(page.locator(".tc-monitor")).toContainText("North Point")
+  await expect(page.locator(".tc-monitor")).not.toContainText("needle trembles")
+})
+test("export only spoken words with source timecodes and block an incomplete translation", async ({
+  page,
+  signIn,
+}) => {
+  page.setDefaultTimeout(7500)
+  await signIn(page, "editor")
+  const script = example(),
+    scene = script.scenes[0]
+  for (const b of scene.blocks) b.timing = { durationMs: 2000 }
+  scene.blocks[2].meta = { translations: { fr: { text: "Vous nous voyez ?", status: "review" } } }
+  await enter(page, script)
+  await button(page, "Export subtitles").click()
+  const modal = page.getByRole("dialog").last()
+  await modal.getByText("Include speaker names").click()
+  const waiting = page.waitForEvent("download")
+  await button(modal, "Export").click()
+  const output = await waiting
+  expect(output.suggestedFilename()).toMatch(/\.vtt$/)
+  const vtt = await readFile(await output.path(), "utf8")
+  expect(vtt).toContain("WEBVTT\n\n00:00:04.000 --> 00:00:06.000\nEli Ward: North Point")
+  expect(vtt).not.toContain("Fog swallows")
+  expect(vtt).not.toContain("Vous")
+  await button(page, "Subtitle language").click()
+  await page.getByRole("menuitem", { name: "fr", exact: true }).click()
+  await button(page, "Cue 3 · Eli Ward").click()
+  await expect(page.locator(".tc-monitor")).toContainText("Vous nous voyez")
+  await button(page, "Export subtitles").click()
+  await expect(button(modal, "Export")).toBeDisabled()
+  await expect(modal.getByRole("alert")).toContainText("Translate every spoken line")
+  await button(modal, "Cancel").click()
+  await page.setViewportSize({ width: 390, height: 745 })
+  await page.getByRole("tab", { name: "Inspector", exact: true }).click()
+  await expect(page.locator(".tc-inspector")).toBeVisible()
+  await shot(page, "small")
+})
+test("readthrough exports multi-scene SubRip without omitted scenes or their time", async ({
+  page,
+  signIn,
+}) => {
+  page.setDefaultTimeout(7500)
+  await signIn(page, "editor")
+  const story = example()
+  story.scenes[1].omitted = true
+  story.scenes[1].productionNumber = "X2"
+  for (const s of story.scenes) for (const b of s.blocks) b.timing = { durationMs: 1000 }
+  story.scenes[1].blocks[0].text = "Omitted words"
+  await enter(page, story)
+  await button(page, "View").click()
+  await page.getByRole("menuitem", { name: "Read", exact: true }).click()
+  await button(page.locator(".read-bar"), "Export").click()
+  await page.getByRole("menuitem", { name: "Export subtitles", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Export subtitles" })
+  await form.getByRole("button", { name: /File format/ }).click()
+  await page.getByRole("option", { name: "SubRip (.srt)" }).click()
+  const waiting = page.waitForEvent("download")
+  await button(form, "Export").click()
+  const file = await waiting
+  expect(file.suggestedFilename()).toMatch(/\.srt$/)
+  const content = await readFile(await file.path(), "utf8")
+  expect(content).toContain("1\r\n00:00:02,000 --> 00:00:03,000")
+  expect(content).toContain("4\r\n00:00:10,000 --> 00:00:11,000")
+  expect(content).not.toContain("Omitted words")
+  expect(content).not.toContain("Fog swallows")
+  await expect(page.locator(".read-bar")).toBeVisible()
+})

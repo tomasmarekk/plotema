@@ -172,6 +172,18 @@ export function Properties({
               />
             </section>
             <section>
+              <div className="property">
+                <span>{t("timing")}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("tmTitle")}
+                  onPress={() => props.showTiming(block.id)}
+                >
+                  {block.timing?.durationMs ? block.timing.durationMs + " ms" : t("tmEstimate")}
+                  <ArrowUpRight size={14} />
+                </Button>
+              </div>
               {block.kind === "dialogue" && (
                 <>
                   <div className="property">

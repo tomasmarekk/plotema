@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react"
 import { PagePreview } from "./PagePreview"
+import { SubtitleExport } from "./SubtitleExport"
 import { call, download } from "./api"
 import { failure, useT } from "./i18n"
 import { number, sceneLabel, type Project, type Scene } from "./model"
@@ -161,6 +162,7 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
   const t = useT()
   const mode = t(trail === undefined ? "outline" : "trace")
   const [preview, show] = useState(false)
+  const [subtitles, caption] = useState(false)
   const [sidebar, toggle] = useState(() => innerWidth > 740)
   const [query, search] = useState("")
   const [position, select] = useState(0)
@@ -337,11 +339,14 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                 <Menu
                   style="read-export"
                   label={t("export")}
-                  select={(id) => (id === "pdf" ? show(true) : void save(id))}
+                  select={(id) =>
+                    id === "pdf" ? show(true) : id === "subtitles" ? caption(true) : void save(id)
+                  }
                   items={[
                     { id: "pdf", label: "PDF (.pdf)", icon: <FileText /> },
                     { id: "fountain", label: "Fountain (.fountain)", icon: <FileText /> },
                     { id: "fdx", label: "Final Draft (.fdx)", icon: <FileText /> },
+                    { id: "subtitles", label: t("tmSubtitles"), icon: <FileText /> },
                   ]}
                 >
                   {busy ? <Spinner aria-label={t("export")} size="sm" /> : <Download />}
@@ -350,6 +355,13 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
               </>
             )}
           </div>
+          {subtitles && (
+            <SubtitleExport
+              project={project}
+              scenes={order.filter((s) => !s.omitted)}
+              close={() => caption(false)}
+            />
+          )}
           {trail === undefined && (
             <RangeBar
               scenes={project.scenes}

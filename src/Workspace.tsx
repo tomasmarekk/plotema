@@ -23,6 +23,7 @@ import {
 import { Button, Spinner } from "@heroui/react"
 import {
   AudioLines,
+  SlidersHorizontal,
   GitMerge,
   Layers3,
   Globe2,
@@ -177,6 +178,7 @@ const ProjectAccessDialog = lazy(() =>
   import("./ProjectAccessDialog").then((m) => ({ default: m.ProjectAccessDialog })),
 )
 const Recordings = lazy(() => import("./Recordings").then((m) => ({ default: m.Recordings })))
+const SceneTiming = lazy(() => import("./SceneTiming").then((m) => ({ default: m.SceneTiming })))
 const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 const MergeEditor = lazy(() => import("./MergeEditor").then((m) => ({ default: m.MergeEditor })))
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
@@ -498,6 +500,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "script":
       case "map":
       case "dialogue":
+      case "timing":
       case "recordings":
       case "characters":
       case "storylines":
@@ -559,6 +562,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const lineHistory = (lineId: string, locale?: string) => afterSave({ kind: "lineHistory", lineId, locale })
   const scriptProps = {
     lineHistory,
+    showTiming: (blockId: string) => {
+      choose(scene.id, blockId)
+      switchPage("timing")
+    },
     moveScene: () => editOutline({ mode: "moveTo", item: { type: "scene", id: scene.id } }),
     showGroup: (id: string) => {
       switchPage("structure")
@@ -734,6 +741,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("map"),
         item("variables"),
         item("dialogue"),
+        item("timing", <SlidersHorizontal />),
         item("recordings", <AudioLines />),
         item("world"),
         item("characters"),
@@ -951,6 +959,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 ["characters", <Users />],
                 ["locations", <MapPinned />],
                 ["dialogue", <Table2 />],
+                ["timing", <SlidersHorizontal />],
                 ["recordings", <AudioLines />],
                 ["assets", <Images />],
               ]}
@@ -1031,6 +1040,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       {...{ command, undo, canUndo, canRedo, focused }}
                     />
                   </ReviewContext.Provider>
+                ) : page === "timing" ? (
+                  <SceneTiming
+                    {...{ project, scene, selected, choose, go, change }}
+                    suspended={!!dialog || !!playing || busy || reading !== undefined || !!issue}
+                  />
                 ) : page === "structure" ? (
                   <Outline {...hierarchy} wide choose={choose} />
                 ) : page === "world" ? (
@@ -1074,6 +1088,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 ) : page === "assets" ? (
                   <AssetLibrary
                     project={project}
+                    timing={(s, b) => {
+                      choose(s, b)
+                      switchPage("timing")
+                    }}
                     change={change}
                     go={go}
                     cast={showCast}

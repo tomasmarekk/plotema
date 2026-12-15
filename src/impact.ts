@@ -1,5 +1,6 @@
 import type { Translate } from "./i18n"
-import type { Choice, Kind, LineMeta, Project, RuleEffect, RuleTest } from "./model"
+import type { Choice, Kind, LineMeta, Project, RuleEffect, RuleTest, Timing } from "./model"
+import { sameTiming } from "./timing.ts"
 import { choiceLabels, variableIndex } from "./stateModel.ts"
 
 type Translation = NonNullable<LineMeta["translations"]>[string]
@@ -18,6 +19,8 @@ export interface RevisionLine {
   kind: Kind | "choices"
   text: string
   speakerId?: string
+  timing?: Timing
+  audio?: string
   speaker?: string
   listener?: string
   listenerName?: string
@@ -42,6 +45,7 @@ export interface LineChange {
 
 function index(project: Project) {
   const cast = new Map(project.characters.map((c) => [c.id, c.name]))
+  const media = new Map(project.assets?.map((a) => [a.id, a.name]))
   const titles = new Map(project.scenes.map((s) => [s.id, s.title]))
   const lines = new Map<string, RevisionLine>()
   project.scenes.forEach((s, i) => {
@@ -54,6 +58,8 @@ function index(project: Project) {
         kind: b.kind,
         text: b.text,
         speakerId: b.speaker,
+        timing: b.timing,
+        audio: b.timing?.audioId ? media.get(b.timing.audioId) : undefined,
         speaker: cast.get(b.speaker),
         listener: b.meta?.listener || undefined,
         listenerName: cast.get(b.meta?.listener || ""),
@@ -162,6 +168,7 @@ export function revisionImpact(before: Project, after: Project, t?: Translate): 
       a?.kind !== b?.kind
     const sourceChanged =
       content ||
+      !sameTiming(a?.timing, b?.timing) ||
       a?.destinationId !== b?.destinationId ||
       !sameRules(a?.choice, b?.choice) ||
       a?.sceneId !== b?.sceneId ||

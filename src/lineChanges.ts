@@ -35,7 +35,12 @@ function lineFields(project: Project, id: string, t: Translate) {
       )
       put("effect", effect, choice.logic?.effects.length ? JSON.stringify(choice.logic.effects) : undefined)
     } else {
-      const { kind, speaker, text, meta } = scene.blocks[i]
+      const { kind, speaker, text, meta, timing } = scene.blocks[i]
+      if (timing?.durationMs != null) put("tmSpan", String(timing.durationMs))
+      if (timing?.gapMs != null) put("tmGap", String(timing.gapMs))
+      if (timing?.audioId)
+        put("tmClip", project.assets?.find((a) => a.id === timing.audioId)?.name, timing.audioId)
+      if (timing?.offsetMs != null) put("tmOffset", String(timing.offsetMs))
       put("spManual", t(scene.blocks[i].pageBreakBefore ? "onValue" : "offValue"))
       const cast = (name?: string) => project.characters.find((c) => c.id === name)?.name
       put("type", t(kind))

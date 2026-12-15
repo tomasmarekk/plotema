@@ -1,0 +1,542 @@
+import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, memo } from "react"
+import { Button, ComboBox, Input, ListBox, Spinner, Tabs } from "@heroui/react"
+import {
+  Captions,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  CornerUpLeft,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Rewind,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  Languages,
+} from "lucide-react"
+import { call } from "./api"
+import { useT, failure, type Key } from "./i18n"
+import { type Project, type Scene, type Timing, sceneLabel } from "./model"
+import { Icon, Menu, Popup } from "./ui"
+import { AssetMedia } from "./Assets"
+import { formatClock, parseClock, indexTimes, patchTiming, subtitleLocales, type TimingPlan } from "./timing"
+import { CueList, Inspector, Monitor, cueRows } from "./TimingCues"
+import { TimingTracks } from "./TimingTracks"
+import { useTimingAudio } from "./TimingAudio"
+import { SubtitleExport } from "./SubtitleExport"
+import "./sceneTiming.css"
+
+type Props = {
+  project: Project
+  scene: Scene
+  selected: string
+  choose: (id: string, b?: string) => void
+  go: (id: string, b?: string) => void
+  change: (next: Project, key?: string) => void
+  suspended: boolean
+}
+
+const SceneSelector = memo(function SceneSelector({
+  scenes,
+  scene,
+  choose,
+}: Pick<Props, "scene" | "choose"> & { scenes: Scene[] }) {
+  const t = useT(),
+    index = scenes.indexOf(scene)
+  const items = useMemo(
+    () => scenes.map((s, i) => ({ id: s.id, name: sceneLabel(s, i) + " · " + s.title })),
+    [scenes],
+  )
+  return (
+    <div className="tc-nav row">
+      <Icon label={t("previous")} run={() => choose(scenes[index - 1].id)} disabled={!index}>
+        <ChevronLeft />
+      </Icon>
+      <ComboBox
+        aria-label={t("scene")}
+        fullWidth
+        defaultItems={items}
+        value={scene.id}
+        onChange={(id) => {
+          if (id && id !== scene.id) choose(String(id))
+        }}
+      >
+        <ComboBox.InputGroup>
+          <Input onFocus={(e) => e.target.select()} />
+          <ComboBox.Trigger>
+            <ChevronDown size={16} />
+          </ComboBox.Trigger>
+        </ComboBox.InputGroup>
+        <ComboBox.Popover>
+          <ListBox<{ id: string; name: string }>>
+            {(item) => (
+              <ListBox.Item id={item.id} textValue={item.name}>
+                {item.name}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            )}
+          </ListBox>
+        </ComboBox.Popover>
+      </ComboBox>
+      <Icon label={t("next")} run={() => choose(scenes[index + 1].id)} disabled={index >= scenes.length - 1}>
+        <ChevronRight />
+      </Icon>
+    </div>
+  )
+})
+
+export function SceneTiming(props: Props) {
+  const t = useT(),
+    { project, scene, choose, go, selected } = props
+  const [exporting, show] = useState(false),
+    [language, set] = useState("")
+  const [limit, setLimit] = useState(17)
+  const options = useMemo(() => subtitleLocales(project.scenes), [project.scenes])
+  const locale = options.includes(language) ? language : ""
+  return (
+    <section className="tc" aria-label={t("tmTitle")}>
+      <div className="tc-head row">
+        <strong className="row">
+          <Clapperboard size={16} />
+          {t("tmTitle")}
+        </strong>
+        <SceneSelector scenes={project.scenes} scene={scene} choose={choose} />
+        <Icon label={t("returnScript")} run={() => go(scene.id, selected)}>
+          <CornerUpLeft />
+        </Icon>
+        <span className="spacer" />
+        {options.length > 0 && (
+          <Menu
+            label={t("tmSubtitleTrack")}
+            style="tc-language"
+            items={[{ id: "+", label: t("tmSource") }, ...options.map((id) => ({ id, label: id }))]}
+            select={(v) => set(v === "+" ? "" : v)}
+          >
+            <Languages />
+            <span>{locale || t("tmSource")}</span>
+            <ChevronDown />
+          </Menu>
+        )}
+        <Button size="sm" variant="tertiary" aria-label={t("tmSubtitles")} onPress={() => show(true)}>
+          <Captions />
+          <span>{t("tmSubtitles")}</span>
+        </Button>
+      </div>
+      <Clock
+        key={scene.id}
+        {...props}
+        locale={locale}
+        limit={limit}
+        setLimit={setLimit}
+        suspended={props.suspended || exporting}
+      />
+      {exporting && (
+        <SubtitleExport project={project} scenes={[scene]} locale={locale} close={() => show(false)} />
+      )}
+    </section>
+  )
+}
+
+type ClockProps = Props & { locale: string; limit: number; setLimit: (n: number) => void }
+function Clock(props: ClockProps) {
+  const { project, scene, locale, go } = props
+  const t = useT()
+  const [data, set] = useState<{ scene: Scene; locale: string; plan: TimingPlan }>()
+  const [error, fail] = useState<unknown>()
+  useEffect(() => {
+    let active = true
+    fail(null)
+    call<TimingPlan>("sceneTiming", { project, sceneId: scene.id, locale })
+      .then((plan) => {
+        if (active) set({ scene, locale, plan })
+      })
+      .catch((e) => {
+        if (active) fail(e)
+      })
+    return () => {
+      active = false
+    }
+  }, [scene, locale, project.assets, project.characters])
+  const aligned = useMemo(
+    () =>
+      data &&
+      data.plan.cues.length === scene.blocks.length &&
+      data.plan.cues.every((c, i) => c.lineId === scene.blocks[i].id),
+    [data, scene],
+  )
+  if (error)
+    return (
+      <div className="tc-empty" role="alert">
+        {failure(t, error)}
+      </div>
+    )
+  if (!data || !aligned)
+    return (
+      <div className="tc-empty">
+        <Spinner aria-label={t("loading")} />
+      </div>
+    )
+  if (!data.plan.cues.length)
+    return (
+      <div className="tc-empty">
+        <p>{t("emptyScene")}</p>
+        <Button onPress={() => go(scene.id)}>{t("returnScript")}</Button>
+      </div>
+    )
+  return <Playback {...props} plan={data.plan} pending={scene !== data.scene || locale !== data.locale} />
+}
+
+type PlaybackProps = ClockProps & { plan: TimingPlan; pending: boolean }
+function Playback({
+  project,
+  scene,
+  selected,
+  change,
+  choose,
+  go,
+  suspended,
+  plan,
+  pending,
+  limit,
+  setLimit,
+}: PlaybackProps) {
+  const t = useT()
+  const rows = useMemo(() => cueRows(project, scene, plan), [plan, scene, project.characters])
+  const indices = useMemo(() => new Map(rows.map((r) => [r.cue.lineId, r.i])), [rows])
+  const findActive = useMemo(() => indexTimes(plan.cues), [plan])
+  const current = rows[indices.get(selected) ?? 0],
+    cue = current.cue
+  const [clock, seekTo] = useState(cue.startMs)
+  const [target, setTarget] = useState<string>()
+  const jump = target === undefined ? undefined : parseClock(target)
+  const [running, run] = useState(false),
+    [muted, mute] = useState(false),
+    [speed, rate] = useState(1)
+  const [loop, cycle] = useState<"tmLoopOff" | "tmLoop" | "tmLoopCue">("tmLoopOff")
+  const [pane, show] = useState<Key>("tmMonitor")
+  const [height, setHeight] = useState(0)
+  const body = useRef<HTMLDivElement>(null)
+  const [relative, split] = useState(0.39)
+  const position = Math.min(clock, plan.durationMs)
+  const playing = running && !suspended && !pending
+  const start = loop === "tmLoopCue" ? cue.startMs : 0,
+    end = loop === "tmLoopCue" ? cue.endMs : plan.durationMs
+  const elapsed = useRef(position)
+  const active = findActive(position)
+  const playError = useTimingAudio(project, scene, plan, playing, position, muted, speed)
+  const old = useRef({ cue, plan })
+  const pause = useCallback(() => run(false), [])
+  const seek = useCallback(
+    (ms: number) => {
+      const next = Math.max(0, Math.min(plan.durationMs, Math.round(ms)))
+      elapsed.current = next
+      seekTo(next)
+    },
+    [plan.durationMs],
+  )
+  useLayoutEffect(() => {
+    if (suspended || pending) pause()
+  }, [suspended, pending, pause])
+  useLayoutEffect(() => {
+    if (old.current.plan !== plan || old.current.cue.lineId !== cue.lineId) {
+      const prior = old.current.cue
+      pause()
+      if (prior.lineId !== cue.lineId || prior.startMs !== cue.startMs || prior.endMs !== cue.endMs)
+        seek(cue.startMs)
+      else seek(elapsed.current)
+    }
+    old.current = { cue, plan }
+  }, [plan, cue, seek, pause])
+  useEffect(() => {
+    if (!playing) return
+    const base = performance.now(),
+      from = elapsed.current >= end || elapsed.current < start ? start : elapsed.current
+    let frame = 0
+    function tick(now: number) {
+      const next = from + Math.max(0, now - base) * speed
+      if (next >= end && loop === "tmLoopOff") {
+        seek(end)
+        pause()
+        return
+      }
+      if (next >= end) seek(start + ((next - start) % (end - start)))
+      else seek(next)
+      frame = requestAnimationFrame(tick)
+    }
+    tick(base)
+    const hidden = () => {
+      if (document.hidden) pause()
+    }
+    document.addEventListener("visibilitychange", hidden)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener("visibilitychange", hidden)
+    }
+  }, [playing, start, end, speed, loop, seek, pause])
+  function toggle() {
+    if (playing) {
+      pause()
+      return
+    }
+    if (elapsed.current >= end || elapsed.current < start) seek(start)
+    run(true)
+  }
+  const select = useCallback(
+    (id: string) => {
+      const n = indices.get(id)
+      if (n === undefined) return
+      pause()
+      seek(plan.cues[n].startMs)
+      choose(scene.id, id)
+    },
+    [indices, plan, choose, scene.id, pause, seek],
+  )
+  const open = useCallback((id: string) => go(scene.id, id), [go, scene.id])
+  const openSelected = useCallback(() => open(cue.lineId), [open, cue.lineId])
+  const edit = useCallback(
+    (id: string, patch: Partial<Timing>) => {
+      const index = indices.get(id)
+      if (index === undefined) return
+      const orig = scene.blocks[index]
+      const updated = patchTiming(orig, patch)
+      if (orig === updated) return
+      pause()
+      const blocks = scene.blocks.slice()
+      blocks[index] = updated
+      const next = { ...scene, blocks }
+      change({ ...project, scenes: project.scenes.map((s) => (s === scene ? next : s)) })
+    },
+    [indices, project, scene, change, pause],
+  )
+  const editCurrent = useCallback((patch: Partial<Timing>) => edit(cue.lineId, patch), [edit, cue.lineId])
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => {
+      if (
+        suspended ||
+        pending ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return
+      if (
+        event.target instanceof Element &&
+        !event.target.closest(".tt-body,.tt-ruler") &&
+        event.target.closest(
+          'input, textarea, button, [role="slider"], [role="listbox"],[role="menu"],[contenteditable]',
+        )
+      )
+        return
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (event.code === "Space") {
+        event.preventDefault()
+        if (!event.repeat) toggle()
+      }
+    }
+    document.addEventListener("keydown", handle)
+    return () => document.removeEventListener("keydown", handle)
+  }, [suspended, pending, playing, start, end, seek, pause])
+  useLayoutEffect(() => {
+    const el = body.current!
+    const resize = () => setHeight(el.clientHeight)
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const reference = useMemo(
+    () => project.assets?.find((a) => a.mime.startsWith("image/") && scene.assetIds?.includes(a.id)),
+    [scene.assetIds, project.assets],
+  )
+  const tracksHeight = Math.round(Math.max(103, Math.min(height - 180, Math.max(167, relative * height))))
+  const lanes = body.current
+  const step = (delta: number) => {
+    const next = rows[current.i + delta]
+    if (next) select(next.cue.lineId)
+  }
+  return (
+    <div ref={body} className="tc-deck" data-pane={pane}>
+      <Tabs className="tc-panes" selectedKey={pane} onSelectionChange={(id) => show(id as Key)}>
+        <Tabs.ListContainer>
+          <Tabs.List aria-label={t("view")}>
+            {(["tmCues", "tmMonitor", "details"] as const).map((key) => (
+              <Tabs.Tab id={key} key={key}>
+                {t(key)}
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        </Tabs.ListContainer>
+      </Tabs>
+      <div className="tc-main">
+        <CueList
+          rows={rows}
+          selected={selected}
+          select={select}
+          open={open}
+          active={playing ? (rows[active.at(-1) ?? -1]?.cue.lineId ?? "") : ""}
+          limit={limit}
+        />
+        <Monitor
+          scene={scene}
+          rows={rows}
+          active={active}
+          art={reference ? <AssetMedia asset={reference} className="tc-art" /> : null}
+        />
+        <Inspector
+          project={project}
+          row={current}
+          playing={playing}
+          edit={editCurrent}
+          open={openSelected}
+          limit={limit}
+          setLimit={setLimit}
+        />
+      </div>
+      <div
+        role="separator"
+        aria-label={t("ttTracks")}
+        aria-orientation="horizontal"
+        tabIndex={0}
+        aria-valuenow={Math.round(100 * relative)}
+        aria-valuemin={20}
+        aria-valuemax={70}
+        className="tc-divider"
+        onDoubleClick={() => split(0.39)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault()
+            split(Math.max(0.2, Math.min(0.7, relative + (e.key === "ArrowUp" ? 0.05 : -0.05))))
+          }
+        }}
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={(e) => {
+          if (lanes && e.currentTarget.hasPointerCapture(e.pointerId))
+            split(
+              Math.max(0.2, Math.min(0.7, (lanes.getBoundingClientRect().bottom - e.clientY - 45) / height)),
+            )
+        }}
+      />
+      <div className="tc-transport row">
+        <div className="tc-display row">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="tc-position"
+            aria-label={t("tmGo")}
+            onPress={() => {
+              pause()
+              setTarget(formatClock(position))
+            }}
+          >
+            <time>{formatClock(position)}</time>
+          </Button>
+          <span>/</span>
+          <time>{formatClock(plan.durationMs)}</time>
+          {pending && <Spinner size="sm" />}
+        </div>
+        <div className="tc-play row">
+          <Icon
+            label={t("tmBack")}
+            run={() => {
+              pause()
+              seek(start)
+            }}
+          >
+            <Rewind />
+          </Icon>
+          <Icon label={t("tmPrev")} run={() => step(-1)} disabled={current.i === 0}>
+            <SkipBack />
+          </Icon>
+          <Button
+            className="tc-toggle"
+            size="sm"
+            isIconOnly
+            isDisabled={pending}
+            aria-label={t(playing ? "tmPause" : "play")}
+            onPress={toggle}
+          >
+            {playing ? <Pause /> : <Play />}
+          </Button>
+          <Icon label={t("tmNext")} run={() => step(1)} disabled={current.i === rows.length - 1}>
+            <SkipForward />
+          </Icon>
+          <Menu
+            style={"tc-loop" + (loop === "tmLoopOff" ? "" : " chosen")}
+            label={t(loop)}
+            items={["tmLoopOff", "tmLoop", "tmLoopCue"].map((id) => ({ id, label: t(id as Key) }))}
+            select={(id) => cycle(id as typeof loop)}
+          >
+            {loop === "tmLoopCue" ? <Repeat1 /> : <Repeat />}
+          </Menu>
+        </div>
+        <div className="tc-controls row">
+          {playError && (
+            <small role="alert" className="tc-warn">
+              {t("tmAudioError")}
+            </small>
+          )}
+          <Menu
+            label={t("tmSpeed")}
+            style="tc-speed"
+            items={[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => ({ id: String(n), label: n + "×" }))}
+            select={(v) => rate(Number(v))}
+          >
+            {speed}× <ChevronDown />
+          </Menu>
+          <Icon label={t(muted ? "tmUnmute" : "tmMute")} run={() => mute(!muted)}>
+            {muted ? <VolumeX /> : <Volume2 />}
+          </Icon>
+        </div>
+      </div>
+      <div className="tc-tracks" style={{ height: tracksHeight }}>
+        <TimingTracks
+          scene={scene}
+          characters={project.characters}
+          plan={plan}
+          selected={selected}
+          position={position}
+          playing={playing}
+          select={select}
+          seek={(ms) => {
+            pause()
+            seek(ms)
+          }}
+          edit={edit}
+          pause={pause}
+        />
+      </div>
+      {target !== undefined && (
+        <Popup
+          title={t("tmGo")}
+          close={() => setTarget(undefined)}
+          button={t("tmGo")}
+          disabled={jump === undefined || jump > plan.durationMs}
+          submit={() => {
+            if (jump !== undefined && jump <= plan.durationMs) {
+              seek(jump)
+              setTarget(undefined)
+            }
+          }}
+        >
+          <Input
+            aria-label={t("tmGo")}
+            autoFocus
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            maxLength={24}
+          />
+          <small>00:00.000 — {formatClock(plan.durationMs)}</small>
+        </Popup>
+      )}
+    </div>
+  )
+}

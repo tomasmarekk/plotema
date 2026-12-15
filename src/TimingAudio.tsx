@@ -1,0 +1,367 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Button, ComboBox, Input, Label, ListBox, NumberField, Slider, Spinner } from "@heroui/react"
+import { AudioLines, ChevronDown, Pause, Play, RotateCcw, Unlink2 } from "lucide-react"
+import { mediaUrl } from "./media"
+import { useT } from "./i18n"
+import type { Asset, Block, Project, Scene, Timing } from "./model"
+import { formatClock, type TimingCue, type TimingPlan } from "./timing"
+import { cueAudio, releaseAudio, remainingAudio, soundtrack, waveform } from "./timingSound"
+import { Icon } from "./ui"
+import "./timingAudio.css"
+
+export function useTimingAudio(
+  project: Project,
+  scene: Scene,
+  plan: TimingPlan,
+  playing: boolean,
+  position: number,
+  muted: boolean,
+  speed = 1,
+) {
+  const [failed, fail] = useState(false)
+  const mix = useMemo(
+    () => soundtrack(cueAudio(project.assets, scene.blocks, plan.cues), mediaUrl, () => fail(true)),
+    [project.assets, scene.blocks, plan.cues],
+  )
+  const running = playing && !muted
+  useLayoutEffect(() => {
+    fail(false)
+    return () => mix.stop()
+  }, [mix, running])
+  useLayoutEffect(() => {
+    if (running) mix.seek(position, speed)
+  }, [mix, position, running, speed])
+  return failed
+}
+
+type Props = {
+  project: Project
+  block: Block
+  cue: TimingCue
+  edit: (patch: Partial<Timing>) => void
+  playing?: boolean
+}
+
+// A single, low-rate decode is enough for the waveform. The audio element
+// streams the original encoding, including long files without a waveform.
+let decoding = Promise.resolve()
+function peaks(buffer: AudioBuffer) {
+  const bars = waveform(Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)))
+  const scale = 22 / Math.max(0.02, ...bars)
+  return Array.from(bars, (level, i) => {
+    const y = Math.max(0.4, Math.round(level * scale))
+    return "M" + (i + 0.5) + " " + (24 - y) + "v" + 2 * y
+  }).join("")
+}
+
+function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & { hash: string }) {
+  const t = useT()
+  const sound = useRef<HTMLAudioElement | null>(null)
+  const [loadError, fail] = useState(false)
+  const [playError, failPlay] = useState(false)
+  const [retry, reload] = useState(0)
+  const [duration, size] = useState(0)
+  const [path, draw] = useState<string>()
+  const [position, setPosition] = useState(0)
+  const [listening, listen] = useState(false)
+  const offset = block.timing?.offsetMs ?? 0
+  const span = cue.endMs - cue.startMs
+  const fit = remainingAudio(duration, offset)
+  const seek = (value: number) => {
+    const audio = sound.current
+    if (!audio || !duration) return
+    const ms = Math.min(value, duration)
+    audio.currentTime = ms / 1000
+    setPosition(ms)
+  }
+  useEffect(() => {
+    let active = true,
+      source = "",
+      file: Blob | undefined
+    const audio = new Audio()
+    sound.current = audio
+    fail(false)
+    failPlay(false)
+    size(0)
+    draw(undefined)
+    listen(false)
+    audio.preload = "metadata"
+    audio.onloadedmetadata = () => {
+      const ms = Math.round(audio.duration * 1000)
+      if (!Number.isFinite(ms) || ms < 1) {
+        fail(true)
+        return
+      }
+      size(ms)
+      if (!file || ms > 300000) {
+        draw("")
+        return
+      }
+      const blob = file
+      decoding = decoding
+        .then(async () => {
+          if (!active) return
+          const bytes = await blob.arrayBuffer()
+          if (!active) return
+          const context = new OfflineAudioContext(1, 1, 8000)
+          const buffer = await context.decodeAudioData(bytes)
+          if (active) draw(peaks(buffer))
+        })
+        .catch(() => {
+          if (active) draw("")
+        })
+    }
+    audio.onerror = () => {
+      listen(false)
+      fail(true)
+    }
+    audio.onpause = () => {
+      listen(false)
+      setPosition(Math.round(audio.currentTime * 1000))
+    }
+    audio.onended = () => {
+      listen(false)
+      setPosition(Math.round(audio.duration * 1000))
+    }
+    // Skip transient selections while stepping quickly through a long queue.
+    const timer = setTimeout(() => {
+      void mediaUrl(hash, (blob) => {
+        file = blob
+      }).then(
+        (url) => {
+          if (!active) {
+            URL.revokeObjectURL(url)
+            return
+          }
+          source = url
+          audio.src = url
+        },
+        () => {
+          if (active) fail(true)
+        },
+      )
+    }, 80)
+    return () => {
+      active = false
+      clearTimeout(timer)
+      sound.current = null
+      releaseAudio(audio)
+      if (source) URL.revokeObjectURL(source)
+    }
+  }, [hash, retry])
+  useEffect(() => {
+    if (playing) sound.current?.pause()
+  }, [playing])
+  useEffect(() => {
+    if (!duration || !sound.current) return
+    const ms = Math.min(duration, offset)
+    sound.current.currentTime = ms / 1000
+    setPosition(ms)
+  }, [duration, offset])
+  useEffect(() => {
+    if (!listening) return
+    let frame = 0
+    function update() {
+      if (!sound.current) return
+      setPosition(Math.round(sound.current.currentTime * 1000))
+      frame = requestAnimationFrame(update)
+    }
+    update()
+    return () => cancelAnimationFrame(frame)
+  }, [listening])
+  async function toggle() {
+    const audio = sound.current
+    if (!audio || playing) return
+    failPlay(false)
+    if (!audio.paused) {
+      audio.pause()
+      return
+    }
+    if (position >= duration || audio.ended) seek(offset < duration ? offset : 0)
+    try {
+      await audio.play()
+      if (sound.current === audio && !audio.paused) listen(true)
+    } catch (e) {
+      if (sound.current === audio && (e as Error)?.name !== "AbortError") failPlay(true)
+    }
+  }
+  function trim(offsetMs: number) {
+    if (Number.isInteger(offsetMs) && offsetMs >= 0 && offsetMs <= 3600000 && offsetMs !== offset)
+      edit({ offsetMs })
+  }
+  const problem = playError
+    ? t("tmAudioError")
+    : duration > 0 && (offset >= duration ? t("tmOffsetError") : !fit ? t("tmFitHint") : "")
+  return (
+    <>
+      {loadError ? (
+        <div className="tim-audio-error">
+          <small role="alert">{t("mediaMissing")}</small>
+          <Button size="sm" variant="tertiary" onPress={() => reload(retry + 1)}>
+            {t("retry")}
+          </Button>
+        </div>
+      ) : duration ? (
+        <div className="tim-audio-monitor">
+          <Slider
+            className="tim-audio-wave"
+            aria-label={t("tmAudioPosition")}
+            minValue={0}
+            maxValue={duration}
+            step={1}
+            value={Math.min(duration, position)}
+            onChange={(v) => seek(Number(v))}
+          >
+            <Slider.Track>
+              <svg viewBox="0 0 144 48" preserveAspectRatio="none" aria-hidden>
+                <path className="tim-audio-base" d="M0 24h144" />
+                {path && <path d={path} />}
+              </svg>
+              <span
+                className="tim-audio-range"
+                style={{
+                  left: Math.min(100, (offset * 100) / duration) + "%",
+                  right: Math.max(0, 100 - ((offset + span) * 100) / duration) + "%",
+                }}
+              />
+              <Slider.Thumb aria-valuetext={formatClock(position)} />
+            </Slider.Track>
+          </Slider>
+          <div className="tim-audio-controls">
+            <Icon
+              label={t(listening ? "tmPause" : "tmPlayClip")}
+              disabled={playing}
+              run={() => void toggle()}
+            >
+              {listening ? <Pause /> : <Play />}
+            </Icon>
+            <Icon
+              label={t("tmBack")}
+              run={() => {
+                sound.current?.pause()
+                seek(offset)
+              }}
+              disabled={offset >= duration}
+            >
+              <RotateCcw />
+            </Icon>
+            <time>
+              {formatClock(position)} <span>/ {formatClock(duration)}</span>
+            </time>
+          </div>
+          {path === "" && <small>{t("tmWaveError")}</small>}
+        </div>
+      ) : (
+        <Spinner size="sm" aria-label={t("loading")} />
+      )}
+      <div className="tim-audio-trim">
+        <NumberField
+          fullWidth
+          minValue={0}
+          maxValue={3600000}
+          step={1}
+          formatOptions={{ useGrouping: false }}
+          value={offset}
+          onChange={trim}
+          isInvalid={duration > 0 && offset >= duration}
+        >
+          <Label>{t("tmOffset")}</Label>
+          <NumberField.Group>
+            <NumberField.DecrementButton />
+            <NumberField.Input />
+            <NumberField.IncrementButton />
+          </NumberField.Group>
+        </NumberField>
+        <Button
+          size="sm"
+          variant="tertiary"
+          isDisabled={loadError || position === offset || position > 3600000 || position >= duration}
+          onPress={() => trim(position)}
+        >
+          {t("tmSetIn")}
+        </Button>
+      </div>
+      <Button
+        className="tim-audio-fit"
+        size="sm"
+        variant="secondary"
+        isDisabled={!fit || loadError || block.timing?.durationMs === fit}
+        aria-label={t("tmFitAudio")}
+        onPress={() => {
+          if (fit) edit({ durationMs: fit })
+        }}
+      >
+        {t("tmFitAudio")}
+        {fit && <time>{formatClock(fit)}</time>}
+      </Button>
+      {problem && <small role="alert">{problem}</small>}
+    </>
+  )
+}
+
+export function TimingAudio({ project, block, cue, edit, playing }: Props) {
+  const t = useT()
+  const options = useMemo(
+    () => project.assets?.filter((a) => a.mime.startsWith("audio/")) ?? [],
+    [project.assets],
+  )
+  const id = block.timing?.audioId
+  const selected = id ? options.find((a) => a.id === id) : undefined
+  return (
+    <section className="tim-audio" aria-label={t("audio")}>
+      <div className="tim-audio-select">
+        {options.length ? (
+          <ComboBox
+            key={block.id}
+            fullWidth
+            defaultItems={options}
+            value={selected?.id ?? null}
+            onChange={(key) => {
+              if (key && key !== id) edit({ audioId: String(key), offsetMs: undefined })
+            }}
+          >
+            <Label>{t("tmClip")}</Label>
+            <ComboBox.InputGroup>
+              <Input placeholder={t("none")} />
+              <ComboBox.Trigger>
+                <ChevronDown size={16} />
+              </ComboBox.Trigger>
+            </ComboBox.InputGroup>
+            <ComboBox.Popover>
+              <ListBox<Asset> renderEmptyState={() => t("noResults")}>
+                {(a) => (
+                  <ListBox.Item id={a.id} textValue={a.name}>
+                    <AudioLines size={14} />
+                    <span className="ellipsis" title={a.name}>
+                      {a.name}
+                    </span>
+                    <ListBox.ItemIndicator />
+                  </ListBox.Item>
+                )}
+              </ListBox>
+            </ComboBox.Popover>
+          </ComboBox>
+        ) : (
+          <small>{t("tmAudioEmpty")}</small>
+        )}
+        {id && (
+          <Icon label={t("detach")} run={() => edit({ audioId: undefined, offsetMs: undefined })}>
+            <Unlink2 />
+          </Icon>
+        )}
+      </div>
+      {selected ? (
+        <Audition
+          key={block.id + ":" + selected.hash}
+          hash={selected.hash}
+          block={block}
+          cue={cue}
+          playing={playing}
+          edit={edit}
+        />
+      ) : id ? (
+        <small role="alert">{t("mediaMissing")}</small>
+      ) : null}
+    </section>
+  )
+}

@@ -52,6 +52,11 @@ const fields: Record<string, Key> = {
   $production: "spNumber",
   omitted: "spOmitted",
   pageBreakBefore: "spBreak",
+  timing: "timing",
+  audioId: "tmClip",
+  offsetMs: "tmOffset",
+  durationMs: "tmSpan",
+  gapMs: "tmGap",
   name: "name",
   heading: "heading",
   section: "section",
@@ -123,6 +128,7 @@ const fields: Record<string, Key> = {
   $pins: "floorplan",
 }
 const targets: Record<string, string> = {
+  audioId: "assets",
   speaker: "characters",
   listener: "characters",
   from: "characters",
@@ -372,6 +378,7 @@ function version(project: Project, t: Translate) {
         scene.castIds?.forEach((c) => add("characters", c, () => join(name, t("sceneCast"))))
         scene.storylineIds?.forEach((a) => add("storylines", a, () => name))
         for (const b of scene.blocks) {
+          add("assets", b.timing?.audioId, () => join(name, t("tmClip"), b.text))
           add("characters", b.speaker, () => join(name, t("speakerLabel"), b.text))
           add("characters", b.meta?.listener, () => join(name, t("listener"), b.text))
         }
@@ -658,6 +665,11 @@ function render(
   if (p.area === "scenes" && p.path.length === 3 && p.key === "$production") {
     const item = value as Pick<Scene, "productionNumber" | "omitted"> | null
     return join(item?.productionNumber || t("spUnassigned"), item?.omitted ? t("spOmitted") : "")
+  }
+  if (value == null && p.area === "scenes" && p.sub === "blocks" && p.inner === "timing") {
+    if (p.key === "durationMs") return t("tmEstimate")
+    if (p.key === "gapMs" || p.key === "offsetMs") return "0"
+    return t("none")
   }
   if (value == null && p.area === "scenes") {
     if (p.path.length === 3 && p.key === "productionNumber") return t("spUnassigned")

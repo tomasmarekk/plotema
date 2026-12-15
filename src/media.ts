@@ -44,11 +44,13 @@ export async function uploadMedia(project: Project, files: File[]) {
   return { next, attached }
 }
 
-export async function mediaUrl(hash: string) {
+export async function mediaUrl(hash: string, receiveBlob?: (blob: Blob) => void) {
   const { mime, base64 } = await read(hash)
   if (!mimeTypes.includes(mime)) throw { code: "mediaMissing" }
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-  return URL.createObjectURL(new Blob([bytes], { type: mime }))
+  const blob = new Blob([bytes], { type: mime })
+  receiveBlob?.(blob)
+  return URL.createObjectURL(blob)
 }
 
 const limit = 128 * 1024 * 1024

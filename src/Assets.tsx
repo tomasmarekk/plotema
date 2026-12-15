@@ -1,5 +1,6 @@
 import { useWorld } from "./WorldLinks"
 import { withoutWorldAsset } from "./worldModel"
+import { unlinkAudio } from "./timing"
 import { useEffect, useState } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
 import {
@@ -236,17 +237,26 @@ export function withoutAsset(p: Project, id: string): Project {
       assetIds: omit(l.assetIds),
       mapId: l.mapId === id ? undefined : l.mapId,
     })),
-    scenes: p.scenes.map((s) => (s.assetIds?.includes(id) ? { ...s, assetIds: omit(s.assetIds) } : s)),
+    scenes: p.scenes.map((s) => {
+      const next = unlinkAudio(s, id)
+      return s.assetIds?.includes(id) ? { ...next, assetIds: omit(s.assetIds) } : next
+    }),
   }
 }
 
 export function AssetLibrary({
   project,
   change,
+  timing,
   go,
   cast,
   location,
-}: { go: (id: string) => void; cast: (id: string) => void; location: (id: string) => void } & Props) {
+}: {
+  timing: (sceneId: string, blockId: string) => void
+  go: (id: string) => void
+  cast: (id: string) => void
+  location: (id: string) => void
+} & Props) {
   const t = useT()
   const { open: visit } = useWorld()
   const [active, pick] = useState(""),
@@ -264,6 +274,10 @@ export function AssetLibrary({
         ...project.scenes
           .filter((s) => s.assetIds?.includes(a.id))
           .map((s) => ({ name: s.title, run: () => go(s.id), type: t("scene") })),
+        ...project.scenes.flatMap((s) => {
+          const first = s.blocks.find((b) => b.timing?.audioId === a.id)
+          return first ? [{ name: s.title, run: () => timing(s.id, first.id), type: t("timing") }] : []
+        }),
         ...(project.world?.entries
           .filter((e) => e.assetIds.includes(a.id))
           .map((e) => ({ name: e.name, run: () => visit("entry", e.id), type: t("world") })) ?? []),

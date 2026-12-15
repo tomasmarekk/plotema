@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
 import {
   MapPin,
+  SlidersHorizontal,
   FileCog,
   Printer,
   SeparatorHorizontal,
@@ -89,6 +90,7 @@ export type ScriptProps = {
   showGroup: (id: string) => void
   moveScene: () => void
   lineHistory: (id: string, locale?: string) => void
+  showTiming: (id: string) => void
   choice: (c?: Choice) => void
   character: (c?: Character, blockId?: string, attach?: boolean) => void
   go: (id: string) => void
@@ -110,6 +112,7 @@ export function Script({
   update,
   choice,
   lineHistory,
+  showTiming,
   character,
   go,
   command,
@@ -394,6 +397,7 @@ export function Script({
                     items={[
                       { id: "add", label: t("paragraph"), icon: <Plus /> },
                       { id: "history", label: t("revLine"), icon: <History /> },
+                      { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
                       {
                         id: "pageBreak",
                         label: t(b.pageBreakBefore ? "spJoin" : "spStartHere"),
@@ -418,6 +422,7 @@ export function Script({
                     select={(id) => {
                       if (id === "delete") remove(i)
                       else if (id === "history") lineHistory(b.id)
+                      else if (id === "timing") showTiming(b.id)
                       else if (id === "pageBreak")
                         patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })
                       else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))

@@ -72,6 +72,18 @@ function VersionLine({
             <em>{line.kind === "choices" ? t("auto") + " · " + t("continue") : t("emptyBlock")}</em>
           )}
         </div>
+        {line.timing && (
+          <small>
+            {t("timing")} · {t("tmSpan")} {line.timing.durationMs ?? t("tmEstimate")} · {t("tmGap")}{" "}
+            {line.timing.gapMs ?? 0}
+            {line.timing.audioId && (
+              <>
+                {" "}
+                · <bdi>{line.audio ?? line.timing.audioId}</bdi> · {t("tmOffset")} {line.timing.offsetMs ?? 0}
+              </>
+            )}
+          </small>
+        )}
         {line.kind === "choices" && (
           <small>
             → <bdi>{line.destination || line.destinationId}</bdi>

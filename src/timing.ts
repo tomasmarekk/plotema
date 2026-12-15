@@ -1,0 +1,160 @@
+import type { Block, Scene, Timing } from "./model"
+import { translation } from "./grid.ts"
+
+export type TimingCue = {
+  lineId: string
+  startMs: number
+  endMs: number
+  text: string
+  missing: boolean
+  estimated: boolean
+  clamped: boolean
+}
+export type TimingPlan = { durationMs: number; cues: TimingCue[] }
+
+export function formatClock(ms: number) {
+  const value = Math.max(0, Math.round(ms))
+  const pad = (n: number) => String(Math.floor(n)).padStart(2, "0")
+  const hours = Math.floor(value / 3600000)
+  return (
+    (hours ? hours + ":" : "") +
+    pad((value / 60000) % 60) +
+    ":" +
+    pad((value / 1000) % 60) +
+    "." +
+    String(value % 1000).padStart(3, "0")
+  )
+}
+
+export function parseClock(text: string): number | undefined {
+  const match = /^(?:(?:(\d{1,8}):)?(\d{1,2}):)?(\d{1,9})(?:[.,](\d{1,3}))?$/.exec(text.trim())
+  if (!match) return
+  const [, hours, minutes, seconds, fraction = ""] = match
+  if (
+    (minutes !== undefined && (+seconds > 59 || seconds.length !== 2)) ||
+    (hours !== undefined && (+minutes > 59 || minutes.length !== 2))
+  )
+    return
+  return (
+    ((Number(hours ?? 0) * 60 + Number(minutes ?? 0)) * 60 + Number(seconds)) * 1000 +
+    Number(fraction.padEnd(3, "0"))
+  )
+}
+
+export function sameTiming(a?: Timing, b?: Timing) {
+  return (
+    a?.durationMs === b?.durationMs &&
+    a?.gapMs === b?.gapMs &&
+    a?.audioId === b?.audioId &&
+    a?.offsetMs === b?.offsetMs
+  )
+}
+
+export function patchTiming(block: Block, patch: Partial<Timing>): Block {
+  const timing = { ...block.timing, ...patch }
+  if (!timing.audioId || !timing.offsetMs) delete timing.offsetMs
+  if (!timing.gapMs) delete timing.gapMs
+  if (!timing.durationMs) delete timing.durationMs
+  if (!timing.audioId) delete timing.audioId
+  if (sameTiming(block.timing, timing)) return block
+  return { ...block, timing: Object.keys(timing).length ? timing : undefined }
+}
+export function unlinkAudio(scene: Scene, id: string) {
+  if (!scene.blocks.some((b) => b.timing?.audioId === id)) return scene
+  return {
+    ...scene,
+    blocks: scene.blocks.map((b) => (b.timing?.audioId === id ? patchTiming(b, { audioId: undefined }) : b)),
+  }
+}
+
+// For a drag, reuse the engine's exact durations. The next server response
+// also resolves new estimates and language changes from the current script.
+export function retime(plan: TimingPlan, scene: Scene, id: string, patch: Partial<Timing>): TimingPlan {
+  let durationMs = 0,
+    previousEnd = 0,
+    previousStart = 0
+  const cues = plan.cues.map((cue, i) => {
+    const block = scene.blocks[i]
+    const edit = cue.lineId === id
+    const timing = edit ? { ...block?.timing, ...patch } : block?.timing
+    const desired = previousEnd + (timing?.gapMs ?? 0)
+    const startMs = Math.max(previousStart, desired)
+    const endMs = startMs + (edit ? (patch.durationMs ?? cue.endMs - cue.startMs) : cue.endMs - cue.startMs)
+    previousStart = startMs
+    previousEnd = endMs
+    durationMs = Math.max(durationMs, endMs)
+    const estimated = edit && patch.durationMs !== undefined ? false : cue.estimated
+    if (
+      startMs === cue.startMs &&
+      endMs === cue.endMs &&
+      cue.clamped === (startMs !== desired) &&
+      estimated === cue.estimated
+    )
+      return cue
+    return { ...cue, startMs, endMs, clamped: startMs !== desired, estimated }
+  })
+  return { durationMs, cues }
+}
+
+// Prefix maxima let playback skip expired spans while retaining earlier
+// voices that extend past intervening shorter cues.
+export function indexTimes(cues: TimingCue[]) {
+  const last: number[] = []
+  for (const cue of cues) last.push(Math.max(last.at(-1) ?? 0, cue.endMs))
+  return (time: number, limit = 32) => {
+    let lo = 0,
+      hi = cues.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (cues[mid].startMs <= time) lo = mid + 1
+      else hi = mid
+    }
+    const indices: number[] = []
+    for (let i = lo - 1; i >= 0 && last[i] > time && indices.length < limit; i--) {
+      if (cues[i].endMs > time) indices.push(i)
+    }
+    return indices.reverse()
+  }
+}
+
+const graphemes =
+  typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null
+export function characterCount(text: string) {
+  const words = text.trim().replace(/\s+/gu, " ")
+  if (!/[^\x00-\x7f]/.test(words)) return words.length
+  if (!graphemes) return Array.from(words).length
+  let count = 0
+  for (const _ of graphemes.segment(words)) count++
+  return count
+}
+
+export function subtitleLocales(scenes: Scene[]) {
+  const options = new Map<string, string>()
+  for (const scene of scenes)
+    for (const block of scene.blocks)
+      if (block.kind === "dialogue") {
+        for (const name of Object.keys(block.meta?.translations ?? {})) {
+          if (!options.has(name.toLowerCase())) options.set(name.toLowerCase(), name)
+        }
+      }
+  return [...options.values()].sort((a, b) => a.localeCompare(b))
+}
+
+export function subtitleStats(scenes: Scene[], locale: string) {
+  let spoken = 0,
+    missing = 0,
+    unapproved = 0,
+    estimated = 0
+  for (const s of scenes)
+    for (const b of s.blocks) {
+      if (b.timing?.durationMs === undefined) estimated++
+      if (b.kind !== "dialogue" || !b.text.trim()) continue
+      spoken++
+      if (locale) {
+        const target = translation(b, locale)
+        if (!target?.text.trim()) missing++
+        else if (target.status !== "final") unapproved++
+      }
+    }
+  return { spoken, missing, unapproved, estimated }
+}

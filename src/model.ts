@@ -89,7 +89,14 @@ export type LineMeta = {
   voice?: Voice
   translations?: Record<string, { text: string; status: Status }>
 }
+export type Timing = {
+  durationMs?: number
+  gapMs?: number
+  audioId?: string
+  offsetMs?: number
+}
 export interface Block {
+  timing?: Timing
   pageBreakBefore?: boolean
   meta?: LineMeta
   id: string
@@ -229,6 +236,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "timing"
   | "recordings"
   | "world"
   | "variables"

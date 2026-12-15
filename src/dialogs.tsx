@@ -374,7 +374,7 @@ export function ExportDialog({
   )
 }
 
-export const preferences = { theme: "dark", language: "en", size: "medium", font: "mono" }
+export const preferences = { theme: "dark", language: "en", size: "medium", font: "mono", writing: "all" }
 export type Preferences = typeof preferences
 export function Settings({
   prefs,
@@ -422,6 +422,12 @@ export function Settings({
         value={prefs.size}
         change={(size) => set({ ...prefs, size })}
         options={{ small: t("small"), medium: t("medium"), large: t("large") }}
+      />
+      <Picker
+        label={t("wcSuggest")}
+        value={prefs.writing}
+        change={(writing) => set({ ...prefs, writing })}
+        options={{ all: t("wcAll"), headings: t("wcCues"), manual: t("wcManual") }}
       />
       <div className="row spread">
         <small>Plotema 0.1.0 · AGPL-3.0</small>

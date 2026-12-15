@@ -343,7 +343,16 @@ export interface GlossaryTerm {
   notes: string
   caseSensitive: boolean
 }
+export type WritingKind = "phrase" | "intro" | "place" | "time" | "heading" | "parenthetical" | "transition"
+export type WritingTerm = {
+  id: string
+  kind: WritingKind
+  text: string
+  shortcut?: string
+  hidden?: boolean
+}
 export interface Project extends Summary {
+  writingTerms?: WritingTerm[]
   glossary?: GlossaryTerm[]
   elements?: ProductionElement[]
   breakdown?: ProductionTag[]

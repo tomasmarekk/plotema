@@ -1583,6 +1583,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       <ReviewContext.Provider value={reviews.marks}>
                         <Script
                           key={scene.id + settings.prefs.font + settings.prefs.size}
+                          writing={settings.prefs.writing}
                           {...scriptProps}
                           cuts={{ named: !!managed, save: saveCut, open: showCuts }}
                           {...{ command, undo, canUndo, canRedo, focused, flush, applyRange, passageFocus }}
@@ -2373,6 +2374,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("tabHint"), "Tab"],
             [t("lineHint"), "Shift + Enter"],
             [t("block"), "Ctrl / ⌘ + 1–4"],
+            [t("wcPrompt"), "Ctrl / ⌘ + Space"],
             [t("bold"), "Ctrl / ⌘ + B"],
             [t("italic"), "Ctrl / ⌘ + I"],
             [t("underline"), "Ctrl / ⌘ + U"],

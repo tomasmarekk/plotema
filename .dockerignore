@@ -369,6 +369,7 @@
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
 !src/Suggestion.tsx
+!src/SuggestionList.tsx
 !src/TakeDesk.tsx
 !src/TakePlayer.tsx
 !src/TestCoverage.tsx
@@ -392,6 +393,8 @@
 !src/WorldNetwork.tsx
 !src/WorldTable.tsx
 !src/WorldTemplates.tsx
+!src/WritingAssist.tsx
+!src/WritingVocabulary.tsx
 !src/Xliff.tsx
 !src/access.css
 !src/affectedApprovals.ts
@@ -579,6 +582,10 @@
 !src/worldGrid.ts
 !src/worldHistory.ts
 !src/worldModel.ts
+!src/writing-assist.css
+!src/writing-vocabulary.css
+!src/writingSuggestions.ts
+!src/writingWords.ts
 !src/xliff.css
 !tests/accountServer.ts
 !tests/alternateModel.test.mjs
@@ -719,6 +726,11 @@
 !tests/world.spec.ts
 !tests/world.test.mjs
 !tests/worldHistory.test.mjs
+!tests/writingAssist.spec.ts
+!tests/writingModes.spec.ts
+!tests/writingSuggestions.test.mjs
+!tests/writingVocabulary.spec.ts
+!tests/writingWords.test.mjs
 !tests/xliff.spec.ts
 !theme.css
 !tsconfig.json

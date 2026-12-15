@@ -55,6 +55,47 @@ export function useScriptEmphasis(block: Block | undefined, patch: Patch) {
       pending.current = undefined
     display(pending.current?.style ?? sharedStyle(block.emphasis, start, end))
   }
+  // A completion is a separate undo step. Restore the insertion point
+  // before sync inspects it, including when a paired speech remounts.
+  const completion = useRef<{ id: string; text: string; offset: number } | undefined>(undefined)
+  useLayoutEffect(() => {
+    const next = completion.current
+    if (!next) return
+    completion.current = undefined
+    const input = current()
+    if (!input || block?.id !== next.id || input.value !== next.text || document.activeElement !== input)
+      return
+    input.setSelectionRange(next.offset, next.offset)
+  }, [block])
+  function complete(b: Block, start: number, end: number, insert: string) {
+    if (
+      !block ||
+      b.id !== block.id ||
+      b.text !== block.text ||
+      !boundary(b.text, start) ||
+      !boundary(b.text, end)
+    )
+      return
+    const draft = pending.current
+    const keep =
+      draft && draft.id === b.id && draft.text === b.text && draft.offset === end ? draft.style : undefined
+    const text = b.text.slice(0, start) + insert + b.text.slice(end)
+    // Keep the formatting of already typed letters when only a suffix is
+    // inserted. A deliberately enabled caret style applies to new text only.
+    const retain = insert.startsWith(b.text.slice(start, end)) ? end - start : 0
+    const emphasis = spliceMarks(
+      b.emphasis,
+      start + retain,
+      end,
+      insert.length - retain,
+      keep ?? sharedStyle(b.emphasis, start, end),
+    )
+    const offset = start + insert.length
+    range.current = undefined
+    pending.current = keep === undefined ? undefined : { id: b.id, text, offset, style: keep }
+    completion.current = { id: b.id, text, offset }
+    patch(b.id, { text, emphasis })
+  }
   useLayoutEffect(() => {
     sync()
     // Native selections from accessibility tools and setSelectionRange
@@ -153,6 +194,7 @@ export function useScriptEmphasis(block: Block | undefined, patch: Patch) {
   }
   return {
     edit,
+    complete,
     shortcut,
     tools: { mask, toggle },
     paper: { ref: paper, onSelect: sync, onCopy: clipboard, onCut: clipboard, onPaste: clipboard },

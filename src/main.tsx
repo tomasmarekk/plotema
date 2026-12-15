@@ -165,6 +165,7 @@ function App() {
       const saved = { ...preferences, ...JSON.parse(localStorage.getItem("preferences") || "{}") }
       if (typeof saved.language !== "string" || !Object.hasOwn(languages, saved.language))
         saved.language = preferences.language
+      if (!["all", "headings", "manual"].includes(saved.writing)) saved.writing = preferences.writing
       return saved
     } catch {
       return preferences

@@ -59,6 +59,7 @@ import {
   Pencil,
 } from "lucide-react"
 import { Branches } from "./Branches"
+import { useWritingAssist } from "./WritingAssist"
 import { SpeakerPicker } from "./SpeakerPicker"
 import { speakerAfter } from "./speakerModel"
 import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
@@ -155,11 +156,13 @@ export function Script({
   flush,
   applyRange,
   passageFocus,
+  writing,
   cuts,
 }: ScriptProps & {
   flush: () => Promise<Project>
   applyRange: ApplyRange
   passageFocus: PassageFocus
+  writing: string
   cuts: CutEditor
   command: (action: ScriptAction, blockId?: string) => void
   undo: (redo?: boolean) => void
@@ -218,6 +221,16 @@ export function Script({
   const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus, cuts })
   const dual = useDualDialogue(blocks, set, focus, patch)
   const formatting = useScriptEmphasis(current, patch)
+  const assist = useWritingAssist({
+    project,
+    scene,
+    mode: writing,
+    change,
+    update,
+    active: current,
+    complete: formatting.complete,
+    disabled: !!(passage.range || picker || cut || unplace),
+  })
   const currentIndex = blocks.indexOf(current)
   const pairing = pairChange(dual.layout, currentIndex)
   useEffect(() => {
@@ -338,6 +351,7 @@ export function Script({
   return (
     <section className="script-pane">
       <PassageDialog p={passage} />
+      {assist.overlay}
       {dual.dialog}
       {passage.range ? (
         <PassageTools p={passage} blocks={blocks} />
@@ -477,6 +491,7 @@ export function Script({
             )}
             <span className="spacer" />
             <ReviewMark kind="scene" id={scene.id} />
+            {!passage.range && assist.menu}
             <Menu
               label={t("sceneMenu")}
               style="tool"
@@ -543,7 +558,7 @@ export function Script({
               )}
             </div>
           )}
-          <div className="screenplay" {...formatting.paper}>
+          <div className="screenplay" {...formatting.paper} {...assist.events}>
             <WritingArea
               style="slug"
               focus={() => {
@@ -554,7 +569,7 @@ export function Script({
               placeholder={t("heading")}
               change={(value) => update({ heading: value.replace(/[\r\n]+/g, " ") }, "heading")}
               keys={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                   e.preventDefault()
                   if (blocks.length) focus(blocks[0].id, 0)
                   else insert(-1, "action")

@@ -1,3 +1,4 @@
+import { writingLabels } from "./writingWords.ts"
 import { toneKeys } from "./relationshipModel.ts"
 import { outcomeKeys } from "./objectiveModel.ts"
 import { knowledgeLabels } from "./knowledgeModel.ts"
@@ -17,6 +18,7 @@ import type {
   Scene,
   Shot,
   TagAnchor,
+  WritingKind,
   WorldKind,
   WorldLink,
 } from "./model"
@@ -57,6 +59,7 @@ const collections: Record<string, Key> = {
   locations: "location",
   relationships: "castRelation",
   glossary: "locGlossary",
+  writingTerms: "wcTitle",
   objectives: "objOne",
   stages: "objStage",
   facts: "knFact",
@@ -130,6 +133,8 @@ const fields: Record<string, Key> = {
   shots: "storyboard",
   color: "color",
   kind: "type",
+  shortcut: "wcShortcut",
+  hidden: "wcHidden",
   startSceneId: "start",
   text: "text",
   speaker: "speakerLabel",
@@ -319,6 +324,7 @@ function version(project: Project, t: Translate) {
     locations = byId(project.locations)
   const events = byId(project.events)
   const glossary = byId(project.glossary)
+  const writingTerms = byId(project.writingTerms)
   const facts = byId(project.facts)
   const elements = byId(project.elements)
   const tags = byId(project.breakdown)
@@ -454,6 +460,10 @@ function version(project: Project, t: Translate) {
       case "after":
       case "events":
         return events.get(id)?.title
+      case "writingTerms": {
+        const word = writingTerms.get(id)
+        return word && join(word.text, t(writingLabels[word.kind]))
+      }
       case "glossary": {
         const term = glossary.get(id)
         return term && join(term.source, term.locale)
@@ -750,6 +760,7 @@ function relatedRows(versions: Version[], t: Translate) {
 
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (area === "writingTerms" && key === "text") return t("wcText")
   if (area === "glossary") {
     if (key === "source") return t("locTerm")
     if (key === "target") return t("locTarget")
@@ -1090,7 +1101,16 @@ function render(
         .filter(Array.isArray)
       return boardSummary(value, sides, id, v, t)
     }
-    if (area === "glossary") {
+    if (
+      area === "writingTerms" &&
+      field === "kind" &&
+      typeof value === "string" &&
+      Object.hasOwn(writingLabels, value)
+    )
+      return t(writingLabels[value as WritingKind])
+    if (area === "writingTerms" && field === "$order" && Array.isArray(value))
+      return value.map((id) => ref("writingTerms", text(id))).join("\n")
+    if (area === "glossary" || area === "writingTerms") {
       if (typeof value === "string") return value
       if (typeof value === "boolean") return t(value ? "onValue" : "offValue")
       if (Array.isArray(value)) return value.join("\n")

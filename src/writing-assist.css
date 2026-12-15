@@ -1,0 +1,90 @@
+.scene-no .wc-trigger {
+  margin-right: 1px;
+  color: var(--secondary-text);
+}
+.wc-overlay {
+  position: fixed;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--overlay);
+  color: var(--foreground);
+  border: var(--hair);
+  border-radius: 12px;
+  box-shadow:
+    0 10px 24px #0002,
+    0 1px 5px #0002;
+  padding: 4px;
+  overflow: hidden;
+  font: 400 13px/1.35 var(--font-sans);
+}
+.wc-overlay [role="listbox"] {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 1px;
+}
+.wc-overlay .wc-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 7px 9px;
+  min-width: 0;
+  width: 100%;
+  border-radius: 8px;
+  min-height: 33px;
+  flex: none;
+  cursor: default;
+}
+.wc-overlay .wc-option[data-current="true"] {
+  background: color-mix(in srgb, var(--accent-line) 15%, var(--surface));
+}
+.wc-option svg {
+  color: var(--accent-line);
+  flex: none;
+}
+.wc-spelling {
+  flex: 1;
+  font-weight: 525;
+  min-width: 0;
+}
+.wc-option small,
+.wc-option kbd {
+  color: var(--secondary-text);
+  font-size: 11.5px;
+  max-width: 34%;
+}
+.wc-option kbd {
+  font:
+    12px/1.4 ui-monospace,
+    monospace;
+  background: var(--surface-secondary);
+  border: var(--hair);
+  border-radius: 4px;
+  padding-inline: 4px;
+  max-width: 23%;
+}
+.wc-help {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--secondary-text);
+  padding: 7px 9px 5px;
+  overflow-wrap: anywhere;
+}
+.wc-overlay [role="listbox"] + .wc-help {
+  border-top: var(--hair);
+  margin-top: 3px;
+}
+.wc-overlay[data-compact] [role="listbox"] + .wc-help {
+  display: none;
+}
+@media (max-height: 540px) {
+  .wc-overlay [role="listbox"] + .wc-help {
+    display: none;
+  }
+}

@@ -1,0 +1,288 @@
+.rsheet {
+  --rsheet-tint: 49%;
+  container: reference-scene / inline-size;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.light .rsheet {
+  --rsheet-tint: 40%;
+}
+.rsheet-paper {
+  --gutter: 32px;
+  --rsheet-inset: clamp(4px, 2cqw, 20px);
+  --script-text: max(14px, calc(var(--size) - 1px));
+  max-width: 850px;
+  margin-inline: auto;
+  padding: 0 var(--rsheet-inset) 24px;
+}
+.rsheet-meta,
+.rsheet-progress,
+.rsheet-print,
+.rsheet-cue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.rsheet-meta,
+.rsheet-details {
+  margin-inline: calc(var(--ref-pad, var(--gutter)) - var(--rsheet-inset));
+}
+.rsheet-heading,
+.rsheet-choices > h3 {
+  margin-inline: var(--gutter);
+}
+.rsheet-meta {
+  font-size: 12px;
+  color: var(--secondary-text);
+  min-height: 26px;
+}
+.rsheet-meta strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.rsheet-meta > span,
+.rsheet-progress > span,
+.rsheet-details strong,
+.rsheet-choices > h3,
+.rsheet-listener {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+}
+.rsheet button.rsheet-link,
+.rsheet button.rsheet-actor {
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 3px 5px;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 550;
+  text-align: left;
+  color: var(--accent-line);
+  white-space: normal;
+}
+.rsheet-link span,
+.rsheet-actor span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rsheet button.rsheet-link svg {
+  width: 14px;
+  height: 14px;
+}
+.rsheet-meta .rsheet-link {
+  margin-right: -5px;
+  margin-left: auto;
+}
+.rsheet-print {
+  color: var(--secondary-text);
+  font: 520 11px/1.45 var(--font-sans);
+}
+.rsheet-paper > .rsheet-print {
+  margin: 4px var(--gutter);
+}
+.rsheet-details {
+  border-bottom: var(--edge);
+  margin-block: 4px 14px;
+}
+.rsheet-details .disclosure__trigger {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 0 8px;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--secondary-text);
+}
+.rsheet-details .disclosure__indicator {
+  margin: 0;
+}
+.rsheet-details .disclosure__trigger span:not(.disclosure__indicator) {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: start;
+  font-weight: 400;
+  color: var(--muted);
+}
+.rsheet-details .disclosure__trigger[aria-expanded="true"] span:not(.disclosure__indicator) {
+  visibility: hidden;
+}
+.rsheet-details .disclosure__body {
+  font: 400 13px/1.5 var(--font-sans);
+  color: var(--ink);
+  padding: 0 0 9px;
+}
+.rsheet-details strong {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--secondary-text);
+}
+.rsheet-heading {
+  font: 700 var(--script-text)/1.4 var(--script);
+  color: var(--foreground);
+  text-transform: uppercase;
+  margin-block: 18px 10px;
+}
+.rsheet-line,
+.rsheet-choice {
+  display: grid;
+  position: relative;
+  grid-template-columns: var(--gutter) minmax(0, 1fr) var(--gutter);
+  align-items: start;
+  padding: 5px 0;
+  margin-block: 3px;
+  border-radius: 6px;
+}
+.rsheet-body,
+.rsheet-heading,
+.rsheet-details {
+  min-width: 0;
+}
+.rsheet-line .rsheet-body {
+  font: 400 var(--script-text)/1.45 var(--script);
+}
+.rsheet-wording,
+.rsheet textarea.writing {
+  display: block;
+  width: 100%;
+  padding: 3px 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-transform: inherit;
+  text-align: inherit;
+  color: inherit;
+}
+.rsheet textarea.writing:hover {
+  box-shadow: inset 0 -1px var(--separator);
+}
+.rsheet textarea.writing:focus {
+  box-shadow: inset 0 -1px var(--accent-line);
+}
+.rsheet-ordinal {
+  white-space: nowrap;
+  font: 450 10.5px/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding-top: 6px;
+  color: var(--muted);
+  user-select: none;
+}
+.rsheet :is(.rsheet-line, .rsheet-choice):is([data-highlight="true"], :focus-within) {
+  background: color-mix(in srgb, var(--accent-line) 8%, transparent);
+  box-shadow: inset 2px 0 var(--accent-line);
+}
+.rsheet [data-highlight="true"] .rsheet-ordinal {
+  font-weight: 650;
+  color: var(--accent-line);
+}
+.rsheet button.rsheet-tools {
+  justify-self: center;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  padding: 0;
+}
+@media (hover: hover) {
+  .rsheet
+    :is(.rsheet-line, .rsheet-choice):not(:hover, :focus-within, [data-highlight="true"])
+    .rsheet-tools {
+    opacity: 0.55;
+  }
+}
+.rsheet-notice {
+  grid-column: 2;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--accent-line);
+  font-size: 12px;
+}
+.rsheet [data-kind="dialogue"] .rsheet-body {
+  padding-inline: clamp(0px, 23cqw - 75px, 90px);
+}
+.rsheet [data-kind="parenthetical"] .rsheet-body {
+  padding-inline: clamp(10px, 28cqw - 70px, 140px);
+  font-style: italic;
+}
+.rsheet [data-kind="transition"] .rsheet-body {
+  text-transform: uppercase;
+  text-align: right;
+}
+.rsheet-cue {
+  justify-content: center;
+  gap: 3px;
+  line-height: 1.38;
+}
+.rsheet button.rsheet-actor {
+  padding: 1px 5px;
+  color: var(--foreground);
+  font: 700 0.94em/1.4 var(--script);
+  text-transform: uppercase;
+  text-align: center;
+}
+.rsheet-listener,
+.rsheet-progress {
+  font: 450 11px/1.45 var(--font-sans);
+  color: var(--secondary-text);
+  text-transform: none;
+}
+.rsheet-direction {
+  margin: 0;
+  font-size: 0.92em;
+  font-style: italic;
+  color: var(--secondary-text);
+  white-space: pre-wrap;
+}
+.rsheet-progress {
+  padding: 1px 0 2px;
+}
+.rsheet-progress [data-pickup="true"] {
+  color: color-mix(in srgb, var(--warning) 58%, var(--foreground));
+}
+.rsheet-choices {
+  margin-top: 20px;
+}
+.rsheet-choices h3 {
+  border-top: var(--edge);
+  padding-top: 14px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.rsheet-choices h3 span {
+  color: var(--secondary-text);
+  font-size: 11px;
+}
+.rsheet-choice .rsheet-body {
+  font: 530 13px/1.5 var(--font-sans);
+}
+.rsheet-choice .rsheet-link {
+  margin-left: -5px;
+}
+.rsheet .play-pages {
+  padding: 6px;
+  flex-wrap: wrap;
+}
+.rsheet-paper[data-long="true"] {
+  --gutter: 46px;
+}
+@container reference-scene (max-width: 390px) {
+  .rsheet-paper {
+    --gutter: 27px;
+    --rsheet-inset: 3px;
+  }
+  .rsheet-ordinal {
+    font-size: 10px;
+  }
+}

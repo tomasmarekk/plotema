@@ -7,6 +7,7 @@ import {
   BookmarkPlus,
   BookmarkCheck,
   Command,
+  Columns2,
   CornerDownLeft,
   History,
   LayoutGrid,
@@ -34,7 +35,7 @@ import { viewIcons } from "./viewIcons"
 import { Icon, type Item } from "./ui"
 import type { Page, Project } from "./model"
 
-export type NavigationMode = "navAll" | "navCommands" | "navRecent"
+export type NavigationMode = "navAll" | "navCommands" | "navRecent" | "refChoose"
 type Props = {
   project: Project
   trail: Trail
@@ -45,6 +46,7 @@ type Props = {
   act: (key: string) => void
   open: (v: Visit, record?: Destination) => void
   mark: (target?: Target) => void
+  alongside: (target: Destination) => void
   clear: () => void
   close: () => void
 }
@@ -61,9 +63,10 @@ const keys: Record<string, string> = {
   navBack: "Ctrl [",
   navForward: "Ctrl ]",
   navBookmarkHere: "Ctrl Alt B",
+  refToggle: "Ctrl \\",
 }
 const tabIcons = { navAll: <LayoutGrid />, navCommands: <Command />, navRecent: <History /> }
-const modes = Object.keys(tabIcons) as NavigationMode[]
+const modes = Object.keys(tabIcons) as (keyof typeof tabIcons)[]
 
 function pageCounts(project: Project) {
   const result: Partial<Record<Page, number>> = {
@@ -100,6 +103,7 @@ export function Navigator({
   resolve: index,
   act,
   open,
+  alongside,
   mark,
   close,
   clear,
@@ -110,10 +114,11 @@ export function Navigator({
   const [query, search] = useState("")
   const [cursor, move] = useState(0)
   const [mode, change] = useState<NavigationMode>(initial)
-  const commands = mode === "navCommands" || query.startsWith(">")
+  const adding = mode === "refChoose"
+  const commands = mode === "navCommands" || (!adding && query.startsWith(">"))
   const history = mode === "navRecent" && !commands
   const text = commands ? query.replace(/^>\s*/, "") : query
-  const grid = !commands && !history && !text.trim()
+  const grid = !adding && !commands && !history && !text.trim()
   const counts = useMemo(() => pageCounts(project), [project])
   const marks = useMemo(() => new Map(data?.items.map((b) => [address(b), b])), [data])
   const views: Candidate[] = pages.map((page) => ({
@@ -186,11 +191,13 @@ export function Navigator({
               ? visits
               : commands
                 ? [...actions, ...views]
-                : [...favorites, ...views, ...actions, ...places],
+                : adding
+                  ? [...favorites, ...places]
+                  : [...favorites, ...views, ...actions, ...places],
             text,
             history ? 200 : 60,
           ),
-    [text, history, commands, grid, menus, places, favorites, index, trail],
+    [text, adding, history, commands, grid, menus, places, favorites, index, trail],
   )
   const position = Math.min(cursor, rows.length - 1)
   const active = rows[position]
@@ -198,9 +205,10 @@ export function Navigator({
   const add = target && marks.has(address(target)) ? "bookmarkEdit" : "bookmarkAdd"
   const current = trail.current.target
   const here = current && index.resolve(current)
-  const hint = commands ? t("navCommandsQuery") : t("navHint")
+  const hint = adding ? t("refHint") : commands ? t("navCommandsQuery") : t("navHint")
   function run(row: Candidate) {
-    if (row.visit) open(row.visit, row.destination)
+    if (adding && row.destination) alongside(row.destination)
+    else if (row.visit) open(row.visit, row.destination)
     else if (row.command) act(row.command)
     else if (row.destination) open({ page: row.destination.page, target: row.destination }, row.destination)
   }
@@ -221,7 +229,8 @@ export function Navigator({
   function keysDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return
     const key = e.key
-    if (key === "Enter" && active) run(active)
+    if (key === "Enter" && (e.ctrlKey || e.metaKey) && target) alongside(target)
+    else if (key === "Enter" && active) run(active)
     else if ((e.metaKey || e.ctrlKey) && key.toLowerCase() === "d" && target) mark(target)
     else if (rows.length && (key === "ArrowDown" || key === "ArrowUp"))
       move((position + rows.length + (key === "ArrowDown" ? 1 : -1)) % rows.length)
@@ -265,6 +274,15 @@ export function Navigator({
     return (
       <div key={row.id} className="nav-result row">
         {item}
+        {!adding && (
+          <Icon
+            className="nav-mark"
+            label={t("refAlongside") + " · " + row.title + " · Ctrl Enter"}
+            run={() => alongside(point)}
+          >
+            <Columns2 />
+          </Icon>
+        )}
         <Icon
           className="nav-mark"
           label={t(saved ? "bookmarkEdit" : "bookmarkAdd") + " · " + row.title}
@@ -283,7 +301,7 @@ export function Navigator({
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="nav-container">
-        <Modal.Dialog className="nav-palette" aria-label={t("navPalette")}>
+        <Modal.Dialog className="nav-palette" aria-label={t(adding ? "refChoose" : "navPalette")}>
           <div className="nav-top row">
             <TextField
               fullWidth
@@ -309,19 +327,26 @@ export function Navigator({
             <Modal.CloseTrigger aria-label={t("close")} />
           </div>
           <div className="row nav-modes">
-            <Tabs selectedKey={mode} onSelectionChange={(k) => reset(String(k) as NavigationMode)}>
-              <Tabs.ListContainer>
-                <Tabs.List aria-label={t("navPalette")}>
-                  {modes.map((m) => (
-                    <Tabs.Tab id={m} key={m} aria-label={t(m)}>
-                      {tabIcons[m]}
-                      <span>{t(m)}</span>
-                      <Tabs.Indicator />
-                    </Tabs.Tab>
-                  ))}
-                </Tabs.List>
-              </Tabs.ListContainer>
-            </Tabs>
+            {adding ? (
+              <strong className="row ref-choose">
+                <Columns2 />
+                {t("refChoose")}
+              </strong>
+            ) : (
+              <Tabs selectedKey={mode} onSelectionChange={(k) => reset(String(k) as NavigationMode)}>
+                <Tabs.ListContainer>
+                  <Tabs.List aria-label={t("navPalette")}>
+                    {modes.map((m) => (
+                      <Tabs.Tab id={m} key={m} aria-label={t(m)}>
+                        {tabIcons[m]}
+                        <span>{t(m)}</span>
+                        <Tabs.Indicator />
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                </Tabs.ListContainer>
+              </Tabs>
+            )}
             <span className="spacer" />
             {history && (
               <Icon label={t("navClear")} run={clear} disabled={!visits.length}>
@@ -396,7 +421,7 @@ export function Navigator({
               onPress={() => {
                 if (active) run(active)
               }}
-              aria-label={t("navVisit")}
+              aria-label={t(adding ? "refAlongside" : "navVisit")}
             >
               {active && grid ? (
                 <>
@@ -404,7 +429,7 @@ export function Navigator({
                   <span>{active.title}</span>
                 </>
               ) : (
-                t("navOpen")
+                t(adding ? "refAlongside" : "navOpen")
               )}
               <CornerDownLeft />
             </Button>

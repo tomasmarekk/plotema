@@ -1,0 +1,379 @@
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Button, Disclosure } from "@heroui/react"
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Copy,
+  Ellipsis,
+  FileText,
+  GitFork,
+  History,
+  Languages,
+  MapPin,
+  Mic,
+  MicVocal,
+  NotebookPen,
+} from "lucide-react"
+import { useT } from "./i18n"
+import { number, type LineMeta, type Project, type Scene } from "./model"
+import type { Target } from "./navigation"
+import { editReference, referenceSceneNames, type ReferenceLabel, type Wording } from "./referenceSceneModel"
+import { Menu, StatusIcon, WritingArea } from "./ui"
+import { Windowed } from "./Windowed"
+import "./reference-scene.css"
+
+type Props = {
+  scene: Scene
+  focus: Target
+  labels: ReferenceLabel[]
+  project: Project
+  change: (next: Project, key?: string) => void
+  lineHistory: (id: string) => void
+  readOnly: boolean
+  open: (target: Target) => void
+}
+
+const blockLimit = 32
+const choiceLimit = 16
+
+function LineTools({
+  label,
+  text,
+  history,
+  jump,
+}: {
+  label: string
+  text: string
+  history?: () => void
+  jump?: () => void
+}) {
+  const t = useT()
+  const [notice, notify] = useState<"refCopied" | "refCopyFailed">()
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => notify(undefined), notice === "refCopied" ? 1600 : 4500)
+    return () => clearTimeout(timer)
+  }, [notice])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      notify("refCopied")
+    } catch {
+      notify("refCopyFailed")
+    }
+  }
+  return (
+    <>
+      <Menu
+        label={t("refLineTools") + " · " + label}
+        style="tool rsheet-tools"
+        items={[
+          ...(jump ? [{ id: "jump", label: t("open"), icon: <ArrowUpRight /> }] : []),
+          { id: "copy", label: t("refCopyText"), icon: <Copy />, disabled: !text },
+          ...(history ? [{ id: "history", label: t("revLine"), icon: <History /> }] : []),
+        ]}
+        select={(id) => {
+          if (id === "history") history?.()
+          if (id === "jump") jump?.()
+          if (id === "copy") void copy()
+        }}
+      >
+        <Ellipsis />
+      </Menu>
+      {notice && (
+        <span role="status" className="rsheet-notice">
+          {notice === "refCopied" && <Check size={14} />}
+          {t(notice)}
+        </span>
+      )}
+    </>
+  )
+}
+
+function Progress({ meta }: { meta: LineMeta }) {
+  const t = useT()
+  const review = Object.values(meta.translations ?? {}).filter((v) => v.status === "review").length
+  const recorded = meta.voice === "recorded"
+  if (!meta.status && !recorded && meta.voice !== "pickup" && !review) return null
+  return (
+    <div className="rsheet-progress">
+      {meta.status && (
+        <span>
+          <StatusIcon status={meta.status} />
+          {t(meta.status)}
+        </span>
+      )}
+      {(recorded || meta.voice === "pickup") && (
+        <span data-pickup={!recorded}>
+          {recorded ? <Mic size={13} /> : <MicVocal size={13} />}
+          {t(recorded ? "recorded" : "pickup")}
+        </span>
+      )}
+      {review > 0 && (
+        <span>
+          <Languages size={13} />
+          {t("rtReview")} · {review}
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function ReferenceScene({
+  scene,
+  focus,
+  labels,
+  project,
+  change,
+  lineHistory,
+  readOnly,
+  open,
+}: Props) {
+  const t = useT()
+  const prefix = useId()
+  const root = useRef<HTMLDivElement>(null)
+  const source = readOnly ? labels : project
+  const names = useMemo(() => referenceSceneNames(source), [source])
+  const current = readOnly ? scene : project.scenes.find((s) => s.id === scene.id)
+  const blockIndex =
+    focus.kind === "block" ? (current?.blocks.findIndex((b) => b.id === focus.targetId) ?? -1) : -1
+  const choiceIndex =
+    focus.kind === "choice" ? (current?.choices.findIndex((c) => c.id === focus.targetId) ?? -1) : -1
+  const jump = focus.kind + "/" + focus.targetId
+
+  // Reveal the pinned paragraph without taking focus from the main editor.
+  // Scroll only the companion, including when it sits inside a narrow overlay.
+  useLayoutEffect(() => {
+    const item = root.current?.querySelector('[data-highlight="true"]')
+    const pane = item?.closest(".reference-scroll")
+    if (!item || !pane) return
+    const frame = requestAnimationFrame(() => {
+      const top = item.getBoundingClientRect().top - pane.getBoundingClientRect().top
+      pane.scrollTop += top - pane.clientHeight * 0.22
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [jump, blockIndex, choiceIndex, scene.id])
+
+  if (!current) return null
+  function wording(field: Wording, label: string, value: string, hint: string) {
+    if (readOnly) {
+      if (!value && typeof field !== "string" && field.kind === "block")
+        return <small>{t("emptyBlock")}</small>
+      return (
+        <p className="rsheet-wording" dir="auto">
+          {value || hint}
+        </p>
+      )
+    }
+    return (
+      <WritingArea
+        id={prefix + "-" + (typeof field === "string" ? field : field.kind + "-" + field.targetId)}
+        label={t("refWording") + " · " + label}
+        placeholder={hint}
+        value={value}
+        change={(text) => {
+          const edit = editReference(project, scene.id, field, text)
+          if (edit) change(edit.next, edit.key)
+        }}
+        keys={
+          field === "heading"
+            ? (e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) e.preventDefault()
+              }
+            : undefined
+        }
+      />
+    )
+  }
+
+  const { blocks, choices, locationId, heading, synopsis, notes } = current
+  const place = locationId && (names.locations.get(locationId) ?? t("location"))
+  const details = !!(synopsis || notes || !readOnly)
+  return (
+    <div className="rsheet" ref={root}>
+      <div className="rsheet-paper" data-long={Math.max(blocks.length, choices.length) >= 1000}>
+        <div className="rsheet-meta">
+          {current.productionNumber && <strong>#{current.productionNumber}</strong>}
+          <span>
+            <StatusIcon status={current.status} />
+            {t(current.status)}
+          </span>
+          {place && locationId && (
+            <Button
+              className="rsheet-link"
+              variant="ghost"
+              size="sm"
+              onPress={() => open({ kind: "location", targetId: locationId })}
+            >
+              <MapPin />
+              <span>{place}</span>
+            </Button>
+          )}
+        </div>
+        {(current.omitted || current.pageBreakBefore) && (
+          <div className="rsheet-print">
+            {current.omitted && <span>{t("spOmitNotice")}</span>}
+            {current.pageBreakBefore && <span>{t("spManual")}</span>}
+          </div>
+        )}
+        {details && (
+          <Disclosure key={current.id} className="rsheet-details">
+            <Disclosure.Heading>
+              <Disclosure.Trigger aria-label={t("refWording") + " · " + t("cbDetails")}>
+                <Disclosure.Indicator />
+                {t("cbDetails")}
+                {synopsis && <span>{synopsis}</span>}
+              </Disclosure.Trigger>
+            </Disclosure.Heading>
+            <Disclosure.Content>
+              <Disclosure.Body>
+                {(synopsis || !readOnly) && (
+                  <>
+                    <strong>
+                      <FileText size={13} />
+                      {t("synopsis")}
+                    </strong>
+                    {wording("synopsis", t("synopsis"), synopsis, t("synopsisHint"))}
+                  </>
+                )}
+                {(notes || !readOnly) && (
+                  <>
+                    <strong>
+                      <NotebookPen size={13} />
+                      {t("notes")}
+                    </strong>
+                    {wording("notes", t("notes"), notes, t("notesHint"))}
+                  </>
+                )}
+              </Disclosure.Body>
+            </Disclosure.Content>
+          </Disclosure>
+        )}
+        {(heading || !readOnly) && (
+          <div className="rsheet-heading">{wording("heading", t("heading"), heading, t("heading"))}</div>
+        )}
+        {!blocks.length && <small>{t("cbNoScript")}</small>}
+        <Windowed
+          items={blocks}
+          size={blockLimit}
+          label={t("lines")}
+          initialIndex={blockIndex}
+          key={"blocks/" + jump + "/" + Math.floor(blockIndex / blockLimit)}
+        >
+          {(b, i) => {
+            const speaker = names.cast.get(b.speaker)
+            const listener = b.meta?.listener && names.cast.get(b.meta.listener)
+            const label = t(b.kind) + " " + (i + 1)
+            const target = { kind: "block" as const, targetId: b.id }
+            return (
+              <div
+                key={b.id}
+                className="rsheet-line"
+                data-kind={b.kind}
+                data-line-id={b.id}
+                data-highlight={i === blockIndex}
+              >
+                <span className="rsheet-ordinal">{number(i)}</span>
+                <div className="rsheet-body">
+                  {b.pageBreakBefore && <div className="rsheet-print">{t("spManual")}</div>}
+                  {b.kind === "dialogue" && (
+                    <div className="rsheet-cue">
+                      {b.speaker ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="rsheet-actor"
+                          aria-label={speaker ? t("openProfile") + " · " + speaker.name : t("openProfile")}
+                          style={{
+                            color:
+                              speaker?.color &&
+                              "color-mix(in srgb," + speaker.color + " var(--rsheet-tint),var(--foreground))",
+                          }}
+                          onPress={() => open({ kind: "character", targetId: b.speaker })}
+                        >
+                          <span>{speaker?.name ?? t("openProfile")}</span>
+                        </Button>
+                      ) : (
+                        <small>{t("rtSpeaker")}</small>
+                      )}
+                      {listener && b.meta?.listener && (
+                        <span className="rsheet-listener">
+                          <ArrowRight size={13} />
+                          {listener.name}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {b.meta?.direction && (
+                    <p className="rsheet-direction" dir="auto">
+                      {b.meta.direction}
+                    </p>
+                  )}
+                  {wording(target, label, b.text, t(b.kind))}
+                  {b.meta && <Progress meta={b.meta} />}
+                </div>
+                <LineTools
+                  label={label}
+                  text={b.text}
+                  history={readOnly ? undefined : () => lineHistory(b.id)}
+                  jump={i === blockIndex ? undefined : () => open(target)}
+                />
+              </div>
+            )
+          }}
+        </Windowed>
+        {!!choices.length && (
+          <div className="rsheet-choices">
+            <h3>
+              <GitFork size={15} />
+              {t("choices")}
+              <span>{choices.length}</span>
+            </h3>
+            <Windowed
+              items={choices}
+              size={choiceLimit}
+              label={t("choices")}
+              initialIndex={choiceIndex}
+              key={"choices/" + jump + "/" + Math.floor(choiceIndex / choiceLimit)}
+            >
+              {(choice, i) => {
+                const destination = names.scenes.get(choice.target) ?? t("issueScene")
+                const target = { kind: "choice" as const, targetId: choice.id }
+                const label = t("choiceLabel") + " " + (i + 1)
+                return (
+                  <div
+                    className="rsheet-choice"
+                    data-choice-id={choice.id}
+                    data-highlight={choiceIndex === i}
+                    key={choice.id}
+                  >
+                    <span className="rsheet-ordinal">{number(i)}</span>
+                    <div className="rsheet-body">
+                      {wording(target, label, choice.label, t("continue"))}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="rsheet-link"
+                        onPress={() => open({ kind: "scene", targetId: choice.target })}
+                      >
+                        <ArrowUpRight />
+                        <span>{destination}</span>
+                      </Button>
+                    </div>
+                    <LineTools
+                      label={label}
+                      text={choice.label}
+                      history={readOnly ? undefined : () => lineHistory(choice.id)}
+                      jump={choiceIndex === i ? undefined : () => open(target)}
+                    />
+                  </div>
+                )
+              }}
+            </Windowed>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

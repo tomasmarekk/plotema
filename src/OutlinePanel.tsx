@@ -22,6 +22,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Clock3,
+  Columns2,
   Ellipsis,
   Flag,
   Folder,
@@ -75,6 +76,7 @@ export type OutlineActions = {
   go: (id: string) => void
 }
 type Props = OutlineActions & {
+  alongside: (tab: import("./referenceModel").ReferenceTab) => void
   project: Project
   scene: Scene
   change: ScriptProps["change"]
@@ -90,7 +92,15 @@ type Drag = { node: OutlineItem; allowed: Set<string> }
 const sceneKey = (id: string) => "scene/" + id
 
 const CastLinks = memo(
-  function CastLinks({ cast, character }: { cast: Character[]; character: ScriptProps["character"] }) {
+  function CastLinks({
+    cast,
+    character,
+    alongside,
+  }: {
+    cast: Character[]
+    character: ScriptProps["character"]
+    alongside: Props["alongside"]
+  }) {
     const t = useT(),
       [open, show] = useState(true)
     const [cap, more] = useState(40)
@@ -110,10 +120,18 @@ const CastLinks = memo(
         {open && (
           <div>
             {cast.slice(0, cap).map((c) => (
-              <Button variant="ghost" key={c.id} onPress={() => character(c)}>
-                <Initials c={c} />
-                <span className="ellipsis">{c.name}</span>
-              </Button>
+              <div className="row ref-cast" key={c.id}>
+                <Button variant="ghost" onPress={() => character(c)}>
+                  <Initials c={c} />
+                  <span className="ellipsis">{c.name}</span>
+                </Button>
+                <Icon
+                  label={t("refAlongside") + " · " + c.name}
+                  run={() => alongside({ kind: "character", targetId: c.id, title: c.name })}
+                >
+                  <Columns2 />
+                </Icon>
+              </div>
             ))}
             {cap < cast.length && (
               <Button variant="tertiary" onPress={() => more(cap + 40)}>
@@ -284,6 +302,7 @@ function Details({
 // Callbacks resolve the current row on the latest committed project.
 type RowAction = (index: number, key: string) => void
 const RowMenu = memo(function RowMenu({
+  persistent,
   title,
   index,
   group,
@@ -295,6 +314,7 @@ const RowMenu = memo(function RowMenu({
   down,
   run,
 }: {
+  persistent: boolean
   title: string
   index: number
   group: boolean
@@ -333,6 +353,7 @@ const RowMenu = memo(function RowMenu({
       select={(key) => run(index, key)}
       items={[
         ...contents,
+        ...(persistent ? [option("refAlongside", <Columns2 />)] : []),
         option("current", <Play />, empty),
         option("moveTo", <Move />),
         option("up", <ArrowUp />, !up),
@@ -528,6 +549,9 @@ export function Outline(props: Props) {
         break
       case "open":
         props.go(node.id)
+        break
+      case "refAlongside":
+        props.alongside({ kind: node.type, targetId: node.id, title: r.title })
         break
       case "setStart":
         change({ ...project, startSceneId: node.id })
@@ -745,6 +769,7 @@ export function Outline(props: Props) {
           </>
         )}
         <RowMenu
+          persistent={!group || !!project.outline}
           index={index}
           run={run}
           title={r.title}
@@ -840,7 +865,7 @@ export function Outline(props: Props) {
           </Icon>
         </div>
         {list}
-        <CastLinks cast={project.characters} character={character} />
+        <CastLinks cast={project.characters} character={character} alongside={props.alongside} />
         <div className="outline-foot">
           <Button variant="ghost" onPress={() => actions("history")}>
             <Clock3 />

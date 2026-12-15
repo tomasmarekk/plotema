@@ -7,6 +7,7 @@ import {
   Bookmark as Ribbon,
   BookmarkMinus,
   ChevronDown,
+  Columns2,
   Ellipsis,
   Folder,
   FolderOpen,
@@ -51,6 +52,7 @@ type Props = {
   reload: () => Promise<BookmarksData>
   close: () => void
   open: (target: Target) => void
+  alongside: (target: Destination) => void
   resolve: (target: Target) => Destination | undefined
   add?: Target
   shared: boolean
@@ -302,7 +304,17 @@ function EditFolder({
   )
 }
 
-export function Bookmarks({ data: initial, save, reload, close, open, resolve, add, shared }: Props) {
+export function Bookmarks({
+  data: initial,
+  save,
+  reload,
+  close,
+  open,
+  alongside,
+  resolve,
+  add,
+  shared,
+}: Props) {
   const t = useT()
   const [data, set] = useState(initial)
   const [form, show] = useState<Form | undefined>(() => (add ? { kind: "edit", target: add } : undefined))
@@ -618,6 +630,15 @@ export function Bookmarks({ data: initial, save, reload, close, open, resolve, a
                             {item.note && <span className="bm-snippet">{item.note}</span>}
                           </span>
                         </Button>
+                        <Icon
+                          label={t("refAlongside") + " · " + title}
+                          disabled={busy || !target}
+                          run={() => {
+                            if (target && !active.current) alongside(target)
+                          }}
+                        >
+                          <Columns2 />
+                        </Icon>
                         <Icon
                           label={t("edit") + " · " + title}
                           run={() => dialog({ kind: "edit", target: item })}

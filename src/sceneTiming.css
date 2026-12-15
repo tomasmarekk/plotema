@@ -612,6 +612,12 @@
     padding-bottom: 10px;
   }
 }
+.workspace-pair[data-stack="true"] .tc-deck {
+  overflow: auto;
+}
+.workspace-pair[data-stack="true"] .tc-main {
+  min-height: 135px;
+}
 @media (max-height: 560px) {
   .tc-deck {
     overflow: auto;

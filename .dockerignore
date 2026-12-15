@@ -216,6 +216,9 @@
 !src/ProjectAccessDialog.tsx
 !src/Readthrough.tsx
 !src/Recordings.tsx
+!src/ReferenceDetails.tsx
+!src/ReferenceScene.tsx
+!src/References.tsx
 !src/RelationshipContext.tsx
 !src/RelationshipDesk.tsx
 !src/RelationshipEditor.tsx
@@ -328,6 +331,10 @@
 !src/reading.ts
 !src/recording.css
 !src/recordingModel.ts
+!src/reference-scene.css
+!src/referenceModel.ts
+!src/referenceSceneModel.ts
+!src/references.css
 !src/relationLayout.ts
 !src/relationshipContext.css
 !src/relationshipEditor.css
@@ -417,6 +424,9 @@
 !tests/recording.test.mjs
 !tests/recordingApply.spec.ts
 !tests/recordingSelection.spec.ts
+!tests/referenceModel.test.mjs
+!tests/referenceScene.test.mjs
+!tests/references.spec.ts
 !tests/relationLayout.test.mjs
 !tests/relationships.spec.ts
 !tests/relationships.test.mjs

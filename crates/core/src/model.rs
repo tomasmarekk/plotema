@@ -239,6 +239,8 @@ pub struct Block {
     pub kind: Kind,
     pub speaker: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emphasis: Vec<crate::emphasis::Emphasis>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page_break_before: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -451,6 +453,7 @@ impl Project {
         for scene in &self.scenes {
             for block in &scene.blocks {
                 check_id(&mut lines, &block.id)?;
+                crate::emphasis::validate(&block.text, &block.emphasis)?;
                 if let Some(left) = &block.dual_with {
                     valid_id(left)?;
                     if left == &block.id {

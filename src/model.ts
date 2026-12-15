@@ -185,7 +185,15 @@ export type Timing = {
   audioId?: string
   offsetMs?: number
 }
+export interface Emphasis {
+  start: number
+  end: number
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+}
 export interface Block {
+  emphasis?: Emphasis[]
   dualWith?: string
   timing?: Timing
   pageBreakBefore?: boolean

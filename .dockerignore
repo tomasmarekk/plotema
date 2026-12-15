@@ -42,6 +42,7 @@
 !crates/core/src/editions.rs
 !crates/core/src/editions/presentation.rs
 !crates/core/src/editions/sheet.rs
+!crates/core/src/emphasis.rs
 !crates/core/src/facts.rs
 !crates/core/src/graph.rs
 !crates/core/src/graph/continuity.rs

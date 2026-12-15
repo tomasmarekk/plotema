@@ -13,6 +13,7 @@ mod cast_presence;
 mod chronology;
 mod cuts;
 mod editions;
+mod emphasis;
 mod facts;
 mod graph;
 mod history;

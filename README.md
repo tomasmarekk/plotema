@@ -252,6 +252,24 @@ Page locks follow surviving scenes and paragraphs in script order. Check the pre
 
 The archive lives in the workspace database. Back up the database to keep issued layouts. Exchanging a project file transfers the script without its edition archive. Keep a copy of the exported PDF when you need the exact original file.
 
+## Reconciling imported characters
+
+A script may credit the same role as `Dana Vale`, `Dana (O.S.)` and `Station 14`. If one record simply needs a different name, edit its name in **Characters**. If only a few lines have the wrong speaker, use **F2** on each line in **Script** to choose the right speaker. A merge treats the selected records as one identity across the whole project.
+
+1. Open the character to keep and choose **Merge characters** below the roster. To look for repeated names and aliases throughout the project, open **Cast breakdown → Merge characters**. **Entire cast** lets you start from a different character.
+2. Select up to 100 additional records. Compare IDs, actor credits and line counts. Use **Keep instead** to change the surviving identity. Name matches, short names, delivery cues and similar spellings are suggestions. Roles may share an actor or a name for story reasons.
+3. Choose between conflicting profile values. **Use values from** fills the decisions that a particular record can supply. Check the remaining fields individually. Assets and custom fields from the selected records are combined. Other portraits stay available in the media list.
+4. Review the merged profile and the affected records. **Affected lines** shows the old and new speaker and listener for each changed paragraph. Check any relationships, turns, knowledge transfers, listener assignments or link labels that will disappear. The editor asks for confirmation before removing them. A former display name containing an alias separator is also flagged and excluded from the alias list.
+5. Confirm **Merge characters** to save one revision. **Undo** restores the previous records. If another writer saves first, reopen the latest version and review the merge again.
+
+The retained character keeps its ID, name and color. The editor redirects cast lists, dialogue assignments, shots, chronology events, objectives, relationships, knowledge and world links. Other names become aliases where possible. Names inside action, dialogue, notes and other prose remain as written. Check actor briefs for unintended reveals.
+
+Affected final lines and approved translations return to review. Recorded lines become pickups. Existing clips stay linked and can still play. Issued scripts and recording sessions keep their original identities. Check saved filters and personal bookmarks for references to retired IDs.
+
+### Recovering a recording draft
+
+In **Recording**, open a draft whose original speaker is missing. Compare the number of matching reads before choosing a replacement. Review any lines assigned to a different character and repair missing cues. **Reassign speaker** retains the read IDs, variants, direction, time slots, public role and brief. Use **Save draft** to confirm the new speaker. The issued session stays unchanged.
+
 ## Building a world
 
 Open **World** to keep a project database of objects, organizations, events or other concepts. **New template** can start from a preset or a blank form. Add short text, long text, integer, switch and list fields. Names and list labels can change without rewriting entries. Clear any values that use a field or list option before removing it.

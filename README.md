@@ -341,6 +341,15 @@ Open **Characters → Relationship map**. Pick a focal character and select anot
 
 Drag portraits to arrange the current view, drag the canvas to pan, and use the arrow keys to browse. Large casts are split into groups. Changing the group or canvas size resets the layout. Use the map's CSV download for the entire project's relationship history, including descriptions, unplaced drafts and stable IDs. Treat it as working material. The actor brief and playable build omit these notes.
 
+## Revising one character's dialogue
+
+Open **Tools → Dialogue pass** or choose **Dialogue pass** on a speaking character's profile.
+
+1. In **Dialogue comparison**, choose a speaker. Use **Compare with** to pick another character or compare against all other speakers. **Addressed to** filters both sides by listener.
+2. Use **Filter scenes** to narrow the pass to a storyline or outline group. Switch **Script order** to a [saved story test](#testing-a-story-after-a-rewrite) to follow its route. Lines appear in first-visit order. The ×2 badge marks two scene visits, but each source line counts once.
+3. In **Phrases**, start with the default of one word. Try two to five words, line openings, endings or whole lines. Select a phrase to see where it occurs. Counts use saved wording. Open a line in **Exchange** to revise it in context. Use Ctrl+Enter to advance or Ctrl+Shift+Enter to go back in the list. On macOS use Command. If the line has an audio clip, choose **Original recording** to listen from its saved offset. **Download original WAV** saves the entire source file, including any embedded metadata, even if the browser cannot play it. Comparison lines are read-only.
+4. Edits stay in the pass until you save. **Export edits** downloads a text file with scene titles, speaker names, line IDs and both versions of the wording. **Review edits** shows every change, including lines hidden by filters, approvals to revisit and new pickups. Choose **Save dialogue pass** to save up to 1,000 edits in one revision. **Undo** reverses the whole pass.
+
 ## Preparing a dialogue handoff
 
 Open **Dialogue** and use **Production fields** to add up to 32 project columns. Try a list called Studio, an integer called Call day and a switch called Remote. Field and option names can change without rewriting lines. Clear every use before deleting a field or an option. A paragraph keeps its values if you change its type. Open the **Line** inspector to edit them.

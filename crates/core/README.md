@@ -28,6 +28,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `castNameScan` | Active project `id`, `revision`, character and [spelling options](#renaming-a-character) | Original fields with matches, alias and collision information |
 | `castNamePreview` | Scan payload plus `ordinals` | Validated candidate `project`, empty `fields` and the same alias and collision information |
 | `castNameApply` | Same payload as `castNamePreview` | Saved project with one attributed revision |
+| `dialoguePatterns` | Active project `id`, `revision`, `characterId` and [pattern options](#dialogue-patterns) | Speaker totals, ranked phrases and optional occurrence ranges |
+| `dialoguePassPreview` | Active project `id`, `revision`, `characterId` and [line edits](#editing-one-voice) | Validated unsaved project |
+| `dialoguePassApply` | Same payload as `dialoguePassPreview` | Saved project with one attributed revision |
 | `mergePreview` | Unsaved `project`, optional `latestRevision` and `resolutions` | Read-only three-way proposal with `revision`, `conflicts`, `notices`, `problem` and `result` |
 | `mergeApply` | Same unsaved `project`, reviewed `latestRevision` and all required `resolutions` | Validated saved project |
 | `validate` | `project` | `null` if the complete project meets model constraints. Leaves storage unchanged. |
@@ -222,6 +225,74 @@ All three commands require editor access to an active project and the exact save
 Up to 24 trimmed, single-line `from` and `to` pairs are allowed, each string 1–256 UTF-8 bytes. The display name accepts 1–1,024 bytes. Set `to` equal to `from` for reference only. Source spellings must be unique after NFC normalization and optional Unicode simple case folding. Whole words protect compound names and allow possessive suffixes. The earliest match wins, then the longest at that position. Replacements never trigger more matches. `adaptCase` preserves uniform upper or lower case.
 
 The [field allowlist](src/search/cast_name.rs) covers script paragraphs, directions, choice labels, scene and outline prose, profile and story descriptions, relationships, objectives, facts and translations. The entire scan is limited to 100,000 matches and 8 MiB of proposed replacement text, even for a small selection. Script replacements inherit common emphasis. Changed performance context can reopen approvals and mark pickups. IDs, assignments, production tags, translated wording, breakdown anchors and issued packets stay intact. See the [integration tests](tests/cast_name.rs).
+
+## Dialogue patterns
+
+`dialoguePatterns`, `dialoguePassPreview` and `dialoguePassApply` require editor access to an active project and the current saved revision. All three read the script from storage. On `conflict`, fetch the latest project and review the affected lines again.
+
+Use `dialoguePatterns` to find expressions a character repeats or shares with another speaker. Only `phrase` is optional in this request.
+
+```json
+{
+  "id": "p",
+  "revision": 1,
+  "characterId": "a",
+  "compareId": "b",
+  "sceneIds": ["s"],
+  "listenerId": "",
+  "mode": "phrase",
+  "width": 2,
+  "sort": "repeat",
+  "offset": 0,
+  "query": "hey",
+  "phrase": "hey hey"
+}
+```
+
+- `sceneIds` lists up to 10,000 distinct existing scenes. An empty array selects none. Explicitly selected omitted scenes count. Occurrences follow script order within the selection.
+- `compareId` names a different character. An empty string compares the selected voice with all other assigned speakers together. An empty `listenerId` accepts any audience. Otherwise both groups require that exact listener.
+- Each nonblank source dialogue block with an assigned speaker counts as one line. The analyzer extracts Unicode words, lowercases them, normalizes them to NFC and joins them with spaces. Punctuation alone contributes zero words. Patterns never cross a block boundary.
+- `mode` selects overlapping windows (`phrase`), the first or last words (`start` or `end`) or all words in a block (`line`). `width` must be 1–5 even for `line`, which ignores it. The other modes require at least that many words.
+- `query` filters rows by normalized substring. Use `""` for no filter. `offset` is a zero-based row offset. Each page contains up to 50 rows.
+
+| `sort` | Included phrases | Highest rank first |
+| --- | --- | --- |
+| `repeat` | At least twice in the main voice | Main count |
+| `unique` | At least twice in the main voice and absent from the comparison | Main count |
+| `shared` | Appears in both groups | Smaller of the two counts, then their sum |
+
+Ties use ascending normalized phrase order. For example, suppose the main speaker says “Stay now.” and “Hey, hey HEY!” and the other speaker says “Wait.” The second main line has ID `chant`. The two matches overlap, so the phrase occurs twice on one line.
+
+```json
+{
+  "main": { "lines": 2, "words": 5 },
+  "other": { "lines": 1, "words": 1 },
+  "total": 1,
+  "rows": [{ "phrase": "hey hey", "count": 2, "lines": 1, "otherCount": 0, "otherLines": 0 }],
+  "hits": [{ "lineId": "chant", "ranges": [[0, 8], [5, 12]] }]
+}
+```
+
+`main` and `other` cover all scoped lines. `total` counts matching ranked phrases before paging. Each row distinguishes occurrences from distinct lines. Supply `phrase` to locate an exact normalized pattern for either group, independently of row filtering, ranking and paging. Without it, `hits` is empty. Ranges are zero-based UTF-16 offsets `[start, end)` in the original line, including gaps between words.
+
+The query limit is 512 UTF-8 bytes. Individual words and patterns are limited to 256 KiB. The analyzer allows up to 500,000 distinct main patterns using 32 MiB of normalized phrase text, 100,000 occurrence ranges and an 8 MiB serialized report. Narrow the scope if a limit is exceeded. See the [analyzer and examples](src/dialogue_patterns.rs).
+
+### Editing one voice
+
+Send complete replacement lines to `dialoguePassPreview`. The returned project keeps the current revision. After reviewing it, send the same request to `dialoguePassApply`. Both commands return the project directly. A prior pattern search is optional.
+
+```json
+{
+  "id": "p",
+  "revision": 1,
+  "characterId": "a",
+  "edits": [{ "lineId": "chant", "text": "Hey, wait for me!" }]
+}
+```
+
+Select 1–1,000 distinct, nonblank source dialogue lines by this speaker, including omitted scenes if needed. Each replacement must change the text and remain nonblank. Spaces, tabs and line breaks are preserved. Other control characters are rejected. The combined replacement text and the final serialized project must each fit in 8 MiB.
+
+Apply rechecks the entire batch and saves all edits together. One invalid edit prevents the save. Changed lines retain their IDs, timing, media, tags and relationships. New wording inherits emphasis common to the replaced span. Final source and translation approvals return to review, and recorded lines become pickups. Translation text and original breakdown quotes stay intact. See the [dialogue pass tests](tests/dialogue_pass.rs).
 
 ## Cast presence
 

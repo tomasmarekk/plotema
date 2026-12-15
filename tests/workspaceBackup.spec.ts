@@ -75,6 +75,7 @@ async function desktop(page: Page, mode: "ready" | "damaged" | "copy" = "ready")
               sessionStorage.setItem("requests", JSON.stringify([...log, request]))
             switch (request.kind) {
               case "status":
+                if (sessionStorage.getItem("disconnected")) schedule.error = "backupMissing"
                 break
               case "create":
                 return ++creates === 1 ? null : { path, report }
@@ -183,6 +184,9 @@ test("recovery stays accessible after startup failure and blocks managed restore
   await button(page, title).click()
   const modal = dialog(page)
   await expect(modal).toContainText("The workspace could not be opened")
+  await page.evaluate(() => sessionStorage.setItem("disconnected", "yes"))
+  await button(modal, "Refresh backup history").click()
+  await expect(modal.getByRole("alert")).toContainText("Reconnect the drive")
   await expect(button(modal, "Back up now")).toHaveCount(0)
   await expect(button(modal, "Set up automatic backups")).toHaveCount(0)
   await button(modal, "Open a recovered folder").click()

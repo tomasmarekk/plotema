@@ -32131,6 +32131,17 @@
       "ja": "キャラクターの変化を選択",
       "ko": "인물 변화 선택"
     },
+    "backupRefresh": {
+      "en": "Refresh backup history",
+      "cs": "Aktualizovat historii záloh",
+      "de": "Sicherungsverlauf aktualisieren",
+      "es": "Actualizar el historial de copias de seguridad",
+      "fr": "Actualiser l’historique des sauvegardes",
+      "pt-BR": "Atualizar histórico de backups",
+      "zh-CN": "刷新备份历史记录",
+      "ja": "バックアップ履歴を更新",
+      "ko": "백업 기록 새로고침"
+    },
     "backupTitle": {
       "en": "Workspace backups",
       "cs": "Zálohy pracovního prostoru",

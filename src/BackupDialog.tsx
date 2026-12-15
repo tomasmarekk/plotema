@@ -247,7 +247,7 @@ export default function BackupDialog({ close, flush }: BackupProps) {
                     <Clock size={17} />
                     <h3>{t("backupHistory")}</h3>
                     <span className="spacer" />
-                    <Icon label={t("cpRecheck")} run={() => void task(refresh)} disabled={busy}>
+                    <Icon label={t("backupRefresh")} run={() => void task(refresh)} disabled={busy}>
                       <RotateCw />
                     </Icon>
                   </div>

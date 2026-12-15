@@ -77,7 +77,7 @@ pub(super) struct WorldEntry {
     pub(super) links: Vec<WorldLink>,
     pub(super) asset_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    cover: Option<String>,
+    pub(super) cover: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

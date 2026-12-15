@@ -137,6 +137,45 @@ pub(super) struct Checkpoint {
 }
 
 impl Store {
+    pub(super) fn revision_info(&self, id: &str, number: i64) -> Result<Value> {
+        Ok(self
+            .0
+            .prepare_cached(&format!("{REVISIONS} AND r.revision=?2"))?
+            .query_row(params![id, number], revision)?)
+    }
+
+    // Page only the metadata. The reference picker never needs to inflate
+    // any revision documents until the writer selects a specific version.
+    pub(super) fn revision_page(
+        &self,
+        id: &str,
+        before: Option<i64>,
+        checkpoints_only: bool,
+    ) -> Result<Value> {
+        const PAGE: usize = 50;
+        let join = if checkpoints_only {
+            " AND c.revision IS NOT NULL"
+        } else {
+            ""
+        };
+        let mut query = self.0.prepare_cached(&format!(
+            "{REVISIONS} AND r.revision<?2{join} ORDER BY r.revision DESC LIMIT ?3"
+        ))?;
+        let mut entries = query
+            .query_map(
+                params![id, before.unwrap_or(i64::MAX), (PAGE + 1) as i64],
+                revision,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut page = json!({});
+        if entries.len() > PAGE {
+            entries.truncate(PAGE);
+            page["nextBefore"] = entries[PAGE - 1]["revision"].clone();
+        }
+        page["entries"] = Value::Array(entries);
+        Ok(page)
+    }
+
     pub(super) fn history(&self, id: &str) -> Result<Value> {
         let mut query = self
             .0
@@ -197,10 +236,6 @@ impl Store {
         {
             return Err(Error::Conflict);
         }
-        Ok(db.query_row(
-            &format!("{REVISIONS} AND r.revision=?2"),
-            params![input.id, input.revision],
-            revision,
-        )?)
+        self.revision_info(&input.id, input.revision)
     }
 }

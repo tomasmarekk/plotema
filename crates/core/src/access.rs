@@ -448,6 +448,8 @@ impl Store {
             | "viewDelete"
             | "bookmarkList"
             | "bookmarkSave"
+            | "referenceRead"
+            | "referenceVersions"
             | "lineHistory"
             | "projectSearch"
             | "projectReplace"
@@ -544,6 +546,7 @@ impl Store {
             "viewList" | "viewSave" | "viewDelete" | "projectSearch" | "projectReplace"
                 if access != Access::Reviewer => {}
             "bookmarkList" | "bookmarkSave" if access != Access::Reviewer => {}
+            "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}
             action

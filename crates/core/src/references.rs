@@ -1,0 +1,94 @@
+//! Read-only references are resolved inside one authorized snapshot. Neither
+//! the editor's draft nor any personal bookmark data is part of the request.
+mod context;
+mod projection;
+mod targets;
+
+use crate::{
+    Error::{Invalid, NotFound},
+    Result, Store,
+    model::check_id,
+    parse,
+};
+use rusqlite::OptionalExtension;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+pub(super) use targets::{Kind, visit};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Versions {
+    id: String,
+    before: Option<i64>,
+    #[serde(default)]
+    checkpoints_only: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Read {
+    id: String,
+    kind: Kind,
+    target_id: String,
+    revision: Option<i64>,
+}
+
+impl Store {
+    fn reference_head(&self, id: &str) -> Result<i64> {
+        check_id(&mut HashSet::new(), id)?;
+        self.0
+            .query_row(
+                "SELECT revision FROM projects WHERE id=?1 AND archived=0",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(NotFound)
+    }
+
+    pub(super) fn references(&self, action: &str, payload: Value) -> Result<Value> {
+        if !payload.is_object() {
+            return Err(Invalid("Expected a reference request"));
+        }
+        if action == "referenceVersions" {
+            let Versions {
+                id,
+                before,
+                checkpoints_only,
+            } = parse(payload)?;
+            if before.is_some_and(|number| number < 1) {
+                return Err(Invalid("Invalid revision cursor"));
+            }
+            let head = self.reference_head(&id)?;
+            let mut page = self.revision_page(&id, before, checkpoints_only)?;
+            page["head"] = json!(head);
+            return Ok(page);
+        }
+        let Read {
+            id,
+            kind,
+            target_id,
+            revision,
+        } = parse(payload)?;
+        check_id(&mut HashSet::new(), &target_id)?;
+        let head = self.reference_head(&id)?;
+        let number = revision.unwrap_or(head);
+        if number < 1 {
+            return Err(Invalid("Expected a saved revision"));
+        }
+        if number > head {
+            return Err(NotFound);
+        }
+        let project = self.snapshot(&id, Some(number), true)?;
+        let mut result = json!({
+            "head": head,
+            "version": self.revision_info(&id,number)?,
+            "target":{"kind":kind,"targetId":target_id},
+        });
+        let (record, context) = projection::read(&project, kind, &target_id);
+        result["record"] = record;
+        result["context"] = context;
+        Ok(result)
+    }
+}

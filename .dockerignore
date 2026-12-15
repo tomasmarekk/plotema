@@ -65,6 +65,10 @@
 !crates/core/src/production.rs
 !crates/core/src/project_media.rs
 !crates/core/src/recording.rs
+!crates/core/src/references.rs
+!crates/core/src/references/context.rs
+!crates/core/src/references/projection.rs
+!crates/core/src/references/targets.rs
 !crates/core/src/report.rs
 !crates/core/src/reviews.rs
 !crates/core/src/runtime.rs
@@ -104,6 +108,7 @@
 !crates/core/tests/production.rs
 !crates/core/tests/project_media.rs
 !crates/core/tests/recording.rs
+!crates/core/tests/references.rs
 !crates/core/tests/relationships.rs
 !crates/core/tests/report.rs
 !crates/core/tests/reviews.rs

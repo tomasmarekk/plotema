@@ -4,8 +4,9 @@ use crate::{
     Caller,
     Error::{BookmarkConflict, Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{OutlineItem, Project, check_id},
+    model::check_id,
     parse,
+    references::{Kind, visit},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -34,27 +35,6 @@ pub(super) fn init(db: &Connection) -> Result<()> {
 struct Folder {
     id: String,
     name: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
-#[serde(rename_all = "lowercase")]
-enum Kind {
-    Scene,
-    Block,
-    Choice,
-    Character,
-    Location,
-    Storyline,
-    Beat,
-    Objective,
-    Stage,
-    Event,
-    Variable,
-    Entry,
-    Asset,
-    Relationship,
-    Turn,
-    Group,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -148,74 +128,6 @@ impl Collection {
     }
 }
 
-fn resolve_groups<'a>(items: &'a [OutlineItem], pending: &mut HashSet<(Kind, &'a str)>) {
-    for item in items {
-        if let OutlineItem::Group { id, children, .. } = item {
-            pending.remove(&(Kind::Group, id));
-            resolve_groups(children, pending);
-        }
-    }
-}
-
-// Keep only the requested keys in memory. A block or choice can move to a
-// different scene, so its containing scene is never part of its identity.
-fn resolve<'a>(p: &'a Project, mut pending: HashSet<(Kind, &'a str)>) -> Result<()> {
-    for scene in &p.scenes {
-        pending.remove(&(Kind::Scene, &scene.id));
-        for line in &scene.blocks {
-            pending.remove(&(Kind::Block, &line.id));
-        }
-        for choice in &scene.choices {
-            pending.remove(&(Kind::Choice, &choice.id));
-        }
-    }
-    if let Some(tree) = &p.outline {
-        resolve_groups(tree, &mut pending);
-    }
-    for character in &p.characters {
-        pending.remove(&(Kind::Character, &character.id));
-    }
-    for location in p.locations.iter().flatten() {
-        pending.remove(&(Kind::Location, &location.id));
-    }
-    for storyline in p.storylines.iter().flatten() {
-        pending.remove(&(Kind::Storyline, &storyline.id));
-        for beat in &storyline.beats {
-            pending.remove(&(Kind::Beat, &beat.id));
-        }
-    }
-    for objective in p.objectives.iter().flatten() {
-        pending.remove(&(Kind::Objective, &objective.id));
-        for stage in &objective.stages {
-            pending.remove(&(Kind::Stage, &stage.id));
-        }
-    }
-    for event in p.events.iter().flatten() {
-        pending.remove(&(Kind::Event, &event.id));
-    }
-    for variable in p.variables.iter().flatten() {
-        pending.remove(&(Kind::Variable, &variable.id));
-    }
-    if let Some(world) = &p.world {
-        for entry in &world.entries {
-            pending.remove(&(Kind::Entry, &entry.id));
-        }
-    }
-    for asset in p.assets.iter().flatten() {
-        pending.remove(&(Kind::Asset, &asset.id));
-    }
-    for relationship in p.relationships.iter().flatten() {
-        pending.remove(&(Kind::Relationship, &relationship.id));
-        for turn in relationship.turns.iter().flatten() {
-            pending.remove(&(Kind::Turn, &turn.id));
-        }
-    }
-    if !pending.is_empty() {
-        return Err(Invalid("Unknown bookmark target"));
-    }
-    Ok(())
-}
-
 impl Store {
     pub(super) fn bookmarks(
         &self,
@@ -290,9 +202,15 @@ impl Store {
         if data.len() > MAX_BYTES {
             return Err(Invalid("Bookmarks exceed 2 MiB"));
         }
-        let pending = next.added(&current);
+        let mut pending = next.added(&current);
         if !pending.is_empty() {
-            resolve(&self.snapshot(&id, None, true)?, pending)?;
+            let project = self.snapshot(&id, None, true)?;
+            visit(&project, |kind, id, _| {
+                pending.remove(&(kind, id));
+            });
+            if !pending.is_empty() {
+                return Err(Invalid("Unknown bookmark target"));
+            }
         }
         // Authorization, both version checks and this write are protected by
         // the command's IMMEDIATE transaction, including across connections.

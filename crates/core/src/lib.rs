@@ -22,6 +22,7 @@ mod pdf;
 mod production;
 mod project_media;
 mod recording;
+mod references;
 mod report;
 mod reviews;
 mod runtime;
@@ -256,6 +257,7 @@ impl Store {
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
             "viewList" | "viewSave" | "viewDelete" => self.views(action, payload, caller),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
+            "referenceRead" | "referenceVersions" => self.references(action, payload),
             "lineHistory" => self.line_history(payload),
             "projectSearch" | "projectReplace" => self.search(action, parse(payload)?),
             "restoreText" => {

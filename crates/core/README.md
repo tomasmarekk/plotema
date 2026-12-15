@@ -44,6 +44,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `chronology` | `project` | Continuity findings and truncation flag |
 | `eventShift` | `project`, `ids`, `delta`, `cascade` | Proposed event starts in minutes |
 | `eventCsv` | `project`, `ids` | UTF-8 schedule in the requested order |
+| `runtimeBuild` | `project`, `options`, boolean `emit` | Delivery report and optional compiled JSON text |
+| `runtimePlay` | `project`, `options`, `path`, `locale` | Resolved scene, choices and runtime state |
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
@@ -439,6 +441,30 @@ Every selected line must still match its original words and speaker, with no cha
 A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
+
+## Runtime delivery
+
+Both delivery commands are read-only. They take a validated project snapshot and the same complete options object. The [command-line compiler](src/bin/plotema-build.rs) uses this contract offline.
+
+```json
+{
+  "startSceneId": "",
+  "reachableOnly": true,
+  "directions": false,
+  "audio": false,
+  "locales": [],
+  "requireFinal": true,
+  "allowFallback": false
+}
+```
+
+An empty entry ID uses the project's start scene or the first scene. Connected scope follows directed links without testing their conditions. The compiler preserves project order. It schedules the entire scene before filtering out non-dialogue paragraphs. The character table includes only referenced speakers and listeners. All variable definitions are included. Audio references contain a hash, MIME type and millisecond offset.
+
+The optional `translations` field on a choice uses the same language-to-text-and-status mapping as a paragraph's `meta.translations`. Keep the original key spelling when editing. Locale matching ignores ASCII case. A build accepts up to 16 distinct tags and emits lowercase keys. Coverage counts all included nonblank source strings, including labeled choices. Unlabeled transitions do not need translations.
+
+The `runtimeBuild` response contains a `report` with counts, per-language coverage, `blocked`, `issues` and `truncated`. Invalid flag syntax blocks delivery. Missing or ineligible translations block delivery unless fallback is allowed. Omitted scenes, empty dialogue and missing speakers are warnings. The first 500 findings are returned. Counts and blocking status cover the entire selection. Successful builds include `bytes` and `sha256` for the UTF-8 package before transport encoding. Only a successful request with `emit: true` returns the JSON string in `content`. The package limit is 16 MiB.
+
+For `runtimePlay`, send an ordered array of choice IDs in `path` and an included language tag or the empty source locale in `locale`. Every step must be available when taken. The response includes the resulting scene ID, resolved lines and choices, fallback markers, enabled IDs in `available`, flags, variable values and a status of `playing`, `blocked` or `ending`. See [runtime tests](tests/runtime.rs) and the [player contract](../runtime/README.md).
 
 ## Story chronology
 

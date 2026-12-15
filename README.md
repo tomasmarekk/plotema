@@ -188,6 +188,35 @@ Open **Recording** and choose a speaker, or select lines in **Dialogue** and use
 
 Drafts, issued sessions and take logs are workspace data accessible to project editors and owners. They are excluded from project JSON, portable projects and the review reader. Back up the workspace database to retain them.
 
+## Delivering a playable story
+
+Open **File → Delivery** to build a standalone story for a game, an interactive reading or a playback test. The editor keeps the build settings while this project is open. **Export build settings** writes a reusable JSON file. **Load build settings** rejects a missing entry scene.
+
+1. Choose an entry scene in **Build**. **Connected scenes** follows every outgoing choice, including branches locked at the start. **All scenes** also includes detached material. Omitted scenes remain playable when included and appear in the report.
+2. Select **Localize** and add a language tag such as `fr`. Search by wording, speaker, scene or stable ID. A choice shows its destination and the surrounding text. Use **Ctrl+Enter** to move forward or **Ctrl+Shift+Enter** to go back. On macOS use Command. The first translation saves that language in the project.
+3. Review each translation or use **Approve results** to approve filled entries across all filtered pages. Editing the source returns its approved translations to review. A translated choice keeps its destination and rules. **Line history** can recover its earlier wording in one language.
+4. Back in **Build**, select up to 16 languages. The default policy requires a final translation for each included nonblank line and choice caption. Click **Localize** beside a finding to jump to that entry. **Fall back to source text** permits missing translations and substitutes the source when an approval is required but missing. Clearing **Only use approved translations** explicitly permits draft and review text.
+5. Choose **Run test** to check the package. Switch language, inspect enabled choices and compare variables and flags after each step. Click an earlier scene in the route to rewind. **Copy choice IDs** gives a JSON array that the command-line player can replay with `--path`.
+6. **Download JSON** writes the exact bytes identified by the report's SHA-256 digest. The package includes source text even in a localized build. Check titles, names, variable definitions, rule labels and chosen content before distribution. Private profiles, notes, discussions and production fields stay in the workspace.
+
+By default the package includes dialogue and choices. **Include action and directions** adds the other script paragraphs. Removing them preserves pauses. **Include audio references** adds hashes, types and offsets for linked clips. Deliver the matching audio files separately. The host handles scheduling, sound and presentation.
+
+### Automated builds
+
+Build the two command-line programs from the repository root. Add `target/release` to your PATH or use the full executable paths. On Windows the executables end in `.exe`. Use a project JSON or portable project export and the settings saved in **Build**.
+
+```sh
+cargo build --locked --release -p plotema-core -p plotema-runtime --bins
+plotema-build story.plotema --options story.options.json --check
+plotema-build story.plotema --options story.options.json --output story.runtime.json
+plotema-runtime validate story.runtime.json
+plotema-runtime play story.runtime.json --interactive
+```
+
+With `--check`, the compiler prints the JSON report on standard output. Otherwise it sends the report to standard error and writes the package to standard output or a new file. It refuses to overwrite an existing destination. Exit code 0 means success, 1 means a delivery check blocked the build and 2 means invalid input or an I/O failure. A dash in place of the project path reads standard input. Without an options file the default is connected scenes, dialogue and choice text in the source language, and no audio references.
+
+See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration, variable overrides and saved sessions. Saves can only resume against identical package bytes. Keep the editable project separately for future revisions.
+
 ## Working copies and handoffs
 
 | Format | What travels |

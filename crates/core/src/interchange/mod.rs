@@ -5,6 +5,7 @@ mod fountain;
 pub(crate) mod html;
 pub(crate) mod passage;
 mod paste;
+pub(crate) mod sheet;
 pub mod translations;
 
 use crate::{

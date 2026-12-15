@@ -395,6 +395,7 @@ impl Store {
                 project.revision = revision;
                 self.write(project, mode, caller)
             }
+            "sheetRead" => interchange::sheet::read(parse(payload)?),
             "import" => {
                 let import: Import = parse(payload)?;
                 let project = interchange::import(&import.text, &import.format, import.title)?;

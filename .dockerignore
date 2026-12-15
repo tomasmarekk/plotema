@@ -75,6 +75,9 @@
 !crates/core/src/interchange/paste/cast.rs
 !crates/core/src/interchange/paste/mod.rs
 !crates/core/src/interchange/paste/plain.rs
+!crates/core/src/interchange/sheet/mod.rs
+!crates/core/src/interchange/sheet/tests.rs
+!crates/core/src/interchange/sheet/xlsx.rs
 !crates/core/src/interchange/translations.rs
 !crates/core/src/lib.rs
 !crates/core/src/line_history.rs

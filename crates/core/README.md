@@ -52,6 +52,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
+| `castPresence` | `id`, `revision`, optional `test` containing `testId` and `version` | Ordered scene visits, per-scene credits and optional test outcome |
 | `storyTestSave` | `id`, `revision`, `name`, `notes`, `route` | New test captured from the saved script |
 | `storyTestUpdate` | `id`, `revision`, `testId`, `version`, `name`, `notes`, boolean `recapture` | Updated test, optionally with a new expectation for the same route |
 | `storyTestDelete` | `id`, `revision`, `testId`, `version` | Null |
@@ -187,6 +188,16 @@ Each hit identifies the item with `area`, `kind`, `id`, `field`, `ordinal`, `tit
 With both `selection` and `query.replacement`, each preview hit also includes `rewrittenBefore` and `rewrittenAfter`. These excerpts show up to 90 Unicode scalars on either side of the proposed replacement. They include the effects of all selected changes in the same field, even those on other pages. Unselected text stays intact. The original excerpts and offsets remain available for comparison. The preview does not materialize the full rewritten field. `projectReplace` validates the complete draft before returning it.
 
 Search-specific failures return an `error` value of `empty`, `pattern`, `limit`, `selection` or `invalid`. Query work is bounded by the compiled expression size, 192 MiB of searchable text including repeated references, 96 MiB of possible repeated scanning and two million candidate matches. The resulting project must pass full validation including the 8 MiB serialized size limit. No partial draft is returned on failure. See the [query tests](tests/search.rs) and [field coverage](tests/search_fields.rs).
+
+## Cast presence
+
+`castPresence` reads the active project head in an editor session. The project revision and optional test version must match. Omit `test` for script order. For playback, send the key of a saved test. The regression engine uses its starting conditions and follows choices against the current revision. A divergence can still leave later choices playable. Invalid starting conditions produce an empty trace. The command never changes the test or project.
+
+- `visits` contains ordered scene IDs, including repetitions. `scenes` holds each visited scene once in script order. Join by `sceneId`. Presentation filters such as `omitted` apply after tracing.
+- Scene rows contain `omitted`, `durationMs`, `estimated`, `unassigned` and sparse `cast` entries. The required `person` field indexes the saved revision's character array from zero. Resolve it to the character's stable ID before storing or exporting anything.
+- Missing flags and counters mean false and zero. `listed` denotes a scene cast assignment and `shot` a storyboard credit. Nonblank dialogue contributes `lines`, Unicode `words`, `speechMs` and `estimated` for its speaker. An explicit listener other than the speaker gains one `listens` credit. `unassigned` counts nonblank dialogue without a speaker.
+- `paired` flags multiple speaking roles with the same nonempty actor name in that scene. Names use collapsed whitespace, Unicode NFC and lowercase. The flag says nothing about simultaneous delivery.
+- A test adds `result` with the same outcome and first difference as `storyTestRun`. The report rejects more than 200,000 distinct scene and character combinations or more than 16 MiB of serialized data. It never silently truncates the cast.
 
 ## Relationship turning points
 

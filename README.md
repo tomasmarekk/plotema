@@ -233,6 +233,32 @@ The character sheet opens a filtered list of facts. You can bookmark a fact, kee
 
 Playable checks follow available choices from the entry scene using the project's starting values. Results can include both a success and a conflict. An incomplete report may have missed other outcomes. Use **Check this fact** to spend the search budget on one fact. A project can contain 1,000 facts and 10,000 events, with up to 128 distinct characters per fact. Editable projects and revision history preserve this information. Runtime builds exclude it.
 
+## Tracking a cast across scenes
+
+Open **Characters → Character presence**. Each row follows one character. Each column represents one scene in script order or one visit on a playable path.
+
+1. In **The Last Signal**, select Mara in **The Night Watch**. The inspector lists lines she speaks and lines addressed to her. Open one to put the cursor on that paragraph. **Unassigned lines** opens dialogue that still needs a speaker.
+2. Select **Compare characters** and choose Eli. Compare their shared scenes with the number in which both speak. The two directions count only dialogue with the other character specified as listener. **Only scenes together** keeps those shared columns. Use **Clear filters** to return to the whole script.
+3. Use the arrows in **Appearances** to move between visits. **Longest absence** counts the intervening columns between two appearances within the current filters. Its two buttons jump to the scenes on either side. An absence before a debut or after a final appearance does not count.
+4. Choose **Filter scenes** to follow a storyline or outline group. A linked beat includes its scene even if the storyline was never assigned directly. Choose the **Script order** menu to follow a [saved story test](#testing-a-story-after-a-rewrite). Each visit counts, including a return to a conversation. Use the play button to replay to the selected visit with the original starting conditions.
+
+Script order hides omitted scenes by default. A test includes every visit reached in the current revision, including omitted scenes. Changing the filters never changes the playback itself. If the test diverges, check the first difference before relying on its totals. A blocked choice ends the trace at the last scene reached.
+
+### Reading the grid
+
+- Numbers show spoken lines by default. Change **Cell values** to inspect words, speaking time or lines received as a listener. A small dot in the corner marks a speaker who also listens. A short stroke marks an explicit scene cast assignment. The ear marks a listener, the ring a silent cast or storyboard appearance, and the center dot an absence.
+- **All dialogue** shows each scene's total, including unassigned lines. The colored part of the bar belongs to the selected character. Searching for a character keeps the full dialogue count as the denominator for **Share of lines**.
+- The grid counts nonempty dialogue. Speaking time adds source cue durations. An approximation sign marks totals that contain estimates. Two simultaneous speakers can contribute more speaking time than the scene's running time.
+- Click a cell and use the arrow keys to move. **Home** and **End** jump to the first and last column. **Page Up** and **Page Down** move by a page of roles. **Jump to scene** searches the current columns.
+
+### Checking casting decisions
+
+**Edit scene cast** adds or removes the selected character in one scene, a range, or all scenes in the current view. Confirm the number of distinct scenes before saving. One undo restores the entire edit. The same scene can occur on several paths. Removing a scene cast credit leaves any speaker, listener and shot credits intact.
+
+Filter characters by **Shared voice actor** to check where two speaking roles have the same performer name. Select a warning to see the other role and use **Change voice actor** to update the character across the project. Double casting can be intentional. Check names with the production team.
+
+**Export** uses every matching character across pages. **Character totals (CSV)** counts repeated visits. **Scene credits (CSV)** lists each matching role once per distinct scene, with a visit count for replay analysis. Both files include stable IDs and revision information. Actor names, notes and dialogue text stay out of these files. Check character names and scene titles before sharing.
+
 ## Tracking relationships through a story
 
 Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.

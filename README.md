@@ -16,6 +16,26 @@ The first launch opens **The Last Signal**, an editable short story with two end
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
 
+## Moving around a project
+
+Use **Go to** beside the project name or press **Ctrl+G**. The first screen groups the 17 views by task. The numbers beside views show project totals such as scenes, characters, events or dialogue lines.
+
+- Type a title, an alias or a stable ID to jump to a record. In the sample, try `Eli Ward` or `#5`. The latter looks for a scene by script position or assigned production number. Check the title if a production number matches another scene's position.
+- Type `>` to browse commands or open **Commands** directly with **Ctrl+Shift+P**. For example, type `>New scene`. The command list uses the same actions and availability as the editor menus.
+- Use Up, Down, Page Up and Page Down to move through results, Enter to open and Escape to close. Search results are limited to the best 60 matches. Use **Search project** for text beyond a record's title or opening excerpt, including translations and detailed notes.
+- Use the **Go back** and **Go forward** arrows beside project search to retrace a visit. Returning to a script paragraph restores the selection offsets when available. Moving the caret or stepping through ordinary paragraphs in the same scene keeps one place in the trail. Visiting a new destination after going back starts a new path.
+- **Recent** lists places visited in the open workspace. Clear it to reset both directions. The trail is held in memory while editing this project. A destination opens the corresponding view and record. Filters, zoom and scroll positions within a view can change.
+
+### Keeping a bookmark
+
+Press **Ctrl+Alt+B** on a paragraph, scene or selected record. When a paragraph is active, **View → Bookmark scene** saves the whole scene. In **Go to**, highlight a search result and press **Ctrl+D** or choose the bookmark icon alongside it. This saves the destination without leaving your current view.
+
+Leave **Custom label** empty to follow the current title. Add a note or create a folder for a particular review pass. In **Bookmarks**, select a folder to rename, move or remove it. Deleting a folder moves its bookmarks to **Unfiled** with their notes intact. Clear the search before changing the order.
+
+A paragraph bookmark follows the paragraph's ID when it moves between scenes. **Missing targets** preserves the note if the record is deleted. Bringing back the same ID restores the link. If another window saves a newer collection, use **Reload bookmarks** and compare the saved text with your draft before saving again.
+
+Bookmarks belong to the desktop workspace or signed-in editor. **Everyone using a shared workspace password can read and edit the same bookmarks and notes.** Use individual accounts to keep collections separate. Bookmarks stay in the workspace database and are excluded from project exports and script revisions. Changing bookmarks does not affect script undo.
+
 ## Finding and replacing text across a project
 
 Use **Search project** or **Ctrl+K** to find wording, a name or an ID. For example, search for `Meridian` in the sample to see the ship in dialogue, scene material and world records. The sidebar counts occurrences by area. Narrow the results to the current scene or one of its outline groups. Add paragraph types, a speaker or a translation language as needed.
@@ -330,6 +350,10 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Enter / Shift+Enter | Start a new block / insert a line break |
 | Tab | Cycle block type in the script |
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
+| Ctrl+G / Ctrl+Shift+P | Go to a view or record / browse commands |
+| Ctrl+[ / Ctrl+] | Go back / go forward |
+| Ctrl+Alt+B | Bookmark the current location or edit its bookmark |
+| Ctrl+D in Go to | Bookmark the highlighted result or edit its bookmark |
 | Ctrl+K or Ctrl+F / Ctrl+H | Search the project / preview replacements |
 | Ctrl+B / Ctrl+J | Toggle the outline / bottom panel |
 | Arrow keys / Home / End | Navigate outline rows while a row has focus |

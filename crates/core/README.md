@@ -17,6 +17,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `cardStats` | Active project `id`, `revision` | Array of per-scene timing, word and dialogue counts |
 | `cardReport` | `id`, `revision`, report options and optional `order` and `sceneIds` | HTML treatment, printable cards or CSV as `{content,count}` |
 | `cardApply` | `id`, `revision`, complete `order` | Saved project in the new editorial order |
+| `bookmarkList` | `id` | The current editor's `{revision,version,folders,items}` |
+| `bookmarkSave` | `id`, `revision`, `version`, `folders`, `items` | Updated collection without a new script revision |
 | `cardPlanList` | `id` | Personal and shared plan summaries, ordered by name |
 | `cardPlanGet` | `id`, `planId` | Plan summary plus its complete `order` |
 | `cardPlanSave` | `id`, `revision`, `order`, `name`, `shared`, plus `planId` and `version` for updates | Saved plan including its new version |
@@ -82,6 +84,37 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Editor bookmarks
+
+`bookmarkList` requires the ID of an active project with editor access. The collection is scoped to the current principal. Its initial version is zero. Use the returned `version` and the saved project `revision` to replace the entire ordered collection with `bookmarkSave`. A successful save returns the collection with an incremented version, even when cleared.
+
+```json
+{
+  "id": "lighthouse",
+  "revision": 7,
+  "version": 0,
+  "folders": [{ "id": "pass", "name": "Continuity" }],
+  "items": [
+    {
+      "id": "first-call",
+      "kind": "block",
+      "targetId": "radio-line",
+      "folderId": "pass",
+      "label": "",
+      "note": "Check the name against the final scene."
+    }
+  ]
+}
+```
+
+All item fields are required. An empty `folderId` means unfiled. An empty `label` asks the client to display the live title. Folder and bookmark IDs must be unique within the collection. Each (`kind`, `targetId`) pair may appear once. New or redirected items must resolve in the saved project. A missing target can remain in the collection while its note, folder and position change.
+
+The target kinds are `scene`, `block`, `choice`, `group`, `character`, `relationship`, `turn`, `storyline`, `beat`, `location`, `entry`, `asset`, `objective`, `stage`, `event` and `variable`. Groups require explicit outline IDs. Block and choice IDs are resolved across scenes.
+
+The limit is 128 folders and 1,000 items per project and principal, with a combined serialized size of 2 MiB. Trimmed folder names must be distinct ignoring case and contain 1–64 Unicode scalar values. Labels accept up to 128 and notes up to 4,096. Only notes allow tabs and line breaks.
+
+The transaction checks access and both versions. HTTP 409 with `bookmarkConflict` means the collection changed. Preserve the draft, reload the collection and compare the affected fields before retrying. HTTP 409 with `conflict` means the project revision changed. Refresh the project before resolving targets. Desktop, shared password, named and managed identities have separate collections. Workspace backups include these notes.
 
 ## Scene cards
 

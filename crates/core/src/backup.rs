@@ -177,19 +177,24 @@ fn schema(db: &Connection) -> Result<()> {
         }
     }
     let known = Store::open(":memory:").map_err(|_| BackupError::Storage)?;
-    // The previous workspace format predates personal templates. Permit that
-    // complete schema only. A present table and its index must match exactly.
-    let has_templates = db
-        .prepare("SELECT 1 FROM main.sqlite_schema WHERE name='project_templates'")?
-        .exists([])?;
+    // Older releases predate collections or both collections and templates.
+    // Accept only whole known generations, including their original indexes.
+    let mut present = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name=?1")?;
+    let has_templates = present.exists(["project_templates"])?;
+    let has_collections = present.exists(["script_collections"])?;
+    if has_collections && !has_templates {
+        return Err(BackupError::Invalid);
+    }
     let sql = "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name";
     let mut reference = known.0.prepare(sql)?;
     let mut actual = db.prepare(sql)?;
     let mut reference = reference.query([])?;
     let mut actual = actual.query([])?;
     while let Some(expected) = reference.next()? {
-        if !has_templates && expected.get_ref(2)?.as_str().ok() == Some("project_templates") {
-            continue;
+        match expected.get_ref(2)?.as_str().ok() {
+            Some("project_templates") if !has_templates => continue,
+            Some("script_collections") if !has_collections => continue,
+            _ => {}
         }
         let row = actual.next()?.ok_or(BackupError::Invalid)?;
         for i in 0..4 {

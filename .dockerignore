@@ -42,6 +42,7 @@
 !crates/core/src/chronology.rs
 !crates/core/src/chronology/conflicts.rs
 !crates/core/src/chronology/sheet.rs
+!crates/core/src/collections.rs
 !crates/core/src/cuts.rs
 !crates/core/src/cuts/insert.rs
 !crates/core/src/cuts/library.rs

@@ -14,6 +14,7 @@ mod cast_merge;
 mod cast_presence;
 mod character_arcs;
 mod chronology;
+mod collections;
 mod cuts;
 mod dialogue_pass;
 mod dialogue_patterns;
@@ -258,6 +259,8 @@ impl Store {
             | "editionCreate"
             | "viewSave"
             | "viewDelete"
+            | "collectionSave"
+            | "collectionDelete"
             | "bookmarkSave"
             | "alternateSave"
             | "alternatePrefer"
@@ -368,7 +371,9 @@ impl Store {
             }
             "history" => self.history(&parse::<Reference>(payload)?.id),
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
-            "viewList" | "viewSave" | "viewDelete" => self.views(action, payload, caller),
+            "viewList" | "viewSave" | "viewDelete" | "collectionList" | "collectionRead"
+            | "collectionSave" | "collectionDelete" => self.views(action, payload, caller),
+            "collectionPreview" => self.collection_preview(payload),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "lineHistory" => self.line_history(payload),

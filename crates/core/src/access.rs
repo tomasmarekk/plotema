@@ -455,6 +455,11 @@ impl Store {
             | "viewList"
             | "viewSave"
             | "viewDelete"
+            | "collectionList"
+            | "collectionRead"
+            | "collectionSave"
+            | "collectionDelete"
+            | "collectionPreview"
             | "bookmarkList"
             | "bookmarkSave"
             | "referenceRead"
@@ -595,6 +600,9 @@ impl Store {
                 return Ok(json!(self.active_snapshot(id, true)?));
             }
             "get" | "restore" | "history" | "checkpointCreate" | "lineHistory" | "restoreText"
+                if access != Access::Reviewer => {}
+            "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete"
+            | "collectionPreview"
                 if access != Access::Reviewer => {}
             "viewList" | "viewSave" | "viewDelete" | "projectSearch" | "projectReplace"
                 if access != Access::Reviewer => {}

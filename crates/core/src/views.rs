@@ -1,4 +1,4 @@
-//! Saved dialogue views live in the workspace, outside the script and its
+//! Saved dialogue views and script collections live in the workspace, outside the script and its
 //! revision history. The caller supplies settings, never the owner's identity.
 use crate::{
     Caller,
@@ -16,9 +16,26 @@ use std::collections::HashSet;
 const MAX_OWNED: i64 = 128;
 const MAX_SHARED: i64 = 64;
 
+// Only these internal names can be interpolated into SQL. Each library has
+// independent IDs, quotas and names but the same ownership and version rules.
+#[derive(Clone, Copy, PartialEq)]
+enum Library {
+    Dialogue,
+    Collections,
+}
+impl Library {
+    fn table(self) -> &'static str {
+        match self {
+            Self::Dialogue => "dialogue_views",
+            Self::Collections => "script_collections",
+        }
+    }
+}
+
 pub(super) fn init(db: &Connection) -> Result<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS dialogue_views (
+    for table in [Library::Dialogue.table(), Library::Collections.table()] {
+        db.execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS {table} (
             project_id TEXT NOT NULL REFERENCES projects(id),
             view_id TEXT NOT NULL,
             owner TEXT,
@@ -30,8 +47,9 @@ pub(super) fn init(db: &Connection) -> Result<()> {
             settings TEXT NOT NULL,
             PRIMARY KEY (project_id,view_id),
             UNIQUE (project_id,owner,folded)
-         ) WITHOUT ROWID;",
-    )?;
+         ) WITHOUT ROWID;"
+        ))?;
+    }
     Ok(())
 }
 
@@ -173,15 +191,24 @@ struct Delete {
     version: i64,
 }
 
-fn check_owner(db: &Connection, id: &str, key: &str, owner: &str, version: i64) -> Result<()> {
+fn check_owner(
+    table: &str,
+    db: &Connection,
+    id: &str,
+    key: &str,
+    owner: &str,
+    version: i64,
+) -> Result<()> {
     check_id(&mut HashSet::new(), key)?;
     if !(0..i64::MAX).contains(&version) {
         return Err(Invalid("Invalid view version"));
     }
     let existing: Option<(bool, bool, i64)> = db
         .query_row(
-            "SELECT owner IS ?3, shared, version FROM dialogue_views
-         WHERE project_id=?1 AND view_id=?2",
+            &format!(
+                "SELECT owner IS ?3, shared, version FROM {table}
+         WHERE project_id=?1 AND view_id=?2"
+            ),
             params![id, key, owner],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -195,30 +222,49 @@ fn check_owner(db: &Connection, id: &str, key: &str, owner: &str, version: i64) 
     }
 }
 
-fn list(db: &Connection, id: &str, owner: &str) -> Result<Value> {
-    let mut query = db.prepare_cached(
-        "SELECT view_id,name,version,shared,author,owner=?2,settings FROM dialogue_views
-         WHERE project_id=?1 AND (owner=?2 OR shared=1) ORDER BY folded,view_id",
-    )?;
-    let mut rows = query.query(params![id, owner])?;
+fn list(
+    library: Library,
+    db: &Connection,
+    id: &str,
+    owner: &str,
+    key: Option<&str>,
+) -> Result<Value> {
+    let table = library.table();
+    // A fixed collection may contain ten thousand scene IDs. Read its settings
+    // only when the writer opens it, never for every entry in the menu.
+    let settings = if library == Library::Dialogue || key.is_some() {
+        "settings"
+    } else {
+        "NULL"
+    };
+    let mut query = db.prepare_cached(&format!(
+        "SELECT view_id,name,version,shared,author,owner=?2,{settings} FROM {table}
+         WHERE project_id=?1 AND (owner=?2 OR shared=1) AND (?3 IS NULL OR view_id=?3) ORDER BY folded,view_id"
+    ))?;
+    let mut rows = query.query(params![id, owner, key])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
-        let settings: Value =
-            serde_json::from_str(&row.get::<_, String>(6)?).map_err(|_| Corrupt)?;
-        result.push(json!({
+        let mut item = json!({
             "viewId":row.get::<_,String>(0)?,
             "name":row.get::<_,String>(1)?,
             "version":row.get::<_,i64>(2)?,
             "shared":row.get::<_,bool>(3)?,
             "author":row.get::<_,String>(4)?,
             "canEdit":row.get::<_,bool>(5)?,
-            "settings":settings,
-        }));
+        });
+        if let Some(raw) = row.get::<_, Option<String>>(6)? {
+            item["settings"] = serde_json::from_str(&raw).map_err(|_| Corrupt)?;
+        }
+        result.push(item);
+    }
+    if key.is_some() {
+        return result.pop().ok_or(NotFound);
     }
     Ok(Value::Array(result))
 }
 
 fn save(
+    library: Library,
     db: &Connection,
     id: &str,
     owner: &str,
@@ -233,35 +279,47 @@ fn save(
         shared,
         settings,
     } = input;
-    check_owner(db, id, &view_id, owner, version)?;
+    let table = library.table();
+    check_owner(table, db, id, &view_id, owner, version)?;
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 64 || name.contains(char::is_control) {
         return Err(Invalid("A view name must have 1–64 characters on one line"));
     }
     let folded = name.to_lowercase();
-    validate(&settings, head)?;
-    if db.prepare_cached(
-        "SELECT 1 FROM dialogue_views WHERE project_id=?1 AND owner=?2 AND folded=?3 AND view_id<>?4"
-    )?.exists(params![id,owner,folded,view_id])? {
+    match library {
+        Library::Dialogue => validate(&settings, head)?,
+        Library::Collections => crate::collections::validate(&settings)?,
+    }
+    if db
+        .prepare_cached(&format!(
+            "SELECT 1 FROM {table} WHERE project_id=?1 AND owner=?2 AND folded=?3 AND view_id<>?4"
+        ))?
+        .exists(params![id, owner, folded, view_id])?
+    {
         return Err(Invalid("You already have a view with this name"));
     }
     let (own, total): (i64, i64) = db.query_row(
-        "SELECT count(*) FILTER (WHERE owner=?2), count(*) FILTER (WHERE shared=1)
-         FROM dialogue_views WHERE project_id=?1 AND view_id<>?3",
+        &format!(
+            "SELECT count(*) FILTER (WHERE owner=?2), count(*) FILTER (WHERE shared=1)
+         FROM {table} WHERE project_id=?1 AND view_id<>?3"
+        ),
         params![id, owner, view_id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     if own >= MAX_OWNED || (shared && total >= MAX_SHARED) {
-        return Err(Invalid("Too many dialogue views"));
+        return Err(Invalid(match library {
+            Library::Dialogue => "Too many dialogue views",
+            Library::Collections => "Too many script collections",
+        }));
     }
     // Authorization, version check and write share one IMMEDIATE transaction.
     let next = version + 1;
     db.execute(
-        "INSERT INTO dialogue_views(project_id,view_id,owner,author,version,name,folded,shared,settings)
+        &format!("INSERT INTO {table}(project_id,view_id,owner,author,version,name,folded,shared,settings)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
          ON CONFLICT(project_id,view_id) DO UPDATE SET author=excluded.author,
          version=excluded.version,name=excluded.name,folded=excluded.folded,
-         shared=excluded.shared,settings=excluded.settings",
+         shared=excluded.shared,settings=excluded.settings"),
         params![id,view_id,owner,author,next,name,folded,shared,settings.to_string()],
     )?;
     Ok(
@@ -277,6 +335,14 @@ impl Store {
         mut payload: Value,
         caller: Caller<'_>,
     ) -> Result<Value> {
+        let library = match action {
+            "viewList" | "viewSave" | "viewDelete" => Library::Dialogue,
+            "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete" => {
+                Library::Collections
+            }
+            _ => return Err(Invalid("Invalid view action")),
+        };
+        let table = library.table();
         let fields = payload
             .as_object_mut()
             .ok_or(Invalid("Expected view settings"))?;
@@ -294,23 +360,34 @@ impl Store {
             .optional()?
             .ok_or(NotFound)?;
         match action {
-            "viewList" if fields.is_empty() => list(db, &id, &owner),
-            "viewSave" => save(db, &id, &owner, author, head, parse(payload)?),
-            "viewDelete" => {
+            "viewList" | "collectionList" if fields.is_empty() => {
+                list(library, db, &id, &owner, None)
+            }
+            "collectionRead" if fields.len() == 1 => {
+                let key = fields
+                    .get("viewId")
+                    .and_then(Value::as_str)
+                    .ok_or(Invalid("Missing collection ID"))?;
+                list(library, db, &id, &owner, Some(key))
+            }
+            "viewSave" | "collectionSave" => {
+                save(library, db, &id, &owner, author, head, parse(payload)?)
+            }
+            "viewDelete" | "collectionDelete" => {
                 let Delete { view_id, version } = parse(payload)?;
                 if version <= 0 {
                     return Err(Invalid("Expected a saved view version"));
                 }
-                check_owner(db, &id, &view_id, &owner, version)?;
+                check_owner(table, db, &id, &view_id, &owner, version)?;
                 // Retire the ID without retaining any personal settings. A
                 // delayed update can never land on a newly created view.
                 db.execute(
-                    "UPDATE dialogue_views SET owner=NULL,author='',name='',folded='',shared=0,settings=''
-                     WHERE project_id=?1 AND view_id=?2",params![id,view_id]
+                    &format!("UPDATE {table} SET owner=NULL,author='',name='',folded='',shared=0,settings=''
+                     WHERE project_id=?1 AND view_id=?2"),params![id,view_id]
                 )?;
                 Ok(Value::Null)
             }
-            _ => Err(Invalid("Invalid dialogue view request")),
+            _ => Err(Invalid("Invalid view request")),
         }
     }
 }

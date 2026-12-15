@@ -417,3 +417,303 @@ fn concurrent_edits_to_one_saved_view_have_exactly_one_winner() {
     );
     assert_eq!(db.call("viewList", id()).unwrap(), json!([winner]));
 }
+
+fn collection_filter() -> Value {
+    json!({"mode":"filter","character":"","partner":"","role":"present","location":"","storyline":"","query":"","status":null,"omitted":false})
+}
+
+fn collection_project() -> Value {
+    let mut p = project("p");
+    p["storylines"] = json!([{"id":"storm","title":"The storm","color":"#999999","summary":"","status":"draft","beats":[
+        {"id":"turn","sceneId":"a","title":"Tide","description":"","status":"draft"}
+    ]}]);
+    p["characters"] = json!([{"id":"x","name":"Ina","color":"#555555","description":""},
+        {"id":"y","name":"Ari","color":"#666666","description":""}]);
+    p["locations"] = json!([{"id":"quay","name":"The quay","description":""}]);
+    let line = |id: &str, who: &str, text: &str| json!({"id":id,"kind":"dialogue","text":text,"speaker":who});
+    let scene = &p["scenes"][0];
+    let mut scenes = vec![scene.clone(); 5];
+    for (s, id) in scenes.iter_mut().zip(["a", "b", "c", "d", "e"]) {
+        s["id"] = json!(id);
+        s["blocks"] = json!([]);
+    }
+    scenes[0]["blocks"] = json!([line("l", "x", "The TIDE is coming.")]);
+    scenes[0]["blocks"][0]["meta"] = json!({"listener":"y"});
+    scenes[0]["locationId"] = json!("quay");
+    scenes[1]["storylineIds"] = json!(["storm"]);
+    scenes[1]["blocks"] = json!([line("r", "y", "Wait."), line("draft", "x", "   ")]);
+    scenes[1]["castIds"] = json!(["x"]);
+    scenes[1]["notes"] = json!("Secret tide");
+    scenes[2]["shots"] = json!([{"id":"cut","title":"Wide","framing":"","movement":"","lens":"","setup":"","minutes":1,"notes":"","castIds":["x"],"panels":[{"id":"frame","action":"Looks up","durationMs":1000}]}]);
+    scenes[2]["status"] = json!("review");
+    scenes[3]["productionNumber"] = json!("4");
+    scenes[3]["omitted"] = json!(true);
+    scenes[4]["blocks"] = json!([line("answer", "y", "Safer here.")]);
+    scenes[4]["blocks"][0]["meta"] = json!({"listener":"x"});
+    p["scenes"] = json!(scenes);
+    p
+}
+
+#[test]
+fn collections_separate_silent_cast_and_listener_from_dialogue_and_direct_address() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("save", json!({"project":collection_project()}))
+        .unwrap();
+    let mut check = |changes: Value, ids: Value| {
+        let mut settings = collection_filter();
+        settings
+            .as_object_mut()
+            .unwrap()
+            .extend(changes.as_object().unwrap().clone());
+        let res = db
+            .call(
+                "collectionPreview",
+                json!({"id":"p","revision":1,"settings":settings}),
+            )
+            .unwrap();
+        assert_eq!(res, json!({"revision":1,"ids":ids}), "{changes}");
+    };
+    check(json!({}), json!(["a", "b", "c", "e"]));
+    check(json!({"omitted":true}), json!(["a", "b", "c", "d", "e"]));
+    check(json!({"storyline":"storm"}), json!(["a", "b"]));
+    check(
+        json!({"storyline":"storm","character":"x","role":"silent"}),
+        json!(["b"]),
+    );
+    check(
+        json!({"character":"x","role":"silent"}),
+        json!(["b", "c", "e"]),
+    );
+    check(json!({"character":"x","role":"listens"}), json!(["e"]));
+    check(json!({"character":"x","role":"speaks"}), json!(["a"]));
+    check(
+        json!({"character":"x","partner":"y"}),
+        json!(["a", "b", "e"]),
+    );
+    check(
+        json!({"character":"x","partner":"y","role":"exchange"}),
+        json!(["a", "e"]),
+    );
+    check(json!({"character":"x","status":"review"}), json!(["c"]));
+    check(
+        json!({"location":"quay","character":"y","storyline":"storm"}),
+        json!(["a"]),
+    );
+    check(json!({"query":" tide "}), json!(["a"]));
+    check(json!({"storyline":"removed"}), json!([]));
+}
+
+#[test]
+fn collection_lists_follow_moves_without_including_new_scenes_and_filter_previews_recheck_the_head()
+{
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db
+        .call("save", json!({"project":collection_project()}))
+        .unwrap();
+    let mut req =
+        json!({"id":"p","revision":1,"settings":{"mode":"list","ids":["d","removed","a","b"]}});
+    assert_eq!(
+        db.call("collectionPreview", req.clone()).unwrap()["ids"],
+        json!(["a", "b", "d"])
+    );
+    p["scenes"].as_array_mut().unwrap().swap(0, 3);
+    p["scenes"][0]["omitted"] = json!(false);
+    db.call("save", json!({"project":p})).unwrap();
+    assert_eq!(
+        db.call("collectionPreview", req.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    req["revision"] = json!(2);
+    assert_eq!(
+        db.call("collectionPreview", req.clone()).unwrap()["ids"],
+        json!(["d", "b", "a"])
+    );
+    req["settings"] = collection_filter();
+    assert_eq!(
+        db.call("collectionPreview", req).unwrap()["ids"],
+        json!(["d", "b", "c", "a", "e"])
+    );
+}
+
+#[test]
+fn collection_ownership_namespaces_concurrency_and_project_access() {
+    let mut db = Store::open(":memory:").unwrap();
+    let u = directory();
+    db.enable_project_access().unwrap();
+    db.managed_call(&u[1], &u, "save", json!({"project":project("p")}))
+        .unwrap();
+    db.managed_call(
+        &u[1],
+        &u,
+        "updateProjectAccess",
+        json!({"id":"p","version":1,"owner":"writer","members":[
+        {"username":"cowriter","access":"editor"},{"username":"viewer","access":"reviewer"}]}),
+    )
+    .unwrap();
+    let mut input = save("mine", false, 0);
+    db.managed_call(&u[1], &u, "viewSave", input.clone())
+        .unwrap();
+    input["settings"] = collection_filter();
+    let mut saved = db
+        .managed_call(&u[1], &u, "collectionSave", input.clone())
+        .unwrap();
+    let key = json!({"id":"p","viewId":"mine"});
+    assert_eq!(
+        db.managed_call(&u[2], &u, "collectionList", id()).unwrap(),
+        json!([])
+    );
+    assert_eq!(
+        db.managed_call(&u[2], &u, "collectionRead", key.clone())
+            .unwrap_err()
+            .code(),
+        "not_found"
+    );
+    assert_eq!(
+        db.managed_call(&u[1], &u, "collectionRead", key.clone())
+            .unwrap(),
+        saved
+    );
+    assert_eq!(
+        db.managed_call(&u[1], &u, "collectionSave", input.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    input["version"] = json!(1);
+    input["shared"] = json!(true);
+    saved = db.managed_call(&u[1], &u, "collectionSave", input).unwrap();
+    saved["canEdit"] = json!(false);
+    assert_eq!(
+        db.managed_call(&u[2], &u, "collectionRead", key).unwrap(),
+        saved
+    );
+    saved.as_object_mut().unwrap().remove("settings");
+    assert_eq!(
+        db.managed_call(&u[2], &u, "collectionList", id()).unwrap(),
+        json!([saved])
+    );
+    assert_eq!(
+        db.managed_call(&u[2], &u, "collectionDelete", remove("mine", 2))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    for action in [
+        "collectionPreview",
+        "collectionSave",
+        "collectionDelete",
+        "collectionRead",
+        "collectionList",
+    ] {
+        assert_eq!(
+            db.managed_call(&u[3], &u, action, id()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    db.managed_call(&u[1], &u, "collectionDelete", remove("mine", 2))
+        .unwrap();
+    assert_eq!(
+        db.managed_call(&u[1], &u, "collectionList", id()).unwrap(),
+        json!([])
+    );
+    assert_eq!(
+        db.managed_call(&u[1], &u, "viewList", id()).unwrap()[0]["viewId"],
+        "mine"
+    );
+}
+
+#[test]
+fn invalid_collection_settings_never_fall_back_to_the_entire_script() {
+    let mut db = Store::open(":memory:").unwrap();
+    setup(&mut db);
+    let mut invalid = vec![
+        json!({"mode":"list","ids":["s","s"]}),
+        json!({"mode":"list","ids":[]}),
+        json!({"mode":"list","ids":["bad id"]}),
+    ];
+    for change in [
+        json!({"role":"silent"}),
+        json!({"role":"exchange","character":"a"}),
+        json!({"character":"a","partner":"a"}),
+        json!({"role":"any"}),
+        json!({"query":"x".repeat(257)}),
+        json!({"owner":"x"}),
+        json!({"status":"broken"}),
+    ] {
+        let mut f = collection_filter();
+        f.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        invalid.push(f);
+    }
+    for settings in invalid {
+        let mut input = save("script", false, 0);
+        input["settings"] = settings.clone();
+        assert_eq!(
+            db.call("collectionSave", input).unwrap_err().code(),
+            "invalid"
+        );
+        assert_eq!(
+            db.call(
+                "collectionPreview",
+                json!({"id":"p","revision":1,"settings":settings})
+            )
+            .unwrap_err()
+            .code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn collections_migrate_pre_collection_backups_and_restore_maximum_lists_without_script_edits() {
+    use plotema_core::backup;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("source");
+    let archive = temp.path().join("old");
+    let next = temp.path().join("next");
+    let fresh = temp.path().join("fresh");
+    let restored = temp.path().join("result");
+    let mut db = Store::open(&path).unwrap();
+    setup(&mut db);
+    let before = db.call("get", id()).unwrap();
+    drop(db);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("DROP TABLE script_collections", [])
+        .unwrap();
+    let old = backup::create(&path, &archive).unwrap();
+    backup::restore(&archive, &next, Some(&old.sha256), false).unwrap();
+    let mut migrated = Store::open(&next).unwrap();
+    let mut input = save("season", false, 0);
+    input["settings"] =
+        json!({"mode":"list","ids":(0..10_000).map(|i|format!("s{i}")).collect::<Vec<_>>()});
+    let saved = migrated.call("collectionSave", input).unwrap();
+    assert!(
+        migrated.call("collectionList", id()).unwrap()[0]
+            .get("settings")
+            .is_none()
+    );
+    drop(migrated);
+    let new = backup::create(&next, &fresh).unwrap();
+    backup::restore(&fresh, &restored, Some(&new.sha256), false).unwrap();
+    let mut out = Store::open(&restored).unwrap();
+    assert_eq!(
+        out.call("collectionRead", json!({"id":"p","viewId":"season"}))
+            .unwrap(),
+        saved
+    );
+    assert_eq!(out.call("get", id()).unwrap(), before);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("CREATE TABLE script_collections(id TEXT)", [])
+        .unwrap();
+    assert_eq!(
+        backup::create(&path, &temp.path().join("bad"))
+            .unwrap_err()
+            .code(),
+        "backupInvalid"
+    );
+}

@@ -75,6 +75,16 @@ export function useWritingAssist({
   }
   useLayoutEffect(() => () => clearTimeout(timer.current), [])
   useLayoutEffect(() => {
+    // A neighbouring field can receive focus while the previous scene is
+    // still active. Its new writing menu must never point to the old scene.
+    const input = document.activeElement
+    close()
+    composing.current = false
+    recent.current = null
+    if (input instanceof HTMLTextAreaElement && input.closest(".manuscript .screenplay")) remember(input)
+    else select(undefined)
+  }, [scene.id])
+  useLayoutEffect(() => {
     const next = restoring.current
     if (next) {
       restoring.current = undefined
@@ -238,7 +248,11 @@ export function useWritingAssist({
     const input = recent.current
     if (input)
       requestAnimationFrame(() => {
-        if (input.isConnected && !document.querySelector('[aria-modal="true"]'))
+        if (
+          input.isConnected &&
+          input.closest(".manuscript .screenplay") &&
+          !document.querySelector('[aria-modal="true"]')
+        )
           input.focus({ preventScroll: true })
       })
   }

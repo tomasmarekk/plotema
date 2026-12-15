@@ -1,0 +1,12 @@
+/* Enough trailing space to follow the last line even in the final scene. */
+.script-pane .page-scroll[data-typewriter]::after {
+  content: "";
+  display: block;
+  flex: none;
+  height: 50%;
+  pointer-events: none;
+}
+
+.script-pane .page-scroll[data-typewriter="upper"]::after {
+  height: 67%;
+}

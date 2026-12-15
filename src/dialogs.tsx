@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import "./writing-options.css"
 import { Button, ColorSwatchPicker, Checkbox, Label, Link, ComboBox, Input, ListBox } from "@heroui/react"
 import { Trash2, ChevronDown } from "lucide-react"
 import { call, desktop, download, type TeamUser } from "./api"
@@ -374,8 +375,57 @@ export function ExportDialog({
   )
 }
 
-export const preferences = { theme: "dark", language: "en", size: "medium", font: "mono", writing: "all" }
+export const preferences = {
+  theme: "dark",
+  language: "en",
+  size: "medium",
+  font: "mono",
+  writing: "all",
+  scriptView: "scene" as "scene" | "group" | "all",
+  typewriter: "off" as "off" | "upper" | "middle",
+  resume: false,
+}
 export type Preferences = typeof preferences
+export function ScriptSettings({
+  prefs,
+  set,
+  detail = false,
+}: {
+  prefs: Preferences
+  set: (v: Preferences) => void
+  detail?: boolean
+}) {
+  const t = useT()
+  return (
+    <>
+      <div className={detail ? "writing-options" : "pair writing-options"}>
+        <Picker
+          label={t("swLayout")}
+          value={prefs.scriptView}
+          change={(scriptView) => set({ ...prefs, scriptView: scriptView as Preferences["scriptView"] })}
+          options={{ scene: t("swSingle"), group: t("swGroup"), all: t("swAll") }}
+        />
+        {detail && <small>{prefs.scriptView === "group" ? t("swLayoutGroup") : t("swLayoutHint")}</small>}
+        <Picker
+          label={t("swType")}
+          value={prefs.typewriter}
+          change={(typewriter) => set({ ...prefs, typewriter: typewriter as Preferences["typewriter"] })}
+          options={{ off: t("offValue"), upper: t("swUpper"), middle: t("swMiddle") }}
+        />
+        {detail && <small>{t("swTypeHint")}</small>}
+      </div>
+      <div className="writing-resume">
+        <SelectionMark
+          caption
+          checked={prefs.resume}
+          set={(resume) => set({ ...prefs, resume })}
+          label={t("swResume")}
+        />
+        <small>{t("swResumeHint")}</small>
+      </div>
+    </>
+  )
+}
 export function Settings({
   prefs,
   set,
@@ -399,30 +449,34 @@ export function Settings({
           {t(user.role === "admin" ? "teamAdmin" : user.role === "editor" ? "teamEditor" : "teamRole")}
         </div>
       )}
-      <Picker
-        label={t("language")}
-        value={prefs.language}
-        change={(language) => set({ ...prefs, language })}
-        options={languages}
-      />
-      <Picker
-        label={t("theme")}
-        value={prefs.theme}
-        change={(theme) => set({ ...prefs, theme })}
-        options={{ dark: t("dark"), light: t("light") }}
-      />
-      <Picker
-        label={t("font")}
-        value={prefs.font}
-        change={(font) => set({ ...prefs, font })}
-        options={{ mono: t("mono"), sans: t("sans") }}
-      />
-      <Picker
-        label={t("size")}
-        value={prefs.size}
-        change={(size) => set({ ...prefs, size })}
-        options={{ small: t("small"), medium: t("medium"), large: t("large") }}
-      />
+      <div className="pair writing-options">
+        <Picker
+          label={t("language")}
+          value={prefs.language}
+          change={(language) => set({ ...prefs, language })}
+          options={languages}
+        />
+        <Picker
+          label={t("theme")}
+          value={prefs.theme}
+          change={(theme) => set({ ...prefs, theme })}
+          options={{ dark: t("dark"), light: t("light") }}
+        />
+      </div>
+      <div className="pair writing-options">
+        <Picker
+          label={t("font")}
+          value={prefs.font}
+          change={(font) => set({ ...prefs, font })}
+          options={{ mono: t("mono"), sans: t("sans") }}
+        />
+        <Picker
+          label={t("size")}
+          value={prefs.size}
+          change={(size) => set({ ...prefs, size })}
+          options={{ small: t("small"), medium: t("medium"), large: t("large") }}
+        />
+      </div>
       <Picker
         label={t("wcSuggest")}
         value={prefs.writing}
@@ -430,6 +484,7 @@ export function Settings({
         options={{ all: t("wcAll"), headings: t("wcCues"), manual: t("wcManual") }}
       />
       <small>{t("wcTip")}</small>
+      <ScriptSettings {...{ prefs, set }} />
       <div className="row spread">
         <small>Plotema 0.1.0 · AGPL-3.0</small>
         {!desktop && (

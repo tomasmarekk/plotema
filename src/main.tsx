@@ -170,6 +170,9 @@ function App() {
       if (typeof saved.language !== "string" || !Object.hasOwn(languages, saved.language))
         saved.language = preferences.language
       if (!["all", "headings", "manual"].includes(saved.writing)) saved.writing = preferences.writing
+      if (!["scene", "group", "all"].includes(saved.scriptView)) saved.scriptView = preferences.scriptView
+      if (!["off", "upper", "middle"].includes(saved.typewriter)) saved.typewriter = preferences.typewriter
+      saved.resume = saved.resume === true
       return saved
     } catch {
       return preferences

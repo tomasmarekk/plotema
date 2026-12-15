@@ -33241,6 +33241,193 @@
       "zh-CN": "报告选项",
       "ja": "レポートのオプション",
       "ko": "보고서 옵션"
+    },
+    "swLayout": {
+      "en": "Script view",
+      "cs": "Zobrazení scénáře",
+      "de": "Drehbuchansicht",
+      "es": "Vista del guion",
+      "fr": "Affichage du scénario",
+      "pt-BR": "Visualização do roteiro",
+      "zh-CN": "剧本视图",
+      "ja": "脚本の表示",
+      "ko": "대본 보기"
+    },
+    "swSingle": {
+      "en": "One scene",
+      "cs": "Jedna scéna",
+      "de": "Einzelne Szene",
+      "es": "Una escena",
+      "fr": "Une scène",
+      "pt-BR": "Uma cena",
+      "zh-CN": "单个场景",
+      "ja": "1シーン",
+      "ko": "한 장면"
+    },
+    "swGroup": {
+      "en": "Top-level group",
+      "cs": "Skupina nejvyšší úrovně",
+      "de": "Gruppe der obersten Ebene",
+      "es": "Grupo de nivel superior",
+      "fr": "Groupe de premier niveau",
+      "pt-BR": "Grupo de nível superior",
+      "zh-CN": "顶层分组",
+      "ja": "最上位グループ",
+      "ko": "최상위 그룹"
+    },
+    "swAll": {
+      "en": "Continuous script",
+      "cs": "Souvislý scénář",
+      "de": "Fortlaufendes Drehbuch",
+      "es": "Guion continuo",
+      "fr": "Scénario en continu",
+      "pt-BR": "Roteiro contínuo",
+      "zh-CN": "连续显示剧本",
+      "ja": "脚本を連続表示",
+      "ko": "대본 이어 보기"
+    },
+    "swLayoutHint": {
+      "en": "Read and edit in script order. Choices still determine the route through the story.",
+      "cs": "Čtěte a upravujte scény v pořadí podle scénáře. O průběhu příběhu dál rozhodují volby.",
+      "de": "Lesen und bearbeiten Sie die Szenen in Drehbuchreihenfolge. Entscheidungen bestimmen weiterhin den Verlauf der Geschichte.",
+      "es": "Lee y edita en el orden del guion. Las decisiones siguen determinando el rumbo de la historia.",
+      "fr": "Lisez et modifiez les scènes dans l’ordre du scénario. Les choix déterminent toujours le déroulement de l’histoire.",
+      "pt-BR": "Leia e edite na ordem do roteiro. As escolhas continuam definindo o rumo da história.",
+      "zh-CN": "按剧本顺序阅读和编辑。故事的走向仍由选项决定。",
+      "ja": "脚本の順序で読んだり編集したりできます。物語の進み方は引き続き選択肢で決まります。",
+      "ko": "대본 순서대로 읽고 편집하세요. 이야기의 진행 경로는 여전히 선택에 따라 달라집니다."
+    },
+    "swType": {
+      "en": "Typewriter scrolling",
+      "cs": "Posun jako na psacím stroji",
+      "de": "Schreibmaschinenmodus",
+      "es": "Modo máquina de escribir",
+      "fr": "Défilement machine à écrire",
+      "pt-BR": "Modo máquina de escrever",
+      "zh-CN": "打字机式滚动",
+      "ja": "タイプライター風スクロール",
+      "ko": "타자기 스크롤"
+    },
+    "swUpper": {
+      "en": "Upper third",
+      "cs": "Horní třetina",
+      "de": "Oberes Drittel",
+      "es": "Tercio superior",
+      "fr": "Tiers supérieur",
+      "pt-BR": "Terço superior",
+      "zh-CN": "上方三分之一处",
+      "ja": "上から3分の1",
+      "ko": "위에서 3분의 1"
+    },
+    "swMiddle": {
+      "en": "Middle",
+      "cs": "Střed",
+      "de": "Mitte",
+      "es": "Centro",
+      "fr": "Milieu",
+      "pt-BR": "Centro",
+      "zh-CN": "中间",
+      "ja": "中央",
+      "ko": "가운데"
+    },
+    "swTypeHint": {
+      "en": "Keep the line you are typing in view. You can scroll away to read.",
+      "cs": "Řádek, na kterém píšete, zůstane na očích. Při čtení můžete text volně posouvat.",
+      "de": "Die aktuelle Zeile bleibt beim Tippen im Blick. Zum Lesen können Sie frei scrollen.",
+      "es": "Mantén a la vista la línea que escribes. Puedes desplazarte para leer otras partes.",
+      "fr": "Gardez la ligne en cours de saisie à l’écran. Vous pouvez faire défiler le texte pour lire d’autres passages.",
+      "pt-BR": "Mantenha a linha que está digitando à vista. Você pode rolar o texto para ler outros trechos.",
+      "zh-CN": "输入时保持当前行可见。阅读时可自由滚动。",
+      "ja": "入力中の行が常に見えるようにします。読むときは自由にスクロールできます。",
+      "ko": "입력 중인 줄이 화면에 계속 보입니다. 다른 부분을 읽을 때는 자유롭게 스크롤할 수 있습니다."
+    },
+    "swResume": {
+      "en": "Resume at my last edit",
+      "cs": "Pokračovat od poslední úpravy",
+      "de": "An der letzten Änderung fortsetzen",
+      "es": "Volver a mi última edición",
+      "fr": "Reprendre à ma dernière modification",
+      "pt-BR": "Retomar na última edição",
+      "zh-CN": "从上次编辑处继续",
+      "ja": "前回の編集位置から再開",
+      "ko": "마지막으로 편집한 곳에서 이어 쓰기"
+    },
+    "swResumeHint": {
+      "en": "Remember your place on this device for each project.",
+      "cs": "Na tomto zařízení se u každého projektu uloží místo, kde jste skončili.",
+      "de": "Die letzte Position wird für jedes Projekt auf diesem Gerät gespeichert.",
+      "es": "Guarda en este dispositivo tu posición en cada proyecto.",
+      "fr": "Mémoriser sur cet appareil votre position dans chaque projet.",
+      "pt-BR": "Salve neste dispositivo onde parou em cada projeto.",
+      "zh-CN": "在此设备上分别记住每个项目的编辑位置。",
+      "ja": "プロジェクトごとに編集位置をこの端末に記憶します。",
+      "ko": "이 기기에서 프로젝트별로 마지막 편집 위치를 기억합니다."
+    },
+    "swNow": {
+      "en": "Editing",
+      "cs": "Upravujete",
+      "de": "In Bearbeitung",
+      "es": "Editando",
+      "fr": "En cours d’édition",
+      "pt-BR": "Em edição",
+      "zh-CN": "正在编辑",
+      "ja": "編集中",
+      "ko": "편집 중"
+    },
+    "swJump": {
+      "en": "Return to the active paragraph",
+      "cs": "Zpět na aktivní odstavec",
+      "de": "Zurück zum aktiven Absatz",
+      "es": "Volver al párrafo activo",
+      "fr": "Revenir au paragraphe actif",
+      "pt-BR": "Voltar ao parágrafo ativo",
+      "zh-CN": "返回当前段落",
+      "ja": "編集中の段落に戻る",
+      "ko": "편집 중인 문단으로 돌아가기"
+    },
+    "swBoundary": {
+      "en": "Scene boundary",
+      "cs": "Hranice scény",
+      "de": "Szenengrenze",
+      "es": "Límite de escena",
+      "fr": "Limite de scène",
+      "pt-BR": "Limite da cena",
+      "zh-CN": "场景分界",
+      "ja": "シーンの区切り",
+      "ko": "장면 경계"
+    },
+    "swActivate": {
+      "en": "Edit this scene",
+      "cs": "Upravit tuto scénu",
+      "de": "Diese Szene bearbeiten",
+      "es": "Editar esta escena",
+      "fr": "Modifier cette scène",
+      "pt-BR": "Editar esta cena",
+      "zh-CN": "编辑此场景",
+      "ja": "このシーンを編集",
+      "ko": "이 장면 편집"
+    },
+    "swLayoutGroup": {
+      "en": "In a group, scenes stay together. Ungrouped scenes open individually.",
+      "cs": "Scény ve skupině se zobrazí společně. Scény mimo skupiny se otevírají jednotlivě.",
+      "de": "Szenen einer Gruppe werden zusammen angezeigt. Szenen ohne Gruppe öffnen sich einzeln.",
+      "es": "Las escenas de un grupo se muestran juntas. Las escenas sin grupo se abren por separado.",
+      "fr": "Les scènes d’un même groupe s’affichent ensemble. Les scènes sans groupe s’ouvrent séparément.",
+      "pt-BR": "As cenas de um grupo aparecem juntas. As cenas sem grupo são abertas individualmente.",
+      "zh-CN": "同一分组中的场景一起显示。未分组的场景单独打开。",
+      "ja": "同じグループのシーンはまとめて表示します。グループに属さないシーンは個別に開きます。",
+      "ko": "같은 그룹의 장면은 함께 표시됩니다. 그룹에 속하지 않은 장면은 개별적으로 열립니다."
+    },
+    "swRecenter": {
+      "en": "Center on the caret",
+      "cs": "Umístit kurzor doprostřed",
+      "de": "Cursor zentrieren",
+      "es": "Centrar el cursor",
+      "fr": "Centrer sur le curseur",
+      "pt-BR": "Centralizar no cursor",
+      "zh-CN": "将光标置于中央",
+      "ja": "カーソルを中央に表示",
+      "ko": "커서를 화면 중앙에 표시"
     }
   },
   "grid": {

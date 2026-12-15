@@ -91,6 +91,7 @@ import {
 } from "lucide-react"
 import type { FocusTarget } from "./usePassage"
 import { useWorkspace } from "./useWorkspace"
+import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { call, desktop, download } from "./api"
 import { Language, useT, failure, type Key } from "./i18n"
 import { dualShortcut } from "./DualRow"
@@ -109,7 +110,7 @@ import {
 } from "./model"
 import { Icon, Popup, Menu, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
-import { CharacterDialog, ExportDialog, NameDialog, Settings } from "./dialogs"
+import { CharacterDialog, ExportDialog, NameDialog, ScriptSettings, Settings } from "./dialogs"
 import { Library } from "./Library"
 import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
@@ -182,6 +183,7 @@ type Dialog =
   | "library"
   | "backupTitle"
   | "wlTitle"
+  | "swLayout"
   | "projectAccess"
   | "leaveReviews"
   | "newScene"
@@ -276,7 +278,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const passageFocus = useRef<FocusTarget | null>(null)
   const { scenes, id, title } = project
   const alternates = useAlternateCounts(id)
-  const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
+  const resume = settings.prefs.resume === true
+  const [opening] = useState(() => startWriting(initial, settings.user?.username, resume))
+  const [selection, select] = useState(opening.sceneId)
   const [eventId, selectEvent] = useState("")
   const [deliveryOptions, configureDelivery] = useState<BuildOptions>()
   const [eventScene, seedEvent] = useState(false)
@@ -310,7 +314,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     setStory(id)
     switchPage("storylines")
   }
-  const [blockId, pick] = useState("")
+  const [blockId, pick] = useState(opening.place?.blockId ?? "")
   const [lineMode, setMode] = useState(false)
   const [page, setPage] = useState<Page>("script"),
     [dialog, setDialog] = useState<Dialog>()
@@ -373,10 +377,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const dependents = dialog === "delete" ? sceneDependents(project, scene.id) : []
   const canPlaySelection = !currentGroup || !!currentGroup.count
   const selected = scene.blocks.some((b) => b.id === blockId) ? blockId : (scene.blocks[0]?.id ?? "")
+  useScriptPlace(opening, scene.id, resume, page === "script" && !dialog && !busy && !error)
   const close = () => setDialog(undefined)
   useEffect(() => {
     document.title = title + " — Plotema"
-    sessionStorage.setItem("scene/" + id, scene.id)
+    rememberScene(id, scene.id)
   }, [id, scene.id, title])
   const choose = useCallback((id: string, b = "") => {
     select(id)
@@ -471,7 +476,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
     change(
       { ...next, scenes: scenes.map((s) => (s === scene ? { ...s, ...patch } : s)) },
-      field ? scene.id + field : undefined,
+      field ? JSON.stringify([scene.id, field]) : undefined,
     )
   }
   const task = async (fn: () => Promise<void>) => {
@@ -589,6 +594,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       return
     }
     switch (key) {
+      case "swLayout":
+        setDialog("swLayout")
+        break
       case "wlTitle":
         if (page !== "dialogue") switchPage("dialogue")
         setDialog("wlTitle")
@@ -1324,6 +1332,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("navPalette", <LayoutGrid />),
         item("vsEdit", <SlidersHorizontal />),
+        item("swLayout", <BookOpen />),
         item("refToggle", <Columns2 />),
         item("refAlongside", <Columns2 />, !here),
         item("refChoose"),
@@ -1606,8 +1615,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     {page === "recordings" ? null : page === "script" ? (
                       <ReviewContext.Provider value={reviews.marks}>
                         <Script
-                          key={scene.id + settings.prefs.font + settings.prefs.size}
+                          key={settings.prefs.font + settings.prefs.size}
+                          view={settings.prefs.scriptView}
+                          setView={(scriptView) => settings.set({ ...settings.prefs, scriptView })}
                           writing={settings.prefs.writing}
+                          typewriter={settings.prefs.typewriter}
                           {...scriptProps}
                           cuts={{ named: !!managed, save: saveCut, open: showCuts }}
                           {...{ command, undo, canUndo, canRedo, focused, flush, applyRange, passageFocus }}
@@ -2274,6 +2286,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         >
           <ViewSetEditor settings={sets} close={close} page={page} />
         </Suspense>
+      )}
+      {dialog === "swLayout" && (
+        <Popup title={t("swLayout")} close={close}>
+          <ScriptSettings {...settings} detail />
+        </Popup>
       )}
       {dialog === "settings" && (
         <Settings

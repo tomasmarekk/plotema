@@ -29,7 +29,7 @@ type Patch = (id: string, change: Partial<Block>, editing?: boolean) => void
 
 // Keep the native textarea as the sole input. Selection, IME, spelling,
 // quote anchors and navigation all refer to the unadorned source string.
-export function useScriptEmphasis(block: Block | undefined, patch: Patch) {
+export function useScriptEmphasis(block: Block | undefined, patch: Patch, sceneId: string) {
   const [mask, display] = useState(0)
   const pending = useRef<Draft | undefined>(undefined)
   const range = useRef<{ input: HTMLTextAreaElement; start: number; end: number; value: string } | undefined>(
@@ -120,7 +120,7 @@ export function useScriptEmphasis(block: Block | undefined, patch: Patch) {
     }
     root.addEventListener("beforeinput", before)
     return () => root.removeEventListener("beforeinput", before)
-  }, [])
+  }, [sceneId])
 
   function toggle(key: Format) {
     const input = current()

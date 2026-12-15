@@ -57,6 +57,22 @@ export function ScriptRows({ blocks, active, layout, split, children }: Props) {
   )
 }
 
+function visibleRun(root: HTMLElement, pane: Element) {
+  const area = pane.getBoundingClientRect(),
+    box = root.getBoundingClientRect()
+  if (box.bottom <= area.top || box.top >= area.bottom) return
+  let lo = 0,
+    hi = root.children.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (root.children[mid].getBoundingClientRect().bottom <= area.top) lo = mid + 1
+    else hi = mid
+  }
+  const el = root.children[lo]
+  if (el instanceof HTMLElement)
+    return { el, top: el.getBoundingClientRect().top - box.top, scroll: pane.scrollTop }
+}
+
 function LongScene({
   start: offset,
   end: limit,
@@ -73,7 +89,27 @@ function LongScene({
   const list = useRef<HTMLDivElement>(null)
   const bounds = rowBounds(limit - offset, paired, groupSize)
   const count = bounds.length - 1
-  const [visible, show] = useState<ReadonlySet<number>>(() => new Set([0]))
+  const [{ visible, anchor }, show] = useState<{
+    visible: ReadonlySet<number>
+    anchor?: { el: HTMLElement; top: number; scroll: number }
+  }>(() => ({ visible: new Set([0]) }))
+  // Replacing an estimated run above the viewport can move a focused line by
+  // several screens. Anchor relative to the run list, independently of any
+  // simultaneous scene-level repositioning or user scroll.
+  useLayoutEffect(() => {
+    const root = list.current
+    const pane = root?.closest<HTMLElement>(".page-scroll")
+    if (!root || !pane || !anchor?.el.isConnected) return
+    const shift = anchor.el.getBoundingClientRect().top - root.getBoundingClientRect().top - anchor.top
+    if (Math.abs(shift) > 0.5) {
+      // The browser may already have clamped scrollTop when the final
+      // measured rows made this document shorter than the estimates.
+      // A transient clamp can leave it below the final scroll limit.
+      const limit = pane.scrollHeight - pane.clientHeight
+      const clamped = shift < 0 && anchor.scroll > limit
+      pane.scrollTop = (clamped ? anchor.scroll : pane.scrollTop) + shift
+    }
+  }, [anchor])
   const heights = useRef(new Map<number, number>())
   useLayoutEffect(() => {
     const root = list.current!
@@ -89,12 +125,15 @@ function LongScene({
           }
           changes.set(part, entry.isIntersecting)
         }
+        const anchor = pane && visibleRun(root, pane)
         show((previous) => {
-          const next = new Set([...previous].filter((i) => i < count))
+          const next = new Set([...previous.visible].filter((i) => i < count))
           for (const [part, add] of changes)
             if (add) next.add(part)
             else next.delete(part)
-          return next.size === previous.size && [...next].every((i) => previous.has(i)) ? previous : next
+          return next.size === previous.visible.size && [...next].every((i) => previous.visible.has(i))
+            ? previous
+            : { visible: next, anchor: anchor ?? undefined }
         })
       },
       { root: pane, rootMargin: "440px 0px" },

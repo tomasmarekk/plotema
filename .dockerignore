@@ -376,7 +376,9 @@
 !src/Script.tsx
 !src/ScriptEditions.tsx
 !src/ScriptEmphasis.tsx
+!src/ScriptFlow.tsx
 !src/ScriptRows.tsx
+!src/ScriptSheet.tsx
 !src/SessionBuilder.tsx
 !src/ShotEditor.tsx
 !src/ShotViews.tsx
@@ -557,6 +559,7 @@
 !src/sceneTiming.css
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
+!src/script-flow.css
 !src/script-path.css
 !src/scriptFlowModel.ts
 !src/scriptPlace.ts
@@ -587,6 +590,7 @@
 !src/timingSound.ts
 !src/timingTracks.css
 !src/translationMemory.ts
+!src/typewriter.css
 !src/ui.tsx
 !src/useAlternateCounts.ts
 !src/useAlternateLibrary.ts
@@ -594,6 +598,7 @@
 !src/useNavigation.ts
 !src/usePassage.ts
 !src/useReviews.ts
+!src/useTypewriter.ts
 !src/useViewSets.ts
 !src/useWorkspace.ts
 !src/variables.css
@@ -614,6 +619,7 @@
 !src/worldHistory.ts
 !src/worldModel.ts
 !src/writing-assist.css
+!src/writing-options.css
 !src/writing-vocabulary.css
 !src/writingSuggestions.ts
 !src/writingWords.ts
@@ -721,7 +727,9 @@
 !tests/sceneCards.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
+!tests/scriptFlow.spec.ts
 !tests/scriptFlow.test.mjs
+!tests/scriptPlace.spec.ts
 !tests/scriptPlace.test.mjs
 !tests/sessionRecovery.spec.ts
 !tests/sessionRecovery.test.mjs
@@ -750,6 +758,7 @@
 !tests/timingAudio.test.mjs
 !tests/timingTracks.test.mjs
 !tests/translationMemory.test.mjs
+!tests/typewriter.spec.ts
 !tests/variables.spec.ts
 !tests/viewSetNavigation.spec.ts
 !tests/viewSets.spec.ts

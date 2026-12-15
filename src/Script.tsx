@@ -10,7 +10,12 @@ import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
 import { cueIndexAt, pairChange } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
-import { useContext } from "react"
+import { useContext, useLayoutEffect, useRef } from "react"
+import { ScriptSheet, sceneStories } from "./ScriptSheet"
+import { ScriptFlow, FlowBar, FlowMenu } from "./ScriptFlow"
+import { flowScope, type ScriptView } from "./scriptFlowModel"
+import { useTypewriter } from "./useTypewriter"
+import type { Preferences } from "./dialogs"
 import { WorldReferences } from "./WorldLinks"
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
@@ -157,12 +162,18 @@ export function Script({
   applyRange,
   passageFocus,
   writing,
+  typewriter,
+  view,
+  setView,
   cuts,
 }: ScriptProps & {
   flush: () => Promise<Project>
   applyRange: ApplyRange
   passageFocus: PassageFocus
   writing: string
+  typewriter: Preferences["typewriter"]
+  view: ScriptView
+  setView: (v: ScriptView) => void
   cuts: CutEditor
   command: (action: ScriptAction, blockId?: string) => void
   undo: (redo?: boolean) => void
@@ -174,6 +185,24 @@ export function Script({
     { blocks } = scene,
     index = project.scenes.indexOf(scene)
 
+  // A keystroke must not rerender every neighbouring scene.
+  const linkActions = useRef({ showStory, showLocation })
+  useLayoutEffect(() => {
+    linkActions.current = { showStory, showLocation }
+  })
+  const links = useMemo(
+    () => ({
+      storylines: project.storylines,
+      locations: project.locations,
+      showStory: (id: string) => linkActions.current.showStory(id),
+      showLocation: (id: string) => linkActions.current.showLocation(id),
+    }),
+    [project.storylines, project.locations],
+  )
+  const continuous = view !== "scene"
+  const scope = flowScope(project, index, view)
+  const root = useRef<HTMLElement>(null)
+  useTypewriter(root, typewriter, scene.id)
   const reviews = useContext(ReviewContext)
   const alternates = useAlternateLinks()
   const [unplace, confirmDetach] = useState("")
@@ -203,24 +232,22 @@ export function Script({
       : -1
   const [cut, split] = useState(""),
     [title, name] = useState("")
-  const stories = sceneStories(project, scene)
   const path = useScenePath(project, scene)
   const sceneNumber = t("scene") + " " + sceneLabel(scene, index)
-  const location = project.locations?.find((l) => l.id === scene.locationId)
   const current = blocks.find((b) => b.id === active) ?? blocks[0]
   const kind = current?.kind ?? "action",
     Symbol = symbols[kind]
   const focus = (id: string, offset?: number) =>
     requestAnimationFrame(() => {
       const input = document.getElementById("b-" + id) as HTMLTextAreaElement | null
-      if (!input) return
+      if (!input?.closest(".manuscript")) return
       input.focus()
       const pos = offset ?? input.value.length
       input.setSelectionRange(pos, pos)
     })
   const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus, cuts })
   const dual = useDualDialogue(blocks, set, focus, patch)
-  const formatting = useScriptEmphasis(current, patch)
+  const formatting = useScriptEmphasis(current, patch, scene.id)
   const assist = useWritingAssist({
     project,
     scene,
@@ -235,7 +262,7 @@ export function Script({
   const pairing = pairChange(dual.layout, currentIndex)
   useEffect(() => {
     const el = active ? document.getElementById("b-" + active) : null
-    if (el && document.activeElement !== el) {
+    if (el && document.activeElement !== el && !document.activeElement?.matches(".manuscript .slug")) {
       const pane = el.closest(".page-scroll")!
       const a = el.getBoundingClientRect(),
         p = pane.getBoundingClientRect()
@@ -302,9 +329,62 @@ export function Script({
       focus(previous)
     }
   }
+  function returnTo(id: string, where: "start" | "end" | "keep") {
+    requestAnimationFrame(() => {
+      if (document.querySelector('[aria-modal="true"]')) return
+      const input = id ? document.getElementById("b-" + id) : root.current?.querySelector(".manuscript .slug")
+      if (!(input instanceof HTMLTextAreaElement) || !input.closest(".manuscript")) return
+      input.focus({ preventScroll: true })
+      if (where !== "keep") {
+        const caret = where === "end" ? input.value.length : 0
+        input.setSelectionRange(caret, caret)
+      }
+      input.scrollIntoView({ block: "nearest", inline: "nearest" })
+    })
+  }
+  const lastField = useRef<HTMLTextAreaElement | null>(null)
+  function back() {
+    const field = lastField.current
+    returnTo(field?.isConnected && field.matches(".manuscript .slug") ? "" : active, "keep")
+  }
+  function step(by: number, atEnd = false) {
+    const next = index + by
+    if (next < scope.start || next >= scope.end) return false
+    const to = project.scenes[next]
+    const id = atEnd ? (to.blocks.at(-1)?.id ?? "") : ""
+    go(to.id, id)
+    returnTo(id, atEnd ? "end" : "start")
+    return true
+  }
+  function edge(e: KeyboardEvent<HTMLTextAreaElement>, i: number) {
+    if (
+      e.nativeEvent.isComposing ||
+      e.nativeEvent.keyCode === 229 ||
+      e.defaultPrevented ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey
+    )
+      return false
+    const input = e.currentTarget
+    const start = input.selectionStart
+    if (e.altKey && (e.key === "PageUp" || e.key === "PageDown")) {
+      step(e.key === "PageUp" ? -1 : 1)
+    } else if (e.altKey || input.selectionEnd !== start) return false
+    else if (e.key === "ArrowUp" && !start && i === 0) returnTo("", "start")
+    else if (e.key === "ArrowUp" && !start && i === -1) {
+      if (!step(-1, true)) return false
+    } else if (e.key === "ArrowDown" && start === input.value.length) {
+      if (i === -1 && blocks.length) focus(blocks[0].id, 0)
+      else if (i !== blocks.length - 1 || !step(1)) return false
+    } else return false
+    e.preventDefault()
+    return true
+  }
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     if (formatting.shortcut(e) || passage.keys(e, i) || dual.shortcut(e, i)) return
+    if (continuous && edge(e, i)) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
     if (
       b.kind === "dialogue" &&
@@ -348,8 +428,352 @@ export function Script({
       focus(blocks[i + 1].id, 0)
     }
   }
+  // Only the active sheet owns editing commands, dialogs and the selection.
+  const manuscript = {
+    header: (
+      <>
+        <div className="row scene-no">
+          {path.length > 2 && (
+            <Menu
+              label={t("parentGroup")}
+              style="script-ancestors"
+              items={path.slice(0, -2).map((group) => ({
+                id: group.id,
+                label: group.title,
+                icon: <FolderTree />,
+              }))}
+              select={showGroup}
+            >
+              <FolderTree />
+            </Menu>
+          )}
+          {path.length ? (
+            <Breadcrumbs aria-label={t("outline")} className="script-path">
+              {path.slice(-2).map((group) => (
+                <Breadcrumbs.Item key={group.id} onPress={() => showGroup(group.id)}>
+                  <span className="ellipsis" title={group.title}>
+                    {group.title}
+                  </span>
+                </Breadcrumbs.Item>
+              ))}
+              <Breadcrumbs.Item>{sceneNumber}</Breadcrumbs.Item>
+            </Breadcrumbs>
+          ) : (
+            <>
+              {!project.outline && scene.section && (
+                <span className="ellipsis" title={scene.section}>
+                  {scene.section} /
+                </span>
+              )}
+              <span className="script-number">{sceneNumber}</span>
+            </>
+          )}
+          <span className="spacer" />
+          <ReviewMark kind="scene" id={scene.id} />
+          {!passage.range && !continuous && <FlowMenu view={view} set={setView} />}
+          {!passage.range && assist.menu}
+          <Menu
+            label={t("sceneMenu")}
+            style="tool"
+            items={[
+              { id: "cuts", label: t("cutTitle"), icon: <BookMarked /> },
+              { id: "rename", label: t("rename"), icon: <Pencil /> },
+              { id: "play", label: t("current"), icon: <Play /> },
+              { id: "objectives", label: t("objScene"), icon: <Target /> },
+              { id: "bdSceneTitle", label: t("bdSceneTitle"), icon: <Tags /> },
+              { id: "beAddScene", label: t("beAddScene"), icon: <Plus /> },
+              { id: "chronology", label: t("chronology"), icon: <CalendarRange /> },
+              { id: "spSetup", label: t("spSetup"), icon: <FileCog /> },
+              { id: "spPages", label: t("spPages"), icon: <Printer /> },
+              { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
+              {
+                id: "down",
+                label: t("down"),
+                disabled: index === project.scenes.length - 1,
+                icon: <ArrowDown />,
+              },
+              {
+                id: "delete",
+                label: t("delete"),
+                danger: true,
+                disabled: project.scenes.length < 2,
+                icon: <Trash2 />,
+              },
+            ]}
+            select={(id) => (id === "cuts" ? cuts.open() : command(id as ScriptAction))}
+          >
+            <Ellipsis />
+          </Menu>
+        </div>
+        <h1>
+          <Button variant="ghost" className="scene-title" onPress={() => command("rename")}>
+            {scene.title}
+          </Button>
+        </h1>
+        {(scene.omitted || scene.pageBreakBefore) && (
+          <div className="script-print-note">
+            {scene.omitted && <span>{t("spOmitNotice")}</span>}
+            {scene.pageBreakBefore && <span>{t("spManual")}</span>}
+          </div>
+        )}
+      </>
+    ),
+    paper: { ...formatting.paper, ...assist.events },
+    slug: (
+      <WritingArea
+        style="slug"
+        focus={() => {
+          if (passage.range) passage.finish(false)
+        }}
+        label={t("heading")}
+        value={scene.heading}
+        placeholder={t("heading")}
+        change={(value) => update({ heading: value.replace(/[\r\n]+/g, " ") }, "heading")}
+        keys={(e) => {
+          if (continuous && edge(e, -1)) return
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+            e.preventDefault()
+            if (blocks.length) focus(blocks[0].id, 0)
+            else insert(-1, "action")
+          }
+        }}
+      />
+    ),
+    rows: (
+      <ScriptRows
+        blocks={blocks}
+        active={active}
+        layout={dual.layout}
+        split={passage.range ? undefined : (pair) => dual.toggle(pair.right)}
+      >
+        {(b, i) => {
+          const cue = cueIndexAt(blocks, dual.layout.paired[i], i)
+          const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
+          const pairing = pairChange(dual.layout, i)
+          if (passage.range)
+            return (
+              <PassageRow
+                key={b.id}
+                p={passage}
+                b={b}
+                i={i}
+                cue={cue >= 0}
+                name={speaker?.name}
+                color={speaker?.color}
+              />
+            )
+          return (
+            <div
+              key={b.id}
+              data-alt-id={b.id}
+              data-selected={active === b.id}
+              className={"paragraph " + b.kind}
+            >
+              {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
+              {dual.layout.paused(i) && <DualPending open={() => dual.explain(b.id)} />}
+              <span className="lineno" {...alternates?.marker(b.id)}>
+                {number(i)}
+              </span>
+              <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
+              <Menu
+                label={t("more") + " " + (i + 1)}
+                style="grip tool"
+                items={[
+                  { id: "add", label: t("paragraph"), icon: <Plus /> },
+                  ...(pairing || b.kind === "dialogue" || b.kind === "parenthetical"
+                    ? [
+                        {
+                          id: "dual",
+                          label: t(pairing?.label ?? "dualTitle"),
+                          icon: pairing?.label === "dualSplit" ? <Unlink2 /> : <Columns2 />,
+                        },
+                      ]
+                    : []),
+                  { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
+                  { id: "knLine", label: t("knLine"), icon: <Brain /> },
+                  { id: "passage", label: t("pgSelect"), icon: <TextSelect /> },
+                  { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
+                  ...(alternates?.items ?? []),
+                  { id: "history", label: t("revLine"), icon: <History /> },
+                  { id: "storyboard", label: t("storyboard"), icon: <Clapperboard /> },
+                  { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
+                  {
+                    id: "pageBreak",
+                    label: t(b.pageBreakBefore ? "spJoin" : "spStartHere"),
+                    icon: <SeparatorHorizontal />,
+                  },
+                  ...(reviews ? [{ id: "comment", label: t("noteAdd"), icon: <MessageSquare /> }] : []),
+                  {
+                    id: "split",
+                    label: t("splitScene"),
+                    icon: <GitFork />,
+                    disabled: project.scenes.length >= sceneLimit || !canSplitAfter(blocks, i),
+                  },
+                  { id: "up", label: t("up"), disabled: i === 0, icon: <ArrowUp /> },
+                  {
+                    id: "down",
+                    label: t("down"),
+                    disabled: i === blocks.length - 1,
+                    icon: <ArrowDown />,
+                  },
+                  { id: "delete", label: t("delete"), danger: true, icon: <Trash2 /> },
+                ]}
+                select={(id) => {
+                  if (id === "delete") remove(i)
+                  else if (id === "dual") dual.toggle(i)
+                  else if (id === "passage") passage.begin(i)
+                  else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript") command(id, b.id)
+                  else if (id === "alternates") alternates?.open(b.id)
+                  else if (id === "history") lineHistory(b.id)
+                  else if (id === "storyboard") command("storyboard", b.id)
+                  else if (id === "timing") showTiming(b.id)
+                  else if (id === "pageBreak")
+                    patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })
+                  else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
+                  else if (id === "split") {
+                    name("")
+                    split(b.id)
+                  } else if (id === "add") insert(i, "action")
+                  else passage.move(id === "up" ? -1 : 1, selectRange(blocks, i), b.text.length)
+                }}
+              >
+                <GripVertical size={15} />
+              </Menu>
+              {cue >= 0 && (
+                <Button
+                  id={"cue-" + blocks[cue].id}
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("speaker") + " " + (cue + 1)}
+                  className="speaker"
+                  aria-haspopup="dialog"
+                  aria-expanded={cueIndex === cue}
+                  onPress={(e) => {
+                    if (e.target instanceof HTMLElement) chooseSpeaker(blocks[cue], e.target)
+                  }}
+                >
+                  <span
+                    title={t("spkQuick") + " · F2"}
+                    style={{
+                      color: speaker
+                        ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
+                        : undefined,
+                    }}
+                  >
+                    {speaker?.name ?? t("speaker")}
+                  </span>
+                  <ChevronDown size={13} />
+                </Button>
+              )}
+              <WritingArea
+                key="entry"
+                id={"b-" + b.id}
+                label={t(b.kind) + " " + (i + 1)}
+                placeholder={t(b.kind === "action" ? "write" : b.kind)}
+                value={b.text}
+                emphasis={b.emphasis ?? []}
+                change={(text, input) => formatting.edit(b, text, input)}
+                focus={() => set(b.id)}
+                keys={(e) => keys(e, i, b)}
+              />
+            </div>
+          )
+        }}
+      </ScriptRows>
+    ),
+    tail: (
+      <>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="append"
+          onPress={() => {
+            if (passage.range) passage.finish(false)
+            insert(blocks.length - 1, "action")
+          }}
+        >
+          <Plus />
+          {t("paragraph")}
+        </Button>
+        <div className="branch-head row">
+          <GitFork />
+          {t("choices")}
+          <span className="spacer" />
+          <Icon label={t("chManage")} run={() => command("conversations")}>
+            <MessagesSquare />
+          </Icon>
+          <Icon label={t("newChoice")} run={() => choice()}>
+            <Plus />
+          </Icon>
+        </div>
+        <Branches {...{ lineHistory, scene, project, change, choice, go, update, character }} />
+        {picker && cueIndex >= 0 && (
+          <SpeakerPicker
+            key={picker.blockId}
+            scene={scene}
+            index={cueIndex}
+            cast={cast}
+            anchor={picker.anchor}
+            cancel={restoreCue}
+            choose={(speaker) => {
+              if (speaker !== blocks[cueIndex].speaker) patch(picker.blockId, { speaker })
+              restoreCue()
+            }}
+            create={(name) => {
+              showPicker(undefined)
+              character(undefined, picker.blockId, false, name)
+            }}
+            profile={(person) => {
+              showPicker(undefined)
+              character(person)
+            }}
+          />
+        )}
+        {unplace && (
+          <Popup
+            title={t("delete")}
+            close={() => confirmDetach("")}
+            button={t("delete")}
+            danger
+            submit={() => {
+              remove(
+                blocks.findIndex((b) => b.id === unplace),
+                true,
+              )
+              confirmDetach("")
+            }}
+          >
+            {t("knDetach")}
+          </Popup>
+        )}
+        {cut && (
+          <Popup
+            title={t("splitScene")}
+            button={t("create")}
+            close={() => split("")}
+            disabled={!validTitle(title) || project.scenes.length >= sceneLimit}
+            submit={() => {
+              change(splitScene(project, scene.id, cut, title))
+              split("")
+            }}
+          >
+            <p>{t("splitHint")}</p>
+            <Field required focus label={t("title")} value={title} change={name} />
+          </Popup>
+        )}
+        {!scene.choices.length && <small>{t("end")}</small>}
+      </>
+    ),
+  }
   return (
-    <section className="script-pane">
+    <section
+      className="script-pane"
+      ref={root}
+      onFocusCapture={(e) => {
+        if (e.target instanceof HTMLTextAreaElement && e.target.closest(".screenplay"))
+          lastField.current = e.target
+      }}
+    >
       <PassageDialog p={passage} />
       {assist.overlay}
       {dual.dialog}
@@ -451,362 +875,27 @@ export function Script({
           </Icon>
         </div>
       )}
-      <div className="page-scroll">
-        <article className="manuscript">
-          <div className="row scene-no">
-            {path.length > 2 && (
-              <Menu
-                label={t("parentGroup")}
-                style="script-ancestors"
-                items={path.slice(0, -2).map((group) => ({
-                  id: group.id,
-                  label: group.title,
-                  icon: <FolderTree />,
-                }))}
-                select={showGroup}
-              >
-                <FolderTree />
-              </Menu>
-            )}
-            {path.length ? (
-              <Breadcrumbs aria-label={t("outline")} className="script-path">
-                {path.slice(-2).map((group) => (
-                  <Breadcrumbs.Item key={group.id} onPress={() => showGroup(group.id)}>
-                    <span className="ellipsis" title={group.title}>
-                      {group.title}
-                    </span>
-                  </Breadcrumbs.Item>
-                ))}
-                <Breadcrumbs.Item>{sceneNumber}</Breadcrumbs.Item>
-              </Breadcrumbs>
-            ) : (
-              <>
-                {!project.outline && scene.section && (
-                  <span className="ellipsis" title={scene.section}>
-                    {scene.section} /
-                  </span>
-                )}
-                <span className="script-number">{sceneNumber}</span>
-              </>
-            )}
-            <span className="spacer" />
-            <ReviewMark kind="scene" id={scene.id} />
-            {!passage.range && assist.menu}
-            <Menu
-              label={t("sceneMenu")}
-              style="tool"
-              items={[
-                { id: "cuts", label: t("cutTitle"), icon: <BookMarked /> },
-                { id: "rename", label: t("rename"), icon: <Pencil /> },
-                { id: "play", label: t("current"), icon: <Play /> },
-                { id: "objectives", label: t("objScene"), icon: <Target /> },
-                { id: "bdSceneTitle", label: t("bdSceneTitle"), icon: <Tags /> },
-                { id: "beAddScene", label: t("beAddScene"), icon: <Plus /> },
-                { id: "chronology", label: t("chronology"), icon: <CalendarRange /> },
-                { id: "spSetup", label: t("spSetup"), icon: <FileCog /> },
-                { id: "spPages", label: t("spPages"), icon: <Printer /> },
-                { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
-                {
-                  id: "down",
-                  label: t("down"),
-                  disabled: index === project.scenes.length - 1,
-                  icon: <ArrowDown />,
-                },
-                {
-                  id: "delete",
-                  label: t("delete"),
-                  danger: true,
-                  disabled: project.scenes.length < 2,
-                  icon: <Trash2 />,
-                },
-              ]}
-              select={(id) => (id === "cuts" ? cuts.open() : command(id as ScriptAction))}
-            >
-              <Ellipsis />
-            </Menu>
-          </div>
-          <h1>
-            <Button variant="ghost" className="scene-title" onPress={() => command("rename")}>
-              {scene.title}
-            </Button>
-          </h1>
-          {(scene.omitted || scene.pageBreakBefore) && (
-            <div className="script-print-note">
-              {scene.omitted && <span>{t("spOmitNotice")}</span>}
-              {scene.pageBreakBefore && <span>{t("spManual")}</span>}
-            </div>
-          )}
-          {(stories.length > 0 || location) && (
-            <div className="story-reference">
-              {stories.map((a) => (
-                <Button
-                  className="arc-short"
-                  variant="tertiary"
-                  size="sm"
-                  key={a.id}
-                  onPress={() => showStory(a.id)}
-                >
-                  <i style={{ background: a.color }} />
-                  <span className="ellipsis">{a.title}</span>
-                </Button>
-              ))}
-              {location && (
-                <Button variant="ghost" size="sm" onPress={() => showLocation(location.id)}>
-                  <MapPin />
-                  <span className="ellipsis">{location.name}</span>
-                </Button>
-              )}
-            </div>
-          )}
-          <div className="screenplay" {...formatting.paper} {...assist.events}>
-            <WritingArea
-              style="slug"
-              focus={() => {
-                if (passage.range) passage.finish(false)
-              }}
-              label={t("heading")}
-              value={scene.heading}
-              placeholder={t("heading")}
-              change={(value) => update({ heading: value.replace(/[\r\n]+/g, " ") }, "heading")}
-              keys={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
-                  e.preventDefault()
-                  if (blocks.length) focus(blocks[0].id, 0)
-                  else insert(-1, "action")
-                }
-              }}
+      {continuous && !passage.range && (
+        <FlowBar {...{ project, index, scope, view }} set={setView} step={step} back={back} />
+      )}
+      <ScriptFlow {...{ project, index, scope, view, go }}>
+        {(i, activate) => {
+          const page = project.scenes[i]
+          return (
+            <ScriptSheet
+              scene={page}
+              index={i}
+              active={i === index}
+              {...{ cast, activate, links }}
+              {...(i === index ? manuscript : {})}
             />
-            <ScriptRows
-              blocks={blocks}
-              active={active}
-              layout={dual.layout}
-              split={passage.range ? undefined : (pair) => dual.toggle(pair.right)}
-            >
-              {(b, i) => {
-                const cue = cueIndexAt(blocks, dual.layout.paired[i], i)
-                const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
-                const pairing = pairChange(dual.layout, i)
-                if (passage.range)
-                  return (
-                    <PassageRow
-                      key={b.id}
-                      p={passage}
-                      b={b}
-                      i={i}
-                      cue={cue >= 0}
-                      name={speaker?.name}
-                      color={speaker?.color}
-                    />
-                  )
-                return (
-                  <div
-                    key={b.id}
-                    data-alt-id={b.id}
-                    data-selected={active === b.id}
-                    className={"paragraph " + b.kind}
-                  >
-                    {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
-                    {dual.layout.paused(i) && <DualPending open={() => dual.explain(b.id)} />}
-                    <span className="lineno" {...alternates?.marker(b.id)}>
-                      {number(i)}
-                    </span>
-                    <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
-                    <Menu
-                      label={t("more") + " " + (i + 1)}
-                      style="grip tool"
-                      items={[
-                        { id: "add", label: t("paragraph"), icon: <Plus /> },
-                        ...(pairing || b.kind === "dialogue" || b.kind === "parenthetical"
-                          ? [
-                              {
-                                id: "dual",
-                                label: t(pairing?.label ?? "dualTitle"),
-                                icon: pairing?.label === "dualSplit" ? <Unlink2 /> : <Columns2 />,
-                              },
-                            ]
-                          : []),
-                        { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
-                        { id: "knLine", label: t("knLine"), icon: <Brain /> },
-                        { id: "passage", label: t("pgSelect"), icon: <TextSelect /> },
-                        { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
-                        ...(alternates?.items ?? []),
-                        { id: "history", label: t("revLine"), icon: <History /> },
-                        { id: "storyboard", label: t("storyboard"), icon: <Clapperboard /> },
-                        { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
-                        {
-                          id: "pageBreak",
-                          label: t(b.pageBreakBefore ? "spJoin" : "spStartHere"),
-                          icon: <SeparatorHorizontal />,
-                        },
-                        ...(reviews ? [{ id: "comment", label: t("noteAdd"), icon: <MessageSquare /> }] : []),
-                        {
-                          id: "split",
-                          label: t("splitScene"),
-                          icon: <GitFork />,
-                          disabled: project.scenes.length >= sceneLimit || !canSplitAfter(blocks, i),
-                        },
-                        { id: "up", label: t("up"), disabled: i === 0, icon: <ArrowUp /> },
-                        {
-                          id: "down",
-                          label: t("down"),
-                          disabled: i === blocks.length - 1,
-                          icon: <ArrowDown />,
-                        },
-                        { id: "delete", label: t("delete"), danger: true, icon: <Trash2 /> },
-                      ]}
-                      select={(id) => {
-                        if (id === "delete") remove(i)
-                        else if (id === "dual") dual.toggle(i)
-                        else if (id === "passage") passage.begin(i)
-                        else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript")
-                          command(id, b.id)
-                        else if (id === "alternates") alternates?.open(b.id)
-                        else if (id === "history") lineHistory(b.id)
-                        else if (id === "storyboard") command("storyboard", b.id)
-                        else if (id === "timing") showTiming(b.id)
-                        else if (id === "pageBreak")
-                          patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })
-                        else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
-                        else if (id === "split") {
-                          name("")
-                          split(b.id)
-                        } else if (id === "add") insert(i, "action")
-                        else passage.move(id === "up" ? -1 : 1, selectRange(blocks, i), b.text.length)
-                      }}
-                    >
-                      <GripVertical size={15} />
-                    </Menu>
-                    {cue >= 0 && (
-                      <Button
-                        id={"cue-" + blocks[cue].id}
-                        size="sm"
-                        variant="ghost"
-                        aria-label={t("speaker") + " " + (cue + 1)}
-                        className="speaker"
-                        aria-haspopup="dialog"
-                        aria-expanded={cueIndex === cue}
-                        onPress={(e) => {
-                          if (e.target instanceof HTMLElement) chooseSpeaker(blocks[cue], e.target)
-                        }}
-                      >
-                        <span
-                          title={t("spkQuick") + " · F2"}
-                          style={{
-                            color: speaker
-                              ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
-                              : undefined,
-                          }}
-                        >
-                          {speaker?.name ?? t("speaker")}
-                        </span>
-                        <ChevronDown size={13} />
-                      </Button>
-                    )}
-                    <WritingArea
-                      id={"b-" + b.id}
-                      label={t(b.kind) + " " + (i + 1)}
-                      placeholder={t(b.kind === "action" ? "write" : b.kind)}
-                      value={b.text}
-                      emphasis={b.emphasis ?? []}
-                      change={(text, input) => formatting.edit(b, text, input)}
-                      focus={() => set(b.id)}
-                      keys={(e) => keys(e, i, b)}
-                    />
-                  </div>
-                )
-              }}
-            </ScriptRows>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="append"
-            onPress={() => {
-              if (passage.range) passage.finish(false)
-              insert(blocks.length - 1, "action")
-            }}
-          >
-            <Plus />
-            {t("paragraph")}
-          </Button>
-          <div className="branch-head row">
-            <GitFork />
-            {t("choices")}
-            <span className="spacer" />
-            <Icon label={t("chManage")} run={() => command("conversations")}>
-              <MessagesSquare />
-            </Icon>
-            <Icon label={t("newChoice")} run={() => choice()}>
-              <Plus />
-            </Icon>
-          </div>
-          <Branches {...{ lineHistory, scene, project, change, choice, go, update, character }} />
-          {picker && cueIndex >= 0 && (
-            <SpeakerPicker
-              key={picker.blockId}
-              scene={scene}
-              index={cueIndex}
-              cast={cast}
-              anchor={picker.anchor}
-              cancel={restoreCue}
-              choose={(speaker) => {
-                if (speaker !== blocks[cueIndex].speaker) patch(picker.blockId, { speaker })
-                restoreCue()
-              }}
-              create={(name) => {
-                showPicker(undefined)
-                character(undefined, picker.blockId, false, name)
-              }}
-              profile={(person) => {
-                showPicker(undefined)
-                character(person)
-              }}
-            />
-          )}
-          {unplace && (
-            <Popup
-              title={t("delete")}
-              close={() => confirmDetach("")}
-              button={t("delete")}
-              danger
-              submit={() => {
-                remove(
-                  blocks.findIndex((b) => b.id === unplace),
-                  true,
-                )
-                confirmDetach("")
-              }}
-            >
-              {t("knDetach")}
-            </Popup>
-          )}
-          {cut && (
-            <Popup
-              title={t("splitScene")}
-              button={t("create")}
-              close={() => split("")}
-              disabled={!validTitle(title) || project.scenes.length >= sceneLimit}
-              submit={() => {
-                change(splitScene(project, scene.id, cut, title))
-                split("")
-              }}
-            >
-              <p>{t("splitHint")}</p>
-              <Field required focus label={t("title")} value={title} change={name} />
-            </Popup>
-          )}
-          {!scene.choices.length && <small>{t("end")}</small>}
-        </article>
-      </div>
+          )
+        }}
+      </ScriptFlow>
     </section>
   )
 }
 
-function sceneStories(project: Project, scene: Scene) {
-  return (project.storylines ?? []).filter(
-    (a) => scene.storylineIds?.includes(a.id) || a.beats.some((b) => b.sceneId === scene.id),
-  )
-}
 function toggleId(ids: string[] = [], id: string) {
   return ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]
 }

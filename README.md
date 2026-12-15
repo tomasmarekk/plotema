@@ -18,7 +18,7 @@ The first launch opens **The Last Signal**, an editable short story with two end
 
 ## Moving around a project
 
-Use **Go to** beside the project name or press **Ctrl+G**. The first screen groups the 17 views by task. The numbers beside views show project totals such as scenes, characters, events or dialogue lines.
+Use **Go to** beside the project name or press **Ctrl+G**. The first screen groups views by task. The numbers beside views show project totals such as scenes, characters, events or dialogue lines.
 
 - Type a title, an alias or a stable ID to jump to a record. In the sample, try `Eli Ward` or `#5`. The latter looks for a scene by script position or assigned production number. Check the title if a production number matches another scene's position.
 - Type `>` to browse commands or open **Commands** directly with **Ctrl+Shift+P**. For example, type `>New scene`. The command list uses the same actions and availability as the editor menus.
@@ -244,6 +244,21 @@ Use the checkboxes to select entries across pages. **Select all results** includ
 
 Use **Export selection** for the marked entries or **Export table** for all filtered rows in their current sort order. The table includes internal notes, fields and relationships. Review it before sharing. World data is stored in JSON and portable project bundles. It is omitted from screenplay and dialogue exports.
 
+## Breaking down a script for production
+
+1. In **The Last Signal**, press **Ctrl+G** and search for **Bus fare coins**. **Breakdown → Elements** shows the prop, its owner and the scenes that need it. Follow the linked **World** record for the story context. Use **Show in scene sheet** to see a tag alongside other requirements.
+2. Select words in one script paragraph and press **Ctrl+Alt+T** (⌘+Option+T on macOS). Choose an existing element or create one with a category such as Costume, Sound or Animation. Set the quantity needed in this scene. In **Scene sheets**, use **Add scene requirement** for work that the text never mentions.
+3. In **Elements**, select an item and choose **Find mentions**. Search by its name and linked record aliases or enter a phrase. Mark the passages you want and choose **Tag selected passages**. Each new tag starts at one unit. Undo removes the batch in one step.
+4. After a rewrite, open **Check tags**. Compare the original words with the current script. Confirm a unique new position or use **Reattach tag** to select a replacement passage or a whole scene. Check tags with multiple matches or a removed source before handing off the work.
+
+**Peak quantity** is the highest quantity requested within the current scope. If two passages each call for three coins, the peak remains three. Set the required total on a tag when the scene needs more.
+
+Filter by name, owner, category, status, scene or outline group. Omitted scenes are excluded unless you enable **Include omitted scenes**. Select elements across pages to update their owner or status together. Changing the filters clears the selection.
+
+**Export breakdown** creates a CSV with one row per tag or printable HTML grouped by scene and category. In **Elements**, the export covers marked elements or all filtered results when nothing is marked. **Check tags** exports just the unresolved results. **Scene sheets** always exports the entire open scene, even if it is omitted. Owners and status are included. Notes and script excerpts require separate opt-ins.
+
+A project supports 5,000 elements and 30,000 tags. Keep a passage within 4,096 UTF-8 bytes. Narrow the search when **Find mentions** reaches 1,000 matches.
+
 ## Writing and testing a branch
 
 1. Open **Variables** and add an integer named Trust with a minimum of 0, maximum of 5 and initial value of 0. Use a switch for facts such as whether a door is open. Use a list for named alternatives such as the source of a clue.
@@ -458,6 +473,7 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Ctrl+B / Ctrl+J | Toggle the outline / bottom panel |
 | Arrow keys / Home / End | Navigate outline rows while a row has focus |
 | Alt+Up / Alt+Down | Move the focused scene or group among its siblings |
+| Ctrl+Alt+T | Tag a selected passage or open the scene breakdown |
 | Ctrl+Alt+M | Comment on selected text or the active paragraph |
 | Ctrl+Enter | Play from the current scene or send a reply in Comments |
 | Ctrl+P | Preview screenplay pages |

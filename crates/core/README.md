@@ -248,6 +248,32 @@ The result contains `project` and `characterIds` in selection order. After inspe
 
 Limits are 500 selected characters, 500 relationships, 128 MiB of distinct original media counted once per hash, and 8 MiB for the resulting serialized project. See the [transfer tests](tests/cast_copy.rs).
 
+## Project templates
+
+A portable `plotema-template-1` document contains `format`, `name`, `description`, `outline`, `start`, `links`, `storylines`, `lineFields` and `worldTemplates`. Scene references are zero-based positions in depth-first outline order. Groups have `type: "group"`, a group `kind`, a title and children. Scene nodes have only `type: "scene"` and a title. The entry position can differ from the first outline position.
+
+```json
+{
+  "format": "plotema-template-1",
+  "name": "Arrival",
+  "description": "Two connected scenes",
+  "outline": [
+    { "type": "scene", "title": "At the gate" },
+    { "type": "scene", "title": "Inside" }
+  ],
+  "start": 0,
+  "links": [{ "from": 0, "to": 1, "label": "Enter" }],
+  "storylines": [{ "title": "Arrival", "color": "#84cebe", "scenes": [0, 1] }],
+  "lineFields": [{ "name": "Voice direction", "kind": "text" }],
+  "worldTemplates": []
+}
+```
+
+- `templateImport { text }` validates UTF-8 JSON, including duplicate keys, unknown fields, reference bounds and the expanded project. It returns the portable document. `templateBuild { template, title }` returns an unsaved project with fresh IDs, blank action paragraphs and unconditional choices. Use the normal `save` command to persist it.
+- `templateExtract` requires edit access to an active saved project and a matching `id` and `revision`. Send `name`, `description`, the localized prefixes `sceneLabel`, `groupLabel`, `choiceLabel` and the booleans `outline`, `names`, `links`, `labels`, `storylines`, `lineFields`, `worldTemplates`. Without the outline, the result has one blank scene and no memberships. Choice text requires connections. Field definitions retain their types and option labels. World templates carry a name, color and fields. Source identities and field values stay in the project.
+- `templateList {}` returns the caller's summaries with `id`, `name`, `description`, `version` and `updatedAt`. `templateGet { id }` and `templateSave { template }` return `{ id, version, updatedAt, template }`. Supply both `id` and `version` to replace an entry. `templateDelete { id, version }` returns an empty object. Concurrent edits require a fresh read before retrying.
+- Each principal can store 64 templates. Names and descriptions are limited to 120 and 4,096 UTF-8 bytes respectively. Each choice label allows up to 65,536 bytes including tabs and line breaks. A template fits in 2 MiB and its project must fit the normal project budget. Limits include 10,000 scenes, 10,000 groups, 12 group levels, 20,000 links, 2,000 storylines and 50,000 memberships.
+
 ## World continuity
 
 An optional `worldTracks` array belongs to the project. Each track refers to an existing world entry and has 1–64 states. For example, a track on a pass with an optional pickup might look like this.

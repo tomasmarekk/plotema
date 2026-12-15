@@ -6,7 +6,7 @@ Plotema is a desktop writing environment for screenplays, branching stories and 
 
 ## Try a project
 
-The first launch opens **The Last Signal**, an editable short story with two endings. To get another copy, open **File → Projects → Sample project**. Choose **File → New project** to start with a blank scene.
+The first launch opens **The Last Signal**, an editable short story with two endings. To get another copy, open **File → Projects → Sample project**. Choose **File → New project** to start writing in a blank scene or preview an outline.
 
 1. In **Script**, place the cursor in a line of dialogue. Open **Character** beside **Scene** and **Line** to see the speaker's profile, reference files and other appearances. The inspector follows the selected line.
 2. Open **Storylines** to see where several arcs meet in one scene. Add a beat without a scene, assign it later and rearrange it in **Beat order**. Moving a beat leaves the playback order intact.
@@ -15,6 +15,31 @@ The first launch opens **The Last Signal**, an editable short story with two end
 5. Press **Play** and choose **Check the logbook**. Continue to **Footsteps Below**. Compare the available responses with the route through **Answer the call**. **Inspect path** shows the values changed by each choice and explains why other choices are unavailable. Read and export just the route you took.
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
+
+## Starting from a template
+
+In **File → New project**, enter a title and press Enter to start with one blank scene. To sketch an opening before choosing a structure, fill in **First scene**. The scene name, heading, synopsis and opening action follow you as you switch templates. Only **Create** writes them into a project. They apply to the first scene in outline order, even when the playback flag marks a later scene.
+
+| Starting point | What you can try |
+| --- | --- |
+| Feature film | Follow eight beats across three acts, from opening image to resolution. |
+| Series | Set 1–52 episodes. Check where the two storylines meet in each five-scene episode. |
+| Novel | Choose 1–100 chapters with 1–20 scenes each. |
+| Stage play | Choose scenes per act and use a world template to record props. |
+| Audio drama | Write an introduction and three sequences, then add music and microphone notes to lines. |
+| Branching story | Try 2–8 routes that converge before a choice between two endings. |
+| Conversation hub | Choose up to 24 topics. Revisit the hub after each topic or take the exit. |
+
+For a linear script, **Link scenes for playback** adds a connection from each scene to the next. Clear it to work on the outline alone. For a branching script, inspect **Choices** for the entry point, wording and destination of each connection. A small diagram appears for simple routes. Check **Storylines** and **Fields** for assignments and production or world definitions.
+
+### Reusing a structure
+
+1. Choose **File → Save as project template** in a project you can edit. Alternatively choose **Use a project** in **New project** to start another script directly.
+2. The default keeps the outline and playback start, with numbered group and scene names. Select the titles, connections, choice text, storylines or field definitions you want to carry over. Clear **Scene and group structure** to reuse schemas with one blank scene.
+3. Review the preview before saving or exporting. **Copied connections are unconditional.** Rebuild any rules that should hide an option or change a value. Script paragraphs, characters, notes, media, field values, project history and access grants stay in the original project.
+4. Choose **Save template** and give it a name. To replace a saved structure, select it in the save dialog and confirm the update. If someone has changed it, reload the library and review the target again. Each project you create is independent. Editing or deleting a template leaves those projects intact.
+
+The desktop workspace, each named server account and the shared-password workspace have separate libraries. Anyone using the same workspace password shares that library. Keep up to 64 saved templates per library. **Export template** writes a `.plotema-template.json` file. Review names, descriptions, choice text, field names and option labels for sensitive information before sending it. **Import template** previews a file up to 2 MiB. Save it to keep a copy in the library.
 
 ## Moving around a project
 
@@ -840,9 +865,11 @@ See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration
 
 ## Workspace backups
 
-On desktop, open **File → Workspace backups** or use **Workspace backups** in Projects. A `.plotema-backup` contains all saved projects, including archived projects, their history, uploaded media, comments, recording takes and private drafts stored in this workspace. Changes still in an open form or an unfinished recording are outside the snapshot. Device preferences and backup schedules stay on the original device.
+On desktop, open **File → Workspace backups** or use **Workspace backups** in Projects. A `.plotema-backup` contains all saved projects, including archived projects, their history, uploaded media, comments, recording takes, saved project templates and private drafts stored in this workspace. Changes still in an open form or an unfinished recording are outside the snapshot. Device preferences and backup schedules stay on the original device.
 
 **Keep backups private.** They are unencrypted. Choose protected storage on a separate drive and keep an offline copy. Allow space for both the snapshot and the archive during creation, and another database image in temporary storage during verification. Only open backups from trusted sources.
+
+**Before upgrading**, make and check a backup with your current version. Opening an older workspace adds the project template library. Use the updated backup tools for the migrated workspace and any backups made from it. Keep the earlier backup if you need to return to the previous version.
 
 ### Make and check a backup
 

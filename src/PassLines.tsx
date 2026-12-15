@@ -13,7 +13,7 @@ import {
   Search,
   X,
 } from "lucide-react"
-import { useT } from "./i18n"
+import { useT, failure } from "./i18n"
 import { Icon, StatusIcon, Popup } from "./ui"
 import { sceneLabel, type Asset, type Character } from "./model"
 import { Emphasized } from "./Emphasized"
@@ -185,6 +185,40 @@ export function PassLines({
     </section>
   )
 }
+function OriginalWave({ clip }: { clip: Asset }) {
+  const t = useT(),
+    button = useRef<HTMLButtonElement>(null)
+  const [busy, working] = useState(false),
+    [error, warn] = useState<unknown>()
+  async function save() {
+    if (busy) return
+    // WebKit can leave the document body focused after clicking a download.
+    // Keep a live target inside this dialog so Escape still reaches the modal.
+    button.current?.focus({ preventScroll: true })
+    working(true)
+    warn(undefined)
+    try {
+      const media = await call<{ mime: string; base64: string }>("getAsset", { hash: clip.hash })
+      if (media.mime !== "audio/wav") throw { code: "mediaMissing" }
+      await download(clip.name.replace(/\.wav$/i, ""), "wav", media.base64)
+    } catch (e) {
+      warn(e)
+    } finally {
+      working(false)
+      if (document.activeElement === document.body) button.current?.focus({ preventScroll: true })
+    }
+  }
+  return (
+    <>
+      <small>{t("waSource")}</small>
+      {!!error && <p role="alert">{failure(t, error)}</p>}
+      <Button ref={button} isPending={busy} onPress={save}>
+        {t("waOriginal")}
+      </Button>
+    </>
+  )
+}
+
 type ContextProps = {
   row: PassLine
   position: number
@@ -216,14 +250,6 @@ export function Exchange({
   const timing = block.timing
   const offset = timing?.offsetMs ?? 0
   const clip = timing?.audioId ? assets.get(timing.audioId) : undefined
-  const original =
-    clip?.mime === "audio/wav"
-      ? async () => {
-          const media = await call<{ mime: string; base64: string }>("getAsset", { hash: clip.hash })
-          if (media.mime !== "audio/wav") throw { code: "mediaMissing" }
-          await download(clip.name.replace(/\.wav$/i, ""), "wav", media.base64)
-        }
-      : undefined
   const [radius, expand] = useState(2)
   const element = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
@@ -350,12 +376,7 @@ export function Exchange({
         {show(index + 1, index + 1 + radius)}
       </div>
       {audio && timing?.audioId && (
-        <Popup
-          title={t("lcClip") + " · " + row.speaker.name}
-          close={() => showAudio(false)}
-          button={t("waOriginal")}
-          submit={original}
-        >
+        <Popup title={t("lcClip") + " · " + row.speaker.name} close={() => showAudio(false)}>
           <p dir="auto">{block.text}</p>
           <div
             onLoadedMetadataCapture={(e) => {
@@ -369,8 +390,8 @@ export function Exchange({
               {offset > 0 && " · " + formatClock(offset)}
             </small>
             <AssetMedia asset={clip} className="vp-audio" />
-            {original && <small>{t("waSource")}</small>}
           </div>
+          {clip?.mime === "audio/wav" && <OriginalWave clip={clip} />}
         </Popup>
       )}
       {(index > 2 || index + 3 < scene.blocks.length) && (

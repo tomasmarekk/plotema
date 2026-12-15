@@ -345,7 +345,9 @@ test("audition the linked recording from its cue without altering timing or draf
   const result = await file
   expect(result.suggestedFilename()).toBe("Reference.wav")
   expect((await readFile(await result.path())).equals(wave())).toBe(true)
+  await expect(button(page, "Download original WAV")).toBeFocused()
   await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog", { name: "Original recording · Lee", exact: true })).toHaveCount(0)
   await expect(audio).toHaveCount(0)
   await expect(field).toHaveValue("On my signal.")
   expect(await read()).toEqual(before)

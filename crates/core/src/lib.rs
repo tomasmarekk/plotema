@@ -2,6 +2,7 @@
 mod access;
 mod assets;
 mod bible;
+mod bookmarks;
 mod calendar;
 mod card_order;
 mod card_report;
@@ -54,6 +55,8 @@ pub enum Error {
     MissingAsset,
     #[error("This project changed since it was opened")]
     Conflict,
+    #[error("These bookmarks changed since they were opened")]
+    BookmarkConflict,
     #[error("This review changed since it was opened")]
     ReviewConflict,
     #[error("Stored review could not be decoded")]
@@ -85,6 +88,7 @@ impl Error {
             Self::PdfSize => "spTooLarge",
             Self::NotFound | Self::MissingAsset => "not_found",
             Self::Conflict | Self::ReviewConflict | Self::RecordingConflict => "conflict",
+            Self::BookmarkConflict => "bookmarkConflict",
             Self::Database(_)
             | Self::Corrupt
             | Self::CorruptMedia
@@ -198,6 +202,7 @@ impl Store {
             | "editionCreate"
             | "viewSave"
             | "viewDelete"
+            | "bookmarkSave"
             | "cardApply"
             | "cardPlanSave"
             | "cardPlanDelete"
@@ -250,6 +255,7 @@ impl Store {
             "history" => self.history(&parse::<Reference>(payload)?.id),
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
             "viewList" | "viewSave" | "viewDelete" => self.views(action, payload, caller),
+            "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "lineHistory" => self.line_history(payload),
             "projectSearch" | "projectReplace" => self.search(action, parse(payload)?),
             "restoreText" => {

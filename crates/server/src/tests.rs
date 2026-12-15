@@ -362,6 +362,40 @@ async fn sign_in_save_conflict_and_revoke() {
 }
 
 #[tokio::test]
+async fn bookmark_and_script_conflicts_have_distinct_codes_over_http() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (writer, _) = sign_in(&server, "", "Writer", PASSWORD).await;
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    let save = edit("save", script());
+    let mut project = read(send(&server, save, StatusCode::OK).await).await;
+    let bookmarks = |version| {
+        edit(
+            "bookmarkSave",
+            json!({"id":"a","revision":1,"version":version,"folders":[],"items":[{
+                "id":"b","kind":"scene","targetId":"s1","folderId":"","label":"","note":"Look again"
+            }]}),
+        )
+    };
+    send(&server, bookmarks(0), StatusCode::OK).await;
+    let stale = send(&server, bookmarks(0), StatusCode::CONFLICT).await;
+    assert_eq!(read(stale).await["code"], "bookmarkConflict");
+    project["title"] = json!("Second draft");
+    let update = edit("save", json!({"project":project}));
+    send(&server, update, StatusCode::OK).await;
+    let stale = send(&server, bookmarks(1), StatusCode::CONFLICT).await;
+    assert_eq!(read(stale).await["code"], "conflict");
+    let own = edit("bookmarkList", json!({"id":"a"}));
+    let result = read(send(&server, own, StatusCode::OK).await).await;
+    assert_eq!(result["revision"], 2);
+    assert_eq!(result["items"][0]["note"], "Look again");
+    let (admin, _) = sign_in(&server, "", "admin", PASSWORD).await;
+    let other = command(&admin, "admin", "bookmarkList", json!({"id":"a"}));
+    let result = read(send(&server, other, StatusCode::OK).await).await;
+    assert_eq!(result["items"], json!([]));
+}
+
+#[tokio::test]
 async fn stale_named_tab_cannot_act_on_a_new_shared_password_session() {
     let tmp = tempfile::tempdir().unwrap();
     let server = app(tmp.path());

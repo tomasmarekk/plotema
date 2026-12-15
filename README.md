@@ -47,6 +47,31 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Editing a passage
+
+In **Script**, place the caret on the first paragraph. Choose **Select passage** in the toolbar or the paragraph menu, then click the other end. The selection can run in either direction within one scene. Starting on a dialogue line or its preceding parenthetical selects the pair. Use the arrow keys to select just one of them.
+
+| In the script | Result |
+| --- | --- |
+| Alt+Shift+↑ or ↓ | Start a selection from the caret through the adjacent paragraph |
+| Shift+↑ or ↓ in a selection | Extend or shrink by one paragraph |
+| Shift+Home or Shift+End | Extend to the first or last paragraph |
+| Ctrl+A in a selection | Select all paragraphs of this scene |
+| Alt+↑ or ↓ | Move the current paragraph or selected passage by one position |
+| Ctrl+C in a selection | Copy as Fountain or open the export preview if the text requires attention |
+| Delete or Backspace in a selection | Review removal before committing |
+| Esc | Return to the script at the active end |
+
+On macOS, use Option for Alt and Command for Ctrl. Ordinary text selection and copy still work while typing.
+
+**Move passage** lets you search for a scene and choose the paragraph to insert before. **End of scene** also works in an empty scene. Check the surrounding lines in the preview. Moving preserves IDs, comments, alternates, recording links and translations. Breakdown tags and knowledge events follow their lines. Storyboard panels stay in the original scene and flag a missing line if it moves away. Issued recording plans retain their original wording and location.
+
+**Duplicate passage** starts an independent draft after the selection or at a different destination. It copies text, speaker references, custom fields, translation wording and manual timing. New IDs have fresh approval and recording states. Assignments, audio links, comments, alternates and external references remain with the originals.
+
+When a parenthetical changes which dialogue it directs, the preview identifies affected lines. Check any approvals that return to review or recordings marked for pickup. Deleting a passage unplaces its knowledge events and leaves missing references visible on breakdown tags and storyboard panels. Each completed edit is one revision and one undo step. An outdated preview cannot overwrite a newer revision.
+
+**Copy or export passage** offers Fountain and a plain transcript. These files contain the selected writing and speaker cues without private notes, IDs or translations. Reuse Fountain with **Insert script** below. Check the warning if the reader cannot reconstruct the same writing and formatting. If browser clipboard access is unavailable, choose **Select text** and use the system copy command, or save the file. The passage export limit is 8 MiB. Insert script has separate limits.
+
 ## Inserting part of a script
 
 1. In **The Last Signal**, place the caret in Eli’s first call. Choose **Insert → Insert script** or press **Ctrl+Alt+V** (⌘+Option+V on macOS). Ordinary paste still edits the current paragraph.

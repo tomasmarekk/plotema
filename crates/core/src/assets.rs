@@ -10,13 +10,13 @@ use std::fmt::Write;
 const MAX_FILE: usize = 6 * 1024 * 1024;
 const MAX_BASE64: usize = MAX_FILE.div_ceil(3) * 4;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Asset {
     pub id: String,
     pub(super) name: String,
     pub mime: String,
-    bytes: usize,
+    pub(super) bytes: usize,
     pub(super) hash: String,
     pub(super) description: String,
 }
@@ -167,19 +167,24 @@ impl Store {
 
     pub(super) fn get_asset(&self, download: Download) -> Result<Value> {
         check_hash(&download.hash)?;
+        let (mime, data) = self.verified_media(&download.hash)?;
+        Ok(json!({"mime":mime, "base64":STANDARD.encode(data)}))
+    }
+
+    pub(super) fn verified_media(&self, hash: &str) -> Result<(String, Vec<u8>)> {
         let (mime, data): (String, Vec<u8>) = self
             .0
             .query_row(
                 "SELECT mime, data FROM media WHERE hash = ?1",
-                [&download.hash],
+                [hash],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
             .ok_or(Error::MissingAsset)?;
-        if data.len() > MAX_FILE || !signature(&mime, &data) || hash_of(&data) != download.hash {
+        if data.len() > MAX_FILE || !signature(&mime, &data) || hash_of(&data) != hash {
             return Err(Error::CorruptMedia);
         }
-        Ok(json!({"mime":mime, "base64":STANDARD.encode(data)}))
+        Ok((mime, data))
     }
 }
 

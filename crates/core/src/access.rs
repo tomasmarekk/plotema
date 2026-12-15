@@ -461,6 +461,9 @@ impl Store {
             | "wordApply"
             | "pastePreview"
             | "pasteApply"
+            | "castCopySource"
+            | "castCopyPreview"
+            | "castCopyApply"
             | "castMergePreview"
             | "castMergeApply"
             | "castNameScan"
@@ -587,6 +590,21 @@ impl Store {
             "responseBuild" | "responseRehearse" if access != Access::Reviewer => {}
             "wordExport" | "wordPreview" | "wordApply" if access != Access::Reviewer => {}
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
+            "castCopySource" if access != Access::Reviewer => {}
+            "castCopyPreview" | "castCopyApply" if access != Access::Reviewer => {
+                let source = payload["sourceId"]
+                    .as_str()
+                    .ok_or(Invalid("Missing source project ID"))?;
+                if !matches!(
+                    scope(&self.0, actor, source)?,
+                    Some(Scope {
+                        archived: false,
+                        access: Some(Access::Editor | Access::Owner)
+                    })
+                ) {
+                    return Err(Forbidden);
+                }
+            }
             "castMergePreview" | "castMergeApply" if access != Access::Reviewer => {}
             "castNameScan" | "castNamePreview" | "castNameApply" if access != Access::Reviewer => {}
             "dialoguePassPreview" | "dialoguePassApply" | "dialoguePatterns"

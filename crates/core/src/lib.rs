@@ -9,6 +9,7 @@ mod breakdown;
 mod calendar;
 mod card_order;
 mod card_report;
+mod cast_copy;
 mod cast_merge;
 mod cast_presence;
 mod character_arcs;
@@ -257,6 +258,7 @@ impl Store {
             | "alternateApply"
             | "wordApply"
             | "pasteApply"
+            | "castCopyApply"
             | "castMergeApply"
             | "castNameApply"
             | "dialoguePassApply"
@@ -315,6 +317,9 @@ impl Store {
             action if cuts::handles(action) => self.cuts(action, payload, caller),
             "wordExport" | "wordPreview" | "wordApply" => self.word_review(action, payload, caller),
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
+            "castCopySource" | "castCopyPreview" | "castCopyApply" => {
+                self.cast_copy(action, payload, caller)
+            }
             "castMergePreview" | "castMergeApply" => {
                 self.cast_merge(parse(payload)?, action == "castMergeApply", caller)
             }

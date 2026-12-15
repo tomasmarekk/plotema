@@ -557,6 +557,7 @@
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
 !src/script-path.css
+!src/scriptFlowModel.ts
 !src/session-recovery.css
 !src/sessionAudio.css
 !src/sessionRecovery.ts
@@ -718,6 +719,7 @@
 !tests/sceneCards.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
+!tests/scriptFlow.test.mjs
 !tests/sessionRecovery.spec.ts
 !tests/sessionRecovery.test.mjs
 !tests/shotEditor.spec.ts

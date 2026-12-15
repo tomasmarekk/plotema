@@ -1,5 +1,6 @@
 //! Shared command boundary for native and browser clients.
 mod access;
+mod alternates;
 mod assets;
 mod bible;
 mod bookmarks;
@@ -58,6 +59,10 @@ pub enum Error {
     Conflict,
     #[error("These bookmarks changed since they were opened")]
     BookmarkConflict,
+    #[error("These alternatives changed since they were opened")]
+    AlternateConflict,
+    #[error("The wording or the collection of alternatives exceeds its limit")]
+    AlternateLimit,
     #[error("This review changed since it was opened")]
     ReviewConflict,
     #[error("Stored review could not be decoded")]
@@ -90,6 +95,8 @@ impl Error {
             Self::NotFound | Self::MissingAsset => "not_found",
             Self::Conflict | Self::ReviewConflict | Self::RecordingConflict => "conflict",
             Self::BookmarkConflict => "bookmarkConflict",
+            Self::AlternateConflict => "alternateConflict",
+            Self::AlternateLimit => "alternateLimit",
             Self::Database(_)
             | Self::Corrupt
             | Self::CorruptMedia
@@ -204,6 +211,10 @@ impl Store {
             | "viewSave"
             | "viewDelete"
             | "bookmarkSave"
+            | "alternateSave"
+            | "alternatePrefer"
+            | "alternateDelete"
+            | "alternateApply"
             | "cardApply"
             | "cardPlanSave"
             | "cardPlanDelete"
@@ -244,6 +255,7 @@ impl Store {
             action if editions::handles(action) => self.editions(action, payload, caller),
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),
             action if card_order::handles(action) => self.cards(action, payload, caller),
+            action if alternates::handles(action) => self.alternates(action, payload, caller),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

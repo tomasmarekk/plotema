@@ -362,6 +362,42 @@ async fn sign_in_save_conflict_and_revoke() {
 }
 
 #[tokio::test]
+async fn alternate_conflict_and_size_errors_are_distinct_over_http() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (writer, _) = sign_in(&server, "", "Writer", PASSWORD).await;
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    let mut work = script();
+    work["project"]["scenes"][0]["blocks"] =
+        json!([{"id":"b","speaker":"","kind":"action","text":"Fog."}]);
+    send(&server, edit("save", work), StatusCode::OK).await;
+    let mut proposal =
+        json!({"id":"a","revision":1,"lineId":"b","text":"Rain.","note":"","shared":false});
+    let created = send(
+        &server,
+        edit("alternateSave", proposal.clone()),
+        StatusCode::OK,
+    )
+    .await;
+    let created = read(created).await;
+    assert_eq!(created["author"]["username"], "Writer");
+    let stale = edit(
+        "alternateDelete",
+        json!({"id":"a","version":2,"altId":created["altId"]}),
+    );
+    assert_eq!(
+        read(send(&server, stale, StatusCode::CONFLICT).await).await["code"],
+        "alternateConflict"
+    );
+    proposal["text"] = json!("x".repeat(65_537));
+    let large = edit("alternateSave", proposal);
+    assert_eq!(
+        read(send(&server, large, StatusCode::BAD_REQUEST).await).await["code"],
+        "alternateLimit"
+    );
+}
+
+#[tokio::test]
 async fn bookmark_and_script_conflicts_have_distinct_codes_over_http() {
     let tmp = tempfile::tempdir().unwrap();
     let server = managed(tmp.path());

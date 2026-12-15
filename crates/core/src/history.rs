@@ -36,7 +36,7 @@ pub(super) fn init(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn attribution(caller: Caller<'_>) -> (&'static str, Option<&str>, Option<&str>) {
+pub(super) fn attribution(caller: Caller<'_>) -> (&'static str, Option<&str>, Option<&str>) {
     match caller {
         Caller::Desktop => ("desktop", None, None),
         Caller::Shared => ("shared", None, None),
@@ -80,7 +80,7 @@ pub(super) fn record(
     Ok(())
 }
 
-fn author(row: &Row<'_>, column: usize) -> rusqlite::Result<Value> {
+pub(super) fn author(row: &Row<'_>, column: usize) -> rusqlite::Result<Value> {
     let kind: String = row.get(column)?;
     if kind == "account" {
         Ok(json!({

@@ -1,0 +1,243 @@
+use super::{
+    AlternateConflict, AlternateLimit, Forbidden, Invalid, Library, Pick, Prefer, Result, Save,
+    Store, valid_id,
+};
+use crate::{
+    history,
+    model::{Kind, Project},
+};
+use rusqlite::{OptionalExtension, params};
+use serde_json::Value;
+use uuid::Uuid;
+
+const MAX_WORDS: usize = 65_536;
+
+pub(super) fn kind(value: Kind) -> &'static str {
+    match value {
+        Kind::Action => "action",
+        Kind::Dialogue => "dialogue",
+        Kind::Parenthetical => "parenthetical",
+        Kind::Transition => "transition",
+    }
+}
+
+fn source<'a>(project: &'a Project, line: &str) -> Result<(&'static str, &'a str)> {
+    for scene in &project.scenes {
+        if let Some(b) = scene.blocks.iter().find(|b| b.id == line) {
+            return Ok((kind(b.kind), &b.text));
+        }
+        if let Some(c) = scene.choices.iter().find(|c| c.id == line) {
+            return Ok(("choices", &c.label));
+        }
+    }
+    Err(Invalid("Unknown source line"))
+}
+
+pub(super) struct Candidate {
+    pub(super) line: String,
+    pub(super) kind: String,
+    pub(super) text: String,
+    shared: bool,
+    owned: bool,
+}
+
+fn controls(text: &str) -> bool {
+    text.chars()
+        .any(|ch| ch.is_control() && !matches!(ch, '\t' | '\n' | '\r'))
+}
+
+impl Library<'_> {
+    pub(super) fn candidate(&self, pick: &Pick) -> Result<Candidate> {
+        valid_id(&pick.alt_id)?;
+        if pick.version < 1 {
+            return Err(Invalid("Invalid alternative version"));
+        }
+        self.db
+            .prepare_cached(
+                "SELECT line_id,kind,wording,shared,owner=?2 FROM alternates
+             WHERE project_id=?1 AND (owner=?2 OR shared=1) AND alt_id=?3 AND version=?4",
+            )?
+            .query_row(
+                params![self.id, self.owner, pick.alt_id, pick.version],
+                |row| {
+                    Ok(Candidate {
+                        line: row.get(0)?,
+                        kind: row.get(1)?,
+                        text: row.get(2)?,
+                        shared: row.get(3)?,
+                        owned: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(AlternateConflict)
+    }
+
+    fn owned(&self, pick: &Pick) -> Result<Candidate> {
+        let row = self.candidate(pick)?;
+        if !row.owned {
+            return Err(Forbidden);
+        }
+        Ok(row)
+    }
+
+    fn capacity(&self, line: &str, shared: bool) -> Result<()> {
+        let filter = if shared { "shared=1" } else { "owner=?3" };
+        let mut query = self.db.prepare_cached(&format!(
+            "SELECT count(*), count(*) FILTER(WHERE line_id=?2)
+             FROM alternates WHERE project_id=?1 AND {filter}"
+        ))?;
+        let counts = |r: &rusqlite::Row<'_>| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?));
+        let (all, on_line) = if shared {
+            query.query_row(params![self.id, line], counts)?
+        } else {
+            query.query_row(params![self.id, line, self.owner], counts)?
+        };
+        if on_line >= 64 || all >= if shared { 5000 } else { 2000 } {
+            return Err(AlternateLimit);
+        }
+        Ok(())
+    }
+
+    fn insert(
+        &self,
+        line: &str,
+        kind: &str,
+        base: &str,
+        words: &str,
+        note: &str,
+        shared: bool,
+    ) -> Result<String> {
+        if base.len() > MAX_WORDS {
+            return Err(AlternateLimit);
+        }
+        self.capacity(line, false)?;
+        if shared {
+            self.capacity(line, true)?;
+        }
+        let key = Uuid::new_v4().to_string();
+        let (author, user, name) = history::attribution(self.caller);
+        self.db.prepare_cached(
+            "INSERT INTO alternates(project_id,alt_id,owner,author_kind,username,display_name,
+             line_id,kind,revision,base_text,wording,note,shared,version,updated_at)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,1,CAST(unixepoch('subsec')*1000 AS INTEGER))"
+        )?.execute(params![self.id,key,self.owner,author,user,name,line,kind,self.head,base,words,note,shared])?;
+        self.bump(shared)?;
+        Ok(key)
+    }
+
+    pub(super) fn retain(&self, line: &str, kind: &str, words: &str) -> Result<()> {
+        // Do not republish a discarded wording, or discard the user's
+        // existing note/pin when they already parked this version privately.
+        if words.len() > MAX_WORDS {
+            return Err(AlternateLimit);
+        }
+        if !self
+            .db
+            .prepare_cached(
+                "SELECT 1 FROM alternates WHERE project_id=?1 AND owner=?2 AND line_id=?3
+             AND kind=?4 AND shared=0 AND wording=?5",
+            )?
+            .exists(params![self.id, self.owner, line, kind, words])?
+        {
+            self.insert(line, kind, words, words, "", false)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn save(&self, store: &Store, input: Save) -> Result<Value> {
+        let Save {
+            line_id,
+            alt_id,
+            version,
+            text,
+            note,
+            shared,
+            ..
+        } = input;
+        valid_id(&line_id)?;
+        if text.len() > MAX_WORDS || note.chars().count() > 2000 {
+            return Err(AlternateLimit);
+        }
+        if controls(&text) || controls(&note) {
+            return Err(Invalid("Unexpected control character"));
+        }
+        let key = match (alt_id, version) {
+            (None, None) => {
+                let project = store.snapshot(self.id, None, true)?;
+                let (kind, base) = source(&project, &line_id)?;
+                self.insert(&line_id, kind, base, &text, &note, shared)?
+            }
+            (Some(alt_id), Some(version)) => {
+                let pick = Pick { alt_id, version };
+                let row = self.owned(&pick)?;
+                if row.line != line_id {
+                    return Err(Invalid("An alternative cannot change its target"));
+                }
+                if shared && !row.shared {
+                    self.capacity(&line_id, true)?;
+                }
+                // Keep the original kind and source revision even if the
+                // source has moved, changed or been removed since creation.
+                self.db.execute(
+                    "UPDATE alternates SET wording=?3,note=?4,shared=?5,version=version+1,
+                     updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER))
+                     WHERE project_id=?1 AND alt_id=?2",
+                    params![self.id, pick.alt_id, text, note, shared],
+                )?;
+                if !shared && row.shared {
+                    self.db.execute(
+                        "DELETE FROM alternate_pins WHERE project_id=?1 AND alt_id=?2 AND principal<>?3",
+                        params![self.id,pick.alt_id,self.owner])?;
+                }
+                self.bump(shared || row.shared)?;
+                pick.alt_id
+            }
+            _ => return Err(Invalid("Expected both alternative ID and version")),
+        };
+        self.item(&key)
+    }
+
+    pub(super) fn delete(&self, pick: Pick) -> Result<Value> {
+        let row = self.owned(&pick)?;
+        self.db.execute(
+            "DELETE FROM alternates WHERE project_id=?1 AND alt_id=?2",
+            params![self.id, pick.alt_id],
+        )?;
+        self.bump(row.shared)?;
+        Ok(Value::Null)
+    }
+
+    pub(super) fn prefer(&self, input: Prefer) -> Result<Value> {
+        let Prefer {
+            line_id,
+            alt_id,
+            version,
+        } = input;
+        valid_id(&line_id)?;
+        let changed = match (alt_id, version) {
+            (Value::Null, None) => self.db.execute(
+                "DELETE FROM alternate_pins WHERE project_id=?1 AND principal=?2 AND line_id=?3",
+                params![self.id, self.owner, line_id],
+            )?,
+            (Value::String(alt_id), Some(version)) => {
+                let pick = Pick { alt_id, version };
+                if self.candidate(&pick)?.line != line_id {
+                    return Err(Invalid("Alternative belongs to a different line"));
+                }
+                self.db.execute(
+                    "INSERT INTO alternate_pins(project_id,principal,line_id,alt_id)
+                     VALUES(?1,?2,?3,?4)
+                     ON CONFLICT(project_id,principal,line_id) DO UPDATE SET alt_id=excluded.alt_id
+                     WHERE alt_id<>excluded.alt_id",
+                    params![self.id, self.owner, line_id, pick.alt_id],
+                )?
+            }
+            _ => return Err(Invalid("Expected a versioned alternative or null")),
+        };
+        if changed > 0 {
+            self.bump(false)?;
+        }
+        Ok(Value::Null)
+    }
+}

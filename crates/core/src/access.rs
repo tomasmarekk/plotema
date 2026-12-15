@@ -3,7 +3,8 @@
 use crate::{
     Caller,
     Error::{Conflict, Forbidden, Invalid, MissingAsset, NotFound},
-    Result, Store, assets, card_order, editions, parse, project_media, recording, story_tests,
+    Result, Store, alternates, assets, card_order, editions, parse, project_media, recording,
+    story_tests,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -466,6 +467,7 @@ impl Store {
             action if recording::handles(action) || editions::handles(action) => false,
             action if story_tests::handles(action) => false,
             action if card_order::handles(action) => false,
+            action if alternates::handles(action) => false,
             _ => return Err(Forbidden),
         };
         let reference = if work { &payload["project"] } else { &payload };
@@ -549,6 +551,7 @@ impl Store {
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}
+            action if alternates::handles(action) && access != Access::Reviewer => {}
             action
                 if (recording::handles(action) || editions::handles(action))
                     && access != Access::Reviewer => {}

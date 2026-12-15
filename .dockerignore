@@ -11,6 +11,10 @@
 !crates/core/Cargo.toml
 !crates/core/README.md
 !crates/core/src/access.rs
+!crates/core/src/alternates.rs
+!crates/core/src/alternates/apply.rs
+!crates/core/src/alternates/library.rs
+!crates/core/src/alternates/read.rs
 !crates/core/src/assets.rs
 !crates/core/src/bible.rs
 !crates/core/src/bible/relationship_paths.rs
@@ -89,6 +93,7 @@
 !crates/core/src/views.rs
 !crates/core/src/world.rs
 !crates/core/tests/access.rs
+!crates/core/tests/alternates.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/bookmarks.rs
 !crates/core/tests/build_cli.rs

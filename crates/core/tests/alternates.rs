@@ -1,0 +1,651 @@
+use plotema_core::{Account, Role, Store};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+fn id() -> Value {
+    json!({"id":"film"})
+}
+
+fn project() -> Value {
+    json!({
+    "id":"film","title":"Harbor","updatedAt":0,"revision":0,
+    "characters":[{"id":"a","name":"Oak","color":"#121212","description":""}],
+    "scenes":[
+        {"id":"port","title":"Port","heading":"","synopsis":"","notes":"","status":"final",
+         "blocks":[
+            {"id":"intro","kind":"action","speaker":"","text":"Fog."},
+            {"id":"cue","kind":"parenthetical","speaker":"","text":"softly"},
+            {"id":"words","kind":"dialogue","speaker":"a","text":"We're late.",
+             "timing":{"durationMs":1520},"meta":{"voice":"recorded","assignee":"Writer","translations":{
+                "fr":{"status":"final","text":"En retard."},"de":{"status":"draft","text":"Spät."}}}},
+            {"id":"fade","kind":"transition","speaker":"","text":"CUT TO:"}],
+         "choices":[{"id":"go","label":"Sail","target":"sea","condition":"wind","effect":"departed",
+            "translations":{"fr":{"status":"final","text":"Partir"}}}]},
+        {"id":"sea","title":"Sea","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]}
+    ]})
+}
+
+fn setup() -> Store {
+    let mut store = Store::open(":memory:").unwrap();
+    store.call("save", json!({"project":project()})).unwrap();
+    store
+}
+
+fn input(line: &str, text: &str, shared: bool) -> Value {
+    json!({"id":"film","lineId":line,"text":text,"note":"Private context","shared":shared,"revision":1})
+}
+
+fn update(item: &Value, text: &str, shared: bool) -> Value {
+    let mut request = input(item["lineId"].as_str().unwrap(), text, shared);
+    request["altId"] = item["altId"].clone();
+    request["version"] = item["version"].clone();
+    request
+}
+
+fn notice(item: &Value) -> Value {
+    json!({"id":"film","altId":item["altId"],"version":item["version"]})
+}
+
+fn pin(item: &Value) -> Value {
+    let mut request = notice(item);
+    request["lineId"] = item["lineId"].clone();
+    request
+}
+
+fn batch(revision: i64, items: &[&Value]) -> Value {
+    let picks: Vec<_> = items
+        .iter()
+        .map(|item| json!({"altId":item["altId"],"version":item["version"]}))
+        .collect();
+    json!({"id":"film","revision":revision,"picks":picks})
+}
+
+fn create(store: &mut Store, line: &str, text: &str) -> Value {
+    store
+        .call("alternateSave", input(line, text, false))
+        .unwrap()
+}
+
+fn page(store: &mut Store, line: &str) -> Value {
+    store
+        .call("alternatePage", json!({"id":"film","lineId":line}))
+        .unwrap()["items"]
+        .clone()
+}
+
+fn check(store: &mut Store, action: &str, request: Value, code: &str) {
+    assert_eq!(
+        store.call(action, request).unwrap_err().code(),
+        code,
+        "{action}"
+    );
+}
+
+#[test]
+fn one_revision_for_all_kinds_preserves_other_content_and_the_discarded_wording() {
+    let mut store = setup();
+    let alternatives: Vec<_> = [
+        ("intro", "action", "Rain."),
+        ("cue", "parenthetical", "loudly"),
+        ("words", "dialogue", "We're early."),
+        ("fade", "transition", "DISSOLVE TO:"),
+        ("go", "choices", ""),
+    ]
+    .into_iter()
+    .map(|(line, kind, words)| {
+        let proposal = create(&mut store, line, words);
+        assert_eq!(proposal["author"], json!({"kind":"desktop"}));
+        assert_eq!(proposal["kind"], kind);
+        assert_eq!(proposal["owned"], true);
+        assert_eq!(proposal["version"], 1);
+        assert_eq!(proposal["revision"], 1);
+        assert!(proposal["updatedAt"].as_i64().unwrap() > 0);
+        proposal
+    })
+    .collect();
+    let picks: Vec<_> = alternatives.iter().collect();
+    assert_eq!(
+        store
+            .call("history", id())
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let result = store.call("alternateApply", batch(1, &picks)).unwrap();
+    assert_eq!(result["revision"], 2);
+    let scene = &result["scenes"][0];
+    assert_eq!(scene["status"], "final");
+    let row = &scene["blocks"][2];
+    assert_eq!(row["text"], "We're early.");
+    assert_eq!(row["timing"]["durationMs"], 1520);
+    assert_eq!(row["speaker"], "a");
+    assert_eq!(row["meta"]["assignee"], "Writer");
+    assert_eq!(row["meta"]["status"], "review");
+    assert_eq!(row["meta"]["voice"], "pickup");
+    assert_eq!(row["meta"]["translations"]["fr"]["status"], "review");
+    assert_eq!(row["meta"]["translations"]["de"]["status"], "draft");
+    let choice = &scene["choices"][0];
+    assert_eq!(choice["label"], "");
+    assert_eq!(choice["effect"], "departed");
+    assert_eq!(choice["target"], "sea");
+    assert_eq!(choice["translations"]["fr"]["status"], "review");
+    for item in &alternatives {
+        let rows = page(&mut store, item["lineId"].as_str().unwrap());
+        let rows = rows.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(item));
+        assert!(
+            rows.iter()
+                .any(|r| r["text"] == item["baseText"] && r["shared"] == false && r["note"] == "")
+        );
+    }
+    let history = store
+        .call(
+            "lineHistory",
+            json!({"id":"film","revision":2,"lineId":"go"}),
+        )
+        .unwrap();
+    assert_eq!(history["entries"][0]["line"]["text"], "");
+    assert_eq!(history["entries"][1]["line"]["text"], "Sail");
+    let exported = store
+        .call("export", json!({"project":result,"format":"json"}))
+        .unwrap();
+    for hidden in ["alternates", "Private context", "We're late."] {
+        assert!(!exported.as_str().unwrap().contains(hidden));
+    }
+    let restored = store
+        .call(
+            "restore",
+            json!({"id":"film","revision":2,"fromRevision":1}),
+        )
+        .unwrap();
+    assert_eq!(restored["scenes"], project()["scenes"]);
+    assert_eq!(page(&mut store, "go").as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn cue_only_rechecks_following_dialogue_and_unchanged_replacement_is_rejected() {
+    let mut store = setup();
+    let cue = create(&mut store, "cue", "firmly");
+    let empty = create(&mut store, "go", "Sail");
+    check(
+        &mut store,
+        "alternateApply",
+        batch(1, &[&cue, &empty]),
+        "invalid",
+    );
+    assert_eq!(page(&mut store, "cue"), json!([cue]));
+    let result = store.call("alternateApply", batch(1, &[&cue])).unwrap();
+    assert_eq!(result["scenes"][0]["blocks"][2]["meta"]["voice"], "pickup");
+    assert_eq!(result["scenes"][0]["blocks"][2]["meta"]["status"], "review");
+    assert_eq!(
+        result["scenes"][0]["blocks"][2]["meta"]["translations"]["fr"]["status"],
+        "review"
+    );
+    assert_eq!(
+        result["scenes"][0]["choices"],
+        project()["scenes"][0]["choices"]
+    );
+    check(&mut store, "alternateApply", batch(2, &[&cue]), "invalid");
+}
+
+#[test]
+fn stable_target_moves_between_scenes_and_keeps_its_original_revision_and_wording() {
+    let mut store = setup();
+    let proposal = create(&mut store, "words", "Stay.");
+    let mut current = store.call("get", id()).unwrap();
+    let mut line = current["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .remove(2);
+    line["text"] = json!("Wait.");
+    current["scenes"][1]["blocks"] = json!([line]);
+    store.call("save", json!({"project":current})).unwrap();
+    let mut request = update(&proposal, "Leave.", false);
+    check(&mut store, "alternateSave", request.clone(), "conflict");
+    request["revision"] = json!(2);
+    let edited = store.call("alternateSave", request).unwrap();
+    assert_eq!(edited["revision"], 1);
+    assert_eq!(edited["version"], 2);
+    assert_eq!(edited["baseText"], "We're late.");
+    check(
+        &mut store,
+        "alternateApply",
+        batch(1, &[&edited]),
+        "conflict",
+    );
+    let saved = store.call("alternateApply", batch(2, &[&edited])).unwrap();
+    assert_eq!(saved["scenes"][1]["blocks"][0]["text"], "Leave.");
+    assert!(
+        page(&mut store, "words")
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["revision"] == 2 && v["text"] == "Wait.")
+    );
+}
+
+#[test]
+fn missing_and_retyped_targets_do_not_cause_partial_writes() {
+    for removed in [true, false] {
+        let mut store = setup();
+        let first = create(&mut store, "intro", "Warm.");
+        let other = create(&mut store, "fade", "Cut.");
+        let mut project = store.call("get", id()).unwrap();
+        if removed {
+            project["scenes"][0]["blocks"].as_array_mut().unwrap().pop();
+        } else {
+            project["scenes"][0]["blocks"][3]["kind"] = json!("action");
+        }
+        let current = store.call("save", json!({"project":project})).unwrap();
+        let before = store.call("alternatePage", id()).unwrap();
+        check(
+            &mut store,
+            "alternateApply",
+            batch(2, &[&first, &other]),
+            "invalid",
+        );
+        assert_eq!(store.call("get", id()).unwrap(), current);
+        assert_eq!(store.call("alternatePage", id()).unwrap(), before);
+        store.call("alternateDelete", notice(&other)).unwrap();
+        assert_eq!(page(&mut store, "fade"), json!([]));
+    }
+}
+
+fn users() -> [Account; 4] {
+    [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+        ("editor", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: "André".into(),
+    })
+}
+
+#[test]
+fn visibility_versions_and_personal_preference_never_leak_even_to_other_editors() {
+    let mut store = setup();
+    let [admin, writer, reader, editor] = &users();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        store.workspace_call(Some(actor), action, payload)
+    };
+    let own = call(
+        writer,
+        "alternateSave",
+        input("words", "Into the mist", false),
+    )
+    .unwrap();
+    let hidden = call(editor, "alternateIndex", id()).unwrap();
+    assert_eq!(hidden, json!({"head":1,"version":0,"lines":[]}));
+    assert_eq!(
+        call(admin, "alternatePage", id()).unwrap()["items"],
+        json!([])
+    );
+    assert_eq!(
+        call(editor, "alternateDelete", notice(&own))
+            .unwrap_err()
+            .code(),
+        "alternateConflict"
+    );
+    let public = call(writer, "alternateSave", update(&own, "Public", true)).unwrap();
+    assert_eq!(
+        public["author"],
+        json!({"kind":"account","username":"writer","displayName":"André"})
+    );
+    assert_eq!(
+        call(editor, "alternateDelete", notice(&public))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    assert_eq!(
+        call(editor, "alternateSave", update(&public, "Other", false))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    let editor_before = call(editor, "alternatePage", id()).unwrap();
+    assert_eq!(editor_before["items"][0]["owned"], false);
+    call(writer, "alternatePrefer", pin(&public)).unwrap();
+    assert_eq!(call(editor, "alternatePage", id()).unwrap(), editor_before);
+    call(editor, "alternatePrefer", pin(&public)).unwrap();
+    let index = call(editor, "alternateIndex", id()).unwrap();
+    assert_eq!(
+        index["lines"][0],
+        json!({"kind":"dialogue","lineId":"words","count":1,"mine":0,"shared":1,"preferred":public["altId"]})
+    );
+    let private = call(
+        writer,
+        "alternateSave",
+        update(&public, "Private again", false),
+    )
+    .unwrap();
+    assert_eq!(
+        call(editor, "alternateIndex", id()).unwrap()["lines"],
+        json!([])
+    );
+    assert_eq!(
+        call(editor, "alternateApply", batch(1, &[&public]))
+            .unwrap_err()
+            .code(),
+        "alternateConflict"
+    );
+    assert_eq!(
+        call(
+            editor,
+            "alternatePage",
+            json!({"id":"film","version":index["version"]})
+        )
+        .unwrap_err()
+        .code(),
+        "alternateConflict"
+    );
+    let again = call(
+        writer,
+        "alternateSave",
+        update(&private, "Shared again", true),
+    )
+    .unwrap();
+    assert_eq!(again["preferred"], true);
+    assert_eq!(
+        call(editor, "alternatePage", id()).unwrap()["items"][0]["preferred"],
+        false
+    );
+    assert_eq!(
+        call(editor, "alternateIndex", id()).unwrap()["lines"][0]["preferred"],
+        Value::Null
+    );
+    call(editor, "alternatePrefer", pin(&again)).unwrap();
+    call(writer, "alternateDelete", notice(&again)).unwrap();
+    assert_eq!(
+        call(editor, "alternateIndex", id()).unwrap()["lines"],
+        json!([])
+    );
+    for action in [
+        "alternateIndex",
+        "alternatePage",
+        "alternateSave",
+        "alternateDelete",
+        "alternatePrefer",
+        "alternateApply",
+    ] {
+        assert_eq!(call(reader, action, id()).unwrap_err().code(), "forbidden");
+    }
+}
+
+#[test]
+fn managed_editor_applies_without_taking_ownership_and_keeps_old_text_privately() {
+    let mut store = Store::open(":memory:").unwrap();
+    let users = users();
+    let [admin, writer, reader, editor] = &users;
+    store.enable_project_access().unwrap();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        store.managed_call(actor, &users, action, payload)
+    };
+    call(writer, "save", json!({"project":project()})).unwrap();
+    let grant = |version, access| {
+        json!({"id":"film","version":version,"owner":"writer","members":[
+            {"username":"reader","access":"reviewer"},{"username":"editor","access":access}
+        ]})
+    };
+    call(writer, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let shared = call(writer, "alternateSave", input("go", "Leave port.", true)).unwrap();
+    let saved = call(editor, "alternateApply", batch(1, &[&shared])).unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(saved["scenes"][0]["choices"][0]["label"], "Leave port.");
+    let rows = call(editor, "alternatePage", id()).unwrap();
+    let old = rows["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["owned"] == true)
+        .unwrap();
+    assert_eq!(old["author"]["username"], "editor");
+    assert_eq!(old["shared"], false);
+    assert_eq!(old["text"], "Sail");
+    assert_eq!(
+        call(writer, "alternatePage", id()).unwrap()["items"],
+        json!([shared])
+    );
+    assert_eq!(
+        call(admin, "alternateIndex", id()).unwrap()["lines"][0]["count"],
+        1
+    );
+    let log = call(editor, "history", id()).unwrap();
+    assert_eq!(log[0]["author"]["username"], "editor");
+    call(writer, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for actor in [editor, reader] {
+        for action in [
+            "alternateIndex",
+            "alternatePage",
+            "alternateSave",
+            "alternateDelete",
+            "alternatePrefer",
+            "alternateApply",
+        ] {
+            assert_eq!(call(actor, action, id()).unwrap_err().code(), "forbidden");
+        }
+    }
+}
+
+#[test]
+fn independent_connections_detect_stale_items_pins_and_heads_then_recover_after_archive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("studio.sqlite");
+    let mut a = Store::open(&path).unwrap();
+    a.call("save", json!({"project":project()})).unwrap();
+    let old = create(&mut a, "words", "Stay.");
+    let mut b = Store::open(&path).unwrap();
+    let updated = b.call("alternateSave", update(&old, "Go.", false)).unwrap();
+    for (action, request) in [
+        ("alternateSave", update(&old, "Wait.", false)),
+        ("alternateDelete", notice(&old)),
+        ("alternatePrefer", pin(&old)),
+        ("alternateApply", batch(1, &[&old])),
+    ] {
+        check(&mut a, action, request, "alternateConflict");
+    }
+    a.call("alternatePrefer", pin(&updated)).unwrap();
+    let saved = a.call("alternateApply", batch(1, &[&updated])).unwrap();
+    check(&mut b, "alternateApply", batch(1, &[&updated]), "conflict");
+    let archived = b
+        .call("archive", json!({"id":"film","revision":saved["revision"]}))
+        .unwrap();
+    for action in [
+        "alternateIndex",
+        "alternatePage",
+        "alternateSave",
+        "alternateDelete",
+        "alternatePrefer",
+        "alternateApply",
+    ] {
+        check(&mut a, action, id(), "not_found");
+    }
+    b.call(
+        "unarchive",
+        json!({"id":"film","revision":archived["revision"]}),
+    )
+    .unwrap();
+    assert_eq!(
+        a.call("alternateIndex", id()).unwrap()["lines"][0]["preferred"],
+        old["altId"]
+    );
+    a.call(
+        "alternatePrefer",
+        json!({"id":"film","lineId":"words","altId":null}),
+    )
+    .unwrap();
+    assert_eq!(
+        b.call("alternateIndex", id()).unwrap()["lines"][0]["preferred"],
+        Value::Null
+    );
+}
+
+#[test]
+fn index_and_pages_search_visible_wording_notes_and_authors_as_unicode_literals() {
+    let mut store = setup();
+    let actor = &users()[1];
+    let mut call =
+        |action: &str, request: Value| store.workspace_call(Some(actor), action, request).unwrap();
+    let mut request = input("intro", "ÎLE [o]", false);
+    request["note"] = json!("To revisit");
+    let alt = call("alternateSave", request);
+    call("alternateSave", input("intro", "Morning", false));
+    call("alternatePrefer", pin(&alt));
+    for (query, expected) in [
+        ("îLe", 1),
+        ("[o]", 1),
+        (".*", 0),
+        ("FOG.", 0),
+        ("VISIT", 1),
+        ("ANDRÉ", 2),
+        ("writer", 2),
+        ("  ", 2),
+    ] {
+        let input = json!({"id":"film","query":query});
+        let index = call("alternateIndex", input.clone());
+        let page = call("alternatePage", input);
+        assert_eq!(page["items"].as_array().unwrap().len(), expected, "{query}");
+        if expected > 0 {
+            assert_eq!(index["lines"][0]["count"], expected);
+        } else {
+            assert_eq!(index["lines"], json!([]));
+        }
+    }
+    let index = call("alternateIndex", json!({"id":"film","query":"morning"}));
+    assert!(index["lines"][0]["preferred"].is_null());
+}
+
+#[test]
+fn malformed_targets_limits_and_exhausted_retention_space_roll_back_the_batch() {
+    let mut store = setup();
+    let mut malformed = input("go", "Plan", false);
+    malformed["owned"] = json!(true);
+    check(&mut store, "alternateSave", malformed, "invalid");
+    check(
+        &mut store,
+        "alternateSave",
+        input("absent", "Plan", false),
+        "invalid",
+    );
+    check(
+        &mut store,
+        "alternateSave",
+        input("go", "A\0B", false),
+        "invalid",
+    );
+    check(
+        &mut store,
+        "alternateSave",
+        input("intro", &"x".repeat(65_537), false),
+        "alternateLimit",
+    );
+    let mut too_long = input("go", "Try", false);
+    too_long["note"] = json!("🪶".repeat(2001));
+    check(&mut store, "alternateSave", too_long, "alternateLimit");
+    let first = create(&mut store, "intro", "Warm.");
+    let pick = create(&mut store, "go", "Leave");
+    check(&mut store, "alternateApply", batch(1, &[]), "invalid");
+    check(
+        &mut store,
+        "alternateApply",
+        batch(1, &[&pick, &pick]),
+        "invalid",
+    );
+    check(
+        &mut store,
+        "alternateApply",
+        batch(1, &[&pick; 257]),
+        "alternateLimit",
+    );
+    check(
+        &mut store,
+        "alternatePrefer",
+        json!({"id":"film","lineId":"go"}),
+        "invalid",
+    );
+    check(
+        &mut store,
+        "alternatePrefer",
+        json!({"id":"film","lineId":"go","altId":pick["altId"]}),
+        "invalid",
+    );
+    for i in 1..64 {
+        create(&mut store, "go", &format!("Choice {i}"));
+    }
+    check(
+        &mut store,
+        "alternateSave",
+        input("go", "More", false),
+        "alternateLimit",
+    );
+    let before = store.call("alternateIndex", id()).unwrap();
+    check(
+        &mut store,
+        "alternateApply",
+        batch(1, &[&first, &pick]),
+        "alternateLimit",
+    );
+    assert_eq!(store.call("alternateIndex", id()).unwrap(), before);
+    assert_eq!(store.call("get", id()).unwrap()["revision"], 1);
+}
+
+#[test]
+fn an_existing_private_copy_with_its_note_and_pin_is_reused() {
+    let mut store = setup();
+    let old = create(&mut store, "go", "Sail");
+    store.call("alternatePrefer", pin(&old)).unwrap();
+    let proposal = create(&mut store, "go", "Wait");
+    store
+        .call("alternateApply", batch(1, &[&proposal]))
+        .unwrap();
+    let result = page(&mut store, "go");
+    let rows = result.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let retained = rows.iter().find(|r| r["altId"] == old["altId"]).unwrap();
+    assert_eq!(retained["preferred"], true);
+    assert_eq!(retained["note"], old["note"]);
+}
+
+#[test]
+fn cursor_and_byte_budget_work_for_multiple_lines_and_page_version_rejects_later_edits() {
+    let mut store = setup();
+    let mut expected = BTreeSet::new();
+    for n in 0..107 {
+        let alt = create(
+            &mut store,
+            if n % 2 == 0 { "intro" } else { "go" },
+            &format!("Line {n}"),
+        );
+        expected.insert(alt["altId"].as_str().unwrap().to_owned());
+    }
+    let first = store.call("alternatePage", id()).unwrap();
+    assert_eq!(first["items"].as_array().unwrap().len(), 100);
+    let next = json!({"id":"film","after":first["nextAfter"],"version":first["version"]});
+    let last = store.call("alternatePage", next.clone()).unwrap();
+    assert!(last.get("nextAfter").is_none());
+    let keys = first["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(last["items"].as_array().unwrap())
+        .map(|r| r["altId"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(keys, expected.into_iter().collect::<Vec<_>>());
+    for _ in 0..10 {
+        create(&mut store, "words", &"\"".repeat(65_536));
+    }
+    let limited = store
+        .call("alternatePage", json!({"id":"film","lineId":"words"}))
+        .unwrap();
+    assert!(limited["items"].as_array().unwrap().len() < 10);
+    assert!(limited["nextAfter"].is_string());
+    assert!(limited.to_string().len() < 1024 * 1024);
+    check(&mut store, "alternatePage", next, "alternateConflict");
+}

@@ -1,8 +1,40 @@
 import { expect } from "@playwright/test"
 import { exampleId } from "../src/example"
+import type { Project } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({ trace: "off", video: "off", screenshot: "off" })
+
+test("reviewers see the earlier scene and prompt in a conditional choice", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await expect(page.locator(".scene-title")).toHaveText("The Night Watch")
+  const origin = new URL(page.url()).origin
+  async function request(action: string, payload: object): Promise<Project> {
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: { username: users.editor.username, action, payload },
+    })
+    expect(response.status(), action).toBe(200)
+    return response.json()
+  }
+  const project = await request("get", { id: exampleId })
+  const [first, second] = project.scenes[0].choices
+  second.prior = { mode: "all", tests: [{ choice: first.id, taken: false }] }
+  await request("save", { project })
+  const reviewer = await browser.newPage()
+  try {
+    await signIn(reviewer, "reviewer")
+    const rule = reviewer.locator('[id="review-choice-' + second.id + '"] small').first()
+    await expect(rule).toContainText(project.scenes[0].title + " · " + first.label)
+    await expect(rule).not.toContainText(first.id)
+  } finally {
+    await reviewer.close()
+  }
+})
 
 test("a named reviewer comments on a scene and an editor replies and resolves the thread", async ({
   signIn,

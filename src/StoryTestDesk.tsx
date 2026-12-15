@@ -139,7 +139,8 @@ export function StoryTests({ project, selected, select, launch, go, edit }: Prop
     [action, ask] = useState<Selection>(),
     [exporting, request] = useState<StoryTest[]>()
   const [detail, show] = useState(!!selected)
-  const index = useMemo(() => testIndex(project), [project])
+  const fallback = t("continue")
+  const index = useMemo(() => testIndex(project, fallback), [project, fallback])
   const reference = useMemo(
     () => ({ id: project.id, revision: project.revision }),
     [project.id, project.revision],

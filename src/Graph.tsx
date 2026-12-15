@@ -560,6 +560,7 @@ function ScopedGraph(props: Props) {
         <SceneGraph
           key={mapKey}
           {...props}
+          rules={rules}
           layoutKey={mapKey}
           slice={foldedSlice}
           folded={map.nodes}
@@ -575,6 +576,7 @@ function ScopedGraph(props: Props) {
         <SceneGraph
           key={key}
           {...props}
+          rules={rules}
           layoutKey={key}
           slice={slice}
           nav={nav}
@@ -752,6 +754,7 @@ function ScopedGraph(props: Props) {
 
 function SceneGraph({
   project,
+  rules,
   selected,
   select,
   open,
@@ -768,6 +771,7 @@ function SceneGraph({
   inspect,
 }: Props & {
   layoutKey: string
+  rules: (choice: Choice) => ReturnType<typeof choiceLabels>
   folded?: Map<string, GroupNode>
   slice: Slice
   nav: ReactNode
@@ -776,7 +780,6 @@ function SceneGraph({
 }) {
   const t = useT(),
     labels = useGraphLabels()
-  const vars = useMemo(() => variableIndex(project.variables), [project.variables])
   const [positions, place] = useState(() => {
     try {
       return parsePositions(localStorage.getItem(key))
@@ -1342,7 +1345,7 @@ function SceneGraph({
                         />
                       )}
                       {s.choices.map((c) => {
-                        const { condition, effect } = choiceLabels(c, vars, t)
+                        const { condition, effect } = rules(c)
                         const destination = slice.lookup.get(c.target)
                         const external = destination && !byId.has(c.target)
                         const target = destination?.scene.title ?? c.target

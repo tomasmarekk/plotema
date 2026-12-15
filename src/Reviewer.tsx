@@ -36,7 +36,7 @@ import { readingBlocks } from "./reading"
 import { readingRows } from "./DualRow"
 import { sceneAnchor } from "./reviewModel"
 import { ReviewPanel } from "./ReviewPanel"
-import { choiceLabels, variableIndex } from "./stateModel"
+import { choiceLabels, choiceNames, variableIndex } from "./stateModel"
 import { Icon, Menu, Popup } from "./ui"
 import { unsentText, useReviews, type ReviewTarget } from "./useReviews"
 import "./reviewer.css"
@@ -393,6 +393,11 @@ function ReviewDesk({
   const variables = useMemo(() => variableIndex(project.variables), [project.variables])
   const index = order.get(target.sceneId) ?? 0
   const scene = scenes[index]
+  const fallback = t("continue")
+  const names = useMemo(
+    () => (scene.choices.some((c) => c.prior) ? choiceNames(project, () => fallback) : undefined),
+    [project, scene, fallback],
+  )
   const blocks = useMemo(() => readingBlocks(scene.blocks), [scene])
   const reviews = useReviews({
     onAccess,
@@ -623,7 +628,7 @@ function ReviewDesk({
                   <h2>{t("choices")}</h2>
                   {scene.choices.map((choice, i) => {
                     const next = order.get(choice.target)
-                    const { condition, effect } = choiceLabels(choice, variables, t)
+                    const { condition, effect } = choiceLabels(choice, variables, t, names)
                     return (
                       <section
                         key={choice.id}

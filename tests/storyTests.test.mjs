@@ -17,6 +17,15 @@ import {
 
 const project = example()
 const index = testIndex(project)
+test("the test path names prior prompts and uses the interface fallback for an unlabeled choice", () => {
+  const story = example()
+  const [first, second] = story.scenes[0].choices
+  second.prior = { mode: "all", tests: [{ choice: first.id, taken: true }] }
+  const label = testIndex(story).names.get(first.id)
+  assert.equal(label, "The Night Watch · Answer the call")
+  first.label = ""
+  assert.equal(testIndex(story, "Go on").names.get(first.id), "The Night Watch · Go on")
+})
 test("journal differences resolve stage names independently of choices and outcome tokens", () => {
   const withGoals = testIndex({
     ...project,

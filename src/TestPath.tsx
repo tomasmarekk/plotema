@@ -257,7 +257,7 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
             {(id, i) => {
               const scene = index.scenes.get(id)
               const choice = index.choices.get(route.path[i])
-              const labels = choice && choiceLabels(choice.choice, index.variables, t)
+              const labels = choice && choiceLabels(choice.choice, index.variables, t, index.names)
               const accessible = i <= count
               const step = t("qaStep") + " " + i
               return (

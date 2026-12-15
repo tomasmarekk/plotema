@@ -63,6 +63,14 @@ async function submit(page: Page, form: Locator, action = "Save") {
   await page.keyboard.press("Control+s")
 }
 
+test("a map node explains a prerequisite by scene and prompt", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await setup(page, true)
+  await page.getByRole("tab", { name: "Story map", exact: true }).first().click()
+  const choice = page.locator(".graph-choice").filter({ hasText: follow }).first()
+  await expect(choice).toHaveAccessibleName(/Harbour office · Ask about the wreck/)
+})
+
 test("ask once, return to the hub and unlock a follow-up while preserving the flag and variable rules", async ({
   page,
   signIn,

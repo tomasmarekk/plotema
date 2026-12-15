@@ -1,6 +1,6 @@
 import type { Key, Translate } from "./i18n"
 import type { Choice, Project, Scene } from "./model"
-import { validValue, valueLabel, variableIndex } from "./stateModel.ts"
+import { choiceNames, validValue, valueLabel, variableIndex } from "./stateModel.ts"
 
 export type TestRoute = {
   start: string
@@ -78,7 +78,7 @@ export function customStart({ route }: StoryTest) {
   return !!(route.start || route.initial.length || Object.keys(route.initialValues).length)
 }
 
-export function testIndex(project: Project) {
+export function testIndex(project: Project, fallback = "Continue") {
   const scenes = new Map<string, { scene: Scene; index: number }>()
   const choices = new Map<string, { scene: Scene; choice: Choice }>()
   project.scenes.forEach((scene, index) => {
@@ -94,6 +94,9 @@ export function testIndex(project: Project) {
   return {
     scenes,
     choices,
+    names: project.scenes.some((s) => s.choices.some((c) => c.prior))
+      ? choiceNames(project, () => fallback)
+      : undefined,
     variables: variableIndex(project.variables),
     objectives,
     stages,

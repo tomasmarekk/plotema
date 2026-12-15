@@ -19,6 +19,11 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `cardApply` | `id`, `revision`, complete `order` | Saved project in the new editorial order |
 | `bookmarkList` | `id` | The current editor's `{revision,version,folders,items}` |
 | `bookmarkSave` | `id`, `revision`, `version`, `folders`, `items` | Updated collection without a new script revision |
+| `collectionList` | `id` | Personal and shared [scene collection](#scene-collections) summaries |
+| `collectionRead` | `id`, `viewId` | One summary with its `settings` |
+| `collectionSave` | `id`, `viewId`, `version`, `name`, `shared`, `settings` | Saved collection with its new version and settings |
+| `collectionDelete` | `id`, `viewId`, `version` | `null` |
+| `collectionPreview` | `id`, `revision`, `settings` | `{revision,ids}` in outline order |
 | `cardPlanList` | `id` | Personal and shared plan summaries, ordered by name |
 | `cardPlanGet` | `id`, `planId` | Plan summary plus its complete `order` |
 | `cardPlanSave` | `id`, `revision`, `order`, `name`, `shared`, plus `planId` and `version` for updates | Saved plan including its new version |
@@ -104,6 +109,39 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Scene collections
+
+Editors can save a list of scenes or the criteria for selecting them. Each collection belongs to one project and one login. The desktop, shared password and individual accounts have separate identities. Shared collections are readable by other project editors. Collection changes leave the screenplay revision untouched. Workspace backups include collections.
+
+Each summary includes `viewId`, `name`, `author`, `shared`, `canEdit` and `version`. Create a collection with an unused ID and version zero. For updates or deletion use the creator's identity and the last returned version. A successful save increments the version. On `conflict`, refresh the list and compare the latest collection before saving again. Deleted IDs remain retired. Names are unique per creator within a project after trimming and lowercasing. Use 1–64 characters on one line. Each editor can own 128 collections per project. Up to 64 per project can be shared.
+
+A fixed list uses `{"mode":"list","ids":["arrival","departure"]}`. Supply 1–10,000 distinct scene IDs. Previews skip unavailable IDs and return matches in the current outline order. Omitted scenes can be selected explicitly.
+
+For a filter, pass all the following fields in `settings`.
+
+```json
+{
+  "mode": "filter",
+  "storyline": "",
+  "character": "lee",
+  "partner": "vera",
+  "role": "exchange",
+  "location": "",
+  "status": null,
+  "query": "",
+  "omitted": false
+}
+```
+
+All conditions apply to the scene. An empty ID disables that condition. A storyline matches direct links and beats. Location uses the scene's location ID. Status accepts `null`, `draft`, `review` or `final`. Set `omitted` to true to include omitted scenes. The query accepts up to 256 characters without control characters. The core trims and lowercases it before substring matching against titles, headings, synopses, block text and choice labels.
+
+- `present` includes explicit scene and shot cast, speakers and listeners. Speech and listening require nonblank dialogue.
+- `speaks` and `listens` require the corresponding credit on at least one line. A character can meet both conditions.
+- `silent` requires presence and no spoken lines in that scene.
+- `exchange` requires one line with the two characters as speaker and listener in either direction.
+
+Without a character, use `present` and an empty partner. A partner must differ from the character. It is required for `exchange`. For other roles a specified partner only needs to be present. Pass the current saved revision to `collectionPreview` and refresh the project on `conflict`. The client can keep the returned IDs stable for an editing session and request a new preview when the user reopens the selection.
 
 ## Editor bookmarks
 

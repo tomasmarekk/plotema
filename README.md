@@ -114,6 +114,21 @@ In either multi-scene view, use the bar arrows or **Alt+Page Up** and **Alt+Page
 
 These preferences apply across projects on this device. Resume saves only scene and paragraph IDs and selection positions locally for each project and named account. People sharing a login and browser profile share that position. Resume follows a moved paragraph by ID. If you delete it, the selection is lost. Turning resume off clears the current project’s saved position. The open tab can still remember the scene.
 
+## Revising a selection of scenes
+
+Use **View → Scene collections** to read and edit scenes together in outline order. You can also start from **Script view**, a character sheet or a storyline. The last two fill in the character or storyline for you.
+
+To check how a relationship changes, choose a **Character**, set **Also present** to the second character and select **Direct dialogue** under **Participation**. Each result contains at least one line addressed from one character to the other. The preview shows an excerpt and the total dialogue count for the selected scenes.
+
+- **By criteria** combines all the conditions. A storyline includes its linked scenes and scenes reached through its beats. You can narrow the results by linked location or scene status. Omitted scenes are excluded by default.
+- **Find in scenes** searches titles, headings, synopses, paragraph text and choice labels. A match can occur anywhere in the scene, including outside a dialogue between the selected characters.
+- **By hand** starts with the matching scenes. Check or uncheck any scene, including omitted scenes. Use **Show selected only** to review your list. Your picks stay selected across result pages. Changing the criteria starts a new hand selection the next time you switch.
+- **Save collection** saves the criteria or the scene IDs to the workspace. Collections start out personal. Choose **Share with project editors** to let others open and copy one. Only the creating account can change or delete it. People who share a login share its personal collections. Workspace backups include collections. Project exports omit them.
+
+Choose a result's arrow to start there. **Open collection** starts on the current scene when possible, otherwise on the first result. You edit the original scenes, with their original numbers, undo history and links. **Alt+Page Up** and **Alt+Page Down** step through the selection. Gaps show the number of skipped scenes. **Show neighboring scenes** adds one editable scene on either side of each result for context.
+
+The selection stays stable while you write, even if you remove a search term. Open the collection again from the bar to refresh the results. **Leave collection** restores your previous script view. Jumping directly to a scene outside the current selection and its visible neighbors also ends the collection. Playback still follows the project's choices.
+
 ## Completing names and scene headings
 
 In **Script**, type the first few letters of a name, place or phrase. For example, type `Mar` in **The Last Signal**, press the down arrow to highlight **Mara Vale**, then press Enter or Tab to insert the name. You can also click or tap a result. Escape closes the list. Until you highlight an automatic suggestion, Enter and Tab keep their usual script actions.

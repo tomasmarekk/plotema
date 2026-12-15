@@ -53,7 +53,7 @@ fn project(id: &str) -> Value {
 #[test]
 fn live_managed_snapshot_round_trips_permissions_reviews_and_archives() {
     let dir = tempfile::tempdir().unwrap();
-    let original = dir.path().join("Žlutý most.sqlite3");
+    let original = dir.path().join("Opening 🎵.sqlite3");
     let archive = dir.path().join("Unreleased chapter.plotema-backup");
     let recovered = dir.path().join("Restored ジ.sqlite3");
     let mut store = Store::open(&original).unwrap();

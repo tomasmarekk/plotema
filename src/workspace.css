@@ -530,7 +530,7 @@ button.project-select {
   height: 24px;
   border-radius: 5px;
 }
-.inspector .incoming button {
+.inspector .incoming > button {
   width: 100%;
   justify-content: flex-start;
   font-size: 12px;

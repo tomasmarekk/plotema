@@ -164,6 +164,9 @@
 !src/Branches.tsx
 !src/BuildReport.tsx
 !src/CaptureTest.tsx
+!src/CardForms.tsx
+!src/CardPlans.tsx
+!src/CardWall.tsx
 !src/Cast.tsx
 !src/CastInspector.tsx
 !src/CastPortrait.tsx
@@ -220,6 +223,7 @@
 !src/RuleEditor.tsx
 !src/RuntimeStrings.tsx
 !src/RuntimeTest.tsx
+!src/SceneCards.tsx
 !src/SceneTiming.tsx
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
@@ -251,6 +255,9 @@
 !src/assets.css
 !src/branches.css
 !src/captureTest.css
+!src/cardModel.ts
+!src/cardWall.css
+!src/cards.css
 !src/cast.css
 !src/castModel.ts
 !src/checks.css
@@ -399,6 +406,8 @@
 !tests/reviews.test.mjs
 !tests/runtimeText.test.mjs
 !tests/scale.spec.ts
+!tests/sceneCards.spec.ts
+!tests/sceneCards.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
 !tests/source.test.mjs

@@ -4,6 +4,7 @@ import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
+import type { Order } from "./cardModel"
 import type { RestoreText } from "./historyModel"
 
 export async function initialProject(): Promise<Project | null> {
@@ -136,7 +137,7 @@ export function useWorkspace(
     })()
     return pending.current
   }
-  // Both commands check the expected head inside their transaction. Treat the
+  // These commands check the expected head inside their transaction. Treat the
   // resulting revision as a single undo step without another autosave.
   function applyRecording(sessionId: string, version: number, revision: number, lineIds: string[]) {
     return applyRevision("recordingApply", revision, { sessionId, version, lineIds })
@@ -144,8 +145,10 @@ export function useWorkspace(
   const restoreText: RestoreText = (revision, lineId, fromRevision, locale) =>
     applyRevision("restoreText", revision, { lineId, fromRevision, locale: locale || undefined })
 
+  const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
+
   async function applyRevision(
-    action: "recordingApply" | "restoreText",
+    action: "recordingApply" | "restoreText" | "cardApply",
     revision: number,
     data: Record<string, unknown>,
   ) {
@@ -220,6 +223,7 @@ export function useWorkspace(
     change,
     applyMerge,
     applyRecording,
+    applyOrder,
     restoreText,
     undo,
     canUndo: !!past.current.length,

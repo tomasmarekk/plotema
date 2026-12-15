@@ -1,3 +1,4 @@
+import { Windowed } from "./Windowed"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
 import { useContext } from "react"
@@ -555,6 +556,10 @@ export function Inspector({
 }: ScriptProps) {
   const t = useT()
   const path = useScenePath(project, scene)
+  const incoming = useMemo(
+    () => project.scenes.filter((s) => s.choices.some((c) => c.target === scene.id)),
+    [project.scenes, scene.id],
+  )
   const cast = project.characters.filter(
     (c) =>
       scene.castIds?.includes(c.id) ||
@@ -743,17 +748,15 @@ export function Inspector({
       </section>
       <section className="incoming">
         <h3>{t("incoming")}</h3>
-        {project.scenes
-          .filter((s) => s.choices.some((c) => c.target === scene.id))
-          .map((s) => (
+        <Windowed key={scene.id} items={incoming} size={20} label={t("incoming")}>
+          {(s) => (
             <Button variant="ghost" key={s.id} onPress={() => go(s.id)}>
               <Link2 />
               {s.title}
             </Button>
-          ))}
-        {!project.scenes.some((s) => s.choices.some((c) => c.target === scene.id)) && (
-          <small>{t(sceneStart(project) === scene.id ? "start" : "none")}</small>
-        )}
+          )}
+        </Windowed>
+        {!incoming.length && <small>{t(sceneStart(project) === scene.id ? "start" : "none")}</small>}
       </section>
       <WorldReferences kind="scene" id={scene.id} key={scene.id} />
       <section className="scene-resource">

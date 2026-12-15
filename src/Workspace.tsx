@@ -26,6 +26,7 @@ import {
 import { Button, Spinner } from "@heroui/react"
 import {
   Target,
+  Columns3,
   AudioLines,
   PackageOpen,
   CalendarRange,
@@ -94,6 +95,7 @@ const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Loc
 const Cast = lazy(() => import("./Cast").then((m) => ({ default: m.Cast })))
 const Objectives = lazy(() => import("./ObjectiveDesk").then((m) => ({ default: m.ObjectiveDesk })))
 const Chronology = lazy(() => import("./Chronology").then((m) => ({ default: m.Chronology })))
+const SceneCards = lazy(() => import("./SceneCards").then((m) => ({ default: m.SceneCards })))
 const Storylines = lazy(() => import("./Storylines").then((m) => ({ default: m.Storylines })))
 import { Bar, Diagnostics, Properties, Resize } from "./Panels"
 import { Outline } from "./OutlinePanel"
@@ -198,7 +200,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
   const [recordingDirty, markRecording] = useState(false)
   const [leaveRecording, confirmLeave] = useState<() => void>()
+  const cardGuard = useRef<((finish: () => void) => boolean) | null>(null)
   function protectRecording(next: () => void) {
+    if (cardGuard.current?.(next)) return true
     if (!recordingDirty) return false
     confirmLeave(() => next)
     return true
@@ -220,6 +224,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     flush,
     restoreText,
     applyRecording,
+    applyOrder,
     applyMerge,
     error,
     state,
@@ -545,6 +550,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "world":
       case "variables":
       case "structure":
+      case "cards":
       case "script":
       case "map":
       case "dialogue":
@@ -886,6 +892,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("script"),
         item("structure"),
+        item("cards", <Columns3 />),
         item("map"),
         item("variables"),
         item("dialogue"),
@@ -1110,6 +1117,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               tabs={[
                 ["script", <FileText />],
                 ["structure", <FolderTree />],
+                ["cards", <Columns3 />],
                 ["storylines", <Layers3 />],
                 ["chronology", <CalendarRange />],
                 ["map", <Workflow />],
@@ -1249,6 +1257,13 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   <SceneTiming
                     {...{ project, scene, selected, choose, go, change }}
                     suspended={!!dialog || !!playing || busy || reading !== undefined || !!issue}
+                  />
+                ) : page === "cards" ? (
+                  <SceneCards
+                    {...{ project, scene, choose, go, change, flush }}
+                    saved={state === "saved"}
+                    guard={cardGuard}
+                    apply={applyOrder}
                   />
                 ) : page === "structure" ? (
                   <Outline key={jumpTo?.serial} {...hierarchy} wide choose={choose} />

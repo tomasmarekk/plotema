@@ -297,6 +297,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "cards"
   | "objectives"
   | "storyTests"
   | "delivery"

@@ -130,6 +130,7 @@
 !crates/core/src/references/targets.rs
 !crates/core/src/report.rs
 !crates/core/src/response_model.rs
+!crates/core/src/review_copy.rs
 !crates/core/src/reviews.rs
 !crates/core/src/reviews/suggestion.rs
 !crates/core/src/runtime.rs
@@ -149,6 +150,7 @@
 !crates/core/src/search/name_matcher.rs
 !crates/core/src/search/scan.rs
 !crates/core/src/sides.rs
+!crates/core/src/spreadsheet.rs
 !crates/core/src/storage.rs
 !crates/core/src/story_tests.rs
 !crates/core/src/storyboard.rs

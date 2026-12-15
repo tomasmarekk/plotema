@@ -32,6 +32,7 @@ mod report;
 mod reviews;
 mod runtime;
 mod screenplay;
+mod script_range;
 mod search;
 mod storage;
 mod story_tests;
@@ -222,6 +223,7 @@ impl Store {
             | "alternateApply"
             | "pasteApply"
             | "castMergeApply"
+            | "rangeApply"
             | "cardApply"
             | "cardPlanSave"
             | "cardPlanDelete"
@@ -270,6 +272,10 @@ impl Store {
             "castMergePreview" | "castMergeApply" => {
                 self.cast_merge(parse(payload)?, action == "castMergeApply", caller)
             }
+            "rangePreview" | "rangeApply" => {
+                self.script_range(parse(payload)?, action == "rangeApply", caller)
+            }
+            "passageExport" => self.passage_export(parse(payload)?),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

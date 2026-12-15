@@ -23,7 +23,7 @@ use std::collections::HashSet;
 pub(super) const SCENES: usize = 1_000;
 pub(super) const CUES: usize = 500;
 pub(super) const BLOCKS: usize = 10_000;
-const INPUT_BYTES: usize = 1024 * 1024;
+pub(super) const INPUT_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -76,7 +76,7 @@ impl Issues {
     }
 }
 
-fn valid_text(text: &str) -> bool {
+pub(super) fn valid_text(text: &str) -> bool {
     !text
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))

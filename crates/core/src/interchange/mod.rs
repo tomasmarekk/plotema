@@ -3,6 +3,7 @@
 mod fdx;
 mod fountain;
 pub(crate) mod html;
+pub(crate) mod passage;
 mod paste;
 pub mod translations;
 

@@ -188,6 +188,67 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     Ok(())
 }
 
+// A standalone parenthetical at the end of a selection must not reveal a
+// speaker from the following, unselected paragraph.
+pub(super) fn block_cue(scene: &Scene, index: usize, end: usize) -> &str {
+    if index + 1 == end {
+        &scene.blocks[index].speaker
+    } else {
+        cue(scene, index)
+    }
+}
+
+pub(super) fn write_blocks(
+    out: &mut String,
+    scene: &Scene,
+    names: &Names,
+    selection: Option<std::ops::Range<usize>>,
+) -> Result<()> {
+    let passage = selection.is_some();
+    let range = selection.unwrap_or(0..scene.blocks.len());
+    let end = range.end;
+    let mut current = None;
+    for index in range {
+        let block = &scene.blocks[index];
+        if block.page_break_before {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str("===\n");
+            current = None;
+        }
+        let speaker = matches!(block.kind, Kind::Dialogue | Kind::Parenthetical)
+            .then(|| block_cue(scene, index, end));
+        if (speaker.is_none() || speaker != current) && !out.is_empty() {
+            out.push('\n');
+        }
+        if let Some(id) = speaker
+            && current != speaker
+        {
+            // An empty forced cue preserves unassigned dialogue during paste.
+            let name = names
+                .get(id)
+                .copied()
+                .unwrap_or(if passage { "" } else { "UNKNOWN" });
+            writeln!(out, "@{name}").unwrap();
+        }
+        current = speaker;
+        match block.kind {
+            Kind::Action => writeln!(out, "!{}", block.text),
+            Kind::Dialogue => writeln!(out, "{}", block.text.replace("\n\n", "\n  \n")),
+            Kind::Parenthetical => writeln!(out, "{}", parenthetical(&block.text)),
+            Kind::Transition => writeln!(out, ">{}", block.text),
+        }
+        .unwrap();
+        if passage {
+            passage::check_output(out)?;
+        } else {
+            check_size(out)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn write(
     project: &Project,
     names: &Names,
@@ -228,31 +289,7 @@ pub(super) fn write(
         if scene.omitted {
             continue;
         }
-        let mut current = None;
-        for (index, block) in scene.blocks.iter().enumerate() {
-            if block.page_break_before {
-                out.push_str("\n===\n");
-                current = None;
-            }
-            if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
-                let speaker = cue(scene, index);
-                if current != Some(speaker) {
-                    let name = names.get(speaker).copied().unwrap_or("UNKNOWN");
-                    writeln!(out, "\n@{name}").unwrap();
-                }
-                current = Some(speaker);
-            } else {
-                current = None;
-            }
-            match block.kind {
-                Kind::Action => writeln!(out, "\n!{}", block.text),
-                Kind::Dialogue => writeln!(out, "{}", block.text.replace("\n\n", "\n  \n")),
-                Kind::Parenthetical => writeln!(out, "{}", parenthetical(&block.text)),
-                Kind::Transition => writeln!(out, "\n>{}", block.text),
-            }
-            .unwrap();
-            check_size(&out)?;
-        }
+        write_blocks(&mut out, scene, names, None)?;
         for choice in &scene.choices {
             if let Some(note) = choice_note(
                 choice,

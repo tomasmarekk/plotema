@@ -15,7 +15,7 @@ const HOUR: i64 = 3_600_000;
 const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const LIMIT: &str = "Subtitle export exceeds 16 MiB";
 
-#[derive(Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Timing {
     #[serde(skip_serializing_if = "Option::is_none")]

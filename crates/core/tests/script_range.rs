@@ -1,0 +1,560 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use plotema_core::{Account, Role, Store};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const PREVIEW: &str = "rangePreview";
+const APPLY: &str = "rangeApply";
+
+fn call(db: &mut Store, action: &str, payload: Value) -> Value {
+    db.call(action, payload)
+        .unwrap_or_else(|error| panic!("{action}: {error}"))
+}
+
+fn script() -> Value {
+    json!({"id":"p","revision":0,"title":"Signals","updatedAt":0,
+        "characters":[
+            {"id":"a","name":"Ari","color":"#012345","description":""},
+            {"id":"b","name":"Bo","color":"#123456","description":""}],
+        "lineFields":[{"id":"tone","kind":"text","name":"Tone"}],
+        "outline":[{"type":"scene","id":"s"},{"type":"scene","id":"t"},{"type":"scene","id":"e"}],
+        "scenes":[
+            {"id":"s","title":"Departure","heading":"","synopsis":"","notes":"","status":"final",
+                "productionNumber":"01","blocks":[
+                    {"id":"first","kind":"parenthetical","text":"(quietly)","speaker":""},
+                    {"id":"line","kind":"dialogue","text":"Ready?","speaker":"a","pageBreakBefore":true,
+                        "meta":{"listener":"b","voice":"recorded","assignee":"Pat","direction":"Short",
+                            "tags":"check","values":{"tone":"Eager"},
+                            "translations":{"de":{"text":"Bereit?","status":"final"},"es":{"text":"Listo?","status":"review"}}}},
+                    {"id":"second","kind":"parenthetical","text":"(shouting)","speaker":""},
+                    {"id":"reply","kind":"dialogue","text":"Go!","speaker":"b","meta":{"voice":"pickup"}},
+                    {"id":"cut","kind":"transition","text":"FADE OUT","speaker":""}],
+                "shots":[{"id":"sh","title":"","framing":"","movement":"","lens":"","setup":"",
+                    "minutes":1,"notes":"","castIds":[],"panels":[{"id":"pn","action":"","durationMs":500,"lineId":"line"}]}],
+                "choices":[{"id":"go","label":"Depart","condition":"","effect":"","target":"t"}]},
+            {"id":"t","title":"Arrival","heading":"","synopsis":"","notes":"","status":"draft","choices":[],
+                "blocks":[{"id":"third","kind":"parenthetical","text":"(firmly)","speaker":""},
+                    {"id":"end","kind":"dialogue","speaker":"b","text":"Arrived.",
+                        "meta":{"voice":"pending","status":"final","translations":{"de":{"text":"Da.","status":"final"}}}}]},
+            {"id":"e","title":"Epilogue","heading":"","synopsis":"","notes":"","status":"draft","choices":[],"blocks":[]}],
+        "facts":[{"id":"f","title":"Signal","initial":[],"notes":"","events":[
+            {"id":"ev","kind":"learn","characterId":"b","blockId":"line"},
+            {"id":"confirm","kind":"knows","characterId":"b","blockId":"end"}]}],
+        "elements":[{"id":"prop","name":"Helmet","category":"Props","owner":"","notes":"","status":"active"}],
+        "breakdown":[{"id":"tag1","elementId":"prop","notes":"","quantity":1,
+                "anchor":{"sceneId":"s","blockId":"line","start":0,"quote":"Ready"}},
+            {"id":"tag2","elementId":"prop","notes":"","quantity":1,"anchor":{"sceneId":"s"}}]
+    })
+}
+
+fn setup() -> Store {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut project = script();
+    let mut clip = call(
+        &mut db,
+        "putAsset",
+        json!({"mime":"audio/wav","base64":STANDARD.encode(b"RIFF0000WAVE1")}),
+    );
+    clip["id"] = json!("voice");
+    clip["name"] = json!("Guide");
+    clip["description"] = json!("");
+    project["assets"] = json!([clip]);
+    project["scenes"][0]["blocks"][1]["timing"] =
+        json!({"durationMs":800,"gapMs":-12,"audioId":"voice","offsetMs":120});
+    call(&mut db, "save", json!({"project":project}));
+    db
+}
+
+fn edit(action: &str, ids: &[&str], target: Option<&str>, before: Option<&str>) -> Value {
+    let mut value = json!({"id":"p","revision":1,"sceneId":"s","blockIds":ids,"action":action});
+    if let Some(target) = target {
+        value["destination"] = json!({"sceneId":target});
+        if let Some(before) = before {
+            value["destination"]["beforeId"] = json!(before);
+        }
+    }
+    value
+}
+
+fn head(db: &mut Store) -> Value {
+    call(db, "get", json!({"id":"p"}))
+}
+
+fn confirmed(db: &mut Store, mut req: Value) -> Value {
+    let before = head(db);
+    assert_eq!(db.call(APPLY, req.clone()).unwrap_err().code(), "invalid");
+    assert_eq!(head(db), before);
+    req["acknowledge"] = json!(true);
+    call(db, APPLY, req)
+}
+
+fn ids(project: &Value, index: usize) -> Vec<&str> {
+    project["scenes"][index]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn move_across_scenes_preserves_ids_and_attachments_and_checks_all_three_edges() {
+    let mut db = setup();
+    let before = head(&mut db);
+    let req = edit("move", &["line", "second"], Some("t"), Some("end"));
+    let preview = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(
+        preview,
+        json!({"index":1,"requiresConfirmation":true,
+        "affectedIds":["reply","line","end"],
+        "impact":{"dialogue":1,"translations":2,"audio":1,"recorded":1,
+            "panels":1,"breakdown":1,"knowledge":1,"reviews":3,"pickups":1,"translationReviews":2}})
+    );
+    let after = confirmed(&mut db, req);
+    assert_eq!(after["revision"], 2);
+    assert_eq!(ids(&after, 0), ["first", "reply", "cut"]);
+    assert_eq!(ids(&after, 1), ["third", "line", "second", "end"]);
+    let moved = &after["scenes"][1]["blocks"][1];
+    let old = &before["scenes"][0]["blocks"][1];
+    for field in ["timing", "text", "pageBreakBefore", "speaker", "kind"] {
+        assert_eq!(moved[field], old[field]);
+    }
+    for field in ["assignee", "tags", "listener", "values", "direction"] {
+        assert_eq!(moved["meta"][field], old["meta"][field]);
+    }
+    assert_eq!(moved["meta"]["voice"], "pickup");
+    assert_eq!(moved["meta"]["status"], "review");
+    assert_eq!(moved["meta"]["translations"]["de"]["status"], "review");
+    assert_eq!(after["scenes"][0]["blocks"][1]["meta"]["status"], "review");
+    assert_eq!(
+        after["scenes"][1]["blocks"][3]["meta"]["translations"]["de"]["status"],
+        "review"
+    );
+    assert_eq!(after["scenes"][0]["shots"], before["scenes"][0]["shots"]);
+    assert_eq!(
+        after["scenes"][0]["choices"],
+        before["scenes"][0]["choices"]
+    );
+    assert_eq!(after["facts"], before["facts"]);
+    assert_eq!(
+        after["breakdown"][0]["anchor"],
+        json!({"sceneId":"t","blockId":"line","start":0,"quote":"Ready"})
+    );
+    assert_eq!(after["breakdown"][1], before["breakdown"][1]);
+    let check = call(&mut db, "breakdownCheck", json!({"project":after}));
+    assert_eq!(check["rows"][0]["sceneId"], "t");
+    assert_eq!(check["rows"][0]["state"], "exact");
+    let history = call(
+        &mut db,
+        "lineHistory",
+        json!({"id":"p","lineId":"line","revision":2}),
+    );
+    assert_eq!(history["entries"][0]["line"]["sceneId"], "t");
+    assert!(
+        history["entries"][0]["changes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("moved"))
+    );
+    assert_eq!(
+        call(&mut db, "history", json!({"id":"p"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let restored = call(
+        &mut db,
+        "restore",
+        json!({"id":"p","revision":2,"fromRevision":1}),
+    );
+    assert_eq!(restored["revision"], 3);
+    for field in ["scenes", "outline", "facts", "breakdown", "assets"] {
+        assert_eq!(restored[field], before[field]);
+    }
+}
+
+#[test]
+fn duplicates_are_independent_drafts_without_takes_assignments_or_external_anchors() {
+    let mut db = setup();
+    let before = head(&mut db);
+    let req = edit("duplicate", &["first", "line"], Some("e"), None);
+    let preview = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(call(&mut db, PREVIEW, req.clone()), preview);
+    assert_eq!(preview["index"], 0);
+    assert_eq!(preview["requiresConfirmation"], false);
+    assert_eq!(preview["affectedIds"], json!([]));
+    assert_eq!(preview["impact"]["panels"], 1);
+    assert_eq!(preview["impact"]["audio"], 1);
+    let p = call(&mut db, APPLY, req);
+    for i in [0, 1] {
+        assert_eq!(p["scenes"][i], before["scenes"][i]);
+    }
+    for field in ["facts", "assets", "breakdown"] {
+        assert_eq!(p[field], before[field]);
+    }
+    let originals = ids(&before, 0);
+    let copies = ids(&p, 2);
+    assert_eq!(copies.len(), 2);
+    assert_ne!(copies[0], copies[1]);
+    for id in copies {
+        assert!(!originals.contains(&id));
+        assert!(!Uuid::parse_str(id).unwrap().is_nil());
+    }
+    let b = &p["scenes"][2]["blocks"][1];
+    assert_eq!(b["text"], "Ready?");
+    assert_eq!(b["speaker"], "a");
+    assert_eq!(b["pageBreakBefore"], true);
+    assert_eq!(b["timing"], json!({"durationMs":800,"gapMs":-12}));
+    assert_eq!(
+        b["meta"],
+        json!({"status":"draft","voice":"pending","direction":"Short",
+        "tags":"check","listener":"b","values":{"tone":"Eager"},
+        "translations":{"de":{"text":"Bereit?","status":"draft"},"es":{"text":"Listo?","status":"draft"}}})
+    );
+}
+
+#[test]
+fn deletion_detaches_knowledge_and_keeps_repairable_anchors() {
+    let mut db = setup();
+    let before = head(&mut db);
+    let req = edit(
+        "delete",
+        &["first", "line", "second", "reply", "cut"],
+        None,
+        None,
+    );
+    let preview = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(preview["index"], 0);
+    assert_eq!(preview["affectedIds"], json!([]));
+    assert_eq!(preview["requiresConfirmation"], true);
+    let p = confirmed(&mut db, req);
+    assert_eq!(p["scenes"][0]["blocks"], json!([]));
+    assert_eq!(p["scenes"][0]["shots"], before["scenes"][0]["shots"]);
+    assert_eq!(p["scenes"][0]["choices"], before["scenes"][0]["choices"]);
+    assert_eq!(p["breakdown"], before["breakdown"]);
+    assert_eq!(
+        p["facts"][0]["events"][0],
+        json!({"id":"ev","kind":"learn","characterId":"b"})
+    );
+    assert_eq!(p["facts"][0]["events"][1], before["facts"][0]["events"][1]);
+    let check = call(&mut db, "breakdownCheck", json!({"project":p}));
+    assert_eq!(check["rows"][0]["state"], "missing");
+    let restored = call(
+        &mut db,
+        "restore",
+        json!({"id":"p","revision":2,"fromRevision":1}),
+    );
+    assert_eq!(restored["facts"], before["facts"]);
+    assert_eq!(restored["scenes"], before["scenes"]);
+}
+
+#[test]
+fn applying_moves_in_both_directions_uses_the_index_in_the_result() {
+    let mut db = setup();
+    let before = head(&mut db);
+    for (revision, before_id, index, expected) in [
+        (
+            1,
+            Some("cut"),
+            2,
+            vec!["second", "reply", "first", "line", "cut"],
+        ),
+        (2, None, 3, vec!["second", "reply", "cut", "first", "line"]),
+        (
+            3,
+            Some("second"),
+            0,
+            vec!["first", "line", "second", "reply", "cut"],
+        ),
+    ] {
+        let mut req = edit("move", &["first", "line"], Some("s"), before_id);
+        req["revision"] = json!(revision);
+        let plan = call(&mut db, PREVIEW, req.clone());
+        assert_eq!(plan["index"], index);
+        assert_eq!(plan["requiresConfirmation"], false);
+        assert_eq!(plan["affectedIds"], json!([]));
+        let saved = call(&mut db, APPLY, req);
+        assert_eq!(ids(&saved, 0), expected);
+        assert_eq!(
+            saved["scenes"][0]["blocks"][index + 1],
+            before["scenes"][0]["blocks"][1]
+        );
+    }
+}
+
+#[test]
+fn empty_destination_retains_inherited_status_and_only_breaking_panels_needs_confirmation() {
+    let mut db = setup();
+    let before = head(&mut db);
+    let req = edit(
+        "move",
+        &["first", "line", "second", "reply", "cut"],
+        Some("e"),
+        None,
+    );
+    let plan = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(plan["affectedIds"], json!([]));
+    assert_eq!(plan["requiresConfirmation"], true);
+    let p = confirmed(&mut db, req);
+    assert_eq!(p["scenes"][0]["blocks"], json!([]));
+    assert_eq!(ids(&p, 2), ids(&before, 0));
+    let line = &p["scenes"][2]["blocks"][1];
+    assert_eq!(line["meta"]["status"], "final");
+    assert_eq!(line["meta"]["voice"], "recorded");
+    assert_eq!(
+        line["meta"]["translations"],
+        before["scenes"][0]["blocks"][1]["meta"]["translations"]
+    );
+
+    let mut input = script();
+    input["scenes"][0]["status"] = json!("draft");
+    input["scenes"][2]["status"] = json!("final");
+    input["scenes"][0]["shots"] = json!([]);
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "save", json!({"project":input}));
+    let req = edit("move", &["first", "line"], Some("e"), None);
+    let p = call(&mut db, APPLY, req);
+    assert_eq!(p["scenes"][2]["blocks"][1]["meta"]["status"], "draft");
+}
+
+#[test]
+fn insertions_inside_the_copy_and_cuts_check_the_final_neighbor_only() {
+    let mut db = setup();
+    let req = edit("duplicate", &["first", "line"], Some("s"), Some("line"));
+    let plan = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(plan["index"], 1);
+    assert_eq!(plan["affectedIds"], json!(["line"]));
+    assert_eq!(plan["requiresConfirmation"], true);
+    let p = confirmed(&mut db, req);
+    let rows = &p["scenes"][0]["blocks"];
+    assert_eq!(rows[2]["meta"]["voice"], "pending");
+    assert_eq!(rows[3]["id"], "line");
+    assert_eq!(rows[3]["meta"]["voice"], "pickup");
+
+    let mut db = setup();
+    let req = edit("delete", &["first"], None, None);
+    let plan = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(plan["affectedIds"], json!(["line"]));
+    let p = confirmed(&mut db, req);
+    assert_eq!(p["scenes"][0]["blocks"][0]["meta"]["status"], "review");
+    assert_eq!(p["scenes"][0]["blocks"][0]["meta"]["voice"], "pickup");
+
+    let mut db = setup();
+    let req = edit("duplicate", &["first"], Some("s"), Some("line"));
+    let plan = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(plan["affectedIds"], json!([]));
+    assert_eq!(plan["requiresConfirmation"], false);
+    let p = call(&mut db, APPLY, req);
+    assert_eq!(p["scenes"][0]["blocks"][2]["meta"]["voice"], "recorded");
+}
+
+#[test]
+fn a_changed_cue_is_reported_even_when_no_signoff_is_revoked() {
+    for (meta, required) in [
+        (json!({}), false),
+        (json!({"voice":"recorded"}), true),
+        (json!({"status":"final"}), true),
+        (
+            json!({"translations":{"fr":{"status":"final","text":"Oui"}}}),
+            true,
+        ),
+    ] {
+        let mut p = script();
+        p["scenes"][1]["blocks"][1]["meta"] = meta;
+        let mut db = Store::open(":memory:").unwrap();
+        call(&mut db, "save", json!({"project":p}));
+        let req = edit("move", &["cut"], Some("t"), Some("end"));
+        let preview = call(&mut db, PREVIEW, req.clone());
+        assert_eq!(preview["affectedIds"], json!(["end"]));
+        assert_eq!(preview["requiresConfirmation"], required);
+        if required {
+            confirmed(&mut db, req);
+        } else {
+            call(&mut db, APPLY, req);
+        }
+    }
+}
+
+#[test]
+fn moving_or_copying_between_omitted_and_included_scenes_requires_acknowledgement() {
+    for action in ["move", "duplicate"] {
+        for omitted in [0, 2] {
+            let mut p = script();
+            p["scenes"][omitted]["omitted"] = json!(true);
+            p["scenes"][omitted]["productionNumber"] = json!("09A");
+            let mut db = Store::open(":memory:").unwrap();
+            call(&mut db, "save", json!({"project":p}));
+            let req = edit(action, &["cut"], Some("e"), None);
+            let preview = call(&mut db, PREVIEW, req.clone());
+            assert_eq!(preview["requiresConfirmation"], true);
+            let saved = confirmed(&mut db, req);
+            assert_eq!(saved["scenes"][omitted]["omitted"], true);
+            assert_eq!(saved["scenes"][2]["blocks"][0]["kind"], "transition");
+        }
+    }
+}
+
+#[test]
+fn rejects_fabricated_selections_no_ops_wrong_scenes_and_inconsistent_destinations() {
+    let mut db = setup();
+    let before = head(&mut db);
+    let mut fake = edit("move", &["cut"], Some("e"), None);
+    fake["project"] = before.clone();
+    let mut bad = edit("move", &["line"], Some("e"), None);
+    bad["destination"]["index"] = json!(1);
+    let mut wrong = edit("move", &["line"], Some("e"), None);
+    wrong["sceneId"] = json!("unknown");
+    for req in [
+        fake,
+        bad,
+        wrong,
+        edit("move", &["line"], None, None),
+        edit("delete", &["line"], Some("t"), None),
+        edit("duplicate", &["cut"], None, None),
+        edit("duplicate", &["cut"], Some("t"), Some("cut")),
+        edit("move", &["line"], Some("unknown"), None),
+        edit("move", &["first", "line"], Some("s"), Some("first")),
+        edit("move", &["first", "line"], Some("s"), Some("line")),
+        edit("move", &["first", "line"], Some("s"), Some("second")),
+        edit("move", &["reply", "cut"], Some("s"), None),
+        edit("delete", &[], None, None),
+        edit("delete", &["go"], None, None),
+        edit("delete", &["cut", "third"], None, None),
+        edit("delete", &["line", "line"], None, None),
+        edit("delete", &["line", "reply"], None, None),
+        edit("delete", &["line", "first"], None, None),
+    ] {
+        for action in [PREVIEW, APPLY] {
+            assert_eq!(
+                db.call(action, req.clone()).unwrap_err().code(),
+                "invalid",
+                "{req}"
+            );
+        }
+    }
+    assert_eq!(head(&mut db), before);
+}
+
+#[test]
+fn concurrent_changes_and_archival_reject_stale_operations_without_an_extra_revision() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("editing.db");
+    let mut first = Store::open(&path).unwrap();
+    let mut second = Store::open(&path).unwrap();
+    let mut p = call(&mut first, "save", json!({"project":script()}));
+    let mut req = edit("move", &["cut"], Some("e"), None);
+    call(&mut first, PREVIEW, req.clone());
+    p["scenes"][0]["blocks"][4]["text"] = json!("Other edit");
+    let newer = call(&mut second, "save", json!({"project":p}));
+    for action in [PREVIEW, APPLY] {
+        assert_eq!(
+            first.call(action, req.clone()).unwrap_err().code(),
+            "conflict"
+        );
+    }
+    assert_eq!(head(&mut first), newer);
+    call(&mut second, "archive", json!({"id":"p","revision":2}));
+    req["revision"] = json!(3);
+    for action in [PREVIEW, APPLY] {
+        assert_eq!(
+            first.call(action, req.clone()).unwrap_err().code(),
+            "not_found"
+        );
+    }
+}
+
+#[test]
+fn active_project_editor_access_is_required_for_both_calls() {
+    let mut db = setup();
+    let req = edit("move", &["cut"], Some("e"), None);
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Editor", Role::Editor),
+        ("Viewer", Role::Editor),
+        ("Reader", Role::Reviewer),
+        ("Outside", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    for action in [PREVIEW, APPLY] {
+        assert_eq!(
+            db.workspace_call(Some(&accounts[3]), action, req.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    db.enable_project_access().unwrap();
+    let acl = json!({"id":"p","owner":null,"version":0,"members":[
+        {"username":"Editor","access":"editor"},{"username":"Viewer","access":"reviewer"},
+        {"username":"Reader","access":"reviewer"}]});
+    db.managed_call(&accounts[0], &accounts, "updateProjectAccess", acl)
+        .unwrap();
+    for action in [PREVIEW, APPLY] {
+        for actor in &accounts[2..] {
+            assert_eq!(
+                db.managed_call(actor, &accounts, action, req.clone())
+                    .unwrap_err()
+                    .code(),
+                "forbidden",
+                "{action} {}",
+                actor.username
+            );
+        }
+    }
+    db.managed_call(&accounts[1], &accounts, PREVIEW, req.clone())
+        .unwrap();
+    let p = db
+        .managed_call(&accounts[1], &accounts, APPLY, req.clone())
+        .unwrap();
+    assert_eq!(ids(&p, 2), ["cut"]);
+    assert_eq!(p["revision"], 2);
+    db.managed_call(
+        &accounts[0],
+        &accounts,
+        "archive",
+        json!({"id":"p","revision":2}),
+    )
+    .unwrap();
+    for action in [PREVIEW, APPLY] {
+        assert_eq!(
+            db.managed_call(&accounts[0], &accounts, action, req.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}
+
+#[test]
+fn a_whole_long_scene_can_move_but_an_oversized_duplicate_cannot_be_applied() {
+    let mut p = script();
+    let source = p["scenes"][0]["blocks"].as_array_mut().unwrap();
+    let words = "word ".repeat(80);
+    for i in 0..10_000 {
+        source.push(json!({"id":format!("extra{i}"),"kind":"action","speaker":"","text":words}));
+    }
+    let all: Vec<_> = source.iter().map(|b| b["id"].clone()).collect();
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "save", json!({"project":p}));
+    let mut req = edit("duplicate", &[], Some("e"), None);
+    req["blockIds"] = json!(all);
+    for action in [PREVIEW, APPLY] {
+        let error = db.call(action, req.clone()).unwrap_err();
+        assert_eq!(error.code(), "invalid");
+        assert!(error.to_string().contains("8 MiB"));
+    }
+    req["action"] = json!("move");
+    let plan = call(&mut db, PREVIEW, req.clone());
+    assert_eq!(plan["index"], 0);
+    assert_eq!(plan["requiresConfirmation"], true);
+    req["acknowledge"] = json!(true);
+    let saved = call(&mut db, APPLY, req);
+    assert_eq!(saved["revision"], 2);
+    assert!(ids(&saved, 0).is_empty());
+    assert_eq!(json!(ids(&saved, 2)), json!(all));
+}

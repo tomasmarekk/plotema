@@ -457,6 +457,9 @@ impl Store {
             | "pasteApply"
             | "castMergePreview"
             | "castMergeApply"
+            | "rangePreview"
+            | "rangeApply"
+            | "passageExport"
             | "lineHistory"
             | "projectSearch"
             | "projectReplace"
@@ -567,6 +570,7 @@ impl Store {
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             "castMergePreview" | "castMergeApply" if access != Access::Reviewer => {}
+            "rangePreview" | "rangeApply" | "passageExport" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}
             action if alternates::handles(action) && access != Access::Reviewer => {}

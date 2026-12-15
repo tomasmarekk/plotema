@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Button, ComboBox, Input, ListBox, Slider } from "@heroui/react"
 import {
   ArrowLeft,
@@ -135,6 +135,8 @@ export function RelationshipDesk({
 }: Props) {
   const t = useT()
   const [peer, pick] = useState(initialPeer)
+  const body = useRef<HTMLDivElement>(null)
+  const inspector = useRef<HTMLElement>(null)
   const [position, seek] = useState(sceneId)
   const [query, search] = useState("")
   const [scope, filter] = useState<Key>("relAll")
@@ -164,6 +166,7 @@ export function RelationshipDesk({
     compare(value)
   }
   function preview(link: Relationship, trail: string[]) {
+    body.current?.scrollTo(0, 0)
     if (![link.from, link.to].includes(focus.id)) select(link.from)
     pick(link.to === focus.id ? link.from : link.to)
     filter("relAll")
@@ -344,7 +347,7 @@ export function RelationshipDesk({
         </Button>
       </header>
       {!!error && <p role="alert">{failure(t, error)}</p>}
-      <div className="rel-body">
+      <div className="rel-body" ref={body}>
         {!full && (
           <aside className="rel-pairs">
             <h3 className="row">
@@ -497,7 +500,11 @@ export function RelationshipDesk({
           </div>
         </div>
         {!full && (
-          <aside className="rel-inspector" aria-label={t(paths && at ? "relCompare" : "relHistory")}>
+          <aside
+            ref={inspector}
+            className="rel-inspector"
+            aria-label={t(paths && at ? "relCompare" : "relHistory")}
+          >
             {paths && at ? (
               <>
                 <div className="rel-pinned row">
@@ -506,7 +513,17 @@ export function RelationshipDesk({
                     {t("relReturn")}
                   </Button>
                 </div>
-                <PathsView {...{ project, at, order, go, launch, show, preview }} active={route?.trail} />
+                <PathsView
+                  {...{ project, at, order, go, launch, show, preview }}
+                  active={route?.trail}
+                  onReady={() => {
+                    const scroller = body.current,
+                      panel = inspector.current
+                    if (scroller && panel && scroller.clientWidth <= 760)
+                      scroller.scrollTop +=
+                        panel.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+                  }}
+                />
               </>
             ) : selected ? (
               <RelationshipHistory

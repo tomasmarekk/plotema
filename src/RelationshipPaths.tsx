@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import { ArrowUpRight, Check, ChevronDown, LockKeyhole, Play } from "lucide-react"
 import { call } from "./api"
@@ -138,7 +138,7 @@ function Witness({
   )
 }
 
-export function PathsView(props: Props & { show: (link: Relationship) => void }) {
+export function PathsView(props: Props & { show: (link: Relationship) => void; onReady: () => void }) {
   const { at, project } = props
   const t = useT()
   const sceneId = at.scene.id
@@ -176,6 +176,9 @@ export function PathsView(props: Props & { show: (link: Relationship) => void })
     }),
     [project],
   )
+  useLayoutEffect(() => {
+    if (result) props.onReady()
+  }, [result])
   const data = result?.data
   return (
     <div className="rel-paths">

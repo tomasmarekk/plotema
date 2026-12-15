@@ -193,6 +193,7 @@
   font-size: 13px;
 }
 .rel-scrub {
+  grid-template-columns: minmax(0, 1fr);
   padding: 6px 16px 10px;
   flex: none;
   border-top: var(--hair);
@@ -626,6 +627,18 @@
   }
 }
 @container relationships (max-width:500px) {
+  .rel-controls .spacer {
+    flex: none;
+  }
+  .rel-desk [data-slot="combo-box-input-group"] input {
+    padding-right: 26px;
+  }
+  .rel-scrub > .row {
+    min-width: 0;
+  }
+  .rel-scrub > .row > button:not(.tool) {
+    max-width: 27%;
+  }
   .rel-controls .cast-search.search {
     flex-basis: 33%;
     gap: 3px;

@@ -431,6 +431,19 @@ The **Title page** tab holds credits, authors, source, draft date, contact and n
 
 Open **File → Page preview** for the whole script, or **Read → Page preview** for a group, range or playback path. Choose Letter or A4, then check **All pages**, **Title page only** or a **Page range** such as `1–3, 5`. A range uses script pages only and preserves their printed numbers. Select a scene in the preview outline, then use the pencil to open that scene in the editor. Use **Save PDF** for a searchable copy with scene bookmarks. If the embedded fonts cannot represent a character, print from a browser with a compatible local font.
 
+### Reviewing wording in Word
+
+1. Open **File → Word review** in a project you can edit. Choose the whole script, the current scene or an inclusive range by outline position. Choose A4 or US Letter and save the DOCX. Share it yourself.
+2. Ask the reader to edit inside each paragraph and keep the title, bookmarks and paragraph breaks intact. They can turn on Track Changes. Check comments and formatting in Word before deciding which changes to keep.
+3. In the same project, open **Review returned edits**, choose the returned DOCX and click **Compare wording**. Plotema reads the final wording of tracked insertions and deletions. It compares each linked paragraph with the exported revision and the current draft. The original revision must still exist in this workspace.
+4. Search the versions by text, scene or speaker. Select a result and use the up and down arrows to move between edits. **Select ready edits** adds all eligible matches across pages and keeps previous selections. **Clear selection** clears the entire batch. Nothing is selected initially.
+5. Check competing changes one at a time. A change to a speaker, listener, scene or direction can affect how an unchanged line reads. Changes to the document's cues, headings or paragraph order require individual confirmation throughout the copy. Missing links, removed lines, empty replacements and unsupported edits cannot overwrite script text.
+6. Choose **Review selection** to see all selected paragraphs, then **Apply selected edits**. Changes keep the existing line IDs and create one revision. Review affected approvals, translations and recording pickups. Use **Undo** in the script to revert the batch. If another writer saved first, **Load latest and compare** clears local undo history and the selection before comparing again.
+
+The copy contains the project title, revision, scene numbers and headings, speaker names and script paragraphs in reading order. Paired speeches appear in sequence. Omitted scenes retain only their number and an omission label. Choices, notes, profile fields, contact details, translations and media stay in the workspace.
+
+Use this workflow for wording changes. Resolve new, split, moved or merged paragraphs in the editor. Word comments and styling do not become Plotema notes or formatting. Use a smaller range for large scripts. A review file can be up to 8 MiB, with up to 32 MiB of main document XML and a 16 MiB comparison report.
+
 ### Issuing pages to cast and crew
 
 1. Open **File → Script editions → New edition**. Choose a name, color, date and paper settings. Review the saved script, then click **Issue edition** to archive the layout. The editor keeps the working script editable. Each edition covers the entire saved script and excludes the title page contact field. Nothing is sent automatically.

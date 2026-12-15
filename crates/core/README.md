@@ -31,6 +31,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `history` | `id` | Snapshots in descending revision order with title, timestamp, operation, author and optional source revision and checkpoint |
 | `checkpointCreate` | `id`, saved `revision`, `name`, optional `note`, `color` | Decorated history row. A second checkpoint for the same revision returns a conflict |
 | `lineHistory` | `id`, `lineId`, saved `revision`, optional exclusive `before` cursor | Newest changes first in `entries`, optional `nextBefore` for older entries |
+| `wordExport` | `id`, saved `revision`, inclusive one-based scene positions `first` and `last`, boolean `a4` | Base64 DOCX review copy for the requested scenes |
+| `wordPreview` | `id`, expected head `revision`, base64 DOCX `data` | Source revision and range, linked edits in source order, context changes and counts for unchanged and unlinked paragraphs |
+| `wordApply` | Preview inputs, nonempty `lineIds` and the exact subset `overrideIds` acknowledging context or wording conflicts | Rechecks both snapshots and the document, then saves all selected wording as one revision |
 | `restoreText` | `id`, expected head `revision`, `lineId`, `fromRevision`, optional `locale` | New head with the selected wording and affected approvals updated |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |

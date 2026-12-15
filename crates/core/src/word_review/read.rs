@@ -524,7 +524,7 @@ mod tests {
                 <w:bookmarkStart w:id="3" w:name="_GoBack"/><w:bookmarkEnd w:id="3"/>
                 <w:r><w:t xml:space="preserve">Try </w:t></w:r>
                 <w:del><w:r><w:delText>again</w:delText><w:t>removed</w:t></w:r></w:del>
-                <w:ins><w:r><w:rPr><w:i/></w:rPr><w:t>zítřek &amp; ☀</w:t></w:r></w:ins>
+                <w:ins><w:r><w:rPr><w:i/></w:rPr><w:t>résumé &amp; ☀</w:t></w:r></w:ins>
                 <w:r><w:br/><w:t>月</w:t><w:cr/><w:tab/><w:t>  </w:t></w:r>
                 <w:bookmarkEnd w:id="2"/>
                 <w:r><w:commentReference w:id="22"/></w:r></w:p>"#);
@@ -537,7 +537,7 @@ mod tests {
         };
         assert_eq!(context.text, "01\tTHE OFFICE");
         assert!(!context.tracked && !context.unsupported);
-        assert_eq!(changed.text, "Try zítřek & ☀\n月\n\t  ");
+        assert_eq!(changed.text, "Try résumé & ☀\n月\n\t  ");
         assert!(changed.tracked && !changed.unsupported);
         assert!(
             body(

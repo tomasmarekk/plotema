@@ -44,6 +44,7 @@ import {
 import { Icon, Menu, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import { SessionBuilder } from "./SessionBuilder"
+import { missingSpeaker } from "./sessionRecovery"
 import type { ApplyAudio } from "./wav"
 import { TakeDesk } from "./TakeDesk"
 import { VoiceUpdates, type ApplyRecording } from "./VoiceUpdates"
@@ -88,6 +89,7 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
   const request = useRef(0)
   const lock = useRef(false)
   const issues = useMemo(() => (draft ? checkReads(index, draft) : new Map()), [index, draft])
+  const needsSpeaker = !!draft && missingSpeaker(index, draft)
   const unresolved =
     !!issues.size || !draft?.plan.alias.trim() || !draft.plan.role.trim() || !draft.plan.reads.length
   const previewing = !!(preview && draft)
@@ -187,7 +189,7 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
     mark(next.plan.reads.length > 0)
   }
   async function save(copy = false) {
-    if (!draft) return
+    if (!draft || needsSpeaker) return
     const head = await flush()
     const { plan, summary, speaker } = draft
     const name =
@@ -216,7 +218,7 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
       ) {
         e.preventDefault()
         e.stopPropagation()
-        if (dirty) void run(() => save())
+        if (dirty && !needsSpeaker) void run(() => save())
       }
     }
     window.addEventListener("keydown", key, true)
@@ -308,14 +310,18 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
             )}
             <span className="spacer" />
             {draft.summary.version > 0 && (
-              <Icon label={t("recSaveAs")} disabled={busy} run={() => void run(() => save(true))}>
+              <Icon
+                label={t("recSaveAs")}
+                disabled={busy || needsSpeaker}
+                run={() => void run(() => save(true))}
+              >
                 <FilePenLine />
               </Icon>
             )}
             <Button
               size="sm"
               variant="tertiary"
-              isDisabled={busy || (!dirty && !!draft.summary.version)}
+              isDisabled={busy || needsSpeaker || (!dirty && !!draft.summary.version)}
               onPress={() => void run(() => save())}
             >
               <Save />

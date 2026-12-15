@@ -1,0 +1,52 @@
+.rec-select .rec-recovery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  padding: 12px;
+  margin-inline: -4px;
+  border: var(--hair);
+  border-radius: 9px;
+  background: var(--rec-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.rec-recovery strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 580;
+  color: var(--accent-line);
+}
+.rec-recovery svg {
+  flex: none;
+}
+.rec-recovery dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 5px 8px;
+  margin: 0 0 9px;
+}
+.rec-recovery dd {
+  margin: 0;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.rec-recovery p {
+  color: var(--secondary-text);
+  margin: 0;
+}
+.rec-recovery p .button {
+  margin-top: 5px;
+}
+.rec-select .rec-recovery .button {
+  white-space: normal;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 8px;
+  gap: 5px;
+  line-height: 1.4;
+}
+.rec-recovery > .button span {
+  min-width: 0;
+}

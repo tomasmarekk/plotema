@@ -31,6 +31,7 @@
 !crates/core/src/card_order/plans.rs
 !crates/core/src/card_report.rs
 !crates/core/src/card_report/print.rs
+!crates/core/src/cast_merge.rs
 !crates/core/src/chronology.rs
 !crates/core/src/chronology/conflicts.rs
 !crates/core/src/chronology/sheet.rs
@@ -126,6 +127,7 @@
 !crates/core/tests/build_cli.rs
 !crates/core/tests/card_order.rs
 !crates/core/tests/card_report.rs
+!crates/core/tests/cast_merge.rs
 !crates/core/tests/chronology.rs
 !crates/core/tests/continuity.rs
 !crates/core/tests/editions.rs
@@ -460,7 +462,9 @@
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
 !src/script-path.css
+!src/session-recovery.css
 !src/sessionAudio.css
+!src/sessionRecovery.ts
 !src/shot-editor.css
 !src/shotModel.ts
 !src/speaker-picker.css
@@ -587,6 +591,8 @@
 !tests/sceneCards.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
+!tests/sessionRecovery.spec.ts
+!tests/sessionRecovery.test.mjs
 !tests/shotEditor.spec.ts
 !tests/shotModel.test.mjs
 !tests/source.test.mjs

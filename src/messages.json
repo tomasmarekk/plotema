@@ -27466,6 +27466,105 @@
       "zh-CN": "交付前请检查标记的录音。",
       "ja": "納品前に警告のあるテイクを確認してください。",
       "ko": "납품 전에 표시된 테이크를 확인하세요."
+    },
+    "recSpeakerMissing": {
+      "en": "Original speaker missing",
+      "cs": "Původní mluvčí chybí",
+      "de": "Ursprüngliche Sprechrolle fehlt",
+      "es": "Falta el personaje original",
+      "fr": "Personnage d’origine introuvable",
+      "pt-BR": "Personagem original ausente",
+      "zh-CN": "原说话角色缺失",
+      "ja": "元の話者が見つかりません",
+      "ko": "기존 화자가 없습니다"
+    },
+    "recReplacement": {
+      "en": "Replacement speaker",
+      "cs": "Nový mluvčí",
+      "de": "Neue Sprechrolle",
+      "es": "Nuevo personaje",
+      "fr": "Nouveau personnage",
+      "pt-BR": "Novo personagem",
+      "zh-CN": "替代角色",
+      "ja": "新しい話者",
+      "ko": "새 화자"
+    },
+    "recRebind": {
+      "en": "Reassign speaker",
+      "cs": "Přiřadit mluvčího",
+      "de": "Sprechrolle neu zuordnen",
+      "es": "Reasignar personaje",
+      "fr": "Réattribuer le rôle",
+      "pt-BR": "Reatribuir personagem",
+      "zh-CN": "重新分配角色",
+      "ja": "話者を再割り当て",
+      "ko": "화자 재배정"
+    },
+    "recMatches": {
+      "en": "Reads for this speaker",
+      "cs": "Verze replik mluvčího",
+      "de": "Fassungen für diese Rolle",
+      "es": "Interpretaciones del personaje",
+      "fr": "Interprétations du personnage",
+      "pt-BR": "Interpretações do personagem",
+      "zh-CN": "该角色的录音项",
+      "ja": "この話者の収録項目",
+      "ko": "이 화자의 녹음 항목"
+    },
+    "recUsable": {
+      "en": "Reads ready to record",
+      "cs": "Připraveno k nahrání",
+      "de": "Aufnahmebereite Fassungen",
+      "es": "Listas para grabar",
+      "fr": "Prêtes à enregistrer",
+      "pt-BR": "Prontas para gravar",
+      "zh-CN": "可录制的条目",
+      "ja": "収録可能な項目",
+      "ko": "녹음 가능한 항목"
+    },
+    "recKeep": {
+      "en": "Keep the reads, cues and session details. Save the draft to confirm.",
+      "cs": "Verze replik, podněty k nástupu i podrobnosti relace zůstanou zachovány. Změnu potvrďte uložením konceptu.",
+      "de": "Sprechfassungen, Stichwörter und Sitzungsdetails bleiben erhalten. Speichern Sie den Entwurf zur Bestätigung.",
+      "es": "Se conservan las interpretaciones, los pies y los datos de la sesión. Guarda el borrador para confirmar.",
+      "fr": "Les interprétations, les repères et les détails de la session sont conservés. Enregistrez le brouillon pour confirmer.",
+      "pt-BR": "As interpretações, deixas e informações da sessão serão mantidas. Salve o rascunho para confirmar.",
+      "zh-CN": "保留录音项、提示和场次详情。保存草稿以确认。",
+      "ja": "収録項目、キュー、セッションの詳細は保持されます。下書きを保存して確定してください。",
+      "ko": "녹음 항목, 큐, 세션 세부 정보는 유지됩니다. 초안을 저장하여 확정하세요."
+    },
+    "recMismatch": {
+      "en": "Assign the lines to one speaker in the script, or remove incompatible reads first.",
+      "cs": "Ve scénáři přiřaďte všechny repliky jednomu mluvčímu nebo nejdřív odeberte neshodné verze replik.",
+      "de": "Ordnen Sie die Zeilen im Drehbuch einer einzigen Sprechrolle zu oder entfernen Sie zuerst unpassende Fassungen.",
+      "es": "Asigna las líneas del guion a un solo personaje o quita primero las interpretaciones incompatibles.",
+      "fr": "Dans le scénario, attribuez les répliques à un seul personnage ou retirez d’abord les interprétations incompatibles.",
+      "pt-BR": "Atribua as falas a um único personagem no roteiro ou remova primeiro as interpretações incompatíveis.",
+      "zh-CN": "请先在剧本中将台词分配给同一角色，或移除不匹配的录音项。",
+      "ja": "台本ですべてのセリフに同じ話者を割り当てるか、一致しない収録項目を先に削除してください。",
+      "ko": "대본에서 대사를 한 화자에게 배정하거나 일치하지 않는 녹음 항목을 먼저 제거하세요."
+    },
+    "recBrokenCue": {
+      "en": "Replace or clear missing cues before reassigning.",
+      "cs": "Nejdřív nahraďte nebo odeberte chybějící podněty k nástupu.",
+      "de": "Ersetzen oder entfernen Sie fehlende Stichwörter vor der Neuzuordnung.",
+      "es": "Sustituye o quita los pies que faltan antes de reasignar.",
+      "fr": "Remplacez ou retirez les repères manquants avant la réattribution.",
+      "pt-BR": "Substitua ou remova as deixas ausentes antes de reatribuir.",
+      "zh-CN": "请先替换或清除缺失的提示，再重新分配角色。",
+      "ja": "再割り当ての前に、見つからないキューを差し替えるか解除してください。",
+      "ko": "다시 배정하기 전에 누락된 큐를 교체하거나 지우세요."
+    },
+    "recRepair": {
+      "en": "Fix the remaining issues before issuing the session.",
+      "cs": "Před vydáním podkladů k relaci vyřešte zbývající problémy.",
+      "de": "Beheben Sie die übrigen Probleme vor der Freigabe der Sitzung.",
+      "es": "Resuelve los problemas pendientes antes de emitir la sesión.",
+      "fr": "Corrigez les problèmes restants avant d’éditer les extraits de la session.",
+      "pt-BR": "Resolva os problemas pendentes antes de emitir a sessão.",
+      "zh-CN": "请在签发录音场次前修复其余问题。",
+      "ja": "残りの問題を修正してからセッションを発行してください。",
+      "ko": "세션 발행 전에 남은 문제를 해결하세요."
     }
   },
   "grid": {

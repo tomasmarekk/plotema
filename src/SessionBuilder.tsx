@@ -17,9 +17,11 @@ import {
   Search,
   Settings2,
   Trash2,
+  UserRoundCheck,
   X,
 } from "lucide-react"
 import { languages, useGridLabels, useT, type Key } from "./i18n"
+import { Lookup } from "./KnowledgeEditor"
 import { move, sceneLabel } from "./model"
 import {
   addVariant,
@@ -34,8 +36,10 @@ import {
   type RecordingIndex,
   type Source,
 } from "./recordingModel"
+import { missingSpeaker, recoverDraft, replacementSpeakers } from "./sessionRecovery"
 import { Icon, Menu, Picker, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
+import "./session-recovery.css"
 
 type Props = {
   draft: Draft
@@ -161,6 +165,80 @@ function SectionTabs<T extends Key>({
   )
 }
 
+function RestoreSpeaker({
+  draft,
+  index,
+  reassign,
+  inspect,
+}: Pick<Props, "draft" | "index"> & { reassign: (d: Draft) => void; inspect: (id: string) => void }) {
+  const t = useT()
+  const [picked, pick] = useState<string>()
+  const { reads } = draft.plan
+  const roles = useMemo(() => replacementSpeakers(index, draft), [index, draft])
+  const options = useMemo(() => {
+    const items = roles.map(({ id, label, count }) => ({
+      id,
+      label,
+      detail: (reads.length ? count + " / " + reads.length + " · " : "") + id,
+    }))
+    if (!reads.length) items.unshift({ id: "*", label: t("none"), detail: "" })
+    return items
+  }, [roles, reads.length, t])
+  const suggested = !reads.length ? "*" : roles[0]?.count ? roles[0].id : ""
+  const candidate = picked && options.some((row) => row.id === picked) ? picked : suggested
+  const { matched, usable, first, reason, next } = recoverDraft(
+    index,
+    draft,
+    candidate === "*" ? "" : candidate,
+  )
+  return (
+    <section className="rec-recovery" aria-label={t("recSpeakerMissing")}>
+      <strong role="status">
+        <AlertCircle size={15} />
+        {t("recSpeakerMissing")}
+      </strong>
+      <Lookup label={t("recReplacement")} rows={options} selected={candidate} choose={pick} />
+      {!options.length && <small>{t("noCast")}</small>}
+      <div aria-live="polite">
+        {!!reads.length && (
+          <dl>
+            <dt>{t("recMatches")}</dt>
+            <dd>
+              {matched} / {reads.length}
+            </dd>
+            <dt>{t("recUsable")}</dt>
+            <dd>
+              {usable} / {reads.length}
+            </dd>
+          </dl>
+        )}
+        {reason ? (
+          <p>
+            {t(reason)}{" "}
+            <Button
+              size="sm"
+              variant="tertiary"
+              aria-label={t("recDetails") + " · " + t("recRead") + " " + (first + 1)}
+              onPress={() => inspect(reads[first].readId)}
+            >
+              {t("recRead")} {first + 1}
+              <ArrowUpRight size={13} />
+            </Button>
+          </p>
+        ) : (
+          <p>
+            {t("recKeep")} {usable < reads.length && t("recRepair")}
+          </p>
+        )}
+      </div>
+      <Button size="sm" isDisabled={!next} onPress={() => next && reassign(next)}>
+        <UserRoundCheck size={15} />
+        <span>{t("recRebind")}</span>
+      </Button>
+    </section>
+  )
+}
+
 export function SessionBuilder({ draft, index, issues, revision, change, limited, locate }: Props) {
   const t = useT(),
     l = useGridLabels()
@@ -181,6 +259,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
     read = reads[i]
   const source = read && index.blocks.get(read.lineId)
   const role = index.characters.get(speaker)
+  const recover = missingSpeaker(index, draft)
   const selected = useMemo(() => new Set(reads.map((r) => r.lineId)), [reads])
   const scopeIds = useMemo(() => (limited && only ? new Set(limited) : null), [limited, only])
   const roles = useMemo(
@@ -228,13 +307,20 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
   function update(data: Partial<Read>) {
     patch({ reads: reads.map((r) => (r === read ? { ...r, ...data } : r)) })
   }
-  function changeSpeaker(id: string) {
-    if (id === speaker) return
+  function assign(next: Draft) {
     search("")
     scope("*")
     show("recPlan")
     switchRole(undefined)
-    change({ ...draft, speaker: id, plan: { ...plan, reads: [], role: "", brief: "" } })
+    change(next)
+  }
+  function changeSpeaker(id: string) {
+    if (id !== speaker) assign({ ...draft, speaker: id, plan: { ...plan, reads: [], role: "", brief: "" } })
+  }
+  function inspect(id: string) {
+    focus(id)
+    show("recDetails")
+    reveal("details")
   }
   function add(lines: Source[]) {
     if (!lines.length || reads.length + lines.length > maxReads) return
@@ -297,16 +383,20 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
               </small>
             </div>
           )}
-          <Options
-            label={t("speaker")}
-            value={speaker}
-            items={roles}
-            set={(id) => {
-              if (id === speaker) return
-              if (reads.length || plan.role || plan.brief) switchRole(id)
-              else changeSpeaker(id)
-            }}
-          />
+          {recover ? (
+            <RestoreSpeaker draft={draft} index={index} reassign={assign} inspect={inspect} />
+          ) : (
+            <Options
+              label={t("speaker")}
+              value={speaker}
+              items={roles}
+              set={(id) => {
+                if (id === speaker) return
+                if (reads.length || plan.role || plan.brief) switchRole(id)
+                else changeSpeaker(id)
+              }}
+            />
+          )}
           {!speaker && <small>{t("recRoleHint")}</small>}
           <Picker
             label={t("language")}
@@ -339,7 +429,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
           )}
         </div>
         <div className="rec-lines">
-          {speaker && !filtered.length && <p>{t("noResults")}</p>}
+          {role && !filtered.length && <p>{t("noResults")}</p>}
           <Windowed
             key={JSON.stringify([speaker, query, filter, only, locale])}
             items={filtered}
@@ -416,11 +506,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
                 className="rec-read"
                 aria-current={row === read}
                 aria-label={t("recRead") + " " + (start + idx + 1)}
-                onPress={() => {
-                  focus(row.readId)
-                  show("recDetails")
-                  reveal("details")
-                }}
+                onPress={() => inspect(row.readId)}
               >
                 <span className="rec-index">{String(start + idx + 1).padStart(3, "0")}</span>
                 <span className="rec-read-copy">
@@ -481,11 +567,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
               size="sm"
               variant="ghost"
               className="rec-invalid"
-              onPress={() => {
-                focus([...issues.keys()][0])
-                show("recDetails")
-                reveal("details")
-              }}
+              onPress={() => inspect([...issues.keys()][0])}
             >
               <AlertCircle />
               {issues.size} · {t("issues")}
@@ -634,7 +716,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
           }}
         />
       )}
-      {newRole && (
+      {newRole && !recover && (
         <Popup
           title={t("speaker")}
           close={() => switchRole(undefined)}

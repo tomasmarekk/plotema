@@ -196,3 +196,29 @@ test("approve a cross-page selection while excluding a broken placeholder and un
   await page.keyboard.press("Control+z")
   await expect.poll(finals).toEqual([])
 })
+
+test("keep the active translation visible when a stacked editor replaces the split view", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { desk } = await open(page, sample())
+  const rows = desk.locator(".lz-list tbody tr")
+  await rows.nth(2).getByText("Again.", { exact: true }).click()
+  await expect(rows.nth(2)).toHaveAttribute("data-active", "true")
+  await page.setViewportSize({ width: 390, height: 844 })
+  const inView = () =>
+    desk.locator('.lz-list tr[data-active="true"]').evaluate((row) => {
+      const box = row.getBoundingClientRect()
+      const area = row.closest(".table__scroll-container")!
+      return (
+        box.top >= area.querySelector("thead")!.getBoundingClientRect().bottom - 1 &&
+        box.bottom <= area.getBoundingClientRect().bottom + 1
+      )
+    })
+  await expect.poll(inView).toBe(true)
+  await input(page).press("Control+Enter")
+  await expect(rows.nth(3)).toHaveAttribute("data-active", "true")
+  await expect.poll(inView).toBe(true)
+})

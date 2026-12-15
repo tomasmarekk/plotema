@@ -1,10 +1,9 @@
-import { useLayoutEffect, useRef } from "react"
 import { Pagination, Table } from "@heroui/react"
 import { CircleDashed, TriangleAlert } from "lucide-react"
 import { useT } from "./i18n"
 import { type Segment, type Findings } from "./localization"
 import { contextTitle } from "./LocalizationDialogs"
-import { SelectionMark, StatusIcon } from "./ui"
+import { revealEntry, SelectionMark, StatusIcon } from "./ui"
 
 const size = 40
 type Props = {
@@ -17,34 +16,15 @@ type Props = {
   report: Findings
 }
 export function LanguageList({ rows, current, neighbor, checked, select, mark, report }: Props) {
-  const t = useT(),
-    viewport = useRef<HTMLDivElement>(null)
+  const t = useT()
   const index = current ? rows.indexOf(current) : -1
   const anchor = index < 0 && neighbor ? rows.indexOf(neighbor) : index
   const offset = Math.max(0, Math.floor(anchor / size) * size)
   const visible = rows.slice(offset, offset + size)
   const selected = rows.filter((s) => checked.has(s.key))
-  useLayoutEffect(() => {
-    const box = viewport.current
-    const item = box?.querySelector('[data-active="true"]')
-    if (!box || !item) return
-    const align = () => {
-      const bounds = item.getBoundingClientRect(),
-        area = box.getBoundingClientRect()
-      const top = area.top + (box.querySelector("thead")?.getBoundingClientRect().height ?? 0)
-      if (index % size === 0) box.scrollTop = 0
-      else if (bounds.top < top) box.scrollTop += bounds.top - top
-      else if (bounds.bottom > area.bottom) box.scrollTop += bounds.bottom - area.bottom
-    }
-    align()
-    const observer = new ResizeObserver(align)
-    observer.observe(box)
-    observer.observe(item)
-    return () => observer.disconnect()
-  }, [current?.key, index])
   return (
     <Table variant="secondary" className="lz-list">
-      <Table.ScrollContainer ref={viewport}>
+      <Table.ScrollContainer>
         <Table.Content
           key={offset}
           aria-label={t("locStrings")}
@@ -87,7 +67,12 @@ export function LanguageList({ rows, current, neighbor, checked, select, mark, r
                     />
                   </Table.Cell>
                   <Table.Cell>
-                    <small className="ellipsis" title={name} dir="auto">
+                    <small
+                      ref={s.key === current?.key ? revealEntry : undefined}
+                      className="ellipsis"
+                      title={name}
+                      dir="auto"
+                    >
                       {s.row?.speaker && <i style={{ background: s.row.speaker.color }} />}
                       {name}
                     </small>

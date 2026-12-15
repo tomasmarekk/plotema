@@ -19,7 +19,7 @@ import {
 } from "lucide-react"
 import { languages, useGridLabels, useT, type Translate } from "./i18n"
 import { sceneLabel, type Project, type Status } from "./model"
-import { Field, Icon, Menu, Popup, StatusIcon } from "./ui"
+import { Field, Icon, Menu, Popup, revealEntry, StatusIcon } from "./ui"
 import { CopyText } from "./BuildReport"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
@@ -113,24 +113,6 @@ function neighboring(rows: RuntimeRow[], current: RuntimeRow | undefined, index:
       (row.sceneIndex === current.sceneIndex && position(row) > position(current)),
   )
   return { prev: i < 0 ? rows.at(-1) : rows[i - 1], next: rows[i] }
-}
-
-// React Aria mounts the table body separately from the scroll container.
-// Reveal the selected entry when its cell has layout, including after a resize.
-function revealEntry(cell: HTMLDivElement | null) {
-  const row = cell?.closest("tr")
-  const area = cell?.closest(".table__scroll-container")
-  if (!row || !area) return
-  const observer = new ResizeObserver(() => {
-    const box = row.getBoundingClientRect()
-    const view = area.getBoundingClientRect()
-    const top = view.top + (area.querySelector("thead")?.clientHeight ?? 0)
-    if (box.top < top) area.scrollTop += box.top - top
-    else if (box.bottom > view.bottom) area.scrollTop += box.bottom - view.bottom
-  })
-  observer.observe(area)
-  observer.observe(row)
-  return () => observer.disconnect()
 }
 
 export function RuntimeStrings(props: Props) {

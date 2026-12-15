@@ -117,39 +117,57 @@ test("follow native selection changes without moving focus out of the paragraph"
   await expect(styled(page, 0)).toHaveText(["at ", " new", "the"])
 })
 
-test("keep the last word aligned with the caret after a long italic phrase", async ({ page, signIn }) => {
-  await signIn(page, "editor")
-  await prepare(page, true)
-  const input = line(page, 0)
-  const suffix = () =>
-    paragraph(page, 0)
-      .locator(".emphasis-text")
-      .evaluate(async (el) => {
-        await document.fonts.ready
-        const node = el.lastChild!
-        const start = node.textContent!.indexOf("hall.")
-        const range = document.createRange()
-        range.setStart(node, start)
-        range.setEnd(node, start + 5)
-        const rect = range.getBoundingClientRect()
-        const box = el.getBoundingClientRect()
-        return { x: rect.x - box.x, y: rect.y - box.y }
-      })
-  const before = await suffix()
-  await select(input, 0, 25)
-  await page.keyboard.press("Control+i")
-  // WebKitGTK can widen synthetic italics enough to move the caret by several glyphs.
-  expect(
-    await page.evaluate(async () =>
-      (await document.fonts.load('italic 400 17px "Courier Prime"', "Fog")).some(
-        (face) => face.style === "italic",
-      ),
-    ),
-  ).toBe(true)
-  const after = await suffix()
-  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1)
-  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1)
-})
+for (const font of ["Courier Prime", "Plotema Script Sans"]) {
+  test(`keep the last word aligned with the caret after a long italic phrase in ${font}`, async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    await prepare(page, true)
+    if (font === "Plotema Script Sans") {
+      await button(page, "Settings").first().click()
+      const settings = page.getByRole("dialog", { name: "Settings" })
+      await settings
+        .getByRole("button", { name: /Script font|Monospace/ })
+        .first()
+        .click()
+      await page.getByRole("option", { name: "Sans serif", exact: true }).click()
+      await button(settings, "Close").click()
+      await expect(settings).toHaveCount(0)
+    }
+    const input = line(page, 0)
+    const suffix = () =>
+      paragraph(page, 0)
+        .locator(".emphasis-text")
+        .evaluate(async (el) => {
+          await document.fonts.ready
+          const node = el.lastChild!
+          const start = node.textContent!.indexOf("hall.")
+          const range = document.createRange()
+          range.setStart(node, start)
+          range.setEnd(node, start + 5)
+          const rect = range.getBoundingClientRect()
+          const box = el.getBoundingClientRect()
+          return { x: rect.x - box.x, y: rect.y - box.y }
+        })
+    const before = await suffix()
+    await select(input, 0, 25)
+    await page.keyboard.press("Control+i")
+    // WebKitGTK can widen synthetic italics enough to move the caret by several glyphs.
+    expect(
+      await styled(page, 0)
+        .first()
+        .evaluate(async (el, family) => {
+          const font = getComputedStyle(el)
+          const faces = await document.fonts.load(`italic 400 ${font.fontSize} "${family}"`, "Fog")
+          return font.fontFamily.includes(family) && faces.some((face) => face.style === "italic")
+        }, font),
+    ).toBe(true)
+    const after = await suffix()
+    expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1)
+  })
+}
 
 test("preserve emphasis across insertion, deletion, a split and typing at a caret", async ({
   page,

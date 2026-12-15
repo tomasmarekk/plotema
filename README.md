@@ -701,3 +701,5 @@ The browser tests need Node.js 24.7 or later for the test accounts. They use a f
 ## License
 
 [GNU Affero General Public License, version 3 only](LICENSE). Font notices are included for [Public Sans](public/licenses/public-sans.txt), [Courier Prime](public/licenses/courier-prime.txt) and [Droid Sans Fallback](public/licenses/droid-sans-fallback.txt).
+
+The editor uses Plotema Script Sans Italic for inline text and parentheticals in the sans serif setting. The two WOFF2 subsets derive from [Public Sans](public/licenses/public-sans.txt) under the SIL Open Font License 1.1. They use the Latin and Latin Extended italics from `@fontsource-variable/public-sans` 5.3.1 at weight 400. Each mapped glyph keeps its italic outline and takes the corresponding upright advance width so that the text and caret agree.

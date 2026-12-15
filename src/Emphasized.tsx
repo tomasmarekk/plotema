@@ -20,6 +20,7 @@ export function Emphasized({
     nodes.push(
       <Tag
         key={mark.start}
+        className={mark.italic && fixedMetrics ? "script-italic" : undefined}
         style={{
           fontWeight: mark.bold && !fixedMetrics ? 700 : undefined,
           // Keep the textarea's advances. WebKitGTK can carry a text stroke

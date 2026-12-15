@@ -1,3 +1,26 @@
+/* Match the upright face's advances so the native caret, selection and
+   line breaks stay aligned when a script contains italic words. */
+@font-face {
+  font-family: "Plotema Script Sans";
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+  src: url("/fonts/PlotemaScriptSans-latin-italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plotema Script Sans";
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+  src: url("/fonts/PlotemaScriptSans-latin-ext-italic.woff2") format("woff2");
+  unicode-range: U+0100-024F, U+1E00-1EFF;
+}
+:root[data-font="sans"] .emphasis-text .script-italic,
+:root[data-font="sans"] .paragraph.parenthetical :is(.writing, .emphasis-text),
+:root[data-font="sans"] .rsheet [data-kind="parenthetical"] :is(.writing, .emphasis-text) {
+  font-family: "Plotema Script Sans", var(--font-sans);
+}
+
 /* The overlay and textarea occupy exactly the same line boxes. Keep the
    control above the text for native selection, spelling and the caret. */
 .emphasis-input {

@@ -69,6 +69,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `eventCsv` | `project`, `ids` | UTF-8 schedule in the requested order |
 | `runtimeBuild` | `project`, `options`, boolean `emit` | Delivery report and optional compiled JSON text |
 | `runtimePlay` | `project`, `options`, `path`, `locale` | Resolved scene, choices and runtime state |
+| `responseRehearse` | `id`, `revision`, `eventId`, `seed`, `steps` | Single-event history, last decision and variable values, or a blocking report |
+| `responseBuild` | `id`, `revision`, `options`, boolean `emit` | Response bank report and optional compiled JSON text |
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
@@ -666,6 +668,32 @@ The optional `translations` field on a choice uses the same language-to-text-and
 The `runtimeBuild` response contains a `report` with counts, per-language coverage, `blocked`, `issues` and `truncated`. Invalid flag syntax blocks delivery. Missing or ineligible translations block delivery unless fallback is allowed. Omitted scenes, empty dialogue and missing speakers are warnings. The first 500 findings are returned. Counts and blocking status cover the entire selection. Successful builds include `bytes` and `sha256` for the UTF-8 package before transport encoding. Only a successful request with `emit: true` returns the JSON string in `content`. The package limit is 16 MiB.
 
 For `runtimePlay`, send an ordered array of choice IDs in `path` and an included language tag or the empty source locale in `locale`. Every step must be available when taken. The response includes the resulting scene ID, resolved lines and choices, fallback markers, enabled IDs in `available`, flags, variable values and a status of `playing`, `blocked` or `ending`. See [runtime tests](tests/runtime.rs) and the [player contract](../runtime/README.md).
+
+## Reactive dialogue
+
+The optional project array `responses` holds up to 1,000 events. Each requires `id`, `key`, `description` (up to 4,096 UTF-8 bytes), `policy` (`ordered`, `rotate` or `shuffle`), `cooldownMs` and `variants`. Keys match `^[A-Za-z][A-Za-z0-9._-]{0,95}$` and are unique ignoring ASCII case. Use stable event IDs in editor commands and keys when firing events at runtime.
+
+Each event holds up to 500 variants, with a project limit of 10,000. A variant requires a project-wide unique variant `id`, ordered `lineIds` (1–16 distinct block IDs), integer `priority` (0–999), boolean `once` and `cooldownMs`. Both cooldowns use integer milliseconds from 0 to 86,400,000. Optional `logic` uses the same [typed conditions and effects](#variables-and-choice-rules) as a choice. A draft can retain an empty event or a broken line link for repair. Editable project exports and revisions keep the definitions. Reviewer snapshots and ordinary playable story builds omit them.
+
+Both commands require editor access to an active project and its exact saved revision. A stale revision returns `conflict`. Neither command changes the project.
+
+- `responseRehearse` replays 1–200 steps for one event from initial values and a 32-bit unsigned `seed`. Each step supplies an absolute, nondecreasing `atMs` (0–17,280,000,000) and a `values` object mapping referenced variable IDs to integer overrides. Use `{}` to keep previous values. The result includes `history` entries with `atMs` and `selected` (variant ID or `null`), the final `decision` with candidate reasons, and `before` and `values` surrounding that decision's effects. Rehearsal uses source wording and allows drafts. Structural blockers return only `report`.
+- `responseBuild` takes the following complete options object. Select one or more distinct existing IDs. The compiler preserves project order and includes each referenced line once. Set `locale` to `""` for source text or to a language tag for a single localized bank.
+
+```json
+{
+  "eventIds": ["bell"],
+  "locale": "fr",
+  "requireFinal": true,
+  "allowFallback": false
+}
+```
+
+An empty event, missing block, omitted scene, non-dialogue paragraph, blank source or missing speaker blocks the selected bank. With `requireFinal`, every source must be final (`meta.status` overrides scene status) and any translation used must be final. A missing, blank or ineligible translation blocks the build unless `allowFallback` substitutes source wording. Source failures always block.
+
+The `report` contains `events`, `variants`, `lines`, `fallback`, `blocked`, `issueCount`, up to 500 `issues` with blockers first, `bytes` and `sha256`. Successful builds with `emit: true` also return `content`, a UTF-8 JSON string in `plotema-responses-1` format (16 MiB maximum). Recipients can read project ID and revision, selected rules, event keys, linked lines and speaker identities, and referenced variable definitions. Event descriptions, variable descriptions, profiles, notes and media stay out of the bank.
+
+Offline, `plotema_core::build_responses` accepts `{project, options, emit}`. The [compiler](src/bin/plotema-build.rs) uses `plotema-build PROJECT --responses --options FILE` with an optional `--check` or `--output FILE`. See the [request tests](tests/response_delivery.rs) and [runtime guide](../runtime/README.md#reactive-dialogue) for shared multi-event sessions and trace replay.
 
 ## Story chronology
 

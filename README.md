@@ -523,6 +523,22 @@ Open **Conversations** with **Ctrl+G** or use **Edit conversation** beside the c
 
 The return route shows a shortest sequence of links back to the conversation. Conditions along it can still block a return. A warning appears when the editor cannot find a repeatable, unconditional choice leading outside the loop. Use **Rehearse** to check the actual exits after the last question. For large numbers of independent questions, story analysis can reach its state limit. Treat incomplete checks as inconclusive and save tests for the critical paths.
 
+## Writing reactive dialogue
+
+Use **Tools → Reactive dialogue** for a situation that can happen repeatedly, such as a train arriving. The host calls an event by key and receives one response or silence. Editing a line in the script updates every response that uses it. Removing an event leaves the script intact.
+
+1. Choose **New event**, enter `train.arrival` and set **Event cooldown** to 5 seconds. Use **Add response** to link an announcement. To start from an existing line, choose **Use in reactive dialogue** in its paragraph menu or on selected rows in **Dialogue**.
+2. Add a special announcement for a late train. Give it a higher **Priority**, require an integer variable called Delay to be at least 10 and enable **Only once per session**. Keep the ordinary announcement available at priority 0. For a call and reply, arrange up to 16 lines in playback order. **One response per line** makes them independent alternatives.
+3. Choose **Rehearse**, set the delay to ten minutes and press **Fire event**. The late announcement wins. Fire again immediately to see the event cooldown, then set **Wait (seconds)** to 5 and fire again. The ordinary announcement now plays. **Why this response?** explains each decision. **Undo last event** lets you try a different input.
+
+Only the selected response applies its effects. Its own cooldown can leave other responses available. At equal priority, **First in list** follows the order you set, **Least used** favors responses played fewer times and **Shuffle without repeats** randomizes those ties. Rehearsal starts a fresh session for each event. Use one [runtime session](crates/runtime/README.md#reactive-dialogue) to share variables and a clock across events in the same bank. The host passes in any state from the playable story.
+
+### Exporting a response bank
+
+Choose **Export responses**, then **Current event** or **All events** and one language. Fix empty events and any missing, omitted, blank or unassigned dialogue before export. **Require approved dialogue and translations** is on by default. Each source line must be **Final**, using the scene status when the line has no status of its own. **Fall back to source text** allows an absent or unapproved translation to use the source. It never waives source approval. Clearing the approval requirement permits draft wording.
+
+Review **Delivery checks** before choosing **Save response bank**. The playable story and the bank are separate exports. The bank exposes event keys, IDs, rules, referenced variable definitions, speaker names and linked wording. It excludes other dialogue, directions, audio, profiles and private descriptions. Keep the editable project for later changes. **Save build settings** lets you [repeat the export from the command line](#automated-builds).
+
 ## Following objectives across branches
 
 Open **Objectives** in a fresh copy of **The Last Signal**. Under **Bring the Meridian home**, select **Meet Ida on the stairs**. Its two prerequisites are alternatives. Select **Test this stage** to find a shortest playable route from the project's start with default values. **Inspect path → Journal history** shows the earlier updates. The tested stage opens on the correct page and is highlighted. For longer journals, search the current entries or switch to history and search earlier ones. Use the rewind arrow beside an entry to return to its scene and try another choice.
@@ -753,6 +769,14 @@ plotema-runtime play story.runtime.json --interactive
 ```
 
 With `--check`, the compiler prints the JSON report on standard output. Otherwise it sends the report to standard error and writes the package to standard output or a new file. It refuses to overwrite an existing destination. Exit code 0 means success, 1 means a delivery check blocked the build and 2 means invalid input or an I/O failure. A dash in place of the project path reads standard input. Without an options file the default is connected scenes, dialogue and choice text in the source language, and no audio references.
+
+For a response bank, use the settings from **Reactive dialogue → Export responses**. The `--responses` option requires `--options`. Replay an [event trace](crates/runtime/README.md#reactive-dialogue) with keys from that bank and absolute times in milliseconds.
+
+```sh
+plotema-build story.plotema --responses --options story.responses.options.json --check
+plotema-build story.plotema --responses --options story.responses.options.json --output story.responses.json
+plotema-runtime responses story.responses.json --trace events.json
+```
 
 See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration, variable overrides and saved sessions. Saves can only resume against identical package bytes. Keep the editable project separately for future revisions.
 

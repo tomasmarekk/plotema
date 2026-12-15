@@ -256,6 +256,7 @@
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
 !src/ScriptEditions.tsx
+!src/ScriptRows.tsx
 !src/SessionBuilder.tsx
 !src/SpeakerPicker.tsx
 !src/StoryTestDesk.tsx
@@ -432,6 +433,7 @@
 !tests/languages.test.mjs
 !tests/layout.test.mjs
 !tests/lineFields.test.mjs
+!tests/longScene.spec.ts
 !tests/managedStudio.spec.ts
 !tests/merge.spec.ts
 !tests/mergeContext.test.mjs

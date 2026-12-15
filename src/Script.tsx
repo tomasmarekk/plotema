@@ -1,4 +1,5 @@
 import { Windowed } from "./Windowed"
+import { ScriptRows } from "./ScriptRows"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
 import { useContext } from "react"
@@ -230,7 +231,11 @@ export function Script({
   function remove(i: number) {
     const next = blocks.filter((_, idx) => idx !== i)
     update({ blocks: next })
-    if (next.length) focus(next[Math.max(0, i - 1)].id)
+    if (next.length) {
+      const previous = next[Math.max(0, i - 1)].id
+      set(previous)
+      focus(previous)
+    }
   }
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
@@ -444,105 +449,107 @@ export function Script({
                 }
               }}
             />
-            {blocks.map((b, i) => {
-              const speaker = cast.get(b.speaker)
-              return (
-                <div
-                  key={b.id}
-                  data-alt-id={b.id}
-                  data-selected={active === b.id}
-                  className={"paragraph " + b.kind}
-                >
-                  {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
-                  <span className="lineno" {...alternates?.marker(b.id)}>
-                    {number(i)}
-                  </span>
-                  <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
-                  <Menu
-                    label={t("more") + " " + (i + 1)}
-                    style="grip tool"
-                    items={[
-                      { id: "add", label: t("paragraph"), icon: <Plus /> },
-                      { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
-                      ...(alternates?.items ?? []),
-                      { id: "history", label: t("revLine"), icon: <History /> },
-                      { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
-                      {
-                        id: "pageBreak",
-                        label: t(b.pageBreakBefore ? "spJoin" : "spStartHere"),
-                        icon: <SeparatorHorizontal />,
-                      },
-                      ...(reviews ? [{ id: "comment", label: t("noteAdd"), icon: <MessageSquare /> }] : []),
-                      {
-                        id: "split",
-                        label: t("splitScene"),
-                        icon: <GitFork />,
-                        disabled: project.scenes.length >= sceneLimit || !canSplitAfter(blocks, i),
-                      },
-                      { id: "up", label: t("up"), disabled: i === 0, icon: <ArrowUp /> },
-                      {
-                        id: "down",
-                        label: t("down"),
-                        disabled: i === blocks.length - 1,
-                        icon: <ArrowDown />,
-                      },
-                      { id: "delete", label: t("delete"), danger: true, icon: <Trash2 /> },
-                    ]}
-                    select={(id) => {
-                      if (id === "delete") remove(i)
-                      else if (id === "pasteScript") command("pasteScript", b.id)
-                      else if (id === "alternates") alternates?.open(b.id)
-                      else if (id === "history") lineHistory(b.id)
-                      else if (id === "timing") showTiming(b.id)
-                      else if (id === "pageBreak")
-                        patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })
-                      else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
-                      else if (id === "split") {
-                        name("")
-                        split(b.id)
-                      } else if (id === "add") insert(i, "action")
-                      else update({ blocks: move(blocks, i, id === "up" ? -1 : 1) })
-                    }}
+            <ScriptRows blocks={blocks} active={active}>
+              {(b, i) => {
+                const speaker = cast.get(b.speaker)
+                return (
+                  <div
+                    key={b.id}
+                    data-alt-id={b.id}
+                    data-selected={active === b.id}
+                    className={"paragraph " + b.kind}
                   >
-                    <GripVertical size={15} />
-                  </Menu>
-                  {b.kind === "dialogue" && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={t("speaker") + " " + (i + 1)}
-                      className="speaker"
-                      aria-haspopup="dialog"
-                      aria-expanded={cueIndex === i}
-                      onPress={(e) => {
-                        if (e.target instanceof HTMLElement) chooseSpeaker(b, e.target)
+                    {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
+                    <span className="lineno" {...alternates?.marker(b.id)}>
+                      {number(i)}
+                    </span>
+                    <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
+                    <Menu
+                      label={t("more") + " " + (i + 1)}
+                      style="grip tool"
+                      items={[
+                        { id: "add", label: t("paragraph"), icon: <Plus /> },
+                        { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
+                        ...(alternates?.items ?? []),
+                        { id: "history", label: t("revLine"), icon: <History /> },
+                        { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
+                        {
+                          id: "pageBreak",
+                          label: t(b.pageBreakBefore ? "spJoin" : "spStartHere"),
+                          icon: <SeparatorHorizontal />,
+                        },
+                        ...(reviews ? [{ id: "comment", label: t("noteAdd"), icon: <MessageSquare /> }] : []),
+                        {
+                          id: "split",
+                          label: t("splitScene"),
+                          icon: <GitFork />,
+                          disabled: project.scenes.length >= sceneLimit || !canSplitAfter(blocks, i),
+                        },
+                        { id: "up", label: t("up"), disabled: i === 0, icon: <ArrowUp /> },
+                        {
+                          id: "down",
+                          label: t("down"),
+                          disabled: i === blocks.length - 1,
+                          icon: <ArrowDown />,
+                        },
+                        { id: "delete", label: t("delete"), danger: true, icon: <Trash2 /> },
+                      ]}
+                      select={(id) => {
+                        if (id === "delete") remove(i)
+                        else if (id === "pasteScript") command("pasteScript", b.id)
+                        else if (id === "alternates") alternates?.open(b.id)
+                        else if (id === "history") lineHistory(b.id)
+                        else if (id === "timing") showTiming(b.id)
+                        else if (id === "pageBreak")
+                          patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })
+                        else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
+                        else if (id === "split") {
+                          name("")
+                          split(b.id)
+                        } else if (id === "add") insert(i, "action")
+                        else update({ blocks: move(blocks, i, id === "up" ? -1 : 1) })
                       }}
                     >
-                      <span
-                        title={t("spkQuick") + " · F2"}
-                        style={{
-                          color: speaker
-                            ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
-                            : undefined,
+                      <GripVertical size={15} />
+                    </Menu>
+                    {b.kind === "dialogue" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("speaker") + " " + (i + 1)}
+                        className="speaker"
+                        aria-haspopup="dialog"
+                        aria-expanded={cueIndex === i}
+                        onPress={(e) => {
+                          if (e.target instanceof HTMLElement) chooseSpeaker(b, e.target)
                         }}
                       >
-                        {speaker?.name ?? t("speaker")}
-                      </span>
-                      <ChevronDown size={13} />
-                    </Button>
-                  )}
-                  <WritingArea
-                    id={"b-" + b.id}
-                    label={t(b.kind) + " " + (i + 1)}
-                    placeholder={t(b.kind === "action" ? "write" : b.kind)}
-                    value={b.text}
-                    change={(text) => patch(b.id, { text }, true)}
-                    focus={() => set(b.id)}
-                    keys={(e) => keys(e, i, b)}
-                  />
-                </div>
-              )
-            })}
+                        <span
+                          title={t("spkQuick") + " · F2"}
+                          style={{
+                            color: speaker
+                              ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
+                              : undefined,
+                          }}
+                        >
+                          {speaker?.name ?? t("speaker")}
+                        </span>
+                        <ChevronDown size={13} />
+                      </Button>
+                    )}
+                    <WritingArea
+                      id={"b-" + b.id}
+                      label={t(b.kind) + " " + (i + 1)}
+                      placeholder={t(b.kind === "action" ? "write" : b.kind)}
+                      value={b.text}
+                      change={(text) => patch(b.id, { text }, true)}
+                      focus={() => set(b.id)}
+                      keys={(e) => keys(e, i, b)}
+                    />
+                  </div>
+                )
+              }}
+            </ScriptRows>
           </div>
           <Button
             variant="ghost"

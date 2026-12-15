@@ -1,6 +1,7 @@
 import type { Key, Translate } from "./i18n"
 import type { Block, Project } from "./model"
-import { choiceLabels, variableIndex } from "./stateModel.ts"
+import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
+import { priorLabel } from "./priorChoices.ts"
 import { lineValueLabel, valueOfField } from "./lineFields.ts"
 
 type Value = { label: Key; value: string; ref?: string; locale?: string; name?: string }
@@ -24,7 +25,11 @@ function lineFields(project: Project, id: string, t: Translate) {
     put("position", String(1 + Math.max(i, j)))
     if (j >= 0) {
       const choice = scene.choices[j]
-      const { condition, effect } = choiceLabels(choice, variableIndex(project.variables), t)
+      const { condition, effect } = choiceLabels(
+        { ...choice, once: false, prior: undefined },
+        variableIndex(project.variables),
+        t,
+      )
       for (const [locale, translation] of Object.entries(choice.translations ?? {})) {
         put("translation", translation.text, undefined, locale)
         put("status", t(translation.status), undefined, locale)
@@ -32,6 +37,13 @@ function lineFields(project: Project, id: string, t: Translate) {
       put("type", t("choices"))
       put("text", choice.label || t("continue"), choice.label ? "label" : "auto")
       put("target", project.scenes.find((s) => s.id === choice.target)?.title, choice.target)
+      put("hcOnce", t(choice.once ? "onValue" : "offValue"))
+      if (choice.prior)
+        put(
+          "hcPrior",
+          priorLabel(choice.prior, choiceNames(project, t), t),
+          choice.prior.tests.map(({ choice }) => choice).join(", "),
+        )
       put(
         "condition",
         condition,

@@ -113,6 +113,24 @@ test("the full map retains existing positions and group layouts stay isolated ac
   )
 })
 
+test("one-use and prerequisite rows reserve one rule line and keep each return port centered", () => {
+  const prior = { mode: "all", tests: [{ choice: "question", taken: false }] }
+  const hub = scene(
+    "hub",
+    { id: "question", target: "reply", once: true },
+    { id: "optional", target: "hub", prior },
+    { id: "extra", target: "reply", once: true, prior, effect: "asked" },
+    { id: "exit", target: "end", once: false },
+  )
+  const scenes = [hub, scene("reply", "hub"), scene("end")]
+  for (const height of [0, 180]) {
+    const [node] = layoutScenes(scenes, { id: "hub", height })
+    const top = headerHeight + height
+    assert.equal(node.height, top + 44 * 3 + 28)
+    assert.deepEqual(node.ports, [top + 22, top + 66, top + 110, top + 146])
+  }
+})
+
 test("a shortcut does not pull a shared ending ahead of a longer route", () => {
   const project = [
     scene("start", "end", "a", "b"),

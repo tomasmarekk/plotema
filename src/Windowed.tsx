@@ -9,6 +9,7 @@ export function Windowed<T>({
   size,
   last,
   initialIndex = 0,
+  cursor,
   children,
 }: {
   items: T[]
@@ -16,14 +17,19 @@ export function Windowed<T>({
   size: number
   last?: boolean
   initialIndex?: number
+  cursor?: { index: number; select: (first: T) => void }
   children: (item: T, index: number) => ReactNode
 }) {
   const maximum = Math.max(0, Math.ceil(items.length / size) - 1)
   const [offset, set] = useState(() => Math.max(0, Math.floor(initialIndex / size)))
-  const page = last ? Math.max(0, maximum - offset) : Math.min(maximum, offset)
+  const page = cursor
+    ? Math.max(0, Math.min(maximum, Math.floor(cursor.index / size)))
+    : last
+      ? Math.max(0, maximum - offset)
+      : Math.min(maximum, offset)
   const start = page * size
   const range = (n: number) => n * size + 1 + "–" + Math.min(items.length, (n + 1) * size)
-  const go = (n: number) => set(last ? maximum - n : n)
+  const go = (n: number) => (cursor ? cursor.select(items[n * size]) : set(last ? maximum - n : n))
   return (
     <>
       {maximum > 0 && (

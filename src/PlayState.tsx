@@ -11,10 +11,19 @@ import { VariableValue } from "./RuleEditor"
 import { testLabel, validValue, valueLabel, variableIndex } from "./stateModel"
 import { Icon, Popup } from "./ui"
 import { flagMap } from "./workflow"
+import { PathChoices, PriorFailures, usePathChoices } from "./PathChoices"
 
 type Values = Record<string, number>
-type Blocked = { id: string; condition: string; failed?: number[]; flagBlocked?: boolean }
+type Blocked = {
+  id: string
+  condition: string
+  failed?: number[]
+  flagBlocked?: boolean
+  consumed?: boolean
+  priorFailed?: number[]
+}
 export type Frame = {
+  taken?: string[]
   journal?: JournalEntry[]
   trail: string[]
   blocked: Blocked[]
@@ -127,12 +136,16 @@ function BlockedChoice({
   variables,
   values,
   destination,
+  history,
+  rewind,
 }: {
   reason: Blocked
   choice: Choice
   variables: Map<string, Variable>
   values: Values
   destination?: string
+  history: ReturnType<typeof usePathChoices>
+  rewind: (index: number) => void
 }) {
   const t = useT()
   const { condition, failed = [] } = reason
@@ -154,6 +167,13 @@ function BlockedChoice({
           → <bdi>{destination}</bdi>
         </small>
       )}
+      <PriorFailures
+        choice={choice}
+        consumed={reason.consumed}
+        failed={reason.priorFailed}
+        history={history}
+        rewind={rewind}
+      />
       {flagFailed && (
         <div className="play-reason">
           <code>
@@ -222,12 +242,14 @@ export function PlayState({
   const names = useMemo(() => [...new Set([...projectFlags, ...initial])], [projectFlags, initial])
   const titles = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project.scenes])
   const choices = useMemo(() => new Map(scene?.choices.map((c) => [c.id, c])), [scene])
+  const history = usePathChoices(project, path, frame?.taken)
+  const fallback = t("continue")
   const captions = useMemo(() => {
     const labels = new Map<string, string>()
     for (const source of project.scenes)
-      for (const choice of source.choices) labels.set(choice.id, choice.label || t("continue"))
+      for (const choice of source.choices) labels.set(choice.id, choice.label || fallback)
     return labels
-  }, [project.scenes, t])
+  }, [project.scenes, fallback])
   const blocked = useMemo(() => {
     if (!frame) return []
     if (!highlight?.length) return frame.blocked
@@ -240,6 +262,7 @@ export function PlayState({
   const active = new Set(initial)
   return (
     <aside className="debug-pane play-state" aria-label={t("debug")}>
+      {frame && scene && <PathChoices scene={scene} history={history} rewind={rewind} />}
       <ObjectiveJournal
         key={stageId}
         stageId={stageId}
@@ -359,6 +382,8 @@ export function PlayState({
                       values={frame.values}
                       variables={variables}
                       destination={titles.get(choice.target)}
+                      history={history}
+                      rewind={rewind}
                     />
                   )
                 )

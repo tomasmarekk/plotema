@@ -1,0 +1,225 @@
+.hc-history,
+.hc-protected {
+  flex: none;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  container-type: inline-size;
+  border-top: var(--edge);
+  padding-block: 8px 3px;
+  font-size: 12.5px;
+}
+.hc-destinations {
+  max-height: min(335px, 42dvh);
+  overflow-y: auto;
+}
+.hc-destinations [role="option"] {
+  overflow-wrap: anywhere;
+}
+.hc-history {
+  border-bottom: var(--edge);
+  padding-bottom: 8px;
+}
+.hc-history svg,
+.hc-protected svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.hc-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.hc-bar .checkbox {
+  min-width: 0;
+}
+.hc-bar .button {
+  font-size: 12px;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 28px;
+  line-height: 1.28;
+  padding: 5px 9px;
+  border-radius: 6px;
+  gap: 4px;
+}
+.hc-prior {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--default) 40%, transparent);
+  border-radius: 9px;
+}
+.hc-prior h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.fields .hc-history small,
+.fields .hc-protected small {
+  color: var(--secondary-text);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.hc-prior .rule-select .select__trigger {
+  font-size: 12px;
+  min-height: 28px;
+  height: 28px;
+  padding: 2px 22px 2px 7px;
+  border-radius: 6px;
+}
+.hc-prior .hc-mode {
+  width: auto;
+  max-width: 100%;
+}
+.hc-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) min(34%, 155px) 25px;
+  gap: 6px;
+  padding-block: 5px;
+  border-top: var(--edge);
+}
+.hc-history button.tool {
+  width: 25px;
+  min-width: 25px;
+  height: 25px;
+}
+.hc-row button.tool:hover {
+  color: var(--danger);
+}
+.hc-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  gap: 1px;
+  color: var(--foreground);
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.hc-place strong {
+  font-weight: 560;
+}
+.hc-route {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--secondary-text);
+}
+.hc-route svg {
+  width: 11px;
+  height: 11px;
+}
+.hc-place code {
+  color: var(--secondary-text);
+  font-size: 10.5px;
+  font-weight: 400;
+  user-select: text;
+}
+.hc-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  scroll-margin-block: 8px;
+  gap: 3px;
+  padding: 6px;
+  border: var(--edge);
+  border-radius: 9px;
+}
+.hc-find {
+  position: relative;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 2px;
+}
+.hc-find > svg {
+  position: absolute;
+  z-index: 1;
+  left: 9px;
+  pointer-events: none;
+  color: var(--secondary-text);
+}
+.hc-find input {
+  min-width: 0;
+  font-size: 12.5px;
+  border-radius: 6px;
+  padding: 5px 8px 5px 28px;
+  min-height: 32px;
+  height: 32px;
+}
+.hc-picker .hc-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  height: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.hc-result > svg {
+  color: var(--secondary-text);
+}
+.hc-picker .play-pages,
+.hc-protected .play-pages {
+  padding: 0;
+  width: 100%;
+  color: var(--secondary-text);
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+.hc-protected > small {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+}
+.hc-protected .disclosure__trigger {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: flex-start;
+  font-size: 12px;
+  padding: 3px 0;
+}
+.hc-protected .disclosure__body {
+  display: grid;
+  gap: 7px;
+  padding: 4px 0 0;
+}
+@container (max-width:375px) {
+  .hc-row {
+    grid-template-columns: minmax(0, 1fr) 25px;
+    gap: 4px;
+  }
+  .hc-row .hc-taken {
+    grid-column: 1/2;
+  }
+  .hc-row button.tool {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .hc-bar > .button {
+    width: 100%;
+  }
+}
+@media (max-width: 470px) {
+  .choice-destination {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+  .choice-destination .combo-box {
+    flex: auto;
+  }
+}

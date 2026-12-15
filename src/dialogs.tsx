@@ -1,14 +1,14 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { Button, ColorSwatchPicker, Checkbox, Label, Link, ComboBox, Input, ListBox } from "@heroui/react"
 import { Trash2, ChevronDown } from "lucide-react"
 import { call, desktop, download, type TeamUser } from "./api"
 import { languages, useT } from "./i18n"
 import {
+  choiceDependents,
   makeChoice,
   makeScene,
   palette,
   uid,
-  sceneLabel,
   type Character,
   type Choice,
   type Format,
@@ -19,6 +19,9 @@ import {
 import { bundle } from "./media"
 import { canAddScene, sceneLimit, validTitle } from "./outline"
 import { RuleEditor } from "./RuleEditor"
+import { ChoiceDependencies, ChoiceHistory } from "./ChoiceHistory"
+import { historyIndex, validPrior } from "./priorChoices"
+import { fold } from "./navigation"
 import { validLogic } from "./stateModel"
 import { screenplaySource } from "./pageProof"
 import { Field, Picker, Popup, SelectionMark } from "./ui"
@@ -61,6 +64,89 @@ export function NameDialog({
     </Popup>
   )
 }
+function ChoiceDestination({
+  names,
+  selected,
+  atLimit,
+  choose,
+}: {
+  names: Map<string, string>
+  selected: string
+  atLimit: boolean
+  choose: (id: string) => void
+}) {
+  const t = useT()
+  const [query, search] = useState("")
+  const [limit, show] = useState(40)
+  const newLabel = "+ " + t("newScene")
+  const items = useMemo(() => {
+    const term = fold(query)
+    const rows: { id: string; name: string }[] = []
+    if (!atLimit && (!term || fold(newLabel).includes(term))) rows.push({ id: "+", name: newLabel })
+    for (const [id, name] of names) {
+      if (!term || fold(name + " " + id).includes(term)) rows.push({ id, name })
+      if (rows.length >= limit) break
+    }
+    if (!term && names.has(selected) && !rows.some((r) => r.id === selected))
+      rows.unshift({ id: selected, name: names.get(selected)! })
+    return rows
+  }, [names, selected, atLimit, limit, query, newLabel])
+  return (
+    <div className="choice-destination">
+      <ComboBox
+        fullWidth
+        value={selected || null}
+        items={items}
+        allowsEmptyCollection
+        onChange={(id) => choose(String(id ?? ""))}
+        onOpenChange={(open) => {
+          if (!open) {
+            search("")
+            show(40)
+          }
+        }}
+      >
+        <Label>{t("target")}</Label>
+        <ComboBox.InputGroup>
+          <Input
+            autoComplete="off"
+            onFocus={(e) => e.currentTarget.select()}
+            onInput={(e) => {
+              search(e.currentTarget.value)
+              show(40)
+            }}
+          />
+          <ComboBox.Trigger>
+            <ChevronDown size={16} />
+          </ComboBox.Trigger>
+        </ComboBox.InputGroup>
+        <ComboBox.Popover
+          className="hc-destinations"
+          onScrollCapture={(e) => {
+            const el = e.target as HTMLElement
+            if (el.scrollTop + el.clientHeight >= el.scrollHeight - 60)
+              show((n) => Math.min(n + 40, names.size + 1))
+          }}
+        >
+          <ListBox<{ id: string; name: string }> renderEmptyState={() => t("noResults")}>
+            {(item) => (
+              <ListBox.Item id={item.id} textValue={item.name}>
+                {item.name}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            )}
+          </ListBox>
+        </ComboBox.Popover>
+      </ComboBox>
+      {selected !== "+" && !atLimit && (
+        <Button size="sm" variant="tertiary" onPress={() => choose("+")}>
+          {newLabel}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function ChoiceDialog({
   value,
   scene,
@@ -84,19 +170,22 @@ export function ChoiceDialog({
     () => value ?? makeChoice(target ?? project.scenes[i + 1]?.id ?? (atLimit ? "" : "+")),
   )
   const [title, name] = useState("")
-  const options = [
-    ...(atLimit ? [] : [{ id: "+", name: "+ " + t("newScene") }]),
-    ...project.scenes.map((s, i) => ({ id: s.id, name: sceneLabel(s, i) + " · " + s.title })),
-  ]
+  const index = useMemo(() => historyIndex(project.scenes, scene.id), [project.scenes, scene.id])
+  const dependents = useMemo(
+    () => (value ? choiceDependents(project, new Set([value.id])) : []),
+    [project, value],
+  )
   const creating = draft.target === "+"
-  const validDestination = creating
-    ? !atLimit && validTitle(title)
-    : project.scenes.some((s) => s.id === draft.target)
+  const validDestination = creating ? !atLimit && validTitle(title) : index.names.has(draft.target)
   const patch = (p: Partial<Choice>) => set((current) => ({ ...current, ...p }))
   const valid = (str: string) => !str.trim() || /^!?[\p{L}\p{N}_.-]+$/u.test(str.trim())
   const variables = project.variables ?? []
   const canSave =
-    validDestination && valid(draft.effect) && valid(draft.condition) && validLogic(variables, draft.logic)
+    validDestination &&
+    valid(draft.effect) &&
+    valid(draft.condition) &&
+    validLogic(variables, draft.logic) &&
+    validPrior(draft, index)
   return (
     <Popup
       wide
@@ -126,42 +215,18 @@ export function ChoiceDialog({
         focus
         hint={t("continue")}
       />
-      <div className="choice-destination">
-        <ComboBox
-          fullWidth
-          value={draft.target || null}
-          defaultItems={options}
-          onChange={(id) => patch({ target: String(id ?? "") })}
-        >
-          <Label>{t("target")}</Label>
-          <ComboBox.InputGroup>
-            <Input />
-            <ComboBox.Trigger>
-              <ChevronDown size={16} />
-            </ComboBox.Trigger>
-          </ComboBox.InputGroup>
-          <ComboBox.Popover>
-            <ListBox<{ id: string; name: string }>>
-              {(item) => (
-                <ListBox.Item id={item.id} textValue={item.name}>
-                  {item.name}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              )}
-            </ListBox>
-          </ComboBox.Popover>
-        </ComboBox>
-        {!creating && !atLimit && (
-          <Button size="sm" variant="tertiary" onPress={() => patch({ target: "+" })}>
-            + {t("newScene")}
-          </Button>
-        )}
-      </div>
+      <ChoiceDestination
+        names={index.names}
+        selected={draft.target}
+        atLimit={atLimit}
+        choose={(target) => patch({ target })}
+      />
       {atLimit ? (
         <small>{t("sceneLimitReached")}</small>
       ) : creating ? (
         <Field required label={t("title")} value={title} change={name} />
       ) : null}
+      <ChoiceHistory draft={draft} index={index} change={patch} />
       <div className="pair choice-flags">
         <Field label={t("condition")} value={draft.condition} change={(condition) => patch({ condition })} />
         <Field label={t("effect")} value={draft.effect} change={(effect) => patch({ effect })} />
@@ -174,8 +239,17 @@ export function ChoiceDialog({
         change={(logic) => patch({ logic })}
         createVariable={createVariable}
       />
+      {!!dependents.length && <ChoiceDependencies index={index} rows={dependents} />}
       {value && (
-        <Button size="sm" variant="ghost" className="danger" onPress={() => save(null)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="danger"
+          isDisabled={!!dependents.length}
+          onPress={() => {
+            if (!dependents.length) save(null)
+          }}
+        >
           <Trash2 />
           {t("delete")}
         </Button>

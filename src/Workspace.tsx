@@ -88,6 +88,7 @@ import {
   makeProject,
   makeScene,
   removeScene,
+  sceneDependents,
   asCopy,
   type Project,
   type Page,
@@ -102,7 +103,9 @@ import { Library } from "./Library"
 import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
+import { Windowed } from "./Windowed"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
+const ConversationDesk = lazy(() => import("./ConversationDesk"))
 const BreakdownDesk = lazy(() => import("./BreakdownDesk"))
 const TagEditor = lazy(() => import("./BreakdownEditor").then((m) => ({ default: m.TagEditor })))
 const KnowledgeDesk = lazy(() => import("./KnowledgeDesk"))
@@ -352,6 +355,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     page === "structure" && groupId
       ? groupIndex(outlineTree(project)).find((e) => e.group.id === groupId)
       : undefined
+  const dependents = dialog === "delete" ? sceneDependents(project, scene.id) : []
   const canPlaySelection = !currentGroup || !!currentGroup.count
   const selected = scene.blocks.some((b) => b.id === blockId) ? blockId : (scene.blocks[0]?.id ?? "")
   const close = () => setDialog(undefined)
@@ -473,6 +477,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     switch (action) {
       case "beAddScene":
         setDialog({ kind: "productionTag", anchor: { sceneId: scene.id } })
+        break
+      case "conversations":
+        switchPage("conversations")
         break
       case "storyboard":
         if (target) choose(scene.id, target)
@@ -894,7 +901,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       ? project.outline
         ? { kind: "group", targetId: currentGroup.group.id }
         : undefined
-      : ["script", "map", "storyboard", "timing", "dialogue", "structure", "cards"].includes(page)
+      : ["script", "map", "conversations", "storyboard", "timing", "dialogue", "structure", "cards"].includes(
+            page,
+          )
         ? (page === "script" && !!blockId && selected === blockId) ||
           (["storyboard", "timing", "dialogue"].includes(page) && !!selected)
           ? { kind: "block", targetId: selected }
@@ -1612,6 +1621,24 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         settings={deliveryOptions}
                         update={configureDelivery}
                       />
+                    ) : page === "conversations" ? (
+                      <ConversationDesk
+                        {...{ project, scene, choose, go, change }}
+                        edit={(id, value) => {
+                          choose(id)
+                          setDialog({ kind: "choice", value })
+                        }}
+                        map={() => switchPage("map")}
+                        launch={(path) =>
+                          play({
+                            start: scene.id,
+                            test: {
+                              name: scene.title,
+                              route: { start: scene.id, path, initial: [], initialValues: {} },
+                            },
+                          })
+                        }
+                      />
                     ) : page === "timing" || page === "storyboard" ? (
                       <SceneTiming
                         board={page === "storyboard"}
@@ -2056,6 +2083,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           test={typeof playing === "object" && "test" in playing ? playing.test : undefined}
           flush={flush}
           fromTests={page === "storyTests"}
+          fromConversations={page === "conversations"}
           fromObjectives={page === "objectives"}
           fromKnowledge={
             page === "knowledge" && typeof playing === "object" && "test" in playing && !!playing.test
@@ -2342,13 +2370,37 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           close={close}
           button={t("delete")}
           danger
+          disabled={!!dependents.length}
           submit={() => {
             const next = removeScene(project, scene.id)
             change(next)
             go(next.scenes[Math.max(0, index - 1)].id)
           }}
         >
-          {t("removeScene")}
+          {dependents.length ? (
+            <>
+              <p role="alert">{t("chDeleted")}</p>
+              <Windowed items={dependents} label={t("chOpens")} size={12}>
+                {({ scene: owner, choice }) => (
+                  <Button
+                    key={choice.id}
+                    size="sm"
+                    variant="tertiary"
+                    onPress={() => {
+                      choose(owner.id)
+                      setDialog({ kind: "choice", value: choice })
+                    }}
+                  >
+                    <span className="pg-clip">
+                      {owner.title} · {choice.label || t("continue")}
+                    </span>
+                  </Button>
+                )}
+              </Windowed>
+            </>
+          ) : (
+            t("removeScene")
+          )}
         </Popup>
       )}
       {dialog === "merge" && (

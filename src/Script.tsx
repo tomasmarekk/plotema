@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
 import {
   MapPin,
+  MessagesSquare,
   Target,
   CalendarRange,
   ClipboardPaste,
@@ -79,6 +80,7 @@ const symbols = {
 }
 export type ScriptAction =
   | "storyboard"
+  | "conversations"
   | "bdSceneTitle"
   | "bdTagLine"
   | "beAddScene"
@@ -608,6 +610,9 @@ export function Script({
             <GitFork />
             {t("choices")}
             <span className="spacer" />
+            <Icon label={t("chManage")} run={() => command("conversations")}>
+              <MessagesSquare />
+            </Icon>
             <Icon label={t("newChoice")} run={() => choice()}>
               <Plus />
             </Icon>

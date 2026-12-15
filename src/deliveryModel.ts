@@ -94,6 +94,7 @@ export type BuildReport = {
 }
 export type Build = { report: BuildReport; content?: string }
 export type Step = {
+  taken?: string[]
   journal?: JournalEntry[]
   sceneId: string
   flags: string[]

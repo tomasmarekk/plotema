@@ -1,7 +1,8 @@
 import type { Translate } from "./i18n"
 import type { Choice, Kind, LineMeta, Project, RuleEffect, RuleTest, Timing } from "./model"
 import { sameTiming } from "./timing.ts"
-import { choiceLabels, variableIndex } from "./stateModel.ts"
+import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
+import { samePrior } from "./priorChoices.ts"
 
 type Translation = NonNullable<LineMeta["translations"]>[string]
 
@@ -141,6 +142,8 @@ function sameRules(a?: Choice, b?: Choice) {
   return (
     a?.condition === b?.condition &&
     a?.effect === b?.effect &&
+    !!a?.once === !!b?.once &&
+    samePrior(a?.prior, b?.prior) &&
     a?.logic?.mode === b?.logic?.mode &&
     sameSteps(a?.logic?.tests, b?.logic?.tests) &&
     sameSteps(a?.logic?.effects, b?.logic?.effects)
@@ -152,6 +155,7 @@ export function revisionImpact(before: Project, after: Project, t?: Translate): 
     current = index(after)
   const beforeVariables = variableIndex(before.variables)
   const afterVariables = variableIndex(after.variables)
+  let beforeNames: Map<string, string> | undefined, afterNames: Map<string, string> | undefined
   const oldOrder = sharedOrder(old, current),
     newOrder = sharedOrder(current, old)
   const changes: LineChange[] = []
@@ -176,8 +180,10 @@ export function revisionImpact(before: Project, after: Project, t?: Translate): 
     const translations = changedTranslations(a?.translations, b?.translations)
     if (!sourceChanged && !translations.length) continue
     // Resolve only the changed choices, using each revision's own vocabulary.
-    if (a?.choice) Object.assign(a, choiceLabels(a.choice, beforeVariables, t))
-    if (b?.choice) Object.assign(b, choiceLabels(b.choice, afterVariables, t))
+    if (a?.choice?.prior) beforeNames ??= choiceNames(before, t)
+    if (b?.choice?.prior) afterNames ??= choiceNames(after, t)
+    if (a?.choice) Object.assign(a, choiceLabels(a.choice, beforeVariables, t, beforeNames))
+    if (b?.choice) Object.assign(b, choiceLabels(b.choice, afterVariables, t, afterNames))
     changes.push({
       id,
       status: !a ? "added" : !b ? "removed" : "edited",

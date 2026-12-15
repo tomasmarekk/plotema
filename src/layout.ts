@@ -10,7 +10,14 @@ export const nodeWidth = 212
 export const headerHeight = 38
 export const scriptWidth = 354
 export const rowHeight = (c: Choice) =>
-  c.condition || c.effect || c.logic?.tests.length || c.logic?.effects.length ? 44 : 28
+  c.condition ||
+  c.effect ||
+  c.once ||
+  c.prior?.tests.length ||
+  c.logic?.tests.length ||
+  c.logic?.effects.length
+    ? 44
+    : 28
 
 export type BoundaryLink = {
   direction: "incoming" | "outgoing"

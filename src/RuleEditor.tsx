@@ -16,7 +16,7 @@ type SelectProps = {
   style: string
 }
 
-function RuleSelect({ label, value, options, change, style }: SelectProps) {
+export function RuleSelect({ label, value, options, change, style }: SelectProps) {
   const [open, show] = useState(false)
   const selected = options.find((item) => item.id === value)
   // Avoid mounting thousands of variables in every closed row.

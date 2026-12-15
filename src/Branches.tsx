@@ -1,6 +1,6 @@
 import { ReviewMark } from "./ReviewMark"
 import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
-import { choiceLabels, variableIndex } from "./stateModel"
+import { choiceLabels, choiceNames, variableIndex } from "./stateModel"
 import { useState, type CSSProperties } from "react"
 import { Button, Disclosure } from "@heroui/react"
 import {
@@ -32,12 +32,13 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
   const t = useT()
   const alternates = useAlternateLinks()
   if (!scene.choices.length) return null
+  const labels = scene.choices.some((c) => c.prior) ? choiceNames(project, t) : undefined
   const vars = variableIndex(project.variables)
   const targets = new Map(project.scenes.map((s) => [s.id, s]))
   return (
     <div className="branch-list">
       {scene.choices.map((c, index) => {
-        const { condition, effect } = choiceLabels(c, vars, t)
+        const { condition, effect } = choiceLabels(c, vars, t, labels)
         const target = targets.get(c.target)
         if (!target) return null
         const label = c.label || t("continue")

@@ -22,7 +22,8 @@ import type {
 import { sceneLabel } from "./model.ts"
 import { titleKeys } from "./screenplaySetup.ts"
 import { groupIndex, outlineTree } from "./outline.ts"
-import { choiceLabels, types, valueLabel, variableIndex } from "./stateModel.ts"
+import { choiceLabels, choiceNames, types, valueLabel, variableIndex } from "./stateModel.ts"
+import { priorLabel } from "./priorChoices.ts"
 import { worldKindKeys } from "./worldModel.ts"
 import { lineValueLabel } from "./lineFields.ts"
 
@@ -139,6 +140,8 @@ const fields: Record<string, Key> = {
   target: "target",
   condition: "condition",
   effect: "effect",
+  once: "hcOnce",
+  prior: "hcPrior",
   logic: "mapConnections",
   mode: "ruleMatch",
   tests: "tests",
@@ -395,11 +398,15 @@ function version(project: Project, t: Translate) {
   function eventCaption(event: KnowledgeEvent) {
     return join(action(event), anchor(event.blockId))
   }
+  let names: Map<string, string> | undefined
+  function prompts() {
+    return (names ??= choiceNames(project, t))
+  }
   function choiceCaption(c: Choice, logic = false) {
     const target = sceneTitle(c.target) ?? t("end")
     const first = (clip(c.label) || t("continue")) + " → " + target
     if (!logic) return first
-    const { condition, effect } = choiceLabels(c, variables, t)
+    const { condition, effect } = choiceLabels(c, variables, t, c.prior ? prompts() : undefined)
     return join(first, condition, effect)
   }
   function relationName(id: string) {
@@ -554,6 +561,10 @@ function version(project: Project, t: Translate) {
         }
         for (const c of scene.choices) {
           add("scenes", c.target, () => join(name, choiceCaption(c)))
+          for (const test of c.prior?.tests ?? [])
+            add("choices", test.choice, () =>
+              join(prompts().get(c.id), t(test.taken ? "hcTaken" : "hcUntaken")),
+            )
           if (c.logic)
             for (const v of new Set([...c.logic.tests, ...c.logic.effects].map((r) => r.variable))) {
               add("variables", v, () => join(name, choiceCaption(c, true)))
@@ -634,6 +645,7 @@ function version(project: Project, t: Translate) {
     sections,
     blocks,
     choices,
+    prompts,
     blockCaption,
     choiceCaption,
     reference,
@@ -1014,6 +1026,11 @@ function render(
     return join(item?.productionNumber || t("spUnassigned"), item?.omitted ? t("spOmitted") : "")
   }
   if (value == null && p.area === "events" && p.sub === "start") return t("unscheduled")
+  if (p.area === "scenes" && p.sub === "choices" && p.path.length === 5) {
+    if (p.key === "once") return t(value ? "onValue" : "offValue")
+    if (p.key === "prior")
+      return value ? priorLabel(value as NonNullable<Choice["prior"]>, v.prompts(), t) : t("none")
+  }
   if (value == null && p.area === "objectives" && p.inner === "trigger") return t("objDraft")
   if (p.area === "facts" && p.inner === "blockId") return v.anchor(text(value))
   if (value == null && p.area === "scenes" && p.sub === "blocks" && p.inner === "timing") {
@@ -1236,7 +1253,12 @@ function render(
     if (pos) {
       const choice = pos.scene.choices[pos.index]
       if (p.whole) return v.choiceCaption(choice, true)
-      const { condition, effect } = choiceLabels(choice, v.variables, t)
+      const { condition, effect } = choiceLabels(
+        choice,
+        v.variables,
+        t,
+        choice.prior ? v.prompts() : undefined,
+      )
       return key === "tests" ? condition : key === "effects" ? effect : join(condition, effect)
     }
   }

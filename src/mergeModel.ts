@@ -1,4 +1,5 @@
-import type { Panel, Project, Shot } from "./model"
+import type { Choice, Panel, Project, Shot } from "./model"
+import { samePrior } from "./priorChoices.ts"
 
 export type MergeConflict = {
   id: string
@@ -158,6 +159,14 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    // Keep the entire prior-choice gate together, just as in conflict resolution.
+    if (path.length === 5 && path[0] === "scenes" && path[2] === "choices") {
+      if (path[4] === "once" && !a && !b) return
+      if (path[4] === "prior") {
+        if (!samePrior(a as Choice["prior"], b as Choice["prior"])) add(path, a ?? null, b ?? null, "value")
+        return
+      }
+    }
     // Rust merges the whole scene cut as one decision. Shot and panel IDs
     // can recur in other scenes and never indicate a move across scenes.
     if (path.length === 3 && path[0] === "scenes" && path[2] === "shots") {

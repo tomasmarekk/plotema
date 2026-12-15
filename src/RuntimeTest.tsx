@@ -16,7 +16,8 @@ import { call } from "./api"
 import { useT, failure } from "./i18n"
 import { Icon, Menu, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
-import { choiceLabels, valueLabel, variableIndex } from "./stateModel"
+import { choiceLabels, unmetPrior, valueLabel, variableIndex } from "./stateModel"
+import { PathChoices, PriorFailures, usePathChoices } from "./PathChoices"
 import { sceneStart } from "./outline"
 import { type Project, sceneLabel } from "./model"
 import { CopyText } from "./BuildReport"
@@ -52,6 +53,7 @@ export function RuntimeTest({
   const valid = result?.path === path && result.locale === locale && result.retry === retry
   const step = valid ? result.step : undefined
   const ready = new Set(step?.available)
+  const history = usePathChoices(project, path, step?.taken, locale, options.requireFinal)
   const vars = useMemo(() => variableIndex(project.variables), [project.variables])
   const trail = useMemo(
     () => [options.startSceneId || sceneStart(project), ...path.map((id) => index.choices.get(id)!.target)],
@@ -165,18 +167,33 @@ export function RuntimeTest({
                   )}
                   <Windowed label={t("choices")} size={36} items={step.choices}>
                     {(choice) => {
-                      const { condition, effect } = choiceLabels(index.choices.get(choice.id)!, vars, t)
+                      const source = index.choices.get(choice.id)!
+                      const locked = !ready.has(choice.id)
+                      const failures = locked && conditions ? unmetPrior(source, history.first) : []
+                      const consumed = source.once && history.first.has(choice.id)
+                      const { condition, effect } = choiceLabels(
+                        failures.length || consumed
+                          ? {
+                              ...source,
+                              once: source.once && !consumed,
+                              prior: failures.length ? undefined : source.prior,
+                            }
+                          : source,
+                        vars,
+                        t,
+                        history.names,
+                      )
                       const caption = choice.text || t("continue")
                       return (
-                        <div key={choice.id} className="dl-option">
+                        <div key={choice.id} data-choice={choice.id} className="dl-option">
                           <div className="dl-row">
                             <Button
                               variant="secondary"
                               aria-label={caption}
-                              isDisabled={!ready.has(choice.id) || path.length >= 100000}
+                              isDisabled={locked || path.length >= 100000}
                               onPress={() => travel([...path, choice.id])}
                             >
-                              {ready.has(choice.id) ? <GitBranch /> : <LockKeyhole />}
+                              {locked ? <LockKeyhole /> : <GitBranch />}
                               <span dir="auto">{caption}</span>
                             </Button>
                             <Icon
@@ -186,6 +203,15 @@ export function RuntimeTest({
                               <ArrowUpRight />
                             </Icon>
                           </div>
+                          {conditions && (
+                            <PriorFailures
+                              history={history}
+                              rewind={back}
+                              choice={source}
+                              consumed={consumed}
+                              failed={failures}
+                            />
+                          )}
                           {conditions && (
                             <small>
                               {[
@@ -242,6 +268,7 @@ export function RuntimeTest({
         </section>
         {!!step && (
           <>
+            <PathChoices scene={active.scene} history={history} rewind={back} />
             <ObjectiveJournal entries={step.journal} rewind={back} />
             <section>
               <h3>{t("variables")}</h3>

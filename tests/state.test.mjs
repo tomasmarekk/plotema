@@ -5,8 +5,10 @@ import { lookup, replaceMatches } from "../src/workflow.ts"
 import { rowHeight } from "../src/layout.ts"
 import {
   choiceLabels,
+  choiceNames,
   removeVariable,
   storeVariable,
+  unmetPrior,
   usageIndex,
   validLogic,
   validValue,
@@ -134,4 +136,57 @@ test("global and outline search resolve typed labels and never replace them as p
     condition: "key",
     effect: "heard",
   })
+})
+
+test("one-time and earlier decisions compose with flags and independent typed conditions", () => {
+  const c = {
+    ...makeChoice("reply", "Ask again", "heard", "key"),
+    logic,
+    once: true,
+    prior: {
+      mode: "any",
+      tests: [
+        { choice: "blue", taken: true },
+        { choice: "red", taken: false },
+      ],
+    },
+  }
+  assert.deepEqual(choiceLabels(c, variableIndex(vars)), {
+    condition:
+      "key ∧ (Rapport ≥ 2 ∨ Evidence = Tape) ∧ Once per playthrough ∧ (Taken blue ∨ Not yet taken red)",
+    effect: "heard · Rapport − 3 · Toggle Beacon",
+  })
+  const names = new Map([["red", "Platform · Inspect the letter"]])
+  const t = (key) => ({ hpOnce: "Once", hcTaken: "Chosen", hcUntaken: "Skipped" })[key]
+  assert.equal(
+    choiceLabels({ ...c, condition: "", logic: undefined }, new Map(), t, names).condition,
+    "Once ∧ (Chosen blue ∨ Skipped “Platform · Inspect the letter”)",
+  )
+  assert.deepEqual(unmetPrior(c, new Set(["red"])), [0, 1])
+  assert.deepEqual(unmetPrior(c, new Set()), [])
+  assert.deepEqual(unmetPrior(c, new Set(["blue", "red"])), [])
+  const both = { ...c, prior: { ...c.prior, mode: "all" } }
+  assert.deepEqual(unmetPrior(both, new Set(["blue", "red"])), [1])
+  assert.deepEqual(unmetPrior(both, new Set(["blue"])), [])
+  assert.deepEqual(unmetPrior(both, new Set()), [0])
+})
+
+test("choice names follow their source scene, disambiguate duplicate prompts and bound long Unicode", () => {
+  const project = story()
+  const [hub, reply] = project.scenes
+  const a = makeChoice(reply.id)
+  const b = makeChoice(reply.id)
+  const c = makeChoice(reply.id, "Where?\n" + "🌊".repeat(90))
+  hub.choices = [a, b, c]
+  const names = choiceNames(project)
+  assert.equal(names.get(a.id), "The library · Continue (1)")
+  assert.equal(names.get(b.id), "The library · Continue (2)")
+  const long = names.get(c.id)
+  assert.match(long, /^The library · Where\? 🌊+…$/u)
+  assert.ok(Array.from(long).length < 105)
+  hub.choices = [a, c]
+  reply.choices = [b]
+  const moved = choiceNames(project, () => "Next")
+  assert.equal(moved.get(b.id), "Recording room · Next")
+  assert.equal(moved.get(a.id), "The library · Next")
 })

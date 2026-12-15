@@ -1,4 +1,4 @@
-import { choiceLabels, variableIndex } from "./stateModel"
+import { choiceLabels, choiceNames, variableIndex } from "./stateModel"
 import {
   memo,
   useEffect,
@@ -410,7 +410,9 @@ function ScopedGraph(props: Props) {
   const { compact, project, selected, select, edit, add } = props
   const t = useT()
   const vars = useMemo(() => variableIndex(project.variables), [project.variables])
-  const rules = (choice: Choice) => choiceLabels(choice, vars, t)
+  const fallback = t("continue")
+  const names = useMemo(() => choiceNames(project, () => fallback), [project.scenes, fallback])
+  const rules = (choice: Choice) => choiceLabels(choice, vars, t, names)
   const [local, setLocal] = useState("")
   const [fold, setFold] = useState(false)
   const [picker, show] = useState<
@@ -1198,7 +1200,11 @@ function SceneGraph({
                         d={d}
                         className="graph-wire"
                         markerEnd={"url(#" + marker + ")"}
-                        strokeDasharray={choice.condition || choice.logic?.tests.length ? "5 4" : undefined}
+                        strokeDasharray={
+                          choice.condition || choice.logic?.tests.length || choice.once || choice.prior
+                            ? "5 4"
+                            : undefined
+                        }
                       />
                       <path
                         d={d}

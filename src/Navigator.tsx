@@ -78,6 +78,7 @@ function pageCounts(project: Project) {
     world: project.world?.entries.length ?? 0,
     locations: project.locations?.length ?? 0,
     characters: project.characters.length,
+    conversations: project.scenes.filter((s) => s.choices.length).length,
     knowledge: project.facts?.length ?? 0,
     storyboard: project.scenes.reduce((n, s) => n + (s.shots?.length ?? 0), 0),
     breakdown: project.elements?.length ?? 0,

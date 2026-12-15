@@ -147,16 +147,72 @@ export function effectLabel(v: Variable, e: RuleEffect, t?: Translate): string {
   if (e.op === "add") return v.name + (e.value < 0 ? " − " : " + ") + Math.abs(e.value)
   return v.name + " ← " + valueLabel(v, e.value, t)
 }
-export function choiceLabels(c: Choice, vars: Map<string, Variable>, t?: Translate) {
-  if (!c.logic) return { condition: c.condition, effect: c.effect }
-  const { tests, mode, effects } = c.logic
+function shortName(text: string, limit: number) {
+  const line = text.trim().replace(/\s+/gu, " ")
+  if (line.length <= limit) return line
+  const chars = Array.from(line)
+  return chars.length <= limit ? line : chars.slice(0, limit - 1).join("") + "…"
+}
+
+// Different prompts can lead to the same reply. Name the originating scene,
+// and distinguish even identical prompts without exposing UUIDs in the script.
+export function choiceNames(project: Project, t?: Translate, caption?: (choice: Choice) => string) {
+  const names = new Map<string, string>()
+  const fallback = t ? t("continue") : "Continue"
+  const seen = new Map<string, { first: string; count: number }>()
+  for (const scene of project.scenes) {
+    const source = shortName(scene.title, 44)
+    for (const c of scene.choices) {
+      const name = source + " · " + (shortName(caption ? caption(c) : c.label, 84) || fallback)
+      const duplicate = seen.get(name)
+      if (duplicate) {
+        if (duplicate.count === 1) names.set(duplicate.first, name + " (1)")
+        names.set(c.id, name + " (" + ++duplicate.count + ")")
+      } else {
+        seen.set(name, { first: c.id, count: 1 })
+        names.set(c.id, name)
+      }
+    }
+  }
+  return names
+}
+
+// Runtime availability comes from the compiled player. Explain the prior group
+// of an unavailable option without treating a satisfied OR as a failure.
+export function unmetPrior(c: Choice, taken: { has: (id: string) => boolean }): number[] {
+  if (!c.prior) return []
+  const { mode, tests } = c.prior
+  const failures = tests.flatMap((test, i) => (taken.has(test.choice) === test.taken ? [] : [i]))
+  return mode === "any" && failures.length < tests.length ? [] : failures
+}
+
+export function choiceLabels(
+  c: Choice,
+  vars: Map<string, Variable>,
+  t?: Translate,
+  labels?: ReadonlyMap<string, string>,
+) {
+  if (!c.logic && !c.once && !c.prior) return { condition: c.condition, effect: c.effect }
+  const { tests, mode, effects } = c.logic ?? { tests: [], mode: "all", effects: [] }
   const test = tests
     .map((r) => {
       const v = vars.get(r.variable)
       return v ? testLabel(v, r, t) : r.variable
     })
     .join(mode === "all" ? " ∧ " : " ∨ ")
-  const condition = [c.condition, c.condition && tests.length > 1 ? "(" + test + ")" : test]
+  const prior = c.prior?.tests
+    .map(({ choice, taken }) => {
+      const state = t ? t(taken ? "hcTaken" : "hcUntaken") : taken ? "Taken" : "Not yet taken"
+      const name = labels?.get(choice)
+      return state + " " + (name ? "“" + name + "”" : choice)
+    })
+    .join(c.prior.mode === "any" ? " ∨ " : " ∧ ")
+  const condition = [
+    c.condition,
+    (c.condition || c.once || prior) && tests.length > 1 ? "(" + test + ")" : test,
+    c.once && (t ? t("hpOnce") : "Once per playthrough"),
+    (c.once || test || c.condition) && (c.prior?.tests.length ?? 0) > 1 ? "(" + prior + ")" : prior,
+  ]
     .filter(Boolean)
     .join(" ∧ ")
   const effect = [

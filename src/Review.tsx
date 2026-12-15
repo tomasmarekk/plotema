@@ -72,6 +72,7 @@ export function Playback({
   fromObjectives,
   fromKnowledge,
   fromContinuity,
+  fromConversations,
   onCaptured,
   go,
 }: Props & {
@@ -86,6 +87,7 @@ export function Playback({
   fromObjectives?: boolean
   fromKnowledge?: boolean
   fromContinuity?: boolean
+  fromConversations?: boolean
   onCaptured?: (id: string) => void
   go: (scene: string) => void
 }) {
@@ -133,7 +135,8 @@ export function Playback({
     path.length === example.path.length &&
     path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
-  const inspecting = fromKnowledge || fromMap || fromObjectives || fromContinuity
+  const limited = frame?.blocked.some((b) => b.consumed || b.priorFailed?.length)
+  const inspecting = fromKnowledge || fromMap || fromObjectives || fromContinuity || fromConversations
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
     backToTests
@@ -146,7 +149,9 @@ export function Playback({
             ? "knReturn"
             : fromContinuity
               ? "ctReturn"
-              : "returnScript",
+              : fromConversations
+                ? "conversations"
+                : "returnScript",
   )
   const samePrefix =
     test &&
@@ -325,15 +330,28 @@ export function Playback({
                       className="player-choice spread"
                       key={c.id}
                       variant="secondary"
+                      aria-label={c.label || t("continue")}
                       onPress={() => setPath([...path, c.id])}
                     >
-                      {c.label || t("continue")}
+                      <bdi>{c.label || t("continue")}</bdi>
+                      {debug && c.once && <small>{t("hpOnce")}</small>}
                       <ArrowRight />
                     </Button>
                   ))}
-                {!frame.available.length && (
-                  <p className="end">{t(scene.choices.length ? "noRoute" : "end")}</p>
-                )}
+                {!frame.available.length &&
+                  (limited ? (
+                    <div className="hp-end">
+                      <p role="status">{t("hpUnavailable")}</p>
+                      {!debug && (
+                        <Button variant="secondary" size="sm" onPress={() => toggle(true)}>
+                          <Flag size={14} />
+                          {t("blockedChoices")}
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="end">{t(scene.choices.length ? "noRoute" : "end")}</p>
+                  ))}
               </>
             ) : (
               !error && <Spinner />

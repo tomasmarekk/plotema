@@ -1,7 +1,7 @@
 import type { Translate } from "./i18n"
 import { matchesEntry, withoutTarget } from "./worldModel.ts"
 import { detachFactBlocks } from "./knowledgeModel.ts"
-import { choiceLabels, variableIndex } from "./stateModel.ts"
+import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
 import {
   canAddScene,
   excludeScene,
@@ -245,6 +245,8 @@ export interface ChoiceLogic {
 export interface Choice {
   translations?: LineMeta["translations"]
   logic?: ChoiceLogic
+  once?: boolean
+  prior?: { mode: "all" | "any"; tests: { choice: string; taken: boolean }[] }
   id: string
   label: string
   target: string
@@ -362,6 +364,7 @@ export type Page =
   | "chronology"
   | "timing"
   | "storyboard"
+  | "conversations"
   | "recordings"
   | "world"
   | "variables"
@@ -419,6 +422,7 @@ export function move<T>(list: T[], index: number, delta: number) {
 export function search(project: Project, query: string, t?: Translate) {
   const q = query.trim().toLocaleLowerCase()
   if (!q) return project.scenes
+  const names = choiceNames(project, t)
   const match = (str: string) => str.toLocaleLowerCase().includes(q)
   const speakers = new Set(project.characters.filter((c) => match(c.name)).map((c) => c.id))
   const grouped = new Set<string>()
@@ -463,7 +467,7 @@ export function search(project: Project, query: string, t?: Translate) {
           [b.meta?.tags, b.meta?.assignee, b.meta?.direction].some((v) => v && match(v)),
       ) ||
       s.choices.some((c) => {
-        const { condition, effect } = choiceLabels(c, vars, t)
+        const { condition, effect } = choiceLabels(c, vars, t, names)
         return [c.id, c.label, condition, effect].some(match)
       }),
   )
@@ -481,8 +485,32 @@ export function addScene(project: Project, scene: Scene, link: boolean) {
     scenes[scenes.length - 1] = { ...previous, choices: [makeChoice(scene.id)] }
   return { ...project, scenes: [...scenes, scene] }
 }
+// Removing a scene can remove incoming and outgoing choices together. Only
+// surviving owners need their conditions repaired before the edit.
+export function choiceDependents(project: Project, removed: Set<string>): { scene: Scene; choice: Choice }[] {
+  const found: { scene: Scene; choice: Choice }[] = []
+  if (!removed.size) return found
+  for (const scene of project.scenes) {
+    for (const choice of scene.choices) {
+      if (!removed.has(choice.id) && choice.prior?.tests.some((test) => removed.has(test.choice))) {
+        found.push({ scene, choice })
+      }
+    }
+  }
+  return found
+}
+
+export function sceneDependents(project: Project, id: string) {
+  const removed = new Set<string>()
+  for (const scene of project.scenes) {
+    for (const choice of scene.choices) {
+      if (scene.id === id || choice.target === id) removed.add(choice.id)
+    }
+  }
+  return choiceDependents(project, removed)
+}
 export function removeScene(project: Project, id: string) {
-  if (project.scenes.length === 1) return project
+  if (project.scenes.length === 1 || sceneDependents(project, id).length) return project
   if (project.facts?.length) {
     const scene = project.scenes.find((s) => s.id === id)
     if (scene) project = detachFactBlocks(project, new Set(scene.blocks.map((b) => b.id)))

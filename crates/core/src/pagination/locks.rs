@@ -2,8 +2,11 @@
 //! reading order, carrying a sheet's overflow until the next surviving anchor.
 //! Prior sheets supply positions and labels only, never text for the new copy.
 use super::{Invalid, LIMIT, Layout, Line, MAX_PAGES, Page, Project, RIGHT, Result, body, measure};
-use crate::model::Block;
-use std::collections::{HashMap, HashSet};
+use crate::{
+    model::{Block, Kind},
+    screenplay,
+};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const BAD_BASE: &str = "The issued screenplay has inconsistent page boundaries";
 
@@ -18,7 +21,6 @@ pub(super) struct Plan {
 }
 
 struct Printed<'a> {
-    block: &'a Block,
     rows: Vec<(&'a str, usize)>,
 }
 
@@ -27,6 +29,51 @@ struct Anchor {
     block: Option<usize>,
     row: usize,
     slot: usize,
+    // At a dual-dialogue boundary the second column may have its own
+    // continuation, with a different paragraph and wrapped row.
+    companion: Option<(usize, usize)>,
+}
+
+/// Issued pages read down both columns, not through the entire left speech
+/// before the first row on the right. Align each side in its own reading
+/// order, then combine their boundaries into a single sequence of sheets.
+#[derive(Default)]
+struct PairedAnchors {
+    sheets: BTreeMap<usize, [Option<(usize, usize)>; 2]>,
+    opening: Option<(usize, usize)>,
+}
+
+impl PairedAnchors {
+    fn column(&mut self, side: usize, first: usize, anchors: &[Anchor]) {
+        for a in Plan::ordered(anchors) {
+            let block = a.block.expect("Speech anchors always belong to paragraphs");
+            if block <= first && a.row == 0 {
+                // Pairing two formerly separate speeches must not postpone
+                // the second speaker's entrance.
+                let position = (a.slot, block);
+                self.opening = Some(self.opening.map_or(position, |key| key.min(position)));
+            } else {
+                self.sheets.entry(a.slot).or_default()[side].get_or_insert((block, a.row));
+            }
+        }
+    }
+
+    fn append(mut self, scene: usize, anchors: &mut Vec<Anchor>) {
+        if let Some((slot, block)) = self.opening {
+            let first = self.sheets.keys().next().copied().unwrap_or(slot).min(slot);
+            self.sheets.insert(first, [Some((block, 0)), None]);
+        }
+        for (slot, [a, b]) in self.sheets {
+            let (block, row) = a.or(b).expect("A sheet has at least one column");
+            anchors.push(Anchor {
+                scene,
+                block: Some(block),
+                row,
+                slot,
+                companion: a.and(b),
+            });
+        }
+    }
 }
 
 impl Plan {
@@ -85,10 +132,9 @@ impl Plan {
                         .block
                         .and_then(|i| scene.blocks.get(i))
                         .ok_or(Invalid(BAD_BASE))?;
-                    let printed = blocks.entry(block.id.as_str()).or_insert_with(|| Printed {
-                        block,
-                        rows: Vec::new(),
-                    });
+                    let printed = blocks
+                        .entry(block.id.as_str())
+                        .or_insert_with(|| Printed { rows: Vec::new() });
                     printed.rows.push((line.text.as_str(), slot));
                 }
             }
@@ -102,23 +148,54 @@ impl Plan {
                     block: None,
                     row: 0,
                     slot,
+                    companion: None,
                 });
             }
             if scene.omitted {
                 continue;
             }
-            for (j, block) in scene.blocks.iter().enumerate() {
-                if let Some(prior) = blocks.get(block.id.as_str())
-                    && !block.text.trim().is_empty()
-                {
-                    prior.anchors(block, layout.width, |row, slot| {
-                        anchors.push(Anchor {
-                            scene: i,
-                            block: Some(j),
-                            row,
-                            slot,
-                        })
-                    })?;
+            let mut runs = screenplay::runs(scene).into_iter().peekable();
+            while let Some(left) = runs.next() {
+                let right = runs.next_if(|speech| speech.right);
+                let paired = right.is_some();
+                let collect =
+                    |speech: screenplay::Speech<'_>, out: &mut Vec<Anchor>| -> Result<()> {
+                        for j in speech.range {
+                            let block = &scene.blocks[j];
+                            if let Some(prior) = blocks.get(block.id.as_str())
+                                && !block.text.trim().is_empty()
+                            {
+                                prior.anchors(block, layout.width, paired, |row, slot| {
+                                    out.push(Anchor {
+                                        scene: i,
+                                        block: Some(j),
+                                        row,
+                                        slot,
+                                        companion: None,
+                                    })
+                                })?;
+                            }
+                        }
+                        Ok(())
+                    };
+                if let Some(right) = right {
+                    let mut pair = PairedAnchors::default();
+                    for (side, speech) in [left, right].into_iter().enumerate() {
+                        let first = speech
+                            .range
+                            .clone()
+                            .find(|&j| {
+                                let b = &scene.blocks[j];
+                                b.kind == Kind::Dialogue && !b.text.trim().is_empty()
+                            })
+                            .ok_or(Invalid(BAD_BASE))?;
+                        let mut column = Vec::new();
+                        collect(speech, &mut column)?;
+                        pair.column(side, first, &column);
+                    }
+                    pair.append(i, &mut anchors);
+                } else {
+                    collect(left, &mut anchors)?;
                 }
             }
         }
@@ -129,7 +206,7 @@ impl Plan {
     /// Moved blocks may disagree about the order of the issued pages. Take
     /// the longest nondecreasing subsequence in the NEW script, O(n log n).
     /// Only the first surviving position per sheet needs a hard boundary.
-    fn retain_ordered(&mut self, anchors: &[Anchor]) {
+    fn ordered(anchors: &[Anchor]) -> Vec<&Anchor> {
         let mut tails: Vec<usize> = Vec::new();
         let mut previous = Vec::with_capacity(anchors.len());
         for (i, a) in anchors.iter().enumerate() {
@@ -147,8 +224,13 @@ impl Plan {
             ordered.push(&anchors[index]);
             i = previous[index];
         }
+        ordered.reverse();
+        ordered
+    }
+
+    fn retain_ordered(&mut self, anchors: &[Anchor]) {
         let mut last_slot = 0;
-        for a in ordered.into_iter().rev() {
+        for a in Self::ordered(anchors) {
             if a.slot > last_slot {
                 last_slot = a.slot;
                 if let Some(j) = a.block {
@@ -156,6 +238,12 @@ impl Plan {
                         .entry((a.scene, j))
                         .or_default()
                         .push((a.row, a.slot));
+                    if let Some((other, row)) = a.companion {
+                        self.blocks
+                            .entry((a.scene, other))
+                            .or_default()
+                            .push((row, a.slot));
+                    }
                 } else {
                     self.headings.insert(a.scene, a.slot);
                 }
@@ -305,17 +393,22 @@ impl Printed<'_> {
     /// On edits, align matching ends before assigning revised middle rows to
     /// their old offsets. Keep a surviving tail on its own sheet even if the
     /// first rows on that sheet were deleted.
-    fn anchors(&self, block: &Block, width: f64, mut add: impl FnMut(usize, usize)) -> Result<()> {
+    fn anchors(
+        &self,
+        block: &Block,
+        width: f64,
+        paired: bool,
+        mut add: impl FnMut(usize, usize),
+    ) -> Result<()> {
         let old = &self.rows;
         if old[0].1 == old.last().unwrap().1 {
             add(0, old[0].1);
             return Ok(());
         }
-        let (old_tail, new_tail) = if block.kind == self.block.kind && block.text == self.block.text
-        {
-            (old.len(), old.len())
-        } else {
-            let (_, mut new) = body::lines(block, width)?;
+        // A paragraph can gain or lose a partner even if its wording is
+        // untouched. Compare the newly wrapped rows at their actual width.
+        let (old_tail, new_tail) = {
+            let (_, mut new) = body::lines(block, width, paired)?;
             new.retain(|line| !line.is_empty());
             let prefix = old
                 .iter()

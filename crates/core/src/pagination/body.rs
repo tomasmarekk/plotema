@@ -1,3 +1,5 @@
+mod dual;
+
 use super::{
     CELL, Invalid, LEFT, LIMIT, Layout, Line, MAX_LINES, MAX_PAGES, MAX_TEXT, Page, Project, RIGHT,
     Result, baseline, cells, locks::Plan, measure, wrap,
@@ -102,7 +104,11 @@ struct Row {
     block: usize,
 }
 
-pub(super) fn lines(block: &Block, width: f64) -> Result<(&'static str, Vec<String>)> {
+pub(super) fn lines(
+    block: &Block,
+    width: f64,
+    paired: bool,
+) -> Result<(&'static str, Vec<String>)> {
     Ok(match block.kind {
         Kind::Action => ("action", wrap(&block.text, cells(width - LEFT - RIGHT))?),
         Kind::Transition => (
@@ -113,12 +119,23 @@ pub(super) fn lines(block: &Block, width: f64) -> Result<(&'static str, Vec<Stri
             "parenthetical",
             wrap(
                 &screenplay::parenthetical(block.text.trim()),
-                cells(width - ASIDE - 208.8),
+                if paired {
+                    dual::columns(width) - 2 * dual::INDENT
+                } else {
+                    cells(width - ASIDE - 208.8)
+                },
             )?,
         ),
         Kind::Dialogue => (
             "dialogue",
-            wrap(&block.text, cells(width - 2.0 * DIALOGUE))?,
+            wrap(
+                &block.text,
+                if paired {
+                    dual::columns(width)
+                } else {
+                    cells(width - 2.0 * DIALOGUE)
+                },
+            )?,
         ),
     })
 }
@@ -143,6 +160,7 @@ impl Run {
         width: f64,
         locks: &Plan,
         scene_index: usize,
+        paired: bool,
     ) -> Result<Self> {
         let mut run = Run::default();
         let spoken = scene.blocks[blocks.clone()]
@@ -163,7 +181,7 @@ impl Run {
             if b.text.trim().is_empty() {
                 continue;
             }
-            let (kind, lines) = lines(b, width)?;
+            let (kind, lines) = lines(b, width, paired)?;
             if run.rows.len() + lines.len() > MAX_LINES {
                 return Err(Invalid(LIMIT));
             }
@@ -202,7 +220,11 @@ impl Run {
         run.spoken = spoken;
         if run.spoken && !name.trim().is_empty() {
             let name = name.trim().to_uppercase();
-            let columns = cells(width - RIGHT - CHARACTER);
+            let columns = if paired {
+                dual::columns(width)
+            } else {
+                cells(width - RIGHT - CHARACTER)
+            };
             run.cue = wrap(&name, columns)?;
             run.continued = wrap(&format!("{name} (CONT'D)"), columns)?;
         }
@@ -338,35 +360,25 @@ impl Writer<'_> {
             self.new_page()?;
         }
         if !scene.omitted {
-            // Resolve runs in linear time even when several parentheticals
-            // precede the same speech and only the dialogue names a speaker.
-            let mut ids = Vec::with_capacity(scene.blocks.len());
-            let mut next = "";
-            for (i, b) in scene.blocks.iter().enumerate().rev() {
-                let key = screenplay::cue(scene, i);
-                next = match b.kind {
-                    Kind::Parenthetical if key.is_empty() => next,
-                    Kind::Dialogue | Kind::Parenthetical => key,
-                    _ => "",
-                };
-                ids.push(next);
-            }
-            ids.reverse();
-            let mut i = 0;
+            let mut runs = screenplay::runs(scene).into_iter().peekable();
             let mut pending = false;
-            while i < scene.blocks.len() {
-                let start = i;
-                i += 1;
-                if speech(scene.blocks[start].kind) {
-                    while i < scene.blocks.len()
-                        && speech(scene.blocks[i].kind)
-                        && ids[start] == ids[i]
-                    {
-                        i += 1;
-                    }
-                }
-                let name = cast.get(ids[start]).copied().unwrap_or_default();
-                let run = Run::build(scene, start..i, name, width, self.locks, self.scene)?;
+            while let Some(left) = runs.next() {
+                let right = runs.next_if(|speech| speech.right);
+                let paired = right.is_some();
+                let build = |speech: screenplay::Speech<'_>| {
+                    let name = cast.get(speech.speaker).copied().unwrap_or_default();
+                    Run::build(
+                        scene,
+                        speech.range,
+                        name,
+                        width,
+                        self.locks,
+                        self.scene,
+                        paired,
+                    )
+                };
+                let run = build(left)?;
+                let right = right.map(build).transpose()?;
                 pending |= run.force;
                 if run.rows.is_empty() {
                     continue;
@@ -375,7 +387,11 @@ impl Writer<'_> {
                     self.new_page()?;
                 }
                 pending = false;
-                self.run(&run, head.take())?;
+                if let Some(right) = right {
+                    self.dual([&run, &right], head.take())?;
+                } else {
+                    self.run(&run, head.take())?;
+                }
             }
         }
         if let Some(head) = head {
@@ -459,8 +475,4 @@ impl Writer<'_> {
         }
         Ok(())
     }
-}
-
-fn speech(kind: Kind) -> bool {
-    matches!(kind, Kind::Dialogue | Kind::Parenthetical)
 }

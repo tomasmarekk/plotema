@@ -87,6 +87,7 @@
 !crates/core/src/packet.rs
 !crates/core/src/pagination.rs
 !crates/core/src/pagination/body.rs
+!crates/core/src/pagination/body/dual.rs
 !crates/core/src/pagination/locked_tests.rs
 !crates/core/src/pagination/locks.rs
 !crates/core/src/pagination/text.rs
@@ -138,6 +139,7 @@
 !crates/core/tests/cut_insert.rs
 !crates/core/tests/cuts.rs
 !crates/core/tests/dual_interchange.rs
+!crates/core/tests/dual_pages.rs
 !crates/core/tests/editions.rs
 !crates/core/tests/history.rs
 !crates/core/tests/knowledge.rs

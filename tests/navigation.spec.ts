@@ -159,7 +159,10 @@ test("a named line bookmark follows a move between scenes, keeps notes on deleti
   await button(dialog(page), "Edit · Motif").click()
   await dialog(page).getByLabel("Bookmark note").fill("Check this on restore")
   await button(dialog(page), "Save").click()
-  await expect(dialog(page)).toContainText("Check this on restore")
+  await expect(page.getByRole("dialog", { name: "Edit bookmark" })).toHaveCount(0)
+  await expect(page.getByRole("dialog", { name: "Bookmarks", exact: true })).toContainText(
+    "Check this on restore",
+  )
   await invoke(page, "save", { project: { ...moved, revision: removed.revision } })
   await reopen()
   await button(page, "Bookmarks").click()

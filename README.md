@@ -18,13 +18,25 @@ The first launch opens **The Last Signal**, an editable short story with two end
 
 ## Moving around a project
 
-Use **Go to** beside the project name or press **Ctrl+G**. The first screen groups views by task. The numbers beside views show project totals such as scenes, characters, events or dialogue lines.
+Use **Go to** at the right of the tabs or press **Ctrl+G**. The first screen groups views by task. The numbers beside views show project totals such as scenes, characters, events or dialogue lines.
 
 - Type a title, an alias or a stable ID to jump to a record. In the sample, try `Eli Ward` or `#5`. The latter looks for a scene by script position or assigned production number. Check the title if a production number matches another scene's position.
 - Type `>` to browse commands or open **Commands** directly with **Ctrl+Shift+P**. For example, type `>New scene`. The command list uses the same actions and availability as the editor menus.
 - Use Up, Down, Page Up and Page Down to move through results, Enter to open and Escape to close. Search results are limited to the best 60 matches. Use **Search project** for text beyond a record's title or opening excerpt, including translations and detailed notes.
 - Use the **Go back** and **Go forward** arrows beside project search to retrace a visit. Returning to a script paragraph restores the selection offsets when available. Moving the caret or stepping through ordinary paragraphs in the same scene keeps one place in the trail. Visiting a new destination after going back starts a new path.
 - **Recent** lists places visited in the open workspace. Clear it to reset both directions. The trail is held in memory while editing this project. A destination opens the corresponding view and record. Filters, zoom and scroll positions within a view can change.
+
+### Keeping tools together
+
+Open **All views** beside the project name and choose **Writing**, **Story and world**, **Branching** or **Production**. Each set includes the script. Pick **All views** to see every tool again. On a small screen, use the panel icon beside the project and the three-dot **View controls** menu at the far end of the bar.
+
+- The arrows at either end of the tabs page through the available tools without opening another editor. With a tab focused, use the left and right arrow keys to switch views.
+- A link, bookmark, history entry or **Ctrl+G** can take you anywhere in the project. A view outside the set appears temporarily in italics. Returning to a regular tab removes the extra tab.
+- Each set starts with your current panel layout. Try **Writing**, hide the bottom panel with **Ctrl+J**, then switch to **All views**. The previous layout returns. Each set remembers panel sizes, visibility, the bottom tool and how references are arranged. **View → Reset layout** resets the active layout and returns to the script. Your choice of tabs stays intact.
+
+Choose **View → Customize tabs** to start with the active set. **New tab set** starts with only the open view. Select names under **Available views** to add or remove tabs. Drag a row under **Tab order**, use its arrows or focus one of its buttons and press **Alt+Up** or **Alt+Down**. Give the set a unique name of up to 48 characters and choose **Save and use**.
+
+To change your own set, select it and reopen **Customize tabs**. Choose **Save as new** to keep the original, or use the trash button and confirm to remove the set. This leaves project content untouched. Tab sets and panel layouts stay in the local app or browser profile, separately for each named account. They apply across projects on that device. Clearing site data removes these settings. A second window can switch sets, so reopen the editor if another window has changed the saved list.
 
 ### Keeping a bookmark
 

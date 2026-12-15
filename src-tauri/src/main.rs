@@ -78,6 +78,7 @@ fn supported_download(filename: &str) -> bool {
             ".xlf",
             ".wav",
             ".zip",
+            ".xlsx",
         ]
         .iter()
         .any(|e| filename.ends_with(e))
@@ -92,18 +93,21 @@ fn download_bytes(filename: &str, content: String) -> Result<Vec<u8>, Failure> {
         return Ok(bytes);
     }
     let wave = filename.ends_with(".wav");
-    if !wave && !filename.ends_with(".zip") {
+    let workbook = filename.ends_with(".xlsx");
+    if !wave && !workbook && !filename.ends_with(".zip") {
         return Ok(content.into_bytes());
     }
     // A standard float WAV header may add 14 bytes. ZIP entries also
     // include up to 2,000 public filenames and directory records.
     let limit: usize = if wave {
         6 * 1024 * 1024 + 14
+    } else if workbook {
+        32 * 1024 * 1024
     } else {
         33 * 1024 * 1024
     };
     if content.len() > limit.div_ceil(3) * 4 {
-        return Err(storage("Recording download exceeds its limit"));
+        return Err(storage("Binary download exceeds its limit"));
     }
     let bytes = STANDARD.decode(content).map_err(storage)?;
     let signature = if wave {
@@ -117,10 +121,43 @@ fn download_bytes(filename: &str, content: String) -> Result<Vec<u8>, Failure> {
             && bytes[bytes.len() - 22..].starts_with(b"PK\x05\x06")
             && bytes.ends_with(&[0, 0])
     };
+    // Plotema workbooks always start with this package manifest.
+    if workbook
+        && !bytes
+            .get(30..)
+            .is_some_and(|s| s.starts_with(b"[Content_Types].xml"))
+    {
+        return Err(storage("Invalid workbook"));
+    }
     if !signature || bytes.len() > limit {
-        return Err(storage("Invalid recording download"));
+        return Err(storage("Invalid binary download"));
     }
     Ok(bytes)
+}
+
+#[test]
+fn workbook_downloads_require_the_binary_package_and_a_local_filename() {
+    assert!(supported_download("Voice report.xlsx"));
+    for path in [
+        "../voice.xlsx",
+        "voice.xlsx.exe",
+        r"C:\voice.xlsx",
+        "a:voice.xlsx",
+    ] {
+        assert!(!supported_download(path));
+    }
+    let mut bytes = b"PK\x03\x04".to_vec();
+    bytes.resize(30, 0);
+    bytes.extend_from_slice(b"[Content_Types].xml");
+    bytes.resize(130, 0);
+    bytes.extend_from_slice(b"PK\x05\x06");
+    bytes.extend_from_slice(&[0; 18]);
+    let decode = |data: &[u8]| download_bytes("Voice report.xlsx", STANDARD.encode(data));
+    assert_eq!(decode(&bytes).ok(), Some(bytes.clone()));
+    assert!(decode(&bytes[..100]).is_err());
+    bytes[30] = b'?';
+    assert!(decode(&bytes).is_err());
+    assert!(download_bytes("Voice report.xlsx", "no base64".into()).is_err());
 }
 
 // Only write a file explicitly chosen in the OS dialog. The webview never supplies a path.

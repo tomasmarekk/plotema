@@ -50,19 +50,29 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
 
 export async function download(
   title: string,
-  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt" | "xlf" | "wav" | "zip",
+  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt" | "xlf" | "wav" | "zip" | "xlsx",
   content: string,
 ) {
   const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
   if (desktop) return invoke<boolean>("download", { filename, content })
   const link = document.createElement("a")
-  const binary = { pdf: "application/pdf", wav: "audio/wav", zip: "application/zip" }
-  const blob =
-    format === "pdf" || format === "wav" || format === "zip"
-      ? new Blob([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], { type: binary[format] })
-      : new Blob([content], {
-          type: format === "vtt" ? "text/vtt;charset=utf-8" : "application/octet-stream",
-        })
+  const binary = {
+    pdf: "application/pdf",
+    wav: "audio/wav",
+    zip: "application/zip",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  }
+  let blob: Blob
+  if (format === "pdf" || format === "wav" || format === "zip" || format === "xlsx") {
+    const raw = atob(content)
+    const bytes = new Uint8Array(raw.length)
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+    blob = new Blob([bytes], { type: binary[format] })
+  } else {
+    blob = new Blob([content], {
+      type: format === "vtt" ? "text/vtt;charset=utf-8" : "application/octet-stream",
+    })
+  }
   link.href = URL.createObjectURL(blob)
   link.download = filename
   link.click()

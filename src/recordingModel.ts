@@ -27,7 +27,9 @@ export type Row = Omit<Read, "lineId" | "cueId"> & {
   filename: string
   scene: number
   cue: string
+  cueEmphasis?: Block["emphasis"]
   text: string
+  emphasis?: Block["emphasis"]
 }
 export type Packet = Omit<Plan, "reads"> & { revision: number; reads: Row[] }
 export type SessionSummary = {

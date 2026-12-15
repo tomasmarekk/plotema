@@ -1,3 +1,4 @@
+import { Emphasized } from "./Emphasized"
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Input, Label, ListBox, Pagination, Tabs, TextArea, TextField } from "@heroui/react"
 import {
@@ -635,11 +636,13 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
                   <div className="take-cue">
                     <MessageSquareQuote size={15} />
                     <b>{t("recCue")}</b>
-                    <span dir="auto">{row.cue}</span>
+                    <span dir="auto">
+                      <Emphasized text={row.cue} emphasis={row.cueEmphasis} />
+                    </span>
                   </div>
                 )}
                 <p className="take-copy" dir="auto">
-                  {row.text}
+                  <Emphasized text={row.text} emphasis={row.emphasis} />
                 </p>
                 {(row.listener || row.direction) && (
                   <dl className="take-direction">

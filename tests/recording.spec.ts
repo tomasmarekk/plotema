@@ -32,6 +32,22 @@ test("issue performer sides, log multiple takes, preserve a fixed revision and p
   page.setDefaultTimeout(7500)
   await signIn(page, "editor")
   await button(page, "Sample project").click()
+  const manuscript = page.locator(".manuscript .paragraph textarea")
+  for (const [index, word, key] of [
+    [4, "Eli", "i"],
+    [2, "coast", "u"],
+  ] as const) {
+    const target = manuscript.nth(index)
+    await target.focus()
+    await target.evaluate((el: HTMLTextAreaElement, word) => {
+      const start = el.value.indexOf(word)
+      if (start < 0) throw new Error("Missing sample wording")
+      el.setSelectionRange(start, start + word.length)
+    }, word)
+    await page.keyboard.press("Control+" + key)
+  }
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
   await tab(page, "Recording").click()
   const desk = page.locator(".recording-workspace")
   const btn = (name: string) => button(desk, name)
@@ -71,6 +87,8 @@ test("issue performer sides, log multiple takes, preserve a fixed revision and p
   await btn("Preview sides").click()
   const preview = desk.locator(".rec-paper")
   await expect(preview).toContainText("Second reading")
+  await expect(preview.locator(".rec-spoken span").first()).toHaveText("Eli")
+  await expect(preview.locator(".rec-script-cue span").first()).toHaveText("coast")
   await expect(preview).not.toContainText("Confidential estimate")
   await expect(btn("Issue session")).toBeDisabled()
   await desk.getByText("I have checked the content for this recipient.").click()
@@ -79,6 +97,7 @@ test("issue performer sides, log multiple takes, preserve a fixed revision and p
   await btn("Issue session").click()
   const list = desk.locator(".take-queue")
   await expect(list).toBeVisible()
+  await expect(desk.locator(".take-copy span")).toHaveText("Eli")
   await desk.getByLabel("As recorded", { exact: true }).fill("Is that you, Eli?")
   await desk.getByLabel("Take notes", { exact: true }).fill("Director only. Noise at the end.")
   await btn("Log take").click()
@@ -103,6 +122,9 @@ test("issue performer sides, log multiple takes, preserve a fixed revision and p
   }
   expect(new Set(csv.match(/read_[a-f0-9-]+\.wav/g)).size).toBe(5)
   expect(html).not.toMatch(/<(script|img|iframe)\b/i)
+  expect(html).toContain("<em>Eli</em>?")
+  expect(html).toContain("<u>coast</u>")
+  expect(csv).not.toMatch(/<(?:em|u)>/)
   await btn("More actions").click()
   await page.getByRole("menuitem", { name: "Take log CSV" }).click()
   const privateFile = page.waitForEvent("download")

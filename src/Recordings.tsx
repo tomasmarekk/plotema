@@ -1,3 +1,4 @@
+import { Emphasized } from "./Emphasized"
 import { memo, useState, useRef, useEffect, useLayoutEffect, useContext, useMemo } from "react"
 import { Button, Checkbox, Input, Label, Spinner } from "@heroui/react"
 import {
@@ -732,7 +733,7 @@ function PacketPreview({
               </div>
               {r.cue && (
                 <p className="rec-script-cue" dir="auto">
-                  {t("recCue")} · {r.cue}
+                  {t("recCue")} · <Emphasized text={r.cue} emphasis={r.cueEmphasis} />
                 </p>
               )}
               {r.listener && (
@@ -746,7 +747,7 @@ function PacketPreview({
                 </p>
               )}
               <p className="rec-spoken" dir="auto">
-                {r.text}
+                <Emphasized text={r.text} emphasis={r.emphasis} />
               </p>
               <small>{r.filename}</small>
             </article>

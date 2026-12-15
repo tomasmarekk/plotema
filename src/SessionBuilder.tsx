@@ -1,3 +1,4 @@
+import { Emphasized } from "./Emphasized"
 import { useMemo, useState } from "react"
 import { Button, ComboBox, Input, Label, ListBox, Pagination, Tabs, TextArea, TextField } from "@heroui/react"
 import {
@@ -453,7 +454,12 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
                     <small className="ellipsis">
                       {sceneLabel(entry.scene, entry.sceneIndex)} · {entry.scene.title}
                     </small>
-                    <span dir="auto">{line || l("missing")}</span>
+                    <span dir="auto">
+                      <Emphasized
+                        text={line || l("missing")}
+                        emphasis={locale ? undefined : entry.block.emphasis}
+                      />
+                    </span>
                   </span>
                   {used ? <Check /> : <Plus />}
                 </Button>
@@ -521,7 +527,12 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
                     {row.cueId && <MessageSquareQuote />}
                     {row.sync !== "free" && <Film />}
                   </small>
-                  <span dir="auto">{line || row.lineId}</span>
+                  <span dir="auto">
+                    <Emphasized
+                      text={line || row.lineId}
+                      emphasis={locale ? undefined : src?.block.emphasis}
+                    />
+                  </span>
                   {row.direction && <small className="ellipsis">{row.direction}</small>}
                   {problem && (
                     <small className="row rec-invalid">
@@ -658,7 +669,10 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
             </div>
             {attached && (
               <p dir="auto" className="rec-quote">
-                {wording(attached.block, locale) || l("missing")}
+                <Emphasized
+                  text={wording(attached.block, locale) || l("missing")}
+                  emphasis={locale ? undefined : attached.block.emphasis}
+                />
               </p>
             )}
             <Text
@@ -787,7 +801,12 @@ function CueDialog({
                 {sceneLabel(row.scene, row.sceneIndex)} · {row.scene.title} ·{" "}
                 {row.speaker?.name ?? t(row.block.kind)}
               </small>
-              <span dir="auto">{wording(row.block, locale)}</span>
+              <span dir="auto">
+                <Emphasized
+                  text={wording(row.block, locale) ?? ""}
+                  emphasis={locale ? undefined : row.block.emphasis}
+                />
+              </span>
             </Button>
           )}
         </Windowed>

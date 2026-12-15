@@ -243,7 +243,9 @@
 !src-tauri/icons/icon.icns
 !src-tauri/icons/icon.ico
 !src-tauri/icons/icon.png
+!src-tauri/src/backups.rs
 !src-tauri/src/main.rs
+!src-tauri/src/scheduled.rs
 !src-tauri/tauri.conf.json
 !src/ActorSides.tsx
 !src/AlternateLinks.tsx

@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backups;
+mod scheduled;
+
+use backups::Backups;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use plotema_core::Store;
 use serde::Serialize;
@@ -8,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-type Workspace = Arc<Mutex<Store>>;
+type Workspace = Arc<Mutex<Option<Store>>>;
 
 #[derive(Serialize)]
 struct Failure {
@@ -27,16 +31,23 @@ fn storage(err: impl std::fmt::Display) -> Failure {
 async fn call(
     window: tauri::WebviewWindow,
     store: State<'_, Workspace>,
+    backups: State<'_, Arc<Backups>>,
     action: String,
     payload: Value,
 ) -> Result<Value, Failure> {
     let loaded = matches!(action.as_str(), "save" | "restore" | "unarchive")
         || (action == "get" && payload.get("revision").is_none());
     let store = Arc::clone(store.inner());
+    let backups = Arc::clone(backups.inner());
     let response = tauri::async_runtime::spawn_blocking(move || {
-        store
-            .lock()
-            .map_err(storage)?
+        let mut current = store.lock().map_err(storage)?;
+        // A startup failure still leaves the recovery window available.
+        if current.is_none() && action == "list" {
+            *current = backups.open();
+        }
+        current
+            .as_mut()
+            .ok_or_else(|| storage("Workspace unavailable"))?
             .call(&action, payload)
             .map_err(|err| Failure {
                 code: err.code(),
@@ -192,14 +203,26 @@ fn main() {
             } else {
                 app.path().app_data_dir()?
             };
-            std::fs::create_dir_all(&dir)?;
-            let store = Store::open(dir.join("workspace.sqlite3"))?;
+            let backups = Backups::start(dir.clone());
+            let store = std::fs::create_dir_all(&dir)
+                .ok()
+                .and_then(|_| backups.open());
+            app.manage(backups);
             app.manage(Arc::new(Mutex::new(store)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, download])
-        .run(tauri::generate_context!())
-        .expect("Plotema could not start");
+        .invoke_handler(tauri::generate_handler![
+            call,
+            download,
+            backups::workspace_backup
+        ])
+        .build(tauri::generate_context!())
+        .expect("Plotema could not start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<Arc<Backups>>().finish();
+            }
+        });
 }
 
 #[test]

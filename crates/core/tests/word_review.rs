@@ -293,6 +293,7 @@ fn returned_cue_and_heading_changes_or_deletions_require_individual_overrides() 
         assert_eq!(report["other"], 1, "changed {old} to {new}");
         for id in ["stop", "dawn"] {
             assert_eq!(row(&report, id)["state"], "context");
+            assert_eq!(row(&report, id)["context"], json!([]));
         }
         let ids = &["stop", "dawn"];
         reject(
@@ -340,13 +341,44 @@ fn moving_a_returned_speech_past_another_cue_never_reassigns_the_line() {
 
 #[test]
 fn script_context_changes_preserve_current_speaker_and_metadata_on_override() {
-    for (pointer, value) in [
-        ("/characters/0/name", "Joan"),
-        ("/scenes/0/heading", "EXT. FORECOURT - DAY"),
-        ("/scenes/0/blocks/1/text", "over the noise"),
-        ("/scenes/0/blocks/2/speaker", "kit"),
-        ("/scenes/0/blocks/2/meta/listener", "jo"),
-        ("/scenes/0/blocks/2/meta/direction", "across the street"),
+    for (pointer, value, expected) in [
+        ("/characters/0/name", "Joan", ["speaker", "Jo", "Joan"]),
+        ("/characters/1/name", "Kitty", ["listener", "Kit", "Kitty"]),
+        (
+            "/scenes/0/heading",
+            "EXT. FORECOURT - DAY",
+            ["heading", "INT. HALL - NIGHT", "EXT. FORECOURT - DAY"],
+        ),
+        (
+            "/scenes/0/title",
+            "Lobby",
+            ["scene", "private title", "Lobby"],
+        ),
+        (
+            "/scenes/0/blocks/1/text",
+            "over the noise",
+            ["parenthetical", "quietly", "over the noise"],
+        ),
+        (
+            "/scenes/0/blocks/2/speaker",
+            "kit",
+            ["speaker", "Jo", "Kit"],
+        ),
+        (
+            "/scenes/0/blocks/2/meta/listener",
+            "jo",
+            ["listener", "Kit", "Jo"],
+        ),
+        (
+            "/scenes/0/blocks/2/meta/direction",
+            "across the street",
+            ["direction", "private direction", "across the street"],
+        ),
+        (
+            "/scenes/0/blocks/2/kind",
+            "action",
+            ["kind", "dialogue", "action"],
+        ),
     ] {
         let (mut db, mut current) = setup();
         let data = returned(&export(&mut db), true, |xml| xml.replace(" here.", " now."));
@@ -355,6 +387,11 @@ fn script_context_changes_preserve_current_speaker_and_metadata_on_override() {
         let report = preview(&mut db, &data, 2);
         assert_eq!(report["originalRevision"], 1);
         assert_eq!(row(&report, "stop")["state"], "context", "{pointer}");
+        assert_eq!(
+            row(&report, "stop")["context"],
+            json!([expected]),
+            "{pointer}"
+        );
         assert_eq!(report["speakers"], json!([["jo", "Jo"]]));
         reject(
             &mut db,
@@ -368,6 +405,89 @@ fn script_context_changes_preserve_current_speaker_and_metadata_on_override() {
         assert_eq!(applied.pointer(pointer).unwrap(), value);
         assert_eq!(applied["scenes"][0]["blocks"][2]["text"], "Stop now.");
     }
+}
+
+#[test]
+fn adjacent_directions_and_inherited_cues_report_their_effective_context() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut draft = script("p");
+    draft["scenes"][0]["blocks"].as_array_mut().unwrap().insert(
+        1,
+        json!({"id":"first","kind":"parenthetical","speaker":"","text":"while seated"}),
+    );
+    let mut current = save(&mut db, draft);
+    let data = returned(&export(&mut db), true, |xml| {
+        xml.replace(" here.", " now.").replace("quietly", "softly")
+    });
+    current["scenes"][0]["blocks"][1]["text"] = json!("standing");
+    let mut current = save(&mut db, current);
+    let report = preview(&mut db, &data, 2);
+    assert_eq!(
+        row(&report, "stop")["context"],
+        json!([[
+            "parenthetical",
+            "while seated\nquietly",
+            "standing\nquietly"
+        ]])
+    );
+    current["characters"][0]["name"] = json!("Joan");
+    current["characters"][1]["name"] = json!("Kitty");
+    current["scenes"][0]["blocks"][3]["meta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("direction");
+    save(&mut db, current);
+    let report = preview(&mut db, &data, 3);
+    assert_eq!(
+        row(&report, "aside")["context"],
+        json!([
+            ["parenthetical", "while seated", "standing"],
+            ["speaker", "Jo", "Joan"]
+        ])
+    );
+    assert_eq!(
+        row(&report, "stop")["context"],
+        json!([
+            [
+                "parenthetical",
+                "while seated\nquietly",
+                "standing\nquietly"
+            ],
+            ["listener", "Kit", "Kitty"],
+            ["direction", "private direction", ""],
+            ["speaker", "Jo", "Joan"]
+        ])
+    );
+}
+
+#[test]
+fn repeated_context_cannot_amplify_a_small_document_past_the_preview_budget() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut draft = script("p");
+    for i in 0..130 {
+        draft["scenes"][0]["blocks"].as_array_mut().unwrap().push(
+            json!({"id":format!("line-{i}"),"kind":"action","speaker":"","text":"Bell sounds."}),
+        );
+    }
+    let mut current = save(&mut db, draft);
+    let data = returned(&export(&mut db), true, |xml| {
+        xml.replace("Bell sounds.", "Silence.")
+    });
+    current["scenes"][0]["heading"] = json!("X".repeat(128 * 1024));
+    save(&mut db, current);
+    reject(
+        &mut db,
+        "wordPreview",
+        selection(&data, 2, &[], &[]),
+        "invalid",
+    );
+    reject(
+        &mut db,
+        "wordApply",
+        selection(&data, 2, &["line-0"], &["line-0"]),
+        "invalid",
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap()["revision"], 2);
 }
 
 #[test]
@@ -391,6 +511,14 @@ fn new_scene_for_a_stable_line_requires_confirmation_and_missing_lines_cannot_be
     let report = preview(&mut db, &data, 2);
     assert_eq!(row(&report, "stop")["state"], "context");
     assert_eq!(row(&report, "stop")["sceneId"], "hall");
+    assert_eq!(
+        row(&report, "stop")["context"],
+        json!([
+            ["heading", "INT. HALL - NIGHT", "EXT. BRIDGE - DAWN"],
+            ["parenthetical", "quietly", ""],
+            ["scene", "private title", "Footbridge"]
+        ])
+    );
     for id in ["ticket", "bell"] {
         assert_eq!(row(&report, id)["state"], "gone");
         reject(
@@ -435,6 +563,7 @@ fn stale_revisions_and_invalid_selections_cannot_commit_part_of_a_return() {
     );
     let second = preview(&mut db, &data, 2);
     assert_eq!(row(&second, "ticket")["state"], "conflict");
+    assert!(row(&second, "ticket").get("context").is_none());
     assert_eq!(row(&second, "bell")["state"], "ready");
     for (ids, overrides) in [
         (vec![], vec![]),

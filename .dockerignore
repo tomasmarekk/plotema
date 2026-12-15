@@ -665,6 +665,7 @@
 !tests/editions.test.mjs
 !tests/emphasis.spec.ts
 !tests/emphasis.test.mjs
+!tests/fountainOutline.spec.ts
 !tests/grid.test.mjs
 !tests/groupMap.test.mjs
 !tests/history.spec.ts

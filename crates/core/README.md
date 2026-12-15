@@ -266,6 +266,14 @@ Adjacent vertices must differ. A zone needs three distinct points and closes imp
 
 Editable revisions preserve the plans. Reviewer projections omit additional floors, annotations and scene placements specific to those floors. Runtime choices use the story graph. Drawings never supply conditions or trigger movement. Project templates and world transfers leave project-specific floor layouts and annotations behind.
 
+### Selected location plans
+
+`atlasHandoff` reads an active saved head for an editor. The request requires `id`, `revision`, `locationId`, `floorIds`, `markIds`, `sceneIds` and the booleans `artwork`, `choices`, `links` and `notes`. Use an empty string in `floorIds` for the main plan. Select at least one floor. The request order controls the order of floors. All row IDs must be unique within their respective selections and belong to the requested floors. Omitted scenes are ineligible.
+
+The response has a location name, revision, ordered floors and connections. Within each floor, scenes in script order precede annotations in project order. Keys start at 1 and continue across floors. Each connection gives its source key, destination key and conditional flag. The projection omits choice text, conditions and effects. Enabled links expose the target type and display name. Scene targets must be selected and location targets must match the requested location. No other linked records are traversed.
+
+Each floor allows 250 items, including unplaced scenes. The whole selection allows 2,000 items and 5,000 distinct connections. Requested image placements share a 48 MiB source budget. Repeated placements count toward that budget. File references are verified against stored bytes. Only the editor uses the returned media descriptors to fetch the images. It flattens still images on white and re-encodes them before embedding them in the output, with a 2,048 pixel long edge and a combined limit of 24 MiB for image data URLs. The printable document is limited to 512 sheets and 32 MiB.
+
 ## Project templates
 
 A portable `plotema-template-1` document contains `format`, `name`, `description`, `outline`, `start`, `links`, `storylines`, `lineFields` and `worldTemplates`. Scene references are zero-based positions in depth-first outline order. Groups have `type: "group"`, a group `kind`, a title and children. Scene nodes have only `type: "scene"` and a title. The entry position can differ from the first outline position.

@@ -513,6 +513,20 @@ Open **Locations**. Select a location, then use **New floor** beside **Floors** 
 
 Changing or removing a background keeps the positions. Check alignment after switching images. Deleting a floor moves its drawings to the main floor with their coordinates and links. Its scenes return to the main floor without pins. Deleting the location removes its plans and drawings and detaches its scenes. Use an editable project export to carry these plans to another workspace. Include the media in a portable project when sharing images.
 
+### Sharing location plans
+
+Open **Location plans** from the toolbar beside the floor name or from **More actions**. The first preview uses the current floor of the saved revision. It shows the full drawing regardless of your zoom, pan or layer visibility in the editor.
+
+1. Choose **A4** or **US Letter** in landscape orientation. To enlarge the drawing, enable **Full-page maps**. The numbered key then starts on the next sheet.
+2. Select the floors and the kinds of items to include. **Select items** lets you search by label, floor or type and toggle individual records. **Select all matches** applies to all matching pages. Check the preview after changing the selection. The limit is 250 items per floor and 2,000 overall. Clear a layer and add just the items you need from the list to reduce a large selection.
+3. Enable **Background images**, **Story connections**, **Linked names** or **Annotation notes** as needed. Each starts off. A background can itself contain labels or other identifying details. Inspect it before sharing. Omitted scenes stay out of plans. Names of linked characters or world entries can reveal information even without their descriptions.
+4. Square numbers identify scenes. Rounded numbers identify annotations. These numbers belong to this selection. The key also gives the scene number from the script. Grid references run from A1 at the upper left to H6 at the lower right. A path uses its first point. An unplaced scene has a key entry without a pin.
+5. With **Story connections** enabled, an arrow in the key lists the destination numbers, including those on other selected floors. An asterisk marks a conditional choice. Lines connect pins on the same floor. Only choices with both endpoints selected are included. Duplicate connections with the same condition status appear once.
+
+Use **Page Up** and **Page Down** to check the sheets. **Save SVG** saves the current sheet, including a continuation sheet if selected. **Save HTML** produces one self-contained, searchable file with every sheet and no external dependencies. Open it in a browser to print or save as PDF. **Print / PDF** is also available directly in supported browsers and on Windows. The print dialog controls the final destination.
+
+Before saving or printing, Plotema checks your access and the project revision again. If someone saved a newer version, refresh the script in the preview and make a fresh selection. This does not replace the script open in your editor.
+
 ## Tracking an object through a story
 
 A passenger can board a train by two routes. At the gate the conductor takes a pass. Only the longer route visits the ticket office. To check this handoff, create a **Boarding pass** entry in **World**, then open **Tools → World continuity**.

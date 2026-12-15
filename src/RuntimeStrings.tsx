@@ -60,7 +60,7 @@ function rowName(row: RuntimeRow, t: Translate) {
   return row.speaker?.name || t("label" in row.entry ? "choiceLabel" : row.entry.kind)
 }
 
-function ChooseLanguage({
+export function ChooseLanguage({
   available,
   close,
   choose,

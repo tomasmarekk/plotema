@@ -105,6 +105,7 @@ import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 import { Windowed } from "./Windowed"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
+const Localization = lazy(() => import("./LocalizationDesk"))
 const ConversationDesk = lazy(() => import("./ConversationDesk"))
 const BreakdownDesk = lazy(() => import("./BreakdownDesk"))
 const TagEditor = lazy(() => import("./BreakdownEditor").then((m) => ({ default: m.TagEditor })))
@@ -230,6 +231,7 @@ const MergeEditor = lazy(() => import("./MergeEditor").then((m) => ({ default: m
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
 export function Workspace({ initial, open, settings, managed }: Props) {
   const t = useT()
+  const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
   const [recordingDirty, markRecording] = useState(false)
   const [leaveRecording, confirmLeave] = useState<() => void>()
@@ -859,6 +861,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     const d = known ?? (navigationIndex ?? destinations(project, t)).resolve(target)
     if (!d) {
       fail({ code: "navTargetGone" })
+      return
+    }
+    if (v.page === "localization") {
+      setLanguageView((old) => ({ ...old, key: d.kind + ":" + d.targetId, serial: (old.serial ?? 0) + 1 }))
+      switchPage(v.page)
       return
     }
     if (d.sceneId && d.kind !== "choice") {
@@ -1602,9 +1609,34 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       ) : (
                         <Spinner aria-label={t("loading")} />
                       )
+                    ) : page === "localization" ? (
+                      <Localization
+                        key={languageView.serial}
+                        project={project}
+                        change={change}
+                        initial={languageView}
+                        remember={(locale, key) =>
+                          setLanguageView((old) =>
+                            old.locale === locale && old.key === key ? old : { ...old, locale, key },
+                          )
+                        }
+                        history={lineHistory}
+                        go={(id, block) => {
+                          const choice =
+                            block &&
+                            project.scenes.find((s) => s.id === id)?.choices.find((c) => c.id === block)
+                          go(id, choice ? undefined : block)
+                          if (choice) setDialog({ kind: "choice", value: choice })
+                        }}
+                        objective={showObjectives}
+                      />
                     ) : page === "delivery" ? (
                       <Delivery
                         key={jumpTo?.serial}
+                        translate={(locale, id) => {
+                          setLanguageView({ locale, key: id })
+                          switchPage("localization")
+                        }}
                         initial={found?.locale ? { id: found.id, locale: found.locale } : undefined}
                         objective={showObjectives}
                         project={project}

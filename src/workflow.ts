@@ -1,6 +1,6 @@
 import { reviewChoiceTranslations } from "./runtimeText.ts"
 import { choiceLabels, variableIndex } from "./stateModel.ts"
-import type { Block, Project, Scene, LineMeta } from "./model"
+import type { Block, Choice, Project, Scene, LineMeta } from "./model"
 
 function cue(blocks: Block[], index: number) {
   const before = blocks[index - 1]
@@ -11,16 +11,31 @@ function cue(blocks: Block[], index: number) {
 // Keep existing takes and translations available when their source changes.
 export function trackChanges(previous: Project, next: Project): Project {
   const old = new Map(previous.scenes.map((s) => [s.id, s]))
+  // A split or a move can put an existing line into another scene.
+  // Build the cross-scene index only when local lookup misses an approved line.
+  let global:
+    { lines: Map<string, { blocks: Block[]; index: number }>; choices: Map<string, Choice> } | undefined
+  function original() {
+    if (!global) {
+      const lines = new Map<string, { blocks: Block[]; index: number }>()
+      const choices = new Map<string, Choice>()
+      for (const scene of previous.scenes) {
+        scene.blocks.forEach((b, index) => lines.set(b.id, { blocks: scene.blocks, index }))
+        for (const choice of scene.choices) choices.set(choice.id, choice)
+      }
+      global = { lines, choices }
+    }
+    return global
+  }
   let adjusted = false
   const scenes = next.scenes.map((scene) => {
     const from = old.get(scene.id)
-    if (!from) return scene
-    if (from.choices !== scene.choices) {
-      const byId = new Map(from.choices.map((c) => [c.id, c]))
+    if (from?.choices !== scene.choices) {
+      const byId = new Map(from?.choices.map((c) => [c.id, c]))
       let reviewed = false
       const choices = scene.choices.map((c) => {
-        const prior = byId.get(c.id)
-        if (!prior || prior.label === c.label) return c
+        const prior = byId.get(c.id) ?? (c.translations ? original().choices.get(c.id) : undefined)
+        if (!prior || (prior.label === c.label && prior.target === c.target)) return c
         const next = reviewChoiceTranslations(prior, c)
         if (next !== c) reviewed = true
         return next
@@ -30,15 +45,30 @@ export function trackChanges(previous: Project, next: Project): Project {
         scene = { ...scene, choices }
       }
     }
-    if (scene.blocks === from.blocks) return scene
-    const index = new Map(from.blocks.map((b, i) => [b.id, i]))
+    if (scene.blocks === from?.blocks) return scene
+    const index = new Map(from?.blocks.map((b, i) => [b.id, i]))
     let changed = false
     const blocks = scene.blocks.map((b, i) => {
       const j = index.get(b.id)
-      if (j === undefined) return b
-      const prior = from.blocks[j]
+      const location =
+        from && j !== undefined
+          ? { blocks: from.blocks, index: j }
+          : b.meta?.translations ||
+              b.meta?.voice === "recorded" ||
+              b.meta?.status === "final" ||
+              scene.status === "final"
+            ? original().lines.get(b.id)
+            : undefined
+      if (!location) return b
+      const prior = location.blocks[location.index]
+      const sameText =
+        prior.text === b.text &&
+        prior.kind === b.kind &&
+        prior.speaker === b.speaker &&
+        (prior.meta?.direction ?? "") === (b.meta?.direction ?? "") &&
+        (prior.meta?.listener ?? "") === (b.meta?.listener ?? "")
       if (prior.kind !== "dialogue" && b.kind !== "dialogue") {
-        if (prior.text === b.text && prior.kind === b.kind) return b
+        if (sameText) return b
         const current = b.meta?.translations
         if (!current || !Object.values(current).some((v) => v.status === "final")) return b
         changed = true
@@ -50,15 +80,7 @@ export function trackChanges(previous: Project, next: Project): Project {
         )
         return { ...b, meta: { ...b.meta, translations } }
       }
-      if (
-        prior.kind === b.kind &&
-        prior.speaker === b.speaker &&
-        prior.text === b.text &&
-        prior.meta?.direction === b.meta?.direction &&
-        prior.meta?.listener === b.meta?.listener &&
-        cue(from.blocks, j) === cue(scene.blocks, i)
-      )
-        return b
+      if (sameText && cue(location.blocks, location.index) === cue(scene.blocks, i)) return b
       const meta: LineMeta = { ...b.meta }
       if ((meta.status ?? scene.status) === "final") meta.status = "review"
       if (meta.voice === "recorded") meta.voice = "pickup"

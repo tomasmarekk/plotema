@@ -219,7 +219,7 @@ test("an out-of-date approval or field edit cannot overwrite a concurrent change
   assert.equal(editRuntimeText(changed, rows.at(-1), "obsolete"), changed)
 })
 
-test("changed choice labels retain translation text, invalidate only final approvals and never transfer between choices", () => {
+test("changed choice labels or destinations retain translation text, invalidate only final approvals and never transfer between choices", () => {
   const p = fixture(),
     old = p.scenes[0].choices[0]
   const { translations, ...rest } = old
@@ -231,7 +231,14 @@ test("changed choice labels retain translation text, invalidate only final appro
   assert.equal(translations["PT-br"].status, "final")
   assert.equal(reviewChoiceTranslations(old, { ...rest, id: "new" }).translations, undefined)
   const rewired = { ...old, target: p.scenes[0].id }
-  assert.equal(reviewChoiceTranslations(old, rewired), rewired)
+  const rerouted = reviewChoiceTranslations(old, rewired)
+  assert.equal(rerouted.target, rewired.target)
+  assert.deepEqual(rerouted.translations, {
+    ...old.translations,
+    "PT-br": { ...old.translations["PT-br"], status: "review" },
+  })
+  const effectOnly = { ...old, effect: "opened" }
+  assert.equal(reviewChoiceTranslations(old, effectOnly), effectOnly)
   const next = structuredClone(p)
   next.scenes[0].choices[0].label = "Check the lock"
   next.scenes[0].blocks[0].text = "Quiet."

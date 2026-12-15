@@ -42,6 +42,7 @@ import "./delivery.css"
 
 type Props = {
   initial?: { id: string; locale: string }
+  translate: (locale: string, id: string) => void
   objective: (focus: ObjectiveFocus) => void
   project: Project
   change: (p: Project, key?: string) => void
@@ -107,6 +108,7 @@ function EntryScenes({
 }
 export function Delivery({
   initial,
+  translate,
   objective,
   project,
   change,
@@ -226,6 +228,12 @@ export function Delivery({
         <small>
           {t("revision")} {project.revision}
         </small>
+        {page === "runtimeText" && (
+          <Button size="sm" variant="tertiary" onPress={() => translate(locale, focus)}>
+            <Languages />
+            {t("locOpen")}
+          </Button>
+        )}
         {checking && (
           <Button size="sm" isDisabled={busy || !report || report.blocked} onPress={exportPackage}>
             {busy ? <Spinner size="sm" /> : <Download />}

@@ -61,7 +61,9 @@ export function runtimeLocales(project: Project) {
 export function reviewChoiceTranslations(previous: Choice, next: Choice): Choice {
   const current = next.translations ?? previous.translations
   if (!current || previous.id !== next.id) return next
-  const updated = previous.label !== next.label && Object.values(current).some((v) => v.status === "final")
+  const updated =
+    (previous.label !== next.label || previous.target !== next.target) &&
+    Object.values(current).some((v) => v.status === "final")
   if (!updated) return current === next.translations ? next : { ...next, translations: current }
   const copies = { ...current }
   for (const [locale, value] of Object.entries(current)) {

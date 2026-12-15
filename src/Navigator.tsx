@@ -31,6 +31,7 @@ import {
   type Trail,
   type Visit,
 } from "./navigation"
+import { languageTags } from "./localization"
 import { viewIcons } from "./viewIcons"
 import { Icon, type Item } from "./ui"
 import type { Page, Project } from "./model"
@@ -79,6 +80,7 @@ function pageCounts(project: Project) {
     locations: project.locations?.length ?? 0,
     characters: project.characters.length,
     conversations: project.scenes.filter((s) => s.choices.length).length,
+    localization: languageTags(project).length,
     knowledge: project.facts?.length ?? 0,
     storyboard: project.scenes.reduce((n, s) => n + (s.shots?.length ?? 0), 0),
     breakdown: project.elements?.length ?? 0,

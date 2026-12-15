@@ -10,6 +10,7 @@ import {
   Images,
   Layers3,
   ListChecks,
+  Languages,
   MapPinned,
   MessagesSquare,
   PackageOpen,
@@ -44,6 +45,7 @@ export const viewIcons = {
   timing: <SlidersHorizontal />,
   recordings: <AudioLines />,
   assets: <Images />,
+  localization: <Languages />,
   delivery: <PackageOpen />,
   storyTests: <ListChecks />,
 } satisfies Record<Page, ReactNode>

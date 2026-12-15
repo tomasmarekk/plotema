@@ -54,6 +54,7 @@ const collections: Record<string, Key> = {
   assets: "file",
   locations: "location",
   relationships: "castRelation",
+  glossary: "locGlossary",
   objectives: "objOne",
   stages: "objStage",
   facts: "knFact",
@@ -314,6 +315,7 @@ function version(project: Project, t: Translate) {
     assets = byId(project.assets),
     locations = byId(project.locations)
   const events = byId(project.events)
+  const glossary = byId(project.glossary)
   const facts = byId(project.facts)
   const elements = byId(project.elements)
   const tags = byId(project.breakdown)
@@ -449,6 +451,10 @@ function version(project: Project, t: Translate) {
       case "after":
       case "events":
         return events.get(id)?.title
+      case "glossary": {
+        const term = glossary.get(id)
+        return term && join(term.source, term.locale)
+      }
       case "facts":
         return facts.get(id)?.title
       case "elements": {
@@ -741,6 +747,14 @@ function relatedRows(versions: Version[], t: Translate) {
 
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (area === "glossary") {
+    if (key === "source") return t("locTerm")
+    if (key === "target") return t("locTarget")
+    if (key === "locale") return t("locLanguage")
+    if (key === "alternatives") return t("locForms")
+    if (key === "caseSensitive") return t("locSensitive")
+    if (key === "notes") return t("locNotes")
+  }
   if (area === "elements" && sub === "notes") return t("beDetails")
   if (area === "breakdown" && sub === "notes") return t("beTagNotes")
   if (area === "facts") {
@@ -1069,6 +1083,11 @@ function render(
         .map((side) => (Array.isArray(side) ? side : (side as Scene | null)?.shots))
         .filter(Array.isArray)
       return boardSummary(value, sides, id, v, t)
+    }
+    if (area === "glossary") {
+      if (typeof value === "string") return value
+      if (typeof value === "boolean") return t(value ? "onValue" : "offValue")
+      if (Array.isArray(value)) return value.join("\n")
     }
     if (area === "elements" && typeof value === "string") {
       if (field === "category") return categoryLabel(value, t)

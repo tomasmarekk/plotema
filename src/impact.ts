@@ -80,6 +80,7 @@ function index(project: Project) {
         position: j + 1,
         kind: "choices",
         text: c.label,
+        translations: c.translations,
         destinationId: c.target,
         destination: titles.get(c.target),
         choice: c,

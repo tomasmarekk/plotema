@@ -1,0 +1,278 @@
+.xlf-shell.modal__container {
+  padding: 12px;
+}
+.xlf-editor.modal__dialog {
+  width: min(520px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  margin: auto;
+  border: var(--hair);
+  border-radius: 15px;
+  overflow: hidden;
+  font: 400 13px/1.48 var(--font-sans);
+}
+.xlf-editor.modal__dialog[data-import="true"] {
+  width: min(760px, 100%);
+}
+.xlf-head,
+.xlf-foot,
+.xlf-tools,
+.xlf-row,
+.xlf-file,
+.xlf-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.xlf-editor .button {
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.xlf-editor .button .lucide {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.xlf-head,
+.xlf-foot {
+  flex: none;
+  padding: 11px 16px;
+}
+.xlf-editor .xlf-head {
+  flex-direction: row;
+  border-bottom: var(--hair);
+}
+.xlf-head > svg,
+.xlf-head .tool,
+.xlf-file button,
+.xlf-notice svg {
+  flex: none;
+}
+.xlf-head .modal__heading {
+  font-weight: 630;
+  font-size: 15px;
+  flex: none;
+}
+.xlf-head > span,
+.xlf-foot > span,
+.xlf-item code,
+.xlf-file > span {
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.xlf-head > span {
+  margin-left: auto;
+}
+.xlf-foot {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: var(--hair);
+}
+.xlf-foot > span {
+  margin-right: auto;
+}
+.xlf-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 16px;
+  padding: 15px 18px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.xlf-body > *,
+.xlf-error {
+  flex: none;
+}
+.xlf-body p {
+  color: var(--secondary-text);
+  overflow-wrap: anywhere;
+}
+.xlf-body [role="alert"],
+.xlf-editor .xlf-error {
+  color: color-mix(in srgb, var(--danger) 74%, var(--foreground));
+  overflow-wrap: anywhere;
+}
+.xlf-editor .xlf-error {
+  padding: 9px 16px;
+  border-top: var(--hair);
+}
+.xlf-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+}
+.xlf-pair .textfield {
+  min-width: 0;
+}
+.xlf-pair svg {
+  margin-bottom: 10px;
+  color: var(--secondary-text);
+}
+.xlf-pair input {
+  font-size: 14px;
+  min-width: 0;
+  height: 36px;
+}
+.xlf-pair input[readonly] {
+  background: var(--default);
+  box-shadow: none;
+}
+.xlf-option {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: var(--hair);
+}
+.xlf-editor [data-slot="label"] {
+  font-size: 13px;
+  font-weight: 550;
+  white-space: normal;
+  line-height: 1.35;
+}
+.xlf-option .checkbox {
+  max-width: 100%;
+}
+.xlf-option .checkbox__control {
+  flex: none;
+}
+.xlf-option p {
+  margin-left: 26px;
+  font-size: 12.5px;
+}
+.xlf-notice[data-sharing="true"] {
+  color: color-mix(in srgb, var(--warning) 58%, var(--foreground));
+}
+.xlf-file input[hidden] {
+  display: none;
+}
+.xlf-incoming {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.xlf-incoming p,
+.xlf-incoming > .play-pages {
+  font-size: 12.5px;
+}
+.xlf-tools,
+.xlf-row {
+  flex-wrap: wrap;
+}
+.xlf-tools .button {
+  min-height: 28px;
+  height: auto;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+.xlf-tools .button:first-child {
+  margin-right: auto;
+}
+.xlf-tools .button:first-child:hover {
+  color: var(--foreground);
+}
+.xlf-incoming > .play-pages {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0;
+}
+.xlf-item {
+  min-width: 0;
+  border: var(--hair);
+  border-radius: 10px;
+  padding: 11px 13px;
+}
+.xlf-item[data-selected="true"] {
+  background: color-mix(in srgb, var(--success) 4%, transparent);
+  border-color: color-mix(in srgb, var(--success) 38%, var(--border));
+}
+.xlf-row {
+  color: var(--secondary-text);
+  font-size: 12px;
+  gap: 6px 9px;
+}
+.xlf-row code {
+  font-size: 11.5px;
+  margin-left: auto;
+  max-width: 100%;
+  user-select: text;
+}
+.xlf-row .chip {
+  font-size: 11.5px;
+}
+.xlf-text {
+  display: grid;
+  grid-template-columns: minmax(0, 145px) minmax(0, 1fr);
+  gap: 6px 14px;
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+}
+.xlf-text dt {
+  color: var(--secondary-text);
+  font-size: 12px;
+  padding-top: 1px;
+}
+.xlf-text dd {
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  user-select: text;
+  font-size: 13px;
+  max-height: min(190px, 33dvh);
+  overflow: auto;
+}
+.xlf-text .xlf-new {
+  font-weight: 530;
+}
+@media (max-width: 545px) {
+  .xlf-shell.modal__container {
+    padding: 6px;
+  }
+  .xlf-head,
+  .xlf-foot {
+    padding: 9px 12px;
+    gap: 6px;
+  }
+  .xlf-body {
+    padding: 12px;
+    gap: 12px;
+  }
+  .xlf-foot > span {
+    flex-basis: 100%;
+  }
+  .xlf-tools {
+    gap: 4px;
+  }
+  .xlf-tools .button:first-child {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .xlf-tools .button:nth-child(2) {
+    flex: 1;
+  }
+  .xlf-item {
+    padding: 10px;
+  }
+  .xlf-text {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+  }
+  .xlf-text dt:not(:first-child) {
+    margin-top: 5px;
+  }
+  .xlf-row code {
+    width: 100%;
+  }
+}

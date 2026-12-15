@@ -50,7 +50,7 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
 
 export async function download(
   title: string,
-  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt",
+  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt" | "xlf",
   content: string,
 ) {
   const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format

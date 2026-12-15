@@ -325,7 +325,17 @@ export type TitlePage = {
   contact?: string
   notes?: string
 }
+export interface GlossaryTerm {
+  id: string
+  locale: string
+  source: string
+  target: string
+  alternatives: string[]
+  notes: string
+  caseSensitive: boolean
+}
 export interface Project extends Summary {
+  glossary?: GlossaryTerm[]
   elements?: ProductionElement[]
   breakdown?: ProductionTag[]
   facts?: Fact[]
@@ -365,6 +375,7 @@ export type Page =
   | "timing"
   | "storyboard"
   | "conversations"
+  | "localization"
   | "recordings"
   | "world"
   | "variables"

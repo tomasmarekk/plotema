@@ -29,7 +29,7 @@ export const sections = {
   navWrite: ["script", "structure", "cards", "storylines"],
   navDevelop: ["chronology", "world", "characters", "knowledge", "locations", "assets"],
   navBranch: ["map", "conversations", "variables", "objectives", "storyTests"],
-  navProduce: ["dialogue", "breakdown", "storyboard", "timing", "recordings", "delivery"],
+  navProduce: ["dialogue", "breakdown", "storyboard", "timing", "recordings", "localization", "delivery"],
 } as const satisfies Record<(typeof sectionNames)[number], readonly Page[]>
 export const pages: Page[] = sectionNames.flatMap((k) => [...sections[k]])
 export function isPage(key: string): key is Page {
@@ -147,7 +147,9 @@ export function record(trail: Trail, current: Visit, explicit = false): Trail {
     !explicit &&
     current.page === prev.page &&
     ((current.page === "script" && prev.sceneId === current.sceneId) ||
-      ["dialogue", "timing", "storyboard", "cards", "map", "conversations"].includes(current.page) ||
+      ["dialogue", "timing", "storyboard", "cards", "map", "conversations", "localization"].includes(
+        current.page,
+      ) ||
       (!prev.target && !!current.target))
   ) {
     return { ...trail, current }

@@ -237,6 +237,7 @@
 !src/FactEditor.tsx
 !src/Find.tsx
 !src/FindFilters.tsx
+!src/Glossary.tsx
 !src/Graph.tsx
 !src/GroupDialogs.tsx
 !src/History.tsx
@@ -245,10 +246,14 @@
 !src/KnowledgeEditor.tsx
 !src/KnowledgeLedger.tsx
 !src/KnowledgeProof.tsx
+!src/LanguageContext.tsx
+!src/LanguageList.tsx
 !src/Library.tsx
 !src/LineChange.tsx
 !src/LineFields.tsx
 !src/LineHistory.tsx
+!src/LocalizationDesk.tsx
+!src/LocalizationDialogs.tsx
 !src/Locations.tsx
 !src/ManagedStudio.tsx
 !src/MergeComparison.tsx
@@ -327,6 +332,7 @@
 !src/WorldNetwork.tsx
 !src/WorldTable.tsx
 !src/WorldTemplates.tsx
+!src/Xliff.tsx
 !src/access.css
 !src/alternate-links.css
 !src/alternateModel.ts
@@ -383,10 +389,13 @@
 !src/knowledge.css
 !src/knowledgeModel.ts
 !src/knowledgeTrace.ts
+!src/language-context.css
 !src/layout.ts
 !src/lineChanges.ts
 !src/lineFields.css
 !src/lineFields.ts
+!src/localization.css
+!src/localization.ts
 !src/locations.css
 !src/main.tsx
 !src/media.ts
@@ -458,6 +467,7 @@
 !src/timingLanes.ts
 !src/timingSound.ts
 !src/timingTracks.css
+!src/translationMemory.ts
 !src/ui.tsx
 !src/useAlternateCounts.ts
 !src/useAlternateLibrary.ts
@@ -477,6 +487,7 @@
 !src/worldGrid.ts
 !src/worldHistory.ts
 !src/worldModel.ts
+!src/xliff.css
 !tests/accountServer.ts
 !tests/alternateModel.test.mjs
 !tests/alternateReport.test.mjs
@@ -518,6 +529,8 @@
 !tests/languages.test.mjs
 !tests/layout.test.mjs
 !tests/lineFields.test.mjs
+!tests/localization.spec.ts
+!tests/localization.test.mjs
 !tests/longScene.spec.ts
 !tests/managedStudio.spec.ts
 !tests/merge.spec.ts
@@ -577,6 +590,7 @@
 !tests/timing.test.mjs
 !tests/timingAudio.test.mjs
 !tests/timingTracks.test.mjs
+!tests/translationMemory.test.mjs
 !tests/variables.spec.ts
 !tests/workflow.test.mjs
 !tests/workspace.spec.ts
@@ -584,6 +598,7 @@
 !tests/world.spec.ts
 !tests/world.test.mjs
 !tests/worldHistory.test.mjs
+!tests/xliff.spec.ts
 !theme.css
 !tsconfig.json
 !vite.config.ts

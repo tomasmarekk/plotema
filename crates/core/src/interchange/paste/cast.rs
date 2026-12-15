@@ -7,7 +7,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use unicode_normalization::UnicodeNormalization;
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -37,14 +36,7 @@ pub(super) struct Edit {
     character_id: Option<String>,
 }
 
-pub(in crate::interchange) fn normalize(name: &str) -> String {
-    name.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .nfc()
-        .collect::<String>()
-        .to_lowercase()
-}
+pub(in crate::interchange) use crate::bible::cast_key as normalize;
 
 fn candidates(existing: &[Character], incoming: &[Character]) -> Vec<Vec<String>> {
     let names: HashMap<_, _> = incoming
@@ -65,9 +57,7 @@ fn candidates(existing: &[Character], incoming: &[Character]) -> Vec<Vec<String>
             .as_ref()
             .and_then(|p| p.aliases.as_deref())
             .unwrap_or_default();
-        for name in std::iter::once(c.name.as_str())
-            .chain(aliases.split([',', ';', '，', '、', '\r', '\n']))
-        {
+        for name in std::iter::once(c.name.as_str()).chain(crate::bible::aliases(aliases)) {
             if let Some(&cue) = names.get(&normalize(name)) {
                 let found = &mut ids[cue];
                 if found.len() < 256

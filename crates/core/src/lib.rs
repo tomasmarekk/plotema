@@ -8,6 +8,7 @@ mod breakdown;
 mod calendar;
 mod card_order;
 mod card_report;
+mod cast_merge;
 mod chronology;
 mod editions;
 mod facts;
@@ -220,6 +221,7 @@ impl Store {
             | "alternateDelete"
             | "alternateApply"
             | "pasteApply"
+            | "castMergeApply"
             | "cardApply"
             | "cardPlanSave"
             | "cardPlanDelete"
@@ -265,6 +267,9 @@ impl Store {
             action if card_order::handles(action) => self.cards(action, payload, caller),
             action if alternates::handles(action) => self.alternates(action, payload, caller),
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
+            "castMergePreview" | "castMergeApply" => {
+                self.cast_merge(parse(payload)?, action == "castMergeApply", caller)
+            }
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

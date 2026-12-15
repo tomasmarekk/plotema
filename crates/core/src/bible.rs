@@ -11,6 +11,21 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 use std::collections::HashSet;
+use unicode_normalization::UnicodeNormalization;
+
+// Keep aliases from a cast merge compatible with the script paste matcher.
+pub(super) fn cast_key(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .nfc()
+        .collect::<String>()
+        .to_lowercase()
+}
+
+pub(super) fn aliases(names: &str) -> impl Iterator<Item = &str> {
+    names.split([',', ';', '，', '、', '\r', '\n'])
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

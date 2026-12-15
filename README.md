@@ -591,6 +591,21 @@ The current scene export includes an explicitly opened omitted scene. The projec
 
 When a script line disappears or moves to another scene, the panel remains in the original cut. Use **Check links** to locate it and **Edit shot and panel** to choose a new line. Deleting a library image detaches it from panels. A portable project carries the edit and linked media. If two editors change the same scene's picture track, review both versions and choose the cut to keep when merging.
 
+## Preparing actor sides
+
+Open **Characters**, select a role and choose **Actor sides**. You can also start from the selected row in **Character presence**. Sides give an actor the dialogue, action and other voices needed for a reading. The workspace saves any pending script edits first. You can arrange and save sides without changing the script or its approvals.
+
+1. Find a scene by number, title, heading or words from the script. Start with appearances, narrow to speaking scenes or search all scenes for context. Omitted scenes and scenes with no text stay out of the list.
+2. Select a scene title to read it. Use **Start here** and **End here** to include both boundary paragraphs, or select a paragraph number to isolate one line. Choose **Add excerpt**. To add entire scenes in script order, check the scene boxes and choose **Add whole scenes**. Trimming a pending scene removes it from this bulk selection.
+3. Select an excerpt to adjust its boundaries in place or add a short **Note for the performer**. Use **Add another passage** for a separate part of the same scene. Excerpts may not overlap. The arrows in **Excerpts** set the order for the reading. A silent appearance gets a warning and can still be included.
+4. Open **Preview sides**. Check the public title, role and optional recipient. The role initially uses the selected character's name. Changing characters clears the role and recipient. Each PDF excerpt starts on a new page. Check the page list, then choose **Save PDF** for Letter or A4. Use **Plain text** to preview and save an editable UTF-8 copy without fixed line lengths. A complete simultaneous exchange prints in two columns. Incomplete pairs and the text copy follow script order.
+
+**Check the contents before sending.** The filename uses the public title and role. Both files include scene numbers, script revision, performer notes and any recipient you entered. The generated labels are in English. Other speaker cues use numbered readers by default. You can reveal the other names or include scene headings. Changing a cue leaves names and spoilers in dialogue, action and directions untouched. Review the words, including any public headings. Plotema saves the files locally and does not send them.
+
+**Save draft** keeps the selection, notes and output settings in the workspace database. Project owners and editors can see the internal draft name and recipient. Reviewers cannot open sides. Project JSON and portable project files exclude these drafts. The internal draft name stays out of both actor files. Back up the workspace to keep drafts. A project can hold 256 drafts with up to 200 excerpts and 20,000 paragraphs per selection.
+
+Open **Drafts** to resume a reading. When the script has changed, compare the saved passages with the latest revision. This includes new paragraphs between the original endpoints. Visit every changed excerpt before choosing **Use current script**. Replace missing passages or remove them before printing. If the script changes while you work, use **More actions → Review changes** to keep your notes while comparing versions. Save again to update the draft. If someone else changed the same draft, use **Save a copy** to keep both versions. Export uses the selection on screen and verifies the script revision again at download time.
+
 ## Preparing a recording session
 
 Open **Recording** and choose a speaker, or select lines in **Dialogue** and use **Prepare recording**. A session covers one speaker and one language. For translated sessions only approved translations are eligible. Use a public title and role name that the recipient may see. The internal draft name stays in the workspace.

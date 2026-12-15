@@ -29,13 +29,16 @@ async function signIn(page: Page) {
 }
 async function sample(page: Page) {
   await signIn(page)
-  if ((await scene(page).innerText()) !== "The Night Watch") {
+  // Imported copies can keep the sample's opening scene but change its branches.
+  const project = page.locator(".project-select")
+  if ((await project.textContent())?.trim() !== "The Last Signal") {
     await button(page, "Projects").click()
     await option(page, "Projects").click()
     await modal(page)
       .getByRole("button", { name: /^The Last Signal / })
       .click()
   }
+  await expect(project).toHaveText("The Last Signal")
   await expect(scene(page)).toHaveText("The Night Watch")
 }
 async function create(page: Page, title: string) {

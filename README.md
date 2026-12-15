@@ -47,6 +47,17 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Writing two voices at once
+
+In **Script**, write two consecutive speeches for different characters. Put the caret in the first speech and choose **Pair with next speaker** from its paragraph menu or the two-column toolbar button. You can also use **Ctrl+Alt+D** or **⌘D** in the Mac desktop app. On a keyboard that reserves the shortcut, use the button.
+
+The two speeches share a row. A character's cue appears above any opening parenthetical. You can type in either column, use **F2** on a dialogue line to change its speaker, and add notes to individual paragraphs. Narrow views stack the speeches under a common heading. Choose **Separate dialogue** from either side to return to single-column writing.
+
+- If the first line is an action, the toolbar button opens short instructions. **Find next pair** jumps to a suitable first speaker in this scene.
+- A page break can precede the pair. An action or page break between the speakers, an empty speech or a missing speaker can pause the layout. **Pairing paused** preserves the original link. Bring the two original speeches back together or choose **Remove pairing**. Copying both sides creates a new pair. Copying just one side leaves it independent.
+- **Read**, the reviewer, page preview and PDF show the paired speeches. On paper, a long speech can carry over to another page even if the other speaker has finished. **Timing** keeps existing audio and cue offsets. Set the actual performance overlap there.
+- In Fountain, put a caret at the end of the second character cue, e.g. `@Cora ^`. FDX uses a `DualDialogue` group. A plain text transcript lists the speakers in order. Keep a project copy to preserve suspended pairings and production data.
+
 ## Editing a passage
 
 In **Script**, place the caret on the first paragraph. Choose **Select passage** in the toolbar or the paragraph menu, then click the other end. The selection can run in either direction within one scene. Starting on a dialogue line or its preceding parenthetical selects the pair. Use the arrow keys to select just one of them.
@@ -582,7 +593,7 @@ See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration
 | `.plotema` | Current project including the media it references. Use this to transfer work between machines. |
 | JSON | Project data, stable internal IDs, editorial notes and media references. The media bytes stay in the workspace. |
 | PDF | Selected pages with embedded fonts, scene bookmarks and the chosen title details. |
-| Fountain and FDX | Linear screenplay exchange with title details, scene numbers and manual breaks. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
+| Fountain and FDX | Linear screenplay exchange with title details, scene numbers, dual dialogue and manual breaks. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
 | CSV | Production data, cast reports or a translation batch. Review returned translations against source IDs and context before applying. |
 | Actor brief | A text file containing the selected public fields and the character's own dialogue. Check the preview for story spoilers. |
 

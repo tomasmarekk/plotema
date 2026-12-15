@@ -302,6 +302,64 @@ fn publishing_concurrent_private_copy_needs_an_explicit_decision() {
 }
 
 #[test]
+fn withdrawing_a_published_objective_keeps_new_words_private_across_merges() {
+    let mut base = project();
+    base["objectives"][0]["published"] = json!(true);
+    let mut withdrawn = base.clone();
+    let mut edited = base.clone();
+    withdrawn["objectives"][0]["published"] = json!(false);
+    withdrawn["objectives"][0]["title"] = json!("PRIVATE title");
+    withdrawn["objectives"][0]["stages"][0]["text"] = json!("PRIVATE text");
+    withdrawn["objectives"][0]["stages"]
+        .as_array_mut()
+        .unwrap()
+        .push(stage("private"));
+    edited["objectives"][0]["stages"][1]["notes"] = json!("Keep");
+    for (local, latest) in [(withdrawn.clone(), edited.clone()), (edited, withdrawn)] {
+        let (mut db, request, preview) = setup(&base, local, latest);
+        assert_eq!(preview["conflicts"], json!([]));
+        let saved = choose(&mut db, &request, &preview, "latest");
+        let objective = &saved["objectives"][0];
+        assert_eq!(objective["published"], false);
+        assert_eq!(objective["title"], "PRIVATE title");
+        assert_eq!(objective["stages"][0]["text"], "PRIVATE text");
+        assert_eq!(objective["stages"][1]["notes"], "Keep");
+        assert_eq!(objective["stages"][3]["id"], "private");
+    }
+}
+
+#[test]
+fn publishing_a_destination_does_not_silently_expose_a_concurrent_private_transfer() {
+    let mut base = project();
+    base["objectives"][0]["stages"] = json!([stage("private")]);
+    base["objectives"].as_array_mut().unwrap().push(json!({
+        "id":"other","title":"Other","notes":"","published":false,"stages":[]
+    }));
+    let mut moved = base.clone();
+    let mut published = base.clone();
+    moved["objectives"][1]["stages"] = moved["objectives"][0]["stages"].take();
+    moved["objectives"][0]["stages"] = json!([]);
+    published["objectives"][1]["published"] = json!(true);
+    for (local, latest, keep_private) in [
+        (moved.clone(), published.clone(), "local"),
+        (published, moved, "latest"),
+    ] {
+        let (mut db, request, preview) = setup(&base, local, latest);
+        assert_eq!(
+            preview["conflicts"][0]["path"],
+            json!(["objectives", "other", "$published"])
+        );
+        assert!(db.call("mergeApply", request.clone()).is_err());
+        let saved = choose(&mut db, &request, &preview, keep_private);
+        assert_eq!(saved["objectives"][1]["published"], false);
+        assert_eq!(
+            saved["objectives"][1]["stages"],
+            base["objectives"][0]["stages"]
+        );
+    }
+}
+
+#[test]
 fn moved_stage_with_private_changes_does_not_silently_become_public() {
     let mut base = project();
     base["objectives"][0]["stages"] = json!([stage("first-stage")]);

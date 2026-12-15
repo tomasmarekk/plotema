@@ -29,10 +29,18 @@ fn new_wording(docs: &[Doc; 3], objective: &Key, private: usize, public: usize) 
         .flatten()
         .any(|id| {
             let key = Key::new("stages", id);
+            // A transfer can bring new private words into this objective
+            // without editing the wording of the stage itself.
+            let in_goal = |side: usize| {
+                docs[side]
+                    .rows
+                    .get(&key)
+                    .filter(|row| row["$objective"] == objective.id)
+            };
             changed_copy(
-                docs[0].rows.get(&key),
+                in_goal(0),
                 &docs[private].rows[&key],
-                docs[public].rows.get(&key),
+                in_goal(public),
                 "text",
             )
         })

@@ -16,6 +16,18 @@ The first launch opens **The Last Signal**, an editable short story with two end
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
 
+## Importing a dialogue sheet
+
+Choose **File → Projects → Import** and select an Excel workbook (`.xlsx`) or a UTF-8 table (`.csv` or `.tsv`). To try the workflow without a file, choose **Paste table → Try an example → Map columns**. The example contains two speakers and a choice with two destinations.
+
+1. Choose a visible worksheet or check the separator. Set **Header row** to the row with your column names, or enter **0** to keep the first row as script data. Rows above the header stay out of the project.
+2. Select a heading to change its assignment. **Text** is required. With just text and a speaker, rows with a name become dialogue and rows without one become action. Speakers and listeners share character profiles. Use **Production field** for extra line details such as the recording studio. A heading like `Translation:fr` adds a draft French translation.
+3. For a branching script, give each scene a **Scene ID** and each row a unique **Line ID**. Use **Destination scene** on a choice row to point to a scene ID. The text becomes the choice label. Without IDs, destinations must match scene titles exactly. For linear stories, leave the destination column unassigned and choose **Link scenes for playback**.
+4. Type a word or source row number in **Filter** to locate a cell. In the example, search for `tomorrow` and select the matching line to edit it. Filtering changes only the view. Choose **Check script** to validate all mapped rows. Select an issue to open its cell and correct the value.
+5. Check the excluded columns, scene order and cast. Choose a response in the preview to visit its destination. **Create** saves a new project. Your original file and existing projects stay unchanged.
+
+Keep identifiers with leading zeros in text cells. Plotema reads stored numbers without Excel display formatting. Hidden sheets, rows and columns are excluded, merged cells retain their top-left value, and formulas are never evaluated. Replace a mapped formula with plain text or exclude its column. The input limit is 8 MiB. On a hosted workspace, **Map columns** sends the entire file, including other worksheets, to your server. To share only a selection, copy those cells into **Paste table** instead.
+
 ## Starting from a template
 
 In **File → New project**, enter a title and press Enter to start with one blank scene. To sketch an opening before choosing a structure, fill in **First scene**. The scene name, heading, synopsis and opening action follow you as you switch templates. Only **Create** writes them into a project. They apply to the first scene in outline order, even when the playback flag marks a later scene.

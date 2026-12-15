@@ -88,6 +88,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `editionPdf` | `id`, `seq`, optional `pages` array | Base64 PDF of issued pages |
 | `editionCsv` | Same as `editionPdf` | Page list as UTF-8 CSV |
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
+| `sheetRead` | `data`, `format`, optional `sheet` | One visible worksheet or delimited grid |
+| `sheetBuild` | `source`, `title`, `header`, `columns`, `edits`, `fillDown`, `linear` | Unsaved project preview and cell issues |
 | `worldCsv` | `project`, optional `ids` array of world entry IDs | UTF-8 spreadsheet of selected world entries |
 | `translations` | `project`, `text` containing a returned locale CSV | Read-only preview with `locale` and ordered `rows` |
 | `localizationCheck` | `project`, `locale`, optional `units`, `maxDialogue`, `maxChoice` and `maxReadingSpeed` | Quality issues, glossary matches, number checked and truncation flag |
@@ -1048,6 +1050,22 @@ For a contiguous range without production numbers in Fountain or FDX, pass a val
 With `lineIds` present the CSV includes only those dialogue blocks, once each, in outline order. An empty array yields only a header. An unknown ID or a non-dialogue ID rejects the request. The direction field combines the immediately preceding parenthetical and the block's own direction. Supplying `locale` adds `locale`, `translation` and `translation_status` columns while preserving the original text. A blank or absent dialogue translation is marked `missing`. The dialogue CSV leaves choice translation cells empty. Use XLIFF to exchange translated choice labels.
 
 CSV uses UTF-8 with a byte order mark, quoted fields and CRLF record boundaries. Formula-like cells receive a leading tab to reduce [spreadsheet interpretation risks](https://owasp.org/www-community/attacks/CSV_Injection). This tab is part of the CSV data. Use JSON for exact source strings in automated pipelines.
+
+### Creating a script from a table
+
+Both table commands are stateless. The desktop app reads the file locally. Browser clients send the full source with each request. Managed workspaces allow editors and administrators to preview imports. A separate `save` creates the project from the accepted preview.
+
+`sheetRead` takes a source object with standard Base64 `data`, a `format` of `xlsx`, `auto`, `tab`, `comma` or `semicolon`, and an optional visible worksheet name in `sheet` for XLSX. Use `auto` for delimited UTF-8 data. The response includes the resolved `format`, `sheet`, visible `sheets`, counts `hiddenSheets`, `hiddenRows` and `numeric`, zero-based `hiddenColumns`, `width` and `rows`. Each row has a one-based source number `n` and an array of `cells`. Quoted line breaks belong to the same record. Empty rows are omitted. Missing trailing cells are blank. A null cell marks a formula, error or unsupported value.
+
+`sheetBuild` takes the same object in `source` plus `title`, `header`, `columns`, `edits`, `linear` and `fillDown`. Pass the selected sheet and resolved format to reproduce the preview. Use an existing source row number for `header` or zero for no header. Only subsequent rows contribute to the script.
+
+- A column has a zero-based `index` and a `role`. Assign `text` once. Optional single assignments are `sceneId`, `scene`, `heading`, `location`, `lineId`, `type`, `speaker`, `listener`, `direction`, `assignee`, `tags` and `target`. Omit excluded columns. Repeat `field` with a distinct text field `name` or `translation` with a distinct locale `name`.
+- Each edit has a row number `n`, column `index` and string `value`. Each visible data cell accepts at most one override. Use an empty string to clear a cell. Up to 2,000 overrides totaling 1 MiB are accepted.
+- Scenes follow first appearance by trimmed, case-sensitive ID or, without an ID column, by title. `fillDown` reuses the previous scene for blank keys. Without either column, all lines belong to one scene. Each scene keeps its lines in row order followed by its outgoing choices.
+- The main row types are `dialogue`, `action`, `parenthetical`, `transition` and `choice`. For a blank type, a destination implies a choice, then a speaker implies dialogue, otherwise the row becomes action. An empty choice label allows automatic passage. Choices support translations and exclude line production metadata. The importer resolves destinations after collecting the scenes, so forward references and loops work. Use `linear` only with a scene key and no destination column.
+- The result contains `rows`, `skipped`, `regrouped`, `issueCount`, up to 100 `issues` and `project`. Rows with no mapped values are skipped. Interleaved scenes set `regrouped`. Each issue identifies a source `row`, column `index` and `code`. Duplicate line IDs also report the first row in `other`. Any issue makes `project` null. Invalid files, mappings and project limits can fail the command directly.
+
+The reader bounds source data and decoded cell text separately at 8 MiB each, the grid at 128 columns and 750,000 cells, and the serialized grid at 16 MiB. The result must also fit the project limits of 8 MiB, 10,000 scenes and 100,000 blocks and choices combined.
 
 ### Returning translated dialogue
 

@@ -515,6 +515,7 @@
 !src/storylineBoard.ts
 !src/storylines.css
 !src/style.css
+!src/tabPages.ts
 !src/take-desk.css
 !src/take-player.css
 !src/takePlayerModel.ts
@@ -534,6 +535,7 @@
 !src/useWorkspace.ts
 !src/variables.css
 !src/viewIcons.tsx
+!src/viewSets.ts
 !src/wav.ts
 !src/workflow.ts
 !src/workspace.css
@@ -656,6 +658,7 @@
 !tests/storyboardAssets.spec.ts
 !tests/storylines.test.mjs
 !tests/structure.spec.ts
+!tests/tabPages.test.mjs
 !tests/takePlayer.test.mjs
 !tests/team.spec.ts
 !tests/timing.spec.ts
@@ -664,6 +667,7 @@
 !tests/timingTracks.test.mjs
 !tests/translationMemory.test.mjs
 !tests/variables.spec.ts
+!tests/viewSets.test.mjs
 !tests/wav.spec.ts
 !tests/wav.test.mjs
 !tests/workflow.test.mjs

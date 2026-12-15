@@ -22,6 +22,10 @@
 !crates/core/src/bin/plotema-build.rs
 !crates/core/src/bin/plotema-test.rs
 !crates/core/src/bookmarks.rs
+!crates/core/src/breakdown.rs
+!crates/core/src/breakdown/anchors.rs
+!crates/core/src/breakdown/report.rs
+!crates/core/src/breakdown/suggest.rs
 !crates/core/src/calendar.rs
 !crates/core/src/card_order.rs
 !crates/core/src/card_order/plans.rs
@@ -46,6 +50,7 @@
 !crates/core/src/history.rs
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fountain.rs
+!crates/core/src/interchange/html.rs
 !crates/core/src/interchange/mod.rs
 !crates/core/src/interchange/paste/cast.rs
 !crates/core/src/interchange/paste/mod.rs
@@ -105,6 +110,7 @@
 !crates/core/tests/alternates.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/bookmarks.rs
+!crates/core/tests/breakdown.rs
 !crates/core/tests/build_cli.rs
 !crates/core/tests/card_order.rs
 !crates/core/tests/card_report.rs

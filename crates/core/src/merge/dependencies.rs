@@ -255,6 +255,10 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
             |area: &'static str, id: &Value, field: &'static str| reference(area, id, field, None);
         match owner.area {
             "project" => link("scenes", &row["startSceneId"], "startSceneId"),
+            // Scene and paragraph IDs on a tag are historical anchors, not
+            // required references. Deleted passages remain available to repair.
+            "breakdown" => link("elements", &row["elementId"], "elementId"),
+            "elements" => link("entries", &row["entryId"], "entryId"),
             "scenes" | "outline" => {
                 link("outline", &row["$parent"], "$parent");
                 link("locations", &row["locationId"], "locationId");
@@ -401,6 +405,7 @@ fn detachable(base: &Doc, (owner, field, _): &Reference) -> bool {
     matches!(
         (owner.area, *field),
         ("relationships", "turns")
+            | ("elements", "entryId")
             | ("knowledge", "blockId")
             | ("facts", "initial")
             | ("objectives", "characterId" | "locationId" | "storylineId")

@@ -7,6 +7,7 @@ use crate::{
     world::Target,
 };
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 pub(super) fn read(p: &Project, kind: Kind, id: &str) -> (Value, Value) {
     let mut context = Context::default();
@@ -207,6 +208,47 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             }
             Some(json!(fact))
         }
+        Kind::Element => {
+            let item = p.elements.as_ref()?.iter().find(|e| e.id == id)?;
+            c.optional(Kind::Entry, &item.entry_id);
+            let mut scenes = HashSet::new();
+            let mut blocks = HashSet::new();
+            let mut tags = Vec::new();
+            let mut remaining = 512 * 1024;
+            for tag in p.breakdown.iter().flatten().filter(|t| t.element_id == id) {
+                if tags.len() == MAX_LINKS {
+                    c.truncated = true;
+                    break;
+                }
+                let bytes = serde_json::to_vec(tag).ok()?.len() + 1;
+                if bytes > remaining {
+                    c.truncated = true;
+                    break;
+                }
+                remaining -= bytes;
+                tags.push(tag);
+                if let Some(key) = &tag.anchor.block_id {
+                    blocks.insert(key);
+                } else {
+                    scenes.insert(&tag.anchor.scene_id);
+                }
+            }
+            c.tags = Some(tags);
+            // Resolve paragraph links in this revision, even after a scene
+            // split. A missing paragraph is never a scene-level need.
+            for scene in &p.scenes {
+                if scenes.contains(&scene.id) {
+                    c.link(Kind::Scene, &scene.id);
+                }
+                for block in &scene.blocks {
+                    if blocks.contains(&block.id) {
+                        c.link(Kind::Scene, &scene.id);
+                        c.link(Kind::Block, &block.id);
+                    }
+                }
+            }
+            Some(json!(item))
+        }
         Kind::Event => {
             let event = p.events.as_ref()?.iter().find(|row| row.id == id)?;
             c.calendar_origin = p.calendar_origin.as_deref();
@@ -242,6 +284,11 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             c.links(Kind::Asset, &entry.asset_ids);
             for link in &entry.links {
                 c.link(world_kind(link.kind), &link.target);
+            }
+            for element in p.elements.iter().flatten() {
+                if element.entry_id.as_deref() == Some(id) {
+                    c.link(Kind::Element, &element.id);
+                }
             }
             Some(json!(entry))
         }
@@ -351,21 +398,28 @@ fn script<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
         }
         c.ordinal = Some(ordinal);
         c.line_fields = p.line_fields.as_deref();
-        if kind != Kind::Choice
-            && let Some(facts) = p.facts.as_ref().filter(|v| !v.is_empty())
-        {
-            let ids: std::collections::HashSet<_> = if kind == Kind::Block {
+        if kind != Kind::Choice && (p.facts.is_some() || p.breakdown.is_some()) {
+            let ids: HashSet<_> = if kind == Kind::Block {
                 [id].into()
             } else {
                 scene.blocks.iter().map(|b| b.id.as_str()).collect()
             };
-            for fact in facts {
+            for fact in p.facts.iter().flatten() {
                 if fact
                     .events
                     .iter()
                     .any(|event| event.block_id.as_deref().is_some_and(|b| ids.contains(b)))
                 {
                     c.link(Kind::Fact, &fact.id);
+                }
+            }
+            for tag in p.breakdown.iter().flatten() {
+                let linked = match &tag.anchor.block_id {
+                    Some(key) => ids.contains(key.as_str()),
+                    None => kind == Kind::Scene && tag.anchor.scene_id == id,
+                };
+                if linked {
+                    c.link(Kind::Element, &tag.element_id);
                 }
             }
         }

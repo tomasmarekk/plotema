@@ -4,6 +4,7 @@ mod alternates;
 mod assets;
 mod bible;
 mod bookmarks;
+mod breakdown;
 mod calendar;
 mod card_order;
 mod card_report;
@@ -327,6 +328,9 @@ impl Store {
             "continuity" => graph::continuity::check(parse(payload)?),
             "knowledge" => graph::knowledge::check(parse(payload)?),
             "knowledgeAt" => graph::knowledge::at(parse(payload)?),
+            "breakdownCheck" | "breakdownSuggest" | "breakdownReport" => {
+                breakdown::run(action, payload)
+            }
             "relationshipPaths" => bible::relationship_paths::analyze(parse(payload)?),
             "eventShift" => chronology::shift(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),

@@ -3,6 +3,7 @@ use crate::{
     Result,
     assets::Asset,
     bible::{Location, Pin, Profile, Relationship, Storyline},
+    breakdown::{Element, Tag},
     chronology::{Schedule, StoryEvent},
     facts::Fact,
     logic::{ChoiceLogic, Variable},
@@ -45,6 +46,10 @@ pub struct Project {
     pub objectives: Option<Vec<Objective>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub facts: Option<Vec<Fact>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elements: Option<Vec<Element>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breakdown: Option<Vec<Tag>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline: Option<Vec<OutlineItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -451,6 +456,7 @@ impl Project {
         }
         self.validate_objectives(&speakers, &scenes)?;
         self.validate_facts(&speakers)?;
+        self.validate_breakdown()?;
         if self.encoded()?.len() > MAX_BYTES {
             return Err(Invalid("Project exceeds 8 MiB"));
         }

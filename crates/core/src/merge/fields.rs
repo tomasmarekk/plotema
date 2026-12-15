@@ -17,7 +17,9 @@ fn natural_text(ctx: &Context, path: &[String]) -> bool {
             && path[4] == "meta"
             && ctx.text_fields.contains(last);
     }
-    if path.len() == 2 && path[0] == "titlePage" {
+    if path.len() == 2 && path[0] == "titlePage"
+        || path.len() == 3 && path[0] == "elements" && matches!(last.as_str(), "category" | "owner")
+    {
         return true;
     }
     matches!(
@@ -128,6 +130,11 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     }
     if latest == base {
         return Ok(local.cloned());
+    }
+    // Reattaching a quote is one decision. Never take the offset from a
+    // different selection, even if both users stayed on the same line.
+    if path.len() == 3 && path[0] == "breakdown" && path[2] == "anchor" {
+        return decide(ctx, path, sides, "value");
     }
     // Both parts select a single event. Merging them independently could
     // switch a trigger to an unrelated choice with the same ID as a scene.

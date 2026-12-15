@@ -1,7 +1,11 @@
 //! Browser-independent print handoffs. No links, web fonts, external images or
 //! script. A card has a minimum trim size and can grow to fit longer copy.
 use super::Card;
-use crate::{Error::Invalid, Result, interchange::MAX_EXPORT};
+use crate::{
+    Error::Invalid,
+    Result,
+    interchange::html::{Document, Text},
+};
 use std::fmt::{self, Write};
 
 const STYLE: &str = r#"
@@ -50,39 +54,6 @@ dd bdi{font-weight:700}
 @media screen and (max-width:700px){main{margin:0 auto;padding:6mm}.cards main{padding:4mm}}
 @media print{body{background:white}main{max-width:none;padding:0;margin:0;box-shadow:none}.cards header{display:none}.cards article:last-child{margin-bottom:0}}
 "#;
-
-// Stop even during expansion of a single escaped field or repeated group name.
-struct Document(String);
-impl Write for Document {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        if value.len() > MAX_EXPORT - self.0.len() {
-            return Err(fmt::Error);
-        }
-        self.0.push_str(value);
-        Ok(())
-    }
-}
-
-struct Text<'a>(&'a str);
-impl fmt::Display for Text<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut start = 0;
-        for (i, c) in self.0.char_indices() {
-            let entity = match c {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '>' => "&gt;",
-                '"' => "&quot;",
-                '\'' => "&#39;",
-                _ => continue,
-            };
-            out.write_str(&self.0[start..i])?;
-            out.write_str(entity)?;
-            start = i + 1;
-        }
-        out.write_str(&self.0[start..])
-    }
-}
 
 pub(super) fn html(title: &str, revision: i64, rows: &[Card<'_>], cards: bool) -> Result<String> {
     let mut out = Document(String::new());

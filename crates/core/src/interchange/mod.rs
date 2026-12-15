@@ -2,6 +2,7 @@
 //! reading order. Branches become editorial notes, never executable code.
 mod fdx;
 mod fountain;
+pub(crate) mod html;
 mod paste;
 pub mod translations;
 
@@ -55,6 +56,8 @@ fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<
             relationships: None,
             objectives: None,
             facts: None,
+            elements: None,
+            breakdown: None,
             outline: None,
             start_scene_id: None,
             variables: None,

@@ -106,6 +106,14 @@ pub(super) fn visit(p: &mut Project, names: &Index, visit: &mut Visitor<'_>) -> 
         row.read(visit, "id", &fact.id)?;
         row.write(visit, "notes", &mut fact.notes)?;
     }
+    for element in p.elements.iter_mut().flatten() {
+        let name = element.name.clone();
+        let row = Field::new("breakdown", "element", &element.id, &name);
+        row.write(visit, "name", &mut element.name)?;
+        row.read(visit, "id", &element.id)?;
+        row.write(visit, "notes", &mut element.notes)?;
+        row.write(visit, "owner", &mut element.owner)?;
+    }
     for event in p.events.iter_mut().flatten() {
         let row = Field::new("chronology", "event", &event.id, &event.title);
         row.read(visit, "title", &event.title)?;

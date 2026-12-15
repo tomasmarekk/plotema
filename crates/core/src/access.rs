@@ -440,7 +440,7 @@ impl Store {
             | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
             | "sceneTiming" | "subtitles" | "chronology" | "eventShift" | "eventCsv"
             | "relationshipPaths" | "continuity" | "knowledge" | "knowledgeAt" | "runtimeBuild"
-            | "runtimePlay" => true,
+            | "runtimePlay" | "breakdownCheck" | "breakdownSuggest" | "breakdownReport" => true,
             "get"
             | "openProject"
             | "history"
@@ -493,6 +493,9 @@ impl Store {
                         | "continuity"
                         | "knowledge"
                         | "knowledgeAt"
+                        | "breakdownCheck"
+                        | "breakdownSuggest"
+                        | "breakdownReport"
                         | "eventShift"
                         | "eventCsv"
                         | "runtimeBuild"

@@ -1,0 +1,725 @@
+use plotema_core::{Account, Role, Store};
+use serde_json::{Value, json};
+
+fn sample() -> Value {
+    json!({
+        "id":"p","revision":0,"updatedAt":0,"title":"The Harbour","characters":[],
+        "scenes":[
+            {"id":"port","title":"Landing","heading":"INT. BOAT","synopsis":"","notes":"Hidden scene note","status":"draft",
+                "blocks":[{"id":"rope","kind":"action","speaker":"","text":"🌊 A rope and a ROPE."}],"choices":[]},
+            {"id":"cabin","title":"Return","heading":"INT. CABIN","synopsis":"","notes":"","status":"draft",
+                "blocks":[{"id":"lamp","kind":"action","speaker":"","text":"A lamp. A Knot. A ropeway."}],"choices":[]}
+        ],
+        "world":{"templates":[{"id":"props","name":"Properties","fields":[],"color":"#000000"}],
+            "entries":[{"id":"line","templateId":"props","name":"Hawser","description":"Private lore","aliases":"knot,cat line;LANE、灯，瀬","tags":"","status":"draft","values":{},"links":[],"assetIds":[]}]},
+        "elements":[
+            {"id":"cord","name":"Rope","category":"Props","owner":"Crew A","notes":"Production note","status":"active","entryId":"line"},
+            {"id":"light","name":"Key light","category":"Lighting","owner":"","notes":"","status":"ready"}
+        ],
+        "breakdown":[
+            {"id":"t1","elementId":"cord","quantity":2,"notes":"Hand knot","anchor":{"sceneId":"port","blockId":"rope","start":5,"quote":"rope"}},
+            {"id":"t2","elementId":"light","quantity":1,"notes":"","anchor":{"sceneId":"cabin"}}
+        ]
+    })
+}
+
+fn check(p: &Value) -> Value {
+    Store::open(":memory:")
+        .unwrap()
+        .call("breakdownCheck", json!({"project":p}))
+        .unwrap()["rows"]
+        .clone()
+}
+
+fn tag(id: &str, block: &str, start: usize, quote: &str) -> Value {
+    json!({"id":id,"elementId":"cord","quantity":1,"notes":"","anchor":{"sceneId":"port","blockId":block,"start":start,"quote":quote}})
+}
+
+#[test]
+fn utf16_positions_and_current_scene_follow_the_block_across_splits() {
+    let mut p = sample();
+    assert_eq!(
+        check(&p),
+        json!([
+            {"id":"t1","sceneId":"port","state":"exact","start":5,"omitted":false},
+            {"id":"t2","sceneId":"cabin","state":"scene","omitted":false}
+        ])
+    );
+    let mut line = p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(0);
+    line["text"] = json!("🌐🌐 🌊 A rope and a ROPE.");
+    p["scenes"][1]["blocks"].as_array_mut().unwrap().push(line);
+    p["scenes"][1]["productionNumber"] = json!("012A");
+    p["scenes"][1]["omitted"] = json!(true);
+    assert_eq!(
+        check(&p),
+        json!([
+            {"id":"t1","sceneId":"cabin","state":"shifted","start":10,"omitted":true},
+            {"id":"t2","sceneId":"cabin","state":"scene","omitted":true}
+        ])
+    );
+    p["scenes"][1]["blocks"][1]["text"] = json!("🌊rope");
+    p["breakdown"][0]["anchor"]["start"] = json!(1);
+    let status = check(&p);
+    assert_eq!(status[0]["state"], "shifted");
+    assert_eq!(status[0]["start"], 2);
+    p["scenes"][1]["blocks"][1]["text"] = json!("Unexpected line");
+    assert_eq!(check(&p)[0]["state"], "changed");
+    p["scenes"][1]["blocks"].as_array_mut().unwrap().pop();
+    p["scenes"][0]["blocks"] =
+        json!([{"id":"another","kind":"action","speaker":"","text":"🌊 A rope and a ROPE."}]);
+    assert_eq!(
+        check(&p)[0],
+        json!({"id":"t1","sceneId":"port","state":"missing","omitted":false})
+    );
+    p["scenes"].as_array_mut().unwrap().remove(0);
+    assert_eq!(
+        check(&p)[0],
+        json!({"id":"t1","state":"missing","omitted":false})
+    );
+}
+
+#[test]
+fn repeated_anchors_require_a_unique_exact_quote_when_shifted() {
+    let mut p = sample();
+    p["scenes"][0]["blocks"][0]["text"] = json!("ababa");
+    p["breakdown"] = json!([
+        tag("left", "rope", 0, "aba"),
+        tag("right", "rope", 2, "aba"),
+        tag("old", "rope", 6, "aba")
+    ]);
+    let rows = check(&p);
+    assert_eq!(rows[0]["start"], 0);
+    assert_eq!(rows[1]["start"], 2);
+    assert_eq!(
+        rows[2],
+        json!({"id":"old","sceneId":"port","omitted":false,"state":"ambiguous"})
+    );
+}
+
+#[test]
+fn rescan_budget_never_fabricates_absence_and_exact_matches_remain_available() {
+    let mut p = sample();
+    p["scenes"][0]["blocks"][0]["text"] = json!("x".repeat(1024 * 1024));
+    let mut tags = (0..103)
+        .map(|i| tag(&format!("t{i}"), "rope", i, &format!("absent{i}")))
+        .collect::<Vec<_>>();
+    tags.push(tag("present", "rope", 201, "xxxx"));
+    p["breakdown"] = json!(tags);
+    let rows = check(&p);
+    assert_eq!(rows[0]["state"], "changed");
+    assert_eq!(rows[102]["state"], "unchecked");
+    assert_eq!(rows[103]["state"], "exact");
+}
+
+#[test]
+fn suggestions_scan_linked_aliases_preserve_case_and_avoid_existing_hits() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    p["scenes"][1]["blocks"][0]["text"] = json!("🦊 Knot. CAT LINE! hawser, Lane. 北灯台 ropeway");
+    let r = db
+        .call("breakdownSuggest", json!({"project":p,"elementId":"cord"}))
+        .unwrap();
+    let rows = r["matches"].as_array().unwrap();
+    assert_eq!(r["truncated"], false);
+    assert_eq!(
+        rows[0],
+        json!({"sceneId":"port","blockId":"rope","start":16,"quote":"ROPE"})
+    );
+    assert_eq!(rows[1]["start"], 3);
+    assert_eq!(
+        rows.iter()
+            .map(|r| r["quote"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["ROPE", "Knot", "CAT LINE", "hawser", "Lane", "灯"]
+    );
+    p["scenes"][0]["blocks"][0]["text"] = json!("moved rope + (a.*b)");
+    let r = db
+        .call(
+            "breakdownSuggest",
+            json!({"project":p,"elementId":"cord","sceneIds":["port"]}),
+        )
+        .unwrap();
+    assert_eq!(r["matches"], json!([]));
+    let r = db
+        .call(
+            "breakdownSuggest",
+            json!({"project":p,"elementId":"cord","phrase":"(A.*B)"}),
+        )
+        .unwrap();
+    assert_eq!(
+        r["matches"],
+        json!([{"sceneId":"port","blockId":"rope","start":13,"quote":"(a.*b)"}])
+    );
+    let r = db
+        .call(
+            "breakdownSuggest",
+            json!({"project":p,"elementId":"light","phrase":"rope"}),
+        )
+        .unwrap();
+    assert_eq!(r["matches"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn suggestions_are_capped_only_when_there_are_additional_matches() {
+    let mut p = sample();
+    let mut db = Store::open(":memory:").unwrap();
+    for n in [1000, 1001] {
+        p["scenes"][0]["blocks"][0]["text"] = json!("unlit ".repeat(n));
+        let r = db
+            .call(
+                "breakdownSuggest",
+                json!({"project":p,"elementId":"light","phrase":"unlit"}),
+            )
+            .unwrap();
+        assert_eq!(r["matches"].as_array().unwrap().len(), 1000);
+        assert_eq!(r["truncated"], n > 1000);
+    }
+    for mut request in [
+        json!({"elementId":"missing"}),
+        json!({"elementId":"cord","phrase":" "}),
+        json!({"elementId":"cord","sceneIds":[]}),
+        json!({"elementId":"cord","sceneIds":["port","port"]}),
+        json!({"elementId":"cord","sceneIds":["unknown"]}),
+    ] {
+        request["project"] = p.clone();
+        assert_eq!(
+            db.call("breakdownSuggest", request).unwrap_err().code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn rejects_partial_anchors_invalid_references_quantities_and_duplicates() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    for (field, val) in [
+        ("/elements/0/id", json!("light")),
+        ("/elements/0/entryId", json!("bad")),
+        ("/elements/0/name", json!("  ")),
+        ("/elements/0/category", json!("custom\nname")),
+        ("/elements/0/owner", json!("x".repeat(1025))),
+        ("/elements/1/owner", json!("test\tname")),
+        ("/elements/1/notes", json!("a\u{0}b")),
+        ("/elements/0/status", json!("draft")),
+        ("/breakdown/0/elementId", json!("other")),
+        ("/breakdown/1/id", json!("t1")),
+        ("/breakdown/0/quantity", json!(0)),
+        ("/breakdown/1/quantity", json!(10000)),
+        ("/breakdown/1/quantity", json!(2.5)),
+        ("/breakdown/0/notes", json!("é".repeat(32769))),
+        ("/breakdown/0/anchor/sceneId", json!("bad/id")),
+        ("/breakdown/0/anchor/blockId", json!("")),
+        ("/breakdown/0/anchor/start", json!(-1)),
+        ("/breakdown/0/anchor/start", json!(8388609)),
+        ("/breakdown/0/anchor/quote", json!(" ")),
+        ("/breakdown/0/anchor/quote", json!("é".repeat(2049))),
+        ("/breakdown/0/anchor", json!({"sceneId":"port","start":0})),
+        (
+            "/breakdown/0/anchor",
+            json!({"sceneId":"port","quote":"x","blockId":"rope"}),
+        ),
+        (
+            "/breakdown/0/anchor",
+            json!({"sceneId":"port","quote":"x","blockId":"rope","start":0,"end":1}),
+        ),
+    ] {
+        let mut bad = p.clone();
+        *bad.pointer_mut(field).unwrap() = val;
+        assert_eq!(
+            db.call("save", json!({"project":bad})).unwrap_err().code(),
+            "invalid",
+            "{field}"
+        );
+    }
+    p["elements"][1]["name"] = json!(" ROPE ");
+    db.call("validate", json!({"project":p})).unwrap();
+    p["elements"][1]["category"] = json!(" props ");
+    assert_eq!(
+        db.call("save", json!({"project":p})).unwrap_err().code(),
+        "invalid"
+    );
+    for i in [0, 1] {
+        let mut bad = sample();
+        let mut duplicate = bad["breakdown"][i].clone();
+        duplicate["id"] = json!("new");
+        if i == 0 {
+            duplicate["anchor"]["sceneId"] = json!("cabin");
+        }
+        bad["breakdown"].as_array_mut().unwrap().push(duplicate);
+        assert_eq!(
+            db.call("save", json!({"project":bad})).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    assert_eq!(db.call("list", json!({})).unwrap(), json!([]));
+}
+
+fn report(p: &Value, format: &str, ids: Value, notes: bool, quotes: bool) -> Value {
+    Store::open(":memory:")
+        .unwrap()
+        .call(
+            "breakdownReport",
+            json!({
+                "project":p,"format":format,"ids":ids,"notes":notes,"quotes":quotes
+            }),
+        )
+        .unwrap()
+}
+
+#[test]
+fn csv_is_scoped_in_script_order_and_guards_all_untrusted_cells() {
+    let mut p = sample();
+    p["scenes"][1]["omitted"] = json!(true);
+    p["scenes"][1]["productionNumber"] = json!("012B");
+    p["elements"][0]["owner"] = json!("  @Formula");
+    p["elements"][0]["name"] = json!("=X,\"Shape\"");
+    p["breakdown"][0]["notes"] = json!("＝note\nmore");
+    p["breakdown"][0]["anchor"]["quote"] = json!("+Original");
+    let r = report(&p, "csv", json!(["t2", "t1"]), true, true);
+    let csv = r["content"].as_str().unwrap();
+    assert_eq!(r["count"], 2);
+    assert!(csv.starts_with("\u{feff}scene_id,order,production_number,"));
+    assert!(csv.ends_with("\r\n"));
+    assert!(csv.find("\"port\"").unwrap() < csv.find("\"cabin\"").unwrap());
+    for cell in [
+        "\"\t  @Formula\"",
+        "\"\t=X,\"\"Shape\"\"\"",
+        "\"\t＝note\nmore\"",
+        "\"\t+Original\"",
+        "\"changed\"",
+        "\"012B\"",
+        "\"true\"",
+    ] {
+        assert!(csv.contains(cell), "{cell} in {csv}");
+    }
+    let report = report(&p, "csv", json!(["t1"]), false, false);
+    let csv = report["content"].as_str().unwrap();
+    for hidden in [
+        "+Original",
+        "element_notes",
+        "original_quote",
+        "Production note",
+        "Private lore",
+        "cabin",
+        "lamp",
+        "Hidden scene note",
+    ] {
+        assert!(!csv.contains(hidden), "{hidden}");
+    }
+}
+
+#[test]
+fn sheets_escape_group_by_category_and_label_stale_or_omitted_anchors() {
+    let mut p = sample();
+    p["scenes"][0]["title"] = json!("Dock <&>");
+    p["scenes"][0]["omitted"] = json!(true);
+    p["scenes"][0]["productionNumber"] = json!("001A");
+    p["elements"][0]["notes"] = json!("</script><img src=x>");
+    p["breakdown"][1]["anchor"]["sceneId"] = json!("port");
+    p["breakdown"].as_array_mut().unwrap().extend([
+        tag("t3", "rope", 16, "ROPE"),
+        json!({"id":"t4","elementId":"cord","quantity":31,"notes":"","anchor":{"sceneId":"gone"}}),
+    ]);
+    let r = report(&p, "sheets", json!(["t4", "t3", "t2", "t1"]), true, true);
+    let html = r["content"].as_str().unwrap();
+    assert_eq!(r["count"], 4);
+    assert_eq!(html.matches("<article>").count(), 2);
+    assert_eq!(html.matches(">Props</h2>").count(), 2);
+    for text in [
+        "&lt;/script&gt;&lt;img src=x&gt;",
+        "Dock &lt;&amp;&gt;",
+        "Missing scene",
+        "Check anchor · missing",
+        "OMITTED",
+        "001A",
+        "Qty 31",
+        "ROPE",
+        "Hand knot",
+        "default-src 'none'",
+    ] {
+        assert!(html.contains(text), "{text}");
+    }
+    for leak in [
+        "<img",
+        "</script>",
+        "Hidden scene note",
+        "Private lore",
+        "A rope and a ROPE.",
+    ] {
+        assert!(!html.contains(leak), "{leak}");
+    }
+    let r = report(&p, "sheets", json!(["t3"]), false, false);
+    let html = r["content"].as_str().unwrap();
+    assert!(!html.contains("ROPE") && !html.contains("img src") && !html.contains("gone"));
+    let mut db = Store::open(":memory:").unwrap();
+    for ids in [json!([]), json!(["t1", "t1"]), json!(["gone"])] {
+        assert_eq!(
+            db.call(
+                "breakdownReport",
+                json!({"project":p,"format":"csv","ids":ids,"notes":false,"quotes":false})
+            )
+            .unwrap_err()
+            .code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn legacy_projects_remain_valid_and_only_lossless_exports_contain_the_breakdown() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    p.as_object_mut().unwrap().remove("elements");
+    p.as_object_mut().unwrap().remove("breakdown");
+    assert_eq!(check(&p), json!([]));
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    assert!(p.get("breakdown").is_none() && p.get("elements").is_none());
+    p["elements"] = sample()["elements"].clone();
+    p["breakdown"] = sample()["breakdown"].clone();
+    let saved = db.call("save", json!({"project":p})).unwrap();
+    let lossless = db
+        .call("export", json!({"project":saved,"format":"json"}))
+        .unwrap();
+    let imported = db
+        .call("import", json!({"text":lossless,"format":"json"}))
+        .unwrap();
+    for field in ["elements", "breakdown"] {
+        assert_eq!(saved[field], imported[field]);
+    }
+    for format in ["fdx", "fountain", "csv"] {
+        let r = db
+            .call("export", json!({"project":saved,"format":format}))
+            .unwrap();
+        assert!(!r.as_str().unwrap().contains("Production note"));
+    }
+    let package = db
+        .call(
+            "runtimeBuild",
+            json!({"project":saved,"options":{
+        "startSceneId":"","reachableOnly":false,"directions":true,"audio":true,
+        "locales":[],"requireFinal":true,"allowFallback":true},"emit":true}),
+        )
+        .unwrap();
+    let text = package["content"].as_str().unwrap();
+    for private in [
+        "Production note",
+        "Key light",
+        "Hand knot",
+        "breakdown",
+        "elements",
+    ] {
+        assert!(!text.contains(private));
+    }
+    let old = db
+        .call("restore", json!({"id":"p","revision":2,"fromRevision":1}))
+        .unwrap();
+    assert!(old.get("elements").is_none());
+    let restored = db
+        .call("restore", json!({"id":"p","revision":3,"fromRevision":2}))
+        .unwrap();
+    for field in ["elements", "breakdown"] {
+        assert_eq!(restored[field], saved[field]);
+    }
+}
+
+#[test]
+fn bookmarks_search_and_references_resolve_elements_in_the_requested_revision() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":sample()})).unwrap();
+    let pin =
+        json!({"id":"saved","kind":"element","targetId":"cord","folderId":"","label":"","note":""});
+    db.call(
+        "bookmarkSave",
+        json!({"id":"p","revision":1,"version":0,"folders":[],"items":[pin]}),
+    )
+    .unwrap();
+    for (needle, field) in [
+        ("cord", "id"),
+        ("Crew A", "owner"),
+        ("Production note", "notes"),
+        ("Rope", "name"),
+    ] {
+        let mut query =
+            json!({"id":"p","revision":1,"query":{"text":needle,"areas":["breakdown"]}});
+        let hits = db.call("projectSearch", query.clone()).unwrap();
+        assert_eq!(hits["areas"]["breakdown"], 1);
+        assert_eq!(hits["hits"][0]["kind"], "element");
+        assert_eq!(hits["hits"][0]["field"], field);
+        assert_eq!(hits["hits"][0]["editable"], field != "id");
+        if field != "id" {
+            query["selection"] = json!({"all":true,"ordinals":[]});
+            query["query"]["replacement"] = json!("Replaced");
+            let r = db.call("projectReplace", query).unwrap();
+            assert_eq!(r["project"]["elements"][0][field], "Replaced");
+            assert_eq!(r["project"]["breakdown"], sample()["breakdown"]);
+        }
+    }
+    let moved = p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(0);
+    p["scenes"][1]["blocks"].as_array_mut().unwrap().push(moved);
+    db.call("save", json!({"project":p})).unwrap();
+    let mut read = |kind: &str, id: &str, revision: i64| {
+        db.call(
+            "referenceRead",
+            json!({"id":"p","kind":kind,"targetId":id,"revision":revision}),
+        )
+        .unwrap()
+    };
+    let linked = |r: &Value, kind: &str, id: &str| {
+        r["context"]["labels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|label| label["kind"] == kind && label["targetId"] == id)
+    };
+    let r = read("element", "cord", 1);
+    assert_eq!(r["record"], p["elements"][0]);
+    assert_eq!(r["context"]["tags"], json!([p["breakdown"][0]]));
+    assert!(
+        linked(&r, "entry", "line") && linked(&r, "scene", "port") && linked(&r, "block", "rope")
+    );
+    assert!(linked(&read("element", "cord", 2), "scene", "cabin"));
+    assert!(!linked(&read("scene", "port", 2), "element", "cord"));
+    for (kind, id) in [("scene", "cabin"), ("block", "rope"), ("entry", "line")] {
+        assert!(linked(&read(kind, id, 2), "element", "cord"));
+    }
+    assert_eq!(
+        db.call("bookmarkList", json!({"id":"p"})).unwrap()["items"],
+        json!([pin])
+    );
+}
+
+#[test]
+fn actions_require_editor_access_on_an_active_project() {
+    let mut db = Store::open(":memory:").unwrap();
+    let directory = [
+        ("owner", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let [owner, writer, reader] = &directory;
+    let requests = [
+        ("breakdownCheck", json!({"project":sample()})),
+        (
+            "breakdownSuggest",
+            json!({"project":sample(),"elementId":"cord"}),
+        ),
+        (
+            "breakdownReport",
+            json!({"project":sample(),"ids":["t1"],"format":"csv","notes":false,"quotes":false}),
+        ),
+    ];
+    for (action, body) in &requests {
+        assert_eq!(
+            db.workspace_call(Some(reader), action, body.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    db.enable_project_access().unwrap();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        db.managed_call(actor, &directory, action, payload)
+    };
+    for (action, body) in &requests {
+        assert_eq!(
+            call(writer, action, body.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    call(owner, "save", json!({"project":sample()})).unwrap();
+    let grant = |version, access| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
+    for (action, body) in &requests {
+        call(writer, action, body.clone()).unwrap();
+    }
+    call(owner, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for (action, body) in &requests {
+        assert_eq!(
+            call(writer, action, body.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    call(owner, "archive", json!({"id":"p","revision":1})).unwrap();
+    for (action, body) in &requests {
+        assert_eq!(
+            call(owner, action, body.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+}
+
+fn merge(
+    local: fn(&mut Value),
+    latest: fn(&mut Value),
+    reverse: bool,
+    choose_local: Option<bool>,
+) -> (Value, Value) {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut left = db.call("save", json!({"project":sample()})).unwrap();
+    let mut right = left.clone();
+    local(&mut left);
+    latest(&mut right);
+    if reverse {
+        std::mem::swap(&mut left, &mut right);
+    }
+    db.call("save", json!({"project":right})).unwrap();
+    let mut request = json!({"project":left,"latestRevision":2});
+    let review = db.call("mergePreview", request.clone()).unwrap();
+    let conflicts = review["conflicts"].as_array().unwrap();
+    assert_eq!(
+        conflicts.len(),
+        usize::from(choose_local.is_some()),
+        "{review}"
+    );
+    if let Some(choose) = choose_local {
+        assert_eq!(
+            db.call("mergeApply", request.clone()).unwrap_err().code(),
+            "invalid"
+        );
+        let side = if choose != reverse { "local" } else { "latest" };
+        request["resolutions"] = json!([{"id":conflicts[0]["id"],"side":side}]);
+    }
+    let preview = db.call("mergePreview", request.clone()).unwrap();
+    assert!(preview["problem"].is_null(), "{preview}");
+    let result = db.call("mergeApply", request).unwrap();
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), result);
+    for key in ["elements", "breakdown"] {
+        assert_eq!(preview["result"][key], result[key]);
+    }
+    (review["conflicts"][0]["path"].clone(), result)
+}
+
+#[test]
+fn concurrent_tags_merge_independently_and_reanchors_are_atomic() {
+    let (_, p) = merge(
+        |p| {
+            p["elements"][0]["owner"] = json!("Alex");
+            p["breakdown"][0]["quantity"] = json!(4);
+            p["scenes"][0]["blocks"] = json!([]);
+        },
+        |p| {
+            p["elements"][0]["status"] = json!("ready");
+            p["breakdown"][0]["notes"] = json!("Braided");
+            p["breakdown"]
+                .as_array_mut()
+                .unwrap()
+                .push(tag("new", "rope", 16, "ROPE"));
+        },
+        false,
+        None,
+    );
+    assert_eq!(p["elements"][0]["owner"], "Alex");
+    assert_eq!(p["elements"][0]["status"], "ready");
+    assert_eq!(p["breakdown"][0]["quantity"], 4);
+    assert_eq!(p["breakdown"][0]["notes"], "Braided");
+    assert_eq!(check(&p)[2]["state"], "missing");
+
+    for choose in [false, true] {
+        let (path, p) = merge(
+            |p| p["breakdown"][0]["anchor"]["start"] = json!(2),
+            |p| p["breakdown"][0]["anchor"]["quote"] = json!("rope and"),
+            false,
+            Some(choose),
+        );
+        assert_eq!(path, json!(["breakdown", "t1", "anchor"]));
+        let a = &p["breakdown"][0]["anchor"];
+        assert_eq!(a["start"], if choose { 2 } else { 5 });
+        assert_eq!(a["quote"], if choose { "rope" } else { "rope and" });
+    }
+}
+
+#[test]
+fn concurrent_element_and_entry_deletions_protect_all_dependents() {
+    for reverse in [false, true] {
+        for delete in [false, true] {
+            let (path, p) = merge(
+                |p| {
+                    p["elements"].as_array_mut().unwrap().remove(0);
+                    p["breakdown"].as_array_mut().unwrap().remove(0);
+                },
+                |p| {
+                    p["breakdown"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(tag("new", "rope", 16, "ROPE"));
+                    p["elements"][1]["owner"] = json!("Sam");
+                },
+                reverse,
+                Some(delete),
+            );
+            assert_eq!(path, json!(["elements", "cord", "$references"]));
+            assert_eq!(
+                p["breakdown"].as_array().unwrap().len(),
+                if delete { 1 } else { 3 }
+            );
+            assert_eq!(
+                p["elements"].as_array().unwrap().last().unwrap()["owner"],
+                "Sam"
+            );
+            let (path, p) = merge(
+                |p| {
+                    p["world"]["entries"] = json!([]);
+                    p["elements"][0].as_object_mut().unwrap().remove("entryId");
+                },
+                |p| {
+                    p["elements"][1]["entryId"] = json!("line");
+                    p["elements"][0]["notes"] = json!("Retain this note");
+                },
+                reverse,
+                Some(delete),
+            );
+            assert_eq!(path, json!(["world", "entries", "line", "$references"]));
+            assert_eq!(p["elements"][0]["notes"], "Retain this note");
+            for i in [0, 1] {
+                assert_eq!(p["elements"][i]["entryId"].is_null(), delete);
+            }
+        }
+    }
+}
+
+#[test]
+fn large_tag_set_resolves_in_one_pass_and_reference_tags_are_bounded() {
+    let mut p = sample();
+    p["scenes"][0]["blocks"][0]["text"] = json!("a".repeat(30_001));
+    p["breakdown"] = Value::Array(
+        (0..30_000)
+            .rev()
+            .map(|i| tag(&format!("t{i}"), "rope", i, "a"))
+            .collect(),
+    );
+    let mut db = Store::open(":memory:").unwrap();
+    let saved = db.call("save", json!({"project":p})).unwrap();
+    let r = db
+        .call(
+            "referenceRead",
+            json!({"id":"p","kind":"element","targetId":"cord"}),
+        )
+        .unwrap();
+    assert_eq!(r["context"]["tags"].as_array().unwrap().len(), 256);
+    assert_eq!(r["context"]["truncated"], true);
+    let rows = check(&saved);
+    assert_eq!(rows[0]["start"], 29_999);
+    assert_eq!(rows[29_999]["start"], 0);
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["state"] == "exact")
+    );
+    p["breakdown"]
+        .as_array_mut()
+        .unwrap()
+        .push(tag("extra", "rope", 30_000, "a"));
+    assert_eq!(
+        db.call("validate", json!({"project":p}))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+}

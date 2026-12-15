@@ -3,6 +3,7 @@
 use super::{Kind, visit};
 use crate::{
     assets::Asset,
+    breakdown::Tag,
     model::{Block, Choice, Project, Scene},
     objectives::{ObjectiveStage, TriggerKind},
     production::Field,
@@ -31,6 +32,8 @@ pub(super) struct Context<'a> {
     labels: Vec<Label<'a>>,
     assets: Vec<&'a Asset>,
     pub(super) truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) tags: Option<Vec<&'a Tag>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) scene: Option<&'a Scene>,
     #[serde(skip_serializing_if = "Option::is_none")]

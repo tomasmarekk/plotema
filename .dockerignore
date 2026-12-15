@@ -77,6 +77,9 @@
 !crates/core/src/interchange/paste/plain.rs
 !crates/core/src/interchange/sheet/build.rs
 !crates/core/src/interchange/sheet/mod.rs
+!crates/core/src/interchange/sheet/review.rs
+!crates/core/src/interchange/sheet/review_tests.rs
+!crates/core/src/interchange/sheet/review_write.rs
 !crates/core/src/interchange/sheet/tests.rs
 !crates/core/src/interchange/sheet/xlsx.rs
 !crates/core/src/interchange/translations.rs

@@ -80,6 +80,15 @@ fn path(target: &str) -> Result<String> {
     Ok(format!("xl/{s}"))
 }
 pub(super) fn read(bytes: &[u8], name: Option<&str>) -> Result<Grid> {
+    load(bytes, name, false)
+}
+
+// A returned review may contain dates and auto-converted IDs. Refuse numeric
+// values in editable cells instead of turning a serial date into dialogue.
+pub(super) fn review(bytes: &[u8]) -> Result<Grid> {
+    load(bytes, Some("Dialogue"), true)
+}
+fn load(bytes: &[u8], name: Option<&str>, text_only: bool) -> Result<Grid> {
     let mut book = Book {
         parts: office_reader::parts(bytes).map_err(|_| Invalid(BAD))?,
         budget: 48 * 1024 * 1024,
@@ -159,7 +168,7 @@ pub(super) fn read(bytes: &[u8], name: Option<&str>) -> Result<Grid> {
     };
     let xml = book.part(selected)?;
     let doc = parse(&xml, "worksheet")?;
-    values(&mut grid, doc.root_element(), &strings)?;
+    values(&mut grid, doc.root_element(), &strings, text_only)?;
     Ok(grid)
 }
 
@@ -233,7 +242,7 @@ fn hidden(n: Node) -> bool {
     n.attribute("hidden")
         .is_some_and(|s| !matches!(s, "0" | "false"))
 }
-fn values(grid: &mut Grid, ws: Node, strings: &[String]) -> Result<()> {
+fn values(grid: &mut Grid, ws: Node, strings: &[String], text_only: bool) -> Result<()> {
     let mut mask = [false; WIDTH];
     for col in children(ws, "cols")
         .flat_map(|cols| children(cols, "col"))
@@ -300,6 +309,7 @@ fn values(grid: &mut Grid, ws: Node, strings: &[String]) -> Result<()> {
                         Some(strings.get(key).ok_or(Invalid(BAD))?.clone())
                     }
                     "inlineStr" => Some(rich(only(cell, "is")?)?),
+                    "n" | "b" | "d" if text_only && !raw.is_empty() => None,
                     "n" | "b" | "d" => {
                         if !raw.is_empty() {
                             grid.numeric += 1;

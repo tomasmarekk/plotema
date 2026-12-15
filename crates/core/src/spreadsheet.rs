@@ -26,7 +26,7 @@ const STYLES: &str = r##"<styleSheet xmlns="http://schemas.openxmlformats.org/sp
 </fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="10">
+<cellXfs count="11">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
@@ -37,6 +37,7 @@ const STYLES: &str = r##"<styleSheet xmlns="http://schemas.openxmlformats.org/sp
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
 <xf numFmtId="3" fontId="0" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>
 <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+<xf numFmtId="49" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>"##;
@@ -64,6 +65,7 @@ pub(crate) enum Cell<'a> {
     Seconds(i64),
     Flag(bool),
     Blank,
+    Entry,
 }
 use Cell::*;
 
@@ -135,6 +137,7 @@ impl<'a, 'b> Sheet<'a, 'b> {
                 Seconds(_) if self.total => 6,
                 Count(_) | Alert(_) if self.total => 5,
                 _ if self.total => 2,
+                Entry => 10,
                 Label(_) => 9,
                 Wrap(_) => 7,
                 Alert(count) if *count > 0 => 8,
@@ -153,7 +156,7 @@ impl<'a, 'b> Sheet<'a, 'b> {
                 Number(v) => write!(xml, "><v>{v}</v></c>").unwrap(),
                 Seconds(ms) => write!(xml, "><v>{}.{:03}</v></c>", ms / 1000, ms % 1000).unwrap(),
                 Flag(v) => write!(xml, r#" t="b"><v>{}</v></c>"#, u8::from(*v)).unwrap(),
-                Blank => xml.push_str("/>"),
+                Blank | Entry => xml.push_str("/>"),
             }
         }
         xml.push_str("</row>");

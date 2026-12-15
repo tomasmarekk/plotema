@@ -9,7 +9,7 @@ use crate::{
     Result, Store, emphasis, line_history,
     model::{Block, Kind, MAX_LINES, Project, Scene},
     parse,
-    review_copy::{Changes, State, approvals, changes, contexts, normalize},
+    review_copy::{Changes, State, approvals, changes, contexts, hex, normalize},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,15 +40,6 @@ struct Return {
     line_ids: Vec<String>,
     #[serde(default)]
     override_ids: Vec<String>,
-}
-
-fn hex(digest: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut result = String::with_capacity(digest.len() * 2);
-    for b in digest {
-        write!(&mut result, "{b:02x}").unwrap();
-    }
-    result
 }
 
 // Bookmarks are opaque links, never authorization. The project ID and role

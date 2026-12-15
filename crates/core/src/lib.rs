@@ -264,6 +264,7 @@ impl Store {
             | "alternateDelete"
             | "alternateApply"
             | "wordApply"
+            | "workbookApply"
             | "pasteApply"
             | "castCopyApply"
             | "worldCopyApply"
@@ -331,6 +332,9 @@ impl Store {
             action if alternates::handles(action) => self.alternates(action, payload, caller),
             action if cuts::handles(action) => self.cuts(action, payload, caller),
             "wordExport" | "wordPreview" | "wordApply" => self.word_review(action, payload, caller),
+            "workbookExport" | "workbookPreview" | "workbookApply" => {
+                self.review_workbook(action, payload, caller)
+            }
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "castCopySource" | "castCopyPreview" | "castCopyApply" => {
                 self.cast_copy(action, payload, caller)

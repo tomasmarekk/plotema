@@ -169,14 +169,16 @@ export function PresenceGrid({ scope, rows, row, column, assets, metric, choose,
   useLayoutEffect(() => {
     const box = area.current
     if (!box) return
-    // Let the collection finish restoring row focus after a page change.
+    // React Aria tracks the cell key only when the gridcell itself receives
+    // keyboard focus. Focusing only its button can restore an old row header.
     const follow = keyboard.current
     keyboard.current = false
-    function reveal(focus = false) {
+    function reveal(focus?: "cell" | "button") {
       const target = box!.querySelector<HTMLElement>('.cp-cell[aria-pressed="true"]')
       if (!target) return
       if (focus && (box!.contains(document.activeElement) || document.activeElement === document.body)) {
-        target.focus({ preventScroll: true })
+        const element = focus === "cell" ? target.closest("td") : target
+        element?.focus({ preventScroll: true })
       }
       const frame = box!.getBoundingClientRect(),
         rect = target.getBoundingClientRect()
@@ -199,8 +201,8 @@ export function PresenceGrid({ scope, rows, row, column, assets, metric, choose,
     const observer = new ResizeObserver(() => reveal())
     observer.observe(box)
     let raf = requestAnimationFrame(() => {
-      reveal()
-      if (follow) raf = requestAnimationFrame(() => reveal(true))
+      reveal(follow ? "cell" : undefined)
+      if (follow) raf = requestAnimationFrame(() => reveal("button"))
     })
     return () => {
       observer.disconnect()

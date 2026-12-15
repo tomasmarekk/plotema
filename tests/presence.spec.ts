@@ -243,6 +243,19 @@ test("arrow keys, page keys and the end key keep a distant cell visible across g
   await check("ArrowDown", 20, 39)
   await check("PageUp", 0, 39)
   await check("Home", 0, 0)
+  // Page controls and keyboard navigation can have different focus targets.
+  // Check again after the grid finishes restoring focus following a page swap.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(d, "Next group of characters").click()
+  await cell(page, 20, 0).focus()
+  await check("End", 20, 39)
+  await check("Home", 20, 0)
+  await check("PageUp", 0, 0)
+  const settled = await cell(page, 0, 0).evaluate(async (el) => {
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame)
+    return document.activeElement === el
+  })
+  expect(settled).toBe(true)
   await expect(d.locator(".cp-cell")).toHaveCount(440)
   expect(await read()).toEqual(saved)
 })

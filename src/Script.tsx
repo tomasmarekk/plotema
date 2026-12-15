@@ -339,7 +339,12 @@ export function Script({
         const caret = where === "end" ? input.value.length : 0
         input.setSelectionRange(caret, caret)
       }
-      input.scrollIntoView({ block: "nearest", inline: "nearest" })
+      // Avoid issuing a second scroll for a heading already positioned by
+      // the scene jump. A native webview can restore a stale scroll offset.
+      const pane = input.closest(".page-scroll")?.getBoundingClientRect()
+      const box = input.getBoundingClientRect()
+      if (!pane || box.top < pane.top || box.bottom > pane.bottom)
+        input.scrollIntoView({ block: "nearest", inline: "nearest" })
     })
   }
   const lastField = useRef<HTMLTextAreaElement | null>(null)

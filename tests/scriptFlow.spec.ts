@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test"
+import { example } from "../src/example"
 import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
 import { button, test, users } from "./accountServer"
 
@@ -208,4 +209,32 @@ test("closing the vocabulary after switching scenes keeps the correct typing des
   await page.keyboard.insertText(" Hush.")
   await expect(line(page, "a0")).toHaveValue("A whistle sounds near the tracks.")
   await expect(line(page, "a1")).toHaveValue("A whistle sounds near the tracks. Hush.")
+})
+
+test("the scene arrows keep the new heading visible when the previous scene collapses its choices", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await request(page, "save", { project: example() })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await mode(page, "Continuous script")
+  await page.keyboard.press("Control+j")
+  const bar = script(page).locator(".flow-bar")
+  for (const [direction, index] of [
+    ["Next scene", 1],
+    ["Next scene", 2],
+    ["Previous scene", 1],
+    ["Previous scene", 0],
+  ] as const) {
+    await button(bar, direction).click()
+    await expect(active(page)).toHaveAttribute("data-scene", project.scenes[index].id)
+    await expect(head(page)).toBeFocused()
+    // Neighbouring scenes replace spacers and change height after the first paint.
+    await head(page).evaluate(async () => {
+      for (let i = 0; i < 6; i++) await new Promise((resolve) => requestAnimationFrame(resolve))
+    })
+    await expect(head(page)).toBeInViewport({ ratio: 0.9 })
+  }
 })

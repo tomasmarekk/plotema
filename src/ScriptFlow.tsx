@@ -168,9 +168,13 @@ export function ScriptFlow({ project, index, view, scope, go, children }: Props)
     } else if (endAt !== null && Math.abs(root.scrollTop - endAt) < 2) {
       root.scrollTop = root.scrollHeight
     } else if (resized?.element.isConnected) {
-      const shift =
-        resized.element.getBoundingClientRect().top - resized.top + root.scrollTop - resized.scroll
-      if (Math.abs(shift) > 0.5) root.scrollTop += shift
+      const now = root.scrollTop
+      const shift = resized.element.getBoundingClientRect().top - resized.top + now - resized.scroll
+      // WebKitGTK can clamp the pane to zero while React replaces the
+      // spacers on both sides of a scene. Use the last observed position
+      // for that transient reset, preserving normal scrolling and jumps.
+      const base = now === 0 && resized.scroll > 0 ? resized.scroll : now
+      if (base !== now || Math.abs(shift) > 0.5) root.scrollTop = base + shift
     }
     layout.current = { scene: active, index, view }
   })
@@ -214,13 +218,18 @@ export function ScriptFlow({ project, index, view, scope, go, children }: Props)
     function schedule() {
       if (!scheduled.current) scheduled.current = requestAnimationFrame(refresh)
     }
+    function onScroll() {
+      // An actual scroll to the start supersedes the old viewport anchor.
+      if (!root.scrollTop) original.current = null
+      schedule()
+    }
     const observer = new ResizeObserver(schedule)
     observer.observe(root)
     for (const node of root.querySelectorAll("[data-flow-index]")) observer.observe(node)
-    root.addEventListener("scroll", schedule, { passive: true })
+    root.addEventListener("scroll", onScroll, { passive: true })
     schedule()
     return () => {
-      root.removeEventListener("scroll", schedule)
+      root.removeEventListener("scroll", onScroll)
       observer.disconnect()
       cancelAnimationFrame(scheduled.current)
       scheduled.current = 0

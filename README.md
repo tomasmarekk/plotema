@@ -72,6 +72,29 @@ When a parenthetical changes which dialogue it directs, the preview identifies a
 
 **Copy or export passage** offers Fountain and a plain transcript. These files contain the selected writing and speaker cues without private notes, IDs or translations. Reuse Fountain with **Insert script** below. Check the warning if the reader cannot reconstruct the same writing and formatting. If browser clipboard access is unavailable, choose **Select text** and use the system copy command, or save the file. The passage export limit is 8 MiB. Insert script has separate limits.
 
+## Keeping a library of saved passages
+
+In **Script**, select the lines to keep and choose **Save passage**. Give the entry a short title and optionally explain what you want to try in a later draft.
+
+- **Save a copy** keeps the writing in place. The library stores a reference to the saved revision. Saving the entry itself adds no script revision.
+- **Remove the original paragraphs from the script** switches the action to **Cut and save**. Review the affected production links before confirming. The entry and the cut are saved together. Undo restores the script and leaves the entry available. **Ctrl+Shift+X** on a selected passage opens this preview directly.
+
+Open **Insert → Saved passages** or press **Ctrl+Alt+X**. Use Command and Option on macOS. Search the full original wording, title, note, scene title or author. Filter by source scene, cuts or copies. Browse the original speaker cues beside the current draft. The panel can sit below the script on smaller screens. **More actions → Show source in script** follows surviving paragraph IDs and otherwise opens the original scene near the cut.
+
+### Returning material to the script
+
+**Insert copy** defaults to the position after the current paragraph. Choose any scene and insertion point. The new paragraphs have independent IDs, draft translations and fresh recording states. The preview identifies unavailable custom fields, discarded audio links and changes to surrounding dialogue. If a character has been removed, select a current character or explicitly leave the role unassigned.
+
+**Restore in place** is available for cuts. All original IDs must be absent and the two edges of the original gap must still meet in the same scene. A cut at the very start or end must still meet that boundary. Restoring a whole scene's paragraphs requires the scene to be empty. If the check fails, insert an independent copy instead.
+
+Restoring the original IDs can reconnect comments, storyboard panels, breakdown tags and alternates. A changed direction or recast role can send dialogue and translations back for review. Original audio must still match its saved identity and content. Changing the speaker drops the old voice link. Check unplaced knowledge events separately. Restoring a cut never moves events back from a new location.
+
+### Visibility and retention
+
+Named accounts start with private entries. **Share with project editors** lets other project editors read, export and insert the passage. Only its author can change the title, note, sharing or archive state. Reviewers cannot use this library. Anyone using the same desktop workspace or shared server login uses that identity's library. Original script revisions retain their usual visibility. Revoking sharing cannot retract copies already made.
+
+The library stays in the workspace database and is excluded from portable project files and regular script exports. **Copy or export passage** explicitly exports the saved script text and cues. **Archive passage** removes an entry from the active list. Use the archive filter to return it to the library or permanently delete its library record. Deletion leaves original revisions and any inserted copies intact. Capacity is 500 entries and 64 MiB of indexed text and metadata per project, including archived entries.
+
 ## Inserting part of a script
 
 1. In **The Last Signal**, place the caret in Eli’s first call. Choose **Insert → Insert script** or press **Ctrl+Alt+V** (⌘+Option+V on macOS). Ordinary paste still edits the current paragraph.
@@ -576,6 +599,8 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
 | F2 or Ctrl+2 in dialogue | Choose a speaker |
 | Ctrl+Alt+V | Preview and insert script paragraphs or scenes |
+| Ctrl+Alt+X | Toggle saved passages in the script editor |
+| Ctrl+Shift+X | Preview cutting the selected paragraphs into the library |
 | Ctrl+G / Ctrl+Shift+P | Go to a view or record / browse commands |
 | Ctrl+[ / Ctrl+] | Go back / go forward |
 | Ctrl+Alt+B | Bookmark the current location or edit its bookmark |

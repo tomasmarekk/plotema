@@ -3,6 +3,8 @@ import type { ApplyCast } from "./castMergeModel"
 import { useVisibleRecord } from "./useNavigation"
 import type { RelationshipEdit } from "./RelationshipEditor"
 import { Portrait } from "./CastPortrait"
+import { PresenceDesk } from "./PresenceDesk"
+import type { TestPlay } from "./storyTests"
 import { RelationshipDesk } from "./RelationshipDesk"
 import { RelationshipEditor } from "./RelationshipEditor"
 import { WorldReferences } from "./WorldLinks"
@@ -26,6 +28,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Combine,
+  ChartNoAxesGantt,
   Brain,
   ChevronDown,
   Download,
@@ -88,6 +91,7 @@ interface Props {
   initialNetwork?: { peer: string; edit: RelationshipEdit }
   sceneId: string
   launch: (path: string[], name: string) => void
+  replay: (test: TestPlay) => void
   record: (speaker: string) => void
   knowledge: (id: string) => void
   project: Project
@@ -169,6 +173,7 @@ export function Cast(props: Props) {
     props.initialNetwork,
   )
   const [breakdown, compare] = useState(false)
+  const [presence, trace] = useState(false)
   const [merging, merge] = useState(false)
   const [merged, report] = useState<{ id: string; saved: Project }>()
   const newId = useRef("")
@@ -193,13 +198,13 @@ export function Cast(props: Props) {
       input.current?.select()
       newId.current = ""
     }
-  }, [active?.id, list, breakdown, network])
+  }, [active?.id, list, breakdown, network, presence])
   useLayoutEffect(() => {
     if (roster.current) roster.current.scrollTop = 0
   }, [start, query])
   useLayoutEffect(() => {
     if (!query) roster.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [start, query, active?.id, list, breakdown, network])
+  }, [start, query, active?.id, list, breakdown, network, presence])
 
   function choose(id: string) {
     if (innerWidth < 740) show(false)
@@ -222,6 +227,23 @@ export function Cast(props: Props) {
     choose(character.id)
   }
 
+  if (active && presence)
+    return (
+      <PresenceDesk
+        {...props}
+        selected={active.id}
+        assets={assets}
+        launch={props.replay}
+        close={() => trace(false)}
+        open={(id) => {
+          search("")
+          page("castProfile")
+          choose(id)
+          trace(false)
+          compare(false)
+        }}
+      />
+    )
   if (active && network)
     return (
       <RelationshipDesk
@@ -266,6 +288,7 @@ export function Cast(props: Props) {
         {mergeDialog}
         <Breakdown
           merge={() => merge(true)}
+          presence={() => trace(true)}
           cast={project.characters}
           credits={credits}
           close={() => compare(false)}
@@ -308,6 +331,12 @@ export function Cast(props: Props) {
                 turn(0)
               }}
             />
+            {active && (
+              <Button variant="ghost" size="sm" className="cp-entry" onPress={() => trace(true)}>
+                <ChartNoAxesGantt />
+                <span className="ellipsis">{t("cpTitle")}</span>
+              </Button>
+            )}
           </div>
           <nav ref={roster} aria-label={t("characters")}>
             {visible.map((c) => (
@@ -383,6 +412,11 @@ export function Cast(props: Props) {
               <Plus />
             </Icon>
           )}
+          {!list && active && (
+            <Icon label={t("cpTitle")} run={() => trace(true)}>
+              <ChartNoAxesGantt />
+            </Icon>
+          )}
         </div>
         {merged?.id === active?.id && merged?.saved === project && (
           <div role="status" className="cm-done">
@@ -446,12 +480,14 @@ const defaults: BreakdownFilter = {
 
 function Breakdown({
   merge,
+  presence,
   cast,
   credits,
   close,
   open,
 }: {
   merge: () => void
+  presence: () => void
   cast: Character[]
   credits: Map<string, Credits>
   close: () => void
@@ -504,6 +540,11 @@ function Breakdown({
           {rows.length} / {all.length}
         </span>
         <span className="spacer" />
+        {!!cast.length && (
+          <Icon label={t("cpTitle")} run={presence}>
+            <ChartNoAxesGantt />
+          </Icon>
+        )}
         {cast.length > 1 && (
           <Icon label={t("cmMerge")} className="cm-open" run={merge}>
             <Combine />

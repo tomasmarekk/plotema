@@ -306,6 +306,10 @@
 !src/PayoffEditor.tsx
 !src/PictureStrip.tsx
 !src/PlayState.tsx
+!src/PresenceDesk.tsx
+!src/PresenceDetail.tsx
+!src/PresenceForms.tsx
+!src/PresenceGrid.tsx
 !src/Production.tsx
 !src/ProjectAccessDialog.tsx
 !src/ReadAudio.tsx
@@ -465,6 +469,7 @@
 !src/picturePool.ts
 !src/pictureTrack.ts
 !src/play-state.css
+!src/presence.css
 !src/presenceCsv.ts
 !src/presenceModel.ts
 !src/priorChoices.ts
@@ -610,6 +615,7 @@
 !tests/payoffModel.test.mjs
 !tests/picturePool.test.mjs
 !tests/pictureTrack.test.mjs
+!tests/presence.spec.ts
 !tests/presence.test.mjs
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs

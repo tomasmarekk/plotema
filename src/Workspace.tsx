@@ -1776,6 +1776,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     ) : page === "characters" ? (
                       <Cast
                         applyCast={applyCast}
+                        replay={(test) => play({ start: test.route.start, test })}
                         flush={flush}
                         undo={undo}
                         knowledge={(id) => {
@@ -1807,7 +1808,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         change={change}
                         selected={person}
                         select={setPerson}
-                        go={go}
+                        go={(sceneId, targetId) =>
+                          targetId ? showPassage({ sceneId, targetId, kind: "block" }, true) : go(sceneId)
+                        }
                         remove={(value) => setDialog({ kind: "removeCharacter", value })}
                       />
                     ) : page === "chronology" ? (

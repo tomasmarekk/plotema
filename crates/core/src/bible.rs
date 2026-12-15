@@ -106,14 +106,22 @@ struct Field {
     value: String,
 }
 
-fn optional_ref(id: Option<&str>, known: &HashSet<&str>, error: &'static str) -> Result<()> {
+pub(super) fn optional_ref(
+    id: Option<&str>,
+    known: &HashSet<&str>,
+    error: &'static str,
+) -> Result<()> {
     if id.is_some_and(|id| !id.is_empty() && !known.contains(id)) {
         return Err(Invalid(error));
     }
     Ok(())
 }
 
-fn references(ids: Option<&[String]>, known: &HashSet<&str>, error: &'static str) -> Result<()> {
+pub(super) fn references(
+    ids: Option<&[String]>,
+    known: &HashSet<&str>,
+    error: &'static str,
+) -> Result<()> {
     let mut seen = HashSet::new();
     for id in ids.unwrap_or_default() {
         if !known.contains(id.as_str()) {

@@ -25,6 +25,7 @@ fn natural_text(ctx: &Context, path: &[String]) -> bool {
             | "synopsis"
             | "notes"
             | "section"
+            | "branch"
             | "summary"
             | "description"
             | "text"
@@ -203,7 +204,10 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 .map(Vec::as_slice)
                 .unwrap_or_default()
         });
-        if matches!(name, "assetIds" | "castIds" | "storylineIds") {
+        if matches!(
+            name,
+            "assetIds" | "castIds" | "characterIds" | "storylineIds"
+        ) {
             let ids = arrays.map(|list| {
                 list.iter()
                     .map(|v| v.as_str().unwrap().to_string())
@@ -216,19 +220,20 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             Ok(Some(Value::Array(
                 merged.into_iter().map(Value::String).collect(),
             )))
-        } else if name == "links"
+        } else if matches!(name, "links" | "after")
             || (matches!(name, "beats" | "options" | "fields")
                 && arrays
                     .iter()
                     .flat_map(|s| s.iter())
                     .all(|v| v["id"].is_string()))
         {
-            let links = name == "links";
             let significant = name == "beats";
             let ids = arrays.map(|list| {
                 list.iter()
                     .map(|v| {
-                        if links {
+                        if name == "after" {
+                            v["eventId"].as_str().unwrap().to_string()
+                        } else if name == "links" {
                             format!(
                                 "{}:{}",
                                 v["kind"].as_str().unwrap(),

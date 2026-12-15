@@ -32,6 +32,7 @@ fn assign(target: &mut Value, source: &Value, path: &str) {
 fn member_id(field: &str, item: &Value) -> String {
     match field {
         "beats" | "fields" | "options" => item["id"].as_str().unwrap().into(),
+        "after" => item["eventId"].as_str().unwrap().into(),
         "links" => format!(
             "{}:{}",
             item["kind"].as_str().unwrap(),
@@ -274,6 +275,21 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                 }
             }
             "locations" => link("assets", &row["mapId"], "mapId"),
+            "events" => {
+                link("scenes", &row["sceneId"], "sceneId");
+                link("locations", &row["locationId"], "locationId");
+                for (field, area) in [
+                    ("characterIds", "characters"),
+                    ("storylineIds", "storylines"),
+                ] {
+                    for id in row[field].as_array().into_iter().flatten() {
+                        reference(area, id, field, Some(id));
+                    }
+                }
+                for link in row["after"].as_array().into_iter().flatten() {
+                    reference("events", &link["eventId"], "after", Some(link));
+                }
+            }
             "storylines" => {
                 for beat in row["beats"].as_array().into_iter().flatten() {
                     reference("scenes", &beat["sceneId"], "beats", Some(beat));
@@ -529,7 +545,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
                 }
                 let linked = match (target.area, *field) {
                     ("variables", "logic") => "logic",
-                    ("locations", "locationId") => "pin",
+                    ("locations", "locationId") if owner.area == "scenes" => "pin",
                     ("templates", "templateId") => "values",
                     _ => continue,
                 };

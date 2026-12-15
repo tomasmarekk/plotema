@@ -2,6 +2,8 @@
 mod access;
 mod assets;
 mod bible;
+mod calendar;
+mod chronology;
 mod editions;
 mod graph;
 mod history;
@@ -263,6 +265,9 @@ impl Store {
             "paginate" => Ok(json!(pagination::paginate(parse(payload)?)?)),
             "screenplayPdf" => pdf::export(payload).map(Value::String),
             "sceneTiming" => timing::preview(parse(payload)?),
+            "chronology" => chronology::analyze(parse(payload)?),
+            "eventShift" => chronology::shift(parse(payload)?),
+            "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),
             "subtitles" => timing::subtitles(parse(payload)?).map(Value::String),
             "save" | "validate" | "analyze" | "play" | "export" => {
                 let Work {

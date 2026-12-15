@@ -49,6 +49,8 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
             variables: None,
             world: None,
             line_fields: None,
+            events: None,
+            calendar_origin: None,
         },
         speakers: HashMap::new(),
         lines: 0,

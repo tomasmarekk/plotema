@@ -437,7 +437,7 @@ impl Store {
         let work = match action {
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
             | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
-            | "sceneTiming" | "subtitles" => true,
+            | "sceneTiming" | "subtitles" | "chronology" | "eventShift" | "eventCsv" => true,
             "get"
             | "openProject"
             | "history"
@@ -474,6 +474,9 @@ impl Store {
                         | "screenplayPdf"
                         | "sceneTiming"
                         | "subtitles"
+                        | "chronology"
+                        | "eventShift"
+                        | "eventCsv"
                 )
                 && reference["revision"].as_i64() == Some(0)
             {

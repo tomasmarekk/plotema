@@ -3,6 +3,7 @@ use crate::{
     Result,
     assets::Asset,
     bible::{Location, Pin, Profile, Relationship, Storyline},
+    chronology::{Schedule, StoryEvent},
     logic::{ChoiceLogic, Variable},
     production::{Field, Schema},
     screenplay::TitlePage,
@@ -48,6 +49,10 @@ pub struct Project {
     pub world: Option<World>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fields: Option<Vec<Field>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub events: Option<Vec<StoryEvent>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calendar_origin: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -340,6 +345,10 @@ impl LineMeta {
 
 impl Project {
     pub fn validate(&self) -> Result<()> {
+        self.validate_with_schedule().map(drop)
+    }
+
+    pub(super) fn validate_with_schedule(&self) -> Result<Schedule<'_>> {
         if self.revision < 0 {
             return Err(Invalid("Invalid revision"));
         }
@@ -396,6 +405,7 @@ impl Project {
             }
         }
         self.validate_bible(&speakers, &scenes)?;
+        let schedule = Schedule::new(self, &speakers, &scenes)?;
         let variables = self.validate_variables()?;
         let schema = Schema::new(self.line_fields.as_deref().unwrap_or_default())?;
         if let Some(world) = &self.world {
@@ -427,7 +437,7 @@ impl Project {
         if self.encoded()?.len() > MAX_BYTES {
             return Err(Invalid("Project exceeds 8 MiB"));
         }
-        Ok(())
+        Ok(schedule)
     }
 
     pub fn encoded(&self) -> Result<Vec<u8>> {

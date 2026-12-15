@@ -134,29 +134,6 @@ pub(super) fn init(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn calendar_date(value: &str) -> bool {
-    if value.len() != 10
-        || !value.bytes().enumerate().all(|(i, b)| match i {
-            4 | 7 => b == b'-',
-            _ => b.is_ascii_digit(),
-        })
-    {
-        return false;
-    }
-    let year = value[..4].parse::<u16>().unwrap_or_default();
-    let month = value[5..7].parse::<u8>().unwrap_or_default();
-    let day = value[8..].parse::<u8>().unwrap_or_default();
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let last = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => return false,
-    };
-    year > 0 && (1..=last).contains(&day)
-}
-
 impl Proposal {
     fn validate(&self) -> Result<()> {
         if self.revision < 1 || self.latest > MAX_EDITIONS {
@@ -187,7 +164,7 @@ impl Proposal {
         ) {
             return Err(Invalid("Unknown revision color"));
         }
-        if !calendar_date(&self.date) {
+        if crate::calendar::Date::parse(&self.date).is_none() {
             return Err(Invalid("Use a valid edition date in YYYY-MM-DD format"));
         }
         if !matches!(self.paper.as_str(), "a4" | "letter") {

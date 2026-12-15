@@ -1,0 +1,194 @@
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { Header, Input, Menu, Popover, TextField } from "@heroui/react"
+import { ArrowUpRight, Check, ChevronDown, Plus, Search } from "lucide-react"
+import type { Character, Scene } from "./model"
+import { useT } from "./i18n"
+import { matchSpeakers, speakerRoster, type SpeakerGroup } from "./speakerModel"
+import "./speaker-picker.css"
+
+interface Props {
+  scene: Scene
+  index: number
+  cast: ReadonlyMap<string, Character>
+  anchor: HTMLElement
+  cancel: () => void
+  choose: (speaker: string) => void
+  create: (initialName: string) => void
+  profile: (person: Character) => void
+}
+
+const pageSize = 32
+const sections: SpeakerGroup[] = ["spkRecent", "sceneCast", "spkOther"]
+
+export function SpeakerPicker({ scene, index, cast, anchor, cancel, choose, create, profile }: Props) {
+  const t = useT()
+  const triggerRef = useMemo(() => ({ current: anchor }), [anchor])
+  const input = useRef<HTMLInputElement>(null)
+  const pane = useRef<HTMLDivElement>(null)
+  const [query, search] = useState("")
+  const [limit, more] = useState(pageSize)
+  const [cursor, move] = useState(0)
+  const current = cast.get(scene.blocks[index].speaker)
+  const roster = useMemo(() => speakerRoster(scene, index, cast), [scene, index, cast])
+  const results = useMemo(() => matchSpeakers(roster, query), [roster, query])
+  const rows = results.slice(0, limit)
+  const name = query.trim()
+  // Action keys use punctuation outside the project's identifier alphabet.
+  const ids = rows.map((r) => r.person.id)
+  if (results.length > rows.length) ids.push(">")
+  ids.push("+")
+  if (current) ids.push("!")
+  const active = ids[Math.min(cursor, ids.length - 1)]
+  const candidate = cast.get(active)
+  const announce =
+    candidate?.name ?? (active === ">" ? t("spkMore") : active === "+" ? t("newCharacter") : t("openProfile"))
+  useLayoutEffect(() => {
+    pane.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: "nearest" })
+  }, [active, query])
+  function run(id: string) {
+    if (id === ">") {
+      move(rows.length)
+      more((n) => n + pageSize)
+      // The menu restores its own item focus at the end of a press.
+      requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
+    } else if (id === "+") create(name)
+    else if (id === "!" && current) profile(current)
+    else if (cast.has(id)) choose(id)
+  }
+  function key(e: KeyboardEvent<HTMLInputElement>) {
+    if (
+      e.nativeEvent.isComposing ||
+      e.nativeEvent.keyCode === 229 ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey
+    )
+      return
+    if (e.key === "ArrowDown") move((cursor + 1) % ids.length)
+    else if (e.key === "ArrowUp") move((cursor + ids.length - 1) % ids.length)
+    else if (e.key === "Enter") run(active)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  function option(row: (typeof rows)[number]) {
+    const { person, duplicate } = row
+    const extra = [duplicate ? person.id : undefined, person.profile?.aliases].filter(Boolean).join(" · ")
+    return (
+      <Menu.Item
+        id={person.id}
+        key={person.id}
+        textValue={person.name}
+        aria-label={duplicate ? person.name + " · " + person.id : person.name}
+        data-cursor={active === person.id}
+        className="speaker-match"
+      >
+        <i aria-hidden style={{ backgroundColor: person.color }} />
+        <span>
+          <strong>{person.name}</strong>
+          {extra && (
+            <small className="ellipsis" title={extra}>
+              {extra}
+            </small>
+          )}
+        </span>
+        {person === current && <Check size={15} />}
+      </Menu.Item>
+    )
+  }
+  return (
+    <Popover.Content
+      isOpen
+      triggerRef={triggerRef}
+      onOpenChange={(v) => {
+        if (!v) cancel()
+      }}
+      placement="bottom"
+      offset={4}
+      className="speaker-popover"
+    >
+      <Popover.Dialog className="speaker-dialog" aria-label={t("spkQuick")}>
+        <div
+          className="speaker-panel"
+          onKeyDownCapture={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+              e.stopPropagation()
+            } else if (e.key === "Escape") {
+              e.preventDefault()
+              e.stopPropagation()
+              cancel()
+            }
+          }}
+        >
+          <TextField
+            autoFocus
+            fullWidth
+            className="speaker-search"
+            aria-label={t("spkFind")}
+            value={query}
+            onChange={(value) => {
+              search(value)
+              more(pageSize)
+              move(0)
+            }}
+          >
+            <Search size={15} />
+            <Input
+              ref={input}
+              autoComplete="off"
+              title={t("spkFind")}
+              placeholder={t("name") + " · " + t("castAliases") + " · ID"}
+              onKeyDown={key}
+            />
+          </TextField>
+          <div className="speaker-scroll" ref={pane}>
+            {!rows.length && name && <p>{t("noResults")}</p>}
+            <Menu aria-label={t("speaker")} onAction={(id) => run(String(id))}>
+              {name
+                ? rows.map(option)
+                : sections.map((section) => {
+                    const batch = rows.filter((r) => r.group === section)
+                    return batch.length > 0 ? (
+                      <Menu.Section key={section} aria-label={t(section)}>
+                        <Header>{t(section)}</Header>
+                        {batch.map(option)}
+                      </Menu.Section>
+                    ) : null
+                  })}
+              {results.length > rows.length && (
+                <Menu.Item id=">" data-cursor={active === ">"} textValue={t("spkMore")}>
+                  <ChevronDown size={15} />
+                  {t("spkMore")}
+                </Menu.Item>
+              )}
+              <Menu.Item
+                id="+"
+                className="speaker-new"
+                data-cursor={active === "+"}
+                aria-label={t("newCharacter")}
+                textValue={t("newCharacter")}
+              >
+                <Plus size={15} />
+                {t("newCharacter")}
+                {name && <small className="ellipsis">{name}</small>}
+              </Menu.Item>
+              {current && (
+                <Menu.Item id="!" data-cursor={active === "!"} textValue={t("openProfile")}>
+                  <ArrowUpRight size={15} />
+                  <span className="ellipsis">
+                    {t("openProfile")} · {current.name}
+                  </span>
+                </Menu.Item>
+              )}
+            </Menu>
+          </div>
+          <small className="speaker-hint">{t("spkHint")}</small>
+          <span className="speaker-announcement" role="status">
+            {announce}
+          </span>
+        </div>
+      </Popover.Dialog>
+    </Popover.Content>
+  )
+}

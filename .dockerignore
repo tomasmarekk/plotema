@@ -224,6 +224,9 @@
 !src/PagePreview.tsx
 !src/Panels.tsx
 !src/Paper.tsx
+!src/PasteCast.tsx
+!src/PastePreview.tsx
+!src/PasteScript.tsx
 !src/PlayState.tsx
 !src/Production.tsx
 !src/ProjectAccessDialog.tsx
@@ -254,6 +257,7 @@
 !src/Script.tsx
 !src/ScriptEditions.tsx
 !src/SessionBuilder.tsx
+!src/SpeakerPicker.tsx
 !src/StoryTestDesk.tsx
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
@@ -340,6 +344,8 @@
 !src/outline.ts
 !src/pageProof.css
 !src/pageProof.ts
+!src/paste.css
+!src/pasteModel.ts
 !src/play-state.css
 !src/production.css
 !src/projectAccess.ts
@@ -368,6 +374,8 @@
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
 !src/script-path.css
+!src/speaker-picker.css
+!src/speakerModel.ts
 !src/stateModel.ts
 !src/storyTests.css
 !src/storyTests.ts
@@ -437,6 +445,8 @@
 !tests/objectives.test.mjs
 !tests/outline.test.mjs
 !tests/pageProof.test.mjs
+!tests/paste.spec.ts
+!tests/pasteModel.test.mjs
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs
 !tests/projectSearch.spec.ts
@@ -461,6 +471,8 @@
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
 !tests/source.test.mjs
+!tests/speakerModel.test.mjs
+!tests/speakerPicker.spec.ts
 !tests/state.test.mjs
 !tests/storyTests.spec.ts
 !tests/storyTests.test.mjs

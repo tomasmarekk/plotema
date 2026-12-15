@@ -9,6 +9,7 @@ import {
   MapPin,
   Target,
   CalendarRange,
+  ClipboardPaste,
   SlidersHorizontal,
   FileCog,
   Printer,
@@ -41,6 +42,8 @@ import {
   Pencil,
 } from "lucide-react"
 import { Branches } from "./Branches"
+import { SpeakerPicker } from "./SpeakerPicker"
+import { speakerAfter } from "./speakerModel"
 import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
 import { AssetPicker } from "./Assets"
 import { useT } from "./i18n"
@@ -71,6 +74,7 @@ const symbols = {
   transition: AlignRight,
 }
 export type ScriptAction =
+  | "pasteScript"
   | "objectives"
   | "chronology"
   | "spSetup"
@@ -98,7 +102,7 @@ export type ScriptProps = {
   lineHistory: (id: string, locale?: string) => void
   showTiming: (id: string) => void
   choice: (c?: Choice) => void
-  character: (c?: Character, blockId?: string, attach?: boolean) => void
+  character: (c?: Character, blockId?: string, attach?: boolean, initialName?: string) => void
   go: (id: string) => void
 }
 function useScenePath(project: Project, scene: Scene) {
@@ -127,7 +131,7 @@ export function Script({
   canRedo,
   focused,
 }: ScriptProps & {
-  command: (action: ScriptAction) => void
+  command: (action: ScriptAction, blockId?: string) => void
   undo: (redo?: boolean) => void
   canUndo: boolean
   canRedo: boolean
@@ -139,6 +143,20 @@ export function Script({
 
   const reviews = useContext(ReviewContext)
   const alternates = useAlternateLinks()
+  const cast = useMemo(() => new Map(project.characters.map((c) => [c.id, c])), [project.characters])
+  const [picker, showPicker] = useState<{
+    sceneId: string
+    blockId: string
+    anchor: HTMLElement
+    input: HTMLTextAreaElement
+    start: number
+    end: number
+    direction: HTMLTextAreaElement["selectionDirection"]
+  }>()
+  const cueIndex =
+    picker?.sceneId === scene.id
+      ? blocks.findIndex((b) => b.id === picker.blockId && b.kind === "dialogue")
+      : -1
   const [cut, split] = useState(""),
     [title, name] = useState("")
   const stories = sceneStories(project, scene)
@@ -168,19 +186,40 @@ export function Script({
   function patch(id: string, change: Partial<Block>, editing = false) {
     update({ blocks: blocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }, editing ? id : undefined)
   }
+  function chooseSpeaker(b: Block, anchor: HTMLElement) {
+    const input = document.getElementById("b-" + b.id) as HTMLTextAreaElement | null
+    if (!input) return
+    set(b.id)
+    showPicker({
+      sceneId: scene.id,
+      blockId: b.id,
+      anchor,
+      input,
+      start: input.selectionStart,
+      end: input.selectionEnd,
+      direction: input.selectionDirection,
+    })
+  }
+  function restoreCue() {
+    showPicker(undefined)
+    if (!picker) return
+    const { input, start, end, direction } = picker
+    requestAnimationFrame(() => {
+      if (!input.isConnected || document.querySelector('[aria-modal="true"]')) return
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(start, end, direction)
+    })
+  }
   function changeKind(b: Block, kind: Kind) {
-    patch(b.id, { kind, speaker: kind === "dialogue" ? b.speaker || project.characters[0]?.id || "" : "" })
+    patch(b.id, {
+      kind,
+      speaker: kind === "dialogue" ? b.speaker || speakerAfter(scene, blocks.indexOf(b) - 1, cast) : "",
+    })
     focus(b.id)
   }
   function insert(at: number, kind: Kind, left?: string, right = "") {
-    const prevSpeaker = blocks.slice(0, at + 1).findLast((b) => b.speaker)?.speaker
-    const nextSpeaker = project.characters.find((c) => c.id !== prevSpeaker) ?? project.characters[0]
-    const speaker = right
-      ? blocks[at].speaker
-      : blocks[at]?.kind === "parenthetical"
-        ? prevSpeaker
-        : nextSpeaker?.id
-    const b = makeBlock(kind, right, kind === "dialogue" ? speaker : "")
+    const speaker = right ? blocks[at].speaker : kind === "dialogue" ? speakerAfter(scene, at, cast) : ""
+    const b = makeBlock(kind, right, speaker)
     const next = blocks.slice()
     if (left !== undefined) next[at] = { ...next[at], text: left }
     next.splice(at + 1, 0, b)
@@ -194,9 +233,20 @@ export function Script({
     if (next.length) focus(next[Math.max(0, i - 1)].id)
   }
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
-    if (e.nativeEvent.isComposing) return
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
-    if ((e.ctrlKey || e.metaKey) && /^[1-4]$/.test(e.key)) {
+    if (
+      b.kind === "dialogue" &&
+      !e.shiftKey &&
+      !e.altKey &&
+      ((e.key === "F2" && !e.ctrlKey && !e.metaKey) || (e.key === "2" && (e.ctrlKey || e.metaKey)))
+    ) {
+      const anchor = e.currentTarget.closest(".paragraph")?.querySelector<HTMLButtonElement>("button.speaker")
+      if (anchor) {
+        e.preventDefault()
+        chooseSpeaker(b, anchor)
+      }
+    } else if ((e.ctrlKey || e.metaKey) && /^[1-4]$/.test(e.key)) {
       e.preventDefault()
       changeKind(b, kinds[Number(e.key) - 1])
     } else if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -395,7 +445,7 @@ export function Script({
               }}
             />
             {blocks.map((b, i) => {
-              const speaker = project.characters.find((c) => c.id === b.speaker)
+              const speaker = cast.get(b.speaker)
               return (
                 <div
                   key={b.id}
@@ -413,6 +463,7 @@ export function Script({
                     style="grip tool"
                     items={[
                       { id: "add", label: t("paragraph"), icon: <Plus /> },
+                      { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
                       ...(alternates?.items ?? []),
                       { id: "history", label: t("revLine"), icon: <History /> },
                       { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
@@ -439,6 +490,7 @@ export function Script({
                     ]}
                     select={(id) => {
                       if (id === "delete") remove(i)
+                      else if (id === "pasteScript") command("pasteScript", b.id)
                       else if (id === "alternates") alternates?.open(b.id)
                       else if (id === "history") lineHistory(b.id)
                       else if (id === "timing") showTiming(b.id)
@@ -455,32 +507,19 @@ export function Script({
                     <GripVertical size={15} />
                   </Menu>
                   {b.kind === "dialogue" && (
-                    <Menu
-                      label={t("speaker") + " " + (i + 1)}
-                      style="speaker"
-                      items={[
-                        ...(speaker
-                          ? [
-                              {
-                                id: "!",
-                                label: t("openProfile") + " · " + speaker.name,
-                                icon: <ArrowUpRight />,
-                              },
-                            ]
-                          : []),
-                        ...project.characters.map((c) => ({ id: c.id, label: c.name })),
-                        { id: "+", label: t("newCharacter"), icon: <Plus /> },
-                      ]}
-                      select={(id) => {
-                        if (id === "!") character(speaker)
-                        else if (id === "+") character(undefined, b.id)
-                        else {
-                          patch(b.id, { speaker: id })
-                          focus(b.id)
-                        }
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t("speaker") + " " + (i + 1)}
+                      className="speaker"
+                      aria-haspopup="dialog"
+                      aria-expanded={cueIndex === i}
+                      onPress={(e) => {
+                        if (e.target instanceof HTMLElement) chooseSpeaker(b, e.target)
                       }}
                     >
                       <span
+                        title={t("spkQuick") + " · F2"}
                         style={{
                           color: speaker
                             ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
@@ -490,7 +529,7 @@ export function Script({
                         {speaker?.name ?? t("speaker")}
                       </span>
                       <ChevronDown size={13} />
-                    </Menu>
+                    </Button>
                   )}
                   <WritingArea
                     id={"b-" + b.id}
@@ -523,6 +562,28 @@ export function Script({
             </Icon>
           </div>
           <Branches {...{ lineHistory, scene, project, change, choice, go, update, character }} />
+          {picker && cueIndex >= 0 && (
+            <SpeakerPicker
+              key={picker.blockId}
+              scene={scene}
+              index={cueIndex}
+              cast={cast}
+              anchor={picker.anchor}
+              cancel={restoreCue}
+              choose={(speaker) => {
+                if (speaker !== blocks[cueIndex].speaker) patch(picker.blockId, { speaker })
+                restoreCue()
+              }}
+              create={(name) => {
+                showPicker(undefined)
+                character(undefined, picker.blockId, false, name)
+              }}
+              profile={(person) => {
+                showPicker(undefined)
+                character(person)
+              }}
+            />
+          )}
           {cut && (
             <Popup
               title={t("splitScene")}

@@ -1,0 +1,122 @@
+.speaker-popover {
+  display: flex;
+  flex-direction: column;
+  width: min(335px, 100vw - 28px);
+  overflow: hidden;
+  padding: 0;
+  background: var(--panel);
+  border: var(--hair);
+  border-radius: 12px;
+}
+.speaker-popover .speaker-dialog,
+.speaker-popover .speaker-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  font: 400 13px/1.35 var(--font-sans);
+  color: var(--foreground);
+}
+.speaker-panel .speaker-search {
+  flex: none;
+  position: relative;
+  padding: 9px;
+  border-bottom: var(--hair);
+}
+.speaker-search svg {
+  position: absolute;
+  z-index: 1;
+  left: 19px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--secondary-text);
+}
+.speaker-search input.input {
+  min-width: 0;
+  height: 33px;
+  width: 100%;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  padding-left: 32px;
+}
+.speaker-panel .speaker-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: min(370px, 52dvh);
+  min-height: 0;
+  scroll-padding: 6px;
+}
+.speaker-scroll [role="menu"] {
+  padding: 5px;
+  max-height: none;
+  overflow: visible;
+}
+.speaker-scroll header,
+.speaker-scroll p {
+  color: var(--secondary-text);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 7px 10px 4px;
+}
+.speaker-scroll [role="menuitem"] {
+  gap: 9px;
+  min-height: 32px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.speaker-panel:has(input:focus) [data-cursor="true"] {
+  background: color-mix(in srgb, var(--accent-line) 15%, transparent);
+  box-shadow: inset 2px 0 var(--accent-line);
+}
+.speaker-match i {
+  flex: none;
+  height: 9px;
+  width: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 15%, transparent);
+}
+.speaker-match > span {
+  min-width: 0;
+  flex: 1;
+}
+.speaker-match strong {
+  display: block;
+  font-weight: 530;
+  line-height: 1.34;
+}
+.speaker-match svg {
+  color: var(--accent-line);
+}
+.speaker-scroll svg {
+  flex-shrink: 0;
+}
+.speaker-panel small {
+  color: var(--secondary-text);
+  display: block;
+  font-size: 11.5px;
+}
+.speaker-panel .speaker-new small {
+  flex: 1;
+}
+.speaker-panel .speaker-hint {
+  flex: none;
+  border-top: var(--hair);
+  padding: 8px 14px;
+}
+.speaker-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-height: 540px) {
+  .speaker-panel .speaker-hint {
+    display: none;
+  }
+}

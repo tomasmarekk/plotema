@@ -187,9 +187,10 @@ export function CharacterDialog({
   project,
   save,
   close,
-}: { project: Project; save: (c: Character) => void } & Close) {
+  initialName = "",
+}: { project: Project; save: (c: Character) => void; initialName?: string } & Close) {
   const t = useT()
-  const [name, setName] = useState(""),
+  const [name, setName] = useState(initialName),
     [description, setDescription] = useState("")
   const [color, setColor] = useState(palette[project.characters.length % palette.length])
   return (

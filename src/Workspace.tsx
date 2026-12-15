@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   Columns2,
   MessageSquareDiff,
+  ClipboardPaste,
   Bookmark,
   BookmarkPlus,
   Command,
@@ -137,6 +138,7 @@ const Production = lazy(() => import("./Production").then((m) => ({ default: m.P
 
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
+const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
 const References = lazy(() => import("./References").then((m) => ({ default: m.References })))
 const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
 type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale" | "start" | "end">
@@ -166,11 +168,12 @@ type Dialog =
   | "history"
   | { kind: "lineHistory"; lineId: string; locale?: string }
   | { kind: "alternates"; lineId: string }
+  | { kind: "paste"; sceneId: string; blockId: string }
   | "merge"
   | "shortcuts"
   | "discard"
   | { kind: "choice"; value?: Choice; target?: string }
-  | { kind: "character"; attach?: boolean; blockId?: string }
+  | { kind: "character"; attach?: boolean; blockId?: string; initialName?: string }
 type Props = {
   managed?: {
     access: Access
@@ -220,7 +223,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [leaveRecording, confirmLeave] = useState<() => void>()
   const cardGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
+  const pasteGuard = useRef<((finish: () => void) => boolean) | null>(null)
   function protectRecording(next: () => void) {
+    if (pasteGuard.current?.(next)) return true
     if (alternateGuard.current?.(next)) return true
     if (cardGuard.current?.(next)) return true
     if (!recordingDirty) return false
@@ -245,6 +250,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     restoreText,
     applyRecording,
     applyAlternates,
+    applyPaste,
     applyOrder,
     applyMerge,
     error,
@@ -442,8 +448,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     void flush()
       .then(() => setDialog(d))
       .catch(() => {})
-  function command(action: ScriptAction) {
+  function command(action: ScriptAction, target?: string) {
     switch (action) {
+      case "pasteScript":
+        afterSave({ kind: "paste", sceneId: scene.id, blockId: target ?? selected })
+        break
       case "objectives":
         showObjectives({ link: { kind: "scene", id: scene.id } })
         break
@@ -598,6 +607,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         break
       case "altTitle":
         openAlternates(selected)
+        break
+      case "pasteScript":
+        command("pasteScript")
         break
       case "refToggle":
         if (split) hideReferences()
@@ -917,8 +929,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     selected,
     pick,
     choice: (value?: Choice) => setDialog({ kind: "choice", value }),
-    character: (value?: Character, blockId?: string, attach = false) =>
-      value ? showCast(value.id) : setDialog({ kind: "character", blockId, attach }),
+    character: (value?: Character, blockId?: string, attach = false, initialName?: string) =>
+      value ? showCast(value.id) : setDialog({ kind: "character", blockId, attach, initialName }),
   }
   const hierarchy = {
     alongside,
@@ -1006,6 +1018,19 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       const k = e.key.toLowerCase()
       if (e.defaultPrevented) return
       const inReferences = e.target instanceof HTMLElement && !!e.target.closest(".reference-pane")
+      if (
+        page === "script" &&
+        !inReferences &&
+        !e.shiftKey &&
+        e.altKey &&
+        k === "v" &&
+        !e.getModifierState("AltGraph")
+      ) {
+        if (e.target instanceof HTMLElement && e.target.closest(".review-panel,.production-grid")) return
+        e.preventDefault()
+        command("pasteScript")
+        return
+      }
       if (
         e.shiftKey &&
         !e.altKey &&
@@ -1136,6 +1161,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       "insert",
       [
         item("newScene"),
+        item("pasteScript", <ClipboardPaste />, page !== "script"),
         item("newGroup"),
         item("newCharacter"),
         item("newChoice", undefined, !!currentGroup || page === "variables" || page === "world"),
@@ -2029,6 +2055,22 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
+      {typeof dialog === "object" && dialog.kind === "paste" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <PasteScript
+            project={project}
+            sceneId={dialog.sceneId}
+            blockId={dialog.blockId}
+            close={close}
+            guard={pasteGuard}
+            apply={applyPaste}
+            done={(sceneId, blockId) => {
+              go(sceneId, blockId)
+              requestAnimationFrame(() => document.getElementById("b-" + blockId)?.focus())
+            }}
+          />
+        </Suspense>
+      )}
       {typeof dialog === "object" && dialog.kind === "alternates" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <Alternates
@@ -2070,6 +2112,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("refToggle"), "Ctrl / ⌘ + \\"],
             [t("refAlongside"), "Ctrl / ⌘ + G → Ctrl / ⌘ + Enter"],
             [t("altTitle"), "Ctrl / ⌘ + Shift + L"],
+            [t("pasteScript"), "Ctrl / ⌘ + Alt + V"],
+            [t("spkQuick"), "F2"],
             [t("projectSearch"), "Ctrl / ⌘ + K / F"],
             [t("replace"), "Ctrl / ⌘ + H"],
             [t("dock"), "Ctrl / ⌘ + J"],
@@ -2239,6 +2283,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       {typeof dialog === "object" && dialog.kind === "character" && (
         <CharacterDialog
           project={project}
+          initialName={dialog.initialName}
           close={close}
           save={(c) => {
             if (!c) return
@@ -2259,6 +2304,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             change({ ...project, characters: [...project.characters, c], scenes: next })
             setPerson(c.id)
             close()
+            if (dialog.blockId)
+              requestAnimationFrame(() => document.getElementById("b-" + dialog.blockId)?.focus())
           }}
         />
       )}

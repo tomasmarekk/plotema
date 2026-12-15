@@ -335,6 +335,19 @@ Open **Dialogue** and use **Production fields** to add up to 32 project columns.
 
 Filters and hidden columns are display preferences. Anyone with project editing access can still open the full script. A shared view includes its search terms and filter values.
 
+## Comparing dialogue workload
+
+Open **Dialogue → Workload** or **Tools → Dialogue workload**. Plotema saves pending edits before calculating the report.
+
+1. Check **Line scope**. The report uses selected lines first. With no selection it follows active filters or uses **All dialogue**. A selection or filter follows the same current line IDs in both drafts. Choose **All dialogue** to see deleted lines. Omitted scenes are excluded by default.
+2. Group by **Voice actor** to combine roles with the same actor name, or choose a production field such as Studio. In **Progress**, approvals follow **Text language**. **To record** counts pending lines and pickups in the source language.
+3. Choose **Compare with** and pick a revision or checkpoint. In **Changes**, a line can be edited (source or translation), recast (speaker or actor) and moved (scene) at once. A transfer keeps its ID and changes groups. A line can count as removed if it becomes blank or its scene is omitted.
+4. Group search narrows the table only. Click a number to inspect its lines. Search the details to narrow the batch. **Select in Dialogue** replaces the previous selection with matching current lines and clears filters as needed.
+
+Each nonblank dialogue paragraph counts once across the script. Words follow Unicode word boundaries. Speaking time adds source cue durations, including overlaps. The ≈ symbol marks estimates.
+
+**Export workbook** includes every group in scope, even during a group search. The XLSX contains totals, group labels and line IDs. It excludes dialogue text. Check names and production field values before sharing. If the report exceeds 16 MiB or the workbook exceeds 32 MiB, select fewer lines.
+
 ## Translating a project
 
 Open **Localization** from **Go to** (Ctrl+G). Choose the target language independently of the interface language. The first translation or glossary entry saves the language in the project. Each nonempty script paragraph, choice caption, objective title and journal entry has its own identity, even when two rows have the same wording.

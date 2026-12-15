@@ -200,6 +200,54 @@ With both `selection` and `query.replacement`, each preview hit also includes `r
 
 Search-specific failures return an `error` value of `empty`, `pattern`, `limit`, `selection` or `invalid`. Query work is bounded by the compiled expression size, 192 MiB of searchable text including repeated references, 96 MiB of possible repeated scanning and two million candidate matches. The resulting project must pass full validation including the 8 MiB serialized size limit. No partial draft is returned on failure. See the [query tests](tests/search.rs) and [field coverage](tests/search_fields.rs).
 
+## Copying profiles between projects
+
+Use `list` to choose another editable project in the same workspace. Call `castCopySource` with its `id` and current `revision`. It returns `id`, `revision`, `title`, `characters`, the `assets` referenced by profiles and the base `relationships` without scene turns. It exposes full profiles, including production details, to editors.
+
+Send a selection to `castCopyPreview`. In this example the first character updates an existing role. The second becomes a new character.
+
+```json
+{
+  "id": "episode-two",
+  "revision": 3,
+  "sourceId": "episode-one",
+  "sourceRevision": 17,
+  "characters": [
+    {
+      "sourceId": "night-shift",
+      "targetId": "station-chief",
+      "name": "",
+      "allowDuplicateName": false,
+      "fields": ["voice", "pronunciation"],
+      "custom": [],
+      "assetIds": []
+    },
+    {
+      "sourceId": "driver",
+      "targetId": "",
+      "name": "Jo",
+      "allowDuplicateName": false,
+      "fields": ["description", "portrait"],
+      "custom": [0],
+      "assetIds": ["driver-call"]
+    }
+  ],
+  "relationshipIds": ["colleagues"]
+}
+```
+
+All keys are required. The core reads the values from the specified source revision. Both projects must be distinct, active and editable. Both revisions must match their current heads.
+
+- A new character uses the source color. Set `allowDuplicateName` to true only for an intentional name collision. Comparison uses trimmed, NFC-normalized lowercase names, including earlier additions in the same request. Existing characters require an empty `name` and false `allowDuplicateName`. Each source and each existing destination may occur once.
+- `fields` can select nonempty `description`, `role`, `age`, `gender`, `aliases`, `occupation`, `goals`, `conflict`, `arc`, `backstory`, `personality`, `voice`, `actor`, `pronunciation`, `notes` and `portrait`. Existing characters also accept `color`. Unselected fields remain unchanged.
+- `custom` selects zero-based indices into the source profile's `fields`. A matching normalized field name replaces its value and keeps the local spelling. Blank names, blank values and ambiguous names reject the request.
+- `assetIds` appends selected attachments from that profile. A portrait is selected separately. Original bytes are verified against their stored digest. Reuse requires identical digest, name, description, MIME type and size. Different captions on the same bytes remain separate library items.
+- Both endpoints of each requested relationship must be selected. An existing directional pair with the same normalized label is a conflict in the selection. Only the base relationship transfers. A character can be selected solely to map an endpoint.
+
+The result contains `project` and `characterIds` in selection order. After inspection send the same request to `castCopyApply`. Use the IDs **from the saved response**. IDs generated during preview are temporary. Apply repeats the checks in the write transaction, creates a single destination revision and leaves the source unchanged. An empty change is rejected. Source identifiers and access grants are absent from the copied profiles.
+
+Limits are 500 selected characters, 500 relationships, 128 MiB of distinct original media counted once per hash, and 8 MiB for the resulting serialized project. See the [transfer tests](tests/cast_copy.rs).
+
 ## Renaming a character
 
 All three commands require editor access to an active project and the exact saved revision. Send the following payload to `castNameScan`. All fields are required. The server reads the project from storage.

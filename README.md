@@ -475,6 +475,18 @@ Open **Edit → Rename character** from a dialogue line to start with its speake
 
 Replacement text inherits emphasis shared by the entire match. Changing dialogue, direction or the immediately preceding parenthetical can send final lines and translations back to **In review** and recorded lines to **Pickup**. Check affected translations in **Localization** and tagged passages in **Breakdown**. Existing tags retain their original quotes. Previously issued recording packets and review documents can still show the old name.
 
+## Reusing a cast in another project
+
+Open the destination episode, book or game. In **Characters**, choose **Copy cast** and pick an active project in this workspace. You need permission to edit both projects. Copied profiles are independent. Changing a character in one episode leaves other episodes intact.
+
+1. Select the characters to include. **Select matches** includes all matching pages. **Selected only** shows your choices. Use **Check names** to find conflicts. Give a new role its own name or explicitly confirm that two people share a name.
+2. To update a recurring role, choose **Use existing character**. Check the portrait, role and ID before choosing a match. Existing characters keep their local names, dialogue and scene links. Choose which values to replace. For example, copy a returning character’s pronunciation and portrait while keeping the new episode’s occupation and age.
+3. **Choose fields in bulk** applies across selected characters, including those hidden by search. It skips filled fields on existing characters. Choose actors, private notes, custom fields and attachments on individual profiles. A custom field with the same name replaces the local value. Resolve repeated field names first.
+4. **Relationships** shows connections between selected people. Choose which to copy. Each keeps its direction, label, description and tone. The history of changes tied to scenes stays in the source. Changing either endpoint clears that selection.
+5. Choose **Review changes** and check every page. **Save to project** creates one revision. **Undo** restores the previous cast. If a project changes before saving, reopen the latest version and review the selection again.
+
+Copied files include their original bytes, embedded metadata, filenames and descriptions. People with access to the destination can see the copied material according to their permissions. Earlier revisions can retain it after undo. One transfer can include up to 500 characters, 500 relationships and 128 MiB of distinct original files. The destination must still fit the 8 MiB project limit, which excludes file bytes.
+
 ## Reconciling imported characters
 
 A script may credit the same role as `Dana Vale`, `Dana (O.S.)` and `Station 14`. To change a single record's name and review mentions in the script, [rename the character](#renaming-a-character). If only a few lines have the wrong speaker, use **F2** on each line in **Script** to choose the right speaker. A merge treats the selected records as one identity across the whole project.

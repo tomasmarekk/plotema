@@ -105,6 +105,8 @@ In this example, `projectSearch` previews every writable dialogue occurrence exc
 
 Each hit identifies the item with `area`, `kind`, `id`, `field`, `ordinal`, `title` and `editable`. Depending on the field it can include `sceneId`, `blockKind`, `parentId`, `locale` and `detail`. The half-open range `[start, end)` uses UTF-16 code units within the original field. The excerpts `before` and `after` contain up to 90 Unicode scalars each. A `match` over 320 scalars is abbreviated for display. Replacement always uses the complete match.
 
+With both `selection` and `query.replacement`, each preview hit also includes `rewrittenBefore` and `rewrittenAfter`. These excerpts show up to 90 Unicode scalars on either side of the proposed replacement. They include the effects of all selected changes in the same field, even those on other pages. Unselected text stays intact. The original excerpts and offsets remain available for comparison. The preview does not materialize the full rewritten field. `projectReplace` validates the complete draft before returning it.
+
 Search-specific failures return an `error` value of `empty`, `pattern`, `limit`, `selection` or `invalid`. Query work is bounded by the compiled expression size, 192 MiB of searchable text including repeated references, 96 MiB of possible repeated scanning and two million candidate matches. The resulting project must pass full validation including the 8 MiB serialized size limit. No partial draft is returned on failure. See the [query tests](tests/search.rs) and [field coverage](tests/search_fields.rs).
 
 ## Relationship turning points

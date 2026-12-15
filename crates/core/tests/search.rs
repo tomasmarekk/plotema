@@ -348,6 +348,71 @@ fn wide_excerpts_and_late_offsets_do_not_shorten_the_actual_replacement() {
 }
 
 #[test]
+fn selected_preview_rewrites_neighbors_across_pages_but_stays_in_the_field() {
+    let (mut db, original) = setup("🎬 Oak Oak Oak Oak Oak 風");
+    let q = json!({"text":"oak","areas":["script"],"replacement":"🏠$1"});
+    let ordinary = search(&mut db, q.clone());
+    assert!(ordinary["hits"][0].get("rewrittenBefore").is_none());
+    assert!(ordinary["hits"][0].get("rewrittenAfter").is_none());
+    for mut payload in [
+        replacement(q.clone(), false, &[5, 0, 4, 2]),
+        replacement(q.clone(), true, &[1, 3]),
+    ] {
+        let draft = db.call("projectReplace", payload.clone()).unwrap();
+        payload["offset"] = json!(1);
+        payload["limit"] = json!(1);
+        let page = db.call("projectSearch", payload.clone()).unwrap();
+        assert_eq!(page["total"], 4);
+        assert_eq!(page["areas"], json!({"script":4}));
+        assert_eq!(page["hits"].as_array().unwrap().len(), 1);
+        let hit = &page["hits"][0];
+        assert_eq!(hit["ordinal"], 2);
+        assert_eq!(hit["start"], 11);
+        assert_eq!(hit["end"], 14);
+        assert_eq!(hit["before"], "🎬 Oak Oak ");
+        assert_eq!(hit["after"], " Oak Oak 風");
+        assert_eq!(hit["rewrittenBefore"], "🎬 🏠$1 Oak ");
+        assert_eq!(hit["rewrittenAfter"], " Oak 🏠$1 風");
+        let rendered = format!(
+            "{}🏠$1{}",
+            hit["rewrittenBefore"].as_str().unwrap(),
+            hit["rewrittenAfter"].as_str().unwrap()
+        );
+        assert_eq!(draft["project"]["scenes"][0]["blocks"][1]["text"], rendered);
+        payload["offset"] = json!(2);
+        payload["limit"] = json!(2);
+        let page = db.call("projectSearch", payload).unwrap();
+        assert_eq!(page["hits"][0]["rewrittenAfter"], " 風");
+        assert_eq!(page["hits"][1]["id"], "after");
+        assert_eq!(page["hits"][1]["rewrittenBefore"], "");
+        assert_eq!(page["hits"][1]["rewrittenAfter"], "");
+    }
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), original);
+}
+
+#[test]
+fn selected_preview_crosses_adjacent_deletions_and_clips_long_insertions() {
+    let (mut db, _) = setup(&format!("🌸{}界", "x".repeat(100_000)));
+    let q = json!({"text":"x","areas":["script"],"replacement":""});
+    let mut payload = replacement(q, true, &[1, 99_998]);
+    payload["offset"] = json!(50_000);
+    let page = db.call("projectSearch", payload.clone()).unwrap();
+    assert_eq!(page["truncated"], false);
+    assert_eq!(page["total"], 99_998);
+    for hit in page["hits"].as_array().unwrap() {
+        assert_eq!(hit["rewrittenBefore"], "🌸x");
+        assert_eq!(hit["rewrittenAfter"], "x界");
+    }
+    // The full rewritten field would be 819 MB. A preview renders just the
+    // requested excerpts, even when the subsequent replacement must fail.
+    payload["query"]["replacement"] = json!("🌐".repeat(2048));
+    let page = db.call("projectSearch", payload).unwrap();
+    assert_eq!(page["total"], 99_998);
+    assert_eq!(page["hits"][0]["rewrittenBefore"], "🌐".repeat(90));
+    assert_eq!(page["hits"][0]["rewrittenAfter"], "🌐".repeat(90));
+}
+
+#[test]
 fn truncation_prevents_silent_partial_replace_all_but_explicit_ordinals_still_work() {
     let (mut db, saved) = setup(&"x".repeat(100001));
     let q = json!({"text":"x","areas":["script"],"replacement":"y","sensitive":true});

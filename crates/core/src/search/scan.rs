@@ -8,6 +8,8 @@ use std::{
     ops::Range,
 };
 
+const CONTEXT: usize = 90;
+
 struct Pick {
     all: bool,
     exceptions: HashSet<usize>,
@@ -102,6 +104,13 @@ impl<'a> Scan<'a> {
         let mut output = String::new();
         let mut copied = 0;
         let mut count = 0;
+        let page_start = self.hits.len();
+        let mut preview = self
+            .query
+            .replacement
+            .as_deref()
+            .filter(|_| self.pick.is_some() && !self.replace && page_start < self.limit)
+            .map(|replacement| Preview::new(text, replacement));
         self.matcher.matches(text, |range| {
             if !in_area {
                 let count = self.areas.entry(field.area).or_default();
@@ -135,12 +144,19 @@ impl<'a> Scan<'a> {
                 }
             } else {
                 *self.areas.entry(field.area).or_default() += 1;
-                if self.total > self.offset && self.hits.len() < self.limit {
+                let visible = self.total > self.offset && self.hits.len() < self.limit;
+                if let Some(preview) = &mut preview {
+                    preview.include(&range, visible);
+                }
+                if visible {
                     self.hits.push(offsets.hit(&field, text, range, ordinal));
                 }
             }
             Ok(true)
         })?;
+        if let Some(preview) = preview {
+            preview.finish(&mut self.hits[page_start..]);
+        }
         if copied == 0 {
             return Ok(None);
         }
@@ -178,6 +194,62 @@ impl<'a> Scan<'a> {
     }
 }
 
+// A field can have 100,000 matches and an 8 KiB replacement. Keep at most
+// two borrowed slices per match, even for matches outside the requested page.
+// Empty spans are skipped so adjacent deletions cost no extra work per excerpt.
+struct Preview<'a> {
+    original: &'a str,
+    replacement: &'a str,
+    cursor: usize,
+    parts: Vec<&'a str>,
+    visible: Vec<(usize, usize)>,
+}
+
+impl<'a> Preview<'a> {
+    fn new(original: &'a str, replacement: &'a str) -> Self {
+        Self {
+            original,
+            replacement,
+            cursor: 0,
+            parts: Vec::new(),
+            visible: Vec::new(),
+        }
+    }
+
+    fn include(&mut self, range: &Range<usize>, visible: bool) {
+        if self.cursor < range.start {
+            self.parts.push(&self.original[self.cursor..range.start]);
+        }
+        let left = self.parts.len();
+        if !self.replacement.is_empty() {
+            self.parts.push(self.replacement);
+        }
+        if visible {
+            self.visible.push((left, self.parts.len()));
+        }
+        self.cursor = range.end;
+    }
+
+    fn finish(mut self, hits: &mut [Value]) {
+        self.parts.push(&self.original[self.cursor..]);
+        for (hit, (left, right)) in hits.iter_mut().zip(self.visible) {
+            let before: String = self.parts[..left]
+                .iter()
+                .rev()
+                .flat_map(|part| part.chars().rev())
+                .take(CONTEXT)
+                .collect();
+            let after: String = self.parts[right..]
+                .iter()
+                .flat_map(|part| part.chars())
+                .take(CONTEXT)
+                .collect();
+            hit["rewrittenBefore"] = Value::String(before.chars().rev().collect());
+            hit["rewrittenAfter"] = Value::String(after);
+        }
+    }
+}
+
 // Convert only the requested page to browser offsets. Each prefix is walked
 // at most once per field, including when a match is too long to display.
 #[derive(Default)]
@@ -201,12 +273,16 @@ impl Utf16 {
         self.units = start + original.encode_utf16().count();
         self.bytes = range.end;
         let before = &text[..range.start];
-        let first = before.char_indices().rev().nth(89).map_or(0, |(i, _)| i);
+        let first = before
+            .char_indices()
+            .rev()
+            .nth(CONTEXT - 1)
+            .map_or(0, |(i, _)| i);
         let excerpt = prefix(original, 320);
         let mut hit = json!({
             "ordinal":ordinal,"id":f.id,"area":f.area,"kind":f.kind,"field":f.field,
             "title":prefix(f.title,240),"editable":f.editable,"start":start,"end":self.units,
-            "before":&before[first..],"match":excerpt,"after":prefix(&text[range.end..],90)
+            "before":&before[first..],"match":excerpt,"after":prefix(&text[range.end..],CONTEXT)
         });
         if excerpt.len() != original.len() {
             hit["match"] = json!(format!("{excerpt}…"));

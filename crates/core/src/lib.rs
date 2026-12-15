@@ -37,6 +37,7 @@ mod runtime;
 mod screenplay;
 mod script_range;
 mod search;
+mod sides;
 mod storage;
 mod story_tests;
 mod storyboard;
@@ -237,6 +238,8 @@ impl Store {
             | "storyTestSave"
             | "storyTestUpdate"
             | "storyTestDelete"
+            | "sidesSave"
+            | "sidesDelete"
             | "putAsset"
             | "reviewCreate"
             | "reviewReply"
@@ -273,6 +276,7 @@ impl Store {
             action if recording::handles(action) => self.recording(action, payload, caller),
             action if editions::handles(action) => self.editions(action, payload, caller),
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),
+            action if sides::handles(action) => self.sides(action, payload),
             action if card_order::handles(action) => self.cards(action, payload, caller),
             action if alternates::handles(action) => self.alternates(action, payload, caller),
             action if cuts::handles(action) => self.cuts(action, payload, caller),

@@ -475,6 +475,7 @@ impl Store {
             | "updateProjectAccess" => false,
             action if recording::handles(action) || editions::handles(action) => false,
             action if story_tests::handles(action) => false,
+            action if crate::sides::handles(action) => false,
             action if card_order::handles(action) => false,
             action if alternates::handles(action) => false,
             action if crate::cuts::handles(action) => false,
@@ -573,6 +574,7 @@ impl Store {
             "castMergePreview" | "castMergeApply" if access != Access::Reviewer => {}
             "rangePreview" | "rangeApply" | "passageExport" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
+            action if crate::sides::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}
             action if alternates::handles(action) && access != Access::Reviewer => {}
             action if crate::cuts::handles(action) && access != Access::Reviewer => {}

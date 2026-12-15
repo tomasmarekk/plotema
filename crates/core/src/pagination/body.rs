@@ -33,16 +33,7 @@ pub(super) fn compose(
         .map(|c| (c.id.as_str(), c.name.as_str()))
         .collect();
     let locked = project.scenes.iter().any(|s| s.production_number.is_some());
-    let mut writer = Writer {
-        capacity: layout.capacity(),
-        layout,
-        locks,
-        page: 0,
-        cursor: 0,
-        count: 0,
-        bytes: 0,
-        scene: 0,
-    };
+    let mut writer = Writer::new(layout, locks);
     writer.new_page()?;
     for (index, scene) in project.scenes.iter().enumerate() {
         writer.scene = index;
@@ -55,12 +46,19 @@ pub(super) fn compose(
         } else {
             Some(format!("{:02}", first + index))
         };
-        writer.scene(scene, &cast, number)?;
+        let heading = Heading::new(
+            writer.layout.width,
+            screenplay::heading(scene, true).to_uppercase(),
+            number,
+            "",
+        )?;
+        let runs = (!scene.omitted).then(|| screenplay::runs(scene));
+        writer.scene(scene, &cast, heading, runs.into_iter().flatten())?;
     }
     Ok(())
 }
 
-struct Writer<'a> {
+pub(super) struct Writer<'a> {
     layout: &'a mut Layout,
     locks: &'a mut Plan,
     capacity: usize,
@@ -71,9 +69,10 @@ struct Writer<'a> {
     scene: usize,
 }
 
-struct Heading {
+pub(super) struct Heading {
     bookmark: String,
     text: Vec<String>,
+    direction: Vec<String>,
     number: Option<String>,
     left: f64,
     right: f64,
@@ -81,7 +80,12 @@ struct Heading {
 }
 
 impl Heading {
-    fn new(width: f64, scene: &Scene, number: Option<String>) -> Result<Self> {
+    pub(super) fn new(
+        width: f64,
+        value: String,
+        number: Option<String>,
+        direction: &str,
+    ) -> Result<Self> {
         // Hang short numbers outside the body. For long production identifiers,
         // inset the heading itself so both margin labels still fit on the paper.
         let w = number.as_deref().map_or(0.0, measure);
@@ -90,16 +94,20 @@ impl Heading {
         let right = (width - RIGHT + gap).min(width - 36.0 - w);
         let start = (left + w + gap).max(LEFT);
         let end = (right - gap).min(width - RIGHT);
-        let value = screenplay::heading(scene, true).to_uppercase();
         let text = wrap(&value, cells(end - start))?;
         Ok(Self {
             bookmark: value,
             text,
+            direction: wrap(direction, cells(width - LEFT - RIGHT))?,
             number,
             left,
             right,
             start,
         })
+    }
+
+    fn height(&self) -> usize {
+        self.text.len() + self.direction.len() + usize::from(!self.direction.is_empty())
     }
 }
 
@@ -290,7 +298,25 @@ fn fit(rows: &[Row], room: usize, spoken: bool, marker: bool, more: bool) -> Opt
     fallback
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
+    pub(super) fn new(layout: &'a mut Layout, locks: &'a mut Plan) -> Self {
+        Self {
+            capacity: layout.capacity(),
+            layout,
+            locks,
+            page: 0,
+            cursor: 0,
+            count: 0,
+            bytes: 0,
+            scene: 0,
+        }
+    }
+
+    pub(super) fn excerpt(&mut self, index: usize) -> Result<()> {
+        self.scene = index;
+        self.new_page()
+    }
+
     fn new_page(&mut self) -> Result<()> {
         self.page += 1;
         if self.page > MAX_PAGES {
@@ -365,17 +391,25 @@ impl Writer<'_> {
                 .bookmark = bookmark.take();
             self.cursor += 1;
         }
+        if !head.direction.is_empty() {
+            self.cursor += 1;
+            for line in head.direction {
+                self.print("direction", &line, LEFT, None, &[])?;
+                self.cursor += 1;
+            }
+        }
         Ok(())
     }
 
-    fn scene(
+    pub(super) fn scene<'s>(
         &mut self,
         scene: &Scene,
         cast: &HashMap<&str, &str>,
-        number: Option<String>,
+        heading: Heading,
+        runs: impl Iterator<Item = screenplay::Speech<'s>>,
     ) -> Result<()> {
         let width = self.layout.width;
-        let mut head = Some(Heading::new(width, scene, number)?);
+        let mut head = Some(heading);
         if let Some(&slot) = self.locks.headings.get(&self.scene) {
             self.advance(slot)?;
         }
@@ -383,7 +417,7 @@ impl Writer<'_> {
             self.new_page()?;
         }
         if !scene.omitted {
-            let mut runs = screenplay::runs(scene).into_iter().peekable();
+            let mut runs = runs.peekable();
             let mut pending = false;
             while let Some(left) = runs.next() {
                 let right = runs.next_if(|speech| speech.right);
@@ -418,11 +452,11 @@ impl Writer<'_> {
             }
         }
         if let Some(head) = head {
-            if head.text.len() > self.capacity {
+            if head.height() > self.capacity {
                 return Err(Invalid(TOO_TALL));
             }
             if self.cursor > 0 {
-                if self.cursor + 2 + head.text.len() > self.capacity {
+                if self.cursor + 2 + head.height() > self.capacity {
                     self.new_page()?;
                 } else {
                     self.cursor += 2;
@@ -452,7 +486,7 @@ impl Writer<'_> {
                 } else {
                     1
                 };
-                let prefix = head.as_ref().map_or(0, |h| h.text.len() + 1) + cue.len() + gap;
+                let prefix = head.as_ref().map_or(0, |h| h.height() + 1) + cue.len() + gap;
                 let available = self.capacity.saturating_sub(self.cursor + prefix);
                 let take = fit(rows, available, run.spoken, marker, more);
                 if self.cursor > 0

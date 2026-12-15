@@ -93,6 +93,7 @@
 !crates/core/src/pagination/body/dual.rs
 !crates/core/src/pagination/locked_tests.rs
 !crates/core/src/pagination/locks.rs
+!crates/core/src/pagination/sides.rs
 !crates/core/src/pagination/text.rs
 !crates/core/src/pdf.rs
 !crates/core/src/production.rs
@@ -122,6 +123,7 @@
 !crates/core/src/search/fields/world.rs
 !crates/core/src/search/matcher.rs
 !crates/core/src/search/scan.rs
+!crates/core/src/sides.rs
 !crates/core/src/storage.rs
 !crates/core/src/story_tests.rs
 !crates/core/src/storyboard.rs
@@ -130,6 +132,7 @@
 !crates/core/src/views.rs
 !crates/core/src/world.rs
 !crates/core/tests/access.rs
+!crates/core/tests/actor_sides.rs
 !crates/core/tests/alternates.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/bookmarks.rs

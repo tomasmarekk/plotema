@@ -4,10 +4,12 @@ mod body;
 #[cfg(test)]
 mod locked_tests;
 mod locks;
+mod sides;
 mod text;
 
 use crate::{Error::Invalid, Result, emphasis::Emphasis, model::Project};
 use serde::{Deserialize, Serialize};
+pub(crate) use sides::{sides, sides_text};
 use text::{measure, wrap};
 
 const CELL: f64 = 7.2;
@@ -65,6 +67,8 @@ pub(crate) struct Line {
     pub(crate) bookmark: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) bold: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) highlight: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) emphasis: Vec<Emphasis>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,6 +96,7 @@ impl Line {
             x: (x * 100.0).round() / 100.0,
             y,
             bold: matches!(kind, "title" | "heading" | "number"),
+            highlight: false,
             emphasis: Vec::new(),
             scene: None,
             block: None,

@@ -68,6 +68,7 @@ impl Store {
         crate::cuts::init(&db)?;
         card_order::init(&db)?;
         story_tests::init(&db)?;
+        crate::sides::init(&db)?;
         recording::init(&db)?;
         access::init(&db)?;
         project_media::init(&db)?;

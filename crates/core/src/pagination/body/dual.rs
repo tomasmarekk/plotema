@@ -120,7 +120,7 @@ impl Writer<'_> {
                 } else {
                     1
                 };
-                let prefix = gap + head.as_ref().map_or(0, |h| h.text.len() + 1);
+                let prefix = gap + head.as_ref().map_or(0, |h| h.height() + 1);
                 let room = self.capacity.saturating_sub(self.cursor + prefix);
                 let [Some(a), Some(b)] =
                     [0, 1].map(|i| fragment(runs[i], start[i], end[i], room, fresh))

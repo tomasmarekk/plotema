@@ -267,8 +267,22 @@ fn finish_span(commands: &mut String, stroke: bool) {
     commands.push_str(if stroke { "> Tj ET Q\n" } else { "> Tj ET\n" });
 }
 
-fn draw(page: &Page, height: f64, fonts: &mut [Font; 3]) -> Result<String> {
+fn draw(page: &Page, width: f64, height: f64, fonts: &mut [Font; 3]) -> Result<String> {
     let mut commands = String::new();
+    // Paint the background first so a highlight cannot obscure the descenders
+    // or underlines of a preceding row. Keep the text black and searchable.
+    for line in page.lines.iter().filter(|l| l.highlight) {
+        let w = line.width.unwrap_or_default().min(width - line.x);
+        if w > 0.0 {
+            writeln!(
+                commands,
+                "q 1 0.8784 0.5098 rg {:.2} {:.2} {w:.2} 12 re f Q",
+                line.x,
+                height - line.y - 3.0
+            )
+            .unwrap();
+        }
+    }
     for line in &page.lines {
         if line.kind == "revision" && line.y == 36.0 {
             let (r, g, b) = swatch(&line.text);
@@ -357,7 +371,7 @@ fn encode(layout: Layout) -> Result<Vec<u8>> {
     let mut labels = String::new();
     let mut outline = Vec::new();
     for (i, page) in layout.pages.iter().enumerate() {
-        let text = draw(page, layout.height, &mut fonts)?;
+        let text = draw(page, layout.width, layout.height, &mut fonts)?;
         let stream = doc.compressed(text.as_bytes());
         let child = doc.object(&format!(
             "<< /Type /Page /Parent {parent} 0 R /Contents {stream} 0 R >>"
@@ -409,6 +423,10 @@ pub(super) fn export(mut payload: Value) -> Result<String> {
     let subset = payload.as_object_mut().and_then(|o| o.remove("pages"));
     let layout = pagination::paginate(crate::parse(payload)?)?;
     selected(layout, subset.map(crate::parse).transpose()?)
+}
+
+pub(crate) fn sides(layout: Layout) -> Result<String> {
+    selected(layout, None)
 }
 
 pub(crate) fn edition(

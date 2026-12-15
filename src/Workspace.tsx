@@ -85,6 +85,7 @@ import type { FocusTarget } from "./usePassage"
 import { useWorkspace } from "./useWorkspace"
 import { call, desktop, download } from "./api"
 import { useT, failure, type Key } from "./i18n"
+import { dualShortcut } from "./DualRow"
 import {
   addScene,
   makeProject,
@@ -2404,6 +2405,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("altTitle"), "Ctrl / ⌘ + Shift + L"],
             [t("pasteScript"), "Ctrl / ⌘ + Alt + V"],
             [t("pgSelect"), "Alt + Shift + ↑ / ↓"],
+            [t("dualTitle"), dualShortcut],
             [t("pgMove"), "Alt + ↑ / ↓"],
             [t("cutRemove"), "Ctrl / ⌘ + Shift + X"],
             [t("cutTitle"), "Ctrl / ⌘ + Alt + X"],

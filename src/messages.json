@@ -29314,6 +29314,127 @@
       "zh-CN": "从剧本中移除原段落",
       "ja": "脚本から元の段落を削除",
       "ko": "대본에서 원래 문단 삭제"
+    },
+    "dualTitle": {
+      "en": "Dual dialogue",
+      "cs": "Souběžný dialog",
+      "de": "Paralleldialog",
+      "es": "Diálogo simultáneo",
+      "fr": "Dialogue simultané",
+      "pt-BR": "Diálogo simultâneo",
+      "zh-CN": "同时对白",
+      "ja": "同時セリフ",
+      "ko": "동시 대사"
+    },
+    "dualPair": {
+      "en": "Pair with next speaker",
+      "cs": "Spárovat s další postavou",
+      "de": "Mit nächster Figur koppeln",
+      "es": "Emparejar con el siguiente personaje",
+      "fr": "Associer au personnage suivant",
+      "pt-BR": "Parear com o próximo personagem",
+      "zh-CN": "与下一位说话角色配对",
+      "ja": "次の発言者とペアにする",
+      "ko": "다음 화자와 짝짓기"
+    },
+    "dualSplit": {
+      "en": "Separate dialogue",
+      "cs": "Oddělit repliky",
+      "de": "Dialoge trennen",
+      "es": "Separar diálogos",
+      "fr": "Séparer les répliques",
+      "pt-BR": "Separar falas",
+      "zh-CN": "分开对白",
+      "ja": "セリフを分ける",
+      "ko": "대사 분리"
+    },
+    "dualClear": {
+      "en": "Remove pairing",
+      "cs": "Zrušit párování",
+      "de": "Kopplung aufheben",
+      "es": "Deshacer emparejamiento",
+      "fr": "Dissocier les répliques",
+      "pt-BR": "Desfazer pareamento",
+      "zh-CN": "取消配对",
+      "ja": "ペアを解除",
+      "ko": "짝 해제"
+    },
+    "dualPending": {
+      "en": "Pairing paused",
+      "cs": "Párování pozastaveno",
+      "de": "Kopplung pausiert",
+      "es": "Emparejamiento en pausa",
+      "fr": "Association en pause",
+      "pt-BR": "Pareamento em pausa",
+      "zh-CN": "配对已暂停",
+      "ja": "ペアを一時停止中",
+      "ko": "짝짓기 일시 중지"
+    },
+    "dualHelp": {
+      "en": "Choose the first of two consecutive speeches by different characters. Give both speakers a name and a line of dialogue. Keep any page break before the first speech.",
+      "cs": "Vyberte první ze dvou po sobě jdoucích replik různých postav. U obou postav vyplňte jméno a text repliky. Případný konec stránky vložte před první repliku.",
+      "de": "Wählen Sie die erste von zwei aufeinanderfolgenden Repliken verschiedener Figuren. Geben Sie für beide Figuren einen Namen und Dialogtext ein. Platzieren Sie einen eventuellen Seitenumbruch vor der ersten Replik.",
+      "es": "Elige la primera de dos intervenciones consecutivas de personajes distintos. Indica el nombre y el diálogo de cada personaje. Si hay un salto de página, colócalo antes de la primera intervención.",
+      "fr": "Choisissez la première de deux répliques consécutives de personnages différents. Indiquez le nom et la réplique de chaque personnage. Placez tout saut de page avant la première réplique.",
+      "pt-BR": "Escolha a primeira de duas falas consecutivas de personagens diferentes. Informe o nome e a fala de cada personagem. Se houver uma quebra de página, coloque-a antes da primeira fala.",
+      "zh-CN": "选择两个不同角色连续说出的两段对白中的第一段。请为两位角色填写姓名和对白。如需分页，请将分页符放在第一段对白之前。",
+      "ja": "異なる人物のセリフが続く箇所で、最初のセリフを選択します。両方の人物に名前とセリフを入力し、改ページは最初のセリフの前に入れてください。",
+      "ko": "서로 다른 인물의 연속된 두 대사 중 첫 번째를 선택하세요. 두 인물의 이름과 대사를 모두 입력하세요. 페이지를 나누려면 첫 번째 대사 앞에 페이지 나누기를 삽입하세요."
+    },
+    "dualRecovery": {
+      "en": "The original speeches can no longer share a row. Bring the same lines back together to resume the pairing, or remove it.",
+      "cs": "Původní repliky už nelze zobrazit vedle sebe. Párování obnovíte tak, že stejné repliky umístíte opět za sebe. Můžete ho také zrušit.",
+      "de": "Die ursprünglichen Repliken lassen sich nicht mehr nebeneinander anzeigen. Stellen Sie dieselben Repliken wieder direkt hintereinander, um die Kopplung zu reaktivieren, oder heben Sie sie auf.",
+      "es": "Las intervenciones originales ya no se pueden mostrar en paralelo. Vuelve a colocar las mismas intervenciones una detrás de otra para reanudar el emparejamiento o desvincúlalas.",
+      "fr": "Les répliques d’origine ne peuvent plus s’afficher côte à côte. Replacez ces mêmes répliques l’une à la suite de l’autre pour rétablir l’association ou dissociez-les.",
+      "pt-BR": "As falas originais não podem mais ficar lado a lado. Coloque as mesmas falas novamente em sequência para retomar o pareamento ou desfaça-o.",
+      "zh-CN": "原来的两段对白已无法并排显示。将这两段对白重新放在一起即可恢复配对，也可以取消配对。",
+      "ja": "元のセリフを横に並べて表示できなくなりました。同じセリフを再び連続して配置するとペアが復元されます。ペアを解除することもできます。",
+      "ko": "기존 두 대사를 더 이상 나란히 표시할 수 없습니다. 같은 대사를 다시 연달아 배치해 짝짓기를 재개하거나 짝을 해제하세요."
+    },
+    "dualTiming": {
+      "en": "This layout leaves audio timing unchanged. Set overlaps in Timing.",
+      "cs": "Rozvržení nemění časování zvuku. Překryvy nastavte v části Časování.",
+      "de": "Das Audio-Timing bleibt bei diesem Layout unverändert. Stellen Sie Überlappungen unter „Timing“ ein.",
+      "es": "Esta disposición conserva la sincronización del audio. Configura los solapamientos en Sincronización.",
+      "fr": "Cette disposition conserve le minutage audio. Réglez les chevauchements dans Minutage.",
+      "pt-BR": "Este layout mantém a sincronização do áudio. Ajuste as sobreposições em Sincronização.",
+      "zh-CN": "此布局不会改变音频时间。请在“时间安排”中设置重叠。",
+      "ja": "このレイアウトでは音声のタイミングは変わりません。音声の重なりは「タイミング」で設定してください。",
+      "ko": "이 레이아웃은 오디오 타이밍을 바꾸지 않습니다. 타이밍에서 겹치는 구간을 설정하세요."
+    },
+    "dualNext": {
+      "en": "Find next pair",
+      "cs": "Najít další dvojici",
+      "de": "Nächstes Paar suchen",
+      "es": "Buscar el siguiente par",
+      "fr": "Trouver la paire suivante",
+      "pt-BR": "Encontrar próximo par",
+      "zh-CN": "查找下一对",
+      "ja": "次のペアを検索",
+      "ko": "다음 짝 찾기"
+    },
+    "dualLeft": {
+      "en": "Left speaker",
+      "cs": "Postava vlevo",
+      "de": "Figur links",
+      "es": "Personaje de la izquierda",
+      "fr": "Personnage de gauche",
+      "pt-BR": "Personagem à esquerda",
+      "zh-CN": "左侧说话角色",
+      "ja": "左の発言者",
+      "ko": "왼쪽 화자"
+    },
+    "dualRight": {
+      "en": "Right speaker",
+      "cs": "Postava vpravo",
+      "de": "Figur rechts",
+      "es": "Personaje de la derecha",
+      "fr": "Personnage de droite",
+      "pt-BR": "Personagem à direita",
+      "zh-CN": "右侧说话角色",
+      "ja": "右の発言者",
+      "ko": "오른쪽 화자"
     }
   },
   "grid": {

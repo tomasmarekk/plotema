@@ -1,5 +1,6 @@
 import type { Block, Project, Scene } from "./model"
 import type { GroupEntry } from "./outline"
+import { dualLayout, speechCues } from "./dualDialogue.ts"
 
 export type CustomRange = { kind: "range"; from: string; to: string }
 export type ReadingSelection = { kind: "all" } | { kind: "group"; id: string } | CustomRange
@@ -61,6 +62,22 @@ export function readingScope(
 // IDs belong to this export and must be unique even for visits to the same scene.
 export function readingCopy(project: Project, order: readonly Scene[], visits = false): Project {
   const speakers = new Set<string>()
+  function copyBlocks(blocks: Block[], visit: number) {
+    const prefix = "b" + visit + "-"
+    const { paired } = dualLayout(blocks)
+    return blocks.map(({ kind, speaker, text, pageBreakBefore }, j) => {
+      if (speaker) speakers.add(speaker)
+      const pair = paired[j]
+      return {
+        id: prefix + j,
+        kind,
+        speaker,
+        text,
+        ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
+        ...(pair?.right === j ? { dualWith: prefix + pair.left } : {}),
+      }
+    })
+  }
   const scenes = order.map(
     ({ title, heading, blocks, productionNumber, omitted, pageBreakBefore }, i): Scene => ({
       id: "s" + i,
@@ -76,16 +93,7 @@ export function readingCopy(project: Project, order: readonly Scene[], visits = 
       choices: [],
       blocks: omitted
         ? [{ id: "b" + i + "-0", kind: "action", speaker: "", text: "" }]
-        : blocks.map(({ kind, speaker, text, pageBreakBefore }, j) => {
-            if (speaker) speakers.add(speaker)
-            return {
-              id: "b" + i + "-" + j,
-              kind,
-              speaker,
-              text,
-              ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
-            }
-          }),
+        : copyBlocks(blocks, i),
     }),
   )
   const characters = project.characters
@@ -107,17 +115,12 @@ export function readingCopy(project: Project, order: readonly Scene[], visits = 
 // Fountain and Final Draft writers.
 export function readingBlocks(blocks: readonly Block[]) {
   let speaker: string | undefined
+  const cues = speechCues(blocks)
   return blocks.map((block, i) => {
     const { kind, text } = block
     if (block.pageBreakBefore) speaker = undefined
     const parenthesis = kind === "parenthetical"
-    const next = blocks[i + 1]
-    const current =
-      parenthesis && !block.speaker && next?.kind === "dialogue"
-        ? next.speaker
-        : parenthesis || kind === "dialogue"
-          ? block.speaker
-          : undefined
+    const current = cues[i]
     const cue = current && current !== speaker ? current : undefined
     const continued = current !== undefined && current === speaker
     speaker = current

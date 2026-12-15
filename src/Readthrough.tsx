@@ -22,6 +22,7 @@ import { groupIndex, outlineTree, type GroupEntry } from "./outline"
 import { moveEndpoint, readingBlocks, readingCopy, readingScope, type ReadingSelection } from "./reading"
 import { Icon, Menu, Picker } from "./ui"
 import "./reading.css"
+import { readingRows } from "./DualRow"
 
 interface Props {
   project: Project
@@ -129,6 +130,17 @@ const Chapter = memo(function Chapter({
   const heading = scene.omitted ? "OMITTED" : scene.heading.trim() || scene.title
   const display = scene.omitted ? "OMITTED" : scene.title
   const label = visits ? number(index) : sceneLabel(scene, index)
+  const blocks = scene.omitted ? [] : scene.blocks
+  const rows = readingBlocks(blocks).map(({ id, kind, cue, continued, body, pageBreakBefore }) => (
+    <div
+      key={id}
+      data-break={pageBreakBefore}
+      className={"read-block " + kind + (continued ? " continued" : "")}
+    >
+      {cue && <b>{cast.get(cue)}</b>}
+      <p>{body}</p>
+    </div>
+  ))
   return (
     <section className="read-chapter" aria-label={display} data-break={scene.pageBreakBefore}>
       <div className="read-reference">
@@ -139,17 +151,7 @@ const Chapter = memo(function Chapter({
         {numbered && <span className="read-print-number">{scene.productionNumber ?? label} </span>}
         {heading}
       </h2>
-      {!scene.omitted &&
-        readingBlocks(scene.blocks).map(({ id, kind, cue, continued, body, pageBreakBefore }) => (
-          <div
-            key={id}
-            data-break={pageBreakBefore}
-            className={"read-block " + kind + (continued ? " continued" : "")}
-          >
-            {cue && <b>{cast.get(cue)}</b>}
-            <p>{body}</p>
-          </div>
-        ))}
+      {readingRows(blocks, rows)}
     </section>
   )
 })

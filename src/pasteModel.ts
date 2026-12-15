@@ -20,6 +20,7 @@ export type Paragraph = {
   cue?: number | null
   characterId?: string | null
   pageBreakBefore?: boolean
+  dualDialogue?: boolean
 }
 export type Correction = {
   scene: number

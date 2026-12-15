@@ -33,6 +33,7 @@ import { failure, useT } from "./i18n"
 import { number, sceneLabel, type Project, type Summary } from "./model"
 import { groupIndex, outlineTree } from "./outline"
 import { readingBlocks } from "./reading"
+import { readingRows } from "./DualRow"
 import { sceneAnchor } from "./reviewModel"
 import { ReviewPanel } from "./ReviewPanel"
 import { choiceLabels, variableIndex } from "./stateModel"
@@ -587,33 +588,36 @@ function ReviewDesk({
                 {margin("scene", scene.id, index)}
               </section>
               {!blocks.length && <small>{t("emptyScene")}</small>}
-              {blocks.map(({ id, kind, cue, continued, body }, i) => {
-                const active = current?.kind === "block" && current.targetId === id
-                const { start, end } = active ? current : {}
-                const raw = scene.blocks[i].text
-                return (
-                  <section
-                    id={"review-block-" + id}
-                    key={id}
-                    data-active={active}
-                    className={"reviewer-line " + kind + (continued ? " continued" : "")}
-                  >
-                    {cue && <b>{cast.get(cue)}</b>}
-                    <p className={body === raw ? "" : "reviewer-parentheses"} data-review-text={id}>
-                      {start != null && end != null ? (
-                        <>
-                          {raw.slice(0, start)}
-                          <mark>{raw.slice(start, end)}</mark>
-                          {raw.slice(end)}
-                        </>
-                      ) : (
-                        raw
-                      )}
-                    </p>
-                    {margin("block", id, i)}
-                  </section>
-                )
-              })}
+              {readingRows(
+                scene.blocks,
+                blocks.map(({ id, kind, cue, continued, body }, i) => {
+                  const active = current?.kind === "block" && current.targetId === id
+                  const { start, end } = active ? current : {}
+                  const raw = scene.blocks[i].text
+                  return (
+                    <section
+                      id={"review-block-" + id}
+                      key={id}
+                      data-active={active}
+                      className={"reviewer-line " + kind + (continued ? " continued" : "")}
+                    >
+                      {cue && <b>{cast.get(cue)}</b>}
+                      <p className={body === raw ? "" : "reviewer-parentheses"} data-review-text={id}>
+                        {start != null && end != null ? (
+                          <>
+                            {raw.slice(0, start)}
+                            <mark>{raw.slice(start, end)}</mark>
+                            {raw.slice(end)}
+                          </>
+                        ) : (
+                          raw
+                        )}
+                      </p>
+                      {margin("block", id, i)}
+                    </section>
+                  )
+                }),
+              )}
               {scene.choices.length > 0 && (
                 <div className="reviewer-options">
                   <h2>{t("choices")}</h2>

@@ -186,6 +186,7 @@ export type Timing = {
   offsetMs?: number
 }
 export interface Block {
+  dualWith?: string
   timing?: Timing
   pageBreakBefore?: boolean
   meta?: LineMeta

@@ -2,6 +2,7 @@ import type { Key, Translate } from "./i18n"
 import type { Block, Project } from "./model"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
 import { priorLabel } from "./priorChoices.ts"
+import { dualLayout } from "./dualDialogue.ts"
 import { lineValueLabel, valueOfField } from "./lineFields.ts"
 
 type Value = { label: Key; value: string; ref?: string; locale?: string; name?: string }
@@ -59,6 +60,11 @@ function lineFields(project: Project, id: string, t: Translate) {
       if (timing?.offsetMs != null) put("tmOffset", String(timing.offsetMs))
       put("spManual", t(scene.blocks[i].pageBreakBefore ? "onValue" : "offValue"))
       const cast = (name?: string) => project.characters.find((c) => c.id === name)?.name
+      const pair = dualLayout(scene.blocks).paired[i]
+      if (pair) {
+        const partner = scene.blocks[i < pair.mid ? pair.right : pair.left]
+        put("dualTitle", cast(partner.speaker), partner.id)
+      } else if (scene.blocks[i].dualWith) put("dualTitle", t("dualPending"), scene.blocks[i].dualWith)
       put("type", t(kind))
       put("text", text)
       put("speakerLabel", cast(speaker), speaker)

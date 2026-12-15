@@ -95,12 +95,14 @@ export function PassageRow({
   p,
   b,
   i,
+  cue,
   name,
   color,
 }: {
   p: Passage
   b: Block
   i: number
+  cue: boolean
   name?: string
   color?: string
 }) {
@@ -129,7 +131,7 @@ export function PassageRow({
         onPress={() => p.extend(i)}
       >
         {b.pageBreakBefore && <span className="script-break">{t("spManual")}</span>}
-        {b.kind === "dialogue" && (
+        {cue && (
           <b
             style={{ color: color ? "color-mix(in srgb, " + color + " 72%, var(--foreground))" : undefined }}
           >

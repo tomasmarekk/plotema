@@ -258,6 +258,7 @@
 !src/Cuts.tsx
 !src/Delivery.tsx
 !src/DialogueViews.tsx
+!src/DualRow.tsx
 !src/EditionSetup.tsx
 !src/EditionViewer.tsx
 !src/FactEditor.tsx
@@ -404,6 +405,8 @@
 !src/dialogs.tsx
 !src/dialogueView.ts
 !src/dialogueViews.css
+!src/dual-dialogue.css
+!src/dualDialogue.ts
 !src/editionSetup.css
 !src/editions.css
 !src/editions.ts
@@ -562,6 +565,8 @@
 !tests/desktop.windows.mjs
 !tests/dialogueView.test.mjs
 !tests/dialogueViews.spec.ts
+!tests/dualDialogue.spec.ts
+!tests/dualDialogue.test.mjs
 !tests/editions.spec.ts
 !tests/editions.test.mjs
 !tests/grid.test.mjs

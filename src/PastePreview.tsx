@@ -151,6 +151,7 @@ export function ScriptPreview({
                   <small>{number(block)}</small>
                   <span>
                     {line.pageBreakBefore && <small>{t("spManual")}</small>}
+                    {line.dualDialogue && <small>{t("dualTitle")}</small>}
                     {showCue && <b dir="auto">{speaker || t("psNone")}</b>}
                     <span dir="auto">
                       {line.kind === "parenthetical" &&

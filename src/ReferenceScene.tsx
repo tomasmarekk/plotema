@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { dualLayout } from "./dualDialogue"
 import { Button, Disclosure } from "@heroui/react"
 import {
   ArrowRight,
@@ -144,6 +145,7 @@ export function ReferenceScene({
   const source = readOnly ? labels : project
   const names = useMemo(() => referenceSceneNames(source), [source])
   const current = readOnly ? scene : project.scenes.find((s) => s.id === scene.id)
+  const dual = useMemo(() => dualLayout(current?.blocks ?? []), [current?.blocks])
   const blockIndex =
     focus.kind === "block" ? (current?.blocks.findIndex((b) => b.id === focus.targetId) ?? -1) : -1
   const choiceIndex =
@@ -288,6 +290,12 @@ export function ReferenceScene({
                 </span>
                 <div className="rsheet-body">
                   {b.pageBreakBefore && <div className="rsheet-print">{t("spManual")}</div>}
+                  {dual.paired[i] && (
+                    <div className="rsheet-print">
+                      {t("dualTitle")} · {t(i < dual.paired[i].mid ? "dualLeft" : "dualRight")}
+                    </div>
+                  )}
+                  {dual.paused(i) && <div className="rsheet-print">{t("dualPending")}</div>}
                   {b.kind === "dialogue" && (
                     <div className="rsheet-cue">
                       {b.speaker ? (

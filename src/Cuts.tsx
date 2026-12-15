@@ -45,6 +45,7 @@ import { useDates } from "./RevisionParts"
 import { Icon, Menu, Popup } from "./ui"
 import type { PassageFocus } from "./usePassage"
 import { Windowed } from "./Windowed"
+import { dualLayout } from "./dualDialogue"
 import "./cuts.css"
 
 type Props = {
@@ -515,6 +516,7 @@ export function Cuts(props: Props) {
 }
 function CutScript({ data }: { data: SavedPassage }) {
   const t = useT()
+  const layout = useMemo(() => dualLayout(data.blocks), [data.blocks])
   const people = useMemo(() => new Map(data.characters.map((c) => [c.id, c])), [data])
   return (
     <div className="cut-script">
@@ -525,6 +527,7 @@ function CutScript({ data }: { data: SavedPassage }) {
             <div key={b.id} className={"cut-script-line " + b.kind}>
               <small>{number(data.summary.index + i)}</small>
               {b.pageBreakBefore && <span className="script-break">{t("spManual")}</span>}
+              {layout.paired[i]?.right === i && <span className="script-break">{t("dualTitle")}</span>}
               {b.kind === "dialogue" && (
                 <b
                   style={{

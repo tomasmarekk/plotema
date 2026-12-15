@@ -4,6 +4,8 @@ import { usePassage, type PassageFocus } from "./usePassage"
 import { selectRange, type ApplyRange } from "./passageModel"
 import { Windowed } from "./Windowed"
 import { ScriptRows } from "./ScriptRows"
+import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
+import { cueIndexAt, pairChange } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
 import { useContext } from "react"
@@ -16,6 +18,8 @@ import {
   Target,
   CalendarRange,
   ClipboardPaste,
+  Columns2,
+  Unlink2,
   TextSelect,
   BookMarked,
   Brain,
@@ -210,6 +214,9 @@ export function Script({
       input.setSelectionRange(pos, pos)
     })
   const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus, cuts })
+  const dual = useDualDialogue(blocks, set, focus, patch)
+  const currentIndex = blocks.indexOf(current)
+  const pairing = pairChange(dual.layout, currentIndex)
   useEffect(() => {
     const el = active ? document.getElementById("b-" + active) : null
     if (el && document.activeElement !== el) {
@@ -220,6 +227,7 @@ export function Script({
     }
   }, [active])
   function patch(id: string, change: Partial<Block>, editing = false) {
+    if (editing || change.speaker !== undefined || "pageBreakBefore" in change) dual.remember(id)
     update({ blocks: blocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }, editing ? id : undefined)
   }
   function chooseSpeaker(b: Block, anchor: HTMLElement) {
@@ -276,7 +284,7 @@ export function Script({
   }
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
-    if (passage.keys(e, i)) return
+    if (passage.keys(e, i) || dual.shortcut(e, i)) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
     if (
       b.kind === "dialogue" &&
@@ -284,7 +292,7 @@ export function Script({
       !e.altKey &&
       ((e.key === "F2" && !e.ctrlKey && !e.metaKey) || (e.key === "2" && (e.ctrlKey || e.metaKey)))
     ) {
-      const anchor = e.currentTarget.closest(".paragraph")?.querySelector<HTMLButtonElement>("button.speaker")
+      const anchor = document.getElementById("cue-" + b.id) ?? e.currentTarget
       if (anchor) {
         e.preventDefault()
         chooseSpeaker(b, anchor)
@@ -323,6 +331,7 @@ export function Script({
   return (
     <section className="script-pane">
       <PassageDialog p={passage} />
+      {dual.dialog}
       {passage.range ? (
         <PassageTools p={passage} blocks={blocks} />
       ) : (
@@ -361,6 +370,15 @@ export function Script({
               </Icon>
             )
           })}
+          {current && (
+            <Icon
+              label={t(pairing?.label ?? "dualTitle") + " · " + dualShortcut}
+              className={"dual-tool" + (pairing?.label === "dualSplit" ? " chosen" : "")}
+              run={() => dual.toggle(currentIndex)}
+            >
+              <Columns2 />
+            </Icon>
+          )}
           <span className="spacer" />
           {current && (
             <Icon label={t("pgSelect")} run={() => passage.begin(blocks.indexOf(current))}>
@@ -519,9 +537,16 @@ export function Script({
                 }
               }}
             />
-            <ScriptRows blocks={blocks} active={active}>
+            <ScriptRows
+              blocks={blocks}
+              active={active}
+              layout={dual.layout}
+              split={passage.range ? undefined : (pair) => dual.toggle(pair.right)}
+            >
               {(b, i) => {
-                const speaker = cast.get(b.speaker)
+                const cue = cueIndexAt(blocks, dual.layout.paired[i], i)
+                const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
+                const pairing = pairChange(dual.layout, i)
                 if (passage.range)
                   return (
                     <PassageRow
@@ -529,6 +554,7 @@ export function Script({
                       p={passage}
                       b={b}
                       i={i}
+                      cue={cue >= 0}
                       name={speaker?.name}
                       color={speaker?.color}
                     />
@@ -541,6 +567,7 @@ export function Script({
                     className={"paragraph " + b.kind}
                   >
                     {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
+                    {dual.layout.paused(i) && <DualPending open={() => dual.explain(b.id)} />}
                     <span className="lineno" {...alternates?.marker(b.id)}>
                       {number(i)}
                     </span>
@@ -550,6 +577,15 @@ export function Script({
                       style="grip tool"
                       items={[
                         { id: "add", label: t("paragraph"), icon: <Plus /> },
+                        ...(pairing || b.kind === "dialogue" || b.kind === "parenthetical"
+                          ? [
+                              {
+                                id: "dual",
+                                label: t(pairing?.label ?? "dualTitle"),
+                                icon: pairing?.label === "dualSplit" ? <Unlink2 /> : <Columns2 />,
+                              },
+                            ]
+                          : []),
                         { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
                         { id: "knLine", label: t("knLine"), icon: <Brain /> },
                         { id: "passage", label: t("pgSelect"), icon: <TextSelect /> },
@@ -581,6 +617,7 @@ export function Script({
                       ]}
                       select={(id) => {
                         if (id === "delete") remove(i)
+                        else if (id === "dual") dual.toggle(i)
                         else if (id === "passage") passage.begin(i)
                         else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript")
                           command(id, b.id)
@@ -600,16 +637,17 @@ export function Script({
                     >
                       <GripVertical size={15} />
                     </Menu>
-                    {b.kind === "dialogue" && (
+                    {cue >= 0 && (
                       <Button
+                        id={"cue-" + blocks[cue].id}
                         size="sm"
                         variant="ghost"
-                        aria-label={t("speaker") + " " + (i + 1)}
+                        aria-label={t("speaker") + " " + (cue + 1)}
                         className="speaker"
                         aria-haspopup="dialog"
-                        aria-expanded={cueIndex === i}
+                        aria-expanded={cueIndex === cue}
                         onPress={(e) => {
-                          if (e.target instanceof HTMLElement) chooseSpeaker(b, e.target)
+                          if (e.target instanceof HTMLElement) chooseSpeaker(blocks[cue], e.target)
                         }}
                       >
                         <span

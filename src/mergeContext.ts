@@ -103,6 +103,7 @@ const fields: Record<string, Key> = {
   tone: "relTone",
   omitted: "spOmitted",
   pageBreakBefore: "spBreak",
+  dualWith: "dualTitle",
   timing: "timing",
   calendarOrigin: "calendarOrigin",
   characterIds: "characters",
@@ -1047,6 +1048,8 @@ function render(
   }
   if (value == null && p.area === "objectives" && p.inner === "trigger") return t("objDraft")
   if (p.area === "facts" && p.inner === "blockId") return v.anchor(text(value))
+  if (p.area === "scenes" && p.sub === "blocks" && p.inner === "dualWith")
+    return value ? v.anchor(text(value)) : t("offValue")
   if (value == null && p.area === "scenes" && p.sub === "blocks" && p.inner === "timing") {
     if (p.key === "durationMs") return t("tmEstimate")
     if (p.key === "gapMs" || p.key === "offsetMs") return "0"
@@ -1078,6 +1081,7 @@ function render(
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (field === "dualWith" && area === "scenes") return v.anchor(text(value))
     if (collection === "scenes" && field === "shots" && Array.isArray(value)) {
       const sides = [c.base, c.local, c.latest]
         .map((side) => (Array.isArray(side) ? side : (side as Scene | null)?.shots))

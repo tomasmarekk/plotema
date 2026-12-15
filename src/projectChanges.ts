@@ -8,6 +8,7 @@ import { types, valueLabel, variableIndex } from "./stateModel.ts"
 import { worldHistory } from "./worldHistory.ts"
 import { lineKinds } from "./lineFields.ts"
 import { titleFields, titleKeys } from "./screenplaySetup.ts"
+import { dualLayout } from "./dualDialogue.ts"
 
 function sceneChanges(before: Scene | undefined, scene: Scene, t: Translate) {
   const details = [scene.title]
@@ -33,6 +34,15 @@ function sceneChanges(before: Scene | undefined, scene: Scene, t: Translate) {
       ? list.slice(0, 8).join(", ") + (list.length > 8 ? " … +" + (list.length - 8) : "")
       : t("none")
   change("spManual", positions(removed), positions(added))
+  function pairs(s?: Scene) {
+    if (!s?.blocks.some((b) => b.dualWith)) return t("none")
+    const layout = dualLayout(s.blocks)
+    const active = layout.pairs.map((p) => p.left + 1 + " + " + (p.right + 1))
+    for (let i = 0; i < s.blocks.length; i++)
+      if (layout.paused(i)) active.push(i + 1 + " (" + t("dualPending") + ")")
+    return active.slice(0, 8).join(", ") + (active.length > 8 ? " … +" + (active.length - 8) : "")
+  }
+  change("dualTitle", pairs(before), pairs(scene))
   return details.join(" · ")
 }
 

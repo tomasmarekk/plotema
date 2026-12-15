@@ -340,6 +340,7 @@
 !src/CastNames.tsx
 !src/CastPortrait.tsx
 !src/ChoiceHistory.tsx
+!src/ChoicePaths.tsx
 !src/Chronology.tsx
 !src/ChronologyChart.tsx
 !src/ChronologyForm.tsx
@@ -540,6 +541,8 @@
 !src/characterArc.ts
 !src/checks.css
 !src/choice-history.css
+!src/choicePathModel.ts
+!src/choicePaths.css
 !src/chronology.css
 !src/chronologyChart.css
 !src/chronologyForm.css
@@ -764,6 +767,8 @@
 !tests/checks.spec.ts
 !tests/choiceHistory.spec.ts
 !tests/choiceHistory.test.mjs
+!tests/choicePaths.spec.ts
+!tests/choicePaths.test.mjs
 !tests/choicePlayback.spec.ts
 !tests/chronology.spec.ts
 !tests/chronology.test.mjs

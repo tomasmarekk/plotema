@@ -233,7 +233,7 @@ export function ChoiceWithVariables({
   save,
   project,
   ...props
-}: Omit<ComponentProps<typeof ChoiceDialog>, "save" | "createVariable"> & {
+}: Omit<ComponentProps<typeof ChoiceDialog>, "save" | "createVariable" | "originalProject"> & {
   save: (c: Choice | null, created: Project["scenes"][number] | undefined, base: Project) => void
 }) {
   const [added, setAdded] = useState<Variable[]>([])
@@ -244,6 +244,7 @@ export function ChoiceWithVariables({
       <ChoiceDialog
         {...props}
         project={base}
+        originalProject={project}
         createVariable={(created) => show({ created })}
         save={(c, scene) => save(c, scene, c ? base : project)}
       />

@@ -3,6 +3,28 @@
     padding-block: 16px;
   }
 }
+.dialog-form .button.choice-test {
+  margin-inline-end: auto;
+  min-width: 38px;
+}
+.dialog-form .button.choice-test svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 530px) {
+  .dialog-form .button.choice-test span {
+    display: none;
+  }
+  .dialog-form .modal__footer:has(.choice-test) {
+    padding-inline: 12px;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .dialog-form .modal__footer:has(.choice-test) .button {
+    padding-inline: 10px;
+  }
+}
 .dialog-form .fields:has(.choice-flags) {
   gap: 9px;
 }

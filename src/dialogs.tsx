@@ -1,7 +1,18 @@
-import { useMemo, useState } from "react"
+import { lazy, Suspense, useMemo, useState } from "react"
 import "./writing-options.css"
-import { Button, ColorSwatchPicker, Checkbox, Label, Link, ComboBox, Input, ListBox } from "@heroui/react"
-import { Trash2, ChevronDown } from "lucide-react"
+import {
+  Button,
+  Spinner,
+  ColorSwatchPicker,
+  Checkbox,
+  Label,
+  Link,
+  ComboBox,
+  Input,
+  ListBox,
+} from "@heroui/react"
+import { Trash2, ChevronDown, Route } from "lucide-react"
+import { withChoice } from "./choicePathModel"
 import { call, desktop, download, type TeamUser } from "./api"
 import { languages, useT } from "./i18n"
 import {
@@ -148,6 +159,8 @@ function ChoiceDestination({
   )
 }
 
+const ChoicePaths = lazy(() => import("./ChoicePaths"))
+
 export function ChoiceDialog({
   value,
   scene,
@@ -156,7 +169,9 @@ export function ChoiceDialog({
   close,
   target,
   createVariable,
+  originalProject,
 }: {
+  originalProject: Project
   target?: string
   createVariable?: (created: (variable: Variable) => void) => void
   value?: Choice
@@ -187,75 +202,109 @@ export function ChoiceDialog({
     valid(draft.condition) &&
     validLogic(variables, draft.logic) &&
     validPrior(draft, index)
+  const [preview, inspect] = useState<{ project: Project; choice: Choice }>()
+  function prepare(test: boolean) {
+    if (!canSave) return
+    const created = creating ? { ...makeScene(title.trim()), section: scene.section } : undefined
+    if (created && !canAddScene(project, created)) return
+    const choice = {
+      ...draft,
+      target: created?.id ?? draft.target,
+      label: draft.label.trim(),
+      effect: draft.effect.trim(),
+      condition: draft.condition.trim(),
+    }
+    if (test) inspect({ project: withChoice(project, scene, value, choice, created), choice })
+    else save(choice, created)
+  }
   return (
-    <Popup
-      wide
-      title={t(value ? "editChoice" : "newChoice")}
-      close={close}
-      submit={() => {
-        if (!canSave) return
-        const created = creating ? { ...makeScene(title.trim()), section: scene.section } : undefined
-        if (created && !canAddScene(project, created)) return
-        save(
-          {
-            ...draft,
-            target: created?.id ?? draft.target,
-            label: draft.label.trim(),
-            effect: draft.effect.trim(),
-            condition: draft.condition.trim(),
-          },
-          created,
-        )
-      }}
-      disabled={!canSave}
-    >
-      <Field
-        label={t("choiceLabel")}
-        value={draft.label}
-        change={(label) => patch({ label })}
-        focus
-        hint={t("continue")}
-      />
-      <ChoiceDestination
-        names={index.names}
-        selected={draft.target}
-        atLimit={atLimit}
-        choose={(target) => patch({ target })}
-      />
-      {atLimit ? (
-        <small>{t("sceneLimitReached")}</small>
-      ) : creating ? (
-        <Field required label={t("title")} value={title} change={name} />
-      ) : null}
-      <ChoiceHistory draft={draft} index={index} change={patch} />
-      <div className="pair choice-flags">
-        <Field label={t("condition")} value={draft.condition} change={(condition) => patch({ condition })} />
-        <Field label={t("effect")} value={draft.effect} change={(effect) => patch({ effect })} />
-      </div>
-      <small>{t("logicHint")}</small>
-      <RuleEditor
-        variables={variables}
-        logic={draft.logic}
-        hasFlag={!!draft.condition.trim()}
-        change={(logic) => patch({ logic })}
-        createVariable={createVariable}
-      />
-      {!!dependents.length && <ChoiceDependencies index={index} rows={dependents} />}
-      {value && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="danger"
-          isDisabled={!!dependents.length}
-          onPress={() => {
-            if (!dependents.length) save(null)
-          }}
-        >
-          <Trash2 />
-          {t("delete")}
-        </Button>
+    <>
+      <Popup
+        wide
+        title={t(value ? "editChoice" : "newChoice")}
+        close={close}
+        submit={() => prepare(false)}
+        leading={
+          <Button
+            type="button"
+            aria-label={t("cxTest")}
+            className="choice-test"
+            variant="secondary"
+            isDisabled={!canSave}
+            onPress={() => prepare(true)}
+          >
+            <Route />
+            <span>{t("cxTest")}</span>
+          </Button>
+        }
+        disabled={!canSave}
+      >
+        <Field
+          label={t("choiceLabel")}
+          value={draft.label}
+          change={(label) => patch({ label })}
+          focus
+          hint={t("continue")}
+        />
+        <ChoiceDestination
+          names={index.names}
+          selected={draft.target}
+          atLimit={atLimit}
+          choose={(target) => patch({ target })}
+        />
+        {atLimit ? (
+          <small>{t("sceneLimitReached")}</small>
+        ) : creating ? (
+          <Field required label={t("title")} value={title} change={name} />
+        ) : null}
+        <ChoiceHistory draft={draft} index={index} change={patch} />
+        <div className="pair choice-flags">
+          <Field
+            label={t("condition")}
+            value={draft.condition}
+            change={(condition) => patch({ condition })}
+          />
+          <Field label={t("effect")} value={draft.effect} change={(effect) => patch({ effect })} />
+        </div>
+        <small>{t("logicHint")}</small>
+        <RuleEditor
+          variables={variables}
+          logic={draft.logic}
+          hasFlag={!!draft.condition.trim()}
+          change={(logic) => patch({ logic })}
+          createVariable={createVariable}
+        />
+        {!!dependents.length && <ChoiceDependencies index={index} rows={dependents} />}
+        {value && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="danger"
+            isDisabled={!!dependents.length}
+            onPress={() => {
+              if (!dependents.length) save(null)
+            }}
+          >
+            <Trash2 />
+            {t("delete")}
+          </Button>
+        )}
+      </Popup>
+      {preview && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <ChoicePaths
+            draft={preview}
+            original={
+              value && (value !== draft || project !== originalProject)
+                ? { project: originalProject, choice: value }
+                : undefined
+            }
+            source={scene.id}
+            close={() => inspect(undefined)}
+          />
+        </Suspense>
       )}
-    </Popup>
+    </>
   )
 }
 export function CharacterDialog({

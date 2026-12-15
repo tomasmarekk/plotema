@@ -3,7 +3,7 @@ import { ObjectiveJournal } from "./ObjectiveJournal"
 import { IssueReport, type CheckActions } from "./IssueReport"
 import type { Reproduction } from "./issueRoutes"
 import { sceneStart } from "./outline"
-import { lazy, Suspense, useState, useEffect, useMemo } from "react"
+import { lazy, Suspense, useState, useEffect, useMemo, useLayoutEffect, useRef } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
   BookOpen,
@@ -79,11 +79,13 @@ export function Playback({
   worldBlock,
   fromContinuity,
   fromConversations,
+  previewChoice,
   onCaptured,
   go,
 }: Props & {
   start: string
-  read: (trail: string[]) => void
+  read?: (trail: string[]) => void
+  previewChoice?: string
   example?: Reproduction
   test?: TestPlay
   flush?: () => Promise<Project>
@@ -96,7 +98,7 @@ export function Playback({
   fromContinuity?: boolean
   fromConversations?: boolean
   onCaptured?: (id: string) => void
-  go: (scene: string) => void
+  go?: (scene: string) => void
 }) {
   const t = useT()
   const [inspect, setInspect] = useState(false)
@@ -135,6 +137,15 @@ export function Playback({
     }
   }, [project, route])
   const scene = project.scenes.find((s) => s.id === frame?.sceneId)
+  const page = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => {
+    if (!previewChoice) return
+    // A turn removes the focused choice before the next scene arrives.
+    // Keep keyboard events in the preview even while loading a new frame.
+    const target = heading.current ?? page.current
+    if (!frame || document.activeElement === page.current) target?.focus({ preventScroll: true })
+  }, [previewChoice, route, frame])
   const atIssue =
     example &&
     scene?.id === example.issue.sceneId &&
@@ -148,21 +159,23 @@ export function Playback({
     !!worldBlock || fromKnowledge || fromMap || fromObjectives || fromContinuity || fromConversations
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
-    backToTests
-      ? "qaReturn"
-      : fromObjectives
-        ? "objReturn"
-        : fromMap
-          ? "relReturn"
-          : worldBlock
-            ? "wctReturn"
-            : fromKnowledge
-              ? "knReturn"
-              : fromContinuity
-                ? "ctReturn"
-                : fromConversations
-                  ? "conversations"
-                  : "returnScript",
+    previewChoice
+      ? "cxReturn"
+      : backToTests
+        ? "qaReturn"
+        : fromObjectives
+          ? "objReturn"
+          : fromMap
+            ? "relReturn"
+            : worldBlock
+              ? "wctReturn"
+              : fromKnowledge
+                ? "knReturn"
+                : fromContinuity
+                  ? "ctReturn"
+                  : fromConversations
+                    ? "conversations"
+                    : "returnScript",
   )
   const samePrefix =
     test &&
@@ -198,16 +211,18 @@ export function Playback({
             <span>{t("qaCapture")}</span>
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={t("read")}
-          isDisabled={!frame}
-          onPress={() => frame && read(frame.trail)}
-        >
-          <BookOpen />
-          <span>{t("read")}</span>
-        </Button>
+        {read && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t("read")}
+            isDisabled={!frame}
+            onPress={() => frame && read(frame.trail)}
+          >
+            <BookOpen />
+            <span>{t("read")}</span>
+          </Button>
+        )}
         <Button
           size="sm"
           variant={debug ? "primary" : "ghost"}
@@ -275,12 +290,17 @@ export function Playback({
         </div>
       )}
       <div className="play-shell">
-        <div className="page-scroll" key={origin + "-" + path.length}>
+        <div
+          ref={page}
+          tabIndex={previewChoice ? -1 : undefined}
+          className="page-scroll"
+          key={origin + "-" + path.length}
+        >
           <div className="manuscript">
             {!!error && <p role="alert">{failure(t, error)}</p>}
             {frame && scene ? (
               <>
-                {example && (
+                {example && go && (
                   <div className="row check-context">
                     {atIssue && <TriangleAlert size={16} />}
                     <span>
@@ -325,7 +345,9 @@ export function Playback({
                     </>
                   )}
                 </div>
-                <h1>{scene.title}</h1>
+                <h1 ref={heading} tabIndex={previewChoice ? -1 : undefined}>
+                  {scene.title}
+                </h1>
                 {Boolean(project.facts?.length && scene.blocks.length) && (
                   <Button variant="secondary" size="sm" onPress={() => setInspect(true)}>
                     <Brain />
@@ -345,6 +367,7 @@ export function Playback({
                   .map((c) => (
                     <Button
                       className="player-choice spread"
+                      data-tested={previewChoice === c.id || undefined}
                       key={c.id}
                       variant="secondary"
                       aria-label={c.label || t("continue")}
@@ -384,7 +407,7 @@ export function Playback({
             initial={initial}
             initialValues={initialValues}
             path={path}
-            highlight={atIssue ? example?.issue.choiceIds : undefined}
+            highlight={previewChoice ? [previewChoice] : atIssue ? example?.issue.choiceIds : undefined}
             rewind={(step) => setPath(path.slice(0, step))}
             flags={(next) => setRoute({ ...route, path: [], initial: next })}
             apply={(next) => setRoute({ ...route, path: [], initialValues: next })}

@@ -252,6 +252,7 @@ export function Popup({
   button,
   disabled,
   danger = false,
+  leading,
   wide = false,
 }: {
   title: string
@@ -261,6 +262,7 @@ export function Popup({
   button?: string
   disabled?: boolean
   danger?: boolean
+  leading?: ReactNode
   wide?: boolean
 }) {
   const t = useT()
@@ -302,6 +304,7 @@ export function Popup({
                 {!!error && <p role="alert">{failure(t, error)}</p>}
               </Modal.Body>
               <Modal.Footer>
+                {leading}
                 {close && (
                   <Button variant="tertiary" isDisabled={busy} onPress={close}>
                     {t("cancel")}

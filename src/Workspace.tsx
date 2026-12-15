@@ -40,7 +40,8 @@ import { viewTabs } from "./viewIcons"
 import { destinations, isPage, type Target, type Visit, type Destination } from "./navigation"
 import { useTrail, useBookmarks, VisibleRecord } from "./useNavigation"
 import type { NavigationMode } from "./Navigator"
-import { detachObjectiveTarget, type ObjectiveFocus } from "./objectiveModel"
+import type { ObjectiveFocus } from "./objectiveModel"
+import { withChoice } from "./choicePathModel"
 import type { BuildOptions } from "./deliveryModel"
 import type { TestPlay } from "./storyTests"
 import type { RecordingSeed } from "./recordingModel"
@@ -142,17 +143,7 @@ const Storylines = lazy(() => import("./Storylines").then((m) => ({ default: m.S
 import { Bar, Diagnostics, Properties, Resize } from "./Panels"
 import { Outline } from "./OutlinePanel"
 import { GroupDialog, type OutlineDialog } from "./GroupDialogs"
-import {
-  sceneLimit,
-  nudgeScene,
-  sceneStart,
-  outlineTree,
-  pathToScene,
-  groupIndex,
-  insertScene,
-  locate,
-  siblings,
-} from "./outline"
+import { sceneLimit, nudgeScene, sceneStart, outlineTree, pathToScene, groupIndex, siblings } from "./outline"
 import { activatedPanel, type Hit, type Recent } from "./findModel"
 const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })))
 
@@ -2871,30 +2862,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           project={project}
           close={close}
           save={(c, created, base) => {
-            const choices = scene.choices.filter((o) => o.id !== dialog.value?.id)
-            if (c)
-              choices.splice(
-                dialog.value ? scene.choices.findIndex((o) => o.id === dialog.value?.id) : choices.length,
-                0,
-                c,
-              )
-            const linked = {
-              ...(!c && dialog.value ? detachObjectiveTarget(base, "choice", dialog.value.id) : base),
-              scenes: scenes.map((s) => (s === scene ? { ...s, choices } : s)),
-            }
-            if (created) {
-              const at = project.outline && locate(project.outline, { type: "scene", id: scene.id })
-              const result =
-                at && project.outline
-                  ? insertScene(linked, created, {
-                      parent: at.parent,
-                      index: siblings(project.outline, at.parent)!.length,
-                    })
-                  : addScene(linked, created, false)
-              if (result === linked)
-                throw { code: scenes.length >= sceneLimit ? "sceneLimitReached" : "invalid" }
-              change(result)
-            } else change(linked)
+            change(withChoice(base, scene, dialog.value, c, created))
             close()
           }}
         />

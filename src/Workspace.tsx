@@ -21,6 +21,7 @@ import {
   ClipboardPaste,
   FilePenLine,
   Radio,
+  UserRoundPen,
   BookMarked,
   Bookmark,
   BookmarkPlus,
@@ -166,6 +167,7 @@ const ViewSetEditor = lazy(() => import("./ViewSetEditor"))
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const ResponseDesk = lazy(() => import("./ResponseDesk"))
+const CastNames = lazy(() => import("./CastNames"))
 const WordReview = lazy(() => import("./WordReview").then((m) => ({ default: m.WordReview })))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
 const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
@@ -197,6 +199,7 @@ type Dialog =
   | "checks"
   | "settings"
   | { kind: "responses"; eventId?: string; variantId?: string; lineIds?: string[] }
+  | { kind: "castNames"; id: string }
   | "wrTitle"
   | "edArchive"
   | "spPages"
@@ -272,6 +275,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     insertCut,
     applyRange,
     applyCast,
+    applyNames,
     applyAlternates,
     acceptSuggestion,
     loadLatest,
@@ -592,6 +596,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "history",
         "edArchive",
         "wrTitle",
+        "cnTitle",
         "rsTitle",
         "newProject",
         "discard",
@@ -614,6 +619,12 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       return
     }
     switch (key) {
+      case "cnTitle": {
+        const speaker = page === "script" ? scene.blocks.find((b) => b.id === selected)?.speaker : undefined
+        if (project.characters.length)
+          afterSave({ kind: "castNames", id: speaker || person || project.characters[0].id })
+        break
+      }
       case "rsTitle":
         afterSave({ kind: "responses" })
         break
@@ -1340,6 +1351,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("redo", <Redo2 />, !canRedo),
         item("search", <Search />),
         item("replace"),
+        item("cnTitle", <UserRoundPen />, !project.characters.length),
         item("altTitle", <MessageSquareDiff />),
         item("rename", undefined, page === "variables" || page === "world"),
       ],
@@ -1802,6 +1814,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         initialArc={arcSeed}
                         showStory={showStory}
                         sides={(character) => setDialog({ kind: "sides", character })}
+                        renameCharacter={(id) => afterSave({ kind: "castNames", id })}
                         applyCast={applyCast}
                         replay={(test) => play({ start: test.route.start, test })}
                         flush={flush}
@@ -2421,6 +2434,21 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             canUndo={canUndo}
             canRedo={canRedo}
             open={(sceneId, targetId) => showPassage({ sceneId, targetId, kind: "block" }, true)}
+          />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "castNames" && !!project.characters.length && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <CastNames
+            project={project}
+            initial={dialog.id}
+            apply={applyNames}
+            close={close}
+            undo={undo}
+            done={(id) => {
+              setPerson(id)
+              close()
+            }}
           />
         </Suspense>
       )}

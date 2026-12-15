@@ -187,7 +187,7 @@ export function asQuery(
     replacement,
   }
 }
-export function fieldLabel(hit: Hit, t: Translate) {
+export function fieldLabel(hit: Pick<Hit, "field" | "kind" | "blockKind" | "area">, t: Translate) {
   if (hit.field === "id" || hit.field === "mime") return hit.field.toUpperCase()
   if (hit.field === "voice" && hit.kind === "block") return t("voice")
   if (hit.field === "text" && hit.blockKind) return t(hit.blockKind)

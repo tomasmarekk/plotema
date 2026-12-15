@@ -297,6 +297,7 @@
 !src/CastInspector.tsx
 !src/CastMerge.tsx
 !src/CastMergeReview.tsx
+!src/CastNames.tsx
 !src/CastPortrait.tsx
 !src/ChoiceHistory.tsx
 !src/Chronology.tsx
@@ -340,6 +341,7 @@
 !src/MergeComparison.tsx
 !src/MergeEditor.tsx
 !src/MergeSummary.tsx
+!src/NameMatches.tsx
 !src/Navigator.tsx
 !src/ObjectiveDesk.tsx
 !src/ObjectiveEditor.tsx
@@ -464,10 +466,12 @@
 !src/cardWall.css
 !src/cards.css
 !src/caretBox.ts
+!src/cast-names.css
 !src/cast.css
 !src/castMerge.css
 !src/castMergeModel.ts
 !src/castModel.ts
+!src/castNameModel.ts
 !src/character-arcs.css
 !src/characterArc.ts
 !src/checks.css
@@ -663,6 +667,8 @@
 !tests/cast.test.mjs
 !tests/castMerge.spec.ts
 !tests/castMerge.test.mjs
+!tests/castName.spec.ts
+!tests/castNameModel.test.mjs
 !tests/characterArc.spec.ts
 !tests/characterArc.test.mjs
 !tests/checks.spec.ts

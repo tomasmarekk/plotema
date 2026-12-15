@@ -6,6 +6,7 @@ import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
 import type { ApplyCut, InsertCut } from "./cutModel"
 import type { ApplyRange } from "./passageModel"
+import type { ApplyNames } from "./castNameModel"
 import type { ApplyCast } from "./castMergeModel"
 import type { Order } from "./cardModel"
 import type { PasteInsert } from "./pasteModel"
@@ -157,6 +158,7 @@ export function useWorkspace(
   const insertCut: InsertCut = (revision, data) =>
     applyRevision("cutInsertApply", revision, { ...data, acknowledge: true })
   const applyRange: ApplyRange = (revision, data) => applyRevision("rangeApply", revision, data)
+  const applyNames: ApplyNames = (revision, data) => applyRevision("castNameApply", revision, data)
   const applyCast: ApplyCast = (revision, data) => applyRevision("castMergeApply", revision, data)
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
   const applyAlternates = (revision: number, picks: AlternatePick[]) =>
@@ -197,6 +199,7 @@ export function useWorkspace(
       | "cutInsertApply"
       | "rangeApply"
       | "castMergeApply"
+      | "castNameApply"
       | "reviewUpdate",
     revision: number,
     data: Record<string, unknown>,
@@ -283,6 +286,7 @@ export function useWorkspace(
     insertCut,
     applyRange,
     applyCast,
+    applyNames,
     applyOrder,
     applyAlternates,
     applyWord,

@@ -44,6 +44,7 @@ import {
   Table2,
   Trash2,
   UserRound,
+  UserRoundPen,
   X,
 } from "lucide-react"
 import { download } from "./api"
@@ -88,6 +89,7 @@ import "./cast.css"
 
 interface Props {
   flush: () => Promise<Project>
+  renameCharacter: (id: string) => void
   applyCast: ApplyCast
   undo: () => void
   panel?: string
@@ -729,6 +731,7 @@ function Breakdown({
 }
 
 function CharacterSheet({
+  renameCharacter,
   sides,
   network,
   record,
@@ -850,6 +853,9 @@ function CharacterSheet({
         </Icon>
         <Icon label={t("knView")} run={() => knowledge(c.id)}>
           <Brain />
+        </Icon>
+        <Icon label={t("cnTitle")} run={() => renameCharacter(c.id)}>
+          <UserRoundPen />
         </Icon>
         <Icon label={t("delete") + " · " + c.name} run={() => remove(c)}>
           <Trash2 />

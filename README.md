@@ -1,6 +1,6 @@
 # Plotema
 
-Plotema is a desktop writing environment for screenplays, branching stories and dialogue production. A script, a storyline board, a story graph, character records and a dialogue sheet share one project. You can write locally without an account or run a separate workspace on your own server.
+Plotema is a desktop writing environment for screenplays, branching stories and dialogue production. A script, a storyline board, a chronology, a story graph, character records and a dialogue sheet share one project. You can write locally without an account or run a separate workspace on your own server.
 
 **Status** · Early development, version 0.1.0. Back up your work before trying an import or migrating a real production.
 
@@ -149,6 +149,18 @@ Use the separate **Restore** action at the bottom of a project comparison to bri
 3. Choose a discussion to reveal the passage. Use **Ctrl+Enter** to post a reply. Updates appear when you refresh or during periodic checks. If another writer changes the script during a review, refresh the script to check the latest wording before posting.
 4. A moved paragraph keeps its discussion. If its wording changes, compare the original with the current text. A deleted paragraph leaves the discussion available under **Removed**. Editors can use **More actions → Reattach** to select a new scene, paragraph or choice. The old quote remains in the activity history.
 5. Editors can resolve or reopen a thread. Comments live in the workspace database and survive restoring a previous script revision. Copies, screenplay exports, JSON and portable project bundles omit discussions. Back up the database to keep them.
+
+## Planning story time
+
+Open **Chronology** to plan when things happen in the world of the story. The script keeps its own reading order. Moving an event leaves the scene order, choices and dialogue timing intact.
+
+- Choose **New event** for backstory or something that happens off screen. Double-click empty space on the timeline to start at a particular time. A duration of zero marks an instant.
+- Open **Scene options → Chronology** to find a linked event or draft one from the current scene. You can link several events to one scene. **Add scenes as events** creates unscheduled events for all remaining scenes except omitted ones. Each event takes a snapshot of the scene's title, synopsis, status, cast, location and storylines. Edit the event independently afterward.
+- **Day 1** starts at midnight. Day 0 is the preceding day. Use **Calendar** to give Day 1 a date such as `2024-03-01`. Day 0 now falls on February 29. Clearing the date returns to relative days. Story time stays fixed when changing computers or time zones.
+- Group the timeline by storylines, characters, locations or branches. Filter by a branch to include events shared across branches. Combine this with a character, location, storyline, scene, status or text search. Open **Event list → Script order** to spot jumps back in time. A clock with a back arrow marks an earlier event in a later scene.
+- Under **Must follow**, select an earlier event and enter any minimum gap after its end. Drag a bar or press Shift + Left or Right to preview a move. Shift-click to move several events together. The preview can push dependent events later, even outside the current filter. Check the proposed times and remaining issue count before confirming. One **Undo** reverses the entire move.
+- **Continuity** reports missing times on linked prerequisites, unmet gaps and simultaneous appearances of one character at different known locations. A shared event applies to all branches. Two different named branches represent alternatives for location checks. Explicit prerequisites always apply. These are editorial checks and do not simulate playback choices.
+- **Export visible events as CSV** includes all matching rows in the selected order across pages. Use a portable project to transfer the editable schedule with the script and media.
 
 ## Timing a scene
 

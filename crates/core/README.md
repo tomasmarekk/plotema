@@ -41,6 +41,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
+| `chronology` | `project` | Continuity findings and truncation flag |
+| `eventShift` | `project`, `ids`, `delta`, `cascade` | Proposed event starts in minutes |
+| `eventCsv` | `project`, `ids` | UTF-8 schedule in the requested order |
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
@@ -436,6 +439,18 @@ Every selected line must still match its original words and speaker, with no cha
 A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
+
+## Story chronology
+
+The optional project fields `events` and `calendarOrigin` travel with the script. An origin is a Gregorian date in `YYYY-MM-DD` form, years 0001 through 9999. Minute 0 means midnight on Day 1, and minute -1 means 23:59 on Day 0. No time zone conversion takes place.
+
+Each event requires `id`, `title`, `description`, `color`, `status`, `branch`, `duration`, `characterIds`, `storylineIds` and `after`. The optional links `sceneId` and `locationId` refer to project records. Omit `start` for an unscheduled event. All times are integer minutes. Starts may be up to 5,000,000 days in either direction. Durations and delays range from zero to 5,000,000 days. A branch name fits on one line of up to 128 characters. The project limit is 10,000 events and 100,000 combined cast, storyline and prerequisite references, subject to the project size limit.
+
+Each `after` entry contains a unique prerequisite `eventId` and a minimum `delay` after that event ends. Cycles fail validation. A valid project may contain unresolved scheduling conflicts. All three commands require editing access in a managed workspace and leave storage unchanged.
+
+- `chronology` returns `issues` and `truncated` with at most 1,000 findings. Each issue includes `eventId` and `otherId`. For `order` and `undated`, they identify the dependent and prerequisite. An order issue includes the missing minutes in `delta`. An `overlap` identifies the later appearance and the earlier one, the shared `characterId` and the overlap in minutes. Adjacent spans do not overlap. An instant intersects another instant at the same time or a span containing it, including the start and excluding the end. This check requires different known locations. Distinct nonempty branch names are mutually exclusive for this check only.
+- `eventShift` takes one or more distinct scheduled event IDs. It adds the signed `delta` once per selected event. With `cascade` enabled, a scheduled descendant can move further forward to meet all its scheduled prerequisites, including those outside the selection. An undated event interrupts propagation. The response lists only changed starts in `moves`, each with `id` and `start`. Apply them to the same draft and save normally.
+- `eventCsv` takes a nonempty ordered selection of unique IDs. It emits a BOM, a header, CRLF row endings, relative and optional calendar times, resolved names and minimum gaps. Unscheduled time cells stay empty.
 
 ## Scene timing and subtitles
 

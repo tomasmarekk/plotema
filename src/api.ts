@@ -56,6 +56,7 @@ export async function download(
     | "plotema"
     | "plotema-template.json"
     | "html"
+    | "svg"
     | "pdf"
     | "vtt"
     | "srt"
@@ -84,7 +85,12 @@ export async function download(
     blob = new Blob([bytes], { type: binary[format] })
   } else {
     blob = new Blob([content], {
-      type: format === "vtt" ? "text/vtt;charset=utf-8" : "application/octet-stream",
+      type:
+        format === "vtt"
+          ? "text/vtt;charset=utf-8"
+          : format === "svg"
+            ? "image/svg+xml;charset=utf-8"
+            : "application/octet-stream",
     })
   }
   link.href = URL.createObjectURL(blob)

@@ -72,6 +72,7 @@ fn supported_download(filename: &str) -> bool {
             ".txt",
             ".plotema",
             ".html",
+            ".svg",
             ".pdf",
             ".srt",
             ".vtt",
@@ -201,6 +202,24 @@ async fn download(
     })
     .await
     .map_err(storage)?
+}
+
+#[test]
+fn plan_artwork_downloads_preserve_literal_utf8_and_reject_paths() {
+    let markup = r#"<svg xmlns="http://www.w3.org/2000/svg"><text>Gate · Pier</text></svg>"#;
+    assert!(supported_download("Main floor.svg"));
+    for path in [
+        "../Floor.svg",
+        r"maps\plan.svg",
+        "drive:plan.svg",
+        "plan.svg.exe",
+    ] {
+        assert!(!supported_download(path));
+    }
+    assert_eq!(
+        download_bytes("Main floor.svg", markup.to_owned()).ok(),
+        Some(markup.as_bytes().to_vec())
+    );
 }
 
 #[test]

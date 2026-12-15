@@ -154,7 +154,7 @@ fn decision(
     let changed = row.write(visit, "label", &mut choice.label)?;
     row.read(visit, "id", &choice.id)?;
     row.link(visit, "target", &names.scenes, &choice.target)?;
-    let (condition, effect) = choice.display_rules(variables);
+    let (condition, effect) = choice.display_rules(variables, None);
     row.read(visit, "condition", &condition)?;
     row.read(visit, "effect", &effect)?;
     if let Some(logic) = &choice.logic {

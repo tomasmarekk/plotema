@@ -76,6 +76,57 @@ pub enum Mode {
     Any,
 }
 
+/// One predicate on the accepted choices of this run. A constant is emitted
+/// when a referenced topic is outside the package's selected scene graph.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum PriorTest {
+    Choice { choice: String, taken: bool },
+    Constant { constant: bool },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prior {
+    pub mode: Mode,
+    #[serde(deserialize_with = "crate::package::bounded::<_, _, 32>")]
+    pub tests: Vec<PriorTest>,
+}
+
+impl Prior {
+    pub(super) fn validate(
+        &self,
+        owner: &str,
+        choices: &HashMap<String, (usize, usize)>,
+        tracked: &mut HashSet<String>,
+    ) -> Result<()> {
+        if self.tests.is_empty() {
+            return Err(Invalid("Expected a nonempty prior choice group"));
+        }
+        let mut seen = HashSet::new();
+        for test in &self.tests {
+            if let PriorTest::Choice { choice, .. } = test {
+                if choice == owner || !choices.contains_key(choice) || !seen.insert(choice) {
+                    return Err(Invalid("Prior tests must name distinct other choices"));
+                }
+                tracked.insert(choice.clone());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn passes(&self, taken_ids: &std::collections::BTreeSet<&str>) -> bool {
+        let mut tests = self.tests.iter().map(|test| match test {
+            PriorTest::Choice { choice, taken } => taken_ids.contains(choice.as_str()) == *taken,
+            PriorTest::Constant { constant } => *constant,
+        });
+        match self.mode {
+            Mode::All => tests.all(|v| v),
+            Mode::Any => tests.any(|v| v),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Comparison {

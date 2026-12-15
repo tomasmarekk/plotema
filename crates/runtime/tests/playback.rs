@@ -11,6 +11,83 @@ fn read(value: &Value) -> plotema_runtime::Result<Story> {
 }
 
 #[test]
+fn history_guards_validate_identity_bounds_and_unambiguous_predicates() {
+    let mut pkg = package();
+    for bad in [
+        json!({"mode":"all","tests":[]}),
+        json!({"mode":"all","tests":[{"choice":"light","taken":false}]}),
+        json!({"mode":"all","tests":[{"choice":"fog","taken":false}]}),
+        json!({"mode":"any","tests":[{"choice":"unknown","taken":true}]}),
+        json!({"mode":"all","tests":[{"choice":"cross","taken":false},{"choice":"cross","taken":true}]}),
+        json!({"mode":"all","tests":[{"choice":"cross","taken":true,"constant":true}]}),
+        json!({"mode":"any","tests":[{"constant":true,"alias":"extra"}]}),
+        json!({"mode":"any","tests":[{"constant":"true"}]}),
+        json!({"mode":"all","tests":vec![json!({"constant":true});33]}),
+    ] {
+        pkg["scenes"][0]["choices"][0]["prior"] = bad.clone();
+        assert!(read(&pkg).is_err(), "{bad}");
+    }
+    pkg["scenes"][0]["choices"][0]["prior"] =
+        json!({"mode":"all","tests":vec![json!({"constant":true});32]});
+    assert_eq!(read(&pkg).unwrap().start().available(), ["light"]);
+}
+
+#[test]
+fn resume_replays_choice_history_even_when_host_overrides_other_guards() {
+    let mut pkg = package();
+    let choices = &mut pkg["scenes"][0]["choices"];
+    choices[0]["once"] = json!(true);
+    choices[1]["prior"] =
+        json!({"mode":"any","tests":[{"constant":false},{"choice":"light","taken":true}]});
+    let story = read(&pkg).unwrap();
+    let mut p = story.start();
+    let initial = p.save().unwrap();
+    p.set_flag("ready", true).unwrap();
+    p.set_variable("lamp", 1).unwrap();
+    assert_eq!(p.status(), "blocked");
+    assert!(!p.can_choose("cross"));
+    assert!(p.taken().is_empty());
+    let mut p = story.resume(&initial).unwrap();
+    let original = p.clone();
+    p.choose("light").unwrap();
+    assert_eq!(p.taken().iter().copied().collect::<Vec<_>>(), ["light"]);
+    assert_eq!(p.available(), ["cross"]);
+    assert_eq!(original.available(), ["light"]);
+    p.set_flag("ready", false).unwrap();
+    assert_eq!(p.status(), "blocked");
+    let bytes = p.save().unwrap();
+    assert!(matches!(p.choose("light"), Err(Error::Unavailable)));
+    assert_eq!(p.save().unwrap(), bytes);
+    let mut restored = story.resume(&bytes).unwrap();
+    assert_eq!(restored.save().unwrap(), bytes);
+    assert!(!restored.can_choose("light"));
+    restored.set_flag("ready", true).unwrap();
+    restored.choose("cross").unwrap();
+    assert_eq!(restored.status(), "ending");
+    assert!(restored.journal().is_empty());
+    let mut invalid: Value = serde_json::from_slice(&bytes).unwrap();
+    invalid["journal"]["choices"] = json!([0, 0]);
+    assert!(matches!(
+        story.resume(invalid.to_string().as_bytes()),
+        Err(Error::InvalidState)
+    ));
+    invalid["sceneId"] = json!("west");
+    invalid["journal"]["choices"] = json!([1]);
+    assert!(matches!(
+        story.resume(invalid.to_string().as_bytes()),
+        Err(Error::InvalidState)
+    ));
+    invalid.as_object_mut().unwrap().remove("journal");
+    assert!(matches!(
+        story.resume(invalid.to_string().as_bytes()),
+        Err(Error::InvalidState)
+    ));
+    let legacy = read(&package()).unwrap();
+    let save: Value = serde_json::from_slice(&legacy.start().save().unwrap()).unwrap();
+    assert!(save.get("journal").is_none() && save.get("taken").is_none());
+}
+
+#[test]
 fn stable_lookup_locale_fallback_and_audio() {
     let mut pkg = package();
     pkg["scenes"][0]["lines"][1]["audio"] =

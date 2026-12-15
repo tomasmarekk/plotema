@@ -14,6 +14,7 @@ pub struct Player<'a> {
     current: usize,
     flags: BTreeSet<String>,
     values: BTreeMap<String, i32>,
+    taken: BTreeSet<&'a str>,
     locale: String,
     progress: Option<(Timeline<'a>, Trail)>,
 }
@@ -47,6 +48,13 @@ fn present_trail<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Option<Tra
 }
 
 impl Story {
+    // The existing compact structural path is sufficient to reconstruct
+    // both the journal and choice memory. Never trust a second editable
+    // copy of the consumed set in a save.
+    fn needs_trail(&self) -> bool {
+        !self.objectives().is_empty() || !self.tracked.is_empty()
+    }
+
     pub fn start(&self) -> Player<'_> {
         self.start_at(self.start_scene_id()).unwrap()
     }
@@ -55,12 +63,13 @@ impl Story {
             story: self,
             current: *self.scenes.get(scene_id).ok_or(Error::UnknownScene)?,
             flags: BTreeSet::new(),
+            taken: BTreeSet::new(),
             values: self
                 .variables()
                 .map(|v| (v.id.clone(), v.initial))
                 .collect(),
             locale: String::new(),
-            progress: (!self.objectives().is_empty()).then(|| {
+            progress: self.needs_trail().then(|| {
                 (
                     self.journal.start(scene_id),
                     Trail {
@@ -85,7 +94,7 @@ impl Story {
             return Err(Error::WrongPackage);
         }
         let mut player = match state.journal {
-            Some(trail) if !self.objectives().is_empty() => {
+            Some(trail) if self.needs_trail() => {
                 let mut player = self.start_at(&trail.start_scene_id)?;
                 for index in trail.choices {
                     let choice = player
@@ -95,6 +104,9 @@ impl Story {
                         .ok_or(Error::InvalidState)?;
                     // Integrators may change variables and flags between choices.
                     // Replay the structural route, then restore their checked state.
+                    if !player.history_allows(choice) {
+                        return Err(Error::InvalidState);
+                    }
                     player.arrive(index, choice)?;
                 }
                 if player.scene().id != state.scene_id {
@@ -102,7 +114,7 @@ impl Story {
                 }
                 player
             }
-            None if self.objectives().is_empty() => self.start_at(&state.scene_id)?,
+            None if !self.needs_trail() => self.start_at(&state.scene_id)?,
             _ => return Err(Error::InvalidState),
         };
         if state.flags.len() > self.flags.len() || state.values.0.len() != player.values.len() {
@@ -138,6 +150,11 @@ impl<'a> Player<'a> {
     }
     pub fn flags(&self) -> &BTreeSet<String> {
         &self.flags
+    }
+    /// Accepted choices referenced by one-use or prior-choice guards.
+    /// Repeating a choice keeps just one entry.
+    pub fn taken(&self) -> &BTreeSet<&'a str> {
+        &self.taken
     }
     pub fn values(&self) -> &BTreeMap<String, i32> {
         &self.values
@@ -189,8 +206,16 @@ impl<'a> Player<'a> {
             && self.story.source(id).is_some_and(|s| !blank(s))
             && self.story.translation(id, &self.locale).is_none()
     }
+    fn history_allows(&self, choice: &Choice) -> bool {
+        !(choice.once && self.taken.contains(choice.id.as_str()))
+            && choice
+                .prior
+                .as_ref()
+                .is_none_or(|prior| prior.passes(&self.taken))
+    }
     fn allowed(&self, choice: &Choice) -> bool {
-        flag(&choice.condition).is_none_or(|(name, v)| self.flags.contains(name) == v)
+        self.history_allows(choice)
+            && flag(&choice.condition).is_none_or(|(name, v)| self.flags.contains(name) == v)
             && choice
                 .logic
                 .as_ref()
@@ -238,13 +263,16 @@ impl<'a> Player<'a> {
         }
         Ok(())
     }
-    fn arrive(&mut self, index: usize, choice: &Choice) -> Result<()> {
+    fn arrive(&mut self, index: usize, choice: &'a Choice) -> Result<()> {
         if let Some((timeline, trail)) = &mut self.progress {
             if trail.choices.len() >= MAX_STEPS {
-                return Err(Error::Invalid("Journal route exceeds 100,000 choices"));
+                return Err(Error::Invalid("Saved route exceeds 100,000 choices"));
             }
             timeline.advance(&choice.id, &choice.target);
             trail.choices.push(index);
+        }
+        if self.story.tracked.contains(&choice.id) {
+            self.taken.insert(&choice.id);
         }
         self.current = self.story.scenes[&choice.target];
         Ok(())

@@ -6,7 +6,7 @@ use crate::{
     breakdown::{Element, Tag},
     chronology::{Schedule, StoryEvent},
     facts::Fact,
-    logic::{ChoiceLogic, Variable},
+    logic::{ChoiceLogic, Prior, Variable},
     objectives::Objective,
     production::{Field, Schema},
     screenplay::TitlePage,
@@ -261,6 +261,10 @@ pub struct Choice {
     pub target: String,
     pub condition: String,
     pub effect: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub once: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prior: Option<Prior>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logic: Option<ChoiceLogic>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -429,6 +433,7 @@ impl Project {
         self.validate_bible(&speakers, &scenes)?;
         let schedule = Schedule::new(self, &speakers, &scenes)?;
         let variables = self.validate_variables()?;
+        self.validate_prior_choices()?;
         let schema = Schema::new(self.line_fields.as_deref().unwrap_or_default())?;
         if let Some(world) = &self.world {
             world.validate(self)?;

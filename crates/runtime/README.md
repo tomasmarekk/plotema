@@ -72,6 +72,30 @@ The [complete example](examples/ferry.rs) uses a game-supplied battery value and
 
 `player.set_variable(id, value)` accepts integers inside the declared domain. Number variables have inclusive bounds. Switches use 0 and 1. Enum values are zero-based option indices. Mode `all` requires every test to pass, and `any` requires one match. An empty test list passes in both modes. Numeric comparisons support `eq`, `ne`, `lt`, `le`, `gt` and `ge`. Switches and enums support equality and inequality. A choice can set any variable, toggle a switch or add to a number with clamping to its bounds. It can write a given variable once.
 
+## Choice history
+
+Use `"once": true` on a choice to disable it for the rest of the run after selection. Repeatable choices remain the default. A choice can also require a prior selection, including a selection in another scene.
+
+```json
+{
+  "id": "crew",
+  "target": "docks",
+  "condition": "",
+  "effect": "",
+  "prior": {
+    "mode": "all",
+    "tests": [
+      { "choice": "ask", "taken": true },
+      { "choice": "depart", "taken": false }
+    ]
+  }
+}
+```
+
+Here the player must have asked the question and must never have departed. Each group has 1–32 tests. References must resolve to distinct choices other than the owner. Mode `any` requires one match and `all` requires every match. When a build omits a scene, the compiler replaces a test on one of its choices with `{"constant":false}` for a required selection or `{"constant":true}` for a required absence. No excluded choice ID is needed.
+
+The player checks choice history alongside flag and variable rules. `player.taken()` contains distinct accepted IDs tracked by these predicates or by one-use limits. A fresh start has empty history. A rejected selection cannot consume a topic or alter its effects. Clone the player before a decision to support undo.
+
 ## Objective journal
 
 The optional `objectives` array contains published objectives. Each has an `id`, a player-facing `title` and ordered `stages`. Each stage has an `id`, journal `text`, `outcome`, `trigger`, `mode` and `requires`. Objectives and stages use a separate ID namespace from lines and choices. Objective titles and stage texts can each have a `translations` object keyed by locale. The compiler applies the same language selection, approval and fallback settings as for choice labels. Internal stage names, notes and character, location and storyline links stay in the editor.
@@ -124,7 +148,7 @@ Use `story.objectives()` to inspect definitions. Use `player.journal()` for all 
 
 A successful `validate` or `play` exits with code 0. Both `blocked` and `ending` are valid results. A failed operation exits with code 1 and prints a JSON error to stderr. Interactive prompts also go to stderr. Only the final result goes to stdout.
 
-Playback fields include `sha256`, `sceneId`, `locale`, `status`, `flags`, `values`, `available`, `lines` and `choices`. The two arrays contain resolved `text` and a `fallback` boolean. `choices` includes disabled choices. Use `available` to decide which IDs the user can activate. Flags and variable keys are sorted for repeatable output.
+Playback fields include `sha256`, `sceneId`, `locale`, `status`, `flags`, `values`, `available`, `lines` and `choices`. The two arrays contain resolved `text` and a `fallback` boolean. `choices` includes disabled choices. Use `available` to decide which IDs the user can activate. A nonempty remembered set is returned as `taken`. Remembered IDs, flags and variable keys are sorted for repeatable output.
 
 For a package with objectives, `validate` reports `objectives` and `stages` counts. The `play` result includes a chronological `journal` array with `objectiveId`, `stageId`, `outcome`, `title`, `text` and `step`. The array is empty until a stage fires. Interactive mode displays each new entry before the lines of the destination scene.
 
@@ -134,7 +158,7 @@ For a package with objectives, `validate` reports `objectives` and `stages` coun
 - A package supports 1,000 objectives, 10,000 stages overall and 64 prerequisites per stage. The total size of titles repeated once per stage must fit in 8 MiB for each language, including the source.
 - Every scene target, cast reference, rule operand and source string is checked before playback. Line and choice IDs share one namespace. Self-loops, disconnected scenes, overlapping lines and scenes without dialogue are valid. Validation checks structure and references. Use the editor's story checks to inspect reachability and continuity.
 - `plotema-save-1` stores a SHA-256 fingerprint of the original package bytes. Even reformatting the JSON changes that fingerprint. Keep the matching package with its saves. Resume checks the fingerprint, scene, locale, variable domains and flag names. The fingerprint identifies a package. A host that needs tamper resistance must authenticate its own saves.
-- With objectives, saves also store the initial scene and up to 100,000 accepted choice indices in the current run. Each index refers to the full choice list of its scene. Resume verifies the route and destination and reconstructs the journal. Host code can override flags or variables between decisions, so resume validates their final domains without rechecking historical conditions. Packages without objectives retain no route in the save.
+- With objectives or tracked selections, the save's `journal` field stores the initial scene and up to 100,000 accepted choice indices in the current run. Each index refers to the full choice list of its scene. Resume verifies the route, history predicates and destination and reconstructs both the journal and selection history. Host code can override flags or variables between decisions, so resume validates their final domains without rechecking historical flag or variable tests. Packages without objectives or tracked selections retain no route in the save.
 - The package contains player-visible text and story logic. Treat the full file as readable by anyone receiving it.
 
 ## Verification

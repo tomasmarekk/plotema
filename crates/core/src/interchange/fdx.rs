@@ -233,6 +233,7 @@ pub(super) fn write(
     );
     let titles = scene_titles(project);
     let variables = project.variables();
+    let labels = topic_labels(project);
     for (i, scene) in project.scenes.iter().enumerate() {
         out.push_str("<Paragraph Type=\"Scene Heading\"");
         let label = number(scene, first_scene_number, i);
@@ -252,8 +253,13 @@ pub(super) fn write(
         )
         .unwrap();
         for choice in &scene.choices {
-            if let Some(note) = choice_note(choice, &titles, project.scenes.get(i + 1), &variables)
-            {
+            if let Some(note) = choice_note(
+                choice,
+                &titles,
+                project.scenes.get(i + 1),
+                &variables,
+                &labels,
+            ) {
                 write!(
                     out,
                     "<ScriptNote><Paragraph><Text>{}</Text></Paragraph></ScriptNote>",

@@ -33,11 +33,25 @@ pub struct Variable {
     pub(super) options: Option<Vec<String>>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     All,
     Any,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Prior {
+    pub mode: Mode,
+    pub tests: Vec<PriorTest>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PriorTest {
+    pub choice: String,
+    pub taken: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -134,6 +148,32 @@ impl Variable {
 }
 
 impl Project {
+    pub(super) fn validate_prior_choices(&self) -> Result<()> {
+        let choices = self.scenes.iter().flat_map(|scene| &scene.choices);
+        if !choices.clone().any(|c| c.prior.is_some()) {
+            return Ok(());
+        }
+        // A prior test can refer to a later scene or a return through a loop.
+        // Only choice IDs qualify, even though blocks share their namespace.
+        let ids: HashSet<_> = choices.clone().map(|c| c.id.as_str()).collect();
+        for choice in choices {
+            let Some(prior) = &choice.prior else { continue };
+            if !(1..=32).contains(&prior.tests.len()) {
+                return Err(Invalid("Expected 1 to 32 prior choice tests"));
+            }
+            let mut seen = HashSet::new();
+            for test in &prior.tests {
+                if choice.id == test.choice
+                    || !ids.contains(test.choice.as_str())
+                    || !seen.insert(&test.choice)
+                {
+                    return Err(Invalid("Prior tests must name distinct other choices"));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn variables(&self) -> Variables<'_> {
         self.variables
             .as_deref()
@@ -251,7 +291,11 @@ impl Effect {
 impl Choice {
     // CSV and screenplay notes share the same readable projection. These
     // strings are never interpreted as program text on import.
-    pub fn display_rules(&self, variables: &Variables) -> (String, String) {
+    pub fn display_rules(
+        &self,
+        variables: &Variables,
+        labels: Option<&HashMap<&str, String>>,
+    ) -> (String, String) {
         let mut condition = self.condition.clone();
         let mut effect = self.effect.clone();
         if let Some(logic) = &self.logic {
@@ -278,6 +322,40 @@ impl Choice {
                 }
                 effect.push_str(&operation.display(variables[operation.variable.as_str()]));
             }
+        }
+        if self.once || self.prior.is_some() {
+            let mut guards = Vec::new();
+            if !condition.is_empty() {
+                guards.push(format!("({condition})"));
+            }
+            if self.once {
+                guards.push("first use only".to_owned());
+            }
+            if let Some(prior) = &self.prior {
+                let tests = prior
+                    .tests
+                    .iter()
+                    .map(|test| {
+                        let verb = if test.taken {
+                            "chose"
+                        } else {
+                            "did not choose"
+                        };
+                        let id = test.choice.as_str();
+                        match labels.and_then(|m| m.get(id)) {
+                            Some(label) => format!("{verb} “{label}” [{id}]"),
+                            None => format!("{verb} [{id}]"),
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let separator = if prior.mode == Mode::Any {
+                    " OR "
+                } else {
+                    " AND "
+                };
+                guards.push(format!("({})", tests.join(separator)));
+            }
+            condition = guards.join(" AND ");
         }
         (condition, effect)
     }

@@ -146,6 +146,11 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     if path.len() == 5 && path[0] == "objectives" && path[2] == "stages" && path[4] == "trigger" {
         return decide(ctx, path, sides, "value");
     }
+    // The history predicate includes its combinator. A concurrent change
+    // to "any" must not silently change the meaning of new prerequisites.
+    if path.len() == 5 && path[0] == "scenes" && path[2] == "choices" && path[4] == "prior" {
+        return decide(ctx, path, sides, "value");
+    }
     // The setup set and its semantics are one authoring decision.
     if path.len() == 5 && path[0] == "storylines" && path[2] == "beats" && path[4] == "payoff" {
         return decide(ctx, path, sides, "value");

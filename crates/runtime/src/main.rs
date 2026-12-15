@@ -232,6 +232,9 @@ fn play(story: &Story, o: Options) -> Result<Value> {
         "status":player.status(),"flags":player.flags(),"values":player.values(),
         "available":player.available(),"lines":lines,"choices":choices
     });
+    if !player.taken().is_empty() {
+        result["taken"] = json!(player.taken());
+    }
     if !story.objectives().is_empty() {
         result["journal"] = json!(player.journal());
     }

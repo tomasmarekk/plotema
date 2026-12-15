@@ -2,6 +2,7 @@ pub(crate) mod continuity;
 mod guarded;
 pub(crate) mod knowledge;
 pub(crate) mod regression;
+mod topics;
 
 use crate::{
     Error::Invalid,
@@ -78,6 +79,7 @@ impl Rule {
 struct State<'a> {
     flags: Flags,
     values: BTreeMap<&'a str, i32>,
+    taken: topics::Taken<'a>,
 }
 
 impl<'a> State<'a> {
@@ -97,7 +99,7 @@ impl<'a> State<'a> {
     }
 
     fn width(&self) -> usize {
-        self.flags.len() + self.values.len()
+        self.flags.len() + self.values.len() + self.taken.len()
     }
 }
 
@@ -109,13 +111,18 @@ struct Link<'a> {
     mode: Option<Mode>,
     tests: Vec<(&'a Test, &'a Variable)>,
     effects: Vec<(&'a Effect, &'a Variable)>,
+    gate: topics::Gate<'a>,
 }
 
 impl<'a> Link<'a> {
     fn allowed(&self, state: &State) -> bool {
-        if !self.condition.matches(&state.flags) {
-            return false;
-        }
+        self.condition.matches(&state.flags)
+            && !self.gate.consumed(&state.taken)
+            && self.gate.passes(&state.taken)
+            && self.variables_pass(state)
+    }
+
+    fn variables_pass(&self, state: &State) -> bool {
         let mut results = self
             .tests
             .iter()
@@ -127,6 +134,7 @@ impl<'a> Link<'a> {
     }
 
     fn apply(&self, state: &mut State<'a>, mut changed: impl FnMut(&'a str, i32, i32)) {
+        self.gate.record(&mut state.taken);
         self.effect.apply(&mut state.flags);
         for &(effect, variable) in &self.effects {
             let before = state.value(variable);
@@ -148,6 +156,11 @@ struct Graph<'a> {
 
 impl<'a> Graph<'a> {
     fn new(project: &'a Project) -> Self {
+        Self::compile(project, false)
+    }
+
+    fn compile(project: &'a Project, analysis: bool) -> Self {
+        let topics = topics::Index::new(project, analysis);
         let scenes: HashMap<_, _> = project
             .scenes
             .iter()
@@ -170,11 +183,13 @@ impl<'a> Graph<'a> {
                     .flat_map(|l| &l.effects)
                     .map(|effect| (effect, variables[effect.variable.as_str()]))
                     .collect();
+                let target = scenes[&choice.target];
                 links.insert(
                     choice.id.as_str(),
                     Link {
                         source,
-                        target: scenes[&choice.target],
+                        target,
+                        gate: topics.gate(choice, target),
                         condition: Rule::parse(&choice.condition, &mut names),
                         effect: Rule::parse(&choice.effect, &mut names),
                         mode: logic.map(|l| l.mode),
@@ -195,7 +210,7 @@ impl<'a> Graph<'a> {
     // Effects only write their own variable or flag. Writes to values never
     // read by a guard cannot affect reachability, even through later effects.
     fn for_analysis(project: &'a Project) -> Self {
-        let mut graph = Self::new(project);
+        let mut graph = Self::compile(project, true);
         let mut flags = HashSet::new();
         let mut variables = HashSet::new();
         for link in graph.links.values() {
@@ -294,22 +309,34 @@ pub fn play(
         let link = &graph.links[c.id.as_str()];
         if link.allowed(&state) {
             available.push(&c.id);
-        } else if link.mode.is_some() {
-            let failed: Vec<_> = link
-                .tests
-                .iter()
-                .enumerate()
-                .filter_map(|(i, (test, variable))| {
-                    (!test.matches(state.value(variable))).then_some(i)
-                })
-                .collect();
-            blocked.push(
-                json!({"id": c.id, "condition": c.condition, "failed": failed,
-                "flagBlocked": !link.condition.matches(&state.flags)}),
-            );
-        } else {
-            blocked.push(json!({"id": c.id, "condition": c.condition}));
+            continue;
         }
+        let mut row = json!({"id":c.id, "condition":c.condition});
+        if link.mode.is_some() {
+            let failed: Vec<_> = if link.variables_pass(&state) {
+                vec![]
+            } else {
+                link.tests
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, (test, variable))| {
+                        (!test.matches(state.value(variable))).then_some(i)
+                    })
+                    .collect()
+            };
+            row["failed"] = json!(failed);
+        }
+        if link.mode.is_some() || c.once || c.prior.is_some() {
+            row["flagBlocked"] = json!(!link.condition.matches(&state.flags));
+        }
+        if link.gate.consumed(&state.taken) {
+            row["consumed"] = json!(true);
+        }
+        let prior = link.gate.failed(&state.taken);
+        if !prior.is_empty() {
+            row["priorFailed"] = json!(prior);
+        }
+        blocked.push(row);
     }
     let mut names: Vec<_> = graph
         .names
@@ -325,6 +352,9 @@ pub fn play(
         .collect();
     let mut result = json!({"sceneId": scene.id, "flags": names, "available": available,
         "blocked": blocked, "trail": trail, "values":values, "lastChanges":last_changes});
+    if !state.taken.is_empty() {
+        result["taken"] = json!(state.taken.iter().map(|(_, id)| id).collect::<Vec<_>>());
+    }
     if !journal.objectives().is_empty() {
         result["journal"] = json!(progress.entries("").collect::<Vec<_>>());
     }

@@ -6,7 +6,7 @@ pub(crate) mod journal;
 use crate::{
     Error::Invalid,
     Result, graph,
-    logic::{ChoiceLogic, VariableKind},
+    logic::{ChoiceLogic, Mode, Prior, VariableKind},
     model::{Kind, MAX_LINES, Project, Scene},
     timing,
 };
@@ -121,8 +121,41 @@ struct Choice<'a> {
     target: &'a str,
     condition: &'a str,
     effect: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    once: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prior: Option<plotema_runtime::Prior>,
     #[serde(skip_serializing_if = "Option::is_none")]
     logic: Option<&'a ChoiceLogic>,
+}
+
+// A choice omitted from this package can never have been selected in it.
+// Preserve the truth of negative predicates and the order of mixed groups
+// without disclosing any ID from excluded material.
+fn compile_prior(prior: &Prior, included: Option<&HashSet<&str>>) -> plotema_runtime::Prior {
+    use plotema_runtime::PriorTest;
+    plotema_runtime::Prior {
+        mode: match prior.mode {
+            Mode::All => plotema_runtime::Mode::All,
+            Mode::Any => plotema_runtime::Mode::Any,
+        },
+        tests: prior
+            .tests
+            .iter()
+            .map(|test| {
+                if included.is_some_and(|ids| !ids.contains(test.choice.as_str())) {
+                    PriorTest::Constant {
+                        constant: !test.taken,
+                    }
+                } else {
+                    PriorTest::Choice {
+                        choice: test.choice.clone(),
+                        taken: test.taken,
+                    }
+                }
+            })
+            .collect(),
+    }
 }
 
 // Use structural reachability regardless of initial flags, variable values
@@ -162,6 +195,13 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
     if options.reachable_only {
         source.retain(|s| connected.contains(s.id.as_str()));
     }
+    let included = (source.len() != project.scenes.len()).then(|| {
+        source
+            .iter()
+            .flat_map(|s| &s.choices)
+            .map(|c| c.id.as_str())
+            .collect::<HashSet<_>>()
+    });
     let mut catalog = Catalog::new(options)?;
     let mut cast = HashSet::new();
     let mut clips = HashSet::new();
@@ -252,6 +292,11 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
                 target: &choice.target,
                 condition,
                 effect,
+                once: choice.once,
+                prior: choice
+                    .prior
+                    .as_ref()
+                    .map(|p| compile_prior(p, included.as_ref())),
                 logic: choice.logic.as_ref(),
             });
             catalog.insert(
@@ -389,6 +434,9 @@ pub(super) fn play(request: Play) -> Result<Value> {
         "sceneId":scene.id,"flags":player.flags(),"values":player.values(),
         "available":player.available(),"status":player.status(),"lines":lines,"choices":choices
     });
+    if !player.taken().is_empty() {
+        result["taken"] = json!(player.taken());
+    }
     if !story.objectives().is_empty() {
         result["journal"] = json!(player.journal());
     }

@@ -431,6 +431,23 @@ Every connection is explicit. An empty label represents a plain continuation. A 
 
 Flags begin false by default. For a condition, `key` requires the flag to be true and `!key` requires it to be false. As an effect, `key` turns the flag on and `!key` turns it off. A blank condition always passes. A blank effect changes nothing. Names are case-sensitive and permit Unicode letters and numbers, periods, underscores and hyphens. Invalid conditions never pass. Invalid effects are ignored. Both produce a diagnostic.
 
+### Conversation topics
+
+Use ordinary scenes for a conversation. Each question can lead to an answer scene whose continuation points back to the menu. Leave a repeatable exit available if players should always be able to leave. A scene with outgoing choices that are all disabled is blocked.
+
+```json
+[
+  { "id": "ask", "label": "Ask about the ship", "target": "answer", "condition": "", "effect": "", "once": true },
+  { "id": "press", "label": "Ask who sailed", "target": "crew", "condition": "", "effect": "",
+    "prior": { "mode": "all", "tests": [{ "choice": "ask", "taken": true }] } },
+  { "id": "leave", "label": "Leave", "target": "street", "condition": "", "effect": "" }
+]
+```
+
+By default a choice is repeatable. `once: true` disables the choice after its first successful use in a run. A `prior` group requires 1–32 tests on distinct other choice IDs anywhere in the project. Set `taken` to `true` for a previous selection or `false` for a choice never selected. Use `all` for conjunction or `any` for alternatives. All conditions read the state before selection. The history group, once limit, flag and variable rules must each pass. The run starts with empty choice history even when starting midway through the script. Replaying a shorter path also rolls back its later decisions.
+
+Renaming or moving a choice preserves its ID. Remove references before deleting the choice. Line history classifies changes to these options as `rules`. Concurrent edits to a prior group are resolved as a unit. Project JSON keeps the exact predicates. CSV and screenplay notes give readable labels with stable IDs. Runtime builds with excluded scenes replace individual references to excluded choices with constant results. See the [conversation tests](tests/topics.rs).
+
 ### Variables and choice rules
 
 The optional project array `variables` accepts up to 1,000 definitions. Each needs a unique `id`, a `name`, a `description` string, a `kind` and an integer `initial` within its domain. Names must be nonblank single lines of at most 1,024 UTF-8 bytes. The core compares trimmed lowercase names for uniqueness. All rules refer to IDs, so renaming a variable preserves the logic. Remove or replace all references before deleting a definition.
@@ -477,11 +494,11 @@ To reproduce a problem, supply the project revision, optional start scene and in
 
 Playback rejects illegal paths. The returned `trail` includes the starting scene and every subsequent visit. The `values` object maps every variable ID to its current integer value. The `lastChanges` array lists actual changes from the final step in effect order, for example `[{"variable":"route","before":0,"after":1}]`. It is empty before the first step and after an operation that leaves all variable values unchanged. Replaying a shorter path recomputes prior values without changing the saved project.
 
-Each unavailable choice appears in `blocked` with its `id` and original `condition`. Choices with `logic` also report `flagBlocked` and `failed`, the zero-based indices of individual false tests. In `any` mode, some tests can fail while the group passes. Flags and playback overrides affect only that request. See the [logic tests](tests/logic.rs).
+Each unavailable choice appears in `blocked` with its `id` and original `condition`. Choices with `logic`, `once` or `prior` also report `flagBlocked`. For typed logic, `failed` lists zero-based failing test indices and is empty when the group passes. A failing history group adds `priorFailed` with indices into its own tests. A spent one-use choice adds `consumed: true`. When the path has selected choices tracked by these guards, `taken` lists their distinct IDs in sorted order. Flags and playback overrides affect only that request. See the [logic tests](tests/logic.rs).
 
-Analysis starts at the project entry point with no active flags and each variable at its declared initial value. It explores exact combinations of scenes, flags and variable values that can affect conditions. The analyzer skips writes to values that no choice ever tests. It follows the reverse graph from endings to find paths with no possible exit. A loop with an available exit is valid. Incomplete drafts can be saved with empty paragraphs, missing speakers, invalid flag expressions or unreachable scenes. Broken ID references and duplicate line IDs are rejected.
+Analysis starts at the project entry point with no active flags, empty choice history and each variable at its declared initial value. It explores exact combinations of scenes, selections, flags and variable values that can affect conditions. The analyzer skips writes to values that no choice ever tests. It can discard selected IDs once every scene that reads them lies behind the current strongly connected component. It follows the reverse graph from endings to find paths with no possible exit. A loop with an available exit is valid. Incomplete drafts can be saved with empty paragraphs, missing speakers, invalid flag expressions or unreachable scenes. Broken ID references and duplicate line IDs are rejected.
 
-- Exploration stops at 50,000 states, 250,000 transition checks or a copying budget of two million active flags and nondefault variable entries. When `complete` is false, reachability and ending counts are lower bounds. The analyzer suppresses conclusions that require exhaustive exploration.
+- Exploration stops at 50,000 states, 250,000 transition checks or a copying budget of two million tracked selections, active flags and nondefault variable entries. When `complete` is false, reachability and ending counts are lower bounds. The analyzer suppresses conclusions that require exhaustive exploration.
 - `words` counts Unicode word segments in script blocks. It excludes titles, notes, choices and speaker names. This is an estimate, particularly for languages that require dictionary-based segmentation.
 - A project may contain 1 to 10,000 scenes, up to 100,000 blocks and choices combined, and at most 8 MiB of compact UTF-8 JSON. Input files are limited to 8 MiB and generated text exports to 64 MiB. IDs use ASCII alphanumerics, periods, underscores or hyphens, up to 128 bytes. Project titles, scene titles and character names must be nonempty single lines up to 1,024 UTF-8 bytes.
 

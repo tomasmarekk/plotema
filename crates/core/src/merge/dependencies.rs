@@ -277,6 +277,9 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
             "choices" => {
                 link("scenes", &row["$scene"], "$scene");
                 link("scenes", &row["target"], "target");
+                for clause in row["prior"]["tests"].as_array().into_iter().flatten() {
+                    link("choices", &clause["choice"], "prior");
+                }
                 for kind in ["tests", "effects"] {
                     for clause in row["logic"][kind].as_array().into_iter().flatten() {
                         link("variables", &clause["variable"], "logic");

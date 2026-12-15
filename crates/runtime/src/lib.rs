@@ -28,7 +28,9 @@ pub use journal::{JournalEntry, Objective, Outcome, Stage, Trigger, TriggerKind}
 pub use package::{Audio, Character, Choice, Line, LineKind, Scene};
 use package::{Package, check_id, check_name, valid_locale};
 pub use player::Player;
-pub use rules::{Comparison, Effect, Logic, Mode, Operation, Test, Variable, VariableKind};
+pub use rules::{
+    Comparison, Effect, Logic, Mode, Operation, Prior, PriorTest, Test, Variable, VariableKind,
+};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -93,6 +95,7 @@ pub struct Story {
     scenes: HashMap<String, usize>,
     lines: HashMap<String, (usize, usize)>,
     choices: HashMap<String, (usize, usize)>,
+    tracked: HashSet<String>,
     journal: journal::Journal,
 }
 
@@ -190,6 +193,17 @@ impl Story {
                 }
             }
         }
+        // Validate history guards after every scene has been indexed. They can
+        // refer to choices later in the script and to repeatable selections.
+        let mut tracked = HashSet::new();
+        for c in package.scenes.iter().flat_map(|s| &s.choices) {
+            if c.once {
+                tracked.insert(c.id.clone());
+            }
+            if let Some(prior) = &c.prior {
+                prior.validate(&c.id, &choices, &mut tracked)?;
+            }
+        }
         let source = &package.strings.0;
         if source.len() != lines.len() + choices.len()
             || source.iter().any(|(id, text)| {
@@ -237,6 +251,7 @@ impl Story {
             scenes,
             lines,
             choices,
+            tracked,
             journal,
         })
     }

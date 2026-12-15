@@ -122,6 +122,61 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn one_use_and_prior_conditions_share_a_saved_route_with_the_journal() {
+    let file = Scratch::new("loop.json");
+    let state = Scratch::new("loop-save.json");
+    let mut story: Value = serde_json::from_slice(&fs::read(EXAMPLE).unwrap()).unwrap();
+    story["scenes"][0]["choices"][0]["once"] = json!(true);
+    story["scenes"][0]["choices"][1]["prior"] =
+        json!({"mode":"all","tests":[{"choice":"light","taken":true}]});
+    story["objectives"] = json!([{"id":"ferry","title":"Get home","stages":[
+        {"id":"lit","text":"Light on","outcome":"active","mode":"all","requires":[],"trigger":{"kind":"choice","target":"light"}}
+    ]}]);
+    fs::File::create_new(&file.0)
+        .unwrap()
+        .write_all(story.to_string().as_bytes())
+        .unwrap();
+    let step = result(
+        cli()
+            .arg("play")
+            .arg(&file.0)
+            .args(["--choose", "light", "--save"])
+            .arg(&state.0)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(step["taken"], json!(["light"]));
+    assert_eq!(step["available"], json!(["cross"]));
+    assert_eq!(step["journal"][0]["stageId"], "lit");
+    let saved = fs::read(&state.0).unwrap();
+    failed(
+        cli()
+            .arg("play")
+            .arg(&file.0)
+            .arg("--resume")
+            .arg(&state.0)
+            .args(["--clear-flag", "ready", "--choose", "light"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(saved, fs::read(&state.0).unwrap());
+    let end = result(
+        cli()
+            .arg("play")
+            .arg(&file.0)
+            .arg("--resume")
+            .arg(&state.0)
+            .args(["--choose", "cross"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(step["journal"], end["journal"]);
+    assert_eq!(step["taken"], end["taken"]);
+    assert_eq!(end["status"], "ending");
+    assert!(result(play().output().unwrap()).get("taken").is_none());
+}
+
+#[test]
 fn cli_validation_and_resume_include_localized_journal() {
     let file = Scratch::new("goals.json");
     let state = Scratch::new("goals-save.json");

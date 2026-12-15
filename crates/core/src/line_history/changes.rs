@@ -105,6 +105,8 @@ impl<'a> Line<'a> {
             (Content::Choice(a), Content::Choice(b)) => Ok(a.target == b.target
                 && a.condition == b.condition
                 && a.effect == b.effect
+                && a.once == b.once
+                && a.prior == b.prior
                 && match (&a.logic, &b.logic) {
                     (None, None) => true,
                     (Some(l), Some(r)) => {

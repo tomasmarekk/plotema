@@ -1,4 +1,4 @@
-use crate::{Error::Invalid, Logic, Result, Variable};
+use crate::{Error::Invalid, Logic, Prior, Result, Variable};
 use serde::de::{Error as _, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
@@ -77,6 +77,10 @@ pub struct Choice {
     pub target: String,
     pub condition: String,
     pub effect: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub once: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prior: Option<Prior>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logic: Option<Logic>,
 }

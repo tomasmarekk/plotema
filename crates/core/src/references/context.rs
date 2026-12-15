@@ -109,6 +109,11 @@ impl<'a> Context<'a> {
 
     pub(super) fn choice(&mut self, choice: &'a Choice) {
         self.link(Kind::Scene, &choice.target);
+        if let Some(prior) = &choice.prior {
+            for test in &prior.tests {
+                self.link(Kind::Choice, &test.choice);
+            }
+        }
         if let Some(logic) = &choice.logic {
             for test in &logic.tests {
                 self.link(Kind::Variable, &test.variable);

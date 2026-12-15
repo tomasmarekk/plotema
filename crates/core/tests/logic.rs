@@ -453,7 +453,8 @@ fn overrides_and_failed_paths_are_isolated_and_any_mode_still_requires_the_flag(
     let saved = store.call("save", json!({"project":doc})).unwrap();
     let no_key = run(&mut store, &saved, &[]);
     assert_eq!(no_key["blocked"][0]["flagBlocked"], true);
-    assert_eq!(no_key["blocked"][0]["failed"], json!([0, 2]));
+    // The OR group passes, so only the flag should be reported as blocking.
+    assert_eq!(no_key["blocked"][0]["failed"], json!([]));
     let start = store
         .call(
             "play",

@@ -157,6 +157,8 @@ impl Script {
                 target: scene_id.clone(),
                 condition: String::new(),
                 effect: String::new(),
+                once: false,
+                prior: None,
                 logic: None,
                 translations: None,
             });
@@ -323,13 +325,44 @@ fn scene_titles(project: &Project) -> Names<'_> {
         .collect()
 }
 
+// Keep repeated references short, preserve the stable ID for similarly
+// named topics, and never quote a label from omitted material.
+fn topic_labels(project: &Project) -> HashMap<&str, String> {
+    let choices = project
+        .scenes
+        .iter()
+        .filter(|s| !s.omitted)
+        .flat_map(|s| &s.choices);
+    if !choices.clone().any(|c| c.prior.is_some()) {
+        return HashMap::new();
+    }
+    choices
+        .filter_map(|c| {
+            let mut chars = c
+                .label
+                .trim()
+                .chars()
+                .map(|ch| if ch.is_whitespace() { ' ' } else { ch });
+            let mut label: String = chars.by_ref().take(96).collect();
+            if label.is_empty() {
+                return None;
+            }
+            if chars.next().is_some() {
+                label.push('…');
+            }
+            Some((c.id.as_str(), label))
+        })
+        .collect()
+}
+
 fn choice_note(
     choice: &Choice,
     titles: &Names,
     next: Option<&Scene>,
     variables: &Variables,
+    labels: &HashMap<&str, String>,
 ) -> Option<String> {
-    let (condition, effect) = choice.display_rules(variables);
+    let (condition, effect) = choice.display_rules(variables, Some(labels));
     if choice.label.is_empty()
         && effect.is_empty()
         && condition.is_empty()
@@ -444,6 +477,7 @@ fn csv(
     out.push_str("\r\n");
     let empty = LineMeta::default();
     let variables = project.variables();
+    let labels = topic_labels(project);
     for scene in &project.scenes {
         let section = scene.section.as_deref().unwrap_or_default();
         for (index, block) in scene.blocks.iter().enumerate() {
@@ -494,11 +528,13 @@ fn csv(
         }
         for c in &scene.choices {
             if !c.label.is_empty()
+                || c.once
+                || c.prior.is_some()
                 || c.logic
                     .as_ref()
                     .is_some_and(|logic| !logic.tests.is_empty() || !logic.effects.is_empty())
             {
-                let (condition, effect) = c.display_rules(&variables);
+                let (condition, effect) = c.display_rules(&variables, Some(&labels));
                 let mut fields = vec![
                     c.id.as_str(),
                     &scene.id,

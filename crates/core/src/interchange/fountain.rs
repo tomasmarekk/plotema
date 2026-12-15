@@ -211,6 +211,7 @@ pub(super) fn write(
     }
     let titles = scene_titles(project);
     let variables = project.variables();
+    let labels = topic_labels(project);
     for (i, scene) in project.scenes.iter().enumerate() {
         if scene.page_break_before {
             out.push_str("\n===\n");
@@ -253,8 +254,13 @@ pub(super) fn write(
             check_size(&out)?;
         }
         for choice in &scene.choices {
-            if let Some(note) = choice_note(choice, &titles, project.scenes.get(i + 1), &variables)
-            {
+            if let Some(note) = choice_note(
+                choice,
+                &titles,
+                project.scenes.get(i + 1),
+                &variables,
+                &labels,
+            ) {
                 writeln!(out, "\n[[{}]]", note.replace("]]", "] ]")).unwrap();
                 check_size(&out)?;
             }

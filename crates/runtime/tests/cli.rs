@@ -4,7 +4,9 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/ferry.json");
+// Cargo runs integration tests in the package root. Resolve the fixture there
+// so a cached test binary also exercises the current checkout after a move.
+const EXAMPLE: &str = "examples/ferry.json";
 
 fn cli() -> Command {
     Command::new(env!("CARGO_BIN_EXE_plotema-runtime"))

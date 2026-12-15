@@ -71,6 +71,9 @@ export function setStoryline(project: Project, story: Storyline): Project {
 export function removeStoryline(project: Project, id: string): Project {
   return {
     ...withoutTarget(project, "storyline", id),
+    characterArcs: project.characterArcs?.map((a) =>
+      a.storylineId === id ? { ...a, storylineId: undefined } : a,
+    ),
     storylines: project.storylines?.filter((s) => s.id !== id),
     scenes: project.scenes.map((s) =>
       s.storylineIds?.includes(id) ? { ...s, storylineIds: s.storylineIds.filter((a) => a !== id) } : s,

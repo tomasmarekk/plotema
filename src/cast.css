@@ -261,6 +261,19 @@
 .cast-line-count {
   font-variant-numeric: tabular-nums;
 }
+.cast-arc-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cast-arc-links .button {
+  justify-content: flex-start;
+  min-width: 0;
+  color: var(--accent-line);
+}
+.cast-arc-links .button svg {
+  margin-left: auto;
+  flex: none;
+}
 .cast-sheet {
   flex: 1;
   position: relative;

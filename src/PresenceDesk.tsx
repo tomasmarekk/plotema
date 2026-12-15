@@ -67,7 +67,7 @@ type Dialog = "filters" | "jump" | "compare" | "cast" | "actor" | "csv" | "missi
 
 // Compact character indices are valid only for the exact saved revision.
 // Reject late answers on edits, undo, route changes and closing the panel.
-function usePresence(project: Project, flush: Props["flush"]) {
+export function usePresence(project: Project, flush: Props["flush"], testsOnly = false) {
   const [suite, list] = useState<StoryTest[]>([]),
     [testId, pick] = useState("")
   const [refresh, reload] = useState(0),
@@ -89,6 +89,7 @@ function usePresence(project: Project, flush: Props["flush"]) {
       if (!current) return
       cases.current = { snapshot: request.snapshot, tests }
       list(tests)
+      if (testsOnly && !request.testId) return
       const active = tests.find((t) => t.testId === request.testId)
       if (request.testId && !active) throw { code: "conflict" }
       const data = await call<Presence>("castPresence", {
@@ -104,7 +105,7 @@ function usePresence(project: Project, flush: Props["flush"]) {
     return () => {
       current = false
     }
-  }, [request, flush])
+  }, [request, flush, testsOnly])
   const ready = request === answer?.request ? answer : undefined
   return {
     suite,

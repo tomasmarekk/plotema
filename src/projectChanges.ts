@@ -1,3 +1,4 @@
+import { arcChanges } from "./characterArc.ts"
 import { linkChanges } from "./relationshipModel.ts"
 import { objectiveHistory } from "./objectiveModel.ts"
 import { formatStoryTime } from "./chronologyModel.ts"
@@ -135,6 +136,7 @@ export function projectChanges(a: Project, b: Project, t: Translate) {
     })
   }
   for (const old of events.values()) rows.push({ key: "removed", name: t("chronology") + " · " + old.title })
+  rows.push(...arcChanges(a, b, t))
   rows.push(...linkChanges(a, b, t))
   rows.push(...objectiveHistory(a, b, t))
   for (const key of ["storylines", "locations", "assets"] as const) {

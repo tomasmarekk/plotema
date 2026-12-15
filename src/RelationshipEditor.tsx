@@ -40,7 +40,7 @@ type Option = { id: string; name: string; detail?: string; color?: string; occup
 const tones = Object.keys(toneKeys) as RelationshipTone[]
 const batch = 64
 
-function Lookup({
+export function Lookup({
   label,
   items,
   selected,

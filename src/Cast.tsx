@@ -3,6 +3,7 @@ import type { ApplyCast } from "./castMergeModel"
 import { useVisibleRecord } from "./useNavigation"
 import type { RelationshipEdit } from "./RelationshipEditor"
 import { Portrait } from "./CastPortrait"
+import { ArcDesk } from "./ArcDesk"
 import { PresenceDesk } from "./PresenceDesk"
 import type { TestPlay } from "./storyTests"
 import { RelationshipDesk } from "./RelationshipDesk"
@@ -29,6 +30,7 @@ import {
   BookOpen,
   Combine,
   ChartNoAxesGantt,
+  ChartSpline,
   Brain,
   ChevronDown,
   Download,
@@ -89,6 +91,8 @@ interface Props {
   applyCast: ApplyCast
   undo: () => void
   panel?: string
+  initialArc?: string
+  showStory: (id: string) => void
   initialNetwork?: { peer: string; edit: RelationshipEdit }
   sceneId: string
   launch: (path: string[], name: string) => void
@@ -176,6 +180,7 @@ export function Cast(props: Props) {
   )
   const [breakdown, compare] = useState(false)
   const [presence, trace] = useState(false)
+  const [arcs, journey] = useState<string | undefined>(props.initialArc)
   const [merging, merge] = useState(false)
   const [merged, report] = useState<{ id: string; saved: Project }>()
   const newId = useRef("")
@@ -229,6 +234,22 @@ export function Cast(props: Props) {
     choose(character.id)
   }
 
+  if (active && arcs !== undefined)
+    return (
+      <ArcDesk
+        {...props}
+        initialArc={arcs}
+        selected={active.id}
+        assets={assets}
+        close={() => journey(undefined)}
+        open={(id) => {
+          search("")
+          page("castProfile")
+          choose(id)
+          journey(undefined)
+        }}
+      />
+    )
   if (active && presence)
     return (
       <PresenceDesk
@@ -334,6 +355,12 @@ export function Cast(props: Props) {
               }}
             />
             {active && (
+              <Button variant="ghost" size="sm" className="cp-entry" onPress={() => journey("")}>
+                <ChartSpline />
+                <span className="ellipsis">{t("caTitle")}</span>
+              </Button>
+            )}
+            {active && (
               <Button variant="ghost" size="sm" className="cp-entry" onPress={() => trace(true)}>
                 <ChartNoAxesGantt />
                 <span className="ellipsis">{t("cpTitle")}</span>
@@ -412,6 +439,11 @@ export function Cast(props: Props) {
           {!list && active && (
             <Icon label={t("newCharacter")} run={add}>
               <Plus />
+            </Icon>
+          )}
+          {!list && active && (
+            <Icon label={t("caTitle")} run={() => journey("")}>
+              <ChartSpline />
             </Icon>
           )}
           {!list && active && (

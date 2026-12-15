@@ -246,6 +246,11 @@
 !src/AlternateOptions.tsx
 !src/AlternatePreview.tsx
 !src/Alternates.tsx
+!src/ArcChart.tsx
+!src/ArcDesk.tsx
+!src/ArcDetails.tsx
+!src/ArcEditor.tsx
+!src/ArcPaths.tsx
 !src/Assets.tsx
 !src/AudioDialog.tsx
 !src/AudioHandoff.tsx
@@ -424,6 +429,8 @@
 !src/castMerge.css
 !src/castMergeModel.ts
 !src/castModel.ts
+!src/character-arcs.css
+!src/characterArc.ts
 !src/checks.css
 !src/choice-history.css
 !src/chronology.css
@@ -595,6 +602,7 @@
 !tests/alternateModel.test.mjs
 !tests/alternateReport.test.mjs
 !tests/alternates.spec.ts
+!tests/arcTimeline.spec.ts
 !tests/bookmarks.test.mjs
 !tests/breakdown.spec.ts
 !tests/breakdownEditor.spec.ts
@@ -603,6 +611,8 @@
 !tests/cast.test.mjs
 !tests/castMerge.spec.ts
 !tests/castMerge.test.mjs
+!tests/characterArc.spec.ts
+!tests/characterArc.test.mjs
 !tests/checks.spec.ts
 !tests/choiceHistory.spec.ts
 !tests/choiceHistory.test.mjs

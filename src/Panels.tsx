@@ -116,7 +116,11 @@ export function Properties({
   lineMode,
   setMode,
   ...props
-}: ScriptProps & { lineMode: boolean; setMode: (v: boolean) => void }) {
+}: ScriptProps & {
+  lineMode: boolean
+  setMode: (v: boolean) => void
+  showArc: (id: string, arc: string) => void
+}) {
   const t = useT()
   const { scene, project, selected, update } = props
   const block = scene.blocks.find((b) => b.id === selected) ?? scene.blocks[0]
@@ -165,6 +169,7 @@ export function Properties({
             go={props.go}
             change={props.change}
             open={() => props.character(active)}
+            showArc={(arc) => props.showArc(active.id, arc)}
           />
         ) : !lineMode ? (
           <Inspector {...props} />

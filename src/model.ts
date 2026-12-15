@@ -57,6 +57,27 @@ export type CharacterProfile = {
   assetIds?: string[]
   fields?: { name: string; value: string }[]
 }
+export interface ArcPoint {
+  id: string
+  sceneId?: string
+  title: string
+  motivation: string
+  action: string
+  outcome: string
+  value: number
+  expected?: number
+}
+export interface CharacterArc {
+  id: string
+  characterId: string
+  storylineId?: string
+  title: string
+  description: string
+  low: string
+  high: string
+  initial: number
+  points: ArcPoint[]
+}
 export interface KnowledgeEvent {
   id: string
   blockId?: string
@@ -352,6 +373,7 @@ export type WritingTerm = {
   hidden?: boolean
 }
 export interface Project extends Summary {
+  characterArcs?: CharacterArc[]
   writingTerms?: WritingTerm[]
   glossary?: GlossaryTerm[]
   elements?: ProductionElement[]
@@ -547,6 +569,11 @@ export function removeScene(project: Project, id: string) {
   return {
     ...withoutTarget(project, "scene", id),
     startSceneId: project.startSceneId === id ? undefined : project.startSceneId,
+    characterArcs: project.characterArcs?.map((arc) =>
+      arc.points.some((p) => p.sceneId === id)
+        ? { ...arc, points: arc.points.map((p) => (p.sceneId === id ? { ...p, sceneId: undefined } : p)) }
+        : arc,
+    ),
     relationships: project.relationships?.map((link) =>
       link.turns?.some((turn) => turn.sceneId === id)
         ? {

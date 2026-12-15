@@ -291,6 +291,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     [location, setLocation] = useState("")
   const [boardSeed, seedBoard] = useState<{ sceneId: string; panelId: string }>()
   const [breakdownSeed, seedBreakdown] = useState<{ sceneId: string; blockId?: string }>()
+  const [arcSeed, setArcSeed] = useState<string>()
   const [knowledgeSeed, setKnowledgeSeed] = useState<{ person?: string; fact?: string; blockId?: string }>()
   const showCast = (id: string) => {
     setPerson(id)
@@ -432,6 +433,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     if (page !== "storyboard") seedBoard(undefined)
     if (page !== "breakdown") seedBreakdown(undefined)
     if (page !== "knowledge") setKnowledgeSeed(undefined)
+    if (page !== "characters") setArcSeed(undefined)
     if (page !== "chronology") {
       seedEvent(false)
       linkEvents(undefined)
@@ -1734,6 +1736,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       />
                     ) : page === "characters" ? (
                       <Cast
+                        initialArc={arcSeed}
+                        showStory={showStory}
                         sides={(character) => setDialog({ kind: "sides", character })}
                         applyCast={applyCast}
                         replay={(test) => play({ start: test.route.start, test })}
@@ -1983,7 +1987,15 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 reverse
                 resize={(r) => configure({ r })}
               />
-              <Properties {...scriptProps} lineMode={lineMode} setMode={setMode} />
+              <Properties
+                {...scriptProps}
+                lineMode={lineMode}
+                setMode={setMode}
+                showArc={(id, arc) => {
+                  setArcSeed(arc)
+                  showCast(id)
+                }}
+              />
             </>
           )}
         </main>
@@ -2566,6 +2578,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             change({
               ...removeFactCharacter(withoutTarget(project, "character", id), id),
               characters: project.characters.filter((c) => c.id !== id),
+              characterArcs: project.characterArcs?.filter((a) => a.characterId !== id),
               relationships: project.relationships?.filter((link) => link.from !== id && link.to !== id),
               scenes: scenes.map((s) => ({
                 ...s,
@@ -2587,6 +2600,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           }}
         >
           {t("removeCharacter")} {t("removeReference")}
+          {project.characterArcs?.some((a) => a.characterId === dialog.value.id) && (
+            <p>
+              {t("delete")} · {t("caTitle")} (
+              {project.characterArcs.filter((a) => a.characterId === dialog.value.id).length}) ·{" "}
+              {t("relTurns")} (
+              {project.characterArcs
+                .filter((a) => a.characterId === dialog.value.id)
+                .reduce((n, a) => n + a.points.length, 0)}
+              )
+            </p>
+          )}
           {factCharacterUses(project, dialog.value.id) > 0 && (
             <p>
               {t("knRemove")} ({factCharacterUses(project, dialog.value.id)})

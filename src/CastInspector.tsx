@@ -17,15 +17,17 @@ interface Props {
   change: (next: Project, key?: string) => void
   go: (sceneId: string, blockId?: string) => void
   open: () => void
+  showArc: (arc: string) => void
 }
 
-export function CastInspector({ project, person: c, sceneId, change, go, open }: Props) {
+export function CastInspector({ project, person: c, sceneId, change, go, open, showArc }: Props) {
   const t = useT()
   const [limit, show] = useState(6)
   const credits = useMemo(
     () => indexCast(project.scenes, project.storylines).get(c.id),
     [project.scenes, project.storylines, c.id],
   )
+  const arcs = project.characterArcs?.filter((a) => a.characterId === c.id) ?? []
   const profile = c.profile ?? {}
   const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
   const prefix = "cast/" + c.id + "/"
@@ -71,6 +73,29 @@ export function CastInspector({ project, person: c, sceneId, change, go, open }:
           value={profile.arc ?? ""}
           change={(v) => edit("arc", v)}
         />
+        <div className="cast-arc-links">
+          {(arcs.length ? arcs.slice(0, 4) : [undefined]).map((a) => {
+            const point = a?.points.find((p) => p.sceneId === sceneId)
+            return (
+              <Button
+                key={a?.id ?? ""}
+                variant="ghost"
+                size="sm"
+                onPress={() => showArc(a?.id ?? "")}
+                aria-label={[t("caTitle"), a?.title].filter(Boolean).join(" · ")}
+              >
+                <span className="ellipsis">{a?.title ?? t("caTitle")}</span>
+                {point && (
+                  <strong>
+                    {point.value > 0 ? "+" : ""}
+                    {point.value}
+                  </strong>
+                )}
+                <ArrowUpRight />
+              </Button>
+            )
+          })}
+        </div>
         <h3>{t("castVoiceDirection")}</h3>
         <WritingArea
           label={t("castVoiceDirection")}

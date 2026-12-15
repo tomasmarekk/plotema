@@ -58,6 +58,8 @@ const collections: Record<string, Key> = {
   assets: "file",
   locations: "location",
   relationships: "castRelation",
+  characterArcs: "castArc",
+  points: "relTurn",
   glossary: "locGlossary",
   writingTerms: "wcTitle",
   objectives: "objOne",
@@ -78,6 +80,16 @@ const collections: Record<string, Key> = {
   lineFields: "lfManage",
   options: "varOptions",
   links: "worldLinks",
+}
+const arcLabels: Record<string, Key> = {
+  initial: "caStart",
+  low: "caLow",
+  high: "caHigh",
+  motivation: "caWhy",
+  action: "caDoes",
+  outcome: "caResult",
+  expected: "caExpected",
+  value: "caEnd",
 }
 const fields: Record<string, Key> = {
   title: "title",
@@ -292,6 +304,7 @@ function classify(raw: string[]) {
     (area === "scenes" && (sub === "blocks" || sub === "choices")) ||
     (area === "storylines" && sub === "beats") ||
     (area === "relationships" && sub === "turns") ||
+    (area === "characterArcs" && sub === "points") ||
     (area === "objectives" && sub === "stages") ||
     (area === "facts" && sub === "events") ||
     (area === "events" && sub === "after") ||
@@ -334,6 +347,7 @@ function version(project: Project, t: Translate) {
   const objectives = byId(project.objectives)
   const stages = byId(project.objectives?.flatMap((goal) => goal.stages))
   const arcs = byId(project.storylines),
+    journeys = byId(project.characterArcs),
     relations = byId(project.relationships),
     variables = variableIndex(project.variables)
   const entries = byId(project.world?.entries),
@@ -488,6 +502,12 @@ function version(project: Project, t: Translate) {
         return locations.get(id)?.name
       case "assets":
         return assets.get(id)?.name
+      case "characterArcs": {
+        const a = journeys.get(id)
+        return a && join(character(a.characterId), a.title)
+      }
+      case "points":
+        return journeys.get(p?.id ?? "")?.points.find((v) => v.id === id)?.title
       case "storylines":
         return arcs.get(id)?.title
       case "objectives":
@@ -612,6 +632,11 @@ function version(project: Project, t: Translate) {
         }
       }
       add("scenes", project.startSceneId, () => t("start"))
+      for (const a of journeys.values()) {
+        add("characters", a.characterId, () => a.title)
+        add("storylines", a.storylineId, () => a.title)
+        for (const p of a.points) add("scenes", p.sceneId, () => join(a.title, p.title))
+      }
       for (const r of relations.values()) {
         add("characters", r.from, () => relationName(r.id)!)
         add("characters", r.to, () => relationName(r.id)!)
@@ -760,6 +785,7 @@ function relatedRows(versions: Version[], t: Translate) {
 
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (area === "characterArcs" && Object.hasOwn(arcLabels, key)) return t(arcLabels[key])
   if (area === "writingTerms" && key === "text") return t("wcText")
   if (area === "glossary") {
     if (key === "source") return t("locTerm")
@@ -1158,7 +1184,7 @@ function render(
         return formatStoryTime(value, v.project.calendarOrigin, t("storyDay"))
       if (area === "events" && (field === "duration" || field === "delay")) return span(value, t("storyDays"))
       if (field === "bytes") return value + " B"
-      const variable = field === "initial" ? v.variables.get(id) : undefined
+      const variable = area === "variables" && field === "initial" ? v.variables.get(id) : undefined
       return variable ? valueLabel(variable, value, t) : String(value)
     }
     if (typeof value === "string") {
@@ -1206,9 +1232,9 @@ function render(
       const list = display(record.requires, "requires", level + 1)
       return list ? join(display(record.mode, "mode", level + 1), list) : t("none")
     }
-    if (field === "$placement" && area === "relationships")
+    if (field === "$placement" && (area === "relationships" || area === "characterArcs"))
       return join(
-        ref("turns", text(record.id)),
+        ref(area === "characterArcs" ? "points" : "turns", text(record.id)),
         record.sceneId ? ref("scenes", text(record.sceneId)) : t("relUnplaced"),
       )
     if (field === "links" && Object.hasOwn(kinds, text(record.kind))) {
@@ -1253,15 +1279,17 @@ function render(
       const description = display(raw, name, level + 1)
       if (!description) continue
       const key =
-        area === "titlePage" && Object.hasOwn(titleKeys, name)
-          ? titleKeys[name as keyof typeof titleKeys]
-          : name === "pageBreakBefore" && field === "blocks"
-            ? "spManual"
-            : Object.hasOwn(fields, name)
-              ? fields[name]
-              : Object.hasOwn(collections, name)
-                ? collections[name]
-                : undefined
+        area === "characterArcs" && Object.hasOwn(arcLabels, name)
+          ? arcLabels[name]
+          : area === "titlePage" && Object.hasOwn(titleKeys, name)
+            ? titleKeys[name as keyof typeof titleKeys]
+            : name === "pageBreakBefore" && field === "blocks"
+              ? "spManual"
+              : Object.hasOwn(fields, name)
+                ? fields[name]
+                : Object.hasOwn(collections, name)
+                  ? collections[name]
+                  : undefined
       const caption =
         area === "facts" && name === "initial"
           ? "knAtStart"

@@ -28,6 +28,7 @@ export const impactKeys = {
   objectives: "objectives",
   worldLinks: "cmCountWorld",
   relationships: "castRelationships",
+  characterArcs: "caTitle",
   initialHolders: "cmCountInitial",
   knowledgeEvents: "cmCountKnowledge",
   reviews: "cmCountReviews",

@@ -285,7 +285,9 @@ impl Store {
             }
             "passageExport" => self.passage_export(parse(payload)?),
             "reviewList" => self.review_list(parse(payload)?),
-            "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
+            "reviewCreate" | "reviewReply" | "reviewUpdate" => {
+                self.review_change(action, payload, caller)
+            }
             "putAsset" => self.put_asset(parse(payload)?),
             "getAsset" => self.get_asset(parse(payload)?),
             "list" => self.list(parse::<Library>(payload)?.archived),

@@ -1,5 +1,8 @@
 //! Editorial threads live in the workspace, outside authors' revision history.
+mod suggestion;
+
 use crate::{
+    Caller,
     Error::{Conflict, CorruptReview, Invalid, NotFound, ReviewConflict},
     Result, Store,
     model::Project,
@@ -9,7 +12,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::Range};
+use suggestion::{Status, Suggestion};
 use uuid::Uuid;
 
 const MAX_THREADS: i64 = 10_000;
@@ -117,9 +121,9 @@ struct Anchor {
 
 // Browser selections count UTF-16 code units. A boundary inside a surrogate
 // pair cannot be represented as a Rust string slice and is never rounded.
-fn valid_quote(text: &str, start: usize, end: usize) -> bool {
+fn quote_range(text: &str, start: usize, end: usize) -> Option<Range<usize>> {
     if start >= end || end > text.len() {
-        return false;
+        return None;
     }
     let mut offset = 0;
     let mut first = None;
@@ -129,11 +133,11 @@ fn valid_quote(text: &str, start: usize, end: usize) -> bool {
         }
         offset += ch.len_utf16();
         if offset >= end {
-            return offset == end
-                && first.is_some_and(|i| !text[i..byte + ch.len_utf8()].trim().is_empty());
+            let range = first?..byte + ch.len_utf8();
+            return (offset == end && !text[range.clone()].trim().is_empty()).then_some(range);
         }
     }
-    false
+    None
 }
 
 impl AnchorInput {
@@ -175,7 +179,7 @@ impl AnchorInput {
         }
         match (&self.kind, self.start, self.end) {
             (_, None, None) => {}
-            (Kind::Block, Some(a), Some(b)) if valid_quote(text, a, b) => {}
+            (Kind::Block, Some(a), Some(b)) if quote_range(text, a, b).is_some() => {}
             _ => return Err(Invalid("Invalid review selection")),
         }
         Ok(Anchor {
@@ -202,6 +206,8 @@ struct Thread {
     priority: Priority,
     assignee: String,
     resolved: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggestion: Option<Suggestion>,
 }
 
 #[derive(Serialize)]
@@ -242,6 +248,9 @@ enum Change {
         #[serde(default)]
         assignee: String,
         priority: Priority,
+        // Request serialization is also the receipt digest for existing clients.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion: Option<String>,
     },
     Reply {
         thread_id: i64,
@@ -270,6 +279,15 @@ enum Change {
         version: i64,
         anchor: AnchorInput,
     },
+    Accept {
+        thread_id: i64,
+        version: i64,
+        revision: i64,
+    },
+    Decline {
+        thread_id: i64,
+        version: i64,
+    },
 }
 
 fn label(value: &mut String, required: bool) -> Result<()> {
@@ -291,6 +309,9 @@ impl Request {
             .ok_or(Invalid("Invalid review request"))?;
         match (action, fields.get("action")) {
             ("reviewCreate", None) => {
+                if fields.get("suggestion").is_some_and(|s| !s.is_string()) {
+                    return Err(Invalid("Expected replacement text"));
+                }
                 fields.insert("action".into(), json!("create"));
             }
             ("reviewReply", None) => {
@@ -321,8 +342,15 @@ impl Request {
         {
             label(assignee, false)?;
         }
+        let suggested = matches!(
+            &request.change,
+            Change::Create {
+                suggestion: Some(_),
+                ..
+            }
+        );
         if let Change::Create { body, .. } | Change::Reply { body, .. } = &mut request.change {
-            if body.trim().is_empty()
+            if (!suggested && body.trim().is_empty())
                 || body.trim().len() > MAX_BODY
                 || body
                     .chars()
@@ -409,7 +437,12 @@ impl Store {
         Ok(response)
     }
 
-    pub(super) fn review_change(&self, action: &str, payload: Value) -> Result<Value> {
+    pub(super) fn review_change(
+        &self,
+        action: &str,
+        payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
         let request = Request::parse(action, payload)?;
         let digest =
             Sha256::digest(serde_json::to_vec(&request).map_err(|_| Invalid("Invalid request"))?);
@@ -432,6 +465,18 @@ impl Store {
             if stored != digest[..] {
                 return Err(ReviewConflict);
             }
+            if matches!(change, Change::Accept { .. }) {
+                // Return the original response even when another edit followed.
+                let (thread, _) = load_thread(tx, &id, thread_id, None)?;
+                let Some(Status::Accepted { revision }) = thread.suggestion.map(|s| s.status)
+                else {
+                    return Err(CorruptReview);
+                };
+                return Ok(json!({
+                    "threadId": thread_id,
+                    "project": self.snapshot(&id, Some(revision), true)?,
+                }));
+            }
             return Ok(json!({"threadId": thread_id}));
         }
         // Check receipts before validating an anchor. A successful retry
@@ -442,17 +487,24 @@ impl Store {
                 priority,
                 assignee,
                 anchor,
+                suggestion,
                 ..
             } => {
                 current.threads += 1;
+                let anchor = resolve(anchor.clone())?;
+                let suggestion = suggestion
+                    .as_ref()
+                    .map(|s| Suggestion::new(&anchor, s))
+                    .transpose()?;
                 (
                     Thread {
                         id: current.threads,
                         version: 0,
                         priority: *priority,
                         assignee: assignee.clone(),
-                        anchor: resolve(anchor.clone())?,
+                        anchor,
                         resolved: false,
+                        suggestion,
                     },
                     0,
                 )
@@ -468,11 +520,45 @@ impl Store {
             }
             | Change::Reattach {
                 thread_id, version, ..
-            } => load_thread(tx, &id, *thread_id, Some(*version))?,
+            }
+            | Change::Accept {
+                thread_id, version, ..
+            }
+            | Change::Decline { thread_id, version } => {
+                load_thread(tx, &id, *thread_id, Some(*version))?
+            }
         };
+        // A proposal always refers to its original anchor. Decisions are
+        // terminal and must not be bypassed by ordinary thread controls.
+        if let Some(s) = &thread.suggestion
+            && (thread.resolved
+                || !matches!(s.status, Status::Pending)
+                || matches!(
+                    change,
+                    Change::Resolve { .. } | Change::Reopen { .. } | Change::Reattach { .. }
+                ))
+        {
+            return Err(ReviewConflict);
+        }
         let mut previous_anchor = None;
+        let mut response = json!({"threadId": thread.id});
         let (action, body) = match change {
             Change::Create { body, .. } => ("create", body),
+            Change::Accept { revision, .. } => {
+                let proposal = thread.suggestion.as_mut().ok_or(ReviewConflict)?;
+                if current.revision != revision {
+                    return Err(Conflict);
+                }
+                response["project"] =
+                    self.accept_suggestion(&id, &thread.anchor, proposal, caller)?;
+                thread.resolved = true;
+                ("accept", String::new())
+            }
+            Change::Decline { .. } => {
+                thread.suggestion.as_mut().ok_or(ReviewConflict)?.status = Status::Declined;
+                thread.resolved = true;
+                ("decline", String::new())
+            }
             Change::Reply { body, .. } if !thread.resolved => ("reply", body),
             Change::Resolve { .. } if !thread.resolved => {
                 thread.resolved = true;
@@ -561,6 +647,30 @@ impl Store {
                version = excluded.version, threads = excluded.threads, bytes = excluded.bytes",
             params![id, current.version, current.threads, current.bytes],
         )?;
-        Ok(json!({"threadId": thread.id}))
+        Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_comment_receipts_keep_their_exact_digest_input() {
+        let request = Request::parse(
+            "reviewCreate",
+            json!({
+                "id":"p","requestId":"c013f435-580a-4950-b470-1cd4384c631e",
+                "author":"Lee","priority":"normal","body":"Try again",
+                "anchor":{"revision":7,"sceneId":"s","kind":"block","targetId":"l"}
+            }),
+        )
+        .unwrap();
+        let legacy = concat!(
+            r#"{"id":"p","requestId":"c013f435-580a-4950-b470-1cd4384c631e","author":"Lee","#,
+            r#""authorId":null,"action":"create","anchor":{"revision":7,"sceneId":"s","#,
+            r#""kind":"block","targetId":"l"},"body":"Try again","assignee":"","priority":"normal"}"#,
+        );
+        assert_eq!(serde_json::to_string(&request).unwrap(), legacy);
     }
 }

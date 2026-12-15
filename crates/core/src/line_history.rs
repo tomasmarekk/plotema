@@ -6,8 +6,9 @@ mod changes;
 use crate::{
     Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
+    emphasis::Emphasis,
     merge::approvals,
-    model::{Kind, MAX_BYTES, Project, Status, Translation, check_id, check_locale},
+    model::{Choice, Kind, MAX_BYTES, Project, Scene, Status, Translation, check_id, check_locale},
     parse,
 };
 use changes::{REMOVED, delta, index, labels, moves};
@@ -292,6 +293,32 @@ fn restore_translation(
     Ok(())
 }
 
+// Restoring a line and accepting a suggestion both edit the current script.
+// In particular, invalidate the dialogue following a changed cue *now*,
+// which may be different from the one in the original revision.
+pub(super) fn revise_block(scene: &mut Scene, index: usize, text: String, emphasis: Vec<Emphasis>) {
+    let b = &mut scene.blocks[index];
+    let changed_cue = b.kind == Kind::Parenthetical && b.text.trim() != text.trim();
+    b.text = text;
+    b.emphasis = emphasis;
+    approvals::invalidate_words(b, scene.status);
+    if changed_cue
+        && let Some(after) = scene.blocks.get_mut(index + 1)
+        && after.kind == Kind::Dialogue
+    {
+        approvals::invalidate_words(after, scene.status);
+    }
+}
+
+pub(super) fn revise_choice(choice: &mut Choice, label: String) {
+    choice.label = label;
+    for target in choice.translations.iter_mut().flat_map(|t| t.values_mut()) {
+        if matches!(target.status, Status::Final) {
+            target.status = Status::Review;
+        }
+    }
+}
+
 fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>) -> Result<()> {
     let missing = Invalid("The line must exist in both revisions and have the same kind");
     let unchanged = Invalid("The selected wording is already current");
@@ -318,17 +345,7 @@ fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>
                     b.emphasis.clone_from(&from.emphasis);
                     return Ok(());
                 }
-                let changed_cue =
-                    b.kind == Kind::Parenthetical && b.text.trim() != from.text.trim();
-                b.text.clone_from(&from.text);
-                b.emphasis.clone_from(&from.emphasis);
-                approvals::invalidate_words(b, scene.status);
-                if changed_cue
-                    && let Some(after) = scene.blocks.get_mut(i + 1)
-                    && after.kind == Kind::Dialogue
-                {
-                    approvals::invalidate_words(after, scene.status);
-                }
+                revise_block(scene, i, from.text.clone(), from.emphasis.clone());
             }
             return Ok(());
         }
@@ -349,12 +366,7 @@ fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>
             if choice.label == from.label {
                 return Err(unchanged);
             }
-            choice.label.clone_from(&from.label);
-            for target in choice.translations.iter_mut().flat_map(|t| t.values_mut()) {
-                if matches!(target.status, Status::Final) {
-                    target.status = Status::Review;
-                }
-            }
+            revise_choice(choice, from.label.clone());
             return Ok(());
         }
     }

@@ -108,6 +108,7 @@
 !crates/core/src/references/targets.rs
 !crates/core/src/report.rs
 !crates/core/src/reviews.rs
+!crates/core/src/reviews/suggestion.rs
 !crates/core/src/runtime.rs
 !crates/core/src/runtime/catalog.rs
 !crates/core/src/runtime/journal.rs
@@ -168,6 +169,7 @@
 !crates/core/tests/references.rs
 !crates/core/tests/relationships.rs
 !crates/core/tests/report.rs
+!crates/core/tests/review_suggestions.rs
 !crates/core/tests/reviews.rs
 !crates/core/tests/runtime.rs
 !crates/core/tests/screenplay.rs

@@ -15,6 +15,7 @@ pub(super) enum Commit {
     Save,
     Restore(i64),
     RestoreText(i64),
+    Suggestion(i64),
     Merge(i64),
     Recording(i64),
     Archive,

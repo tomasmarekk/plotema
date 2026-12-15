@@ -59,6 +59,7 @@ pub(super) fn record(
         Commit::Unarchive => ("unarchive", None),
         Commit::Restore(source) => ("restore", Some(source)),
         Commit::RestoreText(source) => ("restoreText", Some(source)),
+        Commit::Suggestion(source) => ("suggestion", Some(source)),
         Commit::Merge(source) => ("merge", Some(source)),
         Commit::Recording(source) => ("recording", Some(source)),
     };

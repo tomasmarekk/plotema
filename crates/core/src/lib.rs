@@ -14,6 +14,8 @@ mod cast_presence;
 mod character_arcs;
 mod chronology;
 mod cuts;
+mod dialogue_pass;
+mod dialogue_patterns;
 mod editions;
 mod emphasis;
 mod facts;
@@ -257,6 +259,7 @@ impl Store {
             | "pasteApply"
             | "castMergeApply"
             | "castNameApply"
+            | "dialoguePassApply"
             | "rangeApply"
             | "cutSave"
             | "cutUpdate"
@@ -317,6 +320,9 @@ impl Store {
             }
             "castNameScan" | "castNamePreview" | "castNameApply" => {
                 self.cast_name(action, payload, caller)
+            }
+            "dialoguePassPreview" | "dialoguePassApply" | "dialoguePatterns" => {
+                self.dialogue_pass(action, payload, caller)
             }
             "rangePreview" | "rangeApply" => {
                 self.script_range(parse(payload)?, action == "rangeApply", caller)

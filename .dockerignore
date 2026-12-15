@@ -42,6 +42,8 @@
 !crates/core/src/cuts.rs
 !crates/core/src/cuts/insert.rs
 !crates/core/src/cuts/library.rs
+!crates/core/src/dialogue_pass.rs
+!crates/core/src/dialogue_patterns.rs
 !crates/core/src/editions.rs
 !crates/core/src/editions/presentation.rs
 !crates/core/src/editions/sheet.rs
@@ -167,6 +169,7 @@
 !crates/core/tests/continuity.rs
 !crates/core/tests/cut_insert.rs
 !crates/core/tests/cuts.rs
+!crates/core/tests/dialogue_pass.rs
 !crates/core/tests/dual_interchange.rs
 !crates/core/tests/dual_pages.rs
 !crates/core/tests/editions.rs

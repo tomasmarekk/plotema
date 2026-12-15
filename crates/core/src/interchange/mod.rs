@@ -10,11 +10,15 @@ pub mod translations;
 use crate::{
     Error::Invalid,
     Result,
+    emphasis::{Emphasis, shift},
     logic::Variables,
     model::*,
     screenplay::{TitlePage, cues, heading, parenthetical, runs},
 };
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 use uuid::Uuid;
 
 fn id() -> String {
@@ -70,6 +74,7 @@ fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<
         },
         speakers: HashMap::new(),
         lines: 0,
+        marks: 0,
         page_break: false,
         pasting,
         has_heading: false,
@@ -161,6 +166,7 @@ struct Script {
     project: Project,
     speakers: HashMap<String, String>,
     lines: usize,
+    marks: usize,
     page_break: bool,
     pasting: bool,
     has_heading: bool,
@@ -331,6 +337,16 @@ impl Script {
     }
 
     fn block(&mut self, kind: Kind, speaker: &str, text: &str) -> Result<()> {
+        self.styled_block(kind, speaker, text.to_owned(), Vec::new())
+    }
+
+    fn styled_block(
+        &mut self,
+        kind: Kind,
+        speaker: &str,
+        text: String,
+        emphasis: Vec<Emphasis>,
+    ) -> Result<()> {
         let page_break_before = std::mem::take(&mut self.page_break);
         if self.omitted() {
             return Ok(());
@@ -338,19 +354,41 @@ impl Script {
         if self.lines >= MAX_LINES || (self.pasting && self.lines >= paste::BLOCKS) {
             return Err(Invalid("Too many blocks"));
         }
+        self.marks += emphasis.len();
+        if self.marks > MAX_MARKS {
+            return Err(Invalid("Too many emphasis spans"));
+        }
         self.lines += 1;
         self.scene()?.blocks.push(Block {
             dual_with: None,
-            emphasis: Vec::new(),
+            emphasis,
             id: id(),
             kind,
             speaker: speaker.to_owned(),
-            text: text.to_owned(),
+            text,
             page_break_before,
             timing: None,
             meta: None,
         });
         Ok(())
+    }
+}
+
+// Each styled span needs more than 24 bytes even in compact project JSON.
+// Reject very dense input before expanding the full document for validation.
+const MAX_MARKS: usize = MAX_BYTES / 24;
+
+// Parentheses added for presentation are plain. Compare passages against the
+// very same projected text and offsets that the screenplay formats receive.
+fn written_block(block: &Block) -> (Cow<'_, str>, Cow<'_, [Emphasis]>) {
+    if block.kind == Kind::Parenthetical
+        && !(block.text.starts_with('(') && block.text.ends_with(')'))
+    {
+        let mut marks = block.emphasis.clone();
+        shift(&mut marks, 1);
+        (Cow::Owned(parenthetical(&block.text)), Cow::Owned(marks))
+    } else {
+        (Cow::Borrowed(&block.text), Cow::Borrowed(&block.emphasis))
     }
 }
 

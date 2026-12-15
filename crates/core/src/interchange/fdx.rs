@@ -1,13 +1,45 @@
 use super::*;
+use crate::emphasis::{push, runs as text_runs};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::fmt::Write;
 
 fn text(paragraph: Node) -> String {
-    paragraph
-        .children()
-        .filter(|n| n.has_tag_name("Text"))
-        .filter_map(|n| n.text())
-        .collect()
+    styled_text(paragraph).0
+}
+
+// Neither the scene summary nor nested script notes belong in the text.
+// An XML comment or CDATA boundary may split one Text into several nodes.
+fn styled_text(paragraph: Node) -> (String, Vec<Emphasis>) {
+    let mut value = String::new();
+    let mut marks = Vec::new();
+    let mut offset = 0;
+    for run in paragraph.children().filter(|n| n.has_tag_name("Text")) {
+        let mut mark = Emphasis {
+            start: offset,
+            ..Emphasis::default()
+        };
+        for token in run
+            .attribute("Style")
+            .unwrap_or_default()
+            .split(|c: char| c == '+' || c == ',' || c.is_whitespace())
+        {
+            if token.eq_ignore_ascii_case("Bold") {
+                mark.bold = true;
+            } else if token.eq_ignore_ascii_case("Italic") {
+                mark.italic = true;
+            } else if token.eq_ignore_ascii_case("Underline") {
+                mark.underline = true;
+            }
+        }
+        for node in run.children().filter(|n| n.is_text()) {
+            let part = node.text().unwrap_or_default();
+            offset += part.encode_utf16().count();
+            value.push_str(part);
+        }
+        mark.end = offset;
+        push(&mut marks, mark);
+    }
+    (value, marks)
 }
 
 // Final Draft title pages are laid out paragraphs. Some writers add Type
@@ -85,7 +117,7 @@ fn read_dual(group: Node, script: &mut Script) -> Result<()> {
     let mut right = None;
     script.page_break |= enabled(group.attribute("StartsNewPage"));
     for p in group.children().filter(|n| n.has_tag_name("Paragraph")) {
-        let value = text(p);
+        let (value, marks) = styled_text(p);
         script.page_break |= enabled(p.attribute("StartsNewPage"));
         match p.attribute("Type") {
             Some("Character") => {
@@ -95,10 +127,12 @@ fn read_dual(group: Node, script: &mut Script) -> Result<()> {
                 }
                 speaker = script.speaker(&value)?;
             }
-            Some("Parenthetical") => script.block(Kind::Parenthetical, &speaker, &value)?,
+            Some("Parenthetical") => {
+                script.styled_block(Kind::Parenthetical, &speaker, value, marks)?
+            }
             Some("Dialogue") => {
                 left_spoken |= characters == 1 && !speaker.is_empty();
-                script.block(Kind::Dialogue, &speaker, &value)?;
+                script.styled_block(Kind::Dialogue, &speaker, value, marks)?;
             }
             Some("Action" | "General" | "Transition") => {
                 // Keep visible paragraphs in reading order even in a malformed
@@ -110,7 +144,7 @@ fn read_dual(group: Node, script: &mut Script) -> Result<()> {
                 } else {
                     Kind::Action
                 };
-                script.block(kind, "", &value)?;
+                script.styled_block(kind, "", value, marks)?;
             }
             _ => {
                 interrupted = true;
@@ -177,7 +211,7 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
             read_notes(p, script)?;
             continue;
         }
-        let value = text(p);
+        let (value, marks) = styled_text(p);
         match p.attribute("Type") {
             Some("Scene Heading" | "Omitted Scene") => {
                 speaker.clear();
@@ -218,15 +252,17 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
                 }
             }
             Some("Character") => speaker = script.speaker(&value)?,
-            Some("Parenthetical") => script.block(Kind::Parenthetical, &speaker, &value)?,
-            Some("Dialogue") => script.block(Kind::Dialogue, &speaker, &value)?,
+            Some("Parenthetical") => {
+                script.styled_block(Kind::Parenthetical, &speaker, value, marks)?
+            }
+            Some("Dialogue") => script.styled_block(Kind::Dialogue, &speaker, value, marks)?,
             Some("Transition") => {
                 speaker.clear();
-                script.block(Kind::Transition, "", &value)?;
+                script.styled_block(Kind::Transition, "", value, marks)?;
             }
             _ if !value.trim().is_empty() => {
                 speaker.clear();
-                script.block(Kind::Action, "", &value)?;
+                script.styled_block(Kind::Action, "", value, marks)?;
             }
             _ => {}
         }
@@ -244,7 +280,8 @@ fn escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
-            '\t' | '\n' | '\r' => out.push(ch),
+            '\t' | '\n' => out.push(ch),
+            '\r' => out.push_str("&#13;"),
             '\u{0}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => out.push('\u{fffd}'),
             _ => out.push(ch),
         }
@@ -268,6 +305,45 @@ fn paragraph(output: &mut String, kind: &str, value: &str, page_break: bool) {
         escape(value)
     )
     .unwrap();
+}
+
+fn write_block(output: &mut String, block: &Block, page_break: bool) {
+    let kind = match block.kind {
+        Kind::Action => "Action",
+        Kind::Dialogue => "Dialogue",
+        Kind::Parenthetical => "Parenthetical",
+        Kind::Transition => "Transition",
+    };
+    let (value, marks) = written_block(block);
+    if marks.is_empty() {
+        return paragraph(output, kind, &value, page_break);
+    }
+    write!(
+        output,
+        "<Paragraph Type=\"{kind}\"{}>",
+        new_page(page_break)
+    )
+    .unwrap();
+    for (part, mark) in text_runs(&value, &marks) {
+        output.push_str("<Text");
+        let mut separator = " Style=\"";
+        for (on, style) in [
+            (mark.bold, "Bold"),
+            (mark.italic, "Italic"),
+            (mark.underline, "Underline"),
+        ] {
+            if on {
+                output.push_str(separator);
+                output.push_str(style);
+                separator = "+";
+            }
+        }
+        if separator == "+" {
+            output.push('"');
+        }
+        write!(output, ">{}</Text>", escape(part)).unwrap();
+    }
+    output.push_str("</Paragraph>\n");
 }
 
 fn title_field(out: &mut String, kind: &str, value: &str) {
@@ -371,17 +447,7 @@ pub(super) fn write(
                 } else {
                     current = None;
                 }
-                match block.kind {
-                    Kind::Action => paragraph(&mut out, "Action", &block.text, page_break),
-                    Kind::Dialogue => paragraph(&mut out, "Dialogue", &block.text, page_break),
-                    Kind::Parenthetical => paragraph(
-                        &mut out,
-                        "Parenthetical",
-                        &parenthetical(&block.text),
-                        page_break,
-                    ),
-                    Kind::Transition => paragraph(&mut out, "Transition", &block.text, page_break),
-                }
+                write_block(&mut out, block, page_break);
                 check_size(&out)?;
             }
             if run.right {

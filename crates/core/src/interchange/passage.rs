@@ -96,12 +96,8 @@ fn round_trips(
         if original.kind != result.kind || original.page_break_before != result.page_break_before {
             return false;
         }
-        let matches = if original.kind == Kind::Parenthetical {
-            parenthetical(&original.text) == result.text
-        } else {
-            original.text == result.text
-        };
-        if !matches {
+        let (text, marks) = super::written_block(original);
+        if text != result.text || marks.as_ref() != result.emphasis.as_slice() {
             return false;
         }
         if let Some(id) = speaker

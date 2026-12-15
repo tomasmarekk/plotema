@@ -1,3 +1,5 @@
+mod inline;
+
 use super::*;
 use std::fmt::Write;
 
@@ -77,6 +79,16 @@ pub(super) fn numbered_heading(line: &str) -> Option<(&str, &str)> {
         .then(|| (heading.trim_end(), number))
 }
 
+fn block(script: &mut Script, kind: Kind, speaker: &str, part: &str) -> Result<()> {
+    let (value, marks) = inline::read(part)?;
+    let kind = if kind == Kind::Dialogue && value.starts_with('(') && value.ends_with(')') {
+        Kind::Parenthetical
+    } else {
+        kind
+    };
+    script.styled_block(kind, speaker, value, marks)
+}
+
 fn paragraph(lines: &[&str], script: &mut Script) -> Result<()> {
     let line = lines[0].trim();
     if line.starts_with('#') {
@@ -96,23 +108,17 @@ fn paragraph(lines: &[&str], script: &mut Script) -> Result<()> {
     } else if let Some(synopsis) = line.strip_prefix('=') {
         script.scene()?.synopsis = synopsis.trim().into();
     } else if let Some(transition) = line.strip_prefix('>').filter(|_| !line.ends_with('<')) {
-        script.block(Kind::Transition, "", transition.trim())?;
+        block(script, Kind::Transition, "", transition.trim())?;
     } else if line.ends_with("TO:") && !line.starts_with(['!', '@']) && line == line.to_uppercase()
     {
-        script.block(Kind::Transition, "", line)?;
+        block(script, Kind::Transition, "", line)?;
     } else if lines.len() > 1 && (line.starts_with('@') || is_cue(line)) {
         let cue = line.strip_prefix('@').unwrap_or(line);
         let right = cue.strip_suffix('^');
         let start = script.next_block();
         let speaker = script.speaker(right.unwrap_or(cue).trim_end())?;
         for part in &lines[1..] {
-            let part = part.trim();
-            let kind = if part.starts_with('(') && part.ends_with(')') {
-                Kind::Parenthetical
-            } else {
-                Kind::Dialogue
-            };
-            script.block(kind, &speaker, part)?;
+            block(script, Kind::Dialogue, &speaker, part.trim())?;
         }
         if right.is_some() {
             script.pair_right(start);
@@ -120,14 +126,15 @@ fn paragraph(lines: &[&str], script: &mut Script) -> Result<()> {
         return Ok(());
     } else {
         let action = lines.join("\n");
-        return script.block(
+        return block(
+            script,
             Kind::Action,
             "",
             action.strip_prefix('!').unwrap_or(&action),
         );
     }
     if lines.len() > 1 {
-        script.block(Kind::Action, "", &lines[1..].join("\n"))?;
+        block(script, Kind::Action, "", &lines[1..].join("\n"))?;
     }
     Ok(())
 }
@@ -258,11 +265,19 @@ pub(super) fn write_blocks(
             writeln!(out, "@{name}{dual}").unwrap();
         }
         current = speaker;
+        let (value, marks) = written_block(block);
+        // Explicit Fountain comments in plain excerpts keep their original
+        // syntax so the existing passage loss check can warn before paste.
+        let content = if passage && marks.is_empty() && value.contains("/*") {
+            value.as_ref().into()
+        } else {
+            inline::write(&value, &marks)
+        };
         match block.kind {
-            Kind::Action => writeln!(out, "!{}", block.text),
-            Kind::Dialogue => writeln!(out, "{}", block.text.replace("\n\n", "\n  \n")),
-            Kind::Parenthetical => writeln!(out, "{}", parenthetical(&block.text)),
-            Kind::Transition => writeln!(out, ">{}", block.text),
+            Kind::Action => writeln!(out, "!{content}"),
+            Kind::Dialogue => writeln!(out, "{}", content.replace("\n\n", "\n  \n")),
+            Kind::Parenthetical => writeln!(out, "{content}"),
+            Kind::Transition => writeln!(out, ">{content}"),
         }
         .unwrap();
         if passage {

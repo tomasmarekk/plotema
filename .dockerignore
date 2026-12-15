@@ -57,6 +57,7 @@
 !crates/core/src/history.rs
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fountain.rs
+!crates/core/src/interchange/fountain/inline.rs
 !crates/core/src/interchange/html.rs
 !crates/core/src/interchange/mod.rs
 !crates/core/src/interchange/passage.rs
@@ -145,6 +146,7 @@
 !crates/core/tests/dual_interchange.rs
 !crates/core/tests/dual_pages.rs
 !crates/core/tests/editions.rs
+!crates/core/tests/emphasis_exchange.rs
 !crates/core/tests/history.rs
 !crates/core/tests/knowledge.rs
 !crates/core/tests/line_history.rs

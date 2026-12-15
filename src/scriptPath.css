@@ -1,0 +1,453 @@
+.rp-shell.modal__container {
+  padding: clamp(7px, 2.4vw, 36px);
+}
+.rp-dialog.modal__dialog {
+  --rp-line: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --rp-tone: color-mix(in srgb, var(--foreground) 25%, var(--muted));
+  --rp-hover: color-mix(in srgb, var(--foreground) 5%, var(--panel));
+  --rp-warn: color-mix(in srgb, var(--warning) 75%, var(--foreground));
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  width: min(940px, 100%);
+  height: min(675px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+  background: var(--panel);
+  color: var(--foreground);
+  border: var(--hair);
+  border-radius: 14px;
+  font: 440 13px/1.45 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.rp-dialog :is(.modal__header, .modal__footer) {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+  padding: 12px 20px;
+  background: var(--rp-hover);
+  border-top: 1px solid var(--rp-line);
+}
+.rp-dialog .modal__header {
+  min-height: 53px;
+  padding-right: 56px;
+  border-top: 0;
+  border-bottom: 1px solid var(--rp-line);
+}
+.rp-dialog .modal__heading {
+  margin: 0;
+  font: 630 16px/1.25 var(--font-sans);
+  flex: none;
+}
+.rp-dialog svg,
+.rp-bridge svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.rp-dialog .modal__header > svg {
+  width: 18px;
+  height: 18px;
+}
+.rp-name {
+  font-size: 12px;
+  color: var(--rp-tone);
+  border-left: 1px solid var(--rp-line);
+  padding-left: 12px;
+  margin-left: 4px;
+}
+.rp-dialog .modal__body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  gap: 0;
+  overflow: hidden;
+  color: var(--foreground);
+}
+.rp-list,
+.rp-detail,
+.rp-steps {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.rp-list {
+  background: var(--rail);
+  border-right: 1px solid var(--rp-line);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 8px;
+  overflow: hidden;
+}
+.rp-dialog .world-search {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0 0 9px;
+  border-radius: 6px;
+  max-width: none;
+}
+.rp-dialog .world-search svg {
+  flex: none;
+}
+.rp-dialog .world-search .input {
+  min-width: 0;
+  font-size: 12px;
+}
+.rp-section {
+  gap: 7px;
+  min-height: 30px;
+  margin: 0 0 7px;
+  flex: none;
+}
+.rp-section strong {
+  font-weight: 630;
+  overflow-wrap: anywhere;
+}
+.rp-section > span:not(.spacer) {
+  font-size: 11px;
+  color: var(--rp-tone);
+  background: var(--default);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.rp-list .rp-section {
+  padding: 0 5px;
+}
+.rp-dialog .button:not(.rp-visit) {
+  min-width: 0;
+  height: auto;
+  min-height: 30px;
+  font-size: 12px;
+  padding: 5px 10px;
+  gap: 6px;
+  border-radius: 6px;
+  white-space: normal;
+}
+.rp-dialog .button.tool {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  color: var(--rp-tone);
+  padding: 0;
+}
+.rp-steps {
+  flex: 1;
+}
+.rp-visit.button {
+  width: 100%;
+  height: auto;
+  min-height: 55px;
+  gap: 9px;
+  justify-content: flex-start;
+  padding: 8px;
+  align-items: flex-start;
+  text-align: left;
+  border-radius: 7px;
+  display: flex;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.rp-visit[aria-pressed="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  box-shadow: inset 2px 0 var(--accent);
+}
+.rp-num {
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--muted);
+}
+.rp-visit[aria-pressed="true"] .rp-num {
+  color: var(--accent);
+}
+.rp-copy {
+  min-width: 0;
+  display: block;
+  flex: 1;
+}
+.rp-copy strong {
+  font-weight: 580;
+  display: block;
+}
+.rp-copy small,
+.rp-repeat,
+.rp-words > div,
+.rp-meta,
+.rp-hint,
+.rp-empty {
+  font-size: 11.5px;
+  color: var(--rp-tone);
+  font-weight: 440;
+}
+.rp-copy small,
+.rp-words > div,
+.rp-meta span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 3px;
+}
+.rp-copy small svg,
+.rp-words > div svg {
+  width: 12px;
+  height: 12px;
+}
+.rp-copy small:has(.lucide-triangle-alert) {
+  color: var(--rp-warn);
+}
+.rp-visit[data-stopped="true"] .rp-copy {
+  color: var(--muted);
+}
+.rp-detail {
+  padding: 24px 26px;
+}
+.rp-meta {
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.rp-meta span:first-child {
+  color: var(--accent);
+  font-weight: 570;
+}
+.rp-detail h2 {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+  line-height: 1.26;
+  font-weight: 650;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.rp-heading {
+  font: 500 13px/1.45 var(--font-mono, monospace);
+  color: var(--rp-tone);
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.rp-duplicate {
+  font-size: 12px;
+  margin: 10px 0;
+  color: var(--rp-tone);
+}
+.rp-detail .rp-section {
+  margin: 18px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rp-line);
+}
+.rp-hint {
+  margin: 0 0 13px;
+  line-height: 1.55;
+}
+.rp-empty {
+  padding: 25px 0;
+  text-align: center;
+}
+.rp-option {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: center;
+  padding: 13px;
+  border-bottom: 1px solid var(--rp-line);
+}
+.rp-option[data-current="true"] {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.rp-lead {
+  align-self: start;
+  padding-top: 3px;
+  color: var(--muted);
+}
+.rp-option[data-current="true"] .rp-lead {
+  color: var(--accent);
+}
+.rp-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rp-words strong {
+  font-weight: 560;
+}
+.rp-words small {
+  display: block;
+  font-size: 11.5px;
+  margin-top: 6px;
+}
+.rp-actions {
+  gap: 6px;
+  justify-content: flex-end;
+}
+.rp-words small,
+.rp-option[data-locked="true"] .rp-lead,
+.rp-notice {
+  color: var(--rp-warn);
+}
+.rp-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  padding: 12px;
+  border-radius: 7px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.rp-notice div {
+  flex: 1;
+  min-width: min(165px, 100%);
+  overflow-wrap: anywhere;
+}
+.rp-notice p {
+  margin: 2px 0 0;
+  color: var(--rp-tone);
+}
+.rp-dialog .play-pages {
+  justify-content: space-between;
+  margin: 2px 0 8px;
+}
+.rp-dialog .modal__footer .button {
+  min-height: 34px;
+}
+.rp-bridge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 18px 18px;
+  font: 470 12px/1.4 var(--font-sans);
+}
+.rp-bridge:before,
+.rp-bridge:after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--divider);
+}
+.rp-bridge .button {
+  max-width: 93%;
+  min-width: 0;
+  gap: 8px;
+  height: 32px;
+  font-size: 12px;
+  color: var(--secondary-text);
+  border-radius: 7px;
+  background: var(--surface-secondary);
+}
+.rp-bridge strong {
+  font-weight: 560;
+  color: var(--foreground);
+}
+.rp-bridge small {
+  font-size: 11px;
+}
+.rp-bridge .button > svg:first-child,
+.flow-bar .rp-button > svg:first-child {
+  color: var(--accent);
+}
+.rp-bridge[data-warn="true"] .button > svg:first-child,
+.rp-bridge[data-warn="true"] strong,
+.flow-bar .rp-button[data-warn="true"] svg:first-child {
+  color: var(--warning);
+}
+@container (max-width:440px) {
+  .rp-bridge .button {
+    max-width: 100%;
+    gap: 5px;
+  }
+  .rp-bridge .button > .ellipsis:last-of-type,
+  .rp-bridge .lucide-arrow-right {
+    display: none;
+  }
+  .rp-bridge {
+    gap: 0;
+    padding: 0 8px 12px;
+  }
+}
+@media (max-width: 750px) {
+  .rp-dialog .modal__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 35%) minmax(0, 1fr);
+  }
+  .rp-list {
+    padding: 4px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--rp-line);
+    overflow: auto;
+  }
+  .rp-detail {
+    padding: 13px;
+  }
+  .rp-steps {
+    flex: auto;
+    min-height: 54px;
+  }
+  .rp-dialog :is(.modal__header, .modal__footer) {
+    padding: 8px 12px;
+    gap: 5px;
+  }
+  .rp-dialog .modal__header {
+    padding-right: 44px;
+  }
+  .rp-visit.button {
+    min-height: 44px;
+    padding-block: 4px;
+  }
+  .rp-dialog .modal__heading {
+    font-size: 14px;
+    flex: 0 1 auto;
+  }
+  .rp-name {
+    max-width: 34%;
+  }
+  .rp-dialog .modal__footer .button:not(:last-child) > span {
+    display: none;
+  }
+  .rp-option {
+    grid-template-columns: 15px minmax(0, 1fr);
+    padding: 11px;
+    gap: 5px 8px;
+  }
+  .rp-actions {
+    grid-column: 2;
+  }
+  .rp-list .rp-section {
+    margin: 0 0 3px;
+  }
+  .rp-dialog .world-search {
+    margin: 0 0 4px;
+  }
+}
+@media (max-width: 360px) {
+  .rp-name {
+    display: none;
+  }
+}
+@media (min-width: 1031px) and (max-width: 1199px) {
+  .player .player-tools:has(.rp-launch) button:is(:first-child, :last-child, :nth-last-child(2)) > span {
+    display: none;
+  }
+}
+@media (max-width: 430px) {
+  .player .player-tools:has(.rp-launch) button[aria-pressed] > span {
+    display: none;
+  }
+}

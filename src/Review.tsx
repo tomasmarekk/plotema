@@ -1,3 +1,4 @@
+import type { ScriptPath } from "./scriptPathModel"
 import { Emphasized } from "./Emphasized"
 import { ObjectiveJournal } from "./ObjectiveJournal"
 import { IssueReport, type CheckActions } from "./IssueReport"
@@ -7,6 +8,7 @@ import { lazy, Suspense, useState, useEffect, useMemo, useLayoutEffect, useRef }
 import { Button, Spinner } from "@heroui/react"
 import {
   BookOpen,
+  FilePenLine,
   Brain,
   Waypoints,
   ArrowRight,
@@ -68,11 +70,13 @@ export function Playback({
   start,
   close,
   read,
+  write,
   example,
   test,
   flush,
   onTests,
   fromTests,
+  fromPath,
   fromMap,
   fromObjectives,
   fromKnowledge,
@@ -85,12 +89,14 @@ export function Playback({
 }: Props & {
   start: string
   read?: (trail: string[]) => void
+  write?: (path: ScriptPath) => void
   previewChoice?: string
   example?: Reproduction
   test?: TestPlay
   flush?: () => Promise<Project>
   onTests?: (id?: string) => void
   fromTests?: boolean
+  fromPath?: boolean
   fromMap?: boolean
   fromObjectives?: boolean
   fromKnowledge?: boolean
@@ -156,7 +162,14 @@ export function Playback({
   const available = useMemo(() => new Set(frame?.available), [frame])
   const limited = frame?.blocked.some((b) => b.consumed || b.priorFailed?.length)
   const inspecting =
-    !!worldBlock || fromKnowledge || fromMap || fromObjectives || fromContinuity || fromConversations
+    !!worldBlock ||
+    fromPath ||
+    !!previewChoice ||
+    fromKnowledge ||
+    fromMap ||
+    fromObjectives ||
+    fromContinuity ||
+    fromConversations
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
     previewChoice
@@ -209,6 +222,21 @@ export function Playback({
           >
             <ListChecks />
             <span>{t("qaCapture")}</span>
+          </Button>
+        )}
+        {write && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="rp-launch"
+            aria-label={t("rpEdit")}
+            isDisabled={!frame}
+            onPress={() =>
+              frame && write({ name: returned ? test!.name : t("trace"), route, scenes: frame.trail })
+            }
+          >
+            <FilePenLine />
+            <span>{t("rpEdit")}</span>
           </Button>
         )}
         {read && (

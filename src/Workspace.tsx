@@ -44,6 +44,8 @@ import type { ObjectiveFocus } from "./objectiveModel"
 import { withChoice } from "./choicePathModel"
 import type { BuildOptions } from "./deliveryModel"
 import type { TestPlay } from "./storyTests"
+import { useScriptPath } from "./useScriptPath"
+import { fromScene, type ScriptPath } from "./scriptPathModel"
 import type { RecordingSeed } from "./recordingModel"
 import type { Access } from "./projectAccess"
 import type { TeamUser } from "./api"
@@ -372,7 +374,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const { left, right, bottom, l, r, h, dock } = layout
   const [focused, focus] = useState(false),
     [playing, play] = useState<
-      string | Reproduction | { start: string; test?: TestPlay; worldBlock?: string }
+      string | Reproduction | { start: string; test?: TestPlay; worldBlock?: string; fromPath?: true }
     >()
   const [testFocus, focusTest] = useState({ id: "", serial: 0 })
   const [reading, read] = useState<string[] | null>()
@@ -449,6 +451,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     choose(id, b)
     setPage("script")
     close()
+  }
+  const pathEditor = useScriptPath(project, scene.id, go, (test) =>
+    play({ start: test.route.start, test, fromPath: true }),
+  )
+  function editPath(path: ScriptPath, at: number) {
+    play(undefined)
+    const begin = () => {
+      readScenes(undefined)
+      pathEditor.start(path, at)
+    }
+    if (!protectRecording(begin)) begin()
   }
   const checkActions = {
     go,
@@ -1742,6 +1755,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         <Script
                           key={settings.prefs.font + settings.prefs.size}
                           view={settings.prefs.scriptView}
+                          path={pathEditor.active}
+                          beginPath={() => editPath(fromScene(scene.id, scene.title), 0)}
                           collections={{
                             reading: inside ? collection : undefined,
                             open: () => afterSave({ kind: "collections" }),
@@ -1769,6 +1784,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     ) : page === "storyTests" ? (
                       state === "saved" ? (
                         <StoryTests
+                          write={(test) => editPath(test, 0)}
                           key={project.revision + "/" + testFocus.serial}
                           project={project}
                           selected={testFocus.id}
@@ -2356,12 +2372,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       {playing && (
         <Playback
           read={read}
+          write={(path) => editPath(path, path.route.path.length)}
           project={project}
           start={typeof playing === "string" ? playing : "start" in playing ? playing.start : ""}
           example={typeof playing === "object" && "issue" in playing ? playing : undefined}
           test={typeof playing === "object" && "test" in playing ? playing.test : undefined}
           flush={flush}
           fromTests={page === "storyTests"}
+          fromPath={typeof playing === "object" && "fromPath" in playing && playing.fromPath}
           fromConversations={page === "conversations"}
           fromObjectives={page === "objectives"}
           worldBlock={typeof playing === "object" && "worldBlock" in playing ? playing.worldBlock : undefined}
@@ -2484,6 +2502,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             reading={dialog.seed ? undefined : collection}
             close={close}
             start={(next, target) => {
+              pathEditor.end()
               readScenes(next)
               go(target)
             }}

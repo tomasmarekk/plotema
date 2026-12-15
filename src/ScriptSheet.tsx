@@ -59,6 +59,7 @@ type Sheet = {
   scene: Scene
   index: number
   active: boolean
+  visit?: number
   activate: Activate
   cast: Map<string, Character>
   header?: ReactNode
@@ -79,6 +80,7 @@ export const ScriptSheet = memo(function ScriptSheet({
   scene,
   index,
   active,
+  visit,
   activate,
   cast,
   header,
@@ -102,13 +104,18 @@ export const ScriptSheet = memo(function ScriptSheet({
               {t("scene")} {sceneLabel(scene, index)}
             </span>
             <span className="spacer" />
-            <Button size="sm" variant="ghost" className="flow-edit" onPress={() => activate(index)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="flow-edit"
+              onPress={() => activate(index, undefined, visit)}
+            >
               <Pencil size={12} />
               {t("swActivate")}
             </Button>
           </div>
           <h1>
-            <Button variant="ghost" className="scene-title" onPress={() => activate(index)}>
+            <Button variant="ghost" className="scene-title" onPress={() => activate(index, undefined, visit)}>
               {scene.title}
             </Button>
           </h1>
@@ -135,7 +142,7 @@ export const ScriptSheet = memo(function ScriptSheet({
             label={t("heading") + " · " + scene.title}
             value={scene.heading}
             placeholder={t("heading")}
-            focus={() => activate(index)}
+            focus={() => activate(index, undefined, visit)}
             change={() => {}}
           />
         )}
@@ -157,7 +164,7 @@ export const ScriptSheet = memo(function ScriptSheet({
                       variant="ghost"
                       size="sm"
                       className="speaker"
-                      onPress={() => activate(index, blocks[cue].id)}
+                      onPress={() => activate(index, blocks[cue].id, visit)}
                     >
                       <span
                         style={{
@@ -172,12 +179,12 @@ export const ScriptSheet = memo(function ScriptSheet({
                   )}
                   <WritingArea
                     key="entry"
-                    id={"b-" + b.id}
+                    id={visit === undefined ? "b-" + b.id : undefined}
                     label={t(b.kind) + " " + (i + 1) + " · " + scene.title}
                     value={b.text}
                     placeholder={t(b.kind === "action" ? "write" : b.kind)}
                     emphasis={b.emphasis ?? []}
-                    focus={() => activate(index, b.id)}
+                    focus={() => activate(index, b.id, visit)}
                     change={() => {}}
                   />
                 </div>
@@ -190,10 +197,10 @@ export const ScriptSheet = memo(function ScriptSheet({
       </div>
       {active ? (
         tail
-      ) : (
+      ) : visit !== undefined ? null : (
         <div className="flow-boundary row">
           {scene.choices.length > 0 ? (
-            <Button size="sm" variant="ghost" onPress={() => activate(index)}>
+            <Button size="sm" variant="ghost" onPress={() => activate(index, undefined, visit)}>
               <GitFork size={13} />
               {t("choices")} · {scene.choices.length}
             </Button>

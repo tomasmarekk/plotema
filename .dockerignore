@@ -405,6 +405,7 @@
 !src/PastePreview.tsx
 !src/PasteScript.tsx
 !src/PathChoices.tsx
+!src/PathDesk.tsx
 !src/PayoffEditor.tsx
 !src/PictureStrip.tsx
 !src/PlanOptions.tsx
@@ -449,6 +450,7 @@
 !src/ScriptEditions.tsx
 !src/ScriptEmphasis.tsx
 !src/ScriptFlow.tsx
+!src/ScriptPath.tsx
 !src/ScriptRows.tsx
 !src/ScriptSheet.tsx
 !src/SessionBuilder.tsx
@@ -671,6 +673,8 @@
 !src/script-flow.css
 !src/script-path.css
 !src/scriptFlowModel.ts
+!src/scriptPath.css
+!src/scriptPathModel.ts
 !src/scriptPlace.ts
 !src/session-recovery.css
 !src/sessionAudio.css
@@ -709,6 +713,7 @@
 !src/useNavigation.ts
 !src/usePassage.ts
 !src/useReviews.ts
+!src/useScriptPath.ts
 !src/useTypewriter.ts
 !src/useViewSets.ts
 !src/useWorkspace.ts
@@ -875,6 +880,8 @@
 !tests/screenplaySetup.test.mjs
 !tests/scriptFlow.spec.ts
 !tests/scriptFlow.test.mjs
+!tests/scriptPath.spec.ts
+!tests/scriptPath.test.mjs
 !tests/scriptPlace.spec.ts
 !tests/scriptPlace.test.mjs
 !tests/sessionRecovery.spec.ts

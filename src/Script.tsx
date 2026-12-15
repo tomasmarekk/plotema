@@ -12,6 +12,8 @@ import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
 import { useContext, useLayoutEffect, useRef } from "react"
 import { ScriptSheet, sceneStories } from "./ScriptSheet"
+import { PathBoundary, PathDialog } from "./ScriptPath"
+import type { PathControls } from "./useScriptPath"
 import { ScriptFlow, FlowBar, FlowMenu } from "./ScriptFlow"
 import { readingOrder, relevantLine, type ReadingControls } from "./collectionModel"
 import { flowScope, type ScriptView } from "./scriptFlowModel"
@@ -170,6 +172,8 @@ export function Script({
   writing,
   typewriter,
   collections,
+  path: route,
+  beginPath,
   view,
   setView,
   cuts,
@@ -180,6 +184,8 @@ export function Script({
   writing: string
   typewriter: Preferences["typewriter"]
   collections: ReadingControls
+  path?: PathControls
+  beginPath: () => void
   view: ScriptView
   setView: (v: ScriptView) => void
   cuts: CutEditor
@@ -208,11 +214,12 @@ export function Script({
     [project.storylines, project.locations],
   )
   const { reading } = collections
-  const sequence = useMemo(
+  const selectedOrder = useMemo(
     () => (reading ? readingOrder(project.scenes, reading) : undefined),
     [reading, project.scenes],
   )
-  const position = sequence ? sequence.indexOf(index) : index
+  const sequence = route?.sequence ?? selectedOrder
+  const position = route?.position ?? (sequence ? sequence.indexOf(index) : index)
   const continuous = !!sequence || view !== "scene"
   const scope = sequence ? { start: 0, end: sequence.length } : flowScope(project, index, view)
   const root = useRef<HTMLElement>(null)
@@ -376,7 +383,8 @@ export function Script({
     if (next < scope.start || next >= scope.end) return false
     const to = project.scenes[sequence?.[next] ?? next]
     const id = atEnd ? (to.blocks.at(-1)?.id ?? "") : ""
-    go(to.id, id)
+    if (route) route.visit(route.present[next].at, id)
+    else go(to.id, id)
     returnTo(id, atEnd ? "end" : "start")
     return true
   }
@@ -494,7 +502,9 @@ export function Script({
           )}
           <span className="spacer" />
           <ReviewMark kind="scene" id={scene.id} />
-          {!passage.range && !continuous && <FlowMenu view={view} set={setView} open={collections.open} />}
+          {!passage.range && !continuous && (
+            <FlowMenu view={view} set={setView} open={collections.open} beginPath={beginPath} />
+          )}
           {!passage.range && assist.menu}
           <Menu
             label={t("sceneMenu")}
@@ -812,6 +822,7 @@ export function Script({
       }}
     >
       <PassageDialog p={passage} />
+      {route && route.desk !== undefined && <PathDialog project={project} controls={route} edit={choice} />}
       {assist.overlay}
       {dual.dialog}
       {passage.range ? (
@@ -923,17 +934,25 @@ export function Script({
       )}
       {continuous && !passage.range && (
         <FlowBar
-          {...{ project, index, position, scope, view, collections }}
+          {...{ project, index, position, scope, view, collections, beginPath, route }}
           set={setView}
           step={step}
           back={back}
         />
       )}
-      <ScriptFlow {...{ project, sequence, scope, view, go }} index={position}>
+      <ScriptFlow
+        {...{ project, sequence, scope, view }}
+        visits={route?.present}
+        go={(id, block, visit) => {
+          if (route && visit !== undefined) route.visit(visit, block)
+          else go(id, block)
+        }}
+        index={position}
+      >
         {(n, activate) => {
           const i = sequence?.[n] ?? n
           const page = project.scenes[i]
-          const skipped = sequence && n > 0 ? i - sequence[n - 1] - 1 : 0
+          const skipped = !route && sequence && n > 0 ? i - sequence[n - 1] - 1 : 0
           const context = reading && !reading.ids.has(page.id)
           return (
             <>
@@ -951,10 +970,12 @@ export function Script({
                 scene={page}
                 filter={context ? undefined : reading?.settings}
                 index={i}
-                active={i === index}
+                active={n === position}
+                visit={route?.present[n].at}
                 {...{ cast, activate, links }}
-                {...(i === index ? manuscript : {})}
+                {...(n === position ? manuscript : {})}
               />
+              {route && <PathBoundary project={project} controls={route} item={route.present[n]} />}
             </>
           )
         }}

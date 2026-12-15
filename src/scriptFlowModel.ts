@@ -59,12 +59,13 @@ export function pageOffsets(
   start: number,
   end: number,
   heights: ReadonlyMap<string, number>,
+  visits?: readonly { at: number }[],
 ): number[] {
   const offsets = [0]
   let total = 0
   for (let i = start; i < end; i++) {
     const scene = scenes[i]
-    const measured = heights.get(scene.id)
+    const measured = heights.get(visits ? visits[i].at + "/" + scene.id : scene.id)
     total += measured && measured > 0 && Number.isFinite(measured) ? measured : sceneEstimate(scene)
     offsets.push(total)
   }

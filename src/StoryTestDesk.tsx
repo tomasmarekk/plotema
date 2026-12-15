@@ -43,6 +43,7 @@ type Props = {
   selected: string
   select: (id: string) => void
   launch: (test?: TestPlay) => void
+  write: (test: StoryTest) => void
   go: (id: string) => void
   edit: (scene: string, choice: Choice) => void
 }
@@ -125,7 +126,7 @@ function TestBadge({ result }: { result?: RunResult }) {
   )
 }
 
-export function StoryTests({ project, selected, select, launch, go, edit }: Props) {
+export function StoryTests({ project, selected, select, launch, go, edit, write }: Props) {
   const t = useT(),
     [view, switchView] = useState("qaCases"),
     [filter, pick] = useState<Key>("all"),
@@ -433,6 +434,7 @@ export function StoryTests({ project, selected, select, launch, go, edit }: Prop
                     </Button>
                   </div>
                   <TestPath
+                    write={() => write(current)}
                     test={current}
                     result={results.get(current.testId)}
                     index={index}

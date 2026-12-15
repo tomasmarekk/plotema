@@ -10,9 +10,13 @@ import {
   LibraryBig,
   X,
   GalleryHorizontal,
+  Route,
   Check,
 } from "lucide-react"
 import { Button } from "@heroui/react"
+import { PathButton } from "./ScriptPath"
+import type { PathControls } from "./useScriptPath"
+import type { Visit } from "./scriptPathModel"
 import { Icon, Menu } from "./ui"
 import { useT } from "./i18n"
 import { sceneLabel, type Project } from "./model"
@@ -34,10 +38,12 @@ export function FlowMenu({
   view,
   set,
   open,
+  beginPath,
 }: {
   view: ScriptView
   set: (view: ScriptView) => void
   open: () => void
+  beginPath: () => void
 }) {
   const t = useT()
   const Glyph = icons[view]
@@ -51,8 +57,11 @@ export function FlowMenu({
           return { id, label: t(labels[id]), icon: view === id ? <Check /> : <Icon /> }
         }),
         { id: "collections", label: t("clTitle"), icon: <LibraryBig /> },
+        { id: "fromScene", label: t("rpBegin"), icon: <Route /> },
       ]}
-      select={(id) => (id === "collections" ? open() : set(id as ScriptView))}
+      select={(id) =>
+        id === "collections" ? open() : id === "fromScene" ? beginPath() : set(id as ScriptView)
+      }
     >
       <Glyph size={15} />
       {view !== "scene" && (
@@ -72,11 +81,15 @@ export function FlowBar({
   view,
   position,
   collections,
+  beginPath,
+  route,
   set,
   step,
   back,
 }: Base & {
   collections: ReadingControls
+  beginPath: () => void
+  route?: PathControls
   position: number
   set: (view: ScriptView) => void
   step: (by: number) => void
@@ -85,8 +98,10 @@ export function FlowBar({
   const t = useT(),
     scene = project.scenes[index]
   return (
-    <div className="flow-bar row" role="group" aria-label={t("scriptOrder")}>
-      {collections.reading ? (
+    <div className="flow-bar row" role="group" aria-label={t(route ? "rpTitle" : "scriptOrder")}>
+      {route ? (
+        <PathButton controls={route} />
+      ) : collections.reading ? (
         <>
           <Button
             variant="ghost"
@@ -110,7 +125,7 @@ export function FlowBar({
           </Icon>
         </>
       ) : (
-        <FlowMenu {...{ view, set }} open={collections.open} />
+        <FlowMenu {...{ view, set, beginPath }} open={collections.open} />
       )}
       {scope.title && (
         <span className="flow-section ellipsis" title={scope.title}>
@@ -127,7 +142,8 @@ export function FlowBar({
       </Button>
       <span className="spacer" />
       <span className="flow-index">
-        {position - scope.start + 1} / {scope.end - scope.start}
+        {route ? route.at + 1 : position - scope.start + 1} /{" "}
+        {route ? route.visits.length : scope.end - scope.start}
       </span>
       <Icon label={t("previous")} run={() => step(-1)} disabled={position <= scope.start}>
         <ChevronLeft />
@@ -135,6 +151,11 @@ export function FlowBar({
       <Icon label={t("next")} run={() => step(1)} disabled={position + 1 >= scope.end}>
         <ChevronRight />
       </Icon>
+      {route && (
+        <Icon label={t("rpEnd")} run={route.end}>
+          <X />
+        </Icon>
+      )}
       {collections.reading && (
         <Icon label={t("clEnd")} run={collections.end}>
           <X />
@@ -146,55 +167,56 @@ export function FlowBar({
 
 type Window = { from: number; to: number }
 type Anchor = { element: HTMLElement; top: number }
-export type Activate = (index: number, block?: string) => void
+export type Activate = (index: number, block?: string, visit?: number) => void
 type Props = Base & {
   sequence?: number[]
-  go: (scene: string, block?: string) => void
+  visits?: Visit[]
+  go: (scene: string, block?: string, visit?: number) => void
   children: (index: number, activate: Activate) => ReactNode
 }
 
 // Keep one editing controller and the actual focused textarea mounted. The
 // window may move independently when the writer scrolls to read another scene.
-export function ScriptFlow({ project, index, view, scope, go, children, sequence }: Props) {
+export function ScriptFlow({ project, index, view, scope, go, children, sequence, visits }: Props) {
   const pane = useRef<HTMLDivElement>(null)
   const scenes = sequence ? sequence.map((i) => project.scenes[i]) : project.scenes
   const { start, end } = scope
   const continuous = !!sequence || view !== "scene"
   const heights = useRef(new Map<string, number>())
-  const cache = useRef<{ offsets: number[]; start: number; end: number; scenes: typeof scenes } | undefined>(
-    undefined,
-  )
+  const cache = useRef<
+    { offsets: number[]; start: number; end: number; scenes: typeof scenes; visits?: Visit[] } | undefined
+  >(undefined)
   const original = useRef<(Anchor & { scroll: number }) | null>(null)
   const bottom = useRef<number | null>(null)
   const switchAt = useRef<Anchor | null>(null)
-  const layout = useRef<{ scene: string; index: number; view: ScriptView | "collection" } | undefined>(
-    undefined,
-  )
+  const layout = useRef<
+    { scene: string; index: number; view: ScriptView | "collection" | "route" } | undefined
+  >(undefined)
   const scheduled = useRef(0)
   const [range, setRange] = useState<Window>({ from: index, to: index + 1 })
-  const active = scenes[index].id
-  const offsets = continuous ? pageOffsets(scenes, start, end, heights.current) : [0, 0]
+  const active = (visits ? visits[index].at + "/" : "") + scenes[index].id
+  const offsets = continuous ? pageOffsets(scenes, start, end, heights.current, visits) : [0, 0]
   const jump = layout.current?.scene !== active || layout.current?.index !== index
   const fresh = jump && !switchAt.current
   const recent = useRef<HTMLTextAreaElement | null>(null)
   const open = useRef(go)
   const source = useRef(project.scenes)
-  const kind = sequence ? "collection" : view
-  const activate: Activate = useCallback((next, block = "") => {
+  const kind = visits ? "route" : sequence ? "collection" : view
+  const activate: Activate = useCallback((next, block = "", visit) => {
     const element = document.activeElement
     switchAt.current =
       element instanceof HTMLElement && pane.current?.contains(element)
         ? { element, top: element.getBoundingClientRect().top }
         : null
     const target = source.current[next]
-    if (target) open.current(target.id, block)
+    if (target) open.current(target.id, block, visit)
   }, [])
 
   useLayoutEffect(() => {
     const root = pane.current!
     open.current = go
     source.current = project.scenes
-    cache.current = { offsets, start, end, scenes }
+    cache.current = { offsets, start, end, scenes, visits }
     const resized = original.current
     const clicked = switchAt.current
     const endAt = bottom.current
@@ -239,22 +261,25 @@ export function ScriptFlow({ project, index, view, scope, go, children, sequence
     const root = pane.current!
     function refresh() {
       scheduled.current = 0
-      const { start, end, scenes } = cache.current!
+      const { start, end, scenes, visits } = cache.current!
       const top = root.getBoundingClientRect().top
       const parts = root.querySelectorAll<HTMLElement>("[data-flow-index]")
       let anchor: Anchor | null = null
       let resized = false
       for (const element of parts) {
-        const scene = scenes[Number(element.dataset.flowIndex)]
+        const position = Number(element.dataset.flowIndex)
+        const key = (visits ? visits[position].at + "/" : "") + scenes[position].id
         const rect = element.getBoundingClientRect()
         if (!anchor && rect.bottom > top && rect.top < top + root.clientHeight)
           anchor = { element, top: rect.top }
-        if (rect.height > 0 && heights.current.get(scene.id) !== rect.height) {
-          heights.current.set(scene.id, rect.height)
+        if (rect.height > 0 && heights.current.get(key) !== rect.height) {
+          heights.current.set(key, rect.height)
           resized = true
         }
       }
-      const offsets = resized ? pageOffsets(scenes, start, end, heights.current) : cache.current!.offsets
+      const offsets = resized
+        ? pageOffsets(scenes, start, end, heights.current, visits)
+        : cache.current!.offsets
       const pad = Math.max(550, root.clientHeight * 0.8)
       const { from, to } = visiblePages(
         offsets,
@@ -312,7 +337,7 @@ export function ScriptFlow({ project, index, view, scope, go, children, sequence
     for (const i of [...indices].sort((a, b) => a - b)) {
       gap(previous, i)
       pages.push(
-        <div data-flow-index={i} key={"scene/" + scenes[i].id}>
+        <div data-flow-index={i} key={"scene/" + (visits ? visits[i].at + "/" : "") + scenes[i].id}>
           {children(i, activate)}
         </div>,
       )

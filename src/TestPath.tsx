@@ -8,6 +8,7 @@ import {
   CirclePlay,
   Flag,
   FlaskConical,
+  FilePenLine,
   GitBranch,
   ListRestart,
   MoreHorizontal,
@@ -42,11 +43,12 @@ type Props = {
   busy: boolean
   check: () => void
   replay: (step: number) => void
+  write: () => void
   go: (scene: string) => void
   edit: (scene: string, choice: Choice) => void
   ask: (task: "qaEdit" | "qaUpdate" | "qaDelete") => void
 }
-export function TestPath({ index, test, result, busy, check, replay, go, edit, ask }: Props) {
+export function TestPath({ index, test, result, busy, check, replay, go, edit, ask, write }: Props) {
   const t = useT(),
     { route } = test,
     d = result?.first
@@ -96,6 +98,13 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
             <Play />
             {t(partial ? "qaStop" : "qaRoute")}
           </Button>
+          <Icon
+            label={t("rpEdit")}
+            disabled={busy || !test.scenes.some((id) => index.scenes.has(id))}
+            run={write}
+          >
+            <FilePenLine />
+          </Icon>
           <Menu
             label={t("more")}
             select={(key) => ask(key === "qaEdit" || key === "qaUpdate" ? key : "qaDelete")}

@@ -74,7 +74,7 @@ export function routeTo(test: StoryTest, step: number): TestPlay {
     route: { ...test.route, path: test.route.path.slice(0, Math.max(0, step)) },
   }
 }
-export function customStart({ route }: StoryTest) {
+export function customStart({ route }: Pick<StoryTest, "route">) {
   return !!(route.start || route.initial.length || Object.keys(route.initialValues).length)
 }
 

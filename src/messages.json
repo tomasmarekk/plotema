@@ -30152,15 +30152,15 @@
       "ko": "탭 순서"
     },
     "vsHint": {
-      "en": "Reorder by dragging or using the arrows. Saved on this device.",
-      "cs": "Pořadí změníte přetažením nebo šipkami. Nastavení se ukládá na tomto zařízení.",
-      "de": "Ziehe die Tabs oder nutze die Pfeile zum Sortieren. Die Reihenfolge wird auf diesem Gerät gespeichert.",
-      "es": "Arrastra las pestañas o usa las flechas para reordenarlas. El orden se guarda en este dispositivo.",
-      "fr": "Déplacez les onglets par glisser-déposer ou avec les flèches. L’ordre est enregistré sur cet appareil.",
-      "pt-BR": "Arraste as abas ou use as setas para mudar a ordem. A configuração fica salva neste dispositivo.",
-      "zh-CN": "拖动标签页或使用箭头调整顺序。设置保存在此设备上。",
-      "ja": "ドラッグまたは矢印で並べ替えます。設定はこの端末に保存されます。",
-      "ko": "드래그하거나 화살표로 순서를 바꾸세요. 설정은 이 기기에 저장됩니다."
+      "en": "Drag tabs or use the arrows. Each set remembers its panel layout on this device.",
+      "cs": "Pořadí změníte přetažením nebo šipkami. Každá sada si na tomto zařízení pamatuje rozložení panelů.",
+      "de": "Ziehe Tabs oder nutze die Pfeile. Die Panelanordnung wird pro Gruppe auf diesem Gerät gespeichert.",
+      "es": "Arrastra las pestañas o usa las flechas. Cada conjunto guarda la disposición de los paneles en este dispositivo.",
+      "fr": "Faites glisser les onglets ou utilisez les flèches. Chaque groupe conserve la disposition des panneaux sur cet appareil.",
+      "pt-BR": "Arraste as abas ou use as setas. Cada conjunto salva a disposição dos painéis neste dispositivo.",
+      "zh-CN": "拖动标签页或使用箭头调整顺序。每组标签页的面板布局均保存在此设备上。",
+      "ja": "ドラッグまたは矢印で並べ替えます。パネル配置はタブセットごとにこの端末に保存されます。",
+      "ko": "탭을 끌거나 화살표로 순서를 바꾸세요. 세트별 패널 배치가 이 기기에 저장됩니다."
     },
     "vsSave": {
       "en": "Save and use",

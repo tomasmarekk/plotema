@@ -462,6 +462,7 @@
 !src/outline.ts
 !src/pageProof.css
 !src/pageProof.ts
+!src/panelLayout.ts
 !src/passage.css
 !src/passageModel.ts
 !src/paste.css
@@ -534,6 +535,7 @@
 !src/useNavigation.ts
 !src/usePassage.ts
 !src/useReviews.ts
+!src/useViewSets.ts
 !src/useWorkspace.ts
 !src/variables.css
 !src/viewIcons.tsx
@@ -615,6 +617,8 @@
 !tests/objectives.test.mjs
 !tests/outline.test.mjs
 !tests/pageProof.test.mjs
+!tests/panelLayout.spec.ts
+!tests/panelLayout.test.mjs
 !tests/passage.spec.ts
 !tests/passageModel.test.mjs
 !tests/paste.spec.ts

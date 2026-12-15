@@ -83,6 +83,8 @@ test("a second window cannot silently replace a saved set with an older draft", 
   const other = await page.context().newPage()
   await other.goto(page.url())
   await button(other, "The Last Signal").click()
+  await button(bar(other), "Bottom panel").click()
+  await expect(other.locator(".dock")).toHaveCount(0)
   const second = await customize(other)
   await button(second, "New tab set").click()
   await second.getByLabel("Tab set name").fill("Second")
@@ -97,6 +99,7 @@ test("a second window cannot silently replace a saved set with an older draft", 
   await button(draft, "Cancel").click()
   await expect(switcher(page)).toHaveAccessibleDescription("Second")
   await expect(tabs(page)).toHaveText(["Script"])
+  await expect(page.locator(".dock")).toHaveCount(0)
   await other.close()
 })
 
@@ -126,6 +129,12 @@ test("retains a draft when local preference storage fails and allows retry", asy
   await expect(dialog.getByRole("alert")).toContainText("Could not save")
   await expect(dialog.getByLabel("Tab set name")).toHaveValue("First read")
   expect(await state(page)).toBe(null)
+  expect(
+    await page.evaluate(
+      (k) => Object.keys(localStorage).filter((key) => key.startsWith(k + "/panels/")),
+      key,
+    ),
+  ).toEqual([key + "/panels/all"])
   await button(dialog, "Save and use").click()
   await expect(tabs(page)).toHaveText(["Characters", "Script"])
   await expect(bar(page).locator("[data-extra]")).toHaveAccessibleDescription("Open outside this set")

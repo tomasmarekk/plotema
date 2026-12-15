@@ -21,7 +21,9 @@ import {
   BookmarkPlus,
   Command,
 } from "lucide-react"
-import { ViewBar, useViewSets } from "./ViewBar"
+import { ViewBar } from "./ViewBar"
+import { useViewSets } from "./useViewSets"
+import type { Dock } from "./panelLayout"
 import { viewTabs } from "./viewIcons"
 import { destinations, isPage, type Target, type Visit, type Destination } from "./navigation"
 import { useTrail, useBookmarks, VisibleRecord } from "./useNavigation"
@@ -206,30 +208,6 @@ type Props = {
   open: (p: Project | null) => void
   settings: Omit<ComponentProps<typeof Settings>, "close">
 }
-type Dock = "map" | "dialogue" | "issues" | "flags"
-const defaults = () => ({
-  left: innerWidth > 740,
-  right: innerWidth > 1060,
-  bottom: innerHeight > 725 && innerWidth > 1000,
-  l: 246,
-  r: 270,
-  reviewsWidth: 360,
-  referenceWidth: 462,
-  referenceHeight: 0,
-  stacked: false,
-  h: Math.min(286, Math.round(innerHeight * 0.286)),
-  dock: "map" as Dock,
-})
-function loadLayout() {
-  try {
-    return { ...defaults(), ...JSON.parse(localStorage.getItem("layout") ?? "{}") } as ReturnType<
-      typeof defaults
-    >
-  } catch {
-    return defaults()
-  }
-}
-
 const ProjectAccessDialog = lazy(() =>
   import("./ProjectAccessDialog").then((m) => ({ default: m.ProjectAccessDialog })),
 )
@@ -334,7 +312,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [groupId, selectGroup] = useState("")
   const editOutline = (data: OutlineDialog) => setDialog({ kind: "outline", data })
   const sets = useViewSets(settings.user?.username)
-  const [layout, setLayout] = useState(loadLayout)
+  const { layout, configure } = sets
   const [references, setReferences] = useState(emptyReferences)
   const referenceScroll = useRef(new Map<string, number>())
   const selectedRef = references.tabs.find((tab) => tabKey(tab) === references.selected)
@@ -351,8 +329,6 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     setReferences((prev) => ({ ...prev, shown: false }))
   }
   const { left, right, bottom, l, r, h, dock } = layout
-  const configure = (patch: Partial<typeof layout>) => setLayout((prev) => ({ ...prev, ...patch }))
-  useEffect(() => localStorage.setItem("layout", JSON.stringify(layout)), [layout])
   const [focused, focus] = useState(false),
     [playing, play] = useState<string | Reproduction | { start: string; test?: TestPlay }>()
   const [testFocus, focusTest] = useState({ id: "", serial: 0 })
@@ -666,7 +642,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         setPage("script")
         break
       case "reset":
-        setLayout(defaults())
+        sets.reset()
         hideReferences()
         setPage("script")
         break
@@ -1246,7 +1222,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   )
   const showBottom = bottom && !focused && page === "script" && !(split && stacked)
   const words = scene.blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0)
-  const report = issue || error
+  const report = issue || error || (sets.unavailable && { code: "vsLocal" })
   const canMerge = (error as { code?: string })?.code === "conflict" && project.revision > 0
   const item = (id: Key, icon?: React.ReactNode, disabled = false): Item => ({
     id,

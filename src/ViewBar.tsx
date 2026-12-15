@@ -9,12 +9,13 @@ import {
   PanelsTopLeft,
   SlidersHorizontal,
 } from "lucide-react"
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { useContext, useId, useLayoutEffect, useRef, useState } from "react"
 import { Language, useT, type Translate } from "./i18n"
 import { type Page } from "./model"
 import { Icon, Menu, type Item } from "./ui"
 import { viewIcons, viewTabs } from "./viewIcons"
-import { builtins, parseViewSets, viewSetKey, tabsFor, visibleTabs, type ViewSets } from "./viewSets"
+import type { useViewSets } from "./useViewSets"
+import { builtins, tabsFor, visibleTabs, type ViewSets } from "./viewSets"
 import { tabPages } from "./tabPages"
 import "./viewSets.css"
 
@@ -27,39 +28,6 @@ export function setName(t: Translate, model: ViewSets, id: string) {
     : t(preset === "all" ? "vsAll" : preset)
 }
 
-function readSets(key: string) {
-  try {
-    return parseViewSets(localStorage.getItem(key))
-  } catch {
-    return parseViewSets(null)
-  }
-}
-
-export function useViewSets(username?: string) {
-  const key = viewSetKey(username)
-  const [model, setModel] = useState(() => readSets(key))
-  useEffect(() => {
-    function sync(event: StorageEvent) {
-      if (event.key === key || event.key === null) setModel(readSets(key))
-    }
-    window.addEventListener("storage", sync)
-    return () => window.removeEventListener("storage", sync)
-  }, [key])
-  function save(next: ViewSets, base = model) {
-    try {
-      const current = parseViewSets(localStorage.getItem(key))
-      if (JSON.stringify(current) !== JSON.stringify(base)) {
-        setModel(current)
-        return "vsStale" as const
-      }
-      localStorage.setItem(key, JSON.stringify(next))
-      setModel(next)
-    } catch {
-      return "vsLocal" as const
-    }
-  }
-  return { model, save }
-}
 type Settings = ReturnType<typeof useViewSets>
 
 function SwitchSet({

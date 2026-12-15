@@ -206,15 +206,13 @@ test("compact headings and bracketed directions keep their punctuation", () => {
 test("moving between dialogue lines and scenes reuses spelling but refreshes local priorities", () => {
   const suggest = suggestionCache()
   const characters = Array.from({ length: 36 }, (_, i) => ({ id: "cast" + i, name: "Rae " + i }))
-  const blocks = characters
-    .slice(23, 26)
-    .map((c, i) => ({
-      id: "line" + i,
-      kind: "dialogue",
-      speaker: "cast0",
-      meta: { listener: c.id },
-      text: "Ra",
-    }))
+  const blocks = characters.slice(23, 26).map((c, i) => ({
+    id: "line" + i,
+    kind: "dialogue",
+    speaker: "cast0",
+    meta: { listener: c.id },
+    text: "Ra",
+  }))
   const make = (id, person) => ({
     id,
     heading: "INT. STATION - DAY",
@@ -246,6 +244,23 @@ test("moving between dialogue lines and scenes reuses spelling but refreshes loc
   assert.ok(
     suggest(update, edited, { ...edited.blocks[0], text: "Fer" }, 3).some((r) => r.insert === "Ferry Plaza"),
   )
+})
+
+test("switching between directions and dialogue keeps names available and excludes only the active source", () => {
+  const suggest = suggestionCache()
+  const run = (kind, marked) => complete(kind, marked, { suggest })
+  for (const kind of ["dialogue", "parenthetical", "action", "parenthetical"]) {
+    assert.equal(run(kind, "Ra|")[0].insert, "Rae Stone")
+    assert.equal(!!match(run(kind, "in a wh|"), "in a whisper"), kind === "parenthetical")
+  }
+  assert.equal(run("transition", "wi|")[0].insert, "WIPE TO:")
+  assert.equal(run("heading", "INT. Fer|")[0].insert, "Ferry House")
+  const [first, other] = script.scenes
+  const scene = { ...first, blocks: [{ id: "start", kind: "parenthetical", text: "under her breath" }] }
+  const project = { ...script, scenes: [scene, other] }
+  const rows = suggest(project, scene, scene.blocks[0], 5)
+  assert.ok(!rows.some((s) => s.insert === "under her breath"))
+  assert.ok(match(run("parenthetical", "in a wh|"), "in a whisper"))
 })
 
 test("partial tokens, invalid cursor offsets and split surrogate pairs cannot be completed", () => {

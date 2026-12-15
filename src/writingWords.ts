@@ -75,7 +75,11 @@ export function aliasNames(value = "") {
 
 // These are author-facing spellings only. Do not extract dialogue, action,
 // notes, file names, performer information or translated text.
-export function writingWords(project: Project, skip?: { scene: string; line?: string }) {
+export function writingWords(
+  project: Project,
+  skip?: { scene: string; line?: string },
+  scope: "all" | "prose" | "heading" | "directions" = "all",
+) {
   const words = new Map<string, WritingWord>()
   function add(kind: WritingKind, text: string | undefined, source: Key, detail?: string) {
     if (!text) return
@@ -88,56 +92,64 @@ export function writingWords(project: Project, skip?: { scene: string; line?: st
     } else if (valid(text, 512))
       words.set(key, { kind, text, source, detail, count: source === "wcDefault" ? 0 : 1 })
   }
-  for (const c of project.characters) add("phrase", c.name, "character")
-  for (const loc of project.locations ?? []) add("place", loc.name, "location")
-  for (const w of project.world?.entries ?? []) add("phrase", w.name, "worldEntry")
-  for (const item of project.elements ?? []) add("phrase", item.name, "beElement")
-  for (const term of project.glossary ?? []) add("phrase", term.source, "locGlossary")
-  let aliases = 0
-  for (const c of project.characters) {
-    if (aliases >= 20000) break
-    for (const a of aliasNames(c.profile?.aliases)) {
-      add("phrase", a, "character", c.name)
-      aliases++
+  if (scope === "all" || scope === "prose") {
+    for (const c of project.characters) add("phrase", c.name, "character")
+    for (const w of project.world?.entries ?? []) add("phrase", w.name, "worldEntry")
+    for (const item of project.elements ?? []) add("phrase", item.name, "beElement")
+    for (const term of project.glossary ?? []) add("phrase", term.source, "locGlossary")
+    let aliases = 0
+    for (const c of project.characters) {
+      if (aliases >= 20000) break
+      for (const a of aliasNames(c.profile?.aliases)) {
+        add("phrase", a, "character", c.name)
+        aliases++
+      }
+    }
+    for (const w of project.world?.entries ?? []) {
+      if (aliases >= 20000) break
+      for (const a of aliasNames(w.aliases)) {
+        add("phrase", a, "worldEntry", w.name)
+        aliases++
+      }
     }
   }
-  for (const w of project.world?.entries ?? []) {
-    if (aliases >= 20000) break
-    for (const a of aliasNames(w.aliases)) {
-      add("phrase", a, "worldEntry", w.name)
-      aliases++
-    }
-  }
+  if (scope !== "directions") for (const loc of project.locations ?? []) add("place", loc.name, "location")
   for (const scene of project.scenes) {
     if (scene.omitted) continue
     const here = skip?.scene === scene.id
-    if (scene.heading && (!here || skip.line) && scene.heading.length <= 1024) {
+    if (scope !== "directions" && scene.heading && (!here || skip.line) && scene.heading.length <= 1024) {
       const { title, intro, place, time } = headingParts(scene.heading)
-      add("heading", title, "wcScript")
-      add("intro", intro, "wcScript")
       add("place", place, "wcScript")
-      add("time", time, "wcScript")
+      if (scope !== "prose") {
+        add("heading", title, "wcScript")
+        add("intro", intro, "wcScript")
+        add("time", time, "wcScript")
+      }
     }
+    if (scope === "heading" || scope === "prose") continue
     for (const b of scene.blocks) {
       if (here && b.id === skip.line) continue
       if (b.kind === "transition" || b.kind === "parenthetical") add(b.kind, b.text, "wcScript")
     }
   }
-  for (const intro of ["INT.", "EXT.", "INT./EXT.", "I/E.", "EST."]) add("intro", intro, "wcDefault")
-  for (const time of [
-    "DAY",
-    "NIGHT",
-    "CONTINUOUS",
-    "LATER",
-    "MORNING",
-    "EVENING",
-    "DAWN",
-    "DUSK",
-    "SAME TIME",
-  ])
-    add("time", time, "wcDefault")
-  for (const text of ["CUT TO:", "FADE IN:", "FADE OUT.", "DISSOLVE TO:", "MATCH CUT TO:", "SMASH CUT TO:"])
-    add("transition", text, "wcDefault")
+  if (scope === "all" || scope === "heading") {
+    for (const intro of ["INT.", "EXT.", "INT./EXT.", "I/E.", "EST."]) add("intro", intro, "wcDefault")
+    for (const time of [
+      "DAY",
+      "NIGHT",
+      "CONTINUOUS",
+      "LATER",
+      "MORNING",
+      "EVENING",
+      "DAWN",
+      "DUSK",
+      "SAME TIME",
+    ])
+      add("time", time, "wcDefault")
+  }
+  if (scope === "all" || scope === "directions")
+    for (const text of ["CUT TO:", "FADE IN:", "FADE OUT.", "DISSOLVE TO:", "MATCH CUT TO:", "SMASH CUT TO:"])
+      add("transition", text, "wcDefault")
   return [...words.values()]
 }
 
@@ -160,29 +172,10 @@ export function sameVocabulary(a: Project, b: Project, scene?: Scene, active?: s
   return a.scenes.every((prior, i) => {
     const next = b.scenes[i]
     if (next === prior) return true
-    if (!scene) {
-      // Prose isn't a word source. Typing, splitting or moving it can
-      // change the row count without changing any learned spelling.
-      if (next.id !== prior.id || next.omitted !== prior.omitted || prior.heading !== next.heading)
-        return false
-      if (prior.blocks === next.blocks) return true
-      let i = 0
-      for (const b of next.blocks) {
-        if (b.kind !== "transition" && b.kind !== "parenthetical") continue
-        while (
-          i < prior.blocks.length &&
-          prior.blocks[i].kind !== "transition" &&
-          prior.blocks[i].kind !== "parenthetical"
-        )
-          i++
-        const old = prior.blocks[i++]
-        if (old?.kind !== b.kind || old.text !== b.text) return false
-      }
-      for (; i < prior.blocks.length; i++) {
-        if (prior.blocks[i].kind === "transition" || prior.blocks[i].kind === "parenthetical") return false
-      }
-      return true
-    }
+    // The prose index uses names and places, including heading locations.
+    // No other block text contributes to it.
+    if (!scene)
+      return next.id === prior.id && next.omitted === prior.omitted && prior.heading === next.heading
     if (
       next !== scene ||
       prior.id !== scene.id ||

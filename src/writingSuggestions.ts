@@ -55,8 +55,9 @@ function localTerms(project: Project, scene: Scene, active?: Block) {
 }
 
 function dictionary(project: Project, scene?: Scene, line?: Block) {
+  const scope = !scene ? "prose" : line ? "directions" : "heading"
   const words = vocabulary(
-    writingWords(project, scene && { scene: scene.id, line: line?.id }),
+    writingWords(project, scene && { scene: scene.id, line: line?.id }, scope),
     project.writingTerms ?? [],
   )
   const named = new Map<string, Candidate[]>()
@@ -68,7 +69,8 @@ function dictionary(project: Project, scene?: Scene, line?: Block) {
   }
   for (const word of words) {
     if (word.term?.hidden) continue
-    if (!scene && word.kind !== "phrase" && word.kind !== "place") continue
+    if (scope === "prose" && word.kind !== "phrase" && word.kind !== "place") continue
+    if (scope === "directions" && word.kind !== "transition" && word.kind !== "parenthetical") continue
     const folded = normalize(
       word.kind === "parenthetical" ? word.text.replace(/^\((.*)\)$/u, "$1") : word.text,
     )
@@ -172,8 +174,11 @@ function spans(before: string, field: WritingField, tail: string, manual: boolea
 }
 
 export function suggestionCache() {
-  let last: { project: Project; excluded?: string; entries: ReturnType<typeof dictionary> } | undefined
-  let context: { scene: Scene; line?: Block; preferred: ReturnType<typeof priorities> } | undefined
+  type Index = ReturnType<typeof dictionary>
+  let prose: { project: Project; entries: Index } | undefined
+  let fieldIndex: { project: Project; scene: string; line?: string; entries: Index } | undefined
+  let context:
+    { scene: Scene; line?: Block; index: Index; preferred: ReturnType<typeof priorities> } | undefined
   return function suggest(
     project: Project,
     scene: Scene,
@@ -190,15 +195,25 @@ export function suggestionCache() {
     if (!manual && (!before || /\s$/u.test(before))) return []
     const ranges = spans(before, field, tail, manual)
     if (!ranges.length) return []
-    const prose = line && (field === "action" || field === "dialogue")
-    const source = prose ? undefined : scene
-    const excluded = source && source.id + "/" + (line?.id ?? "")
-    if (!last || last.excluded !== excluded || !sameVocabulary(last.project, project, source, line?.id)) {
-      last = { project, excluded, entries: dictionary(project, source, line) }
-      context = undefined
-    } else last.project = project
-    if (!context || context.scene !== scene || context.line !== line)
-      context = { scene, line, preferred: priorities(last.entries, project, scene, line) }
+    // A direction may contain names. Reuse the prose index across the
+    // dialogue and its parentheticals, excluding only the current direction.
+    const needsNames = field !== "heading" && field !== "transition"
+    if (needsNames && (!prose || !sameVocabulary(prose.project, project))) {
+      prose = { project, entries: dictionary(project) }
+    } else if (needsNames && prose) prose.project = project
+    if (field !== "dialogue" && field !== "action") {
+      if (
+        !fieldIndex ||
+        fieldIndex.scene !== scene.id ||
+        fieldIndex.line !== line?.id ||
+        !sameVocabulary(fieldIndex.project, project, scene, line?.id)
+      ) {
+        fieldIndex = { project, scene: scene.id, line: line?.id, entries: dictionary(project, scene, line) }
+      } else fieldIndex.project = project
+    }
+    const index = needsNames ? prose!.entries : fieldIndex!.entries
+    if (!context || context.index !== index || context.scene !== scene || context.line !== line)
+      context = { scene, line, index, preferred: priorities(index, project, scene, line) }
     const matches = new Map<string, WritingSuggestion & { score: number }>()
     for (const { start, kind, bias } of ranges) {
       const prefix = before.slice(start)
@@ -206,10 +221,9 @@ export function suggestionCache() {
       const query = normalize(wrapped ? prefix.slice(1) : prefix)
       const brief = !manual && query.length < (ideograph.test(query) ? 1 : 2)
       if (prefix && !query) continue
-      const exactRows = last.entries.buckets.get(kind + "=" + query)
-      const normal = brief
-        ? undefined
-        : last.entries.buckets.get(query ? kind + "/" + query.slice(0, 2) : kind)
+      const { buckets } = kind === "parenthetical" ? fieldIndex!.entries : index
+      const exactRows = buckets.get(kind + "=" + query)
+      const normal = brief ? undefined : buckets.get(query ? kind + "/" + query.slice(0, 2) : kind)
       if (!normal && !exactRows) continue
       for (const bucket of [exactRows, context.preferred.get(kind), normal]) {
         if (!bucket) continue

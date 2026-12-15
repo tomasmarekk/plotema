@@ -230,6 +230,18 @@ test("duplicate checks use exact category and spelling, and allow edits at the p
   )
 })
 
+test("each editor index agrees with the corresponding entries in the full vocabulary", () => {
+  const base = project()
+  for (const [scope, kinds, skip] of [
+    ["prose", ["phrase", "place"], undefined],
+    ["heading", ["heading", "intro", "place", "time"], { scene: "jetty" }],
+    ["directions", ["transition", "parenthetical"], { scene: "jetty", line: "aside" }],
+  ]) {
+    const expected = writingWords(base, skip).filter((word) => kinds.includes(word.kind))
+    assert.deepEqual(writingWords(base, skip, scope), expected)
+  }
+})
+
 test("reusing a dictionary during typing is safe only while the edited source is excluded", () => {
   const base = project()
   const [scene, ...others] = base.scenes

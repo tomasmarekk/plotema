@@ -14,6 +14,7 @@ use crate::{
     storyboard::Shot,
     timing::Timing,
     world::World,
+    writing_terms::WritingTerm,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -48,6 +49,12 @@ pub struct Project {
     pub objectives: Option<Vec<Objective>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glossary: Option<Vec<Term>>,
+    #[serde(
+        default,
+        deserialize_with = "crate::writing_terms::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub writing_terms: Option<Vec<WritingTerm>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub facts: Option<Vec<Fact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -483,6 +490,7 @@ impl Project {
         }
         self.validate_objectives(&speakers, &scenes)?;
         self.validate_glossary()?;
+        self.validate_writing_terms()?;
         self.validate_facts(&speakers)?;
         self.validate_breakdown()?;
         if self.encoded()?.len() > MAX_BYTES {

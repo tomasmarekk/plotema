@@ -3,7 +3,7 @@
 use super::{Invalid, Project, Result, Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) const COLLECTIONS: [&str; 15] = [
+pub(super) const COLLECTIONS: [&str; 16] = [
     "characters",
     "storylines",
     "locations",
@@ -11,6 +11,7 @@ pub(super) const COLLECTIONS: [&str; 15] = [
     "relationships",
     "objectives",
     "glossary",
+    "writingTerms",
     "facts",
     "elements",
     "breakdown",

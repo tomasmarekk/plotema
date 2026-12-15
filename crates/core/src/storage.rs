@@ -100,9 +100,17 @@ impl Store {
     pub fn review_project(&self, id: &str) -> Result<Value> {
         let tx = self.begin("get")?;
         self.require_unmanaged()?;
-        let project = self.snapshot(id, None, true)?;
+        let project = self.active_snapshot(id, true)?;
         tx.commit()?;
         Ok(json!(project))
+    }
+
+    pub(super) fn active_snapshot(&self, id: &str, reviewer: bool) -> Result<Project> {
+        let mut project = self.snapshot(id, None, true)?;
+        if reviewer {
+            project.writing_terms = None;
+        }
+        Ok(project)
     }
 
     pub(super) fn snapshot(

@@ -44,6 +44,7 @@ mod storyboard;
 mod timing;
 mod views;
 mod world;
+mod writing_terms;
 
 pub use access::{Account, Role};
 use model::Project;

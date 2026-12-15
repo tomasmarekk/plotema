@@ -536,9 +536,8 @@ impl Store {
         match action {
             "openProject" => {
                 let request: Id = parse(payload)?;
-                return Ok(
-                    json!({"project":self.snapshot(&request.id,None,true)?,"access":access}),
-                );
+                let project = self.active_snapshot(&request.id, access == Access::Reviewer)?;
+                return Ok(json!({"project":project,"access":access}));
             }
             "projectAccess" if access == Access::Owner => {
                 let request: Id = parse(payload)?;
@@ -562,7 +561,7 @@ impl Store {
                 if payload.as_object().is_none_or(|fields| fields.len() != 1) {
                     return Err(Forbidden);
                 }
-                return Ok(json!(self.snapshot(id, None, true)?));
+                return Ok(json!(self.active_snapshot(id, true)?));
             }
             "get" | "restore" | "history" | "checkpointCreate" | "lineHistory" | "restoreText"
                 if access != Access::Reviewer => {}

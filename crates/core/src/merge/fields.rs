@@ -19,6 +19,7 @@ fn natural_text(ctx: &Context, path: &[String]) -> bool {
     }
     if path.len() == 2 && path[0] == "titlePage"
         || path.len() == 3 && path[0] == "glossary" && matches!(last.as_str(), "source" | "target")
+        || path.len() == 3 && path[0] == "writingTerms" && last == "shortcut"
         || path.len() == 3 && path[0] == "elements" && matches!(last.as_str(), "category" | "owner")
     {
         return true;
@@ -164,6 +165,14 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     }
     if latest == base {
         return Ok(local.cloned());
+    }
+    // Suppression is for one exact spelling. A concurrent rename or shortcut
+    // must not silently become part of a newly hidden suggestion.
+    if path.len() == 2 && path[0] == "writingTerms" {
+        let hidden = |row: Option<&Value>| row.is_some_and(|v| v["hidden"] == true);
+        if hidden(local) != hidden(latest) {
+            return decide(ctx, path, sides, "value");
+        }
     }
     // Shot order and panel durations form a single edit. Concurrent cuts
     // (including removal of all shots) require an explicit choice per scene.

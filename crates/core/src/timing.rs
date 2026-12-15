@@ -19,7 +19,7 @@ const LIMIT: &str = "Subtitle export exceeds 16 MiB";
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Timing {
     #[serde(skip_serializing_if = "Option::is_none")]
-    duration_ms: Option<i64>,
+    pub(super) duration_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     gap_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]

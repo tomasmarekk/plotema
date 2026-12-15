@@ -51,15 +51,9 @@ async fn call(
     Ok(response)
 }
 
-// Only write a file explicitly chosen in the OS dialog. The webview never supplies a path.
-#[tauri::command]
-async fn download(
-    app: tauri::AppHandle,
-    filename: String,
-    content: String,
-) -> Result<bool, Failure> {
-    if filename.contains(['/', '\\', ':'])
-        || ![
+fn supported_download(filename: &str) -> bool {
+    !filename.contains(['/', '\\', ':'])
+        && [
             ".json",
             ".fountain",
             ".csv",
@@ -70,10 +64,20 @@ async fn download(
             ".pdf",
             ".srt",
             ".vtt",
+            ".xlf",
         ]
         .iter()
         .any(|e| filename.ends_with(e))
-    {
+}
+
+// Only write a file explicitly chosen in the OS dialog. The webview never supplies a path.
+#[tauri::command]
+async fn download(
+    app: tauri::AppHandle,
+    filename: String,
+    content: String,
+) -> Result<bool, Failure> {
+    if !supported_download(&filename) {
         return Err(storage("Invalid filename"));
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -122,4 +126,18 @@ fn main() {
         .invoke_handler(tauri::generate_handler![call, download])
         .run(tauri::generate_context!())
         .expect("Plotema could not start");
+}
+
+#[test]
+fn xliff_downloads_use_the_same_filename_restrictions_as_other_text_formats() {
+    assert!(supported_download("Night train.pt-BR.xlf"));
+    assert!(supported_download("Night train.csv"));
+    for name in [
+        "../night.xlf",
+        r"C:\night.xlf",
+        "night.xlf.exe",
+        "night.xml",
+    ] {
+        assert!(!supported_download(name));
+    }
 }

@@ -78,6 +78,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
 | `worldCsv` | `project`, optional `ids` array of world entry IDs | UTF-8 spreadsheet of selected world entries |
 | `translations` | `project`, `text` containing a returned locale CSV | Read-only preview with `locale` and ordered `rows` |
+| `localizationCheck` | `project`, `locale`, optional `units`, `maxDialogue`, `maxChoice` and `maxReadingSpeed` | Quality issues, glossary matches, number checked and truncation flag |
+| `xliffExport` | `project`, `source`, `locale`, `context`, `includePrivate`, optional `units` | UTF-8 XLIFF 2.0 text |
+| `xliffPreview` | `project`, `locale`, `text` | Read-only translation preview with source and target languages |
 | `putAsset` | `mime`, `base64` | Immutable file metadata with `hash`, `mime` and decoded `bytes` |
 | `getAsset` | `hash` | Verified file content with `mime` and `base64` |
 
@@ -709,7 +712,7 @@ The two screenplay formats use editorial notes for branches. Import links scenes
 
 For a contiguous range without production numbers in Fountain or FDX, pass a valid project containing just those scenes and set `firstSceneNumber` to the original starting ordinal, an integer from 1 through 10,000. For example, a value of 9 gives the first two headings [Fountain numbers](https://fountain.io/syntax/#scene-headings) `#09#` and `#10#` or [FDX paragraph attributes](https://pkg.go.dev/github.com/LaPingvino/lexington/fdx#Paragraph) `Number="09"` and `Number="10"`. This replaces an existing Fountain number at the end of the heading in the exported text. Omit the option to keep the original heading text without adding numbers.
 
-With `lineIds` present the CSV includes only those dialogue blocks, once each, in outline order. An empty array yields only a header. An unknown ID or a non-dialogue ID rejects the request. The direction field combines the immediately preceding parenthetical and the block's own direction. Supplying `locale` adds `locale`, `translation` and `translation_status` columns while preserving the original text. A blank or absent translation is marked `missing`. Choices have no translation fields in the current model.
+With `lineIds` present the CSV includes only those dialogue blocks, once each, in outline order. An empty array yields only a header. An unknown ID or a non-dialogue ID rejects the request. The direction field combines the immediately preceding parenthetical and the block's own direction. Supplying `locale` adds `locale`, `translation` and `translation_status` columns while preserving the original text. A blank or absent dialogue translation is marked `missing`. The dialogue CSV leaves choice translation cells empty. Use XLIFF to exchange translated choice labels.
 
 CSV uses UTF-8 with a byte order mark, quoted fields and CRLF record boundaries. Formula-like cells receive a leading tab to reduce [spreadsheet interpretation risks](https://owasp.org/www-community/attacks/CSV_Injection). This tab is part of the CSV data. Use JSON for exact source strings in automated pipelines.
 
@@ -732,3 +735,40 @@ CSV uses UTF-8 with a byte order mark, quoted fields and CRLF record boundaries.
 Use UTF-8 with an optional BOM and a comma delimiter. The required columns are `line_id`, `scene_id`, `type`, `speaker_id`, `text`, `locale` and `translation`. Named columns can be reordered. When present, scene title, speaker name, combined direction, listener ID and listener name must also match. Preserving these fields provides the strongest context check. Quoted cells may contain line breaks and commas. Double internal quotes. The reader reverses one protective tab when the remainder meets the exporter's guard rule.
 
 The whole preview fails for malformed records, duplicate or unrecognized headers, duplicate nonempty IDs, multiple languages, invalid locales, or files without data rows. Limits are 100,000 rows, 8 MiB per CSV and 64 KiB per translation. The server also limits the combined JSON request to 16 MiB including escaped quotes and newlines. Split large exports with `lineIds`. See [the translation tests](tests/translations.rs) for round trips and edge cases.
+
+### Translation checks and terminology
+
+The three localization commands require editor access. They operate on a supplied project without saving it. A translation unit has a stable `{kind,id}` key. Keep both fields because IDs can repeat across namespaces.
+
+| Kind | Source | Translation map |
+| --- | --- | --- |
+| `block` | Screenplay paragraph of any kind | `meta.translations` |
+| `choice` | Choice label | `translations` |
+| `objective` | Objective title | `translations` |
+| `stage` | Journal stage text | `translations` |
+
+Blank sources, including unlabeled transitions, are skipped. Omit `units` to select all sources or send a nonempty array of distinct valid keys. The checks include private journal entries. Locale comparisons ignore ASCII case. Preserve the existing key spelling when editing a target.
+
+A project may contain a `glossary` of up to 2,000 entries. Each entry requires `id`, `locale`, `source`, `target`, `alternatives`, `notes` and a boolean `caseSensitive`. Each source, target or alternative is a nonblank single line of up to 256 UTF-8 bytes. There may be up to 12 alternative forms. Notes allow up to 2,048 UTF-8 bytes. Use `[]` and `""` for empty alternatives and notes. Matching trims each term and respects the case setting for both languages. Forms must be distinct. Two spellings of a source that differ only by case can coexist in one language if both are case-sensitive. Terms merge by stable ID. JSON and revision history preserve terminology, while the runtime package and XLIFF exclude the glossary.
+
+`localizationCheck` returns `{issues,matches,checked,truncated}`. Each match identifies a source term once per unit by `{kind,id,termId}`, even before a translation exists. Latin words match at word boundaries. Chinese, Japanese and Korean text allows embedded terms. Blank targets do not produce issues. Each issue includes `kind`, `id` and `code`.
+
+| Code | Additional fields | Meaning |
+| --- | --- | --- |
+| `missingPlaceholder`, `extraPlaceholder` | `token`, `count` | Deficit or excess compared with the source, including repeated arguments |
+| `placeholderOrder` | | The same unnumbered printf arguments appear in a different order |
+| `length` | `actual`, `limit` | Translated grapheme count exceeds `maxDialogue` or `maxChoice`, each optionally 1–65,536 |
+| `speed` | `actual`, `limit` | Dialogue with an explicit duration exceeds `maxReadingSpeed`, optionally 1–100 graphemes per second. The displayed rate rounds up to two decimals. |
+| `term` | `termId` | Neither the target term nor any accepted alternative occurs in the translation |
+| `inconsistent` | `other` | Another unit with the same source and context has different final wording. The other unit's key remains available on scoped checks. |
+
+The [placeholder scanner](src/localization/placeholders.rs) recognizes common literal tokens up to 128 UTF-8 bytes, including `{name}`, `{{name}}`, `${name}`, `{0}`, `$1`, `%NAME%`, `%02d`, `%s` and `%1$s`. It ignores `%%` and permits reordering indexed arguments. Review complex formatting expressions separately. Each result list is capped at 5,000. The checker also bounds overlapping matches, repeated target scans and placeholder work. If `truncated` is true, retry smaller selections before treating a check as complete.
+
+Compare exact source text in its original context before reusing wording. A block's context includes paragraph kind, speaker, listener and direction. A dialogue line also uses the immediately preceding trimmed parenthetical. Choices compare destinations and stages compare owning objectives. An ordinary save changes inherited final translations to `review` when their source or delivery context changes. A simple move preserves approval if that context stays the same. Restoring an entire revision preserves its approvals. See [the localization tests](tests/localization.rs).
+
+### XLIFF 2.0 exchange
+
+1. Call `xliffExport` with different `source` and `locale` language tags. Set `context` to include relevant scene, speaker, listener, cue, direction, destination or objective names and wording in translator notes. Set `includePrivate` only when unpublished objectives may be shared. Both flags are required. The exporter omits internal stage titles and author notes.
+2. Keep the file, unit and segment IDs intact and edit only target text. This UTF-8 subset uses one plain-text segment per unit and excludes inline codes and DTDs. The file ID binds the project and language pair. The segment ID fingerprints source wording and context. Neither identifier authenticates the translator.
+3. Call `xliffPreview` with the current project, target `locale` and returned UTF-8 `text`. The result includes `source` language, `locale` and ordered `rows`. Each row includes the unit key, original `source` text, current `before`, proposed `after` and a `status` of `ready`, `conflict`, `stale`, `unknown`, `empty` or `unchanged`. Compare by typed identity and recheck changed context. Only an explicit reviewer decision should replace existing text.
+4. Apply selected changes as drafts against the reviewed snapshot. File state cannot approve wording. Validate the entire edited project before saving. Each XLIFF file is limited to 8 MiB and each target to 64 KiB. Allow room in the 16 MiB server request for the project and JSON escaping. See [exchange tests](tests/xliff.rs).

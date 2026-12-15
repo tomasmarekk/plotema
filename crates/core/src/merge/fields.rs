@@ -18,6 +18,7 @@ fn natural_text(ctx: &Context, path: &[String]) -> bool {
             && ctx.text_fields.contains(last);
     }
     if path.len() == 2 && path[0] == "titlePage"
+        || path.len() == 3 && path[0] == "glossary" && matches!(last.as_str(), "source" | "target")
         || path.len() == 3 && path[0] == "elements" && matches!(last.as_str(), "category" | "owner")
     {
         return true;

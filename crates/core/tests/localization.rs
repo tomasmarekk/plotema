@@ -1,0 +1,560 @@
+use plotema_core::{Account, Role, Store, build_runtime};
+use serde_json::{Value, json};
+
+fn project() -> Value {
+    json!({
+        "id":"p","revision":0,"updatedAt":0,"title":"Signals",
+        "characters":[
+            {"id":"a","name":"Ali","color":"#999999","description":""},
+            {"id":"b","name":"Bea","color":"#999999","description":""}
+        ],
+        "scenes":[
+            {"id":"s","title":"Bridge","status":"draft","heading":"","synopsis":"","notes":"",
+             "blocks":[],"choices":[]},
+            {"id":"end","title":"End","status":"draft","heading":"","synopsis":"","notes":"",
+             "blocks":[],"choices":[]}
+        ]
+    })
+}
+
+fn unit(id: &str, text: &str, translation: &str) -> Value {
+    json!({"id":id,"kind":"dialogue","text":text,"speaker":"a",
+        "meta":{"translations":{"Pt-BR":{"text":translation,"status":"final"}}}})
+}
+
+fn choice(id: &str, text: &str, translation: &str) -> Value {
+    json!({"id":id,"label":text,"target":"end","condition":"","effect":"",
+        "translations":{"Pt-BR":{"text":translation,"status":"final"}}})
+}
+
+fn term(id: &str, from: &str, to: &str) -> Value {
+    json!({"id":id,"locale":"pt-br","source":from,"target":to,
+        "alternatives":[],"notes":"PRIVATE glossary note","caseSensitive":false})
+}
+
+fn check(p: &Value, mut options: Value) -> Value {
+    options["locale"] = json!("pt-BR");
+    options["project"] = p.clone();
+    Store::open(":memory:")
+        .unwrap()
+        .call("localizationCheck", options)
+        .unwrap()
+}
+
+fn save(db: &mut Store, project: Value) -> Value {
+    db.call("save", json!({"project":project})).unwrap()
+}
+
+fn issues(rows: &Value, id: &str) -> Vec<Value> {
+    rows["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["id"] == id)
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn argument_identity_multiplicity_and_sequential_format_order() {
+    let mut p = project();
+    p["scenes"][0]["blocks"] = json!([
+        unit(
+            "data",
+            "{name} / {name} / {name} / {0} / %s / %1$d / {{name}} / ${key} / $1 / %USER% / %02d / %%",
+            "{{name}} / {0} / {name} / ${key} / $1 / %1$d / %s / %USER% / %02d / {x} / {x}"
+        ),
+        unit(
+            "positional",
+            "%1$s %2$d {name} %3$02d",
+            "%3$02d {name} %2$d %1$s"
+        ),
+        unit("order", "%s %d", "%d %s"),
+        unit("empty", "%s", "  \n "),
+        unit("literal", "%%s %%d 50% / 10%", "50% / 10%"),
+        unit(
+            "numbers",
+            "$1 ${amount} {{name}} {2} %s%d",
+            "%s%d {{name}} {2} ${amount} $1"
+        )
+    ]);
+    let result = check(&p, json!({}));
+    assert_eq!(result["checked"], 6);
+    assert_eq!(result["truncated"], false);
+    assert_eq!(
+        result["issues"],
+        json!([
+            {"kind":"block","id":"data","code":"missingPlaceholder","token":"{name}","count":2},
+            {"kind":"block","id":"data","code":"extraPlaceholder","token":"{x}","count":2},
+            {"kind":"block","id":"order","code":"placeholderOrder"}
+        ])
+    );
+}
+
+#[test]
+fn limits_count_graphemes_and_only_use_authored_spoken_durations() {
+    let mut p = project();
+    let text = "a\u{301}👩‍🚀日本";
+    let mut timed = unit("timed", "abc", text);
+    timed["timing"] = json!({"durationMs":1200});
+    let mut action = unit("act", "Hit", text);
+    action["kind"] = json!("action");
+    action["timing"] = json!({"durationMs":100});
+    p["scenes"][0]["blocks"] = json!([timed, action, unit("untimed", "spoken", text)]);
+    p["scenes"][0]["choices"] = json!([choice("choice", "Run", text), choice("empty", " ", text)]);
+    let result = check(
+        &p,
+        json!({"maxDialogue":3,"maxChoice":2,"maxReadingSpeed":3}),
+    );
+    assert_eq!(result["checked"], 4);
+    assert_eq!(
+        result["issues"],
+        json!([
+            {"kind":"block","id":"timed","code":"length","actual":4,"limit":3},
+            {"kind":"block","id":"timed","code":"speed","actual":3.34,"limit":3},
+            {"kind":"block","id":"untimed","code":"length","actual":4,"limit":3},
+            {"kind":"choice","id":"choice","code":"length","actual":4,"limit":2}
+        ])
+    );
+    assert_eq!(
+        check(
+            &p,
+            json!({"maxDialogue":4,"maxChoice":4,"maxReadingSpeed":4})
+        )["issues"],
+        json!([])
+    );
+}
+
+#[test]
+fn glossary_matches_overlaps_once_each_and_checks_approved_forms_in_context() {
+    let mut p = project();
+    let mut north = term("a", "North Point", "Ponta Norte");
+    north["alternatives"] = json!(["Ponto Norte"]);
+    let mut point = term("b", "Point", "Ponto");
+    point["caseSensitive"] = json!(true);
+    let mut other = term("other", "North", "Nord");
+    other["locale"] = json!("fr");
+    p["glossary"] = json!([
+        north,
+        point,
+        term("c", "鍵", "chave"),
+        term("d", "Été", "verão"),
+        other
+    ]);
+    p["scenes"][0]["blocks"] = json!([
+        unit("ok", "NORTH Point, North Point", "Ponto NORTE!"),
+        unit("partial", "North Pointed or pointer", "none"),
+        unit(
+            "wrong",
+            "north point. 鍵を探す ÉTÉ",
+            "Pontos Norte ou Chaveiro. VERÃO!"
+        ),
+        unit("missing", "North Point and 鍵", ""),
+        unit("used", "この鍵です", "CHAVE.")
+    ]);
+    let result = check(&p, json!({}));
+    assert_eq!(
+        result["issues"],
+        json!([
+            {"kind":"block","id":"wrong","code":"term","termId":"a"},
+            {"kind":"block","id":"wrong","code":"term","termId":"c"}
+        ])
+    );
+    assert_eq!(
+        result["matches"],
+        json!([
+            {"kind":"block","id":"ok","termId":"a"},
+            {"kind":"block","id":"ok","termId":"b"},
+            {"kind":"block","id":"wrong","termId":"a"},
+            {"kind":"block","id":"wrong","termId":"c"},
+            {"kind":"block","id":"wrong","termId":"d"},
+            {"kind":"block","id":"missing","termId":"a"},
+            {"kind":"block","id":"missing","termId":"b"},
+            {"kind":"block","id":"missing","termId":"c"},
+            {"kind":"block","id":"used","termId":"c"}
+        ])
+    );
+    let raw = result.to_string();
+    assert!(!raw.contains("PRIVATE") && !raw.contains("North Point"));
+}
+
+#[test]
+fn only_distinct_finals_in_the_same_context_conflict_even_when_scoped() {
+    let mut p = project();
+    let mut draft = unit("draft", "Again", "Ainda");
+    draft["meta"]["translations"]["Pt-BR"]["status"] = json!("draft");
+    let mut other = unit("other", "Again", "Ainda");
+    other["speaker"] = json!("b");
+    let mut directed = unit("directed", "Again", "Ainda");
+    directed["meta"]["direction"] = json!("softly");
+    let mut turn = choice("turn", "Again", "Mais");
+    turn["target"] = json!("s");
+    p["scenes"][0]["blocks"] = json!([
+        unit("one","Again","Mais"), draft, other, directed,
+        {"id":"cue","kind":"parenthetical","text":"(quiet)","speaker":""},
+        unit("quiet","Again","Ainda")
+    ]);
+    p["scenes"][1]["blocks"] = json!([
+        unit("two", "Again", "Outra vez"),
+        unit("three", "Again", "Mais")
+    ]);
+    p["scenes"][0]["choices"] = json!([turn, choice("go", "Again", "De novo")]);
+    let result = check(&p, json!({}));
+    assert_eq!(result["issues"].as_array().unwrap().len(), 3);
+    let detail = issues(&result, "two");
+    assert_eq!(
+        detail[0],
+        json!({"kind":"block","id":"two","code":"inconsistent",
+        "other":{"kind":"block","id":"one"}})
+    );
+    let scoped = check(&p, json!({"units":[{"kind":"block","id":"two"}]}));
+    assert_eq!(scoped["checked"], 1);
+    assert_eq!(scoped["issues"], json!(detail));
+}
+
+#[test]
+fn plural_namespaces_and_private_journal_are_checked_without_exporting_terminology() {
+    let mut p = project();
+    p["scenes"][0]["blocks"] = json!([unit("a", "Ink", "Tinta")]);
+    p["scenes"][0]["choices"] = json!([choice("b", "Ink", "Tinta")]);
+    p["glossary"] = json!([term("a", "Ink", "PRIVATE term")]);
+    p["objectives"] = json!([{"id":"a","title":"Ink","notes":"PRIVATE notes","published":false,
+        "translations":{"PT-br":{"text":"Tinta","status":"review"}},"stages":[
+        {"id":"b","title":"PRIVATE stage","text":"Ink","notes":"","mode":"all","requires":[],
+        "outcome":"active","translations":{"pt-br":{"text":"Tinta","status":"draft"}}}
+    ]}]);
+    let result = check(&p, json!({}));
+    assert_eq!(result["checked"], 4);
+    assert_eq!(result["matches"].as_array().unwrap().len(), 4);
+    let result = check(
+        &p,
+        json!({"units":[{"kind":"stage","id":"b"},{"kind":"objective","id":"a"}]}),
+    );
+    assert_eq!(
+        result["issues"],
+        json!([
+            {"kind":"objective","id":"a","code":"term","termId":"a"},
+            {"kind":"stage","id":"b","code":"term","termId":"a"}
+        ])
+    );
+    let runtime = build_runtime(json!({"project":p,"emit":true,"options":{
+        "startSceneId":"","audio":false,"directions":true,"reachableOnly":false,
+        "allowFallback":false,"requireFinal":true,"locales":["pt-BR"]
+    }}))
+    .unwrap();
+    assert!(runtime["content"].as_str().unwrap().contains("Tinta"));
+    assert!(!runtime["content"].as_str().unwrap().contains("PRIVATE"));
+    let exchange = Store::open(":memory:")
+        .unwrap()
+        .call(
+            "xliffExport",
+            json!({
+                "project":p,"source":"en","locale":"pt-BR","includePrivate":false,"context":true
+            }),
+        )
+        .unwrap();
+    assert!(!exchange.as_str().unwrap().contains("PRIVATE"));
+}
+
+#[test]
+fn malformed_terms_and_invalid_requests_are_rejected() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let valid = term("a", "Station", "Parada");
+    let invalid = |store: &mut Store, glossary: Value| {
+        let mut bad = project();
+        bad["glossary"] = glossary;
+        assert_eq!(
+            store
+                .call("validate", json!({"project":bad}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    };
+    for (field, value) in [
+        ("id", json!("bad/id")),
+        ("locale", json!("pt_br")),
+        ("source", json!("")),
+        ("target", json!(" \t")),
+        ("target", json!("two\nrows")),
+        ("source", json!("é".repeat(129))),
+        ("alternatives", json!(["A", "a"])),
+        ("alternatives", json!([" parada "])),
+        ("alternatives", json!(vec!["x"; 13])),
+        ("alternatives", json!([""])),
+        ("notes", json!("x".repeat(2049))),
+        ("notes", json!("n\0t")),
+    ] {
+        let mut bad = valid.clone();
+        bad[field] = value;
+        invalid(&mut store, json!([bad]));
+    }
+    for field in ["notes", "caseSensitive", "alternatives"] {
+        let mut bad = valid.clone();
+        bad.as_object_mut().unwrap().remove(field);
+        invalid(&mut store, json!([bad]));
+    }
+    invalid(&mut store, json!([valid, term("a", "stop", "Parada")]));
+    let mut duplicate = term("b", " station ", "Estação");
+    duplicate["locale"] = json!("pT-Br");
+    duplicate["caseSensitive"] = json!(true);
+    for glossary in [json!([valid, duplicate]), json!([duplicate, valid])] {
+        invalid(&mut store, glossary);
+    }
+    let mut first = valid;
+    first["caseSensitive"] = json!(true);
+    p["glossary"] = json!([first, duplicate]);
+    store.call("validate", json!({"project":p})).unwrap();
+    let mut terms: Vec<_> = (0..2000)
+        .map(|id| term(&id.to_string(), &id.to_string(), "Translation"))
+        .collect();
+    terms[0]["notes"] = json!("é".repeat(1024));
+    terms[0]["target"] = json!("é".repeat(128));
+    p["glossary"] = json!(terms);
+    store.call("validate", json!({"project":p})).unwrap();
+    terms.push(term("more", "new", "new"));
+    invalid(&mut store, json!(terms));
+    let mut p = project();
+    p["scenes"][0]["blocks"] = json!([unit("line", "Ink", "Tinta"), unit("blank", "\n", "Tinta")]);
+    for mut request in [
+        json!({"units":[{"kind":"block","id":"line"},{"kind":"block","id":"line"}]}),
+        json!({"units":[]}),
+        json!({"units":[{"kind":"block","id":"blank"}]}),
+        json!({"units":[{"kind":"choice","id":"line"}]}),
+        json!({"maxDialogue":0}),
+        json!({"maxChoice":65537}),
+        json!({"maxChoice":1.5}),
+        json!({"maxReadingSpeed":101}),
+        json!({"maxReadingSpeed":0}),
+        json!({"unknown":true}),
+    ] {
+        request["project"] = p.clone();
+        request["locale"] = json!("pt");
+        assert_eq!(
+            store.call("localizationCheck", request).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    assert_eq!(
+        store
+            .call("localizationCheck", json!({"project":p,"locale":"pt_br"}))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+}
+
+#[test]
+fn glossary_round_trip_versioning_and_disjoint_merges_preserve_order_and_fields() {
+    let mut store = Store::open(":memory:").unwrap();
+    let old = save(&mut store, project());
+    assert!(old.get("glossary").is_none());
+    let mut p = old;
+    p["glossary"] = json!([term("one", "Train", "Trem"), term("two", "Car", "Carro")]);
+    let base = save(&mut store, p);
+    let text = store
+        .call("export", json!({"project":base,"format":"json"}))
+        .unwrap();
+    let imported = store
+        .call(
+            "import",
+            json!({"title":"Import","format":"json","text":text}),
+        )
+        .unwrap();
+    assert_eq!(imported["glossary"], base["glossary"]);
+    assert_ne!(imported["id"], base["id"]);
+    let mut latest = base.clone();
+    latest["glossary"][0]["notes"] = json!("Only in Brazil.");
+    latest["glossary"][1]["target"] = json!("Automóvel");
+    let latest = save(&mut store, latest);
+    let mut local = base.clone();
+    local["glossary"][0]["target"] = json!("Comboio");
+    local["glossary"]
+        .as_array_mut()
+        .unwrap()
+        .push(term("three", "Road", "Rua"));
+    let merged = store
+        .call(
+            "mergeApply",
+            json!({"project":local,"latestRevision":latest["revision"]}),
+        )
+        .unwrap();
+    assert_eq!(merged["glossary"][0]["target"], "Comboio");
+    assert_eq!(merged["glossary"][0]["notes"], "Only in Brazil.");
+    assert_eq!(merged["glossary"][1], latest["glossary"][1]);
+    assert_eq!(merged["glossary"][2], local["glossary"][2]);
+    let mut conflict = latest;
+    conflict["glossary"][0]["target"] = json!("Rail");
+    let preview = store
+        .call("mergePreview", json!({"project":conflict}))
+        .unwrap();
+    assert_eq!(
+        preview["conflicts"][0]["path"],
+        json!(["glossary", "one", "target"])
+    );
+    assert_eq!(preview["conflicts"][0]["editable"], true);
+    let restored = store
+        .call("restore", json!({"id":"p","revision":4,"fromRevision":2}))
+        .unwrap();
+    assert_eq!(restored["glossary"], base["glossary"]);
+    assert_eq!(
+        store.call("get", json!({"id":"p","revision":4})).unwrap(),
+        merged
+    );
+}
+
+#[test]
+fn ordinary_saves_demote_only_inherited_approvals_on_actual_context_changes() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut line = unit("line", "Board now.", "Entre.");
+    line["meta"]["translations"]["ja"] = json!({"text":"乗る","status":"final"});
+    line["meta"]["translations"]["de"] = json!({"text":"Einsteigen","status":"draft"});
+    line["meta"]["status"] = json!("final");
+    line["meta"]["voice"] = json!("recorded");
+    p["scenes"][0]["blocks"] = json!([
+        {"id":"cue","kind":"parenthetical","text":" quiet ","speaker":""},line,
+        unit("other","Please.","Por favor.")
+    ]);
+    p["scenes"][0]["choices"] = json!([
+        choice("go", "Leave", "Partir"),
+        choice("wait", "Wait", "Espere")
+    ]);
+    let original = save(&mut store, p);
+    let mut next = original.clone();
+    next["scenes"][1]["blocks"] = next["scenes"][0]["blocks"].take();
+    next["scenes"][0]["blocks"] = json!([]);
+    next["scenes"][1]["blocks"][0]["text"] = json!("quiet");
+    next["scenes"][0]["choices"][1]["once"] = json!(true);
+    let mut moved = save(&mut store, next);
+    assert_eq!(
+        moved["scenes"][1]["blocks"][1],
+        original["scenes"][0]["blocks"][1]
+    );
+    moved["scenes"][1]["blocks"][0]["text"] = json!("loud");
+    let targets = &mut moved["scenes"][1]["blocks"][1]["meta"]["translations"];
+    targets["pT-br"] = targets.as_object_mut().unwrap().remove("Pt-BR").unwrap();
+    targets["ja"]["text"] = json!("乗って");
+    moved["scenes"][0]["choices"][0]["target"] = json!("s");
+    let saved = save(&mut store, moved);
+    let meta = &saved["scenes"][1]["blocks"][1]["meta"];
+    assert_eq!(meta["status"], "final");
+    assert_eq!(meta["voice"], "recorded");
+    assert_eq!(
+        meta["translations"]["pT-br"],
+        json!({"text":"Entre.","status":"review"})
+    );
+    assert_eq!(meta["translations"]["ja"]["status"], "final");
+    assert_eq!(meta["translations"]["de"]["status"], "draft");
+    assert_eq!(
+        saved["scenes"][1]["blocks"][2],
+        original["scenes"][0]["blocks"][2]
+    );
+    assert_eq!(
+        saved["scenes"][0]["choices"][0]["translations"]["Pt-BR"]["status"],
+        "review"
+    );
+    assert_eq!(
+        saved["scenes"][0]["choices"][1]["translations"]["Pt-BR"]["status"],
+        "final"
+    );
+    let history = store
+        .call("lineHistory", json!({"id":"p","revision":3,"lineId":"go"}))
+        .unwrap();
+    assert_eq!(
+        history["entries"][0]["changes"],
+        json!(["translations", "rules"])
+    );
+    let restored = store
+        .call("restore", json!({"id":"p","revision":3,"fromRevision":1}))
+        .unwrap();
+    assert_eq!(restored["scenes"], original["scenes"]);
+}
+
+#[test]
+fn checks_are_read_only_scoped_to_active_projects_and_editor_grants() {
+    let users = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Editor),
+        ("review", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["blocks"] = json!([unit("a", "Ink", "Tinta")]);
+    assert_eq!(
+        store
+            .workspace_call(
+                Some(&users[3]),
+                "localizationCheck",
+                json!({"project":p,"locale":"pt"})
+            )
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    store.enable_project_access().unwrap();
+    let saved = store
+        .managed_call(&users[1], &users, "save", json!({"project":p}))
+        .unwrap();
+    store.managed_call(&users[1],&users,"updateProjectAccess",json!({
+        "id":"p","version":1,"owner":"writer","members":[{"username":"reader","access":"reviewer"}]
+    })).unwrap();
+    let check = json!({"project":saved,"locale":"pt-BR"});
+    for account in &users[2..] {
+        assert_eq!(
+            store
+                .managed_call(account, &users, "localizationCheck", check.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    assert_eq!(
+        store
+            .managed_call(&users[1], &users, "localizationCheck", check.clone())
+            .unwrap()["checked"],
+        1
+    );
+    assert_eq!(
+        store
+            .managed_call(&users[1], &users, "get", json!({"id":"p"}))
+            .unwrap(),
+        saved
+    );
+    store
+        .managed_call(&users[1], &users, "archive", json!({"id":"p","revision":1}))
+        .unwrap();
+    assert_eq!(
+        store
+            .managed_call(&users[1], &users, "localizationCheck", check)
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+}
+
+#[test]
+fn bounded_results_retry_by_unit_without_missing_omitted_suffix() {
+    let mut p = project();
+    p["glossary"] = json!([term("t", "Tower", "Torre")]);
+    p["scenes"][0]["blocks"] = (0..5001)
+        .map(|n| unit(&n.to_string(), "Tower", "Beacon"))
+        .collect();
+    let all = check(&p, json!({}));
+    assert_eq!(all["checked"], 5001);
+    assert_eq!(all["truncated"], true);
+    assert_eq!(all["issues"].as_array().unwrap().len(), 5000);
+    assert_eq!(all["matches"].as_array().unwrap().len(), 5000);
+    let last = check(&p, json!({"units":[{"kind":"block","id":"5000"}]}));
+    assert_eq!(last["checked"], 1);
+    assert_eq!(last["truncated"], false);
+    assert_eq!(last["issues"][0]["id"], "5000");
+    assert_eq!(last["matches"][0]["termId"], "t");
+}

@@ -60,6 +60,11 @@
 !crates/core/src/lib.rs
 !crates/core/src/line_history.rs
 !crates/core/src/line_history/changes.rs
+!crates/core/src/localization.rs
+!crates/core/src/localization/glossary.rs
+!crates/core/src/localization/placeholders.rs
+!crates/core/src/localization/quality.rs
+!crates/core/src/localization/xliff.rs
 !crates/core/src/logic.rs
 !crates/core/src/merge/approvals.rs
 !crates/core/src/merge/approvals/journal.rs
@@ -123,6 +128,7 @@
 !crates/core/tests/history.rs
 !crates/core/tests/knowledge.rs
 !crates/core/tests/line_history.rs
+!crates/core/tests/localization.rs
 !crates/core/tests/logic.rs
 !crates/core/tests/merge.rs
 !crates/core/tests/merge_approvals.rs
@@ -150,6 +156,7 @@
 !crates/core/tests/views.rs
 !crates/core/tests/workflows.rs
 !crates/core/tests/world.rs
+!crates/core/tests/xliff.rs
 !crates/runtime/Cargo.toml
 !crates/runtime/README.md
 !crates/runtime/examples/ferry.json

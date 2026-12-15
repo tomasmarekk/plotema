@@ -1,6 +1,6 @@
 //! Public journal wording and translations have separate identities from
 //! screenplay lines. Objective notes and internal stage titles are private.
-use super::{BTreeMap, HashMap, Notice, Project, Status, Translation, approved, reconcile_targets};
+use super::{BTreeMap, HashMap, Notice, Project, Translation, demote_inherited, reconcile_targets};
 
 type Targets = BTreeMap<String, Translation>;
 
@@ -67,14 +67,7 @@ pub(crate) fn on_save(previous: &Project, project: &mut Project) {
         else {
             return;
         };
-        let inherited = approved(old.targets).collect::<HashMap<_, _>>();
-        for (locale, target) in targets {
-            if matches!(target.status, Status::Final)
-                && inherited.get(&locale.to_ascii_lowercase()) == Some(&target.text.as_str())
-            {
-                target.status = Status::Review;
-            }
-        }
+        demote_inherited(old.targets, targets);
     });
 }
 

@@ -6,6 +6,7 @@ license = "AGPL-3.0-only"
 publish = false
 
 [dependencies]
+aho-corasick = "1"
 base64 = "0.23"
 miniz_oxide = "0.8"
 plotema-runtime = { path = "../runtime" }

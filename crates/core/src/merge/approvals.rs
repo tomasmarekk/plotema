@@ -2,7 +2,6 @@
 //! version of the line. Check each approval against the context that earned it.
 mod journal;
 use crate::model::{Block, Choice, Kind, Project, Status, Translation, Voice};
-pub(crate) use journal::on_save;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(serde::Serialize)]
@@ -86,7 +85,7 @@ impl<'a> Line<'a> {
         self.block.kind == other.block.kind
             && self.block.speaker == other.block.speaker
             && self.block.text == other.block.text
-            && self.cue == other.cue
+            && (self.block.kind != Kind::Dialogue || self.cue == other.cue)
             && a.and_then(|m| m.listener.as_deref()).unwrap_or_default()
                 == b.and_then(|m| m.listener.as_deref()).unwrap_or_default()
             && a.and_then(|m| m.direction.as_deref()).unwrap_or_default()
@@ -123,6 +122,65 @@ fn approved(targets: &BTreeMap<String, Translation>) -> impl Iterator<Item = (St
         .iter()
         .filter(|(_, t)| matches!(t.status, Status::Final))
         .map(|(tag, t)| (tag.to_ascii_lowercase(), t.text.as_str()))
+}
+
+fn demote_inherited(
+    old: &BTreeMap<String, Translation>,
+    targets: &mut BTreeMap<String, Translation>,
+) {
+    let inherited = approved(old).collect::<HashMap<_, _>>();
+    for (locale, target) in targets {
+        if matches!(target.status, Status::Final)
+            && inherited.get(&locale.to_ascii_lowercase()) == Some(&target.text.as_str())
+        {
+            target.status = Status::Review;
+        }
+    }
+}
+
+// A draft may be submitted directly, without running any client-side change
+// handlers. Carry over wording but not an old approval for a different source.
+// Historical restores deliberately keep the original snapshot's approvals.
+pub(crate) fn on_save(previous: &Project, project: &mut Project) {
+    journal::on_save(previous, project);
+    if !previous.scenes.iter().any(|scene| {
+        scene
+            .blocks
+            .iter()
+            .any(|b| b.meta.as_ref().is_some_and(|m| m.translations.is_some()))
+            || scene.choices.iter().any(|c| c.translations.is_some())
+    }) {
+        return;
+    }
+    let lines = index(previous);
+    let choices = choices(previous);
+    for scene in &mut project.scenes {
+        let mut before = "";
+        for block in &mut scene.blocks {
+            let current = Line {
+                block,
+                cue: before,
+                scene_status: scene.status,
+            };
+            if let Some(old) = lines.get(block.id.as_str())
+                && !old.same_source(&current)
+                && let Some(inherited) = old.translations()
+                && let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut())
+            {
+                demote_inherited(inherited, targets);
+            }
+            before = cue(block);
+        }
+        for choice in &mut scene.choices {
+            if let Some(old) = choices.get(choice.id.as_str())
+                && (old.label != choice.label || old.target != choice.target)
+                && let (Some(inherited), Some(targets)) =
+                    (&old.translations, &mut choice.translations)
+            {
+                demote_inherited(inherited, targets);
+            }
+        }
+    }
 }
 
 fn reconcile_targets<'a>(

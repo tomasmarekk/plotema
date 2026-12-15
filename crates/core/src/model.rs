@@ -6,6 +6,7 @@ use crate::{
     breakdown::{Element, Tag},
     chronology::{Schedule, StoryEvent},
     facts::Fact,
+    localization::Term,
     logic::{ChoiceLogic, Prior, Variable},
     objectives::Objective,
     production::{Field, Schema},
@@ -45,6 +46,8 @@ pub struct Project {
     pub relationships: Option<Vec<Relationship>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub objectives: Option<Vec<Objective>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glossary: Option<Vec<Term>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub facts: Option<Vec<Fact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -463,6 +466,7 @@ impl Project {
             }
         }
         self.validate_objectives(&speakers, &scenes)?;
+        self.validate_glossary()?;
         self.validate_facts(&speakers)?;
         self.validate_breakdown()?;
         if self.encoded()?.len() > MAX_BYTES {

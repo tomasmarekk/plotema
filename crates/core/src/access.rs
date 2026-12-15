@@ -441,7 +441,7 @@ impl Store {
             | "sceneTiming" | "subtitles" | "chronology" | "eventShift" | "eventCsv"
             | "relationshipPaths" | "continuity" | "knowledge" | "knowledgeAt" | "runtimeBuild"
             | "runtimePlay" | "breakdownCheck" | "breakdownSuggest" | "breakdownReport"
-            | "storyboardReport" => true,
+            | "storyboardReport" | "localizationCheck" | "xliffExport" | "xliffPreview" => true,
             "get"
             | "openProject"
             | "history"
@@ -498,6 +498,9 @@ impl Store {
                         | "breakdownSuggest"
                         | "breakdownReport"
                         | "storyboardReport"
+                        | "localizationCheck"
+                        | "xliffExport"
+                        | "xliffPreview"
                         | "eventShift"
                         | "eventCsv"
                         | "runtimeBuild"

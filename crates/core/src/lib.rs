@@ -15,6 +15,7 @@ mod graph;
 mod history;
 mod interchange;
 mod line_history;
+mod localization;
 mod logic;
 mod merge;
 mod model;
@@ -315,6 +316,9 @@ impl Store {
                 let Translations { project, text } = parse(payload)?;
                 project.validate()?;
                 interchange::translations::preview(&project, &text)
+            }
+            "localizationCheck" | "xliffExport" | "xliffPreview" => {
+                localization::run(action, payload)
             }
             "worldCsv" => {
                 let WorldCsv { project, ids } = parse(payload)?;

@@ -79,6 +79,7 @@ function pageCounts(project: Project) {
     locations: project.locations?.length ?? 0,
     characters: project.characters.length,
     knowledge: project.facts?.length ?? 0,
+    breakdown: project.elements?.length ?? 0,
     assets: project.assets?.length ?? 0,
     objectives: project.objectives?.length ?? 0,
     variables: project.variables?.length ?? 0,

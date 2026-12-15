@@ -88,6 +88,131 @@ function knowledgeProject() {
   return p
 }
 
+function breakdownProject() {
+  const p = project()
+  p.world = {
+    templates: [],
+    entries: [{ id: "fare", name: "Original whistle", links: [], assetIds: [], values: {} }],
+  }
+  p.elements = [
+    {
+      id: "fare",
+      name: "Horn",
+      category: "Sound",
+      owner: "Mix",
+      status: "planned",
+      entryId: "fare",
+      notes: "",
+    },
+    { id: "prop", name: "Horn", category: "Props", owner: "Art", status: "active", notes: "" },
+  ]
+  p.breakdown = [
+    {
+      id: "reply",
+      elementId: "fare",
+      quantity: 2,
+      anchor: { sceneId: "dock", blockId: "horn", start: 2, quote: "horn" },
+      notes: "Two blasts",
+    },
+    { id: "ship", elementId: "prop", quantity: 1, anchor: { sceneId: "city" }, notes: "" },
+  ]
+  return p
+}
+
+test("production tags describe the actual line after a split and distinguish equal quotations at different offsets", () => {
+  const p = breakdownProject()
+  const local = structuredClone(p)
+  const block = local.scenes[0].blocks.pop()
+  local.scenes[1].blocks = [{ ...block, text: "A horn and a horn." }]
+  const before = p.breakdown[0].anchor
+  const after = { ...before, start: 13 }
+  local.breakdown[0].anchor = after
+  const deleted = structuredClone(p)
+  deleted.scenes[0].blocks.pop()
+  const view = mergeContext(p, local, deleted, t)
+  const row = view(conflict(["breakdown", "reply", "anchor"], before, after, before))
+  assert.equal(row.title, "Horn")
+  assert.equal(row.field, "bdSource")
+  assert.equal(row.sceneId, "city")
+  assert.equal(row.lineId, "horn")
+  assert.match(row.subtitle, /beSound.*City.*line 1/)
+  assert.match(row.base, /Pier.*line 4.*position 3.*horn/)
+  assert.match(row.local, /Pier.*→.*City.*line 1.*position 14.*horn/)
+  assert.match(row.latest, /Pier.*bdMissing.*horn/)
+  const missing = mergeContext(
+    deleted,
+    deleted,
+    deleted,
+    t,
+  )(conflict(["breakdown", "reply", "notes"], "a", "b", "c"))
+  assert.equal(missing.field, "beTagNotes")
+  assert.equal(missing.lineId, undefined)
+  assert.equal(missing.sceneId, undefined)
+  assert.match(missing.subtitle, /bdMissing.*horn/)
+})
+
+test("production anchors stay atomic in the result review and current scene labels resolve on each side", () => {
+  const p = breakdownProject()
+  const after = structuredClone(p)
+  after.breakdown[0].anchor = { sceneId: "city" }
+  after.scenes[1].title = "Market"
+  const rows = resultChanges(p, after).filter((c) => c.path[0] === "breakdown")
+  assert.deepEqual(
+    rows.map((c) => c.path),
+    [["breakdown", "reply", "anchor"]],
+  )
+  const result = mergeContext(p, p, after, t)(rows[0])
+  assert.match(result.base, /Pier.*line 4.*horn/)
+  assert.match(result.latest, /Market.*bdScene/)
+  const same = structuredClone(p)
+  same.breakdown[0].anchor = { quote: "horn", start: 2, blockId: "horn", sceneId: "dock" }
+  assert.deepEqual(resultChanges(p, same), [])
+  const changed = structuredClone(p)
+  changed.breakdown[0].anchor.start = 7
+  assert.deepEqual(
+    resultChanges(p, changed).map((c) => c.path),
+    [["breakdown", "reply", "anchor"]],
+  )
+})
+
+test("breakdown merges label production states, categories, IDs and dependencies without exposing IDs", () => {
+  const p = breakdownProject()
+  const other = structuredClone(p)
+  other.world.entries[0].name = "Harbour whistle"
+  const view = mergeContext(p, p, other, t)
+  const element = ["elements", "fare"],
+    tag = ["breakdown", "reply"]
+  const field = (path, a, b, c) => view(conflict(path, a, b, c))
+  const status = field([...element, "status"], "planned", "active", "ready")
+  assert.deepEqual([status.base, status.local, status.latest], ["bePlanned", "beActive", "beReady"])
+  assert.equal(field([...element, "owner"], "", "", "").field, "beOwner")
+  assert.equal(field([...element, "notes"], "", "", "").field, "beDetails")
+  const linked = field([...element, "entryId"], "fare", "", "fare")
+  assert.deepEqual([linked.base, linked.local, linked.latest], ["Original whistle", "", "Harbour whistle"])
+  const editable = view(conflict([...element, "category"], "Sound", "Foley", "Music", "value", true))
+  assert.equal(editable.field, "beCategory")
+  assert.deepEqual([editable.base, editable.local, editable.latest], ["Sound", "Foley", "Music"])
+  const choice = field([...tag, "elementId"], "fare", "prop", "fare")
+  assert.deepEqual([choice.base, choice.local], ["Horn · beSound", "Horn · beProps"])
+  const qty = field(["breakdown", "ship", "quantity"], 1, 2, 3)
+  assert.equal(qty.field, "beQuantity")
+  assert.equal(qty.sceneId, "city")
+  assert.equal(qty.lineId, undefined)
+  assert.equal(qty.local, "2")
+  const deleted = view(
+    conflict([...element, "$references"], p.elements[0], null, p.elements[0], "dependency"),
+  )
+  assert.equal(deleted.local, "")
+  assert.match(deleted.base, /beCategory · beSound/)
+  assert.match(deleted.latest, /Harbour whistle/)
+  assert.match(deleted.latest, /usage\n×2.*Pier.*horn.*Two blasts/)
+  const used = field(["world", "entries", "fare", "$references"], p.world.entries[0], null, null)
+  assert.match(used.base, /usage\nbeElement.*Horn.*beSound/)
+  const order = field(["breakdown", "$order"], ["ship", "reply"], ["reply", "ship"], null)
+  assert.match(order.local, /1\. Horn · beSound.*horn\n2\. Horn · beProps.*City.*bdScene/)
+  assert.doesNotMatch(order.local, /reply|ship|fare/)
+})
+
 test("knowledge actions resolve participants and anchor context independently in each revision", () => {
   const p = knowledgeProject()
   const local = structuredClone(p)

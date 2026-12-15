@@ -3,6 +3,7 @@ import { Button, ComboBox, Input, ListBox } from "@heroui/react"
 import {
   Archive,
   Brain,
+  Tags,
   BookOpen,
   CalendarRange,
   Check,
@@ -48,6 +49,7 @@ const icons = {
   assets: Images,
   storylines: Layers3,
   knowledge: Brain,
+  breakdown: Tags,
   relationships: Network,
   objectives: Target,
   chronology: CalendarRange,

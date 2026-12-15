@@ -130,6 +130,20 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    // A passage and its coordinates form a single choice in the Rust merge.
+    if (path.length === 3 && path[0] === "breakdown" && path[2] === "anchor") {
+      if (
+        isObject(a) &&
+        isObject(b) &&
+        a.sceneId === b.sceneId &&
+        a.blockId === b.blockId &&
+        a.start === b.start &&
+        a.quote === b.quote
+      )
+        return
+      add(path, a ?? null, b ?? null, "value")
+      return
+    }
     // Rust treats the assertion and both participants as one decision. Only
     // the anchor can be changed independently of that decision.
     if (path.length === 4 && path[0] === "facts" && path[2] === "events" && isObject(a) && isObject(b)) {

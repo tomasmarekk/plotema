@@ -12,6 +12,8 @@ import type {
   OutlineGroup,
   OutlineItem,
   Project,
+  ProductionElement,
+  ProductionTag,
   Relationship,
   RelationshipTurn,
   Scene,
@@ -61,6 +63,7 @@ export const referenceNames = {
   beat: "arcBeats",
   event: "chronology",
   fact: "knFact",
+  element: "beElement",
   location: "location",
   entry: "worldEntry",
   asset: "assets",
@@ -80,6 +83,7 @@ type Records = {
   beat: Beat
   event: StoryEvent
   fact: Fact
+  element: ProductionElement
   location: Location
   entry: WorldEntry
   asset: Asset
@@ -95,6 +99,7 @@ export type ReferenceContext = {
   parent?: Heading
   template?: WorldTemplate
   lineFields?: LineField[]
+  tags?: ProductionTag[]
   ordinal?: number
   calendarOrigin?: string
   truncated: boolean
@@ -239,21 +244,53 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       for (const c of scene.choices) choiceLinks(c)
       links("character", scene.castIds)
       links("asset", scene.assetIds)
-      if (p.facts?.length && kind !== "choice") {
-        const ids = new Set(kind === "block" ? [id] : scene.blocks.map(b=>b.id))
-        for (const f of p.facts) if(f.events.some(e=>e.blockId && ids.has(e.blockId))) link("fact",f)
+      if ((p.facts?.length || p.breakdown?.length) && kind !== "choice") {
+        const ids = new Set(kind === "block" ? [id] : scene.blocks.map((b) => b.id))
+        for (const tag of p.breakdown ?? []) {
+          const a = tag.anchor
+          if (a.blockId ? ids.has(a.blockId) : kind === "scene" && a.sceneId === id)
+            link("element", tag.elementId)
+        }
+        for (const f of p.facts ?? [])
+          if (f.events.some((e) => e.blockId && ids.has(e.blockId))) link("fact", f)
       }
       break
     }
+    case "element": {
+      const element = p.elements?.find(match)
+      if (!element) break
+      record = element
+      link("entry", element.entryId)
+      context.tags = []
+      const attached = new Set<string>()
+      const encoder = new TextEncoder()
+      let remaining = 512 * 1024
+      for (const tag of p.breakdown ?? []) {
+        if (tag.elementId !== id) continue
+        remaining -= encoder.encode(JSON.stringify(tag)).length + 1
+        if (context.tags.length === 256 || remaining < 0) {
+          context.truncated = true
+          break
+        }
+        context.tags.push(tag)
+        if (tag.anchor.blockId) {
+          attached.add(tag.anchor.blockId)
+          link("block", tag.anchor.blockId)
+        } else link("scene", tag.anchor.sceneId)
+      }
+      if (attached.size)
+        for (const scene of p.scenes) if (scene.blocks.some((b) => attached.has(b.id))) link("scene", scene)
+      break
+    }
     case "fact": {
-      const f=p.facts?.find(match)
-      if(!f)break
-      record=f
-      links("character",f.initial)
+      const f = p.facts?.find(match)
+      if (!f) break
+      record = f
+      links("character", f.initial)
       for (const e of f.events) {
-        link("character",e.characterId)
-        link("character",e.recipientId)
-        link("block",e.blockId)
+        link("character", e.characterId)
+        link("character", e.recipientId)
+        link("block", e.blockId)
       }
       break
     }
@@ -274,7 +311,8 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       for (const e of p.events ?? []) if (e.characterIds.includes(id)) link("event", e)
       for (const o of p.objectives ?? []) if (o.characterId === id) link("objective", o)
       for (const f of p.facts ?? [])
-        if(f.initial.includes(id)||f.events.some(e=>e.characterId===id||e.recipientId===id))link("fact",f)
+        if (f.initial.includes(id) || f.events.some((e) => e.characterId === id || e.recipientId === id))
+          link("fact", f)
       worldLinks()
       break
     }
@@ -297,6 +335,7 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       link("asset", e.cover)
       links("asset", e.assetIds)
       for (const l of e.links) link(l.kind, l.target)
+      for (const element of p.elements ?? []) if (element.entryId === id) link("element", element)
       worldLinks()
       break
     }
@@ -415,12 +454,13 @@ export function liveReference(p: Project, target: Target): ReferenceData {
   resolve("variable", p.variables)
   resolve("storyline", p.storylines)
   resolve("event", p.events)
-  if(pending.has("block"))
+  if (pending.has("block"))
     for (const scene of p.scenes) {
-      resolve("block",scene.blocks)
-      if(!pending.has("block"))break
+      resolve("block", scene.blocks)
+      if (!pending.has("block")) break
     }
   resolve("entry", p.world?.entries)
+  resolve("element", p.elements)
   if (pending.has("choice"))
     for (const scene of p.scenes) {
       resolve("choice", scene.choices)

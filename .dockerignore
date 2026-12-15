@@ -197,6 +197,11 @@
 !src/Assets.tsx
 !src/Bookmarks.tsx
 !src/Branches.tsx
+!src/BreakdownDesk.tsx
+!src/BreakdownEditor.tsx
+!src/BreakdownReports.tsx
+!src/BreakdownSheet.tsx
+!src/BreakdownTable.tsx
 !src/BuildReport.tsx
 !src/CaptureTest.tsx
 !src/CardForms.tsx
@@ -311,6 +316,10 @@
 !src/bookmarkModel.ts
 !src/bookmarks.css
 !src/branches.css
+!src/breakdown-editor.css
+!src/breakdown.css
+!src/breakdownIndex.ts
+!src/breakdownModel.ts
 !src/captureTest.css
 !src/cardModel.ts
 !src/cardWall.css
@@ -442,6 +451,10 @@
 !tests/alternateReport.test.mjs
 !tests/alternates.spec.ts
 !tests/bookmarks.test.mjs
+!tests/breakdown.spec.ts
+!tests/breakdownEditor.spec.ts
+!tests/breakdownIndex.test.mjs
+!tests/breakdownModel.test.mjs
 !tests/cast.test.mjs
 !tests/checks.spec.ts
 !tests/chronology.spec.ts

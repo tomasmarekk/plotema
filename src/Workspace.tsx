@@ -1,3 +1,5 @@
+import type { TagAnchor } from "./model"
+import { setElement, setTag, validTagAnchor } from "./breakdownModel"
 import { detachFactBlocks, factCharacterUses, removeFactCharacter } from "./knowledgeModel"
 import "./navigator.css"
 import "./references.css"
@@ -101,6 +103,8 @@ import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
+const BreakdownDesk = lazy(() => import("./BreakdownDesk"))
+const TagEditor = lazy(() => import("./BreakdownEditor").then((m) => ({ default: m.TagEditor })))
 const KnowledgeDesk = lazy(() => import("./KnowledgeDesk"))
 const KnowledgeLedger = lazy(() => import("./KnowledgeLedger"))
 const Cast = lazy(() => import("./Cast").then((m) => ({ default: m.Cast })))
@@ -171,6 +175,7 @@ type Dialog =
   | "history"
   | { kind: "lineHistory"; lineId: string; locale?: string }
   | { kind: "alternates"; lineId: string }
+  | { kind: "productionTag"; anchor: TagAnchor }
   | { kind: "knowledge"; blockId: string }
   | { kind: "paste"; sceneId: string; blockId: string }
   | "merge"
@@ -280,6 +285,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [person, setPerson] = useState(""),
     [story, setStory] = useState(""),
     [location, setLocation] = useState("")
+  const [breakdownSeed, seedBreakdown] = useState<{ sceneId: string; blockId?: string }>()
   const [knowledgeSeed, setKnowledgeSeed] = useState<{ person?: string; fact?: string; blockId?: string }>()
   const showCast = (id: string) => {
     setPerson(id)
@@ -409,6 +415,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
   }
   useEffect(() => {
+    if (page !== "breakdown") seedBreakdown(undefined)
     if (page !== "knowledge") setKnowledgeSeed(undefined)
     if (page !== "chronology") {
       seedEvent(false)
@@ -462,6 +469,29 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       .catch(() => {})
   function command(action: ScriptAction, target?: string) {
     switch (action) {
+      case "beAddScene":
+        setDialog({ kind: "productionTag", anchor: { sceneId: scene.id } })
+        break
+      case "bdSceneTitle":
+      case "bdTagLine": {
+        const b = scene.blocks.find((b) => b.id === (target ?? selected))
+        const range = action === "bdTagLine" && b ? selectedBlock(scene.id, b.id, b.text) : undefined
+        if (b && range?.start !== undefined && range.end !== undefined) {
+          const anchor = {
+            sceneId: scene.id,
+            blockId: b.id,
+            start: range.start,
+            quote: b.text.slice(range.start, range.end),
+          }
+          if (validTagAnchor(anchor)) {
+            setDialog({ kind: "productionTag", anchor })
+            break
+          }
+        }
+        seedBreakdown({ sceneId: scene.id, blockId: action === "bdTagLine" ? b?.id : undefined })
+        switchPage("breakdown")
+        break
+      }
       case "knLine":
         setDialog({ kind: "knowledge", blockId: target ?? selected })
         break
@@ -728,6 +758,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         }
         break
       }
+      case "element":
+        reveal("breakdown")
+        break
       case "fact":
         reveal("knowledge")
         break
@@ -1036,6 +1069,20 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       const k = e.key.toLowerCase()
       if (e.defaultPrevented) return
       const inReferences = e.target instanceof HTMLElement && !!e.target.closest(".reference-pane")
+      if (
+        page === "script" &&
+        !inReferences &&
+        e.altKey &&
+        !e.shiftKey &&
+        k === "t" &&
+        !e.getModifierState("AltGraph") &&
+        e.target instanceof HTMLTextAreaElement &&
+        e.target.id.startsWith("b-")
+      ) {
+        e.preventDefault()
+        command("bdTagLine", e.target.id.slice(2))
+        return
+      }
       if (
         page === "script" &&
         !inReferences &&
@@ -1579,6 +1626,20 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         initial={worldFocus.id}
                         remember={(id) => pointWorld((old) => ({ ...old, id }))}
                       />
+                    ) : page === "breakdown" ? (
+                      <BreakdownDesk
+                        key={jumpTo?.serial}
+                        project={project}
+                        change={change}
+                        initial={found?.kind === "element" ? { elementId: found.id } : breakdownSeed}
+                        current={scene.id}
+                        go={(sceneId, targetId, start, end) =>
+                          targetId
+                            ? showPassage({ sceneId, targetId, kind: "block", start, end }, true)
+                            : go(sceneId)
+                        }
+                        world={(id) => openTarget("entry", id)}
+                      />
                     ) : page === "knowledge" ? (
                       <KnowledgeDesk
                         key={jumpTo?.serial}
@@ -2106,6 +2167,22 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
+      {typeof dialog === "object" && dialog.kind === "productionTag" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <TagEditor
+            project={project}
+            anchor={dialog.anchor}
+            value={undefined}
+            elementId={undefined}
+            save={(tag, element) => {
+              change(setTag(element ? setElement(project, element) : project, tag))
+              close()
+            }}
+            close={close}
+            remove={close}
+          />
+        </Suspense>
+      )}
       {typeof dialog === "object" && dialog.kind === "knowledge" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <KnowledgeLedger
@@ -2180,6 +2257,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("refAlongside"), "Ctrl / ⌘ + G → Ctrl / ⌘ + Enter"],
             [t("altTitle"), "Ctrl / ⌘ + Shift + L"],
             [t("pasteScript"), "Ctrl / ⌘ + Alt + V"],
+            [t("bdTagLine"), "Ctrl / ⌘ + Alt + T"],
             [t("spkQuick"), "F2"],
             [t("projectSearch"), "Ctrl / ⌘ + K / F"],
             [t("replace"), "Ctrl / ⌘ + H"],

@@ -8,6 +8,7 @@ import { Portrait } from "./CastPortrait"
 import { patchCharacter, patchProfile } from "./castModel"
 import { formatStoryTime, span } from "./chronologyModel"
 import { knowledgeLabels } from "./knowledgeModel"
+import { categoryLabel, statusLabels } from "./breakdownModel"
 import { toneKeys } from "./relationshipModel"
 import { valueLabel } from "./stateModel"
 import { worldValue } from "./worldModel"
@@ -283,6 +284,60 @@ export function ReferenceDetails(props: Props) {
           </>
         )
       }
+      case "element": {
+        const { category, owner, notes, entryId } = d.record
+        const entry = entryId && name("entry", entryId)
+        const tags = ctx.tags ?? []
+        if (entryId) listed.add(address({ kind: "entry", targetId: entryId }))
+        // Historical references carry their own labels. Never substitute a
+        // passage from the open draft if an older target is unavailable.
+        const targets = tags.map(({ anchor: { blockId, sceneId } }): Target => {
+          const target: Target = blockId
+            ? { kind: "block", targetId: blockId }
+            : { kind: "scene", targetId: sceneId }
+          listed.add(address(target))
+          return target
+        })
+        return (
+          <>
+            {fact("beCategory", categoryLabel(category, t))}
+            {fact("beOwner", owner || t("bdOwner"))}
+            {fact("beDetails", notes)}
+            {entryId && entry && button({ kind: "entry", targetId: entryId }, entry, t("beWorld"))}
+            <section>
+              <h3>
+                {t("bdWhere")}
+                {!ctx.truncated && " · " + tags.length}
+              </h3>
+              {!tags.length && !ctx.truncated && <p>{t("bdUnused")}</p>}
+              <Windowed items={tags} size={12} label={t("bdUses")}>
+                {(tag, index) => {
+                  const target = targets[index]
+                  const source = name(target.kind, target.targetId)
+                  const title = t(tag.anchor.blockId ? "bdSource" : "bdScene") + " · ×" + tag.quantity
+                  return (
+                    <div className="ref-fact" key={tag.id}>
+                      {source ? (
+                        button(
+                          target,
+                          title,
+                          source === target.targetId ? t(referenceNames[target.kind]) : source,
+                        )
+                      ) : (
+                        <strong>
+                          {title} · {t(ctx.truncated ? "bdUnchecked" : "bdMissing")}
+                        </strong>
+                      )}
+                      {fact("bdFrom", tag.anchor.quote)}
+                      {fact("beTagNotes", tag.notes)}
+                    </div>
+                  )
+                }}
+              </Windowed>
+            </section>
+          </>
+        )
+      }
       case "fact": {
         const { initial, events, notes } = d.record
         // Use the reference projection, including its historical names. A
@@ -426,7 +481,11 @@ export function ReferenceDetails(props: Props) {
           <AssetMedia asset={image} className="ref-media" />
         </Button>
       )}
-      {d.kind !== "scene" && "status" in d.record && <div className="ref-folio">{t(d.record.status)}</div>}
+      {d.kind !== "scene" && "status" in d.record && (
+        <div className="ref-folio">
+          {t(d.kind === "element" ? statusLabels[d.record.status] : d.record.status)}
+        </div>
+      )}
       {body}
       {!!media.length && (
         <section>

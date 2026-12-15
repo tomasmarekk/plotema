@@ -1,6 +1,7 @@
 import { toneKeys } from "./relationshipModel.ts"
 import { outcomeKeys } from "./objectiveModel.ts"
 import { knowledgeLabels } from "./knowledgeModel.ts"
+import { categoryLabel, statusLabels } from "./breakdownModel.ts"
 import { formatStoryTime, span } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { MergeConflict } from "./mergeModel"
@@ -10,8 +11,10 @@ import type {
   Block,
   Choice,
   KnowledgeEvent,
+  ProductionTag,
   Project,
   Scene,
+  TagAnchor,
   WorldKind,
   WorldLink,
 } from "./model"
@@ -53,6 +56,8 @@ const collections: Record<string, Key> = {
   stages: "objStage",
   facts: "knFact",
   knowledge: "storyEvent",
+  elements: "beElement",
+  breakdown: "bdManage",
   turns: "relTurn",
   variables: "ruleVariable",
   storylines: "arcOne",
@@ -75,6 +80,12 @@ const fields: Record<string, Key> = {
   $objective: "objOne",
   $fact: "knFact",
   $action: "storyEvent",
+  anchor: "bdSource",
+  entryId: "beWorld",
+  elementId: "beElement",
+  quantity: "beQuantity",
+  owner: "beOwner",
+  category: "beCategory",
   blockId: "line",
   recipientId: "keRecipient",
   $requires: "objPrereqs",
@@ -173,6 +184,8 @@ const fields: Record<string, Key> = {
   $pins: "floorplan",
 }
 const targets: Record<string, string> = {
+  entryId: "entries",
+  elementId: "elements",
   $objective: "objectives",
   $fact: "facts",
   recipientId: "characters",
@@ -297,6 +310,8 @@ function version(project: Project, t: Translate) {
     locations = byId(project.locations)
   const events = byId(project.events)
   const facts = byId(project.facts)
+  const elements = byId(project.elements)
+  const tags = byId(project.breakdown)
   const knowledge = new Map<string, { event: KnowledgeEvent; owner: string }>()
   for (const fact of facts.values())
     for (const event of fact.events) knowledge.set(event.id, { event, owner: fact.id })
@@ -350,6 +365,25 @@ function version(project: Project, t: Translate) {
       t("line") + " " + (pos.index + 1),
       blockCaption(pos.scene.blocks[pos.index]),
     )
+  }
+  function passage({ blockId, sceneId, quote, start }: TagAnchor) {
+    const original = sceneTitle(sceneId)
+    if (!blockId) return join(original ?? t("bdMissing"), t("bdScene"))
+    const pos = blocks.get(blockId)
+    const location = pos && sceneTitle(pos.scene.id)
+    // A moved block may still be tagged with its former scene. Retain the
+    // historical quote and distinguish repeated matches within one line.
+    return join(
+      pos && pos.scene.id !== sceneId
+        ? (original ?? t("bdMissing")) + " → " + location
+        : (location ?? original),
+      pos ? t("line") + " " + (pos.index + 1) : t("bdMissing"),
+      start !== undefined ? t("position") + " " + (start + 1) : "",
+      quote,
+    )
+  }
+  function tagCaption(tag: ProductionTag) {
+    return join(reference("elements", tag.elementId), "×" + tag.quantity, clip(passage(tag.anchor)))
   }
   function action(event: Pick<KnowledgeEvent, "kind" | "characterId" | "recipientId">) {
     const actor = character(event.characterId) || t("wtUnset")
@@ -408,6 +442,14 @@ function version(project: Project, t: Translate) {
         return events.get(id)?.title
       case "facts":
         return facts.get(id)?.title
+      case "elements": {
+        const element = elements.get(id)
+        return element && join(element.name, categoryLabel(element.category, t))
+      }
+      case "breakdown": {
+        const tag = tags.get(id)
+        return tag && tagCaption(tag)
+      }
       case "knowledge": {
         const row = knowledge.get(id)
         return row && eventCaption(row.event)
@@ -472,6 +514,10 @@ function version(project: Project, t: Translate) {
         for (const child of group.children) {
           add("outline", group.id, () => reference("outline", child.type + ":" + child.id) ?? "")
         }
+      for (const e of elements.values())
+        add("entries", e.entryId, () => join(t("beElement"), reference("elements", e.id)))
+      for (const tag of tags.values())
+        add("elements", tag.elementId, () => join("×" + tag.quantity, clip(passage(tag.anchor)), tag.notes))
       for (const fact of facts.values()) {
         for (const holder of fact.initial)
           add("characters", holder, () => join(t("knFact"), fact.title, t("knAtStart")))
@@ -564,6 +610,9 @@ function version(project: Project, t: Translate) {
     objectives,
     stages,
     facts,
+    elements,
+    tags,
+    passage,
     knowledge,
     anchor,
     action,
@@ -668,6 +717,8 @@ function relatedRows(versions: Version[], t: Translate) {
 
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (area === "elements" && sub === "notes") return t("beDetails")
+  if (area === "breakdown" && sub === "notes") return t("beTagNotes")
   if (area === "facts") {
     if (key === "$order") return join(t(sub === "events" ? "knEvents" : "knFacts"), t("position"))
     if (sub === "initial") return t("knAtStart")
@@ -789,6 +840,30 @@ function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "bas
       : { ...base, title: t("outline"), order: -1 }
   }
   if (p.path.length === 1) return { ...base, title: v.project.title, subtitle: t("script"), order: -2 }
+  if (area === "elements" || area === "breakdown") {
+    const tag = area === "breakdown" ? v.tags.get(id) : undefined
+    const element = v.elements.get(tag?.elementId ?? id)
+    const current = {
+      ...base,
+      title: element?.name ?? t(area === "elements" ? "bdShelf" : "bdUses"),
+      subtitle: join(
+        t("breakdown"),
+        element && categoryLabel(element.category, t),
+        tag && clip(v.passage(tag.anchor)),
+      ),
+    }
+    if (!tag) return current
+    const { blockId, sceneId } = tag.anchor
+    const pos = blockId ? v.blocks.get(blockId) : undefined
+    const scene = v.scenes.get(pos?.scene.id ?? sceneId)
+    if (!scene || (blockId && !pos)) return current
+    return {
+      ...current,
+      sceneId: scene.scene.id,
+      lineId: pos ? blockId : undefined,
+      order: scene.index * sceneStride + (pos ? pos.index + 1 : 0),
+    }
+  }
   if (area === "facts") {
     const row = sub === "events" ? v.knowledge.get(item) : undefined
     const event = row?.event
@@ -901,6 +976,13 @@ function render(
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (area === "elements" && typeof value === "string") {
+      if (field === "category") return categoryLabel(value, t)
+      if (field === "status" && Object.hasOwn(statusLabels, value))
+        return t(statusLabels[value as keyof typeof statusLabels])
+    }
+    if (area === "breakdown" && field === "anchor" && typeof value === "object")
+      return v.passage(value as TagAnchor)
     if (area === "facts") {
       if (field === "initial") {
         if (typeof value === "string") return ref("characters", value)

@@ -4,6 +4,8 @@ import {
   makeScene,
   palette,
   type Project,
+  type ProductionElement,
+  type ProductionTag,
   type Fact,
   type Objective,
   type ObjectiveStage,
@@ -531,6 +533,7 @@ export function example(): Project {
     relationships,
     objectives: islandObjectives(scenes[0]),
     facts: signalFacts(scenes),
+    ...signalBreakdown(scenes),
     id: exampleId,
     title: "The Last Signal",
     scenes,
@@ -538,6 +541,129 @@ export function example(): Project {
     revision: 0,
     updatedAt: 0,
   }
+}
+
+export function signalBreakdown(scenes: Scene[]) {
+  const elements: ProductionElement[] = [
+    {
+      id: "fare-coins",
+      name: "Bus fare coins",
+      category: "Props",
+      entryId: "bus-fare",
+      status: "active",
+      owner: "Art department",
+      notes:
+        "Matching pair of nickel coins, one smooth and one with a milled edge. Keep an identical pair for inserts.",
+    },
+    {
+      id: "work-coat",
+      name: "Keeper’s coat",
+      category: "Wardrobe",
+      entryId: "coat",
+      status: "ready",
+      owner: "Costume",
+      notes: "Navy wool with a working left pocket. Check the lining before the close-up.",
+    },
+    {
+      id: "signal-hiss",
+      name: "Radio static",
+      category: "Sound",
+      status: "active",
+      owner: "Audio",
+      notes: "Separate loop and fade so the transition can follow the timing of the call.",
+    },
+    {
+      id: "return-lens",
+      name: "Rotating lighthouse beam",
+      category: "Lighting",
+      status: "ready",
+      owner: "Lighting",
+      notes: "Seven-second rotation. Match the speed in interiors and on the gallery.",
+    },
+    {
+      id: "mirror-sea",
+      name: "Second coastline",
+      category: "Visual effects",
+      status: "planned",
+      owner: "Compositing",
+      notes: "Hold the second horizon for one rotation.",
+    },
+    {
+      id: "needle",
+      name: "Receiver needle",
+      category: "Animation",
+      status: "planned",
+      owner: "",
+      notes: "Tremor needs a short loop and a clean stop.",
+    },
+    {
+      id: "log-page",
+      name: "Manifest page",
+      category: "Props",
+      status: "active",
+      owner: "Art department",
+      notes: "Prepare the initial list and the altered version.",
+    },
+    {
+      id: "ink-reveal",
+      name: "Moving ink",
+      category: "Visual effects",
+      status: "planned",
+      owner: "",
+      notes: "Reveal the last name without changing the others.",
+    },
+    {
+      id: "mist",
+      name: "Fog",
+      category: "Visual effects",
+      status: "ready",
+      owner: "Atmosphere",
+      notes: "Reuse the exterior layer across the island.",
+    },
+    {
+      id: "radio-mix",
+      name: "Filtered voice",
+      category: "Sound",
+      status: "planned",
+      owner: "Audio",
+      notes: "Supply a clean version and a radio version.",
+    },
+  ]
+  const breakdown: ProductionTag[] = []
+  function tag(elementId: string, sceneId: string, line: number, quote: string, quantity = 1, notes = "") {
+    const block = scenes.find((s) => s.id === sceneId)?.blocks[line]
+    const start = block?.text.indexOf(quote) ?? -1
+    if (!block || start < 0) return
+    breakdown.push({
+      id: elementId + "-" + sceneId,
+      elementId,
+      quantity,
+      notes,
+      anchor: { sceneId, blockId: block.id, start, quote },
+    })
+  }
+  tag("fare-coins", "answer", 1, "bus fare", 2, "Dialogue reference only. Hold the insert until dawn.")
+  tag("fare-coins", "dawn", 0, "two coins", 2, "Close-up in Mara’s palm.")
+  tag("work-coat", "answer", 0, "my coat")
+  tag("work-coat", "dawn", 0, "coat", 1, "Use the left pocket.")
+  tag("signal-hiss", "watch", 5, "static")
+  tag("return-lens", "watch", 0, "great lens")
+  tag("return-lens", "reef", 1, "beam")
+  tag("return-lens", "dark", 0, "lens")
+  tag("mirror-sea", "reef", 1, "her own back")
+  tag("needle", "watch", 1, "needle")
+  tag("log-page", "log", 0, "page")
+  tag("log-page", "list", 1, "paper")
+  tag("ink-reveal", "list", 1, "ink moves")
+  tag("mist", "watch", 0, "Fog")
+  breakdown.push({
+    id: "voice-watch",
+    elementId: "radio-mix",
+    quantity: 1,
+    anchor: { sceneId: "watch" },
+    notes: "Use the same filter on both transmissions.",
+  })
+  return { elements, breakdown }
 }
 
 export function signalFacts(scenes: Scene[]): Fact[] {

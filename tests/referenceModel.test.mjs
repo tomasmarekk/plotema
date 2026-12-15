@@ -164,9 +164,22 @@ function secret() {
   }
 }
 
+function prop() {
+  return {
+    id: "ship",
+    category: "Props",
+    name: "Launch model",
+    owner: "Art",
+    status: "active",
+    notes: "Match the paint.",
+    entryId: "ship",
+  }
+}
+
 test("each reference kind resolves its own heading and becomes unavailable when removed", () => {
   const p = story()
   p.facts = [secret()]
+  p.elements = [prop()]
   const rows = {
     scene: ["pier", "First light"],
     block: ["call", "Wait."],
@@ -179,6 +192,7 @@ test("each reference kind resolves its own heading and becomes unavailable when 
     beat: ["start", "Departure"],
     event: ["fog", "Fog rises"],
     fact: ["fog", "The launch is late"],
+    element: ["ship", "Launch model"],
     location: ["pier", "Jetty"],
     entry: ["ship", "Launch"],
     asset: ["study", "Study.png"],
@@ -196,6 +210,69 @@ test("each reference kind resolves its own heading and becomes unavailable when 
     assert.deepEqual(gone.context.labels, [], kind)
     assert.deepEqual(gone.context.assets, [], kind)
   }
+})
+
+test("element references preserve tag evidence, resolve moved lines and omit missing navigation targets", () => {
+  const p = story()
+  p.elements = [prop(), { ...prop(), id: "cable", name: "Cable", entryId: undefined }]
+  const sceneTag = {
+    id: "wide",
+    elementId: "ship",
+    anchor: { sceneId: "bay" },
+    quantity: 3,
+    notes: "Wide shot",
+  }
+  const spoken = {
+    id: "word",
+    elementId: "ship",
+    anchor: { sceneId: "pier", blockId: "call", start: 0, quote: "Wait" },
+    quantity: 1,
+    notes: "Close-up",
+  }
+  p.breakdown = [spoken, { ...sceneTag, id: "other", elementId: "cable" }, sceneTag]
+  const data = read(p, "element", "ship")
+  assert.deepEqual(data.record, prop())
+  assert.deepEqual(data.context.tags, [spoken, sceneTag])
+  assert.deepEqual(links(data, "entry"), ["ship"])
+  assert.deepEqual(links(data, "block"), ["call"])
+  assert.deepEqual(links(data, "scene").sort(), ["bay", "pier"])
+  assert.deepEqual(links(read(p, "entry", "ship"), "element"), ["ship"])
+  assert.deepEqual(links(read(p, "block", "call"), "element"), ["ship"])
+  assert.deepEqual(links(read(p, "scene", "pier"), "element"), ["ship"])
+  assert.deepEqual(links(read(p, "scene", "bay"), "element").sort(), ["cable", "ship"])
+  assert.deepEqual(links(read(p, "choice", "go"), "element"), [])
+  const original = p.scenes[0].blocks.pop()
+  p.scenes[1].blocks.push({ ...original, text: "Come back!" })
+  const moved = read(p, "element", "ship")
+  assert.deepEqual(links(moved, "scene"), ["bay"])
+  assert.equal(moved.context.labels.find((l) => l.kind === "block").title, "Come back!")
+  assert.equal(moved.context.tags[0].anchor.quote, "Wait")
+  assert.deepEqual(links(read(p, "scene", "pier"), "element"), [])
+  p.scenes[1].blocks.length = 0
+  const absent = read(p, "element", "ship")
+  assert.deepEqual(links(absent, "block"), [])
+  assert.deepEqual(links(absent, "scene"), ["bay"])
+  assert.deepEqual(absent.context.tags, [spoken, sceneTag])
+})
+
+test("element references bound the tag list independently of repeated scene and paragraph links", () => {
+  const p = story()
+  p.elements = [prop()]
+  p.scenes[0].blocks[0].text = "a".repeat(300)
+  p.breakdown = Array.from({ length: 300 }, (_, i) => ({
+    id: "part-" + i,
+    elementId: "ship",
+    quantity: 1,
+    notes: "",
+    anchor: { sceneId: "pier", blockId: "call", quote: "a", start: i },
+  }))
+  const data = read(p, "element", "ship")
+  assert.equal(data.context.truncated, true)
+  assert.deepEqual(data.context.tags, p.breakdown.slice(0, 256))
+  assert.deepEqual(links(data, "block"), ["call"])
+  assert.deepEqual(links(data, "scene"), ["pier"])
+  assert.deepEqual(links(read(p, "block", "call"), "element"), ["ship"])
+  assert.equal(p.breakdown.length, 300)
 })
 
 test("knowledge references follow stable paragraph links, retain ordered events and omit detached anchors", () => {

@@ -14,6 +14,23 @@ import {
 } from "./outline.ts"
 export type Kind = "action" | "dialogue" | "parenthetical" | "transition"
 export type Status = "draft" | "review" | "final"
+export type ProductionElement = {
+  id: string
+  name: string
+  category: string
+  notes: string
+  owner: string
+  status: "planned" | "active" | "ready"
+  entryId?: string
+}
+export type TagAnchor = { sceneId: string; blockId?: string; start?: number; quote?: string }
+export type ProductionTag = {
+  id: string
+  elementId: string
+  quantity: number
+  notes: string
+  anchor: TagAnchor
+}
 export interface Character {
   id: string
   name: string
@@ -287,6 +304,8 @@ export type TitlePage = {
   notes?: string
 }
 export interface Project extends Summary {
+  elements?: ProductionElement[]
+  breakdown?: ProductionTag[]
   facts?: Fact[]
   objectives?: Objective[]
   events?: StoryEvent[]
@@ -314,6 +333,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "breakdown"
   | "knowledge"
   | "cards"
   | "objectives"

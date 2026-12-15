@@ -12,6 +12,7 @@ import {
   CalendarRange,
   ClipboardPaste,
   Brain,
+  Tags,
   SlidersHorizontal,
   FileCog,
   Printer,
@@ -76,6 +77,9 @@ const symbols = {
   transition: AlignRight,
 }
 export type ScriptAction =
+  | "bdSceneTitle"
+  | "bdTagLine"
+  | "beAddScene"
   | "knLine"
   | "pasteScript"
   | "objectives"
@@ -147,6 +151,10 @@ export function Script({
   const reviews = useContext(ReviewContext)
   const alternates = useAlternateLinks()
   const [unplace, confirmDetach] = useState("")
+  const tagged = useMemo(
+    () => new Set(project.breakdown?.map((tag) => tag.anchor.blockId)),
+    [project.breakdown],
+  )
   const knowledge = useMemo(() => {
     const ids = new Set<string>()
     for (const fact of project.facts ?? [])
@@ -332,6 +340,13 @@ export function Script({
         })}
         <span className="spacer" />
         {current && <AlternateButton place="toolbar" id={current.id} />}
+        <Icon
+          label={t("bdTagLine")}
+          className={current && tagged.has(current.id) ? "chosen" : ""}
+          run={() => command("bdTagLine", current?.id)}
+        >
+          <Tags />
+        </Icon>
         {current && (
           <Icon
             label={t("knLine")}
@@ -398,6 +413,8 @@ export function Script({
                 { id: "rename", label: t("rename"), icon: <Pencil /> },
                 { id: "play", label: t("current"), icon: <Play /> },
                 { id: "objectives", label: t("objScene"), icon: <Target /> },
+                { id: "bdSceneTitle", label: t("bdSceneTitle"), icon: <Tags /> },
+                { id: "beAddScene", label: t("beAddScene"), icon: <Plus /> },
                 { id: "chronology", label: t("chronology"), icon: <CalendarRange /> },
                 { id: "spSetup", label: t("spSetup"), icon: <FileCog /> },
                 { id: "spPages", label: t("spPages"), icon: <Printer /> },
@@ -489,6 +506,7 @@ export function Script({
                       style="grip tool"
                       items={[
                         { id: "add", label: t("paragraph"), icon: <Plus /> },
+                        { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
                         { id: "knLine", label: t("knLine"), icon: <Brain /> },
                         { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
                         ...(alternates?.items ?? []),
@@ -517,7 +535,8 @@ export function Script({
                       ]}
                       select={(id) => {
                         if (id === "delete") remove(i)
-                        else if (id === "knLine" || id === "pasteScript") command(id, b.id)
+                        else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript")
+                          command(id, b.id)
                         else if (id === "alternates") alternates?.open(b.id)
                         else if (id === "history") lineHistory(b.id)
                         else if (id === "timing") showTiming(b.id)

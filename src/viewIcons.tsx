@@ -1,6 +1,7 @@
 import {
   CalendarRange,
   Brain,
+  Tags,
   Columns3,
   FileText,
   FolderTree,
@@ -35,6 +36,7 @@ export const viewIcons = {
   knowledge: <Brain />,
   locations: <MapPinned />,
   dialogue: <Table2 />,
+  breakdown: <Tags />,
   timing: <SlidersHorizontal />,
   recordings: <AudioLines />,
   assets: <Images />,

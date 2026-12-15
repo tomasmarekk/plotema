@@ -207,8 +207,18 @@ export function withoutWorldAsset(project: Project, id: string): Project {
 }
 export function removeEntry(project: Project, id: string): Project {
   if (!project.world?.entries.some((e) => e.id === id)) return project
-  const w = withoutTarget(project, "entry", id).world!
-  return { ...project, world: { ...w, entries: w.entries.filter((e) => e.id !== id) } }
+  const next = withoutTarget(project, "entry", id)
+  const w = next.world!
+  const result = { ...next, world: { ...w, entries: w.entries.filter((e) => e.id !== id) } }
+  if (next.elements?.some((element) => element.entryId === id)) {
+    result.elements = next.elements.map((element) => {
+      if (element.entryId !== id) return element
+      const copy = { ...element }
+      delete copy.entryId
+      return copy
+    })
+  }
+  return result
 }
 export function setWorldLink(p: Project, source: WorldEntry, edge: WorldLink, remove = false): Project {
   const match = (l: WorldLink) => l.kind === edge.kind && l.target === edge.target

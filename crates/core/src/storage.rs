@@ -64,6 +64,7 @@ impl Store {
         views::init(&db)?;
         bookmarks::init(&db)?;
         crate::alternates::init(&db)?;
+        crate::cuts::init(&db)?;
         card_order::init(&db)?;
         story_tests::init(&db)?;
         recording::init(&db)?;

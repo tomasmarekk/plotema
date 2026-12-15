@@ -477,6 +477,7 @@ impl Store {
             action if story_tests::handles(action) => false,
             action if card_order::handles(action) => false,
             action if alternates::handles(action) => false,
+            action if crate::cuts::handles(action) => false,
             _ => return Err(Forbidden),
         };
         let reference = if work { &payload["project"] } else { &payload };
@@ -574,6 +575,7 @@ impl Store {
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}
             action if alternates::handles(action) && access != Access::Reviewer => {}
+            action if crate::cuts::handles(action) && access != Access::Reviewer => {}
             action
                 if (recording::handles(action) || editions::handles(action))
                     && access != Access::Reviewer => {}

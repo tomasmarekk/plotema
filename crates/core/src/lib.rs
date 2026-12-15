@@ -10,6 +10,7 @@ mod card_order;
 mod card_report;
 mod cast_merge;
 mod chronology;
+mod cuts;
 mod editions;
 mod facts;
 mod graph;
@@ -224,6 +225,10 @@ impl Store {
             | "pasteApply"
             | "castMergeApply"
             | "rangeApply"
+            | "cutSave"
+            | "cutUpdate"
+            | "cutDelete"
+            | "cutInsertApply"
             | "cardApply"
             | "cardPlanSave"
             | "cardPlanDelete"
@@ -268,6 +273,7 @@ impl Store {
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),
             action if card_order::handles(action) => self.cards(action, payload, caller),
             action if alternates::handles(action) => self.alternates(action, payload, caller),
+            action if cuts::handles(action) => self.cuts(action, payload, caller),
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "castMergePreview" | "castMergeApply" => {
                 self.cast_merge(parse(payload)?, action == "castMergeApply", caller)

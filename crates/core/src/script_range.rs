@@ -41,6 +41,26 @@ pub(crate) fn selection(
     Ok((scene, range))
 }
 
+// Named cuts and direct deletes must detach the same links and invalidate
+// the same approvals. The caller owns authorization, confirmation and commit.
+pub(super) fn remove_selection(
+    project: &mut Project,
+    scene_id: String,
+    block_ids: Vec<String>,
+) -> Result<()> {
+    Request {
+        id: project.id.clone(),
+        revision: project.revision,
+        scene_id,
+        block_ids,
+        action: Action::Delete,
+        destination: None,
+        acknowledge: true,
+    }
+    .edit(project)?;
+    project.validate()
+}
+
 fn scene_index(project: &Project, id: &str) -> Result<usize> {
     project
         .scenes
@@ -82,23 +102,23 @@ enum Action {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Destination {
+pub(crate) struct Destination {
     scene_id: String,
     before_id: Option<String>,
 }
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Impact {
+pub(crate) struct Impact {
     dialogue: usize,
     translations: usize,
     audio: usize,
     recorded: usize,
-    panels: usize,
-    breakdown: usize,
-    knowledge: usize,
+    pub(crate) panels: usize,
+    pub(crate) breakdown: usize,
+    pub(crate) knowledge: usize,
     reviews: usize,
-    pickups: usize,
+    pub(crate) pickups: usize,
     translation_reviews: usize,
 }
 
@@ -111,17 +131,13 @@ struct Preview {
     requires_confirmation: bool,
 }
 
-impl Request {
+impl Destination {
     // Both scene IDs and beforeId refer to the unmodified snapshot. Resolve
     // the boundary before removing anything, then translate it exactly once.
-    fn target(&self, project: &Project) -> Result<(usize, usize)> {
-        let destination = self
-            .destination
-            .as_ref()
-            .ok_or(Invalid("Select a destination scene"))?;
-        let scene = scene_index(project, &destination.scene_id)?;
+    pub(crate) fn target(&self, project: &Project) -> Result<(usize, usize)> {
+        let scene = scene_index(project, &self.scene_id)?;
         let blocks = &project.scenes[scene].blocks;
-        let index = match &destination.before_id {
+        let index = match &self.before_id {
             None => blocks.len(),
             Some(id) => blocks
                 .iter()
@@ -130,7 +146,9 @@ impl Request {
         };
         Ok((scene, index))
     }
+}
 
+impl Request {
     fn edit(&self, project: &mut Project) -> Result<Preview> {
         let (source, range) = selection(project, &self.scene_id, &self.block_ids)?;
         let mut cues = HashMap::new();
@@ -146,7 +164,11 @@ impl Request {
                 (source, range.start)
             }
             Action::Duplicate | Action::Move => {
-                let (target, mut index) = self.target(project)?;
+                let (target, mut index) = self
+                    .destination
+                    .as_ref()
+                    .ok_or(Invalid("Select a destination scene"))?
+                    .target(project)?;
                 remember_cue(&project.scenes[target], index, &mut cues);
                 if self.action == Action::Move {
                     remember_cue(scene, range.start, &mut cues);
@@ -214,7 +236,7 @@ impl Request {
     }
 }
 
-fn duplicate(block: &mut Block) {
+pub(crate) fn duplicate(block: &mut Block) {
     block.id = Uuid::new_v4().to_string();
     let meta = block.meta.get_or_insert_default();
     meta.assignee = None;
@@ -239,7 +261,7 @@ fn duplicate(block: &mut Block) {
 // Only the first moved paragraph and the first survivors after the cut
 // and insertion can have a new preceding parenthetical. Compare the final
 // neighbors, never the transient state of a half-completed move.
-fn cue(previous: Option<&Block>) -> &str {
+pub(crate) fn cue(previous: Option<&Block>) -> &str {
     previous
         .filter(|b| b.kind == Kind::Parenthetical)
         .map_or("", |b| b.text.trim())
@@ -254,7 +276,7 @@ fn remember_cue(scene: &Scene, index: usize, cues: &mut HashMap<String, String>)
 }
 
 impl Impact {
-    fn count(&mut self, blocks: &[Block]) {
+    pub(crate) fn count(&mut self, blocks: &[Block]) {
         for b in blocks {
             self.dialogue += usize::from(b.kind == Kind::Dialogue);
             self.audio += usize::from(b.timing.as_ref().is_some_and(|t| t.audio_id.is_some()));
@@ -302,6 +324,22 @@ impl Impact {
         }
     }
 
+    pub(crate) fn invalidate(&mut self, b: &mut Block, status: Status) {
+        let meta = b.meta.as_ref();
+        self.reviews += usize::from(matches!(
+            meta.and_then(|m| m.status).unwrap_or(status),
+            Status::Final
+        ));
+        self.pickups += usize::from(matches!(meta.and_then(|m| m.voice), Some(Voice::Recorded)));
+        if let Some(targets) = meta.and_then(|m| m.translations.as_ref()) {
+            self.translation_reviews += targets
+                .values()
+                .filter(|t| matches!(t.status, Status::Final))
+                .count();
+        }
+        invalidate_words(b, status);
+    }
+
     fn recheck(
         &mut self,
         scene: &mut Scene,
@@ -314,20 +352,7 @@ impl Impact {
                 && old != cue(previous)
             {
                 affected.push(block.id.clone());
-                let meta = block.meta.as_ref();
-                self.reviews += usize::from(matches!(
-                    meta.and_then(|m| m.status).unwrap_or(scene.status),
-                    Status::Final
-                ));
-                self.pickups +=
-                    usize::from(matches!(meta.and_then(|m| m.voice), Some(Voice::Recorded)));
-                if let Some(targets) = meta.and_then(|m| m.translations.as_ref()) {
-                    self.translation_reviews += targets
-                        .values()
-                        .filter(|t| matches!(t.status, Status::Final))
-                        .count();
-                }
-                invalidate_words(block, scene.status);
+                self.invalidate(block, scene.status);
             }
             if cues.is_empty() {
                 break;

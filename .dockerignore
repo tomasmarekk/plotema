@@ -35,6 +35,9 @@
 !crates/core/src/chronology.rs
 !crates/core/src/chronology/conflicts.rs
 !crates/core/src/chronology/sheet.rs
+!crates/core/src/cuts.rs
+!crates/core/src/cuts/insert.rs
+!crates/core/src/cuts/library.rs
 !crates/core/src/editions.rs
 !crates/core/src/editions/presentation.rs
 !crates/core/src/editions/sheet.rs
@@ -132,6 +135,8 @@
 !crates/core/tests/cast_merge.rs
 !crates/core/tests/chronology.rs
 !crates/core/tests/continuity.rs
+!crates/core/tests/cut_insert.rs
+!crates/core/tests/cuts.rs
 !crates/core/tests/editions.rs
 !crates/core/tests/history.rs
 !crates/core/tests/knowledge.rs

@@ -125,6 +125,28 @@ Open **Scene cards** for a wall of scenes in script order. Select a card to edit
 - **Printable cards** produces an HTML sheet of cut-apart cards. Long synopses can increase the height of a card. Open the file in a browser to print it or save a PDF.
 - **Scene breakdown** produces a CSV in the selected order, with word counts, dialogue line counts and durations in milliseconds.
 
+## Checking setups and payoffs
+
+In **The Last Signal**, Eli mentions two coins during the radio conversation. In **First Light**, Mara finds them in her coat. A reader who starts with the logbook can reach the same ending without hearing that conversation.
+
+1. Open **Storylines → Setups and payoffs**. Choose **Needs attention** and select **A parting gift**. In **Playable paths**, choose **Payoff before setup**.
+2. Select **Compare paths**. The first different choice is highlighted on both sides. One reader checks the logbook. The other answers the call and hears about the bus fare. Click a scene title to open its script.
+3. Use **Replay path** on either side. Go back a step or try a different choice. **Replay this path** returns to the example. **Save as test** records the choices and playback outcome for future runs. The continuity check itself always uses the current project.
+4. Return to the comparison. **Ending without payoff** shows how the reader can hear about the coins and finish at **Black Water**. If leaving that thread open is deliberate, choose **Edit setups** and clear **Require payoff before the ending**. The check for a premature payoff remains active.
+5. Switch to **Payoffs** and **Script order** to read the same beats as a linear screenplay. The conversation precedes the final image in this order.
+
+### Connecting your own beats
+
+Choose **All beats**, select the reveal and click **Add setups**. Search by title, description, scene or beat ID. Choose up to 16 other beats from the same storyline. **All setups** requires every selected beat. **Any setup** allows different routes to establish the same fact. A beat can resolve one question and set up another. Dependencies cannot form a cycle.
+
+The rules describe what you intend to show the audience. They leave the script, available choices and runtime state unchanged. A setup counts when the reader reaches its scene. Within a scene the order in **Beat order** applies. If you unlink the scene, the check lists the beats that need placement. Deleting a beat removes it from dependent rules and removes a rule when its last setup disappears.
+
+- **Script order** follows the outline, skipping omitted scenes.
+- **Playable paths** starts at the entry scene with the default values and follows available choices. It keeps different setup histories separate through loops and converging branches. A required payoff comes due once enough setups have occurred. A scene with choices blocked by conditions does not count as an ending.
+- A report shows a shortest example for each outcome it finds. A later successful visit can coexist with a premature first visit. An incomplete check may have missed other outcomes. Choose **Check this payoff** to give a single rule the search budget.
+
+Each project supports up to 1,000 payoff rules. Editable projects and revision history preserve them. Runtime builds exclude the rules.
+
 ## Tracking relationships through a story
 
 Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.

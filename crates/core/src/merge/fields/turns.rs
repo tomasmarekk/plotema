@@ -1,6 +1,6 @@
-//! A scene is one slot per relationship. Concurrent assignments to it
-//! involve more than one turn, so resolving individual sceneId fields is
-//! insufficient. Keep the text, tone and order merge independent.
+//! Each scene has one slot per relationship or character arc. Concurrent
+//! assignments can involve multiple turns or points, so resolving individual
+//! sceneId fields is insufficient. Keep content and order changes independent.
 use super::{Context, HashMap, HashSet, Result, Side, Value};
 use serde_json::json;
 

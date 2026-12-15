@@ -32,7 +32,7 @@ fn assign(target: &mut Value, source: &Value, path: &str) {
 
 fn member_id(field: &str, item: &Value) -> String {
     match field {
-        "beats" | "turns" | "fields" | "options" => item["id"].as_str().unwrap().into(),
+        "beats" | "turns" | "points" | "fields" | "options" => item["id"].as_str().unwrap().into(),
         "after" => item["eventId"].as_str().unwrap().into(),
         "links" => format!(
             "{}:{}",
@@ -122,9 +122,9 @@ fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
             let mut item = current.remove(&id);
             if picks.contains_key(&id) {
                 let Some(source) = selected.get(&id) else {
-                    // A scene can disappear before a new relationship turn
+                    // A scene can disappear before a new turn or arc point
                     // has ever been saved on the other side. Keep its draft.
-                    if field == "turns"
+                    if matches!(field, "turns" | "points")
                         && !original.contains(&id)
                         && let Some(mut draft) = item
                     {
@@ -134,7 +134,7 @@ fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
                     continue;
                 };
                 if let Some(v) = &mut item
-                    && matches!(field, "beats" | "turns")
+                    && matches!(field, "beats" | "turns" | "points")
                 {
                     assign(v, source, "sceneId");
                 } else if let Some(v) = &mut item
@@ -294,6 +294,13 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                     reference("scenes", &turn["sceneId"], "turns", Some(turn));
                 }
             }
+            "characterArcs" => {
+                link("characters", &row["characterId"], "characterId");
+                link("storylines", &row["storylineId"], "storylineId");
+                for point in row["points"].as_array().into_iter().flatten() {
+                    reference("scenes", &point["sceneId"], "points", Some(point));
+                }
+            }
             "facts" => {
                 for id in row["initial"].as_array().into_iter().flatten() {
                     reference("characters", id, "initial", Some(id));
@@ -408,6 +415,7 @@ fn detachable(base: &Doc, (owner, field, _): &Reference) -> bool {
     matches!(
         (owner.area, *field),
         ("relationships", "turns")
+            | ("characterArcs", "points" | "storylineId")
             | ("elements", "entryId")
             | ("knowledge", "blockId")
             | ("facts", "initial")

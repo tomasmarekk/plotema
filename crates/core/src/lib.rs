@@ -10,6 +10,7 @@ mod card_order;
 mod card_report;
 mod cast_merge;
 mod cast_presence;
+mod character_arcs;
 mod chronology;
 mod cuts;
 mod editions;
@@ -359,6 +360,7 @@ impl Store {
             "screenplayPdf" => pdf::export(payload).map(Value::String),
             "sceneTiming" => timing::preview(parse(payload)?),
             "chronology" => chronology::analyze(parse(payload)?),
+            "arcPaths" => graph::arc_paths::analyze(parse(payload)?),
             "continuity" => graph::continuity::check(parse(payload)?),
             "knowledge" => graph::knowledge::check(parse(payload)?),
             "knowledgeAt" => graph::knowledge::at(parse(payload)?),

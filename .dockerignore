@@ -33,6 +33,7 @@
 !crates/core/src/card_report/print.rs
 !crates/core/src/cast_merge.rs
 !crates/core/src/cast_presence.rs
+!crates/core/src/character_arcs.rs
 !crates/core/src/chronology.rs
 !crates/core/src/chronology/conflicts.rs
 !crates/core/src/chronology/sheet.rs
@@ -45,6 +46,7 @@
 !crates/core/src/emphasis.rs
 !crates/core/src/facts.rs
 !crates/core/src/graph.rs
+!crates/core/src/graph/arc_paths.rs
 !crates/core/src/graph/continuity.rs
 !crates/core/src/graph/guarded.rs
 !crates/core/src/graph/knowledge.rs
@@ -135,6 +137,7 @@
 !crates/core/tests/access.rs
 !crates/core/tests/actor_sides.rs
 !crates/core/tests/alternates.rs
+!crates/core/tests/arc_paths.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/bookmarks.rs
 !crates/core/tests/breakdown.rs
@@ -144,6 +147,7 @@
 !crates/core/tests/cast_merge.rs
 !crates/core/tests/cast_presence.rs
 !crates/core/tests/cast_presence_access.rs
+!crates/core/tests/character_arcs.rs
 !crates/core/tests/chronology.rs
 !crates/core/tests/continuity.rs
 !crates/core/tests/cut_insert.rs

@@ -20,6 +20,11 @@ fn natural_text(ctx: &Context, path: &[String]) -> bool {
     if path.len() == 2 && path[0] == "titlePage"
         || path.len() == 3 && path[0] == "glossary" && matches!(last.as_str(), "source" | "target")
         || path.len() == 3 && path[0] == "writingTerms" && last == "shortcut"
+        || path[0] == "characterArcs"
+            && matches!(
+                last.as_str(),
+                "low" | "high" | "motivation" | "action" | "outcome"
+            )
         || path.len() == 3 && path[0] == "elements" && matches!(last.as_str(), "category" | "owner")
     {
         return true;
@@ -345,7 +350,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 merged.into_iter().map(Value::String).collect(),
             )))
         } else if matches!(name, "links" | "after")
-            || (matches!(name, "beats" | "turns" | "options" | "fields")
+            || (matches!(name, "beats" | "turns" | "points" | "options" | "fields")
                 && arrays
                     .iter()
                     .flat_map(|s| s.iter())
@@ -377,7 +382,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 .into_iter()
                 .chain(order::moved(&ids[0], &ids[2]))
                 .collect::<HashSet<_>>();
-            let placement = if name == "turns" {
+            let placement = if matches!(name, "turns" | "points") {
                 turns::resolve(ctx, path, &maps, &ordered, &moved)?
             } else {
                 HashMap::new()

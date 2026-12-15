@@ -4,6 +4,7 @@ use crate::{
     assets::Asset,
     bible::{Location, Pin, Profile, Relationship, Storyline},
     breakdown::{Element, Tag},
+    character_arcs::CharacterArc,
     chronology::{Schedule, StoryEvent},
     facts::Fact,
     localization::Term,
@@ -45,6 +46,12 @@ pub struct Project {
     pub assets: Option<Vec<Asset>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relationships: Option<Vec<Relationship>>,
+    #[serde(
+        default,
+        deserialize_with = "crate::character_arcs::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub character_arcs: Option<Vec<CharacterArc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub objectives: Option<Vec<Objective>>,
     #[serde(skip_serializing_if = "Option::is_none")]

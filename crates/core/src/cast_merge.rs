@@ -45,6 +45,7 @@ struct Impact {
     objectives: usize,
     world_links: usize,
     relationships: usize,
+    character_arcs: usize,
     initial_holders: usize,
     knowledge_events: usize,
     reviews: usize,
@@ -331,6 +332,9 @@ impl Plan<'_> {
         }
         for event in project.events.iter_mut().flatten() {
             self.impact.events += usize::from(self.members(&mut event.character_ids) != 0);
+        }
+        for arc in project.character_arcs.iter_mut().flatten() {
+            self.impact.character_arcs += usize::from(self.replace(&mut arc.character_id));
         }
         for objective in project.objectives.iter_mut().flatten() {
             if let Some(id) = &mut objective.character_id {

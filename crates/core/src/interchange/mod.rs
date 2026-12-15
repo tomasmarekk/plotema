@@ -59,6 +59,7 @@ fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<
             locations: None,
             assets: None,
             relationships: None,
+            character_arcs: None,
             objectives: None,
             glossary: None,
             writing_terms: None,

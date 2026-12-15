@@ -322,6 +322,7 @@ impl Project {
             }
             validate_payoffs(storyline, &mut payoffs)?;
         }
+        self.validate_character_arcs(cast, scenes, &storylines)?;
 
         for scene in &self.scenes {
             scene.validate_shots(&files, &images)?;

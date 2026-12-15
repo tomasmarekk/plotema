@@ -1,3 +1,4 @@
+pub(crate) mod arc_paths;
 pub(crate) mod continuity;
 mod guarded;
 pub(crate) mod knowledge;

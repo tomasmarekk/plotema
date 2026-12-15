@@ -439,9 +439,10 @@ impl Store {
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
             | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
             | "sceneTiming" | "subtitles" | "chronology" | "eventShift" | "eventCsv"
-            | "relationshipPaths" | "continuity" | "knowledge" | "knowledgeAt" | "runtimeBuild"
-            | "runtimePlay" | "breakdownCheck" | "breakdownSuggest" | "breakdownReport"
-            | "storyboardReport" | "localizationCheck" | "xliffExport" | "xliffPreview" => true,
+            | "relationshipPaths" | "arcPaths" | "continuity" | "knowledge" | "knowledgeAt"
+            | "runtimeBuild" | "runtimePlay" | "breakdownCheck" | "breakdownSuggest"
+            | "breakdownReport" | "storyboardReport" | "localizationCheck" | "xliffExport"
+            | "xliffPreview" => true,
             "get"
             | "openProject"
             | "history"
@@ -498,6 +499,7 @@ impl Store {
                         | "subtitles"
                         | "chronology"
                         | "relationshipPaths"
+                        | "arcPaths"
                         | "continuity"
                         | "knowledge"
                         | "knowledgeAt"

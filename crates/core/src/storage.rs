@@ -109,6 +109,7 @@ impl Store {
         let mut project = self.snapshot(id, None, true)?;
         if reviewer {
             project.writing_terms = None;
+            project.character_arcs = None;
         }
         Ok(project)
     }

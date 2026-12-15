@@ -169,7 +169,7 @@ fn impact_matches_every_redirect_and_loss_and_single_restore_returns_the_origina
         plan["impact"],
         json!({"speakers":3,"listeners":4,"reviews":3,"pickups":1,"translations":2,
         "sceneCasts":1,"shotCasts":1,"events":1,"objectives":1,"initialHolders":2,
-        "knowledgeEvents":5,"relationships":4,"worldLinks":4})
+        "knowledgeEvents":5,"relationships":4,"characterArcs":0,"worldLinks":4})
     );
     assert_eq!(
         plan["losses"],

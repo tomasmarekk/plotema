@@ -440,6 +440,7 @@
 !src/cardModel.ts
 !src/cardWall.css
 !src/cards.css
+!src/caretBox.ts
 !src/cast.css
 !src/castMerge.css
 !src/castMergeModel.ts

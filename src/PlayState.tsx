@@ -197,6 +197,7 @@ export function PlayState({
   initialValues,
   path,
   highlight,
+  stageId,
   rewind,
   flags,
   apply,
@@ -208,6 +209,7 @@ export function PlayState({
   initialValues: Values
   path: string[]
   highlight?: string[]
+  stageId?: string
   rewind: (index: number) => void
   flags: (next: string[]) => void
   apply: (next: Values) => void
@@ -238,7 +240,13 @@ export function PlayState({
   const active = new Set(initial)
   return (
     <aside className="debug-pane play-state" aria-label={t("debug")}>
-      <ObjectiveJournal entries={frame?.journal} project={project} rewind={rewind} />
+      <ObjectiveJournal
+        key={stageId}
+        stageId={stageId}
+        entries={frame?.journal}
+        project={project}
+        rewind={rewind}
+      />
       {!!project.variables?.length && (
         <section>
           <div className="row spread play-heading">

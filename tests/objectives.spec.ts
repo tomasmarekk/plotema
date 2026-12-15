@@ -238,3 +238,48 @@ test("review a concurrent publication before newly written private text can ente
   expect(final.objectives![0].published).toBe(false)
   expect(final.objectives![0].stages[1].text).toBe("Still under editorial review")
 })
+
+test("focus a tested stage among simultaneous updates, including an earlier entry in the same objective", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const goal = project.objectives![0]
+  const original = goal.stages[0]
+  goal.stages.push({
+    ...original,
+    id: "again",
+    title: "Another entry",
+    text: "A later thought.",
+    requires: [original.id],
+  })
+  for (let i = 0; i < 13; i++)
+    project.objectives!.push({
+      ...goal,
+      id: "extra-" + i,
+      title: "Goal " + i,
+      stages: [{ ...original, id: "entry-" + i, title: "Draft " + i, text: "At the same time " + i }],
+    })
+  await enter(page, project)
+  await tab(page, "Objectives").click()
+  await button(page, "Test this stage").click()
+  const pane = page.locator(".debug-pane .obj-journal")
+  await expect(pane.locator('[aria-current="step"]')).toContainText(original.text)
+  await expect(button(pane, "Journal history")).toHaveAttribute("aria-pressed", "true")
+  const search = pane.getByRole("textbox")
+  await search.fill("Draft 12")
+  await expect(pane.locator(".obj-update")).toHaveCount(1)
+  await expect(pane).toContainText("At the same time 12")
+  await search.fill("Another entry")
+  await expect(pane).toContainText("A later thought.")
+  await search.fill("")
+  await expect(pane.locator('[aria-current="step"]')).toContainText(original.text)
+  await button(pane, "Journal history").click()
+  await expect(pane.locator('[aria-current="step"]')).toHaveCount(0)
+  await button(page, "Back to objectives").click()
+  await button(page, "Open objective · Goal 1").click()
+  await button(page, "Test this stage").click()
+  await expect(pane.locator('[aria-current="step"]')).toContainText("Goal 1")
+  await expect(button(pane, "Journal history")).toHaveAttribute("aria-pressed", "false")
+})

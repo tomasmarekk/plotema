@@ -8,7 +8,7 @@ export type TestRoute = {
   initialValues: Record<string, number>
   path: string[]
 }
-export type TestPlay = { name: string; route: TestRoute }
+export type TestPlay = { name: string; route: TestRoute; stageId?: string }
 type Outcome = "playing" | "blocked" | "ending"
 export type StoryTest = {
   testId: string

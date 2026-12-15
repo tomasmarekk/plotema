@@ -328,6 +328,7 @@ export function Playback({
           <PlayState
             project={project}
             frame={frame}
+            stageId={returned ? test?.stageId : undefined}
             scene={scene}
             initial={initial}
             initialValues={initialValues}

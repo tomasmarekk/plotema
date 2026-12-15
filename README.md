@@ -97,7 +97,7 @@ An addition stops at the variable's minimum or maximum. Each choice can change a
 
 ## Following objectives across branches
 
-Open **Objectives** in a fresh copy of **The Last Signal**. Under **Bring the Meridian home**, select **Meet Ida on the stairs**. Its two prerequisites are alternatives. Select **Test this stage** to find a shortest playable route from the project's start with default values. **Inspect path → Journal history** shows the earlier updates. Use the rewind arrow beside an entry to return to its scene and try another choice.
+Open **Objectives** in a fresh copy of **The Last Signal**. Under **Bring the Meridian home**, select **Meet Ida on the stairs**. Its two prerequisites are alternatives. Select **Test this stage** to find a shortest playable route from the project's start with default values. **Inspect path → Journal history** shows the earlier updates. The tested stage opens on the correct page and is highlighted. For longer journals, search the current entries or switch to history and search earlier ones. Use the rewind arrow beside an entry to return to its scene and try another choice.
 
 1. Choose **New objective**. Give it a title and optionally link a character, a location and a storyline. Use the links to move between the plan and the rest of the project. From the script, **Open objectives for this scene** includes stages triggered by its outgoing choices.
 2. **Add stage** creates an internal stage name and a separate journal entry. Choose **Enter scene** or **Take choice** and search by title, label or ID. **Unassigned** keeps a draft in the plan. Removing a trigger's scene or choice preserves the draft.

@@ -204,6 +204,7 @@ export function ObjectiveDesk({ focus, select, editChoice, launch, flush, run }:
       }
       report(undefined)
       launch({
+        stageId: s.id,
         name: parent.title + " · " + s.title,
         route: { start: "", initial: [], initialValues: {}, path: result.path },
       })

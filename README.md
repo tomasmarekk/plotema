@@ -268,6 +268,19 @@ A project supports 5,000 elements and 30,000 tags. Keep a passage within 4,096 U
 
 An addition stops at the variable's minimum or maximum. Each choice can change a given variable once. The sample project uses Trust, Evidence and Lamp lit on two routes through the lighthouse. A new project starts without any declarations. JSON and portable project files preserve editable rules. Fountain, FDX and CSV include readable descriptions.
 
+## Writing a conversation
+
+Open **Conversations** with **Ctrl+G** or use **Edit conversation** beside the choices in a scene. Select the scene where the reader chooses a question. Any scene can serve as the starting point.
+
+1. Choose **New topics**. Enter a question, a reply and an optional speaker. An action can stand in for a spoken answer. **Add another topic** carries the speaker forward. In **Ask after**, select a preceding question to make the new one a follow-up.
+2. Keep the existing exits or add a choice leading to another scene or a new ending. Review the return wording and the optional outline group. **Create topics** inserts the new questions before existing choices, each with a separate reply scene and a return choice. One undo removes the entire insertion.
+3. Search by prompt, speaker or reply. Use the checkboxes to change several responses to **Once** or **Repeatable**. The bulk action applies to selected rows matching the current filter, including other pages. **Open reply in script** lets you write the full exchange. When several choices share a reply, check the other incoming links before changing its lines or adding a return.
+4. Choose **Rehearse** to play from the selected scene with the project defaults. Take a question, return and check which follow-ups opened. Select a step to rewind to just before that decision. **Open this path in Play** carries the route into the inspector, where you can save a story test.
+
+**Use once per playthrough** remembers the individual choice. Two prompts can share a reply and remain independent. Under **Previous choices**, select up to 32 other choices from anywhere in the project. Each can require **Taken** or **Not yet taken**. Match all or any within that group. The result must also satisfy the flag and variable conditions. Starting midway through a story gives you an empty choice history. Start earlier to reproduce a conversation that depends on a previous scene.
+
+The return route shows a shortest sequence of links back to the conversation. Conditions along it can still block a return. A warning appears when the editor cannot find a repeatable, unconditional choice leading outside the loop. Use **Rehearse** to check the actual exits after the last question. For large numbers of independent questions, story analysis can reach its state limit. Treat incomplete checks as inconclusive and save tests for the critical paths.
+
 ## Following objectives across branches
 
 Open **Objectives** in a fresh copy of **The Last Signal**. Under **Bring the Meridian home**, select **Meet Ida on the stairs**. Its two prerequisites are alternatives. Select **Test this stage** to find a shortest playable route from the project's start with default values. **Inspect path → Journal history** shows the earlier updates. The tested stage opens on the correct page and is highlighted. For longer journals, search the current entries or switch to history and search earlier ones. Use the rewind arrow beside an entry to return to its scene and try another choice.

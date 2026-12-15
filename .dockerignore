@@ -480,6 +480,7 @@
 !src/WaveIntake.tsx
 !src/Windowed.tsx
 !src/WordReview.tsx
+!src/WorkbookScope.tsx
 !src/WorkloadDesk.tsx
 !src/WorkloadDetail.tsx
 !src/WorkloadTable.tsx
@@ -812,6 +813,7 @@
 !tests/objectiveForm.test.mjs
 !tests/objectives.spec.ts
 !tests/objectives.test.mjs
+!tests/officeCopy.ts
 !tests/outline.test.mjs
 !tests/pageProof.test.mjs
 !tests/panelLayout.spec.ts
@@ -900,6 +902,8 @@
 !tests/wav.test.mjs
 !tests/wordReview.spec.ts
 !tests/wordReview.test.mjs
+!tests/workbookReview.spec.ts
+!tests/workbookReview.test.mjs
 !tests/workflow.test.mjs
 !tests/workload.spec.ts
 !tests/workload.test.mjs

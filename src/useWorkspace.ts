@@ -177,6 +177,10 @@ export function useWorkspace(
     applyRevision("alternateApply", revision, { picks })
   const applyWord = (revision: number, data: { data: string; lineIds: string[]; overrideIds: string[] }) =>
     applyRevision("wordApply", revision, data)
+  const applyWorkbook = (
+    revision: number,
+    { data, lineIds, overrideIds }: import("./wordReviewModel").Returned,
+  ) => applyRevision("workbookApply", revision, { data, cells: lineIds, overrides: overrideIds })
   const applyPaste = (revision: number, data: PasteInsert) => applyRevision("pasteApply", revision, data)
   const acceptSuggestion = (revision: number, data: Record<string, unknown>) =>
     applyRevision("reviewUpdate", revision, data)
@@ -206,6 +210,7 @@ export function useWorkspace(
       | "cardApply"
       | "alternateApply"
       | "wordApply"
+      | "workbookApply"
       | "pasteApply"
       | "cutSave"
       | "cutInsertApply"
@@ -312,6 +317,7 @@ export function useWorkspace(
     applyOrder,
     applyAlternates,
     applyWord,
+    applyWorkbook,
     applyPaste,
     acceptSuggestion,
     loadLatest,

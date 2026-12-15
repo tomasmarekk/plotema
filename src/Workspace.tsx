@@ -21,6 +21,7 @@ import {
   MessageSquareDiff,
   ClipboardPaste,
   FilePenLine,
+  FileSpreadsheet,
   Radio,
   UserRoundPen,
   MessageSquareQuote,
@@ -211,6 +212,7 @@ type Dialog =
   | { kind: "castNames"; id: string }
   | { kind: "dialoguePass"; id: string; lineId: string }
   | "wrTitle"
+  | { kind: "workbook"; ids?: string[]; selected?: boolean }
   | "edArchive"
   | "spPages"
   | "spSetup"
@@ -297,6 +299,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     acceptSuggestion,
     loadLatest,
     applyWord,
+    applyWorkbook,
     applyPaste,
     applyOrder,
     applyMerge,
@@ -630,6 +633,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "history",
         "edArchive",
         "wrTitle",
+        "xrTitle",
         "cnTitle",
         "vpTitle",
         "rsTitle",
@@ -684,6 +688,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         break
       case "swLayout":
         setDialog("swLayout")
+        break
+      case "xrTitle":
+        afterSave({ kind: "workbook" })
         break
       case "wlTitle":
         if (page !== "dialogue") switchPage("dialogue")
@@ -1190,6 +1197,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       flush={flush}
       workload={!compact && dialog === "wlTitle"}
       toggleWorkload={(visible) => setDialog(visible ? "wlTitle" : undefined)}
+      workbook={(ids, selected) => afterSave({ kind: "workbook", ids, selected })}
       responses={(lineIds) => afterSave({ kind: "responses", lineIds })}
       lineHistory={lineHistory}
       record={prepare}
@@ -1398,6 +1406,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("spPages", <Printer />),
         item("edArchive", <BookCopy />),
         item("wrTitle", <FilePenLine />),
+        item("xrTitle", <FileSpreadsheet />),
         item("export", <Download />),
         item("delivery", <PackageOpen />),
         item("settings", <Cog />),
@@ -2593,12 +2602,13 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
-      {dialog === "wrTitle" && (
+      {(dialog === "wrTitle" || (typeof dialog === "object" && dialog.kind === "workbook")) && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <WordReview
             project={project}
             index={index}
-            apply={applyWord}
+            workbook={dialog === "wrTitle" ? undefined : dialog}
+            apply={dialog === "wrTitle" ? applyWord : applyWorkbook}
             reload={loadLatest}
             close={close}
             done={(sceneId, blockId) => {

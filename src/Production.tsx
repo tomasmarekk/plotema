@@ -81,6 +81,7 @@ const WorkloadDesk = lazy(() => import("./WorkloadDesk"))
 interface ProductionProps {
   flush: () => Promise<Project>
   workload: boolean
+  workbook: (ids: string[], selected: boolean) => void
   responses: (lineIds: string[]) => void
   toggleWorkload: (visible: boolean) => void
   session?: RefObject<ViewState | undefined>
@@ -184,6 +185,7 @@ function DialogueTable({
   flush,
   workload,
   toggleWorkload,
+  workbook,
   responses,
   session,
   lineHistory,
@@ -641,11 +643,25 @@ function DialogueTable({
           <Button
             size="sm"
             variant="ghost"
+            isDisabled={busy || !ready || (!!since && !changed)}
+            onPress={() =>
+              workbook(
+                (selection ? selectedRows : rows).map((r) => r.id),
+                !!selection,
+              )
+            }
+          >
+            <FileSpreadsheet />
+            {t("xrTitle")}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
             aria-label={t("dvReport")}
             isDisabled={!rows.length || busy}
             onPress={() => present("report")}
           >
-            <FileSpreadsheet />
+            <Download />
             {t("dvReport")}
           </Button>
         </div>

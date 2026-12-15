@@ -9,21 +9,28 @@ export type Change = {
   original: string
   proposed: string | null
   state: "ready" | "conflict" | "context" | "missing" | "gone" | "empty" | "unsupported" | "already"
-  tracked: boolean
+  cell?: {
+    lineId: string
+    address: string
+    field: "text" | "direction"
+    invalid?: "literal" | "reference" | "invalid"
+  }
+  tracked?: boolean
   recheck: boolean
   context?: [
-    "heading" | "parenthetical" | "listener" | "direction" | "speaker" | "scene" | "kind",
+    "text" | "heading" | "parenthetical" | "listener" | "direction" | "speaker" | "scene" | "kind",
     string,
     string,
   ][]
 }
 export type Preview = {
   originalRevision: number
-  first: number
-  last: number
-  comments: boolean
-  unlinked: number
-  other: number
+  workbook?: { total: number; returned: number; hidden: number }
+  first?: number
+  last?: number
+  comments?: boolean
+  unlinked?: number
+  other?: number
   unchanged: number
   scenes: [string, string][]
   speakers: [string, string][]
@@ -56,7 +63,7 @@ export function resolveEdits(project: Project, preview: Preview): ChangeView[] {
   const oldNames = new Map(preview.speakers)
   const titles = new Map(preview.scenes)
   const current = new Map<string, ChangeView["current"]>()
-  const wanted = new Set(preview.rows.map((r) => r.id))
+  const wanted = new Set(preview.rows.map((r) => r.cell?.lineId ?? r.id))
   for (const scene of project.scenes) {
     if (!scene.omitted)
       for (const block of scene.blocks)
@@ -67,10 +74,16 @@ export function resolveEdits(project: Project, preview: Preview): ChangeView[] {
     ...row,
     title: titles.get(row.sceneId) ?? "",
     name: oldNames.get(row.speaker) ?? "",
-    current: current.get(row.id),
+    current: current.get(row.cell?.lineId ?? row.id),
   }))
 }
-export function findEdits(rows: ChangeView[], filter: Filter, query: string, chosen: Set<string>) {
+export function findEdits(
+  rows: ChangeView[],
+  filter: Filter,
+  query: string,
+  chosen: Set<string>,
+  field?: "text" | "direction",
+) {
   const q = query.trim().toLowerCase()
   const counts = { all: 0, wrReady: 0, wrConflict: 0, wrSkipped: 0, wrIncluded: 0 }
   const cache = new Map<string, boolean>()
@@ -79,13 +92,21 @@ export function findEdits(rows: ChangeView[], filter: Filter, query: string, cho
     return cache.get(text)
   }
   const visible = rows.filter((row) => {
+    if (field && row.cell?.field !== field) return false
     if (
       q &&
       !named(row.name) &&
       !named(row.title) &&
       !named(row.current?.scene.title ?? "") &&
       !named(row.current?.name ?? "") &&
-      ![row.original, row.proposed, row.current?.block.text].some((s) => s?.toLowerCase().includes(q))
+      ![
+        row.original,
+        row.proposed,
+        row.current?.block.text,
+        row.current?.block.meta?.direction,
+        row.cell?.address,
+        row.cell?.lineId,
+      ].some((s) => s?.toLowerCase().includes(q))
     )
       return false
     const group = row.state === "ready" ? "wrReady" : needsReview(row) ? "wrConflict" : "wrSkipped"
@@ -106,7 +127,7 @@ export function selection(rows: Change[], chosen: Set<string>) {
   return {
     lineIds: included.map((r) => r.id),
     overrideIds: included.filter(needsReview).map((r) => r.id),
-    recheck: included.filter((r) => r.recheck).length,
+    recheck: new Set(included.filter((r) => r.recheck).map((r) => r.cell?.lineId ?? r.id)).size,
   }
 }
 export function sceneRange(mode: string, index: number, total: number, from: string, to: string) {
@@ -117,4 +138,38 @@ export function sceneRange(mode: string, index: number, total: number, from: str
     last,
     valid: Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= total,
   }
+}
+
+export type WorkbookBatch = { ids?: string[]; selected?: boolean }
+export function workbookLines(
+  project: Project,
+  batch: WorkbookBatch,
+  mode: string,
+  index: number,
+  speaker: string,
+) {
+  const people = new Map(project.characters.map((c) => [c.id, c.name]))
+  const lines = new Map<string, { id: string; name: string; title: string; sceneId: string; text: string }>()
+  const wanted = mode === "batch" ? new Set(batch.ids) : undefined
+  let omitted = 0
+  for (const [i, scene] of project.scenes.entries()) {
+    if (mode === "current" && i !== index) continue
+    for (const block of scene.blocks) {
+      if (block.kind !== "dialogue" || (speaker && block.speaker !== speaker)) continue
+      if (wanted && !wanted.has(block.id)) continue
+      if (scene.omitted) {
+        omitted++
+        continue
+      }
+      lines.set(block.id, {
+        id: block.id,
+        title: scene.title,
+        sceneId: scene.id,
+        name: people.get(block.speaker) ?? "",
+        text: block.text,
+      })
+    }
+  }
+  const visible = wanted ? [...wanted].flatMap((id) => lines.get(id) ?? []) : Array.from(lines.values())
+  return { visible, omitted }
 }

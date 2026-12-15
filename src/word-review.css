@@ -566,3 +566,68 @@
 .wr-reload p {
   margin-top: 4px;
 }
+.xr-preview {
+  background: var(--wr-soft);
+  border-radius: 8px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+.xr-preview .wr-bar {
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+.xr-preview .wr-bar span:not(.wr-warn),
+.xr-row span:first-child,
+.xr-context b {
+  color: var(--wr-muted);
+}
+.xr-preview p {
+  padding-bottom: 10px;
+}
+.xr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 2.4fr);
+  border-top: var(--hair);
+  padding: 8px 0;
+  gap: 9px;
+}
+.xr-row > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 500px) {
+  .xr-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px 8px;
+  }
+  .xr-row b {
+    text-align: end;
+  }
+  .xr-row span:last-child {
+    grid-column: 1 / -1;
+  }
+}
+.xr-code {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+.xr-context,
+.xr-code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.xr-context b {
+  margin-right: 8px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.wr-dialog .wr-pager b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.wr-dialog .wr-pager .tool {
+  flex: none;
+}

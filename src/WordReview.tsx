@@ -11,11 +11,13 @@ import {
   Download,
   FileCheck2,
   FilePenLine,
+  FileSpreadsheet,
   FileUp,
   Search,
   X,
 } from "lucide-react"
-import { call, download } from "./api"
+import { call, desktop, download } from "./api"
+import { WorkbookScope } from "./WorkbookScope"
 import { useT, failure, type Key } from "./i18n"
 import { fileBase64 } from "./media"
 import { wordChanges } from "./mergeModel"
@@ -32,6 +34,8 @@ import {
   selectable,
   selection,
   states,
+  type WorkbookBatch,
+  workbookLines,
   type ChangeView,
   type Filter,
   type Preview,
@@ -42,6 +46,7 @@ import "./word-review.css"
 type Props = {
   project: Project
   index: number
+  workbook?: WorkbookBatch
   close: () => void
   reload: () => Promise<number>
   apply: (revision: number, data: Returned) => Promise<Project>
@@ -70,9 +75,11 @@ function Wording({
         <span>{meta}</span>
       </div>
       <p dir="auto">
-        {wordChanges(against, text).map(({ changed, text }, i) =>
-          changed ? <mark key={i}>{text}</mark> : text,
-        )}
+        {!text
+          ? "—"
+          : wordChanges(against, text).map(({ changed, text }, i) =>
+              changed ? <mark key={i}>{text}</mark> : text,
+            )}
       </p>
     </div>
   )
@@ -92,7 +99,15 @@ function Detail({
 }) {
   const t = useT()
   const live = row.current
-  const current = live?.block.text.replace(/\r\n?/g, "\n")
+  const { cell } = row
+  const damaged = cell?.invalid === "reference"
+  const direction = cell?.field === "direction"
+  const current =
+    !live || damaged
+      ? undefined
+      : (direction ? (live.block.meta?.direction ?? "") : live.block.text).replace(/\r\n?/g, "\n")
+  const contextValue =
+    live && !damaged ? (direction ? live.block.text : live.block.meta?.direction) : undefined
   const compare = current ?? row.original
   const original = [row.title, row.name || t(row.kind)].join(" · ")
   const active = live ? [live.scene.title, live.name || t(live.block.kind)].join(" · ") : original
@@ -100,13 +115,29 @@ function Detail({
     <article className="wr-detail">
       <div className="wr-bar wr-meta">
         <strong data-state={row.state}>{t(states[row.state])}</strong>
+        {cell && (
+          <code className="xr-code">
+            {cell.address} · {cell.lineId}
+          </code>
+        )}
         {row.tracked && <span>{t("wrTracked")}</span>}
         {row.recheck && selectable(row) && <span className="wr-warn">{t("wrRecheck")}</span>}
       </div>
+      {cell?.invalid && (
+        <p role="status" className="wr-notice">
+          <CircleAlert />
+          {t(damaged ? "xrReference" : cell.invalid === "literal" ? "siFormula" : "siLong")}
+        </p>
+      )}
+      {contextValue && !row.context?.some(([key]) => key === (direction ? "text" : "direction")) && (
+        <p className="xr-context" dir="auto">
+          <b>{t(direction ? "text" : "direction")}</b> {contextValue}
+        </p>
+      )}
       {needsReview(row) && (
         <p className="wr-notice">
           <CircleAlert />
-          {t(documentChanged ? "wrDocumentContext" : "wrOriginalHelp")}
+          {t(cell ? "xrConflict" : documentChanged ? "wrDocumentContext" : "wrOriginalHelp")}
         </p>
       )}
       {!!row.context?.length && (
@@ -128,14 +159,20 @@ function Detail({
         <Wording text={current} against={row.proposed ?? current} label="wrCurrent" meta={active} />
       )}
       {row.proposed != null && (
-        <Wording text={row.proposed} against={compare} label="wrProposed" meta={original} addition />
+        <Wording
+          text={row.proposed}
+          against={compare}
+          label={cell ? "xrReturned" : "wrProposed"}
+          meta={original}
+          addition
+        />
       )}
       {toggle && !disabled && selectable(row) && (
         <div className="wr-toggle">
           <SelectionMark
             checked={selected}
             caption
-            label={t(needsReview(row) ? "wrChooseConflict" : "wrChoose")}
+            label={t(needsReview(row) ? (cell ? "xrChoose" : "wrChooseConflict") : "wrChoose")}
             set={toggle}
           />
         </div>
@@ -158,14 +195,23 @@ type CompareProps = {
 function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: CompareProps) {
   const t = useT()
   const { preview } = file
+  const stats = preview.workbook
+  const [field, selectField] = useState<"text" | "direction" | undefined>()
   const rows = useMemo(() => resolveEdits(project, preview), [project, preview])
   const [query, search] = useState("")
   const [filter, setFilter] = useState<Filter>("all")
   const [focus, show] = useState("")
   const [confirm, review] = useState(false)
   const { visible, counts } = useMemo(
-    () => findEdits(rows, confirm ? "wrIncluded" : filter, confirm ? "" : query, chosen),
-    [rows, confirm, filter, query, chosen],
+    () =>
+      findEdits(
+        rows,
+        confirm ? "wrIncluded" : filter,
+        confirm ? "" : query,
+        chosen,
+        confirm ? undefined : field,
+      ),
+    [rows, confirm, filter, query, chosen, field],
   )
   const selected = useMemo(() => selection(rows, chosen), [rows, chosen])
   const at = Math.max(
@@ -176,11 +222,23 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
   const list = useRef<HTMLElement>(null)
   const moveFocus = useRef(false)
   useLayoutEffect(() => {
-    const active = list.current?.querySelector<HTMLElement>('.wr-row[aria-current="true"]')
-    if (!active) return
+    const pane = list.current
+    const active = pane?.querySelector<HTMLElement>('.wr-row[aria-current="true"]')
+    if (!pane || !active) return
     if (moveFocus.current) active.focus({ preventScroll: true })
     moveFocus.current = false
     active.scrollIntoView({ block: "nearest" })
+    // When the list moves above the detail pane, keep the same edit in view
+    // without pulling the document away from the reader's scroll position.
+    const resize = new ResizeObserver(() => {
+      const bounds = pane.getBoundingClientRect()
+      const item = active.getBoundingClientRect()
+      const top = pane.querySelector(".play-pages")?.getBoundingClientRect().bottom ?? bounds.top
+      if (item.top < top) pane.scrollTop += item.top - top
+      else if (item.bottom > bounds.bottom) pane.scrollTop += item.bottom - bounds.bottom
+    })
+    resize.observe(pane)
+    return () => resize.disconnect()
   }, [row?.id, confirm])
   const count = selected.lineIds.length
   const toggle = (value: boolean) => {
@@ -192,7 +250,8 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
     }
     setChosen(next)
   }
-  const warning = preview.unlinked || preview.other || preview.comments
+  const warning =
+    preview.unlinked || preview.other || preview.comments || (stats && stats.total > stats.returned)
   const labels: Record<Filter, string> = {
     all: t("all"),
     wrReady: t("wrReady"),
@@ -210,18 +269,30 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
               {t("wrOriginalRevision")} <strong>#{preview.originalRevision}</strong>
             </span>
             <span>
-              {t("wrRange")}{" "}
+              {t(stats ? "siRows" : "wrRange")}{" "}
               <strong>
-                {preview.first}–{preview.last}
+                {stats ? (
+                  stats.returned + " / " + stats.total
+                ) : (
+                  <>
+                    {preview.first}–{preview.last}
+                  </>
+                )}
               </strong>
             </span>
             <span>
-              {t("wrUnchanged")} <strong>{preview.unchanged}</strong>
+              {t(stats ? "csvUnchanged" : "wrUnchanged")} <strong>{preview.unchanged}</strong>
             </span>
           </div>
           {Boolean(warning) && (
             <div className="wr-bar wr-warn" role="status">
               <CircleAlert />
+              {stats && (
+                <span>
+                  {t("xrSkipped")} · {stats.total - stats.returned}{" "}
+                  {stats.hidden > 0 && " · " + t("wcHidden") + " " + stats.hidden}
+                </span>
+              )}
               {!!preview.other && (
                 <span>
                   {t("wrOther")} · {preview.other}
@@ -239,7 +310,7 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
         {!rows.length ? (
           <div className="wr-empty">
             <FileCheck2 />
-            {t("wrNoChanges")}
+            {t(stats ? "xrNone" : "wrNoChanges")}
           </div>
         ) : (
           <>
@@ -248,7 +319,7 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
                 <b>
                   {t("wrIncluded")} · {count}
                 </b>
-                <span>{t("wrApplyHelp")}</span>
+                <span>{t(stats ? "xrApply" : "wrApplyHelp")}</span>
                 {!!selected.recheck && (
                   <span className="wr-warn">
                     {t("wrRecheck")} · {selected.recheck}
@@ -257,7 +328,7 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
               </div>
             ) : (
               <div className="wr-bar wr-tools">
-                <div className="wr-search">
+                <label className="wr-search">
                   <Search />
                   <Input
                     value={query}
@@ -269,7 +340,24 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
                       show("")
                     }}
                   />
-                </div>
+                </label>
+                {stats && (
+                  <Menu
+                    label={t("dvColumn")}
+                    style="wr-filter"
+                    select={(id) => {
+                      selectField(id === "text" || id === "direction" ? id : undefined)
+                      show("")
+                    }}
+                    items={["all", "text", "direction"].map((id) => ({
+                      id,
+                      label: t(id as "all" | "text" | "direction"),
+                    }))}
+                  >
+                    <span>{field ? t(field) : t("dvColumn")}</span>
+                    <ChevronDown />
+                  </Menu>
+                )}
                 <Menu
                   label={t("filter")}
                   style="wr-filter"
@@ -340,11 +428,20 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
                           {chosen.has(item.id) && <Check aria-label={t("wrIncluded")} />}
                           <b>{item.name || t(item.kind)}</b>
                           <span>
-                            {item.title} · {item.position}
+                            {item.cell ? (
+                              <>
+                                {t(item.cell.invalid === "reference" ? "siRow" : item.cell.field)} ·{" "}
+                                {item.cell.address}
+                              </>
+                            ) : (
+                              <>
+                                {item.title} · {item.position}
+                              </>
+                            )}
                           </span>
                         </span>
                         <span className="wr-excerpt" dir="auto">
-                          {item.proposed || item.original}
+                          {item.proposed || item.original || item.cell?.lineId}
                         </span>
                         <small data-state={item.state}>{t(states[item.state])}</small>
                       </Button>
@@ -354,7 +451,16 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
                 <div className="wr-pane">
                   <div className="wr-bar wr-pager">
                     <b>
-                      {t("line")} {row.position} · {t(row.kind)}
+                      {row.cell ? (
+                        <>
+                          {row.cell.address} ·{" "}
+                          {t(row.cell.invalid === "reference" ? "siRow" : row.cell.field)}
+                        </>
+                      ) : (
+                        <>
+                          {t("line")} {row.position} · {t(row.kind)}
+                        </>
+                      )}
                     </b>
                     <span className="spacer" />
                     <Icon disabled={!at} label={t("previous")} run={() => show(visible[at - 1].id)}>
@@ -413,10 +519,18 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
   )
 }
 
-export function WordReview({ project, index, close, apply, done, reload }: Props) {
+export function WordReview({ project, index, close, apply, done, reload, workbook }: Props) {
   const t = useT()
   const [incoming, tab] = useState(false)
-  const [mode, scope] = useState("all")
+  const [mode, scope] = useState(workbook?.ids ? "batch" : "all")
+  const [speaker, choose] = useState("")
+  const batch = useMemo(
+    () => (workbook ? workbookLines(project, workbook, mode, index, speaker) : undefined),
+    [workbook, project, mode, index, speaker],
+  )
+  const title = t(workbook ? "xrTitle" : "wrTitle")
+  const readAction = workbook ? "workbookPreview" : "wordPreview"
+  const invalidFile = workbook ? "xrBad" : "wrBadFile"
   const [paper, format] = useState("letter")
   const [from, start] = useState(String(index + 1))
   const [to, end] = useState(String(project.scenes.length))
@@ -437,6 +551,7 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
       document.querySelector<HTMLElement>(".wr-dialog")?.focus({ preventScroll: true })
   }, [busy, current, chosen, leave])
   const range = sceneRange(mode, index, project.scenes.length, from, to)
+  const canWrite = batch ? batch.visible.length > 0 && batch.visible.length <= 20000 : range.valid
   const line = (n: number) => project.scenes[n - 1]
   const { id, revision } = project
   const stale = outdated || (!!current && current.revision !== revision)
@@ -456,16 +571,27 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
     pick(undefined)
     warn("")
   }
+  async function compareFile(input: File, revision: number) {
+    if (input.size < 1 || input.size > sizeLimit) throw { code: "invalid" }
+    const data = await fileBase64(input)
+    const preview = await call<Preview>(readAction, { id, revision, data })
+    compare({ preview, data, revision, name: input.name })
+  }
   function refresh() {
-    void run(async () => {
-      const latest = await reload()
-      if (current) {
-        const preview = await call<Preview>("wordPreview", { id, revision: latest, data: current.data })
+    void run(
+      async () => {
+        const latest = await reload()
         setChosen(new Set())
-        compare({ ...current, revision: latest, preview })
-      }
-      setOutdated(false)
-    }, "wrInvalid")
+        setOutdated(false)
+        if (current) {
+          const preview = await call<Preview>(readAction, { id, revision: latest, data: current.data })
+          compare({ ...current, revision: latest, preview })
+        } else if (incoming && file) {
+          await compareFile(file, latest)
+        }
+      },
+      current ? "wrInvalid" : invalidFile,
+    )
   }
   async function run(action: () => Promise<void>, key: Key) {
     if (pending.current) return
@@ -485,22 +611,29 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
     }
   }
   function read() {
-    if (!file) return
-    void run(async () => {
-      if (file.size < 1 || file.size > sizeLimit) throw { code: "invalid" }
-      const data = await fileBase64(file)
-      const preview = await call<Preview>("wordPreview", { id, revision, data })
-      compare({ preview, data, revision, name: file.name })
-    }, "wrBadFile")
+    if (file) void run(() => compareFile(file, revision), invalidFile)
   }
   function write() {
-    const { first, last, valid } = range
-    if (!valid) return
-    void run(async () => {
-      const data = await call<string>("wordExport", { id, revision, first, last, a4: paper === "a4" })
-      const name = project.title.slice(0, 89) + " - r" + revision + " (" + first + "-" + last + ")"
-      if (await download(name, "docx", data)) report(name + ".docx")
-    }, "wrTooBig")
+    const { first, last } = range
+    if (!canWrite) return
+    void run(
+      async () => {
+        if (batch) {
+          const data = await call<string>("workbookExport", {
+            id,
+            revision,
+            lineIds: batch.visible.map((r) => r.id),
+          })
+          const name = project.title.slice(0, 89) + " - Dialogue r" + revision
+          if (await download(name, "xlsx", data)) report(name + ".xlsx")
+          return
+        }
+        const data = await call<string>("wordExport", { id, revision, first, last, a4: paper === "a4" })
+        const name = project.title.slice(0, 89) + " - r" + revision + " (" + first + "-" + last + ")"
+        if (await download(name, "docx", data)) report(name + ".docx")
+      },
+      workbook ? "xrLimit" : "wrTooBig",
+    )
   }
   return (
     <>
@@ -513,10 +646,10 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
         }}
       >
         <Modal.Container size="lg" placement="center" scroll="inside" className="wr-shell">
-          <Modal.Dialog aria-label={t("wrTitle")} className={"wr-dialog" + (current ? " wr-wide" : "")}>
+          <Modal.Dialog aria-label={title} className={"wr-dialog" + (current ? " wr-wide" : "")}>
             <Modal.Header>
-              <FilePenLine />
-              <Modal.Heading>{t("wrTitle")}</Modal.Heading>
+              {workbook ? <FileSpreadsheet /> : <FilePenLine />}
+              <Modal.Heading>{title}</Modal.Heading>
               <span className="wr-project" title={project.title}>
                 {project.title}
               </span>
@@ -533,7 +666,7 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
                   <p>{t("wrReloadHelp")}</p>
                 </div>
                 <Button size="sm" variant="secondary" isDisabled={busy} onPress={refresh}>
-                  {t(current ? "wrReload" : "latest")}
+                  {t(current || (incoming && file) ? "wrReload" : "latest")}
                 </Button>
               </div>
             )}
@@ -556,7 +689,9 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
                 save={(data) =>
                   void run(async () => {
                     const next = await apply(current.revision, data)
-                    const first = data.lineIds[0]
+                    const first =
+                      current.preview.rows.find((r) => r.id === data.lineIds[0])?.cell?.lineId ??
+                      data.lineIds[0]
                     const scene = next.scenes.find((s) => s.blocks.some((b) => b.id === first))
                     if (scene) done(scene.id, first)
                     else close()
@@ -577,7 +712,7 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
                       }}
                     >
                       <Tabs.ListContainer>
-                        <Tabs.List aria-label={t("wrTitle")}>
+                        <Tabs.List aria-label={title}>
                           <Tabs.Tab id="export">
                             {t("wrExport")}
                             <Tabs.Indicator />
@@ -591,26 +726,35 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
                     </Tabs>
                     {incoming ? (
                       <>
-                        <p>{t("wrImportHelp")}</p>
+                        <p>{t(workbook ? "xrIn" : "wrImportHelp")}</p>
+                        {workbook && !desktop && <p className="wr-muted">{t("siServer")}</p>}
                         <div className="wr-pick">
                           <Input
                             hidden
-                            aria-label={t("wrPick")}
+                            aria-label={t(workbook ? "xrPick" : "wrPick")}
                             type="file"
                             ref={input}
-                            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            accept={
+                              workbook
+                                ? ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                : ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            }
                             onChange={(e) => {
                               const chosen = e.target.files?.[0]
                               if (!chosen) return
                               pick(chosen)
-                              warn(!chosen.size || chosen.size > sizeLimit ? t("wrBadFile") : "")
+                              warn(!chosen.size || chosen.size > sizeLimit ? t(invalidFile) : "")
                               e.target.value = ""
                             }}
                           />
                           <FileUp />
-                          <b>{file?.name ?? t("wrPick")}</b>
+                          <b>{file?.name ?? t(workbook ? "xrPick" : "wrPick")}</b>
                           <span className="wr-muted">
-                            {file ? Math.ceil(file.size / 1024) + " KiB" : "DOCX · 8 MiB"}
+                            {file
+                              ? Math.ceil(file.size / 1024) + " KiB"
+                              : workbook
+                                ? "XLSX · 8 MiB"
+                                : "DOCX · 8 MiB"}
                           </span>
                           <Button
                             variant="secondary"
@@ -621,8 +765,24 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
                             {t(file ? "wrNewFile" : "chooseFile")}
                           </Button>
                         </div>
-                        <p className="wr-muted">{t("wrEditHelp")}</p>
+                        <p className="wr-muted">{t(workbook ? "xrEdit" : "wrEditHelp")}</p>
                       </>
+                    ) : batch && workbook ? (
+                      <WorkbookScope
+                        project={project}
+                        batch={workbook}
+                        lines={batch}
+                        mode={mode}
+                        speaker={speaker}
+                        scope={(s) => {
+                          scope(s)
+                          report("")
+                        }}
+                        choose={(s) => {
+                          choose(s)
+                          report("")
+                        }}
+                      />
                     ) : (
                       <>
                         <p>{t("wrOutHelp")}</p>
@@ -701,11 +861,11 @@ export function WordReview({ project, index, close, apply, done, reload }: Props
                   <Button
                     size="sm"
                     isPending={busy}
-                    isDisabled={stale || (incoming ? !file?.size || file.size > sizeLimit : !range.valid)}
+                    isDisabled={stale || (incoming ? !file?.size || file.size > sizeLimit : !canWrite)}
                     onPress={incoming ? read : write}
                   >
                     {busy ? <Spinner size="sm" /> : incoming ? <Search /> : <Download />}
-                    {t(incoming ? "wrRead" : "wrDownload")}
+                    {t(incoming ? (workbook ? "wrCompare" : "wrRead") : workbook ? "wlExport" : "wrDownload")}
                   </Button>
                 </Modal.Footer>
               </>

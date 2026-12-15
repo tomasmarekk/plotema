@@ -40,6 +40,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `wordExport` | `id`, saved `revision`, inclusive one-based scene positions `first` and `last`, boolean `a4` | Base64 DOCX review copy for the requested scenes |
 | `wordPreview` | `id`, expected head `revision`, base64 DOCX `data` | Source revision and range, linked edits in source order, context changes and counts for unchanged and unlinked paragraphs |
 | `wordApply` | Preview inputs, nonempty `lineIds` and the exact subset `overrideIds` acknowledging context or wording conflicts | Rechecks both snapshots and the document, then saves all selected wording as one revision |
+| `workbookExport` | `id`, saved `revision`, ordered unique `lineIds` | Base64 XLSX review copy of the requested active dialogue |
+| `workbookPreview` | `id`, expected head `revision`, base64 XLSX `data` | Original revision, row counts, changed cells, context differences and diagnostics |
+| `workbookApply` | Preview inputs, nonempty `cells` and the exact subset `overrides` acknowledging context or wording conflicts | Rechecks the workbook and both revisions, then saves all selected cells in one revision |
 | `restoreText` | `id`, expected head `revision`, `lineId`, `fromRevision`, optional `locale` | New head with the selected wording and affected approvals updated |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
@@ -1066,6 +1069,16 @@ Both table commands are stateless. The desktop app reads the file locally. Brows
 - The result contains `rows`, `skipped`, `regrouped`, `issueCount`, up to 100 `issues` and `project`. Rows with no mapped values are skipped. Interleaved scenes set `regrouped`. Each issue identifies a source `row`, column `index` and `code`. Duplicate line IDs also report the first row in `other`. Any issue makes `project` null. Invalid files, mappings and project limits can fail the command directly.
 
 The reader bounds source data and decoded cell text separately at 8 MiB each, the grid at 128 columns and 750,000 cells, and the serialized grid at 16 MiB. The result must also fit the project limits of 8 MiB, 10,000 scenes and 100,000 blocks and choices combined.
+
+### Reviewing source dialogue in a workbook
+
+`workbookExport` accepts 1 to 20,000 distinct active dialogue IDs in display order. Each row on the visible `Dialogue` worksheet carries its line ID, original scene title, speaker, listener, source text, direction and a review key. Keep all nine headers in order. Only `New text` (F) and `New direction` (H) accept proposals. A blank or identical value makes no proposal. Use literal text of up to 32,767 UTF-16 code units per cell. Directions also have a 16,384-byte UTF-8 limit. The decoded workbook limit is 8 MiB and the comparison limit is 16 MiB. The worksheet reader also limits expanded XML.
+
+The return must have a header and at least one visible data row. The importer skips hidden rows and accepts reordered complete rows. It rejects duplicate or unknown IDs, mixed review keys and unavailable source snapshots. Review keys detect accidental mismatches. Workspace permissions still control access. A reviewer who sorts only one proposal column can change which line receives an edit. Always check the displayed pairing.
+
+`workbookPreview` returns `originalRevision`, `workbook` with `total`, `returned` and `hidden` row counts, `unchanged`, scene and speaker lookup pairs, and `rows`. Each changed cell has an opaque `id`, a `cell` with `lineId`, `field` and `address`, and the values `original`, `proposed`, `state`, `context` and `recheck`. Context entries contain a field, its original value and the current value. A damaged reference produces a single diagnostic for the row. The optional `cell.invalid` is `reference`, `literal` or `invalid`. Unchanged counts refer to lines. A single line may contribute two changed cells.
+
+Send the opaque edit IDs in `cells`, keeping the same workbook bytes and expected head. Include every selected `context` or `conflict` ID in `overrides` and no other IDs. A `ready` edit needs no override. Edits marked `gone`, `already` or `unsupported` cannot be applied. Changes to dialogue affect the context of a direction and vice versa. Apply rechecks the comparison and selection before saving. A stale head returns a conflict. Reload the current project, compare again and discard previous selections.
 
 ### Returning translated dialogue
 

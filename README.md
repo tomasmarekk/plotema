@@ -477,6 +477,18 @@ The **Title page** tab holds credits, authors, source, draft date, contact and n
 
 Open **File → Page preview** for the whole script, or **Read → Page preview** for a group, range or playback path. Choose Letter or A4, then check **All pages**, **Title page only** or a **Page range** such as `1–3, 5`. A range uses script pages only and preserves their printed numbers. Select a scene in the preview outline, then use the pencil to open that scene in the editor. Use **Save PDF** for a searchable copy with scene bookmarks. If the embedded fonts cannot represent a character, print from a browser with a compatible local font.
 
+### Reviewing dialogue and direction in Excel
+
+1. Choose **File → Excel review** for the whole script or the current scene. You can narrow either to a speaker. For a recording session, open **Dialogue**, filter or select lines and choose **Excel review** in its toolbar. The export follows the grid order across pages. Check the line and scene counts before sharing the workbook.
+2. On the **Dialogue** sheet, type proposed dialogue in **F · New text** and performance notes in **H · New direction**. Use literal text. Leave a cell empty to keep the current value. Keep the header, reference columns, line IDs and review keys intact. Sort entire rows together. Sorting only the proposals can attach them to the wrong lines and cannot be detected reliably.
+3. Clear filters, unhide rows and save as XLSX. In the same project, open **Excel review → Review returned edits**, choose the file and click **Compare changes**. The project needs its original saved revision. Plotema checks visible rows on the Dialogue sheet. Missing rows leave the script intact. A changed reference makes that row unavailable. Duplicate IDs or invalid keys prevent comparison.
+4. Search by cell address, line ID, speaker, scene or wording. Filter by column or status. You can accept a direction and leave the dialogue untouched. **Select ready edits** adds eligible results across the filtered pages. Check changes to the current script and its context one cell at a time.
+5. **Review selection** shows every selected cell, including those outside the current filter. **Apply selected edits** creates one revision. Review affected approvals, translations and recording pickups. **Undo** reverts the entire batch. If someone saved during the review, **Load latest and compare** clears local undo history and the selection before comparing again.
+
+The workbook includes source lines, directions, scene titles, speaker and listener names, line IDs and review keys. Omitted scenes, profiles, translations, private notes and media stay in the workspace. On a hosted workspace, the whole returned file goes to the server, including other sheets.
+
+Use smaller batches if the workbook exceeds 8 MiB, 20,000 lines or the XML or comparison limits. Formulas and numeric cells cannot supply replacements. To clear a direction, edit it in Plotema. To start a new project from an ordinary spreadsheet, use **Projects → Import**.
+
 ### Reviewing wording in Word
 
 1. Open **File → Word review** in a project you can edit. Choose the whole script, the current scene or an inclusive range by outline position. Choose A4 or US Letter and save the DOCX. Share it yourself.

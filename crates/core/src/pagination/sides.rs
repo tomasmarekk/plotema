@@ -57,7 +57,7 @@ pub(crate) fn sides(project: &Project, plan: &Plan) -> Result<Layout> {
             let all = speech
                 .entry(*scene_index)
                 .or_insert_with(|| screenplay::runs(scene));
-            let runs = clip(all, range).inspect(|part| {
+            let runs = clip(scene, all, range).inspect(|part| {
                 // A cue can be attached to a leading parenthetical without an
                 // explicit speaker. Track the run, never match names by text.
                 if plan.highlight && part.speaker == plan.character_id {
@@ -100,7 +100,7 @@ pub(crate) fn sides_text(project: &Project, plan: &Plan) -> Result<String> {
         let all = speech
             .entry(scene_index)
             .or_insert_with(|| screenplay::runs(scene));
-        for part in clip(all, &range) {
+        for part in clip(scene, all, &range) {
             let blocks = &scene.blocks[part.range];
             let cue = names.get(part.speaker).filter(|_| {
                 blocks
@@ -133,28 +133,32 @@ pub(crate) fn sides_text(project: &Project, plan: &Plan) -> Result<String> {
     Ok(output.replace("\r\n", "\n").replace('\r', "\n"))
 }
 
-/// Retain the original pairing only when both full speeches are selected.
-/// Deriving new runs after cutting could activate a previously dormant pair.
+/// Resolve implicit parentheticals within the excerpt. In particular, a
+/// trailing aside must not inherit a speaker from the next unseen paragraph.
+/// Use the full script only to preserve existing, complete dual pairs. A
+/// newly eligible pair could otherwise displace the following original pair.
 fn clip<'a, 's>(
-    runs: &'a [Speech<'s>],
-    selected: &'a Range<usize>,
+    scene: &'s Scene,
+    original: &'a [Speech<'s>],
+    selected: &Range<usize>,
 ) -> impl Iterator<Item = Speech<'s>> + 'a {
-    let first = runs.partition_point(|s| s.range.end <= selected.start);
-    let end = runs.partition_point(|s| s.range.start < selected.end);
-    (first..end).map(move |i| {
-        let part = &runs[i];
-        let range = part.range.start.max(selected.start)..part.range.end.min(selected.end);
-        Speech {
-            first: part.first.filter(|j| range.contains(j)),
-            last: part.last.filter(|j| range.contains(j)),
-            right: part.right
-                && i > first
-                && runs[i - 1].range.start >= selected.start
-                && part.range.end <= selected.end,
-            speaker: part.speaker,
-            range,
-        }
-    })
+    let offset = selected.start;
+    let mut previous = None;
+    screenplay::runs_in(&scene.blocks[selected.clone()])
+        .into_iter()
+        .map(move |mut part| {
+            part.range = part.range.start + offset..part.range.end + offset;
+            part.first = part.first.map(|i| offset + i);
+            part.last = part.last.map(|i| offset + i);
+            let i = original.partition_point(|s| s.range.start < part.range.start);
+            part.right = i > 0
+                && original
+                    .get(i)
+                    .is_some_and(|r| r.right && r.range == part.range)
+                && previous.as_ref() == Some(&original[i - 1].range);
+            previous = Some(part.range.clone());
+            part
+        })
 }
 
 fn readers<'a>(
@@ -470,6 +474,82 @@ mod tests {
                 usize::from(first == "soft")
             );
         }
+    }
+
+    #[test]
+    fn unseen_speaker_cannot_move_a_trailing_aside_or_supply_a_cue() {
+        let mut script = project();
+        let mut plan = plan();
+        plan.reveal_cast = true;
+        plan.excerpts[0].last_id = "right".into();
+        let aside = &mut script.scenes[0].blocks[3];
+        aside.kind = Kind::Parenthetical;
+        aside.speaker.clear();
+        aside.dual_with = None;
+        for force in [false, true] {
+            script.scenes[0].blocks[3].page_break_before = force;
+            for first in ["left", "right"] {
+                plan.excerpts[0].first_id = first.into();
+                script.scenes[0].blocks[4].speaker = "a".into();
+                let before = sides(&script, &plan).unwrap();
+                let wording = sides_text(&script, &plan).unwrap();
+                assert_eq!(
+                    before.pages.len(),
+                    1 + usize::from(force && first == "left")
+                );
+                let last = before.pages.last().unwrap();
+                assert_eq!(text(last, "parenthetical"), ["(Wait.)"]);
+                if first == "right" {
+                    assert!(text(last, "character").is_empty());
+                    assert!(last.lines.iter().all(|l| !l.highlight));
+                }
+                script.scenes[0].blocks[4].speaker = "b".into();
+                let after = sides(&script, &plan).unwrap();
+                assert_eq!(
+                    serde_json::to_value(&before).unwrap(),
+                    serde_json::to_value(&after).unwrap()
+                );
+                assert_eq!(wording, sides_text(&script, &plan).unwrap());
+                assert!(pdf::sides(before).unwrap() == pdf::sides(after).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn cutting_an_earlier_pair_never_activates_a_dormant_chain_or_displaces_the_next_pair() {
+        let mut script = project();
+        // The script pairs [before, soft] and [left, right]. Left's reference
+        // to soft is dormant because soft already belongs to the first pair.
+        let blocks = &mut script.scenes[0].blocks;
+        blocks[1].kind = Kind::Dialogue;
+        blocks[1].speaker = "a".into();
+        blocks[1].dual_with = Some("before".into());
+        blocks[2].speaker = "b".into();
+        blocks[2].dual_with = Some("soft".into());
+        blocks[3].speaker = "a".into();
+        script.validate().unwrap();
+        let mut plan = plan();
+        plan.excerpts[0].last_id = "right".into();
+        let layout = sides(&script, &plan).unwrap();
+        let cues: Vec<_> = layout.pages[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == "character")
+            .collect();
+        assert_eq!(cues.len(), 3);
+        assert!(cues[0].y < cues[1].y);
+        assert_eq!(cues[1].y, cues[2].y);
+        assert!(cues[1].x < cues[2].x);
+        assert!(cues[0].highlight && !cues[1].highlight && cues[2].highlight);
+        plan.excerpts[0].last_id = "left".into();
+        let layout = sides(&script, &plan).unwrap();
+        let cues: Vec<_> = layout.pages[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == "character")
+            .collect();
+        assert_eq!(cues.len(), 2);
+        assert!(cues[0].y < cues[1].y);
     }
 
     #[test]

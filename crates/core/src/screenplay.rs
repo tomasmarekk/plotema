@@ -158,7 +158,10 @@ pub(crate) fn cues(blocks: &[Block]) -> Vec<Option<&str>> {
 }
 
 pub(crate) fn runs(scene: &Scene) -> Vec<Speech<'_>> {
-    let blocks = &scene.blocks;
+    runs_in(&scene.blocks)
+}
+
+pub(crate) fn runs_in(blocks: &[Block]) -> Vec<Speech<'_>> {
     let ids = cues(blocks);
     let mut result: Vec<Speech<'_>> = Vec::new();
     let mut i = 0;

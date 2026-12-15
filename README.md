@@ -16,6 +16,18 @@ The first launch opens **The Last Signal**, an editable short story with two end
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
 
+## Tracking relationships through a story
+
+Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.
+
+1. Use **New relationship** to describe the starting situation. Choose a tone if useful. You can connect two people before they share a scene.
+2. Select a scene on the timeline and choose **Add turning point**. Give the relationship a new label and describe what changed. You can also add or edit the change beside a line of dialogue in **Script → Character**.
+3. Use the slider to check the relationship after each scene. Select a turning point to jump to it, or use its arrow to open the corresponding script page. **Script order** includes alternate branches. An unplaced turning point stays in the history and has no effect on the slider. Removing a scene leaves its turning points unplaced.
+4. For a branching story, select a scene where routes meet and choose **Compare paths**. In the sample, try **04 · Footsteps Below**. Mara can arrive trusting Eli after the call or suspecting a trap after reading the logbook.
+5. Expand **View path**. The map first finds possible arrivals using the graph. The editor then checks that specific example with the default starting values. A locked example can have another playable route to the same scene. **Show on map** starts just before the selected scene. Step forward to see its effects or switch back to **Script order**. **Play** opens the same route in the player, where **Inspect path** follows the actual sequence of visits, including repeats.
+
+Drag portraits to arrange the current view, drag the canvas to pan, and use the arrow keys to browse. Large casts are split into groups. Changing the group or canvas size resets the layout. Use the map's CSV download for the entire project's relationship history, including descriptions, unplaced drafts and stable IDs. Treat it as working material. The actor brief and playable build omit these notes.
+
 ## Preparing a dialogue handoff
 
 Open **Dialogue** and use **Production fields** to add up to 32 project columns. Try a list called Studio, an integer called Call day and a switch called Remote. Field and option names can change without rewriting lines. Clear every use before deleting a field or an option. A paragraph keeps its values if you change its type. Open the **Line** inspector to edit them.

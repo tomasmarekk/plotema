@@ -38,6 +38,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
+| `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
 | `storyTestSave` | `id`, `revision`, `name`, `notes`, `route` | New test captured from the saved script |
@@ -72,6 +73,18 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Relationship turning points
+
+A directed relationship has a starting label and description. Each turn has its own `id`, `label`, `description`, optional `tone` and optional `sceneId`. Turn IDs are unique across the project. A turn label must contain non-whitespace text and fit in 240 Unicode scalar values without control characters. Both starting and subsequent tones can be `warm`, `tense`, `mixed` or `neutral`. An absent tone leaves the tone unspecified.
+
+At most one turn per relationship can refer to each scene. An absent or empty scene ID represents a draft. In playback, use the last placed turn along the visited scene IDs in `trail`, falling back to the starting relationship. A turn takes effect after reading its scene. It changes no flags, variables or choice rules.
+
+`relationshipPaths` reports relationships with multiple possible origins **on entry** to the requested scene. Each element of `variants` has a `relationshipId` and a list of `states`. A state can contain a `turnId` and an example `path` of choice IDs from the project start. An omitted `turnId` means the starting relationship. A turn in the target scene can already apply when a path returns to it. An empty path represents initial entry. An omitted path means the example exceeded the output budget.
+
+The graph search ignores conditions and effects. Verify a particular example using `play` with the intended initial values. Search stops at 4,000,000 reverse edge visits or 512 reported states. Examples share a 32,000-choice budget. When `truncated` is true the result can omit alternatives or example paths. Empty results also occur for unreachable scenes.
+
+Concurrent edits merge by relationship and turn ID. A collision between two assignments to one scene produces a `$placement` dependency decision. The selected side determines the disputed placements. New turns from the other side can remain unplaced, preserving their text.
 
 ## Revision history
 
@@ -195,7 +208,7 @@ The [story bible types](src/bible.rs) are optional extensions. Existing document
 | --- | --- |
 | Project `storylines` | Titled, colored arcs with a summary, status and ordered beats. Each beat can refer to an existing scene by `sceneId`. |
 | Project `locations` | Named locations can use an image asset as `mapId` and list other files in `assetIds`. |
-| Project `relationships` | Each link connects two distinct character IDs through `from` and `to`, with a label and description. |
+| Project `relationships` | Each link connects two distinct character IDs through `from` and `to`, with a label and description. Optional fields include `tone` and an array of `turns`. |
 | Project `assets` | Each entry has its own `id`, `name`, `description` and the file metadata returned by `putAsset`. Multiple entries may reference one file. |
 | Character `profile` | Optional biographical, story and performance notes, ordered custom `fields` with `name` and `value`, image asset ID `portrait` and related `assetIds`. Blank custom fields are valid drafts. |
 | Scene links | Optional `storylineIds`, `castIds`, `assetIds`, `locationId` and map `pin`. Both coordinates `x` and `y` range from 0 to 1 inclusive. |

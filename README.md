@@ -147,6 +147,33 @@ The rules describe what you intend to show the audience. They leave the script, 
 
 Each project supports up to 1,000 payoff rules. Editable projects and revision history preserve them. Runtime builds exclude the rules.
 
+## Checking what a character knows
+
+Open **Knowledge** or use **Ctrl+G** to find a fact. In a fresh copy of *The Last Signal*, choose **The caller remembers the bus fare**. The first entry records what Eli tells Mara. The second checks what Mara knows when she finds two coins at dawn.
+
+1. Choose **Playable paths** and select the check at **First Light**. **Conflicting path** shows a visit where Mara checked the logbook and missed the conversation.
+2. Choose **Supporting path**. The source of Mara's knowledge is the second line of **A Familiar Voice**. Select the quotation to edit the line, or choose **Replay this path** to visit the ending.
+3. In playback, **Inspect knowledge** shows who knows each fact before and after a selected paragraph on the current visit. Rewind or take another choice to compare routes. The same tool in the script toolbar uses script order.
+4. Choose **Script order** in Knowledge to read all included scenes in order. This reading skips omitted scenes and ignores choices.
+
+### Adding a disclosure
+
+Choose **New fact**, give it a title and select everyone who knows it at the start. In the script, place the cursor on a paragraph, open **Knowledge at this line** and choose **Add event here** beside the fact. A speaker and listener can suggest participants. Only the events you save affect the reading.
+
+| Event | Effect at this point in the script |
+| --- | --- |
+| Learns | The character gains the fact. |
+| Forgets | The character loses the fact. |
+| Tells | The recipient learns the fact if the sender knows it. A failed transfer leaves the recipient unchanged. |
+| Knows | Check that the character already knows the fact. |
+| Unaware | Check that the character has yet to learn the fact. |
+
+The last two events check the draft without changing anyone's knowledge. Events on the same paragraph run in the order you set. Select an event to inspect the state immediately before and after it. The source link follows the last change for the selected character on this route, even across repeated visits. Hearing the same information again leaves the original source intact.
+
+The character sheet opens a filtered list of facts. You can bookmark a fact, keep it in the reference pane or find it by title, notes or ID. Deleting a paragraph leaves its events unplaced for reassignment. Deleting a character removes their starting assignments and any events where they participate.
+
+Playable checks follow available choices from the entry scene using the project's starting values. Results can include both a success and a conflict. An incomplete report may have missed other outcomes. Use **Check this fact** to spend the search budget on one fact. A project can contain 1,000 facts and 10,000 events, with up to 128 distinct characters per fact. Editable projects and revision history preserve this information. Runtime builds exclude it.
+
 ## Tracking relationships through a story
 
 Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.

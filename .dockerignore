@@ -137,6 +137,7 @@
 !src/Assets.tsx
 !src/Branches.tsx
 !src/BuildReport.tsx
+!src/CaptureTest.tsx
 !src/Cast.tsx
 !src/CastInspector.tsx
 !src/Chronology.tsx
@@ -186,9 +187,12 @@
 !src/Script.tsx
 !src/ScriptEditions.tsx
 !src/SessionBuilder.tsx
+!src/StoryTestDesk.tsx
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
 !src/TakeDesk.tsx
+!src/TestCoverage.tsx
+!src/TestPath.tsx
 !src/TimingAudio.tsx
 !src/TimingCues.tsx
 !src/TimingTracks.tsx
@@ -208,6 +212,7 @@
 !src/api.ts
 !src/assets.css
 !src/branches.css
+!src/captureTest.css
 !src/cast.css
 !src/castModel.ts
 !src/checks.css
@@ -269,6 +274,8 @@
 !src/screenplaySetup.ts
 !src/script-path.css
 !src/stateModel.ts
+!src/storyTests.css
+!src/storyTests.ts
 !src/storylineBoard.ts
 !src/storylines.css
 !src/style.css
@@ -336,6 +343,8 @@
 !tests/screenplaySetup.test.mjs
 !tests/source.test.mjs
 !tests/state.test.mjs
+!tests/storyTests.spec.ts
+!tests/storyTests.test.mjs
 !tests/storylines.test.mjs
 !tests/structure.spec.ts
 !tests/team.spec.ts

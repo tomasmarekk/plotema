@@ -211,7 +211,9 @@ export function PlayState({
   const t = useT()
   const [editing, edit] = useState(false)
   const variables = useMemo(() => variableIndex(project.variables), [project.variables])
-  const names = useMemo(() => Array.from(flagMap(project).keys()), [project.scenes])
+  const projectFlags = useMemo(() => Array.from(flagMap(project).keys()), [project.scenes])
+  // Saved paths may still start with flags no longer referenced by a choice.
+  const names = useMemo(() => [...new Set([...projectFlags, ...initial])], [projectFlags, initial])
   const titles = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project.scenes])
   const choices = useMemo(() => new Map(scene?.choices.map((c) => [c.id, c])), [scene])
   const captions = useMemo(() => {

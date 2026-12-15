@@ -3,12 +3,23 @@ import type { Reproduction } from "./issueRoutes"
 import { sceneStart } from "./outline"
 import { useState, useEffect, useMemo } from "react"
 import { Button, Spinner } from "@heroui/react"
-import { BookOpen, ArrowRight, ArrowLeft, RotateCcw, Flag, TriangleAlert } from "lucide-react"
+import {
+  BookOpen,
+  ArrowRight,
+  ArrowLeft,
+  RotateCcw,
+  Flag,
+  TriangleAlert,
+  ListChecks,
+  StepForward,
+} from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key } from "./i18n"
 import { sceneLabel, type Analysis, type Project, type Scene } from "./model"
 import { Popup } from "./ui"
 import { PlayState, type Frame } from "./PlayState"
+import type { TestPlay, TestRoute } from "./storyTests"
+import { CaptureTest, type Capture } from "./CaptureTest"
 import "./play-state.css"
 
 type Props = { project: Project; close: () => void }
@@ -49,25 +60,40 @@ export function Playback({
   close,
   read,
   example,
+  test,
+  flush,
+  onTests,
+  fromTests,
+  onCaptured,
   go,
 }: Props & {
   start: string
   read: (trail: string[]) => void
   example?: Reproduction
+  test?: TestPlay
+  flush?: () => Promise<Project>
+  onTests?: (id?: string) => void
+  fromTests?: boolean
+  onCaptured?: (id: string) => void
   go: (scene: string) => void
 }) {
   const t = useT()
-  const [path, setPath] = useState<string[]>(example?.path ?? []),
-    [frame, show] = useState<Frame>(),
-    [error, fail] = useState<unknown>()
-  const [origin, begin] = useState(start)
-  const [debug, toggle] = useState(!!example),
-    [initial, setInitial] = useState<string[]>([])
-  const [initialValues, setValues] = useState<Record<string, number>>({})
+  const [route, setRoute] = useState<TestRoute>(
+    () => test?.route ?? { start, path: example?.path ?? [], initial: [], initialValues: {} },
+  )
+  const { path, initial, initialValues } = route
+  const origin = route.start || sceneStart(project)
+  const setPath = (path: string[]) => setRoute({ ...route, path })
+  const [debug, toggle] = useState(!!example || !!test)
+  const [capture, record] = useState<Capture>()
+  // Associate a frame with the exact request that produced it. A route change
+  // must immediately stop Read and Save from using the preceding response.
+  const [result, receive] = useState<{ project: Project; route: TestRoute; frame?: Frame; error?: unknown }>()
+  const valid = result?.project === project && result.route === route
+  const frame = valid ? result.frame : undefined
+  const error = valid ? result.error : undefined
   useEffect(() => {
     let cancelled = false
-    show(undefined)
-    fail(null)
     call<Frame>("play", {
       project,
       path,
@@ -76,15 +102,15 @@ export function Playback({
       ...(Object.keys(initialValues).length ? { initialValues } : {}),
     })
       .then((f) => {
-        if (!cancelled) show(f)
+        if (!cancelled) receive({ project, route, frame: f })
       })
       .catch((e) => {
-        if (!cancelled) fail(e)
+        if (!cancelled) receive({ project, route, error: e })
       })
     return () => {
       cancelled = true
     }
-  }, [project, path, origin, initial, initialValues])
+  }, [project, route])
   const scene = project.scenes.find((s) => s.id === frame?.sceneId)
   const atIssue =
     example &&
@@ -94,14 +120,41 @@ export function Playback({
     path.length === example.path.length &&
     path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
+  const backToTests = (test || fromTests) && onTests
+  const samePrefix =
+    test &&
+    route.start === test.route.start &&
+    initial === test.route.initial &&
+    initialValues === test.route.initialValues &&
+    path.every((id, i) => id === test.route.path[i])
+  const next = samePrefix && test.route.path[path.length]
+  const returned = samePrefix && path.length === test.route.path.length
   return (
     <div className="player">
       <div className="row player-tools">
-        <Button size="sm" variant="ghost" aria-label={t("returnScript")} onPress={close}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t(backToTests ? "qaReturn" : "returnScript")}
+          onPress={() => (backToTests ? backToTests() : close())}
+        >
           <ArrowLeft />
-          <span>{t("returnScript")}</span>
+          <span>{t(backToTests ? "qaReturn" : "returnScript")}</span>
         </Button>
         <span className="spacer" />
+        {flush && onTests && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="capture-action"
+            aria-label={t("qaCapture")}
+            isDisabled={!frame || !scene || !!capture}
+            onPress={() => frame && scene && record({ project, route, frame })}
+          >
+            <ListChecks />
+            <span>{t("qaCapture")}</span>
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -136,15 +189,48 @@ export function Playback({
           size="sm"
           variant="secondary"
           aria-label={t("restart")}
-          onPress={() => {
-            begin(sceneStart(project))
-            setPath([])
-          }}
+          onPress={() => setRoute({ ...route, start: test?.route.start ?? "", path: [] })}
         >
           <RotateCcw />
           <span>{t("restart")}</span>
         </Button>
       </div>
+      {test && (
+        <div className="replay-tools">
+          <ListChecks size={16} />
+          <strong className="ellipsis" title={test.name}>
+            {test.name}
+          </strong>
+          <small>
+            {t("qaSteps")} · {path.length}
+          </small>
+          {!!next && (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={t("qaNextStep")}
+              isDisabled={!available.has(next)}
+              onPress={() => setPath([...path, next])}
+            >
+              <StepForward />
+              <span>{t("qaNextStep")}</span>
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t("qaReplay")}
+            isDisabled={!!returned}
+            onPress={() => {
+              setRoute(test.route)
+              toggle(true)
+            }}
+          >
+            <RotateCcw />
+            <span>{t("qaReplay")}</span>
+          </Button>
+        </div>
+      )}
       <div className="play-shell">
         <div className="page-scroll" key={origin + "-" + path.length}>
           <div className="manuscript">
@@ -177,10 +263,7 @@ export function Playback({
                         variant="secondary"
                         size="sm"
                         onPress={() => {
-                          begin(start)
-                          setPath(example.path)
-                          setInitial([])
-                          setValues({})
+                          setRoute({ start, path: example.path, initial: [], initialValues: {} })
                           toggle(true)
                         }}
                       >
@@ -233,17 +316,21 @@ export function Playback({
             path={path}
             highlight={atIssue ? example?.issue.choiceIds : undefined}
             rewind={(step) => setPath(path.slice(0, step))}
-            flags={(next) => {
-              setPath([])
-              setInitial(next)
-            }}
-            apply={(next) => {
-              setPath([])
-              setValues(next)
-            }}
+            flags={(next) => setRoute({ ...route, path: [], initial: next })}
+            apply={(next) => setRoute({ ...route, path: [], initialValues: next })}
           />
         )}
       </div>
+      {capture && flush && onTests && (
+        <CaptureTest
+          capture={capture}
+          current={project}
+          flush={flush}
+          savedTest={fromTests ? onCaptured : undefined}
+          view={fromTests && onCaptured ? () => onTests() : onTests}
+          close={() => record(undefined)}
+        />
+      )}
     </div>
   )
 }

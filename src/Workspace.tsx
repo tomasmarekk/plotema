@@ -1,8 +1,9 @@
 import type { BuildOptions } from "./deliveryModel"
+import type { TestPlay } from "./storyTests"
 import type { RecordingSeed } from "./recordingModel"
 import type { Access } from "./projectAccess"
 import type { TeamUser } from "./api"
-import { UserRoundCog } from "lucide-react"
+import { ListChecks, UserRoundCog } from "lucide-react"
 import { ReviewContext } from "./ReviewMark"
 import { ReviewPanel } from "./ReviewPanel"
 import { useReviews, unsentText } from "./useReviews"
@@ -117,6 +118,7 @@ const TranslationImport = lazy(() =>
   import("./TranslationImport").then((m) => ({ default: m.TranslationImport })),
 )
 const Graph = lazy(() => import("./Graph").then((m) => ({ default: m.Graph })))
+const StoryTests = lazy(() => import("./StoryTestDesk").then((m) => ({ default: m.StoryTests })))
 const Delivery = lazy(() => import("./Delivery").then((m) => ({ default: m.Delivery })))
 const Production = lazy(() => import("./Production").then((m) => ({ default: m.Production })))
 
@@ -257,7 +259,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const configure = (patch: Partial<typeof layout>) => setLayout((prev) => ({ ...prev, ...patch }))
   useEffect(() => localStorage.setItem("layout", JSON.stringify(layout)), [layout])
   const [focused, focus] = useState(false),
-    [playing, play] = useState<string | Reproduction>()
+    [playing, play] = useState<string | Reproduction | { start: string; test?: TestPlay }>()
+  const [testFocus, focusTest] = useState({ id: "", serial: 0 })
   const [reading, read] = useState<string[] | null>()
   const [issue, fail] = useState<unknown>()
   const unsentMerge = useRef(new Map<string, string>())
@@ -513,12 +516,13 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         command("play")
         break
       case "first":
-        play(sceneStart(project))
+        play({ start: "" })
         break
       case "flags":
         setPage("script")
         configure({ bottom: true, dock: "flags" })
         break
+      case "storyTests":
       case "delivery":
       case "world":
       case "variables":
@@ -790,6 +794,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       "tools",
       [
         item("checks", <ShieldCheck />),
+        item("storyTests", <ListChecks />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
         item("current", <Play />, !canPlaySelection),
@@ -870,7 +875,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   size="sm"
                   className="play-btn"
                   aria-label={t("play")}
-                  onPress={() => play(sceneStart(project))}
+                  onPress={() => play({ start: "" })}
                 >
                   <Play fill="currentColor" />
                   <span>{t("play")}</span>
@@ -879,7 +884,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   style="play-options"
                   label={t("playback")}
                   select={doAction}
-                  items={[item("first"), item("current", undefined, !canPlaySelection)]}
+                  items={[
+                    item("first"),
+                    item("current", undefined, !canPlaySelection),
+                    item("storyTests", <ListChecks />),
+                  ]}
                 >
                   <ChevronDown />
                 </Menu>
@@ -994,6 +1003,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 ["recordings", <AudioLines />],
                 ["assets", <Images />],
                 ["delivery", <PackageOpen />],
+                ["storyTests", <ListChecks />],
               ]}
             >
               {contextual && (
@@ -1017,7 +1027,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   </Icon>
                 </>
               )}
-              {!contextual && page !== "recordings" && (
+              {!contextual && page !== "recordings" && page !== "storyTests" && (
                 <>
                   <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
                     <Undo2 />
@@ -1072,6 +1082,20 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       {...{ command, undo, canUndo, canRedo, focused }}
                     />
                   </ReviewContext.Provider>
+                ) : page === "storyTests" ? (
+                  state === "saved" ? (
+                    <StoryTests
+                      key={project.revision + "/" + testFocus.serial}
+                      project={project}
+                      selected={testFocus.id}
+                      select={(id) => focusTest((prev) => ({ ...prev, id }))}
+                      launch={(test) => play({ start: test?.route.start ?? "", test })}
+                      go={go}
+                      edit={checkActions.edit}
+                    />
+                  ) : (
+                    <Spinner aria-label={t("loading")} />
+                  )
                 ) : page === "delivery" ? (
                   <Delivery
                     project={project}
@@ -1330,8 +1354,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         <Playback
           read={read}
           project={project}
-          start={typeof playing === "string" ? playing : sceneStart(project)}
-          example={typeof playing === "string" ? undefined : playing}
+          start={typeof playing === "string" ? playing : "start" in playing ? playing.start : ""}
+          example={typeof playing === "object" && "issue" in playing ? playing : undefined}
+          test={typeof playing === "object" && "test" in playing ? playing.test : undefined}
+          flush={flush}
+          fromTests={page === "storyTests"}
+          onCaptured={(id) => focusTest(({ serial }) => ({ id, serial: serial + 1 }))}
+          onTests={(id) => {
+            play(undefined)
+            if (id && page !== "storyTests") focusTest(({ serial }) => ({ id, serial: serial + 1 }))
+            switchPage("storyTests")
+          }}
           go={go}
           close={() => play(undefined)}
         />

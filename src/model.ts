@@ -254,6 +254,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "storyTests"
   | "delivery"
   | "chronology"
   | "timing"

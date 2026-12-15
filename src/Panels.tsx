@@ -76,8 +76,22 @@ export function Bar({
   children?: ReactNode
 }) {
   const t = useT()
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // Commands and cross-panel links can select a tab outside the visible strip.
+    const handle = requestAnimationFrame(() => {
+      const tab = strip.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      if (!tab) return
+      const rect = tab.getBoundingClientRect()
+      const viewport = strip.current!.querySelector(".work-tabs")?.getBoundingClientRect()
+      if (viewport && (rect.left < viewport.left + 18 || rect.right > viewport.right - 18)) {
+        tab.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
+      }
+    })
+    return () => cancelAnimationFrame(handle)
+  }, [value])
   return (
-    <div className="bar row">
+    <div className="bar row" ref={strip}>
       <Tabs className="work-tabs" selectedKey={value} onSelectionChange={(key) => set(String(key))}>
         <Tabs.ListContainer>
           <Tabs.List aria-label={label}>

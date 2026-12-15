@@ -201,7 +201,7 @@ test("whole paragraphs and choice labels require changed, nonblank text within b
     assert.equal(suggestionProblem(whole, max + "!"), "sgLong")
   }
   const full = { ...anchor, text: "é".repeat(131072), start: 0, end: 1 }
-  assert.equal(suggestionProblem(full, "ě"), undefined)
+  assert.equal(suggestionProblem(full, "λ"), undefined)
   assert.equal(suggestionProblem(full, "水"), "sgLong")
 })
 

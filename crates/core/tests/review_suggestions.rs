@@ -293,7 +293,7 @@ fn invalid_suggestions_never_create_a_thread_or_a_receipt() {
         suggest(over_surrogate, "New"),
         suggest(quote(), "🌙 bright"),
         suggest(quote(), "No\u{0}way"),
-        suggest(quote(), &"ě".repeat(32_769)),
+        suggest(quote(), &"λ".repeat(32_769)),
     ] {
         reject(&mut store, "reviewCreate", bad, "invalid");
     }
@@ -306,7 +306,7 @@ fn invalid_suggestions_never_create_a_thread_or_a_receipt() {
     );
     let mut text = suggest(quote(), "🌙 bright");
     reject(&mut store, "reviewCreate", text.clone(), "invalid");
-    text["suggestion"] = json!("ě".repeat(32_768));
+    text["suggestion"] = json!("λ".repeat(32_768));
     store.call("reviewCreate", text).unwrap();
 }
 
@@ -314,7 +314,7 @@ fn invalid_suggestions_never_create_a_thread_or_a_receipt() {
 fn resulting_paragraph_limit_counts_utf8_bytes_while_ranges_count_utf16_units() {
     let mut store = Store::open(":memory:").unwrap();
     let mut project = script();
-    project["scenes"][0]["blocks"][1]["text"] = json!("ě".repeat(131_072));
+    project["scenes"][0]["blocks"][1]["text"] = json!("λ".repeat(131_072));
     save(&mut store, project);
     let mut at = quote();
     at["end"] = json!(3);
@@ -330,7 +330,7 @@ fn resulting_paragraph_limit_counts_utf8_bytes_while_ranges_count_utf16_units() 
     let text = accepted["project"]["scenes"][0]["blocks"][1]["text"]
         .as_str()
         .unwrap();
-    assert!(text.starts_with("ěěéě"));
+    assert!(text.starts_with("λλéλ"));
     assert_eq!(text.len(), 256 * 1024);
 }
 

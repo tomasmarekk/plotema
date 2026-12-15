@@ -47,6 +47,32 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Inserting part of a script
+
+1. In **The Last Signal**, place the caret in Eli’s first call. Choose **Insert → Insert script** or press **Ctrl+Alt+V** (⌘+Option+V on macOS). Ordinary paste still edits the current paragraph.
+2. Paste the following exchange into **Source text** and press **Ctrl+Enter** to check it. You can also open a UTF-8 text, Fountain or Final Draft XML file up to 1 MiB. Check the detected format, especially for short extracts without scene headings.
+
+   ```text
+   Keeper: Can you hear the bell?
+   Meridian: It stopped at dawn.
+   The glass rattles.
+   Visitor: I can hear it.
+   ```
+
+3. Check **Match speakers**. Keeper and Meridian are aliases for Mara and Eli. Select Visitor to name a new character or find an existing one by name, alias or ID. Resolve any ambiguous matches before inserting.
+4. Select a paragraph in **Script preview** to correct its text, type or speaker. **Revert correction** restores that paragraph. Returning to the preview keeps your corrections until you check a different source.
+5. Choose a position before or after the selected paragraph, at the end of the scene or in new scenes. Select **Insert** to save the text and new characters together. **Ctrl+Z** undoes the entire insertion.
+
+Multiple scenes go together after the current scene in the same outline group. They follow one another. Use **Story map** to connect them to the story. Existing choices, scene numbers and the project title page stay intact. If a number conflicts, correct the source or ignore incoming scene numbers. Omitted scenes still need their numbers.
+
+Each insertion supports up to 10,000 paragraphs, 1,000 scenes and 500 distinct speaker cues. For a large extract, open the file directly. Use **Ctrl+G** to jump to a known line ID or **Ctrl+F** to search the entire project.
+
+### Choosing the next speaker
+
+In a dialogue paragraph, press **F2** or **Ctrl+2**. Type a name, alias or ID, move with the arrow keys and press **Enter**. **Escape** returns to the original text selection. **New character** starts with the name you typed. The list puts recent speakers and the scene cast first.
+
+Splitting a line keeps its speaker. At the end of a dialogue line, **Enter** starts a reply. Plotema suggests the listener if specified, then looks at earlier speakers and the cast. Use **F2** to change the suggestion.
+
 ## Trying alternate lines
 
 Select Eli's first radio call in **The Last Signal** and press **Ctrl+Shift+L** (⌘+Shift+L on macOS). Choose **New alternate**, try a shorter call and add a delivery note. **Preview in scene** puts the new words between the surrounding lines. **Compare wording** highlights what would change. Press **Ctrl+Enter** or **⌘+Enter** to save the proposal. The script still contains the original call.
@@ -373,6 +399,8 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Enter / Shift+Enter | Start a new block / insert a line break |
 | Tab | Cycle block type in the script |
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
+| F2 or Ctrl+2 in dialogue | Choose a speaker |
+| Ctrl+Alt+V | Preview and insert script paragraphs or scenes |
 | Ctrl+G / Ctrl+Shift+P | Go to a view or record / browse commands |
 | Ctrl+[ / Ctrl+] | Go back / go forward |
 | Ctrl+Alt+B | Bookmark the current location or edit its bookmark |

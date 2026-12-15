@@ -5,6 +5,7 @@ import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { Icon, Picker, Popup } from "./ui"
 import { number, type Project } from "./model"
+import { Emphasized } from "./Emphasized"
 import { MatchSpeaker, MatchList, CorrectParagraph, type EditTarget } from "./PasteCast"
 import { PlacementPanel, ScriptPreview } from "./PastePreview"
 import {
@@ -111,7 +112,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
   async function preview(request: PasteRequest) {
     const response = await call<PastePreview>("pastePreview", { id, revision, ...request })
     if (response.head !== revision) throw { code: "conflict" }
-    show(prepare(response, request))
+    show(prepare(response, request, data))
     review(true)
   }
   function check() {
@@ -301,7 +302,11 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
                   <strong dir="auto">{scene?.title}</strong>
                   {scene && index >= 0 && (
                     <p className="ps-anchor" dir="auto">
-                      {number(index)} · {scene.blocks[index].text || t(scene.blocks[index].kind)}
+                      {number(index)} ·{" "}
+                      <Emphasized
+                        text={scene.blocks[index].text || t(scene.blocks[index].kind)}
+                        emphasis={scene.blocks[index].emphasis}
+                      />
                     </p>
                   )}
                 </div>

@@ -1,5 +1,6 @@
 import type { Block, Project, Scene } from "./model"
 import type { Preview } from "./passageModel"
+import { boundary, clip } from "./emphasis.ts"
 
 export type CutDetails = { title: string; note: string; shared: boolean }
 export type SaveCut = CutDetails & {
@@ -57,6 +58,12 @@ export type ApplyCut = (revision: number, save: SaveCut) => Promise<Project>
 export type InsertCut = (revision: number, insert: CutInsert) => Promise<Project>
 export type CutEditor = { named: boolean; save: ApplyCut; open: (id?: string) => void }
 export type CutFilter = "all" | "scene" | "mine" | "copies" | "removed" | "shared" | "archive"
+
+export function cutExcerpt(b: Block, limit: number) {
+  let end = Math.min(b.text.length, limit)
+  if (!boundary(b.text, end)) end--
+  return { text: b.text.slice(0, end), emphasis: clip(b.emphasis, 0, end) }
+}
 
 export function filterCuts(rows: Summary[], filter: CutFilter, sceneId: string) {
   return rows.filter((s) => {

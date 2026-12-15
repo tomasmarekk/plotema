@@ -1,5 +1,6 @@
-import type { Character, Kind, Project } from "./model"
+import type { Character, Emphasis, Kind, Project } from "./model"
 import type { Key } from "./i18n"
+import { reword } from "./emphasis.ts"
 import { fold } from "./navigation.ts"
 
 export type PasteFormat = "fountain" | "fdx" | "plain"
@@ -17,6 +18,7 @@ export type Speaker = {
 export type Paragraph = {
   kind: Kind
   text: string
+  emphasis?: Emphasis[]
   cue?: number | null
   characterId?: string | null
   pageBreakBefore?: boolean
@@ -77,7 +79,7 @@ export type PastePreview = {
   affectedIds: string[]
   canApply: boolean
 }
-export type Checked = { request: PasteRequest; preview: PastePreview }
+export type Checked = { request: PasteRequest; preview: PastePreview; original: IncomingScene[] }
 
 export const sourceLimit = 1024 * 1024
 export function byteLength(text: string) {
@@ -147,15 +149,22 @@ export function explicitCast(rows: Speaker[]) {
   }
   return cast
 }
-export function prepare(preview: PastePreview, request: PasteRequest): Checked {
+export function prepare(preview: PastePreview, request: PasteRequest, previous?: Checked): Checked {
   // Preserve deliberate mappings if a correction temporarily removes the last
   // use of a cue. The final request contains only cues visible in the preview.
   const active = new Set(preview.cast.map((c) => c.cue))
   const kept = request.cast?.filter((c) => !active.has(c.cue)) ?? []
+  // Rust reparses the original source for every correction. A second edit
+  // must start from those spans, even if the first edit removed all styling.
+  const sameSource = previous?.request.text === request.text && previous.request.format === request.format
   return {
     preview,
+    original: sameSource && request.edits?.length ? previous.original : preview.scenes,
     request: { ...request, mode: preview.mode, cast: [...kept, ...explicitCast(preview.cast)] },
   }
+}
+export function correctionEmphasis(original: Paragraph, text: string) {
+  return text === original.text ? original.emphasis : reword(original, text).emphasis
 }
 export function insertion({ preview, request }: Checked, revision: number): PasteInsert | undefined {
   if (!preview.canApply || preview.head !== revision || preview.mode !== request.mode) return

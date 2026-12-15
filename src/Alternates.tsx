@@ -4,10 +4,18 @@ import { Layers2, FileDown, RefreshCw, X, ArrowRight } from "lucide-react"
 import { call, download, type Failure } from "./api"
 import { Language, failure, useT } from "./i18n"
 import { Icon, Popup, SelectionMark } from "./ui"
+import { Emphasized } from "./Emphasized"
 import { useAlternateLibrary } from "./useAlternateLibrary"
 import { AlternatePreview, AlternateReview } from "./AlternatePreview"
 import { AlternateForm, AlternateList, AddLine, LineBrowser, type Editing } from "./AlternateOptions"
-import { nextSelection, orderPicks, sameDraft, type Alternate, type AlternatePick } from "./alternateModel"
+import {
+  alternateEmphasis,
+  nextSelection,
+  orderPicks,
+  sameDraft,
+  type Alternate,
+  type AlternatePick,
+} from "./alternateModel"
 import { comparisonSheet, includesAlternate } from "./alternateReport"
 import type { Project } from "./model"
 import "./alternates.css"
@@ -351,7 +359,10 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
             >
               <p>{t("altDeleteHint")}</p>
               <p dir="auto" className="alt-excerpt">
-                {deleting.text}
+                <Emphasized
+                  text={deleting.text}
+                  emphasis={alternateEmphasis(all.get(deleting.lineId), deleting)}
+                />
               </p>
             </Popup>
           )}

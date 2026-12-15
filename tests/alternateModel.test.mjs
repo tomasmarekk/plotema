@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   applyProblem,
+  alternateEmphasis,
   canSave,
   filterLines,
   lineIndex,
@@ -63,6 +64,25 @@ const project = () => ({
       choices: [],
     },
   ],
+})
+
+test("stored marks override live formatting and ordinary proposals inherit surviving runs", () => {
+  const p = project()
+  const block = p.scenes[0].blocks[1]
+  block.emphasis = [{ start: 0, end: 4, bold: true }]
+  const lines = lineIndex(p, [], t)
+  const live = lines.get("call")
+  const typed = proposal("a", { text: "🌊 Wait." })
+  const parked = proposal("b", { text: "🌊 Wait.", emphasis: [{ start: 3, end: 7, italic: true }] })
+  assert.deepEqual(live.emphasis, block.emphasis)
+  assert.deepEqual(alternateEmphasis(live, typed), [{ start: 3, end: 7, bold: true }])
+  assert.deepEqual(alternateEmphasis(live, parked), parked.emphasis)
+  assert.deepEqual(alternateEmphasis(live, parked, "Wait!."), undefined)
+  assert.deepEqual(alternateEmphasis(live, parked, "Wait."), [{ start: 0, end: 4, italic: true }])
+  assert.equal(alternateEmphasis(live, { ...typed, emphasis: [] }), undefined)
+  assert.equal(alternateEmphasis(live, { ...typed, kind: "choices" }), undefined)
+  assert.deepEqual(alternateEmphasis(undefined, parked), parked.emphasis)
+  assert.equal(alternateEmphasis(lines.get("stay")), undefined)
 })
 
 test("alternates follow a moved line and choice by ID and survive removal without attaching to a namesake", () => {

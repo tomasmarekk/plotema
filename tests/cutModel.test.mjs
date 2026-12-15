@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {
   bindPerson,
+  cutExcerpt,
   defaultTitle,
   filterCuts,
   insertionPoint,
@@ -12,6 +13,16 @@ import {
 
 const scene = { id: "a", blocks: [{ id: "start" }, { id: "end" }] }
 const cut = { summary: { sceneId: "a", index: 1 }, blocks: [{ id: "first" }, { id: "second" }] }
+
+test("passage excerpts clip formatting and never split an emoji at the label boundary", () => {
+  const block = { text: "A 🌊 signal.", emphasis: [{ start: 2, end: 11, underline: true }] }
+  assert.deepEqual(cutExcerpt(block, 3), { text: "A ", emphasis: undefined })
+  assert.deepEqual(cutExcerpt(block, 6), {
+    text: "A 🌊 s",
+    emphasis: [{ start: 2, end: 6, underline: true }],
+  })
+  assert.deepEqual(cutExcerpt(block, 160), block)
+})
 
 test("source navigation follows surviving identities across moves and falls back to the cut position", () => {
   const secondary = { id: "b", blocks: [{ id: "second" }] }

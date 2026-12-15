@@ -5,10 +5,11 @@ import { useT } from "./i18n"
 import { Icon } from "./ui"
 import { Windowed } from "./Windowed"
 import { Wording } from "./MergeComparison"
+import { Emphasized } from "./Emphasized"
 import { RestoreImpact } from "./LineChange"
 import { byline } from "./historyModel"
 import type { Project } from "./model"
-import { lineNumber, applyProblem, type Line, type Alternate } from "./alternateModel"
+import { lineNumber, applyProblem, alternateEmphasis, type Line, type Alternate } from "./alternateModel"
 import "./merge.css"
 import "./history.css"
 
@@ -18,6 +19,7 @@ type View = { project: Project; line: Line; alt?: Alternate; draft?: string }
 function Comparison({ project, line, alt, draft, scene = false }: View & { scene?: boolean }) {
   const t = useT()
   const text = draft ?? alt?.text
+  const emphasis = alternateEmphasis(line, alt, draft)
   const problem = alt && draft === undefined ? applyProblem(line, alt) : undefined
   const changed =
     alt && line.scene && line.kind === alt.kind && line.text !== alt.baseText && text !== line.text
@@ -29,7 +31,9 @@ function Comparison({ project, line, alt, draft, scene = false }: View & { scene
     return blocks.slice(Math.max(start, 0), end).map((b) => (
       <div key={b.id} className={"alt-context is-" + b.kind}>
         {b.speaker && <b>{cue(b.speaker)}</b>}
-        <p dir="auto">{b.text}</p>
+        <p dir="auto">
+          <Emphasized text={b.text} emphasis={b.emphasis} />
+        </p>
       </div>
     ))
   }
@@ -41,7 +45,9 @@ function Comparison({ project, line, alt, draft, scene = false }: View & { scene
           {context(current - 2, current)}
           <div className={"alt-context focus is-" + line.kind}>
             <b>{line.cue}</b>
-            <p dir="auto">{display(text ?? line.text) || "—"}</p>
+            <p dir="auto">
+              <Emphasized text={display(text ?? line.text) || "—"} emphasis={emphasis} />
+            </p>
           </div>
           {line.kind === "choices"
             ? line.scene.choices
@@ -58,7 +64,12 @@ function Comparison({ project, line, alt, draft, scene = false }: View & { scene
           {line.scene && (
             <div className="alt-source">
               <small>{t("altMain")}</small>
-              <Wording text={display(line.text)!} from={display(text)} missing={false} />
+              <Wording
+                text={display(line.text)!}
+                emphasis={line.emphasis}
+                from={display(text)}
+                missing={false}
+              />
             </div>
           )}
           {text !== undefined && (
@@ -67,7 +78,7 @@ function Comparison({ project, line, alt, draft, scene = false }: View & { scene
                 {t("altText")}
                 {alt && draft === undefined && " · " + byline(alt.author, t)}
               </small>
-              <Wording text={display(text)!} from={display(line.text)} missing={false} />
+              <Wording text={display(text)!} emphasis={emphasis} from={display(line.text)} missing={false} />
             </div>
           )}
         </div>
@@ -82,7 +93,12 @@ function Comparison({ project, line, alt, draft, scene = false }: View & { scene
           <small>
             {t("altBase")} · #{alt.revision}
           </small>
-          <p dir="auto">{display(alt.baseText) || "—"}</p>
+          <p dir="auto">
+            <Emphasized
+              text={display(alt.baseText) || "—"}
+              emphasis={alt.baseText === alt.text ? alt.emphasis : undefined}
+            />
+          </p>
         </div>
       )}
       {!problem && text !== undefined && text !== line.text && line.scene && (

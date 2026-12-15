@@ -4,6 +4,7 @@ import {
   assignCue,
   byteLength,
   characterOptions,
+  correctionEmphasis,
   destination,
   detectFormat,
   explicitCast,
@@ -41,6 +42,26 @@ const preview = (cast, changes = {}) => ({
   affectedIds: [],
   canApply: true,
   ...changes,
+})
+
+test("repeated corrections remap from the incoming formatted paragraph without sending spans back", () => {
+  const line = { kind: "action", text: "🌊 Signal now", emphasis: [{ start: 3, end: 9, italic: true }] }
+  const first = prepare(preview([], { scenes: [{ blocks: [line] }] }), { ...source, format: "fountain" })
+  const edit = { scene: 0, block: 0, kind: "action", text: "Now." }
+  const next = prepare(
+    preview([], { scenes: [{ blocks: [{ kind: "action", text: edit.text }] }] }),
+    { ...first.request, edits: [edit] },
+    first,
+  )
+  const original = next.original[0].blocks[0]
+  assert.equal(original, line)
+  assert.equal(correctionEmphasis(original, edit.text), undefined)
+  assert.deepEqual(correctionEmphasis(original, "Signal now"), [{ start: 0, end: 6, italic: true }])
+  assert.deepEqual(correctionEmphasis(original, line.text), line.emphasis)
+  assert.deepEqual(insertion(next, 7).edits, [edit])
+  assert.equal("original" in insertion(next, 7), false)
+  const other = prepare(preview([], { scenes: [] }), { ...next.request, format: "plain" }, next)
+  assert.deepEqual(other.original, [])
 })
 
 test("file hints preserve explicit formats and leave text files open to detection", () => {

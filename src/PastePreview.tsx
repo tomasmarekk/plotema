@@ -4,6 +4,7 @@ import { ArrowDown, ArrowRight, FileText, Info, Pencil, TriangleAlert } from "lu
 import { useT } from "./i18n"
 import { Picker, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
+import { Emphasized } from "./Emphasized"
 import { number, type Character, type Scene } from "./model"
 import { fold } from "./navigation"
 import { castName, type EditTarget } from "./PasteCast"
@@ -119,6 +120,8 @@ export function ScriptPreview({
                 </header>
               )
             const { line, block, speaker } = paragraph
+            const wrap =
+              line.kind === "parenthetical" && !(line.text.startsWith("(") && line.text.endsWith(")"))
             const key = index + "-" + block,
               corrected = changed.has(key)
             const firstOnPage = n % 48 === 0 && preview.mode === "scenes"
@@ -146,7 +149,15 @@ export function ScriptPreview({
                   aria-label={
                     t("psCorrect") + " · " + number(index) + " · " + number(block) + " · " + t(line.kind)
                   }
-                  onPress={() => edit({ scene: index, block, line, changed: corrected })}
+                  onPress={() =>
+                    edit({
+                      scene: index,
+                      block,
+                      line,
+                      original: data.original[index].blocks[block],
+                      changed: corrected,
+                    })
+                  }
                 >
                   <small>{number(block)}</small>
                   <span>
@@ -154,10 +165,9 @@ export function ScriptPreview({
                     {line.dualDialogue && <small>{t("dualTitle")}</small>}
                     {showCue && <b dir="auto">{speaker || t("psNone")}</b>}
                     <span dir="auto">
-                      {line.kind === "parenthetical" &&
-                      !(line.text.startsWith("(") && line.text.endsWith(")"))
-                        ? "(" + line.text + ")"
-                        : line.text || "—"}
+                      {wrap && "("}
+                      <Emphasized text={line.text || (wrap ? "" : "—")} emphasis={line.emphasis} />
+                      {wrap && ")"}
                     </span>
                   </span>
                   <Pencil />
@@ -218,7 +228,11 @@ export function PlacementPanel({
       />
       {index >= 0 && (value === "before" || value === "after") && (
         <p className="ps-anchor" dir="auto">
-          {number(index)} · {scene.blocks[index].text || t(scene.blocks[index].kind)}
+          {number(index)} ·{" "}
+          <Emphasized
+            text={scene.blocks[index].text || t(scene.blocks[index].kind)}
+            emphasis={scene.blocks[index].emphasis}
+          />
         </p>
       )}
       {numeric && (
@@ -279,7 +293,7 @@ export function PlacementPanel({
         scene.blocks.map((b, i) =>
           affected.has(b.id) ? (
             <p key={b.id} className="ps-anchor">
-              {number(i)} · {b.text}
+              {number(i)} · <Emphasized text={b.text} emphasis={b.emphasis} />
             </p>
           ) : null,
         )}

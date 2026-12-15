@@ -1,6 +1,7 @@
-import type { Kind, Project, Scene } from "./model"
+import type { Emphasis, Kind, Project, Scene } from "./model"
 import type { Revision } from "./historyModel"
 import type { Key, Translate } from "./i18n"
+import { reword } from "./emphasis.ts"
 import { fold } from "./navigation.ts"
 
 export type WordingKind = Kind | "choices"
@@ -14,6 +15,7 @@ export type Alternate = AlternatePick & {
   shared: boolean
   preferred: boolean
   text: string
+  emphasis?: Emphasis[]
   note: string
   updatedAt: number
   baseText: string
@@ -32,6 +34,7 @@ export type Line = {
   id: string
   kind: WordingKind
   text: string
+  emphasis?: Emphasis[]
   cue: string
   scene?: Scene
   position: number
@@ -39,6 +42,16 @@ export type Line = {
   summary?: AlternateSummary
 }
 export type AltFilter = "all" | "altPreferred" | "altMine" | "altTeam" | "altMissing"
+
+// A retained wording owns its exact original formatting, including an
+// explicitly unstyled snapshot. Newly written proposals inherit the source
+// styles that would survive applying them to the current script.
+export function alternateEmphasis(line: Line | undefined, alt?: Alternate, draft?: string) {
+  const source = alt?.emphasis !== undefined ? alt : !alt || alt.kind === line?.kind ? line : undefined
+  if (!source?.emphasis?.length) return
+  const text = draft ?? alt?.text ?? source.text
+  return text === source.text ? source.emphasis : reword(source, text).emphasis
+}
 
 export function lineNumber(row: Line) {
   const num = row.scene?.productionNumber
@@ -74,6 +87,7 @@ export function lineIndex(project: Project, summaries: AlternateSummary[], t: Tr
         id: b.id,
         kind: b.kind,
         text: b.text,
+        emphasis: b.emphasis,
         cue: names.get(b.speaker) || t(b.kind),
         scene,
         sceneIndex,

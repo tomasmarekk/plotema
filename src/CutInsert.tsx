@@ -2,8 +2,10 @@ import { Button } from "@heroui/react"
 import { TriangleAlert } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { call } from "./api"
+import { Emphasized } from "./Emphasized"
 import {
   bindPerson,
+  cutExcerpt,
   insertionPoint,
   span,
   type CutInsert,
@@ -228,11 +230,19 @@ function Position({
   const source = new Map(data.characters.map((c) => [c.id, cast.get(c.id) ?? c.name]))
   for (const { sourceId, targetId } of request.bindings) source.set(sourceId, cast.get(targetId) ?? "")
   function row(b: Block, i: number, names = cast) {
+    const speaker = names.get(b.speaker)
     return (
       <div>
         <span>{number(i)}</span>
         <span className="ellipsis" dir="auto">
-          {caption(b, names) || t(b.kind)}
+          {b.emphasis?.length ? (
+            <>
+              {speaker && speaker + " · "}
+              <Emphasized {...cutExcerpt(b, 140)} />
+            </>
+          ) : (
+            caption(b, names) || t(b.kind)
+          )}
         </span>
       </div>
     )
@@ -317,7 +327,7 @@ function Consequences({
             <Windowed label={t("cutCheck")} items={changed} size={5}>
               {(b) => (
                 <div className="passage-affected" key={b.id} dir="auto">
-                  {b.text.slice(0, 160) || t(b.kind)}
+                  {b.text ? <Emphasized {...cutExcerpt(b, 160)} /> : t(b.kind)}
                 </div>
               )}
             </Windowed>

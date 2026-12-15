@@ -4,6 +4,7 @@ import { ArrowRight, ChevronRight, UserRoundPlus, TriangleAlert, Undo2, Users, C
 import { failure, useT } from "./i18n"
 import { Popup, Picker, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
+import { Emphasized } from "./Emphasized"
 import { Portrait } from "./CastPortrait"
 import { validTitle } from "./outline"
 import { number, type Character, type Project, type Kind } from "./model"
@@ -11,6 +12,7 @@ import { fold } from "./navigation"
 import {
   byteLength,
   characterOptions,
+  correctionEmphasis,
   type Speaker,
   type Assignment,
   type Paragraph,
@@ -237,7 +239,13 @@ export function MatchList({
   )
 }
 
-export type EditTarget = { scene: number; block: number; line: Paragraph; changed: boolean }
+export type EditTarget = {
+  scene: number
+  block: number
+  line: Paragraph
+  original: Paragraph
+  changed: boolean
+}
 export function CorrectParagraph({
   target,
   project,
@@ -306,6 +314,11 @@ export function CorrectParagraph({
         <Label>{t("text")}</Label>
         <TextArea autoFocus rows={4} dir="auto" className="ps-correction" />
       </TextField>
+      {!!target.original.emphasis?.length && text && (
+        <p className="ps-anchor" dir="auto" aria-label={t("psPreview")}>
+          <Emphasized text={text} emphasis={correctionEmphasis(target.original, text)} />
+        </p>
+      )}
       {byteLength(text) > 65536 && <p role="alert">{t("psLimit")}</p>}
       {cue && <Picker label={t("speaker")} value={assign} options={map} change={select} />}
       {cue && assign === "person" && (

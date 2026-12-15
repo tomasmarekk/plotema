@@ -17,12 +17,14 @@ import {
 import { useT } from "./i18n"
 import { Icon, Menu, SelectionMark, Popup } from "./ui"
 import { Windowed } from "./Windowed"
+import { Emphasized } from "./Emphasized"
 import { byline } from "./historyModel"
 import {
   lineNumber,
   lineMatches,
   canSave,
   applyProblem,
+  alternateEmphasis,
   type Line,
   type Alternate,
   type Draft,
@@ -78,7 +80,10 @@ export function LineRows({
             {line.summary && <span className="alt-n">{line.summary.count}</span>}
           </strong>
           <span className="alt-excerpt" dir="auto">
-            {line.text || (line.scene ? (line.kind === "choices" ? t("continue") : "—") : line.id)}
+            <Emphasized
+              text={line.text || (line.scene ? (line.kind === "choices" ? t("continue") : "—") : line.id)}
+              emphasis={line.emphasis}
+            />
           </span>
         </Button>
       )}
@@ -361,7 +366,12 @@ export function AlternateList({
                   aria-pressed={active?.altId === a.altId}
                   onPress={() => inspect(a.altId)}
                 >
-                  <span dir="auto">{a.text || (a.kind === "choices" ? t("continue") : "—")}</span>
+                  <span dir="auto">
+                    <Emphasized
+                      text={a.text || (a.kind === "choices" ? t("continue") : "—")}
+                      emphasis={alternateEmphasis(line, a)}
+                    />
+                  </span>
                   {a.note && <small dir="auto">{a.note}</small>}
                 </Button>
                 {problem ? (

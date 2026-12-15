@@ -46,6 +46,7 @@ import { Icon, Menu, Popup } from "./ui"
 import type { PassageFocus } from "./usePassage"
 import { Windowed } from "./Windowed"
 import { dualLayout } from "./dualDialogue"
+import { Emphasized } from "./Emphasized"
 import "./cuts.css"
 
 type Props = {
@@ -537,7 +538,9 @@ function CutScript({ data }: { data: SavedPassage }) {
                   {c?.name || t("dialogue")}
                 </b>
               )}
-              <p dir="auto">{b.text || "\u00a0"}</p>
+              <p dir="auto">
+                <Emphasized text={b.text || "\u00a0"} emphasis={b.emphasis} />
+              </p>
             </div>
           )
         }}

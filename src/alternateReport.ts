@@ -1,8 +1,10 @@
 import type { Translate } from "./i18n"
+import type { Emphasis } from "./model"
 import { byline } from "./historyModel.ts"
 import {
   pages,
   compareAlternates,
+  alternateEmphasis,
   lineNumber,
   type Alternate,
   type AltFilter,
@@ -17,6 +19,22 @@ const escape = (s: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;")
+
+function wording(text: string, marks?: readonly Emphasis[]) {
+  if (!marks?.length) return escape(text)
+  let html = ""
+  let at = 0
+  for (const mark of marks) {
+    html += escape(text.slice(at, mark.start))
+    let part = escape(text.slice(mark.start, mark.end))
+    if (mark.bold) part = "<strong>" + part + "</strong>"
+    if (mark.italic) part = "<em>" + part + "</em>"
+    if (mark.underline) part = "<u>" + part + "</u>"
+    html += part
+    at = mark.end
+  }
+  return html + escape(text.slice(at))
+}
 
 export function includesAlternate(a: Alternate, filter: AltFilter) {
   return filter === "altMine"
@@ -53,6 +71,7 @@ export async function comparisonSheet(
     for (const a of page.items) {
       if (!ids.has(a.lineId) || !includesAlternate(a, filter)) continue
       bytes += encoder.encode(a.text).length + (notes ? encoder.encode(a.note).length : 0)
+      bytes += (a.emphasis?.length ?? 0) * 24
       if (bytes > limit) throw { code: "alternateLimit" }
       const group = grouped.get(a.lineId) ?? []
       group.push({ ...a, changed: a.baseText !== ids.get(a.lineId), baseText: "", note: notes ? a.note : "" })
@@ -95,7 +114,7 @@ export async function comparisonSheet(
     add(`<section><h2 dir="auto">${escape(info)}</h2><small>${escape(line.id)}</small>`)
     if (line.scene)
       add(
-        `<article class="main"><small>${label("altMain")}</small><p dir="auto">${escape(line.text || (line.kind === "choices" ? t("continue") : "—"))}</p></article>`,
+        `<article class="main"><small>${label("altMain")}</small><p dir="auto">${wording(line.text || (line.kind === "choices" ? t("continue") : "—"), line.emphasis)}</p></article>`,
       )
     for (const [i, a] of group.sort(compareAlternates).entries()) {
       const meta = [
@@ -110,7 +129,7 @@ export async function comparisonSheet(
             : "",
       ].filter(Boolean)
       add(
-        `<article><small>${escape(meta.join(" · "))}</small><p dir="auto">${escape(a.text || (a.kind === "choices" ? t("continue") : "—"))}</p>${a.note ? '<aside dir="auto">' + escape(a.note) + "</aside>" : ""}</article>`,
+        `<article><small>${escape(meta.join(" · "))}</small><p dir="auto">${wording(a.text || (a.kind === "choices" ? t("continue") : "—"), alternateEmphasis(line, a))}</p>${a.note ? '<aside dir="auto">' + escape(a.note) + "</aside>" : ""}</article>`,
       )
     }
     add("</section>")

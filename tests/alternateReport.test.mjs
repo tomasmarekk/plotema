@@ -41,6 +41,27 @@ const page = (items, nextAfter, overrides = {}) => ({ head: 8, version: 12, item
 const sheet = (items, overrides = {}) =>
   comparisonSheet(async () => page(items), { ...options, ...overrides })
 
+test("the sheet preserves styled source and retained runs with exact boundaries and escaped text", async () => {
+  const main = { ...line, emphasis: [{ start: 0, end: 4, bold: true }] }
+  const html = await sheet(
+    [
+      item("parked", "🌙 <x>&!", { emphasis: [{ start: 3, end: 7, italic: true, underline: true }] }),
+      item("inherited", "🌊 Wait."),
+      item("plain", "Wait?", { emphasis: [] }),
+      item("excluded", "Do not include", {
+        lineId: "elsewhere",
+        emphasis: [{ start: 0, end: 2, bold: true }],
+      }),
+    ],
+    { rows: [main] },
+  )
+  assert.match(html, /<strong>Wait<\/strong>\./)
+  assert.ok(html.includes("🌙 <u><em>&lt;x&gt;&amp;</em></u>!"))
+  assert.ok(html.includes("🌊 <strong>Wait</strong>."))
+  assert.ok(html.includes('dir="auto">Wait?</p>'))
+  assert.doesNotMatch(html, /<x>|For the room only|Do not include|emphasis|account-id/)
+})
+
 test("the sheet escapes project, cue, author, source, alternate and note text while retaining line breaks", async () => {
   const row = { ...line, text: "<Beat> & pause.", cue: 'A "voice"', scene: { title: "Sea & sky" } }
   const candidate = item("a", "One < Two\n\nThree > Four", {

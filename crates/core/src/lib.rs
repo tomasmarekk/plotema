@@ -3,6 +3,8 @@ mod access;
 mod assets;
 mod bible;
 mod calendar;
+mod card_order;
+mod card_report;
 mod chronology;
 mod editions;
 mod graph;
@@ -111,6 +113,19 @@ enum Caller<'a> {
     Managed(&'a Account),
 }
 
+impl<'a> Caller<'a> {
+    // Namespace personal workspace settings by authenticated mode as well
+    // as username. A shared password does not identify individual writers.
+    fn principal(self) -> (String, &'a str) {
+        match self {
+            Self::Desktop => ("desktop".into(), "Desktop"),
+            Self::Shared => ("shared".into(), "Shared workspace"),
+            Self::Named(user) => (format!("named:{}", user.username), &user.display_name),
+            Self::Managed(user) => (format!("managed:{}", user.username), &user.display_name),
+        }
+    }
+}
+
 fn parse<T: DeserializeOwned>(payload: Value) -> Result<T> {
     serde_json::from_value(payload).map_err(|_| Error::Invalid("Invalid request"))
 }
@@ -183,6 +198,9 @@ impl Store {
             | "editionCreate"
             | "viewSave"
             | "viewDelete"
+            | "cardApply"
+            | "cardPlanSave"
+            | "cardPlanDelete"
             | "storyTestSave"
             | "storyTestUpdate"
             | "storyTestDelete"
@@ -219,6 +237,7 @@ impl Store {
             action if recording::handles(action) => self.recording(action, payload, caller),
             action if editions::handles(action) => self.editions(action, payload, caller),
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),
+            action if card_order::handles(action) => self.cards(action, payload, caller),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

@@ -14,6 +14,13 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `projectAccess` | `id` | Current `version`, `owner`, `members` and public `accounts` for a managed project owner |
 | `updateProjectAccess` | `id`, access `version`, `owner`, complete `members` array | Updated permissions in the same shape as `projectAccess` |
 | `save` | `project` | Saved project with server-assigned revision and Unix timestamp in milliseconds |
+| `cardStats` | Active project `id`, `revision` | Array of per-scene timing, word and dialogue counts |
+| `cardReport` | `id`, `revision`, report options and optional `order` and `sceneIds` | HTML treatment, printable cards or CSV as `{content,count}` |
+| `cardApply` | `id`, `revision`, complete `order` | Saved project in the new editorial order |
+| `cardPlanList` | `id` | Personal and shared plan summaries, ordered by name |
+| `cardPlanGet` | `id`, `planId` | Plan summary plus its complete `order` |
+| `cardPlanSave` | `id`, `revision`, `order`, `name`, `shared`, plus `planId` and `version` for updates | Saved plan including its new version |
+| `cardPlanDelete` | `id`, `planId`, `version` | `null` |
 | `projectSearch` | Active project `id`, `revision`, `query`, optional `project` draft, `offset`, `limit` and `selection` | Page of occurrences with total and area counts |
 | `projectReplace` | Same `id`, `revision`, optional `project`, `query` including `replacement`, and required `selection` | Validated unsaved `project`, count of occurrences `changed` and count of changed `fields` |
 | `mergePreview` | Unsaved `project`, optional `latestRevision` and `resolutions` | Read-only three-way proposal with `revision`, `conflicts`, `notices`, `problem` and `result` |
@@ -75,6 +82,42 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
 SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+
+## Scene cards
+
+All card commands require an active project and editor access. Save pending script edits first. Commands that take a project `revision` read the current stored project and reject a stale revision with `conflict`. A proposed `order` contains only placements. For example, the following `cardApply` request moves a scene to the root and leaves an existing group empty.
+
+```json
+{
+  "id": "harbor",
+  "revision": 8,
+  "order": [
+    {"type": "scene", "id": "return"},
+    {"type": "group", "id": "arrival", "children": [
+      {"type": "scene", "id": "landing"}
+    ]},
+    {"type": "group", "id": "departure", "children": []}
+  ]
+}
+```
+
+Include each scene exactly once. Groups retain their IDs, parents, sibling order relative to other groups, titles, summaries and kinds. A scene can move between groups or to the root. For a legacy script without an explicit outline, each consecutive run of the same nonempty trimmed `section` is a chapter. Its ID is `section-` followed by the zero-based index of the first scene in the run.
+
+`cardApply` checks the expected head and writes the new outline and depth-first scene order in one transaction. An unchanged order reuses the saved revision. A move updates each scene's legacy section label to its nearest parent title and preserves the original playback entry, pinning it explicitly if the first scene changed. Choices, audio, production numbers, omitted scenes and linked records stay with their stable IDs. Existing editions and recording packets remain as issued. A changed scene ordinal can flag an issued recording for comparison.
+
+### Saved arrangements
+
+Plans live in the workspace outside project history and exports. Each summary contains `planId`, `name`, `revision`, `version`, `author`, `shared` and `owned`. The project revision identifies the script used when the plan was saved. The separate plan version starts at 1. Omit both `planId` and `version` to create a plan. Only the owner can update or delete it, using its current version. A shared plan can be reviewed or applied by another editor. Saving a plan never applies it.
+
+Names are trimmed, single-line and limited to 1–64 Unicode scalars. Each owner must use distinct names ignoring case. Per project, an owner can keep 128 plans and the team can share 64. Desktop, shared-password, named and project-managed identities have separate ownership. People using the same shared password have a single identity. Plans remain readable after later script revisions, including restores. Review compatibility before applying an older plan. Missing scenes or changed group structure can invalidate an arrangement.
+
+### Statistics and treatments
+
+`cardStats` returns one `{id,durationMs,estimated,words,lines}` per scene, including omitted scenes. Duration uses the source-language cue clock. `estimated` means at least one cue lacks a manual duration. Words count Unicode words in script blocks and lines count dialogue blocks.
+
+`cardReport` requires `format` (`treatment`, `cards` or `csv`) and booleans `headings`, `cast`, `beats` and `omitted`. Supply a complete `order` to export an experiment before applying it. Optional `sceneIds` must be distinct, known and nonempty. The report follows the proposed or saved reading order and keeps the corresponding ordinal for each selected scene. Empty results are rejected.
+
+The standalone HTML files include complete synopses and omit notes, scripts and external resources. Cards print at 5 by 3 inches at actual size, expanding vertically for longer copy. UTF-8 CSV includes a byte order mark, word and dialogue counts, duration in milliseconds, an estimated flag and spreadsheet formula guards. All formats have a 64 MiB limit. Statistics and reports leave both the project and plans unchanged. See [order and ownership tests](tests/card_order.rs) and [report tests](tests/card_report.rs).
 
 ## Find and replace
 

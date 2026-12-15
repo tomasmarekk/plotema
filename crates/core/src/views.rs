@@ -35,15 +35,6 @@ pub(super) fn init(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn principal(caller: Caller<'_>) -> (String, &str) {
-    match caller {
-        Caller::Desktop => ("desktop".into(), "Desktop"),
-        Caller::Shared => ("shared".into(), "Shared workspace"),
-        Caller::Named(user) => (format!("named:{}", user.username), &user.display_name),
-        Caller::Managed(user) => (format!("managed:{}", user.username), &user.display_name),
-    }
-}
-
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Column {
@@ -293,7 +284,7 @@ impl Store {
             return Err(Invalid("Missing project ID"));
         };
         let db = &self.0;
-        let (owner, author) = principal(caller);
+        let (owner, author) = caller.principal();
         let head: i64 = db
             .query_row(
                 "SELECT revision FROM projects WHERE id=?1 AND archived=0",

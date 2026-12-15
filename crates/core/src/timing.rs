@@ -86,7 +86,7 @@ pub(super) struct Cue<'a> {
     line_id: &'a str,
     pub(super) start_ms: i64,
     pub(super) end_ms: i64,
-    estimated: bool,
+    pub(super) estimated: bool,
     clamped: bool,
     text: &'a str,
     missing: bool,
@@ -97,7 +97,7 @@ pub(super) struct Cue<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Timeline<'a> {
-    duration_ms: i64,
+    pub(super) duration_ms: i64,
     pub(super) cues: Vec<Cue<'a>>,
 }
 

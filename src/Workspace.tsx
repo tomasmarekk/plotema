@@ -2005,6 +2005,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       />
                     ) : page === "locations" ? (
                       <Locations
+                        flush={flush}
                         key={jumpTo?.serial}
                         jump={found}
                         project={project}

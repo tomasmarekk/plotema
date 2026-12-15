@@ -364,6 +364,7 @@
 !src/LineHistory.tsx
 !src/LocalizationDesk.tsx
 !src/LocalizationDialogs.tsx
+!src/LocationPlans.tsx
 !src/Locations.tsx
 !src/ManagedStudio.tsx
 !src/MergeComparison.tsx
@@ -389,6 +390,7 @@
 !src/PathChoices.tsx
 !src/PayoffEditor.tsx
 !src/PictureStrip.tsx
+!src/PlanOptions.tsx
 !src/PlayState.tsx
 !src/PresenceDesk.tsx
 !src/PresenceDetail.tsx
@@ -571,6 +573,7 @@
 !src/lineFields.ts
 !src/localization.css
 !src/localization.ts
+!src/locationPlans.css
 !src/locations.css
 !src/main.tsx
 !src/media.ts
@@ -599,6 +602,11 @@
 !src/payoffModel.ts
 !src/picturePool.ts
 !src/pictureTrack.ts
+!src/planDrawing.ts
+!src/planGeometry.ts
+!src/planSelection.ts
+!src/planSheets.ts
+!src/planSource.ts
 !src/play-state.css
 !src/presence.css
 !src/presenceCsv.ts
@@ -774,6 +782,7 @@
 !tests/lineFields.test.mjs
 !tests/localization.spec.ts
 !tests/localization.test.mjs
+!tests/locationPlans.spec.ts
 !tests/longScene.spec.ts
 !tests/managedStudio.spec.ts
 !tests/mapAssets.spec.ts
@@ -798,6 +807,9 @@
 !tests/payoffModel.test.mjs
 !tests/picturePool.test.mjs
 !tests/pictureTrack.test.mjs
+!tests/planGeometry.test.mjs
+!tests/planSheets.test.mjs
+!tests/planSource.spec.ts
 !tests/presence.spec.ts
 !tests/presence.test.mjs
 !tests/projectAccess.spec.ts

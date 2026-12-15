@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Button, Input } from "@heroui/react"
 import {
   ArrowUpRight,
+  FileOutput,
   ArrowDown,
   ArrowUp,
   ChevronDown,
@@ -56,9 +57,11 @@ import {
 import { AtlasCanvas, type Plot, type Center } from "./AtlasCanvas"
 import { AtlasList } from "./AtlasList"
 import { FloorForm, MarkForm, PlotTools } from "./AtlasForms"
+import { LocationPlans } from "./LocationPlans"
 import "./locations.css"
 
 type Props = {
+  flush: () => Promise<Project>
   project: Project
   change: (p: Project, key?: string) => void
   selected: string
@@ -75,6 +78,7 @@ type Dialog =
   | "attach"
   | "deleteFloor"
   | "deleteMark"
+  | "plans"
   | { floor: Floor }
   | { mark: MapMark }
   | { move: Scene; pin: MapPoint }
@@ -88,6 +92,7 @@ export function Locations(props: Props) {
   return <Board {...props} key={location?.id} location={location} />
 }
 function Board({
+  flush,
   project,
   change,
   select,
@@ -425,11 +430,17 @@ function Board({
                 )}
                 <span className="spacer" />
                 {!draft && (
+                  <Icon label={t("lpTitle")} run={() => set("plans")}>
+                    <FileOutput />
+                  </Icon>
+                )}
+                {!draft && (
                   <Menu
                     label={t("more") + " · " + location.name}
                     style="tool"
                     items={[
                       { id: "new", label: t("atNew"), icon: <Plus /> },
+                      { id: "plans", label: t("lpTitle"), icon: <FileOutput /> },
                       ...(floor
                         ? [
                             { id: "floor", label: t("atRename"), icon: <Pencil /> },
@@ -447,6 +458,7 @@ function Board({
                       { id: "delete", label: t("delete") + " · " + location.name, danger: true },
                     ]}
                     select={(id) => {
+                      if (id === "plans") set("plans")
                       if (id === "new") set({ floor: { id: uid(), locationId: location.id, name: "" } })
                       if (id === "floor" && floor) set({ floor })
                       if (id === "remove") set("deleteFloor")
@@ -657,6 +669,9 @@ function Board({
                 </>
               )}
             </aside>
+          )}
+          {dialog === "plans" && (
+            <LocationPlans flush={flush} close={close} locationId={location.id} floorId={floorId} />
           )}
           {dialog === "attach" && (
             <Popup title={t("attach") + " · " + (floor?.name ?? location.name)} close={close}>

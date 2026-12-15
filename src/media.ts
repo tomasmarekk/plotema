@@ -107,7 +107,7 @@ function matchesMedia(mime: string, raw: string) {
   }
 }
 
-async function verifyContent(asset: MediaKey, value: Content) {
+export async function verifyContent(asset: MediaKey, value: Content) {
   if (
     !value ||
     value.mime !== asset.mime ||
@@ -128,6 +128,7 @@ async function verifyContent(asset: MediaKey, value: Content) {
   const digest = await crypto.subtle.digest("SHA-256", bytes)
   const hash = Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("")
   if (hash !== asset.hash) throw invalid
+  return bytes
 }
 
 export async function bundle(project: Project) {

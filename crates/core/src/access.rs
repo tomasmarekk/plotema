@@ -454,6 +454,9 @@ impl Store {
             | "bookmarkSave"
             | "referenceRead"
             | "referenceVersions"
+            | "wordExport"
+            | "wordPreview"
+            | "wordApply"
             | "pastePreview"
             | "pasteApply"
             | "castMergePreview"
@@ -573,6 +576,7 @@ impl Store {
                 if access != Access::Reviewer => {}
             "bookmarkList" | "bookmarkSave" if access != Access::Reviewer => {}
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
+            "wordExport" | "wordPreview" | "wordApply" if access != Access::Reviewer => {}
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             "castMergePreview" | "castMergeApply" if access != Access::Reviewer => {}
             "rangePreview" | "rangeApply" | "passageExport" if access != Access::Reviewer => {}

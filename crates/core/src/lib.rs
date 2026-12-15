@@ -26,6 +26,7 @@ mod logic;
 mod merge;
 mod model;
 mod objectives;
+mod office_package;
 mod packet;
 mod pagination;
 mod pdf;
@@ -45,6 +46,7 @@ mod story_tests;
 mod storyboard;
 mod timing;
 mod views;
+mod word_review;
 mod workload;
 mod workload_xlsx;
 mod world;
@@ -59,6 +61,21 @@ use std::collections::BTreeMap;
 use storage::Commit;
 pub use storage::Store;
 pub use story_tests::run_story_tests;
+
+struct Budget(usize);
+
+impl std::io::Write for Budget {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(data.len())
+            .ok_or(std::io::ErrorKind::FileTooLarge)?;
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -230,6 +247,7 @@ impl Store {
             | "alternatePrefer"
             | "alternateDelete"
             | "alternateApply"
+            | "wordApply"
             | "pasteApply"
             | "castMergeApply"
             | "rangeApply"
@@ -285,6 +303,7 @@ impl Store {
             action if card_order::handles(action) => self.cards(action, payload, caller),
             action if alternates::handles(action) => self.alternates(action, payload, caller),
             action if cuts::handles(action) => self.cuts(action, payload, caller),
+            "wordExport" | "wordPreview" | "wordApply" => self.word_review(action, payload, caller),
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "castMergePreview" | "castMergeApply" => {
                 self.cast_merge(parse(payload)?, action == "castMergeApply", caller)

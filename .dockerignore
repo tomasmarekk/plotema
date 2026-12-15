@@ -92,6 +92,7 @@
 !crates/core/src/merge/order.rs
 !crates/core/src/model.rs
 !crates/core/src/objectives.rs
+!crates/core/src/office_package.rs
 !crates/core/src/packet.rs
 !crates/core/src/pagination.rs
 !crates/core/src/pagination/body.rs
@@ -135,6 +136,9 @@
 !crates/core/src/storyboard/report.rs
 !crates/core/src/timing.rs
 !crates/core/src/views.rs
+!crates/core/src/word_review.rs
+!crates/core/src/word_review/read.rs
+!crates/core/src/word_review/write.rs
 !crates/core/src/workload.rs
 !crates/core/src/workload_xlsx.rs
 !crates/core/src/world.rs
@@ -197,6 +201,7 @@
 !crates/core/tests/topics.rs
 !crates/core/tests/translations.rs
 !crates/core/tests/views.rs
+!crates/core/tests/word_review.rs
 !crates/core/tests/workflows.rs
 !crates/core/tests/workload.rs
 !crates/core/tests/workspace_backup.rs

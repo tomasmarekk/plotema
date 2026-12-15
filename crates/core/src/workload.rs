@@ -99,21 +99,6 @@ pub(crate) struct Report {
     pub(crate) lines: Vec<Line>,
 }
 
-struct Budget(usize);
-
-impl std::io::Write for Budget {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.0 = self
-            .0
-            .checked_sub(data.len())
-            .ok_or(std::io::ErrorKind::FileTooLarge)?;
-        Ok(data.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 impl Store {
     pub(super) fn workload(&self, action: &str, payload: Value) -> Result<Value> {
         if !payload.is_object() || payload.get("baseline").is_some_and(Value::is_null) {
@@ -154,7 +139,7 @@ impl Store {
             return workload_xlsx::export(&report).map(Value::String);
         }
         // Check the wire size before building the more expensive JSON tree.
-        serde_json::to_writer(Budget(MAX_REPORT_BYTES), &report)
+        serde_json::to_writer(crate::Budget(MAX_REPORT_BYTES), &report)
             .map_err(|_| Invalid("Workload exceeds 16 MiB. Select fewer lines"))?;
         serde_json::to_value(report).map_err(|_| Invalid("Cannot encode workload"))
     }

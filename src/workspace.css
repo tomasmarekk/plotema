@@ -658,6 +658,9 @@ button.project-select {
 .paragraph button.grip {
   left: -37px;
   top: 0;
+  /* Press scaling moves the anchor enough to resize a tall menu while
+     WebKit is measuring it. Keep the button's hit area stationary. */
+  transform: none;
 }
 .focused .manuscript {
   padding-top: 55px;

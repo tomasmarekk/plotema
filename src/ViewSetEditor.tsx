@@ -1,6 +1,6 @@
 import { Button, Input, Modal, TextField, Label } from "@heroui/react"
 import { ArrowDown, ArrowUp, Check, Copy, GripVertical, Plus, Search, Trash2, X } from "lucide-react"
-import { useRef, useState } from "react"
+import { type PointerEvent, useEffect, useRef, useState } from "react"
 import { useT } from "./i18n"
 import { type Page, uid } from "./model"
 import { sectionNames, sections } from "./navigation"
@@ -9,6 +9,75 @@ import { allViews, setName } from "./ViewBar"
 import type { useViewSets } from "./useViewSets"
 import { builtins, deleteSet, reorderTabs, saveSet, tabsFor, validViewName } from "./viewSets"
 import { Icon } from "./ui"
+
+// Keep reordering inside the list. A native HTML drag can swallow the
+// next pointerdown on WebKit, leaving press controls unresponsive.
+function useTabDrag(tabs: readonly Page[], move: (from: Page, to?: Page) => void) {
+  const [target, hover] = useState<Page>()
+  const drag = useRef<
+    { pointer: number; view: Page; x: number; y: number; moved: boolean; frame?: number } | undefined
+  >(undefined)
+  function stop() {
+    if (drag.current?.frame !== undefined) cancelAnimationFrame(drag.current.frame)
+    drag.current = undefined
+  }
+  function cancel() {
+    stop()
+    hover(undefined)
+  }
+  function at(row: HTMLElement, x: number, y: number) {
+    const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-tab]")
+    if (hit && hit.parentElement === row.parentElement) return tabs.find((tab) => tab === hit.dataset.tab)
+  }
+  function begin(e: PointerEvent<HTMLLIElement>, view: Page) {
+    const el = e.target as Element
+    if (drag.current || !e.isPrimary || e.button !== 0 || el.closest("button")) return
+    if (e.pointerType === "touch" && !el.closest(".vs-grip")) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { pointer: e.pointerId, view, x: e.clientX, y: e.clientY, moved: false }
+  }
+  function track({ currentTarget: row, pointerId, clientX: x, clientY: y }: PointerEvent<HTMLLIElement>) {
+    const active = drag.current
+    if (!active || active.pointer !== pointerId) return
+    if (!active.moved && Math.hypot(active.x - x, active.y - y) < 4) return
+    active.moved = true
+    if (active.frame !== undefined) cancelAnimationFrame(active.frame)
+    const list = row.parentElement!
+    const preview = () => {
+      if (!row.isConnected || drag.current !== active) return
+      const { top, bottom, left, right } = list.getBoundingClientRect()
+      const delta = y < top + 24 ? -7 : y > bottom - 24 ? 7 : 0
+      if (delta && x >= left && x <= right && y >= top && y <= bottom) {
+        const before = list.scrollTop
+        list.scrollTop += delta
+        if (list.scrollTop !== before) active.frame = requestAnimationFrame(preview)
+      }
+      hover(at(row, x, y))
+    }
+    preview()
+  }
+  function finish(e: PointerEvent<HTMLLIElement>) {
+    const active = drag.current
+    if (active?.pointer !== e.pointerId) return
+    cancel()
+    if (active.moved && e.type === "pointerup") move(active.view, at(e.currentTarget, e.clientX, e.clientY))
+  }
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (e.key !== "Escape" || !drag.current) return
+      e.stopPropagation()
+      e.preventDefault()
+      cancel()
+    }
+    window.addEventListener("keydown", escape, true)
+    return () => {
+      window.removeEventListener("keydown", escape, true)
+      stop()
+    }
+  }, [])
+  return { target, begin, track, finish }
+}
 
 export default function ViewSetEditor({
   settings,
@@ -32,8 +101,7 @@ export default function ViewSetEditor({
   const [error, fail] = useState<"vsLocal" | "vsStale">()
   const input = useRef<HTMLInputElement>(null)
   const order = useRef<HTMLOListElement>(null)
-  const dragging = useRef<Page | undefined>(undefined)
-  const [target, hover] = useState<Page>()
+  const drag = useTabDrag(tabs, move)
   const trimmed = name.trim().normalize("NFC").toLowerCase()
   const conflict =
     !validViewName(name, base, id) ||
@@ -188,30 +256,12 @@ export default function ViewSetEditor({
                           <li
                             key={view}
                             data-tab={view}
-                            data-drop={target === view || undefined}
-                            draggable
-                            onDragStart={(e) => {
-                              dragging.current = view
-                              e.dataTransfer.effectAllowed = "move"
-                              e.dataTransfer.setData("application/x-plotema-view", view)
-                            }}
-                            onDragOver={(e) => {
-                              if (dragging.current) {
-                                e.preventDefault()
-                                hover(view)
-                              }
-                            }}
-                            onDrop={(e) => {
-                              if (!dragging.current) return
-                              e.preventDefault()
-                              move(dragging.current, view)
-                              dragging.current = undefined
-                              hover(undefined)
-                            }}
-                            onDragEnd={() => {
-                              dragging.current = undefined
-                              hover(undefined)
-                            }}
+                            data-drop={drag.target === view || undefined}
+                            onPointerDown={(e) => drag.begin(e, view)}
+                            onPointerMove={drag.track}
+                            onPointerUp={drag.finish}
+                            onPointerCancel={drag.finish}
+                            onLostPointerCapture={drag.finish}
                             onKeyDown={(e) => {
                               if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                                 e.preventDefault()
@@ -219,7 +269,7 @@ export default function ViewSetEditor({
                               }
                             }}
                           >
-                            <GripVertical />
+                            <GripVertical className="vs-grip" />
                             {viewIcons[view]}
                             <span>{title}</span>
                             <Icon

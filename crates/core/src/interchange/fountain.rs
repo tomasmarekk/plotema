@@ -1,4 +1,5 @@
 mod inline;
+mod sections;
 
 use super::*;
 use std::fmt::Write;
@@ -89,18 +90,20 @@ fn block(script: &mut Script, kind: Kind, speaker: &str, part: &str) -> Result<(
     script.styled_block(kind, speaker, value, marks)
 }
 
-fn paragraph(lines: &[&str], script: &mut Script) -> Result<()> {
+fn paragraph(lines: &[&str], script: &mut Script, after_section: bool) -> Result<()> {
     let line = lines[0].trim();
-    if line.starts_with('#') {
-        return Ok(());
-    }
     let forced = line.strip_prefix('.').filter(|s| !s.starts_with('.'));
     let heading = forced.unwrap_or(line).trim();
     let numbered = numbered_heading(heading);
-    if forced.is_some()
+    let is_heading = forced.is_some()
         || natural_heading(line)
-        || numbered.is_some_and(|(h, _)| h.eq_ignore_ascii_case("OMITTED"))
-    {
+        || numbered.is_some_and(|(h, _)| h.eq_ignore_ascii_case("OMITTED"));
+    // A section can start with prose instead of a slug line. Keep that prose
+    // inside its section without making an empty scene for the section itself.
+    if after_section && !is_heading && !script.pasting && !script.omitted() {
+        script.heading("")?;
+    }
+    if is_heading {
         let (heading, number) = numbered.map_or((heading, None), |(h, n)| (h, Some(n)));
         script.numbered_heading(heading, number, false)?;
     } else if script.omitted() {
@@ -169,6 +172,8 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
     }
     content.push_str(rest);
     let mut notes = notes.into_iter().peekable();
+    let mut sections = sections::Sections::default();
+    let mut after_section = false;
     let mut offset = 0;
     let mut lines = Vec::new();
     for raw in content.split_inclusive('\n').chain([""]) {
@@ -176,13 +181,33 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
         let line = raw.trim_end_matches(['\r', '\n']);
         let br = line.trim();
         let page_break = br.len() >= 3 && br.bytes().all(|c| c == b'=');
+        // A section marker occupies one line. Only recognize it at the
+        // beginning of a paragraph so a cue can still speak a literal hash.
+        if lines.is_empty() && br.starts_with('#') {
+            if !br.trim_start_matches('#').trim().is_empty() {
+                // Inserting an excerpt always inherits its destination group.
+                if !script.pasting {
+                    sections.open(br, &mut script.project.scenes)?;
+                }
+                after_section = true;
+            }
+            continue;
+        }
+        if after_section
+            && lines.is_empty()
+            && !page_break
+            && let Some(summary) = br.strip_prefix('=')
+        {
+            sections.summarize(summary);
+            continue;
+        }
         if page_break || (br.is_empty() && line != "  ") {
             if !lines.is_empty() {
-                paragraph(&lines, script)?;
+                paragraph(&lines, script, std::mem::take(&mut after_section))?;
                 lines.clear();
             }
             script.page_break |= page_break;
-            if !script.project.scenes.is_empty() {
+            if !script.project.scenes.is_empty() && (!after_section || raw.is_empty()) {
                 while let Some((_, note)) = notes.next_if(|(at, _)| *at < offset || raw.is_empty())
                 {
                     script.note(note)?;
@@ -195,6 +220,7 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
             lines.push(line);
         }
     }
+    sections.finish(&mut script.project);
     Ok(())
 }
 

@@ -24,8 +24,8 @@ pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_ID_BYTES: usize = 128;
 pub const MAX_SCENES: usize = 10_000;
 pub const MAX_LINES: usize = 100_000;
-const MAX_GROUPS: usize = 10_000;
-const MAX_GROUP_DEPTH: usize = 12;
+pub(crate) const MAX_GROUPS: usize = 10_000;
+pub(crate) const MAX_GROUP_DEPTH: usize = 12;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

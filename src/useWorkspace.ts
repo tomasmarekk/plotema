@@ -8,6 +8,7 @@ import type { ApplyCut, InsertCut } from "./cutModel"
 import type { ApplyRange } from "./passageModel"
 import type { ApplyPass } from "./dialoguePassModel"
 import type { ApplyNames } from "./castNameModel"
+import type { ApplyCopy } from "./castCopyModel"
 import type { ApplyCast } from "./castMergeModel"
 import type { Order } from "./cardModel"
 import type { PasteInsert } from "./pasteModel"
@@ -161,6 +162,7 @@ export function useWorkspace(
   const applyRange: ApplyRange = (revision, data) => applyRevision("rangeApply", revision, data)
   const applyPass: ApplyPass = (revision, data) => applyRevision("dialoguePassApply", revision, data)
   const applyNames: ApplyNames = (revision, data) => applyRevision("castNameApply", revision, data)
+  const applyCopy: ApplyCopy = (revision, data) => applyRevision("castCopyApply", revision, data)
   const applyCast: ApplyCast = (revision, data) => applyRevision("castMergeApply", revision, data)
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
   const applyAlternates = (revision: number, picks: AlternatePick[]) =>
@@ -200,6 +202,7 @@ export function useWorkspace(
       | "cutSave"
       | "cutInsertApply"
       | "rangeApply"
+      | "castCopyApply"
       | "castMergeApply"
       | "castNameApply"
       | "dialoguePassApply"
@@ -216,7 +219,7 @@ export function useWorkspace(
       try {
         const payload = { id: head.id, revision, ...data }
         const saved =
-          action === "reviewUpdate"
+          action === "reviewUpdate" || action === "castCopyApply"
             ? (await call<{ project: Project }>(action, payload)).project
             : await call<Project>(action, payload)
         if ((action === "recordingAudioLink" || action === "cutSave") && saved.revision === revision)
@@ -289,6 +292,7 @@ export function useWorkspace(
     insertCut,
     applyRange,
     applyCast,
+    applyCopy,
     applyNames,
     applyPass,
     applyOrder,

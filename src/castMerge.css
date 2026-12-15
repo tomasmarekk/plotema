@@ -1,4 +1,4 @@
-.cast-roster > .cm-open {
+.cast-roster > :is(.cm-open, .cc-open) {
   flex: none;
   justify-content: flex-start;
   font-size: 12px;

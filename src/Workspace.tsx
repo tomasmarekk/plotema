@@ -280,6 +280,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     insertCut,
     applyRange,
     applyCast,
+    applyCopy,
     applyNames,
     applyPass,
     applyAlternates,
@@ -1835,6 +1836,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         renameCharacter={(id) => afterSave({ kind: "castNames", id })}
                         dialoguePass={(id) => afterSave({ kind: "dialoguePass", id, lineId: "" })}
                         applyCast={applyCast}
+                        applyCopy={applyCopy}
                         replay={(test) => play({ start: test.route.start, test })}
                         flush={flush}
                         undo={undo}

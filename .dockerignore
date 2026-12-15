@@ -299,6 +299,9 @@
 !src/CardPlans.tsx
 !src/CardWall.tsx
 !src/Cast.tsx
+!src/CastCopy.tsx
+!src/CastCopyFields.tsx
+!src/CastCopyPanels.tsx
 !src/CastInspector.tsx
 !src/CastMerge.tsx
 !src/CastMergeReview.tsx
@@ -477,6 +480,8 @@
 !src/caretBox.ts
 !src/cast-names.css
 !src/cast.css
+!src/castCopy.css
+!src/castCopyModel.ts
 !src/castMerge.css
 !src/castMergeModel.ts
 !src/castModel.ts
@@ -676,6 +681,8 @@
 !tests/breakdownIndex.test.mjs
 !tests/breakdownModel.test.mjs
 !tests/cast.test.mjs
+!tests/castCopy.spec.ts
+!tests/castCopyModel.test.mjs
 !tests/castMerge.spec.ts
 !tests/castMerge.test.mjs
 !tests/castName.spec.ts

@@ -1,4 +1,5 @@
 import { CastMerge } from "./CastMerge"
+import type { ApplyCopy } from "./castCopyModel"
 import type { ApplyCast } from "./castMergeModel"
 import { useVisibleRecord } from "./useNavigation"
 import type { RelationshipEdit } from "./RelationshipEditor"
@@ -9,7 +10,7 @@ import type { TestPlay } from "./storyTests"
 import { RelationshipDesk } from "./RelationshipDesk"
 import { RelationshipEditor } from "./RelationshipEditor"
 import { WorldReferences } from "./WorldLinks"
-import { useLayoutEffect, useMemo, useRef, useState, type Ref } from "react"
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react"
 import {
   Button,
   Checkbox,
@@ -29,6 +30,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Combine,
+  CopyPlus,
   ChartNoAxesGantt,
   ChartSpline,
   Brain,
@@ -88,11 +90,14 @@ import {
 import { Icon, Menu, Picker, Popup } from "./ui"
 import "./cast.css"
 
+const CastCopy = lazy(() => import("./CastCopy"))
+
 interface Props {
   flush: () => Promise<Project>
   renameCharacter: (id: string) => void
   dialoguePass: (id: string) => void
   applyCast: ApplyCast
+  applyCopy: ApplyCopy
   undo: () => void
   panel?: string
   initialArc?: string
@@ -186,7 +191,8 @@ export function Cast(props: Props) {
   const [presence, trace] = useState(false)
   const [arcs, journey] = useState<string | undefined>(props.initialArc)
   const [merging, merge] = useState(false)
-  const [merged, report] = useState<{ id: string; saved: Project }>()
+  const [copying, copy] = useState(false)
+  const [merged, report] = useState<{ id: string; saved: Project; copied?: boolean }>()
   const newId = useRef("")
   const input = useRef<HTMLInputElement>(null)
   const roster = useRef<HTMLElement>(null)
@@ -331,6 +337,23 @@ export function Cast(props: Props) {
   return (
     <section className="cast-database" aria-label={t("characters")}>
       {mergeDialog}
+      {copying && (
+        <Suspense>
+          <CastCopy
+            project={project}
+            flush={props.flush}
+            apply={props.applyCopy}
+            close={() => copy(false)}
+            done={(id, saved) => {
+              copy(false)
+              search("")
+              page("castProfile")
+              choose(id)
+              report({ id, saved, copied: true })
+            }}
+          />
+        </Suspense>
+      )}
       {list && (
         <aside className="cast-roster">
           <div className="cast-roster-head">
@@ -422,6 +445,10 @@ export function Cast(props: Props) {
               </Pagination.Content>
             </Pagination>
           )}
+          <Button size="sm" variant="ghost" className="cc-open" onPress={() => copy(true)}>
+            <CopyPlus />
+            {t("ccOpen")}
+          </Button>
           {project.characters.length > 1 && (
             <Button size="sm" variant="ghost" className="cm-open" onPress={() => merge(true)}>
               <Combine />
@@ -435,6 +462,11 @@ export function Cast(props: Props) {
           <Icon label={t("castToggle")} className={list ? "chosen" : ""} run={() => show(!list)}>
             <PanelLeft />
           </Icon>
+          {!list && (
+            <Icon label={t("ccOpen")} run={() => copy(true)}>
+              <CopyPlus />
+            </Icon>
+          )}
           {!list && project.characters.length > 1 && (
             <Icon className="cm-open" label={t("cmMerge")} run={() => merge(true)}>
               <Combine />
@@ -459,7 +491,7 @@ export function Cast(props: Props) {
         {merged?.id === active?.id && merged?.saved === project && (
           <div role="status" className="cm-done">
             <span>
-              {t("cmDone")} · {active?.name}
+              {t(merged.copied ? "ccSaved" : "cmDone")} · {active?.name}
             </span>
             <Button
               variant="ghost"

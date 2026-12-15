@@ -32,6 +32,7 @@ import {
   BookmarkPlus,
   Command,
 } from "lucide-react"
+import { inReading, nearestScene, type Seed as CollectionSeed, type Reading } from "./collectionModel"
 import { ViewBar } from "./ViewBar"
 import { useViewSets } from "./useViewSets"
 import type { Dock } from "./panelLayout"
@@ -123,6 +124,7 @@ import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 import { Windowed } from "./Windowed"
+const Collections = lazy(() => import("./Collections"))
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
 const Localization = lazy(() => import("./LocalizationDesk"))
 const ConversationDesk = lazy(() => import("./ConversationDesk"))
@@ -199,6 +201,7 @@ type Dialog =
   | "wlibOpen"
   | "wlTitle"
   | "swLayout"
+  | { kind: "collections"; seed?: CollectionSeed }
   | "projectAccess"
   | "leaveReviews"
   | "leaveForNew"
@@ -409,6 +412,20 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const scene =
     scenes.find((s) => s.id === selection) ?? scenes.find((s) => s.id === sceneStart(project)) ?? scenes[0]
   const index = scenes.indexOf(scene)
+  const [collection, readScenes] = useState<Reading>()
+  const inside = !!collection && inReading(scenes, index, collection)
+  // An explicit jump outside a collection must always reach its destination.
+  useEffect(() => {
+    if (collection && !inside) readScenes(undefined)
+  }, [inside, collection])
+  function toggleContext() {
+    if (!collection) return
+    if (collection.context && !collection.ids.has(scene.id)) {
+      const next = nearestScene(scenes, index, collection.ids)
+      if (next) go(next)
+    }
+    readScenes({ ...collection, context: !collection.context })
+  }
   const currentGroup =
     page === "structure" && groupId
       ? groupIndex(outlineTree(project)).find((e) => e.group.id === groupId)
@@ -634,6 +651,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "edArchive",
         "wrTitle",
         "xrTitle",
+        "clTitle",
         "cnTitle",
         "vpTitle",
         "rsTitle",
@@ -688,6 +706,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         break
       case "swLayout":
         setDialog("swLayout")
+        break
+      case "clTitle":
+        afterSave({ kind: "collections" })
         break
       case "xrTitle":
         afterSave({ kind: "workbook" })
@@ -1441,6 +1462,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("navPalette", <LayoutGrid />),
         item("vsEdit", <SlidersHorizontal />),
         item("swLayout", <BookOpen />),
+        item("clTitle", <LibraryBig />),
         item("refToggle", <Columns2 />),
         item("refAlongside", <Columns2 />, !here),
         item("refChoose"),
@@ -1729,6 +1751,12 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         <Script
                           key={settings.prefs.font + settings.prefs.size}
                           view={settings.prefs.scriptView}
+                          collections={{
+                            reading: inside ? collection : undefined,
+                            open: () => afterSave({ kind: "collections" }),
+                            end: () => readScenes(undefined),
+                            context: toggleContext,
+                          }}
                           setView={(scriptView) => settings.set({ ...settings.prefs, scriptView })}
                           writing={settings.prefs.writing}
                           typewriter={settings.prefs.typewriter}
@@ -1897,6 +1925,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     ) : page === "characters" ? (
                       <Cast
                         initialArc={arcSeed}
+                        collections={(character) => afterSave({ kind: "collections", seed: { character } })}
                         showStory={showStory}
                         sides={(character) => setDialog({ kind: "sides", character })}
                         renameCharacter={(id) => afterSave({ kind: "castNames", id })}
@@ -1959,6 +1988,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                           })
                         }
                         beat={found?.kind === "beat" ? found.id : undefined}
+                        collections={(storyline) => afterSave({ kind: "collections", seed: { storyline } })}
                         project={project}
                         change={change}
                         selected={story}
@@ -2452,6 +2482,21 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           }
         >
           <ViewSetEditor settings={sets} close={close} page={page} />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "collections" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <Collections
+            project={project}
+            index={index}
+            seed={dialog.seed}
+            reading={dialog.seed ? undefined : collection}
+            close={close}
+            start={(next, target) => {
+              readScenes(next)
+              go(target)
+            }}
+          />
         </Suspense>
       )}
       {dialog === "swLayout" && (

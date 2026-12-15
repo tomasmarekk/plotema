@@ -29,6 +29,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
+  LibraryBig,
   Combine,
   CopyPlus,
   ChartNoAxesGantt,
@@ -96,6 +97,7 @@ interface Props {
   flush: () => Promise<Project>
   renameCharacter: (id: string) => void
   dialoguePass: (id: string) => void
+  collections: (character: string) => void
   applyCast: ApplyCast
   applyCopy: ApplyCopy
   undo: () => void
@@ -766,6 +768,7 @@ function Breakdown({
 
 function CharacterSheet({
   renameCharacter,
+  collections,
   dialoguePass,
   sides,
   network,
@@ -883,6 +886,9 @@ function CharacterSheet({
           <Files />
           <span>{t("sdTitle")}</span>
         </Button>
+        <Icon label={t("clTitle")} run={() => collections(c.id)}>
+          <LibraryBig />
+        </Icon>
         <Icon label={t("vpTitle")} run={() => dialoguePass(c.id)} disabled={!credits.spoken}>
           <MessageSquareQuote />
         </Icon>

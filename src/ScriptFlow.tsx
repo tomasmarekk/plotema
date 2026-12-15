@@ -7,6 +7,9 @@ import {
   FileText,
   FolderOpen,
   ScrollText,
+  LibraryBig,
+  X,
+  GalleryHorizontal,
   Check,
 } from "lucide-react"
 import { Button } from "@heroui/react"
@@ -14,6 +17,7 @@ import { Icon, Menu } from "./ui"
 import { useT } from "./i18n"
 import { sceneLabel, type Project } from "./model"
 import { pageOffsets, visiblePages, type ScriptView } from "./scriptFlowModel"
+import type { ReadingControls } from "./collectionModel"
 import "./script-flow.css"
 
 type Scope = { start: number; end: number; title?: string }
@@ -26,18 +30,29 @@ type Base = {
 
 const labels = { scene: "swSingle", group: "swGroup", all: "swAll" } as const
 const icons = { scene: FileText, group: FolderOpen, all: ScrollText }
-export function FlowMenu({ view, set }: { view: ScriptView; set: (view: ScriptView) => void }) {
+export function FlowMenu({
+  view,
+  set,
+  open,
+}: {
+  view: ScriptView
+  set: (view: ScriptView) => void
+  open: () => void
+}) {
   const t = useT()
   const Glyph = icons[view]
   return (
     <Menu
       label={t("swLayout")}
       style={view === "scene" ? "tool flow-trigger" : "flow-options"}
-      items={(Object.keys(labels) as ScriptView[]).map((id) => {
-        const Icon = icons[id]
-        return { id, label: t(labels[id]), icon: view === id ? <Check /> : <Icon /> }
-      })}
-      select={(id) => set(id as ScriptView)}
+      items={[
+        ...(Object.keys(labels) as ScriptView[]).map((id) => {
+          const Icon = icons[id]
+          return { id, label: t(labels[id]), icon: view === id ? <Check /> : <Icon /> }
+        }),
+        { id: "collections", label: t("clTitle"), icon: <LibraryBig /> },
+      ]}
+      select={(id) => (id === "collections" ? open() : set(id as ScriptView))}
     >
       <Glyph size={15} />
       {view !== "scene" && (
@@ -55,10 +70,14 @@ export function FlowBar({
   index,
   scope,
   view,
+  position,
+  collections,
   set,
   step,
   back,
 }: Base & {
+  collections: ReadingControls
+  position: number
   set: (view: ScriptView) => void
   step: (by: number) => void
   back: () => void
@@ -67,7 +86,32 @@ export function FlowBar({
     scene = project.scenes[index]
   return (
     <div className="flow-bar row" role="group" aria-label={t("scriptOrder")}>
-      <FlowMenu {...{ view, set }} />
+      {collections.reading ? (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="flow-collection"
+            aria-label={t("clTitle")}
+            onPress={collections.open}
+          >
+            <LibraryBig />
+            <span className="ellipsis" title={collections.reading.name}>
+              {collections.reading.name}
+            </span>
+            <ChevronDown />
+          </Button>
+          <Icon
+            label={t(collections.reading.context ? "clHide" : "clShow")}
+            className={collections.reading.context ? "chosen" : ""}
+            run={collections.context}
+          >
+            <GalleryHorizontal />
+          </Icon>
+        </>
+      ) : (
+        <FlowMenu {...{ view, set }} open={collections.open} />
+      )}
       {scope.title && (
         <span className="flow-section ellipsis" title={scope.title}>
           {scope.title}
@@ -83,14 +127,19 @@ export function FlowBar({
       </Button>
       <span className="spacer" />
       <span className="flow-index">
-        {index - scope.start + 1} / {scope.end - scope.start}
+        {position - scope.start + 1} / {scope.end - scope.start}
       </span>
-      <Icon label={t("previous")} run={() => step(-1)} disabled={index <= scope.start}>
+      <Icon label={t("previous")} run={() => step(-1)} disabled={position <= scope.start}>
         <ChevronLeft />
       </Icon>
-      <Icon label={t("next")} run={() => step(1)} disabled={index + 1 >= scope.end}>
+      <Icon label={t("next")} run={() => step(1)} disabled={position + 1 >= scope.end}>
         <ChevronRight />
       </Icon>
+      {collections.reading && (
+        <Icon label={t("clEnd")} run={collections.end}>
+          <X />
+        </Icon>
+      )}
     </div>
   )
 }
@@ -99,17 +148,18 @@ type Window = { from: number; to: number }
 type Anchor = { element: HTMLElement; top: number }
 export type Activate = (index: number, block?: string) => void
 type Props = Base & {
+  sequence?: number[]
   go: (scene: string, block?: string) => void
   children: (index: number, activate: Activate) => ReactNode
 }
 
 // Keep one editing controller and the actual focused textarea mounted. The
 // window may move independently when the writer scrolls to read another scene.
-export function ScriptFlow({ project, index, view, scope, go, children }: Props) {
+export function ScriptFlow({ project, index, view, scope, go, children, sequence }: Props) {
   const pane = useRef<HTMLDivElement>(null)
-  const { scenes } = project
+  const scenes = sequence ? sequence.map((i) => project.scenes[i]) : project.scenes
   const { start, end } = scope
-  const continuous = view !== "scene"
+  const continuous = !!sequence || view !== "scene"
   const heights = useRef(new Map<string, number>())
   const cache = useRef<{ offsets: number[]; start: number; end: number; scenes: typeof scenes } | undefined>(
     undefined,
@@ -117,7 +167,9 @@ export function ScriptFlow({ project, index, view, scope, go, children }: Props)
   const original = useRef<(Anchor & { scroll: number }) | null>(null)
   const bottom = useRef<number | null>(null)
   const switchAt = useRef<Anchor | null>(null)
-  const layout = useRef<{ scene: string; index: number; view: ScriptView } | undefined>(undefined)
+  const layout = useRef<{ scene: string; index: number; view: ScriptView | "collection" } | undefined>(
+    undefined,
+  )
   const scheduled = useRef(0)
   const [range, setRange] = useState<Window>({ from: index, to: index + 1 })
   const active = scenes[index].id
@@ -126,19 +178,22 @@ export function ScriptFlow({ project, index, view, scope, go, children }: Props)
   const fresh = jump && !switchAt.current
   const recent = useRef<HTMLTextAreaElement | null>(null)
   const open = useRef(go)
+  const source = useRef(project.scenes)
+  const kind = sequence ? "collection" : view
   const activate: Activate = useCallback((next, block = "") => {
     const element = document.activeElement
     switchAt.current =
       element instanceof HTMLElement && pane.current?.contains(element)
         ? { element, top: element.getBoundingClientRect().top }
         : null
-    const target = cache.current?.scenes[next]
+    const target = source.current[next]
     if (target) open.current(target.id, block)
   }, [])
 
   useLayoutEffect(() => {
     const root = pane.current!
     open.current = go
+    source.current = project.scenes
     cache.current = { offsets, start, end, scenes }
     const resized = original.current
     const clicked = switchAt.current
@@ -153,7 +208,7 @@ export function ScriptFlow({ project, index, view, scope, go, children }: Props)
         setRange({ from: index, to: index + 1 })
       const node = root.querySelector<HTMLElement>(".manuscript")
       if (node) root.scrollTop += node.getBoundingClientRect().top - root.getBoundingClientRect().top
-    } else if (layout.current?.view !== view && !jump) {
+    } else if (layout.current?.view !== kind && !jump) {
       // The active scene keeps its keyed fields even when changing scope.
       const field = recent.current
       const target =
@@ -176,7 +231,7 @@ export function ScriptFlow({ project, index, view, scope, go, children }: Props)
       const base = now === 0 && resized.scroll > 0 ? resized.scroll : now
       if (base !== now || Math.abs(shift) > 0.5) root.scrollTop = base + shift
     }
-    layout.current = { scene: active, index, view }
+    layout.current = { scene: active, index, view: kind }
   })
 
   useLayoutEffect(() => {

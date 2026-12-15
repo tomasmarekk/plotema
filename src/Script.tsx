@@ -13,6 +13,7 @@ import { selectedBlock } from "./reviewModel"
 import { useContext, useLayoutEffect, useRef } from "react"
 import { ScriptSheet, sceneStories } from "./ScriptSheet"
 import { ScriptFlow, FlowBar, FlowMenu } from "./ScriptFlow"
+import { readingOrder, relevantLine, type ReadingControls } from "./collectionModel"
 import { flowScope, type ScriptView } from "./scriptFlowModel"
 import { useTypewriter } from "./useTypewriter"
 import type { Preferences } from "./dialogs"
@@ -168,6 +169,7 @@ export function Script({
   passageFocus,
   writing,
   typewriter,
+  collections,
   view,
   setView,
   cuts,
@@ -177,6 +179,7 @@ export function Script({
   passageFocus: PassageFocus
   writing: string
   typewriter: Preferences["typewriter"]
+  collections: ReadingControls
   view: ScriptView
   setView: (v: ScriptView) => void
   cuts: CutEditor
@@ -204,8 +207,14 @@ export function Script({
     }),
     [project.storylines, project.locations],
   )
-  const continuous = view !== "scene"
-  const scope = flowScope(project, index, view)
+  const { reading } = collections
+  const sequence = useMemo(
+    () => (reading ? readingOrder(project.scenes, reading) : undefined),
+    [reading, project.scenes],
+  )
+  const position = sequence ? sequence.indexOf(index) : index
+  const continuous = !!sequence || view !== "scene"
+  const scope = sequence ? { start: 0, end: sequence.length } : flowScope(project, index, view)
   const root = useRef<HTMLElement>(null)
   useTypewriter(root, typewriter, scene.id)
   const reviews = useContext(ReviewContext)
@@ -363,9 +372,9 @@ export function Script({
     returnTo(field?.isConnected && field.matches(".manuscript .slug") ? "" : active, "keep")
   }
   function step(by: number, atEnd = false) {
-    const next = index + by
+    const next = position + by
     if (next < scope.start || next >= scope.end) return false
-    const to = project.scenes[next]
+    const to = project.scenes[sequence?.[next] ?? next]
     const id = atEnd ? (to.blocks.at(-1)?.id ?? "") : ""
     go(to.id, id)
     returnTo(id, atEnd ? "end" : "start")
@@ -485,7 +494,7 @@ export function Script({
           )}
           <span className="spacer" />
           <ReviewMark kind="scene" id={scene.id} />
-          {!passage.range && !continuous && <FlowMenu view={view} set={setView} />}
+          {!passage.range && !continuous && <FlowMenu view={view} set={setView} open={collections.open} />}
           {!passage.range && assist.menu}
           <Menu
             label={t("sceneMenu")}
@@ -581,6 +590,9 @@ export function Script({
             <div
               key={b.id}
               data-alt-id={b.id}
+              data-collection-hit={
+                (reading?.ids.has(scene.id) && relevantLine(b, reading.settings)) || undefined
+              }
               data-selected={active === b.id}
               className={"paragraph " + b.kind}
             >
@@ -910,19 +922,40 @@ export function Script({
         </div>
       )}
       {continuous && !passage.range && (
-        <FlowBar {...{ project, index, scope, view }} set={setView} step={step} back={back} />
+        <FlowBar
+          {...{ project, index, position, scope, view, collections }}
+          set={setView}
+          step={step}
+          back={back}
+        />
       )}
-      <ScriptFlow {...{ project, index, scope, view, go }}>
-        {(i, activate) => {
+      <ScriptFlow {...{ project, sequence, scope, view, go }} index={position}>
+        {(n, activate) => {
+          const i = sequence?.[n] ?? n
           const page = project.scenes[i]
+          const skipped = sequence && n > 0 ? i - sequence[n - 1] - 1 : 0
+          const context = reading && !reading.ids.has(page.id)
           return (
-            <ScriptSheet
-              scene={page}
-              index={i}
-              active={i === index}
-              {...{ cast, activate, links }}
-              {...(i === index ? manuscript : {})}
-            />
+            <>
+              {(skipped > 0 || context) && (
+                <div className="flow-skipped">
+                  {skipped > 0 && (
+                    <span>
+                      {t("clSkipped")} · {skipped}
+                    </span>
+                  )}
+                  {context && <span>{t("clAdjacent")}</span>}
+                </div>
+              )}
+              <ScriptSheet
+                scene={page}
+                filter={context ? undefined : reading?.settings}
+                index={i}
+                active={i === index}
+                {...{ cast, activate, links }}
+                {...(i === index ? manuscript : {})}
+              />
+            </>
           )
         }}
       </ScriptFlow>

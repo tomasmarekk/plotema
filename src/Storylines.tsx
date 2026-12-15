@@ -27,6 +27,7 @@ import {
   FilePlus2,
   Filter,
   Layers3,
+  LibraryBig,
   Link2,
   ListOrdered,
   MapPin,
@@ -78,6 +79,7 @@ type Props = {
   go: (sceneId: string, blockId?: string) => void
   play: (sceneId: string) => void
   create: (storylineId: string) => void
+  collections: (storyline: string) => void
   replay: (path: string[], name: string) => void
 }
 type Dialog =
@@ -552,7 +554,18 @@ function BeatOrder({
   )
 }
 
-export function Storylines({ beat, project, change, selected, select, go, play, create, replay }: Props) {
+export function Storylines({
+  beat,
+  project,
+  change,
+  selected,
+  select,
+  go,
+  play,
+  create,
+  replay,
+  collections,
+}: Props) {
   const t = useT()
   const board = useMemo(() => storylineBoard(project), [project])
   const active = board.byId.get(selected) ?? board.tracks[0]
@@ -796,6 +809,9 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
               <span className="ellipsis">{active.story.title}</span>
               <ChevronDown />
             </Menu>
+            <Icon label={t("clTitle")} run={() => collections(active.story.id)}>
+              <LibraryBig />
+            </Icon>
             <Icon label={t("arcEdit")} run={() => show({ kind: "story", value: active.story })}>
               <Pencil />
             </Icon>

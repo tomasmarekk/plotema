@@ -3,6 +3,7 @@ import { Button } from "@heroui/react"
 import { GitFork, MapPin, Pencil } from "lucide-react"
 import { useT } from "./i18n"
 import { number, sceneLabel, type Character, type Scene, type Project } from "./model"
+import { relevantLine, type Recipe } from "./collectionModel"
 import type { Activate } from "./ScriptFlow"
 import { ScriptRows } from "./ScriptRows"
 import { WritingArea } from "./ui"
@@ -54,6 +55,7 @@ function SceneLinks({
 }
 
 type Sheet = {
+  filter?: Recipe
   scene: Scene
   index: number
   active: boolean
@@ -73,6 +75,7 @@ type Sheet = {
 // Focusing a neighbouring scene transfers control of the same DOM field.
 // A stable subtree keeps clicks, native selection and IME attached to that field.
 export const ScriptSheet = memo(function ScriptSheet({
+  filter,
   scene,
   index,
   active,
@@ -142,7 +145,11 @@ export const ScriptSheet = memo(function ScriptSheet({
               const cue = cueIndexAt(blocks, layout.paired[i], i)
               const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
               return (
-                <div key={b.id} className={"paragraph " + b.kind}>
+                <div
+                  key={b.id}
+                  className={"paragraph " + b.kind}
+                  data-collection-hit={relevantLine(b, filter) || undefined}
+                >
                   {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
                   <span className="lineno">{number(i)}</span>
                   {cue >= 0 && (

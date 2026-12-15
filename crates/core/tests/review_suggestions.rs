@@ -76,6 +76,74 @@ fn reject(store: &mut Store, action: &str, request: Value, code: &str) {
 }
 
 #[test]
+fn only_suggestions_capture_server_derived_block_and_choice_identities() {
+    let mut store = setup();
+    for (at, identities) in [
+        (quote(), json!({"speakerId":"a","blockKind":"dialogue"})),
+        (
+            anchor("block", "cue"),
+            json!({"speakerId":"","blockKind":"parenthetical"}),
+        ),
+        (anchor("choice", "go"), json!({"destination":"boat"})),
+    ] {
+        let proposal = suggest(at, "Different words");
+        let mut comment = proposal.clone();
+        comment.as_object_mut().unwrap().remove("suggestion");
+        comment["requestId"] = json!(Uuid::new_v4().to_string());
+        comment["body"] = json!("What does this mean?");
+        store.call("reviewCreate", comment).unwrap();
+        let mut expected = read(&mut store, "reviewList")["threads"][0]["anchor"].clone();
+        for key in ["speakerId", "blockKind", "destination"] {
+            assert!(expected.get(key).is_none());
+            let mut forged = proposal.clone();
+            forged["anchor"][key] = json!("spoof");
+            reject(&mut store, "reviewCreate", forged, "invalid");
+        }
+        expected
+            .as_object_mut()
+            .unwrap()
+            .extend(identities.as_object().unwrap().clone());
+        store.call("reviewCreate", proposal).unwrap();
+        assert_eq!(
+            read(&mut store, "reviewList")["threads"][0]["anchor"],
+            expected
+        );
+    }
+}
+
+#[test]
+fn accepting_a_legacy_suggestion_still_validates_the_original_speaker() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.sqlite3");
+    let mut store = Store::open(&path).unwrap();
+    let mut project = save(&mut store, script());
+    store
+        .call("reviewCreate", suggest(quote(), "clear"))
+        .unwrap();
+    drop(store);
+    // Simulate the stored header from before suggestion identity fields.
+    Connection::open(&path).unwrap().execute(
+        "UPDATE review_threads SET header = json_remove(header, '$.anchor.speakerId', '$.anchor.blockKind')",
+        [],
+    ).unwrap();
+    let mut store = Store::open(&path).unwrap();
+    let original = read(&mut store, "reviewList");
+    assert!(original["threads"][0]["anchor"].get("speakerId").is_none());
+    project["scenes"][0]["blocks"][1]["speaker"] = json!("b");
+    let mut current = save(&mut store, project);
+    reject(&mut store, "reviewUpdate", accept(1, 2), "conflict");
+    current["scenes"][0]["blocks"][1]["speaker"] = json!("a");
+    save(&mut store, current);
+    store.call("reviewUpdate", accept(1, 3)).unwrap();
+    let list = read(&mut store, "reviewList");
+    assert_eq!(
+        list["threads"][0]["anchor"],
+        original["threads"][0]["anchor"]
+    );
+    assert_eq!(list["threads"][0]["suggestion"]["status"], "accepted");
+}
+
+#[test]
 fn accepting_a_utf16_selection_preserves_spaces_and_only_the_common_emphasis() {
     let mut store = setup();
     let mut expected = read(&mut store, "get");

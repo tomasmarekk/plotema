@@ -5,7 +5,7 @@ use crate::{
     Caller,
     Error::{Conflict, CorruptReview, Invalid, NotFound, ReviewConflict},
     Result, Store,
-    model::Project,
+    model::{Kind as BlockKind, Project},
     parse,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -117,6 +117,14 @@ struct Anchor {
     scene_title: String,
     speaker: String,
     text: String,
+    // Suggestions expose the original identities for display. Acceptance
+    // still checks the saved revision, including for older anchors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speaker_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_kind: Option<BlockKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    destination: Option<String>,
 }
 
 // Browser selections count UTF-16 code units. A boundary inside a surrogate
@@ -141,7 +149,7 @@ fn quote_range(text: &str, start: usize, end: usize) -> Option<Range<usize>> {
 }
 
 impl AnchorInput {
-    fn resolve(self, project: &Project) -> Result<Anchor> {
+    fn resolve(self, project: &Project, suggestion: bool) -> Result<Anchor> {
         if self.revision != project.revision {
             return Err(Conflict);
         }
@@ -151,6 +159,9 @@ impl AnchorInput {
             .find(|s| s.id == self.scene_id)
             .ok_or(Invalid("Unknown review scene"))?;
         let mut speaker = "";
+        let mut speaker_id = None;
+        let mut block_kind = None;
+        let mut destination = None;
         let text = match self.kind {
             Kind::Scene if self.scene_id == self.target_id => &scene.title,
             Kind::Scene => return Err(Invalid("Invalid scene anchor")),
@@ -163,15 +174,22 @@ impl AnchorInput {
                 if let Some(character) = project.characters.iter().find(|c| c.id == block.speaker) {
                     speaker = &character.name;
                 }
+                if suggestion {
+                    speaker_id = Some(block.speaker.clone());
+                    block_kind = Some(block.kind);
+                }
                 &block.text
             }
             Kind::Choice => {
-                &scene
+                let choice = scene
                     .choices
                     .iter()
                     .find(|c| c.id == self.target_id)
-                    .ok_or(Invalid("Unknown review choice"))?
-                    .label
+                    .ok_or(Invalid("Unknown review choice"))?;
+                if suggestion {
+                    destination = Some(choice.target.clone());
+                }
+                &choice.label
             }
         };
         if text.len() > MAX_TEXT {
@@ -187,6 +205,9 @@ impl AnchorInput {
             scene_title: scene.title.clone(),
             speaker: speaker.to_owned(),
             text: text.clone(),
+            speaker_id,
+            block_kind,
+            destination,
         })
     }
 }
@@ -481,7 +502,9 @@ impl Store {
         }
         // Check receipts before validating an anchor. A successful retry
         // must still work when the script has advanced in the meantime.
-        let resolve = |anchor: AnchorInput| anchor.resolve(&self.snapshot(&id, None, true)?);
+        let resolve = |anchor: AnchorInput, suggestion| {
+            anchor.resolve(&self.snapshot(&id, None, true)?, suggestion)
+        };
         let (mut thread, old_bytes) = match &change {
             Change::Create {
                 priority,
@@ -491,7 +514,7 @@ impl Store {
                 ..
             } => {
                 current.threads += 1;
-                let anchor = resolve(anchor.clone())?;
+                let anchor = resolve(anchor.clone(), suggestion.is_some())?;
                 let suggestion = suggestion
                     .as_ref()
                     .map(|s| Suggestion::new(&anchor, s))
@@ -585,7 +608,7 @@ impl Store {
             }
             Change::Reattach { anchor, .. } => {
                 previous_anchor = Some(thread.anchor);
-                thread.anchor = resolve(anchor)?;
+                thread.anchor = resolve(anchor, false)?;
                 ("reattach", String::new())
             }
             _ => return Err(ReviewConflict),

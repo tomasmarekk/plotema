@@ -52,14 +52,19 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
     d = result?.first
   const count = playableSteps(test, result)
   const diff = d ? differenceText(d, index, t) : undefined
-  const target = d && index.choices.get(d.key)
+  const target =
+    d && ["choice", "locked", "available", "blocked"].includes(d.code) && index.choices.get(d.key)
   const start = index.scenes.get(test.scenes[0])?.scene
   const finish = index.scenes.get(test.scenes.at(-1)!)?.scene
   const done = result && result.sceneId && index.scenes.get(result.sceneId)?.scene
   const last = route.path.length
   const partial = count >= 0 && count < last
   const overrides = [
-    ...route.initial.map((flag) => ({ key: flag, id: "f:" + flag, value: t("onValue") })),
+    ...route.initial.map((flag) => ({
+      key: flag,
+      id: "f:" + flag,
+      value: t("onValue"),
+    })),
     ...Object.entries(route.initialValues).map(([id, n]) => {
       const v = index.variables.get(id)
       return {
@@ -95,14 +100,25 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
             label={t("more")}
             select={(key) => ask(key === "qaEdit" || key === "qaUpdate" ? key : "qaDelete")}
             items={[
-              { id: "qaEdit", label: t("qaEdit"), icon: <Pencil />, disabled: busy },
+              {
+                id: "qaEdit",
+                label: t("qaEdit"),
+                icon: <Pencil />,
+                disabled: busy,
+              },
               {
                 id: "qaUpdate",
                 label: t("qaUpdate"),
                 icon: <RotateCw />,
                 disabled: busy || !canAccept(test, result),
               },
-              { id: "qaDelete", label: t("qaDelete"), icon: <Trash2 />, danger: true, disabled: busy },
+              {
+                id: "qaDelete",
+                label: t("qaDelete"),
+                icon: <Trash2 />,
+                danger: true,
+                disabled: busy,
+              },
             ]}
           >
             <MoreHorizontal />

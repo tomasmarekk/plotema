@@ -1,4 +1,5 @@
 import { linkChanges } from "./relationshipModel.ts"
+import { objectiveHistory } from "./objectiveModel.ts"
 import { formatStoryTime } from "./chronologyModel.ts"
 import { sceneStart, groupIndex, outlineTree } from "./outline.ts"
 import type { Key, Translate } from "./i18n"
@@ -125,6 +126,7 @@ export function projectChanges(a: Project, b: Project, t: Translate) {
   }
   for (const old of events.values()) rows.push({ key: "removed", name: t("chronology") + " · " + old.title })
   rows.push(...linkChanges(a, b, t))
+  rows.push(...objectiveHistory(a, b, t))
   for (const key of ["storylines", "locations", "assets"] as const) {
     if (JSON.stringify(a[key]) !== JSON.stringify(b[key]))
       rows.push({

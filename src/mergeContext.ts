@@ -1,4 +1,5 @@
 import { toneKeys } from "./relationshipModel.ts"
+import { outcomeKeys } from "./objectiveModel.ts"
 import { formatStoryTime, span } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { MergeConflict } from "./mergeModel"
@@ -37,6 +38,8 @@ const collections: Record<string, Key> = {
   assets: "file",
   locations: "location",
   relationships: "castRelation",
+  objectives: "objOne",
+  stages: "objStage",
   turns: "relTurn",
   variables: "ruleVariable",
   storylines: "arcOne",
@@ -56,6 +59,15 @@ const fields: Record<string, Key> = {
   productionNumber: "spNumber",
   $production: "spNumber",
   $placement: "relPlacement",
+  $objective: "objOne",
+  $requires: "objPrereqs",
+  $published: "objReview",
+  published: "objVisibility",
+  characterId: "character",
+  storylineId: "arcOne",
+  trigger: "objTrigger",
+  outcome: "objOutcome",
+  requires: "objPrereqs",
   tone: "relTone",
   omitted: "spOmitted",
   pageBreakBefore: "spBreak",
@@ -143,6 +155,10 @@ const fields: Record<string, Key> = {
   $pins: "floorplan",
 }
 const targets: Record<string, string> = {
+  $objective: "objectives",
+  characterId: "characters",
+  storylineId: "storylines",
+  requires: "stages",
   audioId: "assets",
   eventId: "events",
   characterIds: "characters",
@@ -229,6 +245,7 @@ function classify(raw: string[]) {
     (area === "scenes" && (sub === "blocks" || sub === "choices")) ||
     (area === "storylines" && sub === "beats") ||
     (area === "relationships" && sub === "turns") ||
+    (area === "objectives" && sub === "stages") ||
     (area === "events" && sub === "after") ||
     (area === "entries" && sub === "links") ||
     (area === "templates" && sub === "fields") ||
@@ -257,6 +274,8 @@ function version(project: Project, t: Translate) {
     assets = byId(project.assets),
     locations = byId(project.locations)
   const events = byId(project.events)
+  const objectives = byId(project.objectives)
+  const stages = byId(project.objectives?.flatMap((goal) => goal.stages))
   const arcs = byId(project.storylines),
     relations = byId(project.relationships),
     variables = variableIndex(project.variables)
@@ -351,6 +370,10 @@ function version(project: Project, t: Translate) {
         return assets.get(id)?.name
       case "storylines":
         return arcs.get(id)?.title
+      case "objectives":
+        return objectives.get(id)?.title
+      case "stages":
+        return stages.get(id)?.title
       case "beats":
         return beats.get(p?.id + ":" + id)
       case "turns":
@@ -426,6 +449,19 @@ function version(project: Project, t: Translate) {
         e.storylineIds.forEach((a) => add("storylines", a, event))
         e.after.forEach((a) => add("events", a.eventId, event))
       }
+      for (const goal of objectives.values()) {
+        const title = () => join(t("objOne"), goal.title)
+        add("characters", goal.characterId, title)
+        add("locations", goal.locationId, title)
+        add("storylines", goal.storylineId, title)
+        for (const stage of goal.stages) {
+          const caption = () => join(goal.title, stage.title, clip(stage.text, 100))
+          add("objectives", goal.id, caption)
+          if (stage.trigger)
+            add(stage.trigger.kind === "scene" ? "scenes" : "choices", stage.trigger.target, caption)
+          for (const prerequisite of stage.requires) add("stages", prerequisite, caption)
+        }
+      }
       add("scenes", project.startSceneId, () => t("start"))
       for (const r of relations.values()) {
         add("characters", r.from, () => relationName(r.id)!)
@@ -464,6 +500,8 @@ function version(project: Project, t: Translate) {
     variables,
     locations,
     entries,
+    objectives,
+    stages,
     scenes,
     groups,
     sections,
@@ -494,7 +532,18 @@ function relatedRows(versions: Version[], t: Translate) {
       rows.set(id, value)
       groups.set(owner, rows)
     }
-    if (key === "$pins") {
+    if (key === "$published") {
+      for (const goal of v.objectives.values()) {
+        add(goal.id, goal.id, goal.title)
+        for (const [locale, entry] of Object.entries(goal.translations ?? {}))
+          add(goal.id, goal.id + ":" + locale.toLowerCase(), join(locale, entry.text))
+        for (const stage of goal.stages) {
+          add(goal.id, stage.id, join(stage.title, stage.text))
+          for (const [locale, entry] of Object.entries(stage.translations ?? {}))
+            add(goal.id, stage.id + ":" + locale.toLowerCase(), join(stage.title, locale, entry.text))
+        }
+      }
+    } else if (key === "$pins") {
       for (const { scene } of v.scenes.values())
         if (scene.locationId) {
           const pin = scene.pin
@@ -557,6 +606,16 @@ function label(p: Path, t: Translate, v: Version): string {
     return t(titleKeys[key as keyof typeof titleKeys])
   if (key === "$order") return join(t(collections[collection] ?? "outline"), t("position"))
   if (whole) return t(collections[collection] ?? "changes")
+  if (area === "objectives") {
+    const stage = sub === "stages"
+    const locale = sub === "translations" ? item : stage && inner === "translations" ? detail : ""
+    if (locale)
+      return join(t("objTranslation"), locale, path.length > (stage ? 6 : 4) ? t(fields[key] ?? "text") : "")
+    if (key === "title") return t(stage ? "objStageTitle" : "objTitle")
+    if (key === "text") return t("objLog")
+    if (key === "notes") return t("objNote")
+    if (key === "mode") return t("objPrereqs")
+  }
   if (area === "entries" && sub === "values" && item) return v.entryField(p.id, item)?.name ?? t("wtField")
   if (area === "entries" && sub === "links" && key === "label") return t("worldRelation")
   if (area === "relationships" && sub === "turns" && key === "label") return t("relTurn")
@@ -657,6 +716,15 @@ function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "bas
       : { ...base, title: t("outline"), order: -1 }
   }
   if (p.path.length === 1) return { ...base, title: v.project.title, subtitle: t("script"), order: -2 }
+  if (area === "objectives") {
+    const goal = v.objectives.get(id)
+    const stage = sub === "stages" ? v.stages.get(item) : undefined
+    return {
+      ...base,
+      title: goal?.title ?? t("objectives"),
+      subtitle: join(t("objOne"), stage?.title, stage && key !== "text" ? clip(stage.text, 100) : ""),
+    }
+  }
   const name = v.reference(area, id, p)
   const detail =
     collection !== area && key !== "$order"
@@ -706,6 +774,7 @@ function render(
     return join(item?.productionNumber || t("spUnassigned"), item?.omitted ? t("spOmitted") : "")
   }
   if (value == null && p.area === "events" && p.sub === "start") return t("unscheduled")
+  if (value == null && p.area === "objectives" && p.inner === "trigger") return t("objDraft")
   if (value == null && p.area === "scenes" && p.sub === "blocks" && p.inner === "timing") {
     if (p.key === "durationMs") return t("tmEstimate")
     if (p.key === "gapMs" || p.key === "offsetMs") return "0"
@@ -727,6 +796,18 @@ function render(
   }
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (area === "objectives") {
+      if ((field === "published" || field === "$published") && typeof value === "boolean")
+        return t(value ? "objPublic" : "objPrivate")
+      if (field === "mode" && typeof value === "string") return t(value === "all" ? "objAll" : "objAny")
+      if (field === "outcome" && typeof value === "string" && Object.hasOwn(outcomeKeys, value))
+        return t(outcomeKeys[value as keyof typeof outcomeKeys])
+      if (field === "$objective" && typeof value === "string")
+        return join(
+          ref("objectives", value),
+          t(v.objectives.get(value)?.published ? "objPublic" : "objPrivate"),
+        )
+    }
     if (typeof value === "boolean") return t(value ? "onValue" : "offValue")
     if (typeof value === "number") {
       if (area === "events" && field === "start")
@@ -767,6 +848,20 @@ function render(
     }
     if (typeof value !== "object") return ""
     const record = value as Record<string, unknown>
+    if (area === "objectives" && field === "trigger") {
+      const target = text(record.target)
+      if (record.kind === "choice")
+        return join(
+          t("objOnChoice"),
+          v.reference("scenes", v.choices.get(target)?.scene.id ?? ""),
+          ref("choices", target),
+        )
+      return join(t("objOnScene"), ref("scenes", target))
+    }
+    if (area === "objectives" && field === "$requires") {
+      const list = display(record.requires, "requires", level + 1)
+      return list ? join(display(record.mode, "mode", level + 1), list) : t("none")
+    }
     if (field === "$placement" && area === "relationships")
       return join(
         ref("turns", text(record.id)),
@@ -827,6 +922,8 @@ function render(
     return rows.join("\n")
   }
   if (area === "entries" && sub === "values" && item) return v.customValue(id, item, value)
+  if (area === "objectives" && key === "$published")
+    return [display(value, key), related(key, id, v)].filter(Boolean).join("\n")
   if (area === "scenes" && sub === "blocks" && p.inner === "meta" && p.detail === "values" && p.path[6])
     return v.cell(p.path[6], value)
   if (area === "lineFields" && (key === "$values" || (p.whole && collection === area))) {
@@ -866,8 +963,9 @@ function render(
   }
   const content = display(value, p.whole || key === "$references" ? collection : key)
   if (key !== "$references") return content
-  const lines = area === "scenes" ? related(area, id, v) : ""
-  const used = v.usage(area, id)
+  const lines = area === "scenes" && collection === "scenes" ? related(area, id, v) : ""
+  const nested = collection === "choices" || collection === "stages"
+  const used = v.usage(nested ? collection : area, nested ? item : id)
   return [content, lines, used && t("usage"), used].filter(Boolean).join("\n")
 }
 
@@ -890,6 +988,8 @@ export function mergeContext(base: Project, local: Project, latest: Project, t: 
     // A split can move a paragraph while its original scene still exists.
     const active =
       versions.find((v) => {
+        if (p.area === "objectives" && p.sub === "stages" && p.item && p.item !== "$order")
+          return v.stages.has(p.item)
         if (p.area === "scenes" && p.item && p.item !== "$order") {
           if (p.sub === "blocks") return v.blocks.has(p.item)
           if (p.sub === "choices") return v.choices.has(p.item)

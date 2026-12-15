@@ -36,7 +36,9 @@ function translations(entry: Entry) {
 export function runtimeLocales(project: Project) {
   const tags = new Map<string, string>()
   function collect(entry: Entry) {
-    const values = translations(entry)
+    add(translations(entry))
+  }
+  function add(values?: Translations) {
     if (!values) return
     for (const tag of Object.keys(values)) {
       const key = tag.toLowerCase()
@@ -46,6 +48,10 @@ export function runtimeLocales(project: Project) {
   for (const scene of project.scenes) {
     scene.blocks.forEach(collect)
     scene.choices.forEach(collect)
+  }
+  for (const o of project.objectives ?? []) {
+    add(o.translations)
+    for (const stage of o.stages) add(stage.translations)
   }
   return [...tags.values()].sort((a, b) => a.localeCompare(b, "en"))
 }

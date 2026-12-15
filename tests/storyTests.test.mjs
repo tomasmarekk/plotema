@@ -7,6 +7,7 @@ import {
   coverageRows,
   customStart,
   differenceText,
+  reasons,
   playableSteps,
   routeTo,
   testFilter,
@@ -16,6 +17,44 @@ import {
 
 const project = example()
 const index = testIndex(project)
+test("journal differences resolve stage names independently of choices and outcome tokens", () => {
+  const withGoals = testIndex({
+    ...project,
+    objectives: [
+      {
+        id: "sos",
+        title: "Send a signal",
+        stages: [{ id: "missing", title: "Found a lamp" }],
+      },
+      {
+        id: "escape",
+        title: "Escape",
+        stages: [{ id: "active", title: "Find a boat" }],
+      },
+    ],
+  })
+  const label = (code, key, expected, actual, objectiveId) =>
+    differenceText({ code, key, expected, actual, objectiveId }, withGoals, (k) => k)
+  assert.equal(reasons.journal, "objChanged")
+  assert.equal(reasons.journalOrder, "objOrderChange")
+  assert.deepEqual(label("journal", "missing", "completed", "failed", "sos"), {
+    subject: "Send a signal · Found a lamp",
+    expected: "objCompleted",
+    actual: "objFailed",
+  })
+  assert.deepEqual(label("journalOrder", "missing", "missing", "active", "sos"), {
+    subject: "Send a signal",
+    expected: "Found a lamp",
+    actual: "Escape · Find a boat",
+  })
+  const choice = project.scenes[0].choices[0].id
+  assert.deepEqual(label("journal", choice, "active", "missing", "removed"), {
+    subject: `removed · ${choice}`,
+    expected: "objActive",
+    actual: "objMissingStep",
+  })
+  assert.equal(label("journal", "missing", "active", "missing", "old").subject, "old · missing")
+})
 const [a, b] = project.scenes[0].choices
 const route = {
   start: "",
@@ -46,7 +85,10 @@ test("inspect a shorter prefix without mutating overrides or the saved route", (
   assert.equal(customStart(full), true)
   assert.equal(customStart(other), true)
   assert.equal(customStart({ ...other, route: { ...other.route, start: "" } }), false)
-  assert.deepEqual(routeTo(full, 1), { name: full.name, route: { ...route, path: [a.id] } })
+  assert.deepEqual(routeTo(full, 1), {
+    name: full.name,
+    route: { ...route, path: [a.id] },
+  })
   assert.deepEqual(routeTo(full, -1).route.path, [])
   assert.equal(full.route.path.length, 2)
 })
@@ -98,7 +140,11 @@ test("visit, choice selection and availability count independent observations on
 test("difference labels distinguish missing IDs, old flags, enums, numbers and targets", () => {
   const lookup = (code, key, expected, actual) =>
     differenceText({ code, key, actual, expected }, index, (k) => k)
-  assert.deepEqual(lookup("variable", "trust", "2", "1"), { subject: "Trust", expected: "2", actual: "1" })
+  assert.deepEqual(lookup("variable", "trust", "2", "1"), {
+    subject: "Trust",
+    expected: "2",
+    actual: "1",
+  })
   assert.deepEqual(lookup("locked", a.id, "available", "blocked"), {
     subject: "Answer the call",
     expected: "qaAllowed",

@@ -1,3 +1,4 @@
+import { ObjectiveJournal } from "./ObjectiveJournal"
 import { useEffect, useMemo, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
@@ -241,6 +242,7 @@ export function RuntimeTest({
         </section>
         {!!step && (
           <>
+            <ObjectiveJournal entries={step.journal} rewind={back} />
             <section>
               <h3>{t("variables")}</h3>
               {!vars.size && <p>{t("none")}</p>}

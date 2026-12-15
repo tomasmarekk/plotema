@@ -1,3 +1,4 @@
+import { detachObjectiveTarget, type ObjectiveFocus } from "./objectiveModel"
 import type { BuildOptions } from "./deliveryModel"
 import type { TestPlay } from "./storyTests"
 import type { RecordingSeed } from "./recordingModel"
@@ -24,6 +25,7 @@ import {
 } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
+  Target,
   AudioLines,
   PackageOpen,
   CalendarRange,
@@ -90,6 +92,7 @@ import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
 const Cast = lazy(() => import("./Cast").then((m) => ({ default: m.Cast })))
+const Objectives = lazy(() => import("./ObjectiveDesk").then((m) => ({ default: m.ObjectiveDesk })))
 const Chronology = lazy(() => import("./Chronology").then((m) => ({ default: m.Chronology })))
 const Storylines = lazy(() => import("./Storylines").then((m) => ({ default: m.Storylines })))
 import { Bar, Diagnostics, Properties, Resize } from "./Panels"
@@ -226,6 +229,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [deliveryOptions, configureDelivery] = useState<BuildOptions>()
   const [eventScene, seedEvent] = useState(false)
   const [eventLink, linkEvents] = useState<EventLink>()
+  const [objectiveFocus, setObjectiveFocus] = useState<ObjectiveFocus>({})
+  function showObjectives(next: ObjectiveFocus) {
+    setObjectiveFocus(next)
+    switchPage("objectives")
+  }
   function chronology(link: EventLink) {
     selectEvent(link.first)
     linkEvents(link)
@@ -393,6 +401,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       .catch(() => {})
   function command(action: ScriptAction) {
     switch (action) {
+      case "objectives":
+        showObjectives({ link: { kind: "scene", id: scene.id } })
+        break
       case "chronology":
         selectEvent(project.events?.find((e) => e.sceneId === scene.id)?.id ?? "")
         seedEvent(!project.events?.some((e) => e.sceneId === scene.id))
@@ -522,6 +533,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         setPage("script")
         configure({ bottom: true, dock: "flags" })
         break
+      case "objectives":
       case "storyTests":
       case "delivery":
       case "world":
@@ -779,6 +791,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("characters"),
         item("storylines"),
         item("chronology", <CalendarRange />),
+        item("objectives", <Target />),
         item("locations"),
         item("assets"),
         item("delivery", <PackageOpen />),
@@ -803,7 +816,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     ],
   ]
   return (
-    <WorldContext.Provider value={{ project, change, open: openTarget, chronology }}>
+    <WorldContext.Provider
+      value={{ project, change, open: openTarget, chronology, objectives: showObjectives }}
+    >
       <div
         inert={!!playing || busy || reading !== undefined}
         className={"workspace " + (focused ? "focused" : "")}
@@ -995,6 +1010,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 ["chronology", <CalendarRange />],
                 ["map", <Workflow />],
                 ["variables", <StateSymbol />],
+                ["objectives", <Target />],
                 ["world", <Globe2 />],
                 ["characters", <Users />],
                 ["locations", <MapPinned />],
@@ -1082,6 +1098,15 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       {...{ command, undo, canUndo, canRedo, focused }}
                     />
                   </ReviewContext.Provider>
+                ) : page === "objectives" ? (
+                  <Objectives
+                    focus={objectiveFocus}
+                    select={setObjectiveFocus}
+                    editChoice={checkActions.edit}
+                    run={task}
+                    launch={(test) => play({ start: "", test })}
+                    flush={flush}
+                  />
                 ) : page === "storyTests" ? (
                   state === "saved" ? (
                     <StoryTests
@@ -1098,6 +1123,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   )
                 ) : page === "delivery" ? (
                   <Delivery
+                    objective={showObjectives}
                     project={project}
                     change={change}
                     go={(s, b) => {
@@ -1366,6 +1392,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           test={typeof playing === "object" && "test" in playing ? playing.test : undefined}
           flush={flush}
           fromTests={page === "storyTests"}
+          fromObjectives={page === "objectives"}
           fromMap={
             page === "characters" && typeof playing === "object" && "test" in playing && !!playing.test
           }
@@ -1622,7 +1649,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 0,
                 c,
               )
-            const linked = { ...base, scenes: scenes.map((s) => (s === scene ? { ...s, choices } : s)) }
+            const linked = {
+              ...(!c && dialog.value ? detachObjectiveTarget(base, "choice", dialog.value.id) : base),
+              scenes: scenes.map((s) => (s === scene ? { ...s, choices } : s)),
+            }
             if (created) {
               const at = project.outline && locate(project.outline, { type: "scene", id: scene.id })
               const result =

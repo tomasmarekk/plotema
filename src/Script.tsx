@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
 import {
   MapPin,
+  Target,
   CalendarRange,
   SlidersHorizontal,
   FileCog,
@@ -68,6 +69,7 @@ const symbols = {
   transition: AlignRight,
 }
 export type ScriptAction =
+  | "objectives"
   | "chronology"
   | "spSetup"
   | "spPages"
@@ -316,6 +318,7 @@ export function Script({
               items={[
                 { id: "rename", label: t("rename"), icon: <Pencil /> },
                 { id: "play", label: t("current"), icon: <Play /> },
+                { id: "objectives", label: t("objScene"), icon: <Target /> },
                 { id: "chronology", label: t("chronology"), icon: <CalendarRange /> },
                 { id: "spSetup", label: t("spSetup"), icon: <FileCog /> },
                 { id: "spPages", label: t("spPages"), icon: <Printer /> },

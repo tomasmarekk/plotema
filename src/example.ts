@@ -4,6 +4,8 @@ import {
   makeScene,
   palette,
   type Project,
+  type Objective,
+  type ObjectiveStage,
   type Scene,
   type Character,
   type Relationship,
@@ -522,6 +524,7 @@ export function example(): Project {
     storylines,
     locations,
     relationships,
+    objectives: islandObjectives(scenes[0]),
     id: exampleId,
     title: "The Last Signal",
     scenes,
@@ -531,6 +534,125 @@ export function example(): Project {
   }
 }
 
+function islandObjectives(watch: Scene): Objective[] {
+  const stage = (
+    id: string,
+    title: string,
+    text: string,
+    trigger: string,
+    requires: string[] = [],
+    outcome: ObjectiveStage["outcome"] = "active",
+  ): ObjectiveStage => ({
+    id,
+    title,
+    text,
+    notes: "",
+    requires,
+    outcome,
+    mode: "all",
+    trigger: { kind: "scene", target: trigger },
+  })
+  return [
+    {
+      id: "guide-home",
+      title: "Bring the Meridian home",
+      characterId: "mara",
+      locationId: "north-point",
+      storylineId: "signal",
+      published: false,
+      notes:
+        "Both leads bring Mara to the stairwell. Keep each route open until she makes a decision about the lamp.",
+      stages: [
+        stage(
+          "signal-heard",
+          "Pick up the distress call",
+          "A ferry is calling North Point. The voice on the radio belongs to my brother.",
+          "watch",
+        ),
+        {
+          ...stage(
+            "call-answered",
+            "Establish contact",
+            "Eli wants me to turn off the light. I need to know why.",
+            "answer",
+            ["signal-heard"],
+          ),
+          trigger: { kind: "choice", target: watch.choices[0].id },
+        },
+        {
+          ...stage(
+            "manifest-found",
+            "Find the sailing record",
+            "The Meridian sailed twelve years ago. Why is its call sign in tonight’s log?",
+            "log",
+            ["signal-heard"],
+          ),
+          trigger: { kind: "choice", target: watch.choices[1].id },
+        },
+        {
+          ...stage(
+            "key-arrives",
+            "Meet Ida on the stairs",
+            "Ida has heard the call before. She might know how to bring them back.",
+            "stairs",
+            ["call-answered", "manifest-found"],
+          ),
+          mode: "any",
+          notes:
+            "Let the sound of the key interrupt the radio. This is the first point where the paths meet.",
+        },
+        stage(
+          "homecoming",
+          "Guide the ferry through",
+          "The light is out. I can see the windows of the Meridian.",
+          "dark",
+          ["key-arrives"],
+          "completed",
+        ),
+        stage(
+          "at-dawn",
+          "Lose the signal",
+          "The channel went quiet at dawn. The ferry never came in.",
+          "dawn",
+          ["key-arrives"],
+          "failed",
+        ),
+      ],
+    },
+    {
+      id: "name-missing",
+      title: "Read the last name",
+      characterId: "ida",
+      storylineId: "manifest",
+      published: false,
+      notes: "Ida knows who is missing from the list. Keep the reveal on the logbook route.",
+      stages: [
+        stage(
+          "signed-page",
+          "Recover the page",
+          "The ink is still wet. I should show the page to Ida.",
+          "log",
+        ),
+        stage(
+          "name-seen",
+          "Compare the names",
+          "The last name on the list is mine.",
+          "list",
+          ["signed-page"],
+          "completed",
+        ),
+        stage(
+          "page-lost",
+          "Leave the page unread",
+          "The paper dried before I could read the last line.",
+          "dawn",
+          ["signed-page"],
+          "failed",
+        ),
+      ],
+    },
+  ]
+}
 function islandWorld(): World {
   const link = (kind: WorldKind, target: string, label: string) => ({ kind, target, label })
   return {

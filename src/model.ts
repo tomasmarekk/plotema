@@ -114,6 +114,38 @@ export type LineMeta = {
   voice?: Voice
   translations?: Record<string, { text: string; status: Status }>
 }
+export type ObjectiveTrigger = { kind: "scene" | "choice"; target: string }
+export type ObjectiveOutcome = "active" | "completed" | "failed"
+export interface ObjectiveStage {
+  id: string
+  title: string
+  text: string
+  notes: string
+  translations?: LineMeta["translations"]
+  outcome: ObjectiveOutcome
+  trigger?: ObjectiveTrigger
+  mode: "all" | "any"
+  requires: string[]
+}
+export interface Objective {
+  id: string
+  title: string
+  notes: string
+  published: boolean
+  translations?: LineMeta["translations"]
+  characterId?: string
+  locationId?: string
+  storylineId?: string
+  stages: ObjectiveStage[]
+}
+export interface JournalEntry {
+  objectiveId: string
+  stageId: string
+  outcome: ObjectiveOutcome
+  title: string
+  text: string
+  step: number
+}
 export type Timing = {
   durationMs?: number
   gapMs?: number
@@ -239,6 +271,7 @@ export type TitlePage = {
   notes?: string
 }
 export interface Project extends Summary {
+  objectives?: Objective[]
   events?: StoryEvent[]
   calendarOrigin?: string
   titlePage?: TitlePage
@@ -264,6 +297,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "objectives"
   | "storyTests"
   | "delivery"
   | "chronology"

@@ -1,4 +1,4 @@
-import type { Kind, Project } from "./model"
+import type { Kind, Project, JournalEntry } from "./model"
 import type { Key } from "./i18n"
 import { validRuntimeLocale } from "./runtimeText.ts"
 
@@ -59,12 +59,25 @@ export type Coverage = {
   fallback: number
 }
 export type BuildIssue = {
-  code: "missing" | "unapproved" | "flag" | "omitted" | "empty" | "speaker"
+  code:
+    | "missing"
+    | "unapproved"
+    | "flag"
+    | "omitted"
+    | "empty"
+    | "speaker"
+    | "objectiveLimit"
+    | "objectiveText"
+    | "objectiveTrigger"
+  objectiveId?: string
+  stageId?: string
   lineId?: string
   sceneId: string
   locale?: string
 }
 export type BuildReport = {
+  objectives?: number
+  stages?: number
   scenes: number
   lines: number
   dialogue: number
@@ -81,6 +94,7 @@ export type BuildReport = {
 }
 export type Build = { report: BuildReport; content?: string }
 export type Step = {
+  journal?: JournalEntry[]
   sceneId: string
   flags: string[]
   values: Record<string, number>
@@ -100,6 +114,9 @@ export type Step = {
 }
 
 export const issueLabels: Record<BuildIssue["code"], Key> = {
+  objectiveLimit: "objSize",
+  objectiveText: "objNoText",
+  objectiveTrigger: "objTriggerProblem",
   missing: "rtMissing",
   unapproved: "rtReview",
   flag: "rtFlag",
@@ -110,6 +127,7 @@ export const issueLabels: Record<BuildIssue["code"], Key> = {
 export function blocking(issue: BuildIssue, options: BuildOptions) {
   return (
     issue.code === "flag" ||
+    issue.code.startsWith("objective") ||
     (!options.allowFallback && (issue.code === "missing" || issue.code === "unapproved"))
   )
 }
@@ -118,7 +136,9 @@ export function deliveryIndex(project: Project) {
   const cast = new Map(project.characters.map((c) => [c.id, c]))
   const choices = new Map(project.scenes.flatMap((s) => s.choices.map((c) => [c.id, c] as const)))
   const blocks = new Map(project.scenes.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)))
-  return { scenes, cast, choices, blocks }
+  const objectives = new Map(project.objectives?.map((o) => [o.id, o]))
+  const stages = new Map(project.objectives?.flatMap((o) => o.stages.map((s) => [s.id, s] as const)))
+  return { scenes, cast, choices, blocks, objectives, stages }
 }
 export type DeliveryIndex = ReturnType<typeof deliveryIndex>
 
@@ -150,6 +170,11 @@ export function cueTime(ms: number) {
   )
 }
 export function issueContext(index: DeliveryIndex, issue: BuildIssue) {
+  if (issue.objectiveId) {
+    const title = index.objectives.get(issue.objectiveId)?.title ?? ""
+    const stage = index.stages.get(issue.stageId ?? "")
+    return { speaker: stage ? stage.title : undefined, text: stage?.text || title }
+  }
   const id = issue.lineId ?? ""
   const block = index.blocks.get(id)
   return {

@@ -1,3 +1,5 @@
+import { ObjectiveJournal } from "./ObjectiveJournal"
+import type { JournalEntry } from "./model"
 import { OnPath } from "./RelationshipContext"
 import { useMemo, useState, type ReactNode } from "react"
 import { Windowed } from "./Windowed"
@@ -13,6 +15,7 @@ import { flagMap } from "./workflow"
 type Values = Record<string, number>
 type Blocked = { id: string; condition: string; failed?: number[]; flagBlocked?: boolean }
 export type Frame = {
+  journal?: JournalEntry[]
   trail: string[]
   blocked: Blocked[]
   sceneId: string
@@ -235,6 +238,7 @@ export function PlayState({
   const active = new Set(initial)
   return (
     <aside className="debug-pane play-state" aria-label={t("debug")}>
+      <ObjectiveJournal entries={frame?.journal} project={project} rewind={rewind} />
       {!!project.variables?.length && (
         <section>
           <div className="row spread play-heading">

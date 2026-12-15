@@ -1,6 +1,8 @@
+import { type ObjectiveFocus, objectiveIndex, describes } from "./objectiveModel"
 import { createContext, useContext, useMemo, useState } from "react"
 import { Button, Input } from "@heroui/react"
 import {
+  Target as Goal,
   CalendarRange,
   ArrowUpRight,
   BookOpen,
@@ -34,6 +36,7 @@ export type EventLink = {
   count: number
 }
 type Connections = {
+  objectives: (focus: ObjectiveFocus) => void
   chronology: (link: EventLink) => void
   project: Project
   change: (p: Project, key?: string) => void
@@ -247,7 +250,7 @@ export function WorldReferences({
   id: string
   compact?: boolean
 }) {
-  const { project, open, chronology } = useWorld()
+  const { project, open, chronology, objectives } = useWorld()
   const t = useT()
   const [active, show] = useState(false)
   const [dialog, set] = useState<"new" | Incoming>()
@@ -260,6 +263,13 @@ export function WorldReferences({
     [project.world],
   )
   const entries = project.world?.entries ?? []
+  const linked = useMemo(() => {
+    if (kind === "variable" || !project.objectives?.length) return
+    const index = objectiveIndex(project)
+    const link = { kind, id }
+    const matches = project.objectives.filter((o) => describes(index, o, link))
+    if (matches.length) return { link, count: matches.length, id: matches[0].id }
+  }, [project, kind, id])
   const link = useMemo<EventLink | undefined>(() => {
     if (kind === "variable" || !project.events?.length) return
     const events = project.events.filter((e) =>
@@ -309,6 +319,19 @@ export function WorldReferences({
   )
   return (
     <>
+      {linked && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={compact ? "world-compact" : "entry"}
+          aria-label={t("objectives") + " · " + linked.count}
+          onPress={() => objectives({ link: linked.link, id: linked.id })}
+        >
+          <Goal size={15} />
+          {!compact && t("objectives") + " · "}
+          {linked.count}
+        </Button>
+      )}
       {link && (
         <Button
           variant="ghost"

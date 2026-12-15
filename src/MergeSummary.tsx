@@ -2,7 +2,7 @@ import { useMemo, useState, useContext } from "react"
 import { Button, Input } from "@heroui/react"
 import { AlertCircle, Check, ChevronRight, Search } from "lucide-react"
 import { Language, useT } from "./i18n"
-import { type MergeReview, resultChanges } from "./mergeModel"
+import { type MergeReview, approvalChanges, resultChanges } from "./mergeModel"
 import { mergeContext } from "./mergeContext"
 import { Wording } from "./MergeComparison"
 import { Windowed } from "./Windowed"
@@ -156,15 +156,7 @@ function ApprovalChanges({
   notices: MergeReview["preview"]["notices"]
 }) {
   const t = useT()
-  const affected = useMemo(() => {
-    const flags = new Map(notices.map((v) => [v.lineId, v]))
-    return result.scenes.flatMap((s, i) =>
-      s.blocks.flatMap((line) => {
-        const note = flags.get(line.id)
-        return note ? [{ note, title: String(i + 1) + " · " + s.title, text: line.text }] : []
-      }),
-    )
-  }, [result, notices])
+  const affected = useMemo(() => approvalChanges(result, notices), [result, notices])
   return (
     <div className="merge-notices">
       <strong className="row">
@@ -172,8 +164,8 @@ function ApprovalChanges({
         {t("mergeReviewFlags")} · {affected.length}
       </strong>
       <Windowed label={t("mergeReviewFlags")} size={5} items={affected}>
-        {({ note, title, text }) => (
-          <div key={note.lineId}>
+        {({ key, note, title, text }) => (
+          <div key={key}>
             <span>{title}</span>
             <strong>
               {[
@@ -184,7 +176,7 @@ function ApprovalChanges({
                 .filter(Boolean)
                 .join(" / ")}
             </strong>
-            <p dir="auto">{text}</p>
+            {text && <p dir="auto">{text}</p>}
           </div>
         )}
       </Windowed>

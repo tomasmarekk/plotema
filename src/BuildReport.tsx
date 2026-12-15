@@ -72,6 +72,7 @@ export function BuildReport({
     ["rtSound", report.audio],
     ["rtExcluded", report.excluded],
   ]
+  if (report.objectives) metrics.push(["objectives", report.objectives], ["objStages", report.stages ?? 0])
   const query = q.trim().toLocaleLowerCase()
   const items = report.issues.filter((item) => {
     const k = blocking(item, options) ? "rtCheck" : "rtNote"
@@ -82,6 +83,9 @@ export function BuildReport({
       text,
       speaker,
       item.lineId,
+      item.objectiveId,
+      item.stageId,
+      index.objectives.get(item.objectiveId ?? "")?.title,
       item.locale,
       index.scenes.get(item.sceneId)?.scene.title,
       t(issueLabels[item.code]),
@@ -191,7 +195,12 @@ export function BuildReport({
           {(issue, n) => {
             const { text, speaker } = issueContext(index, issue)
             const block = blocking(issue, options)
-            const { scene, index: i } = index.scenes.get(issue.sceneId)!
+            const node = index.scenes.get(issue.sceneId)
+            const label = issue.objectiveId
+              ? index.objectives.get(issue.objectiveId)?.title
+              : node
+                ? sceneLabel(node.scene, node.index) + " · " + node.scene.title
+                : t("objectives")
             return (
               <div key={n} className="dl-issue">
                 {block ? (
@@ -204,22 +213,22 @@ export function BuildReport({
                     {t(issueLabels[issue.code])}
                     {issue.locale ? " · " + issue.locale : ""}
                   </b>
-                  <small className="ellipsis" title={scene.title}>
-                    {sceneLabel(scene, i)} · {scene.title}
+                  <small className="ellipsis" title={label}>
+                    {label}
                   </small>
                 </div>
                 <span className="ellipsis" dir="auto" title={text}>
                   {speaker && <b>{speaker} · </b>}
                   {text || issue.lineId || "—"}
                 </span>
-                {issue.locale ? (
+                {issue.locale && !issue.objectiveId ? (
                   <Button size="sm" variant="tertiary" onPress={() => localize(issue.locale!, issue.lineId)}>
                     {t("runtimeText")}
                     <ArrowUpRight />
                   </Button>
                 ) : (
                   <Button size="sm" variant="tertiary" onPress={() => edit(issue)}>
-                    {t("edit")}
+                    {t(issue.locale ? "objLocalize" : "edit")}
                     <ArrowUpRight />
                   </Button>
                 )}

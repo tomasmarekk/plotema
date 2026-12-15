@@ -1,3 +1,4 @@
+import type { ObjectiveFocus } from "./objectiveModel"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
@@ -40,6 +41,7 @@ import {
 import "./delivery.css"
 
 type Props = {
+  objective: (focus: ObjectiveFocus) => void
   project: Project
   change: (p: Project, key?: string) => void
   go: (scene: string, id?: string) => void
@@ -102,7 +104,7 @@ function EntryScenes({
     </Popup>
   )
 }
-export function Delivery({ project, change, go, history, settings, update, flush, state }: Props) {
+export function Delivery({ objective, project, change, go, history, settings, update, flush, state }: Props) {
   const t = useT(),
     [page, view] = useState("runtimeBuild")
   const [locale, setLocale] = useState(settings?.locales[0] ?? "")
@@ -413,7 +415,11 @@ export function Delivery({ project, change, go, history, settings, update, flush
                 index={index}
                 options={options}
                 report={report}
-                edit={(item) => go(item.sceneId, item.lineId)}
+                edit={(item) =>
+                  item.objectiveId || item.code.startsWith("objective")
+                    ? objective({ id: item.objectiveId, stageId: item.stageId, locale: item.locale })
+                    : go(item.sceneId, item.lineId)
+                }
                 localize={localize}
               />
             </div>

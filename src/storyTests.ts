@@ -32,6 +32,8 @@ export const reasons = {
   variable: "qaVariable",
   flag: "qaFlag",
   status: "qaStatus",
+  journal: "objChanged",
+  journalOrder: "objOrderChange",
 } as const satisfies Record<string, Key>
 export type Difference = {
   at: number
@@ -39,6 +41,7 @@ export type Difference = {
   key: string
   expected: string
   actual: string
+  objectiveId?: string
 }
 export type RunResult = {
   testId: string
@@ -48,7 +51,12 @@ export type RunResult = {
   status: Outcome | "invalid"
   first?: Difference
 }
-export type Coverage = { scenes: string[]; taken: string[]; allowed: string[]; denied: string[] }
+export type Coverage = {
+  scenes: string[]
+  taken: string[]
+  allowed: string[]
+  denied: string[]
+}
 export type Run = { results: RunResult[]; coverage: Coverage }
 export const outcomes = {
   playing: "qaPlaying",
@@ -56,9 +64,15 @@ export const outcomes = {
   ending: "ending",
   invalid: "qaInvalid",
 } as const
-export const versionOf = ({ testId, version }: StoryTest) => ({ testId, version })
+export const versionOf = ({ testId, version }: StoryTest) => ({
+  testId,
+  version,
+})
 export function routeTo(test: StoryTest, step: number): TestPlay {
-  return { name: test.name, route: { ...test.route, path: test.route.path.slice(0, Math.max(0, step)) } }
+  return {
+    name: test.name,
+    route: { ...test.route, path: test.route.path.slice(0, Math.max(0, step)) },
+  }
 }
 export function customStart({ route }: StoryTest) {
   return !!(route.start || route.initial.length || Object.keys(route.initialValues).length)
@@ -71,7 +85,19 @@ export function testIndex(project: Project) {
     scenes.set(scene.id, { scene, index })
     for (const choice of scene.choices) choices.set(choice.id, { scene, choice })
   })
-  return { scenes, choices, variables: variableIndex(project.variables) }
+  const objectives = new Map<string, string>()
+  const stages = new Map<string, { objectiveId: string; title: string }>()
+  for (const goal of project.objectives ?? []) {
+    objectives.set(goal.id, goal.title)
+    for (const stage of goal.stages) stages.set(stage.id, { objectiveId: goal.id, title: stage.title })
+  }
+  return {
+    scenes,
+    choices,
+    variables: variableIndex(project.variables),
+    objectives,
+    stages,
+  }
 }
 
 export type TestIndex = ReturnType<typeof testIndex>
@@ -80,6 +106,43 @@ export type TestIndex = ReturnType<typeof testIndex>
 // never pick up the label of an unrelated row at the same position.
 export function differenceText(d: Difference, index: TestIndex, t: Translate) {
   const { key, code } = d
+  if (code === "journal" || code === "journalOrder") {
+    const stage = index.stages.get(key)
+    const goal = d.objectiveId ?? stage?.objectiveId
+    const title = goal && (index.objectives.get(goal) || goal)
+    const step = stage?.objectiveId === goal ? stage?.title || key : key
+    const status = (value: string) => {
+      switch (value) {
+        case "missing":
+          return t("objMissingStep")
+        case "active":
+          return t("objActive")
+        case "completed":
+          return t("objCompleted")
+        case "failed":
+          return t("objFailed")
+        default:
+          return value
+      }
+    }
+    if (code === "journalOrder") {
+      const current = index.stages.get(d.actual)
+      const other =
+        current &&
+        current.objectiveId !== goal &&
+        (index.objectives.get(current.objectiveId) || current.objectiveId)
+      return {
+        subject: title || key,
+        expected: step,
+        actual: [other, current?.title || d.actual].filter(Boolean).join(" · "),
+      }
+    }
+    return {
+      subject: [title, step].filter(Boolean).join(" · "),
+      expected: status(d.expected),
+      actual: status(d.actual),
+    }
+  }
   const choice = index.choices.get(key)
   const subject =
     code === "variable" || code === "initial"

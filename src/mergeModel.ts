@@ -11,7 +11,13 @@ export type MergeConflict = {
 }
 export type MergeDecision =
   { id: string; side: "local" | "latest" } | { id: string; side: "custom"; text: string }
-export type MergeNotice = { lineId: string; status: boolean; pickup: boolean; locales: string[] }
+export type MergeNotice = {
+  lineId: string
+  objectiveId?: string
+  status: boolean
+  pickup: boolean
+  locales: string[]
+}
 export type MergePreview = {
   revision: number
   conflicts: MergeConflict[]
@@ -21,6 +27,27 @@ export type MergePreview = {
 }
 export type MergeReview = { base: Project; local: Project; latest: Project; preview: MergePreview }
 export type Decisions = Map<string, MergeDecision>
+
+// Journal IDs live in a separate namespace and can match screenplay IDs.
+export function approvalChanges(project: Project, notices: MergeNotice[]) {
+  const pending = new Map(notices.map((note) => [(note.objectiveId ?? "") + ":" + note.lineId, note]))
+  const rows: { key: string; note: MergeNotice; title: string; text: string }[] = []
+  function collect(key: string, title: string, text: string) {
+    const note = pending.get(key)
+    if (note) rows.push({ key, note, title, text })
+  }
+  project.scenes.forEach((scene, i) => {
+    const title = String(i + 1) + " · " + scene.title
+    for (const line of scene.blocks) collect(":" + line.id, title, line.text)
+    for (const choice of scene.choices) collect(":" + choice.id, title, choice.label)
+  })
+  for (const goal of project.objectives ?? []) {
+    collect(goal.id + ":" + goal.id, goal.title, "")
+    for (const stage of goal.stages)
+      collect(goal.id + ":" + stage.id, goal.title + " · " + stage.title, stage.text)
+  }
+  return rows
+}
 
 // Conflict IDs belong to one comparison. After another save, a familiar ID
 // could point at a completely different line. Carry only the same decision
@@ -66,34 +93,51 @@ const keyed = (items: unknown[]): items is { id: string }[] =>
 // paths as the Rust comparison so the inspector can label every change.
 export function resultChanges(before: Project, after: Project): MergeConflict[] {
   const items: MergeConflict[] = []
-  function byScene(project: Project) {
-    const owners = { blocks: new Map<string, string>(), choices: new Map<string, string>() }
+  function byParent(project: Project) {
+    const owners = {
+      blocks: new Map<string, string>(),
+      choices: new Map<string, string>(),
+      stages: new Map<string, string>(),
+    }
     for (const scene of project.scenes) {
       for (const key of ["blocks", "choices"] as const)
         for (const row of scene[key]) owners[key].set(row.id, scene.id)
     }
+    for (const goal of project.objectives ?? [])
+      for (const row of goal.stages) owners.stages.set(row.id, goal.id)
     return owners
   }
-  const owners = byScene(after)
+  const owners = byParent(after)
   const previous = {
-    blocks: new Map<string, { scene: string; item: unknown }>(),
-    choices: new Map<string, { scene: string; item: unknown }>(),
+    blocks: new Map<string, { parent: string; item: unknown }>(),
+    choices: new Map<string, { parent: string; item: unknown }>(),
+    stages: new Map<string, { parent: string; item: unknown }>(),
   }
   for (const scene of before.scenes) {
     for (const key of ["blocks", "choices"] as const)
-      for (const item of scene[key]) previous[key].set(item.id, { scene: scene.id, item })
+      for (const item of scene[key]) previous[key].set(item.id, { parent: scene.id, item })
   }
+  for (const goal of before.objectives ?? [])
+    for (const item of goal.stages) previous.stages.set(item.id, { parent: goal.id, item })
   function add(path: string[], local: unknown, latest: unknown, kind: MergeConflict["kind"]) {
     items.push({ id: String(items.length), path, kind, base: local, local, latest, editable: false })
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    if (path[0] === "objectives" && path[2] === "stages" && path[4] === "trigger") {
+      if (isObject(a) && isObject(b) && a.kind === b.kind && a.target === b.target) return
+      add(path, a ?? null, b ?? null, "value")
+      return
+    }
     if (Array.isArray(a) || Array.isArray(b)) {
       const left = Array.isArray(a) ? a : []
       const right = Array.isArray(b) ? b : []
       if (keyed(left) && keyed(right)) {
         const collection = path.at(-1)
-        const line = collection === "blocks" || collection === "choices" ? collection : undefined
+        const line =
+          collection === "blocks" || collection === "choices" || collection === "stages"
+            ? collection
+            : undefined
         const byId = new Map(left.map((row) => [row.id, row]))
         const keep = new Set(right.map((row) => row.id))
         const prior = left.filter((row) => keep.has(row.id))
@@ -110,13 +154,22 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
           const moved = line && !prev && previous[line].get(row.id)
           if (prev) compare(prev, row, [...path, row.id])
           else if (moved) {
-            add([...path, row.id, "$scene"], moved.scene, path[1], "value")
+            add(
+              [...path, row.id, line === "stages" ? "$objective" : "$scene"],
+              moved.parent,
+              path[1],
+              "value",
+            )
             compare(moved.item, row, [...path, row.id])
           } else if (collection === "scenes") {
             const { blocks, choices, ...scene } = row as RecordValue
             add([...path, row.id], null, scene, "add")
             compare([], blocks, [...path, row.id, "blocks"])
             compare([], choices, [...path, row.id, "choices"])
+          } else if (collection === "objectives") {
+            const { stages, ...goal } = row as RecordValue
+            add([...path, row.id], null, goal, "add")
+            compare([], stages, [...path, row.id, "stages"])
           } else add([...path, row.id], null, row, "add")
         }
         for (const row of left) {
@@ -126,6 +179,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
             add([...path, row.id], scene, null, "delete")
             compare(blocks, [], [...path, row.id, "blocks"])
             compare(choices, [], [...path, row.id, "choices"])
+          } else if (collection === "objectives") {
+            const { stages, ...goal } = row as RecordValue
+            add([...path, row.id], goal, null, "delete")
+            compare(stages, [], [...path, row.id, "stages"])
           } else add([...path, row.id], row, null, "delete")
         }
         return

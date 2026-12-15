@@ -1,3 +1,4 @@
+import { ObjectiveJournal } from "./ObjectiveJournal"
 import { IssueReport, type CheckActions } from "./IssueReport"
 import type { Reproduction } from "./issueRoutes"
 import { sceneStart } from "./outline"
@@ -65,6 +66,7 @@ export function Playback({
   onTests,
   fromTests,
   fromMap,
+  fromObjectives,
   onCaptured,
   go,
 }: Props & {
@@ -76,6 +78,7 @@ export function Playback({
   onTests?: (id?: string) => void
   fromTests?: boolean
   fromMap?: boolean
+  fromObjectives?: boolean
   onCaptured?: (id: string) => void
   go: (scene: string) => void
 }) {
@@ -122,7 +125,7 @@ export function Playback({
     path.length === example.path.length &&
     path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
-  const backToTests = !fromMap && (test || fromTests) && onTests
+  const backToTests = !fromMap && !fromObjectives && (test || fromTests) && onTests
   const samePrefix =
     test &&
     route.start === test.route.start &&
@@ -137,11 +140,23 @@ export function Playback({
         <Button
           size="sm"
           variant="ghost"
-          aria-label={t(backToTests ? "qaReturn" : fromMap ? "relReturn" : "returnScript")}
+          aria-label={t(
+            backToTests ? "qaReturn" : fromObjectives ? "objReturn" : fromMap ? "relReturn" : "returnScript",
+          )}
           onPress={() => (backToTests ? backToTests() : close())}
         >
           <ArrowLeft />
-          <span>{t(backToTests ? "qaReturn" : fromMap ? "relReturn" : "returnScript")}</span>
+          <span>
+            {t(
+              backToTests
+                ? "qaReturn"
+                : fromObjectives
+                  ? "objReturn"
+                  : fromMap
+                    ? "relReturn"
+                    : "returnScript",
+            )}
+          </span>
         </Button>
         <span className="spacer" />
         {flush && onTests && (
@@ -221,7 +236,7 @@ export function Playback({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t(fromMap ? "returnToIssue" : "qaReplay")}
+            aria-label={t(fromMap || fromObjectives ? "returnToIssue" : "qaReplay")}
             isDisabled={!!returned}
             onPress={() => {
               setRoute(test.route)
@@ -229,7 +244,7 @@ export function Playback({
             }}
           >
             <RotateCcw />
-            <span>{t(fromMap ? "returnToIssue" : "qaReplay")}</span>
+            <span>{t(fromMap || fromObjectives ? "returnToIssue" : "qaReplay")}</span>
           </Button>
         </div>
       )}
@@ -286,6 +301,7 @@ export function Playback({
                 </div>
                 <h1>{scene.title}</h1>
                 <Reading project={project} scene={scene} />
+                <ObjectiveJournal entries={frame.journal} project={project} />
                 {scene.choices
                   .filter((c) => available.has(c.id))
                   .map((c) => (

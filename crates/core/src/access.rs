@@ -463,6 +463,9 @@ impl Store {
             | "pasteApply"
             | "castMergePreview"
             | "castMergeApply"
+            | "castNameScan"
+            | "castNamePreview"
+            | "castNameApply"
             | "rangePreview"
             | "rangeApply"
             | "passageExport"
@@ -582,6 +585,7 @@ impl Store {
             "wordExport" | "wordPreview" | "wordApply" if access != Access::Reviewer => {}
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             "castMergePreview" | "castMergeApply" if access != Access::Reviewer => {}
+            "castNameScan" | "castNamePreview" | "castNameApply" if access != Access::Reviewer => {}
             "rangePreview" | "rangeApply" | "passageExport" if access != Access::Reviewer => {}
             "dialogueWorkload" | "workloadWorkbook" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}

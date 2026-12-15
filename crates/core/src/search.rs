@@ -1,7 +1,9 @@
-//! Search and replacement are read operations. They share the caller's
-//! authorization snapshot and never write either the draft or its history.
+//! General search and replacement operate on drafts. Cast renaming reuses the
+//! field visitor but can also commit a reviewed selection against a saved head.
+mod cast_name;
 mod fields;
 mod matcher;
+mod name_matcher;
 mod scan;
 
 use crate::{

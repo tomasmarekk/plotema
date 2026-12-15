@@ -256,6 +256,7 @@ impl Store {
             | "wordApply"
             | "pasteApply"
             | "castMergeApply"
+            | "castNameApply"
             | "rangeApply"
             | "cutSave"
             | "cutUpdate"
@@ -313,6 +314,9 @@ impl Store {
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "castMergePreview" | "castMergeApply" => {
                 self.cast_merge(parse(payload)?, action == "castMergeApply", caller)
+            }
+            "castNameScan" | "castNamePreview" | "castNameApply" => {
+                self.cast_name(action, payload, caller)
             }
             "rangePreview" | "rangeApply" => {
                 self.script_range(parse(payload)?, action == "rangeApply", caller)

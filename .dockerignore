@@ -124,12 +124,14 @@
 !crates/core/src/screenplay.rs
 !crates/core/src/script_range.rs
 !crates/core/src/search.rs
+!crates/core/src/search/cast_name.rs
 !crates/core/src/search/fields.rs
 !crates/core/src/search/fields/bible.rs
 !crates/core/src/search/fields/script.rs
 !crates/core/src/search/fields/stories.rs
 !crates/core/src/search/fields/world.rs
 !crates/core/src/search/matcher.rs
+!crates/core/src/search/name_matcher.rs
 !crates/core/src/search/scan.rs
 !crates/core/src/sides.rs
 !crates/core/src/storage.rs
@@ -157,6 +159,7 @@
 !crates/core/tests/card_order.rs
 !crates/core/tests/card_report.rs
 !crates/core/tests/cast_merge.rs
+!crates/core/tests/cast_name.rs
 !crates/core/tests/cast_presence.rs
 !crates/core/tests/cast_presence_access.rs
 !crates/core/tests/character_arcs.rs

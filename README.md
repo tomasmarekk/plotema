@@ -702,6 +702,18 @@ Open **Objectives** in a fresh copy of **The Last Signal**. Under **Bring the Me
 
 **Story tests** recorded with objectives track the order, stage IDs and outcomes of both private and published updates. A change to wording alone does not break the test. Tests captured before the project had objectives keep their original checks. Record a new test or update the baseline to include progress.
 
+## Testing a choice before saving
+
+In **Script**, open a choice with the pencil under **Choices** or add a new one. Select **Test choice**. Plotema follows playable routes from the start using the project's initial values. You can try a new destination or a variable created in the dialog before either exists in the saved script.
+
+1. Look at the verdict first. A scene that no route reaches needs an incoming path. A choice that is **Always locked** needs attention to its requirements. A **Never met** row identifies an individual condition that never passed. If each condition can pass separately, check whether they can all hold on the same visit.
+2. When both outcomes exist, the comparison opens with an available example in A and a locked one in B. Choose other examples from the menus. **Differences only** hides rows with matching results and values. The number under a value points to the last decision that assigned it on that path, even if the value stayed the same.
+3. Press **Play** in either column to arrive at the scene with that history. Take a response or step back to try a different decision. **Back to comparison** keeps your selections. Use **Back to choice** to edit the draft. Esc returns one level at a time.
+4. After changing an existing choice, test again and switch between **Original** and **Draft**. For example, suppose answering a call sets both `contact` and the only evidence that qualifies for an interview. Requiring `!contact` while keeping the evidence rule can make the interview impossible. Compare the two paths to see which requirement fails on each.
+5. Return to the editor and **Save** or **Cancel**. The preview leaves the script and story tests unchanged.
+
+The counts show different combinations of condition results. Many routes can produce the same combination. Plotema keeps up to 64 shortest examples per outcome, one for each sampled combination. If the search stops early, you can still play the examples it found. A missing result in a partial search is inconclusive.
+
 ## Reproducing a story problem
 
 Open **Story checks** or the **Issues** tab below the script. Filter by issue type or search for a scene, choice or message. Press **Reproduce** to play the shortest route found to a blocked state or to a state with no path to an ending. A choice that is never available opens at the first reachable state of its scene. Select the choice label in the report to edit it directly.

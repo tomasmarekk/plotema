@@ -66,6 +66,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
+| `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
 | `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
@@ -948,6 +949,16 @@ Every selected line must still match its original words and speaker, with no cha
 A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
+
+## Choice conditions
+
+`choicePaths` accepts a validated project snapshot and an existing `choiceId` in that snapshot. A draft can include new choices, variables and scenes. The operation requires editor access and writes nothing. It starts at the project entry with default values and evaluates the choice on arrival at its source, before applying its effects.
+
+- `states` counts distinct scene and reduced state pairs visited by a breadth-first search. The search skips branches that cannot lead back to the source. It retains later visits to the same scene when state differs. The search limits are 50,000 states, 250,000 attempted transitions and a copy budget of 2,000,000 state entries. Check `complete` before concluding that a scene or condition result is unreachable.
+- `available` and `locked` count distinct combinations of individual check results for each outcome. Raw values with the same check results share a combination. Counts include combinations without a retained example.
+- Each entry in `examples` contains `allowed`, `checks`, `values`, `priorPass`, `variablesPass` and a route `witness`. The two group results respect their respective all or any mode. `values` gives the numeric value for each variable test in declaration order. There is one shortest example per retained combination, with ties in choice order and an independent cap of 64 for each outcome.
+- `checks.flag` records whether the flag requirement passes, including negation. `checks.unused` is false only for an already consumed single-use choice. `checks.prior` and `checks.tests` give individual results in the order of `prior.tests` and `logic.tests`. `possible` has the same shape, with each result combined by logical OR across every discovered combination. It is null if the source was never reached. True entries can come from different visits.
+- `routes[0]` is null. Follow each `{parent, choice}` from the witness index back to zero and reverse the collected choice IDs to get a path for `play`. Witness zero represents an empty path. A locked example still reaches the scene that owns the choice.
 
 ## Story tests
 

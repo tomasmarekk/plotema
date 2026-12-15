@@ -279,6 +279,7 @@ impl Store {
             "screenplayPdf" => pdf::export(payload).map(Value::String),
             "sceneTiming" => timing::preview(parse(payload)?),
             "chronology" => chronology::analyze(parse(payload)?),
+            "relationshipPaths" => bible::relationship_paths::analyze(parse(payload)?),
             "eventShift" => chronology::shift(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),
             "runtimeBuild" => build_runtime(payload),

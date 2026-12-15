@@ -31,7 +31,7 @@ fn assign(target: &mut Value, source: &Value, path: &str) {
 
 fn member_id(field: &str, item: &Value) -> String {
     match field {
-        "beats" | "fields" | "options" => item["id"].as_str().unwrap().into(),
+        "beats" | "turns" | "fields" | "options" => item["id"].as_str().unwrap().into(),
         "after" => item["eventId"].as_str().unwrap().into(),
         "links" => format!(
             "{}:{}",
@@ -90,6 +90,7 @@ fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
         })
         .map(|(id, v)| (id, v.clone()))
         .collect();
+    let original: HashSet<_> = orders[0].iter().collect();
     for (i, row) in values.iter_mut().enumerate() {
         let Some(row) = row else { continue };
         if row.pointer(&path).is_none() && selected.is_empty() {
@@ -120,10 +121,19 @@ fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
             let mut item = current.remove(&id);
             if picks.contains_key(&id) {
                 let Some(source) = selected.get(&id) else {
+                    // A scene can disappear before a new relationship turn
+                    // has ever been saved on the other side. Keep its draft.
+                    if field == "turns"
+                        && !original.contains(&id)
+                        && let Some(mut draft) = item
+                    {
+                        assign(&mut draft, &Value::Null, "sceneId");
+                        out.push(draft);
+                    }
                     continue;
                 };
                 if let Some(v) = &mut item
-                    && field == "beats"
+                    && matches!(field, "beats" | "turns")
                 {
                     assign(v, source, "sceneId");
                 } else if let Some(v) = &mut item
@@ -267,6 +277,9 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                 for field in ["from", "to"] {
                     link("characters", &row[field], field);
                 }
+                for turn in row["turns"].as_array().into_iter().flatten() {
+                    reference("scenes", &turn["sceneId"], "turns", Some(turn));
+                }
             }
             "characters" => {
                 link("assets", &row["profile"]["portrait"], "profile/portrait");
@@ -372,7 +385,9 @@ fn deletions(
             }
             for (reference, item) in incoming {
                 let (owner, field, member) = reference;
-                if !docs[deleted].rows.contains_key(owner) {
+                if !docs[deleted].rows.contains_key(owner)
+                    && !(*field == "turns" && !docs[0].rows.contains_key(owner))
+                {
                     neighbors.entry(target).or_default().insert(owner);
                     neighbors.entry(owner).or_default().insert(target);
                 }
@@ -405,7 +420,9 @@ fn deletions(
                 queue.extend(neighbors[target].iter().copied());
                 if let Some(incoming) = edges[retained].get(target) {
                     for reference in incoming.keys() {
-                        if docs[deleted].rows.contains_key(&reference.0) {
+                        if docs[deleted].rows.contains_key(&reference.0)
+                            || reference.1 == "turns" && !docs[0].rows.contains_key(&reference.0)
+                        {
                             rules.reference(reference, chosen);
                         }
                     }

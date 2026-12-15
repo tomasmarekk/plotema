@@ -1,5 +1,7 @@
 //! Story and production references share the lifetimes of the project snapshot.
 //! Unassigned characters and locations can exist before a scene uses them.
+pub(crate) mod relationship_paths;
+
 use crate::{
     Error::Invalid,
     Result,
@@ -58,6 +60,31 @@ pub struct Relationship {
     to: String,
     label: String,
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tone: Option<Tone>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turns: Option<Vec<Turn>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Tone {
+    Warm,
+    Neutral,
+    Tense,
+    Mixed,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Turn {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scene_id: Option<String>,
+    label: String,
+    description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tone: Option<Tone>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -163,6 +190,7 @@ impl Project {
             check_files(profile.asset_ids.as_deref())?;
         }
         let mut relationships = HashSet::new();
+        let mut turns = HashSet::new();
         for link in self.relationships.as_deref().unwrap_or_default() {
             check_id(&mut relationships, &link.id)?;
             if link.from == link.to
@@ -170,6 +198,28 @@ impl Project {
                 || !cast.contains(link.to.as_str())
             {
                 return Err(Invalid("A relationship needs two distinct characters"));
+            }
+            let mut placed = HashSet::new();
+            for turn in link.turns.as_deref().unwrap_or_default() {
+                check_id(&mut turns, &turn.id)?;
+                if turn.label.trim().is_empty()
+                    || turn.label.contains(char::is_control)
+                    || turn.label.chars().count() > 240
+                {
+                    return Err(Invalid(
+                        "A relationship turn needs a single-line label of up to 240 characters",
+                    ));
+                }
+                optional_ref(
+                    turn.scene_id.as_deref(),
+                    scenes,
+                    "Unknown relationship turn scene",
+                )?;
+                if let Some(scene) = turn.scene_id.as_deref().filter(|s| !s.is_empty())
+                    && !placed.insert(scene)
+                {
+                    return Err(Invalid("A relationship can change only once per scene"));
+                }
             }
         }
 

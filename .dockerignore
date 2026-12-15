@@ -13,6 +13,7 @@
 !crates/core/src/access.rs
 !crates/core/src/assets.rs
 !crates/core/src/bible.rs
+!crates/core/src/bible/relationship_paths.rs
 !crates/core/src/bin/common/mod.rs
 !crates/core/src/bin/plotema-build.rs
 !crates/core/src/bin/plotema-test.rs
@@ -42,6 +43,7 @@
 !crates/core/src/merge/dependencies/production.rs
 !crates/core/src/merge/document.rs
 !crates/core/src/merge/fields.rs
+!crates/core/src/merge/fields/turns.rs
 !crates/core/src/merge/mod.rs
 !crates/core/src/merge/order.rs
 !crates/core/src/model.rs
@@ -81,6 +83,7 @@
 !crates/core/tests/production.rs
 !crates/core/tests/project_media.rs
 !crates/core/tests/recording.rs
+!crates/core/tests/relationships.rs
 !crates/core/tests/report.rs
 !crates/core/tests/reviews.rs
 !crates/core/tests/runtime.rs

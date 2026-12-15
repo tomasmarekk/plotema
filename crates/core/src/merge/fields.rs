@@ -1,5 +1,7 @@
 //! Merge leaves independently. Arrays with stable identities receive the
 //! same treatment as top-level collections. Anonymous sequences stay atomic.
+mod turns;
+
 use super::{Context, Result, Side, Sides, Value, order};
 use serde_json::Map;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -221,7 +223,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 merged.into_iter().map(Value::String).collect(),
             )))
         } else if matches!(name, "links" | "after")
-            || (matches!(name, "beats" | "options" | "fields")
+            || (matches!(name, "beats" | "turns" | "options" | "fields")
                 && arrays
                     .iter()
                     .flat_map(|s| s.iter())
@@ -253,10 +255,22 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 .into_iter()
                 .chain(order::moved(&ids[0], &ids[2]))
                 .collect::<HashSet<_>>();
+            let placement = if name == "turns" {
+                turns::resolve(ctx, path, &maps, &ordered, &moved)?
+            } else {
+                HashMap::new()
+            };
             let mut result = Vec::new();
             for id in ordered {
                 path.push(id.clone());
                 let fields = maps.each_ref().map(|m| m.get(&id).copied());
+                let aligned;
+                let fields = if let Some(scene) = placement.get(&id) {
+                    aligned = fields.map(|row| turns::align(row, scene.as_deref()));
+                    aligned.each_ref().map(Option::as_ref)
+                } else {
+                    fields
+                };
                 if let Some(row) = entity(ctx, path, fields, moved.contains(id.as_str()))? {
                     result.push(row);
                 }

@@ -502,8 +502,8 @@ Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS
 
 1. Open **Projects** to create, import or find work. Each new project or copy starts private to its creator and administrators.
 2. Open **Project access** from the project list or editor. Find a colleague by name or username and select **Add**. New members start as reviewers. Use the role menu to grant editing rights or transfer ownership. Select **Save changes**.
-3. Editors can write, export and restore revisions. Reviewers can navigate the script, comment and reply. Review access includes the entire current project, including internal fields, plus discussions and their original quotes. Share only with people who can see that material.
-4. To withdraw access, remove the person and save. An open editor or reader returns to the project list when it detects the loss of access. Writers can download their unsent comments and replies as plain text. An editor with unconfirmed script changes can also download a local JSON draft without media.
+3. Editors can write, export and restore revisions. Reviewers can navigate the script, propose wording, comment and reply. Review access includes the entire current project, including internal fields, plus discussions and their original quotes. Share only with people who can see that material.
+4. To withdraw access, remove the person and save. An open editor or reader returns to the project list when it detects the loss of access. Writers can download their unsent comments, edited proposal text and replies as plain text. An editor with unconfirmed script changes can also download a local JSON draft without media.
 
 ## Combining parallel edits
 
@@ -534,7 +534,18 @@ Use the separate **Restore** action at the bottom of a project comparison to bri
 2. Enter a comment, optionally mark it as high priority and assign it to a name or `@username`. The assignment is a label, with no email or access changes. Filter the queue by status, assignee, scene, priority or changed material. Search includes authors, messages and quoted text.
 3. Choose a discussion to reveal the passage. Use **Ctrl+Enter** to post a reply. Updates appear when you refresh or during periodic checks. If another writer changes the script during a review, refresh the script to check the latest wording before posting.
 4. A moved paragraph keeps its discussion. If its wording changes, compare the original with the current text. A deleted paragraph leaves the discussion available under **Removed**. Editors can use **More actions → Reattach** to select a new scene, paragraph or choice. The old quote remains in the activity history.
-5. Editors can resolve or reopen a thread. Comments live in the workspace database and survive restoring a previous script revision. Copies, screenplay exports, JSON and portable project bundles omit discussions. Back up the database to keep them.
+5. Editors can resolve or reopen a regular comment thread. Comments and proposed edits live in the workspace database and survive restoring a previous script revision. Copies, screenplay exports, JSON and portable project bundles omit discussions. Back up the database to keep them.
+
+### Suggesting and deciding on edits
+
+Select words in a paragraph and press **Ctrl+Alt+M**, or open a comment on a whole paragraph or a choice. In the reader, select the words and use the plus icon in the margin. Choose **Suggest an edit** and enter the proposed wording. The comparison shows the change in context. For a shorter line, **Delete selected words** removes just the selection. The resulting paragraph or choice must still contain text.
+
+Use the optional comment to explain the change. **Send suggestion** starts a discussion and leaves the manuscript untouched. In **Comments**, choose **Filter → Suggestions** to work through the queue. Search includes proposed text as well as messages. A reviewer can contribute suggestions and replies. An editor makes the decision.
+
+- **Review edit** shows the result and any approvals that will need attention. This can include final translations and recorded dialogue, including the line following a changed delivery cue. **Accept edit** saves a new revision and closes the discussion in one operation. It keeps formatting outside the replacement and applies the styles shared by the replaced text. **Undo** restores the previous script, including approvals. The decision stays in the discussion.
+- **Decline** closes the discussion without changing the manuscript. Both outcomes keep the original quote, proposal, replies and decision in **Resolved**. Decisions are permanent. Start a new suggestion for a further change.
+- A moved paragraph can still receive the edit. A different speaker, paragraph type, choice destination or change anywhere in the original wording blocks acceptance. Review the current passage and make a fresh suggestion. A new reply also requires reopening the confirmation.
+- If someone has saved a newer revision, save your work before using **Load latest script**. This command replaces the local undo and redo history. It refuses to overwrite unsaved changes.
 
 ## Planning story time
 

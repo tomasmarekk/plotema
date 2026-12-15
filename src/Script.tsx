@@ -17,6 +17,7 @@ import { flowScope, type ScriptView } from "./scriptFlowModel"
 import { useTypewriter } from "./useTypewriter"
 import type { Preferences } from "./dialogs"
 import { WorldReferences } from "./WorldLinks"
+import { setSceneFloor, setSceneLocation } from "./floorModel"
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { Breadcrumbs, Button, Input } from "@heroui/react"
 import {
@@ -958,6 +959,17 @@ export function Inspector({
   )
   const stories = sceneStories(project, scene)
   const location = project.locations?.find((l) => l.id === scene.locationId)
+  const floors = location && project.floors?.filter((floor) => floor.locationId === location.id)
+  const currentFloor = floors?.find((floor) => floor.id === scene.floorId)
+  const [move, confirmMove] = useState<{ from: Scene; to: Scene; label: string }>()
+  function place({ locationId, floorId, pin }: Scene) {
+    update({ locationId, floorId, pin })
+  }
+  function assign(to: Scene, label: string) {
+    if (to === scene) return
+    if (scene.pin) confirmMove({ from: scene, to, label })
+    else place(to)
+  }
   const status: Status[] = ["draft", "review", "final"]
   return (
     <div className="inspector">
@@ -1065,11 +1077,11 @@ export function Inspector({
                 icon: location?.id === l.id ? <Check /> : null,
               })) ?? []),
             ]}
-            select={(id) =>
-              id === "+"
-                ? showLocation("")
-                : id !== location?.id && update({ locationId: id === "*" ? undefined : id, pin: undefined })
-            }
+            select={(id) => {
+              if (id === "+") return showLocation("")
+              const next = project.locations?.find((l) => l.id === id)
+              assign(setSceneLocation(scene, next?.id), next?.name ?? t("none"))
+            }}
           >
             <ChevronDown />
           </Menu>
@@ -1080,6 +1092,42 @@ export function Inspector({
             <span className="ellipsis">{location.name}</span>
             <ArrowUpRight />
           </Button>
+        )}
+        {!!floors?.length && (
+          <div className="row spread">
+            <span className="ellipsis">{currentFloor?.name ?? t("atMain")}</span>
+            <Menu
+              style="tool"
+              label={t("atFloor")}
+              items={[
+                { id: "*", label: t("atMain"), icon: !currentFloor && <Check /> },
+                ...floors.map((floor) => ({
+                  id: floor.id,
+                  label: floor.name,
+                  icon: floor === currentFloor && <Check />,
+                })),
+              ]}
+              select={(id) => {
+                const next = floors.find((floor) => floor.id === id)
+                assign(setSceneFloor(scene, next?.id), next?.name ?? t("atMain"))
+              }}
+            >
+              <ChevronDown />
+            </Menu>
+          </div>
+        )}
+        {move?.from === scene && (
+          <Popup
+            title={t("moveTo") + " · " + move.label}
+            close={() => confirmMove(undefined)}
+            button={t("confirm")}
+            submit={() => {
+              place(move.to)
+              confirmMove(undefined)
+            }}
+          >
+            {t("atMoveConfirm")}
+          </Popup>
         )}
       </section>
       <section>

@@ -153,6 +153,20 @@ export interface Location {
   mapId?: string
   assetIds?: string[]
 }
+export type Floor = { id: string; locationId: string; name: string; assetId?: string }
+export type MapPoint = { x: number; y: number }
+export type MapLink = { kind: "scene" | "character" | "entry" | "location"; target: string }
+export type MapMark = {
+  id: string
+  locationId: string
+  floorId?: string
+  kind: "spot" | "path" | "zone"
+  points: MapPoint[]
+  label: string
+  notes: string
+  color: string
+  link?: MapLink
+}
 export type RelationshipTone = "warm" | "neutral" | "tense" | "mixed"
 export interface RelationshipTurn {
   id: string
@@ -351,7 +365,8 @@ export interface Scene {
   castIds?: string[]
   locationId?: string
   assetIds?: string[]
-  pin?: { x: number; y: number }
+  floorId?: string
+  pin?: MapPoint
   id: string
   title: string
   heading: string
@@ -431,6 +446,8 @@ export interface Project extends Summary {
   startSceneId?: string
   storylines?: Storyline[]
   locations?: Location[]
+  floors?: Floor[]
+  mapMarks?: MapMark[]
   relationships?: Relationship[]
   assets?: Asset[]
   scenes: Scene[]
@@ -663,6 +680,7 @@ export function splitScene(project: Project, sceneId: string, after: string, tit
     section: scene.section,
     heading: scene.heading,
     locationId: scene.locationId,
+    floorId: scene.floorId,
     storylineIds: scene.storylineIds,
     status: scene.status,
     blocks: scene.blocks.slice(cut),

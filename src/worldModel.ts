@@ -186,6 +186,15 @@ export function blankEntry(id: string, templateId: string, name: string): WorldE
 export function withoutTarget(project: Project, kind: WorldKind, id: string): Project {
   project = detachEventTarget(detachObjectiveTarget(project, kind, id), kind, id)
   project = detachTrackTarget(project, kind, id)
+  const marks = project.mapMarks
+  if (marks?.some(({ link }) => link?.kind === kind && link.target === id)) {
+    project = {
+      ...project,
+      mapMarks: marks.map((mark) =>
+        mark.link?.kind === kind && mark.link.target === id ? { ...mark, link: undefined } : mark,
+      ),
+    }
+  }
   const w = project.world
   if (!w) return project
   let changed = false

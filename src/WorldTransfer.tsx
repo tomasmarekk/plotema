@@ -352,8 +352,12 @@ export function WorldTransfer({ books, source, project, lost, picks, invalid, ch
                 m={location}
                 pins={
                   project.scenes.filter(
-                    (s) => location.targetId && s.locationId === location.targetId && s.pin,
+                    (s) => location.targetId && s.locationId === location.targetId && !s.floorId && s.pin,
                   ).length
+                }
+                marks={
+                  project.mapMarks?.filter((m) => m.locationId === location.targetId && !m.floorId).length ??
+                  0
                 }
                 change={(m) =>
                   resolve(

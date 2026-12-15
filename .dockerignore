@@ -295,6 +295,9 @@
 !src/ArcEditor.tsx
 !src/ArcPaths.tsx
 !src/Assets.tsx
+!src/AtlasCanvas.tsx
+!src/AtlasForms.tsx
+!src/AtlasList.tsx
 !src/AudioDialog.tsx
 !src/AudioHandoff.tsx
 !src/BackupAccess.tsx
@@ -488,6 +491,7 @@
 !src/api.ts
 !src/approval-impact.css
 !src/assets.css
+!src/atlasModel.ts
 !src/backup.css
 !src/bookmarkModel.ts
 !src/bookmarks.css
@@ -542,6 +546,7 @@
 !src/example.ts
 !src/find.css
 !src/findModel.ts
+!src/floorModel.ts
 !src/graph.css
 !src/grid.ts
 !src/groupMap.ts
@@ -707,6 +712,8 @@
 !tests/alternateReport.test.mjs
 !tests/alternates.spec.ts
 !tests/arcTimeline.spec.ts
+!tests/atlas.spec.ts
+!tests/atlasModel.test.mjs
 !tests/bookmarks.test.mjs
 !tests/breakdown.spec.ts
 !tests/breakdownEditor.spec.ts
@@ -747,6 +754,7 @@
 !tests/editions.test.mjs
 !tests/emphasis.spec.ts
 !tests/emphasis.test.mjs
+!tests/floorModel.test.mjs
 !tests/fountainOutline.spec.ts
 !tests/grid.test.mjs
 !tests/groupMap.test.mjs
@@ -766,6 +774,7 @@
 !tests/localization.test.mjs
 !tests/longScene.spec.ts
 !tests/managedStudio.spec.ts
+!tests/mapAssets.spec.ts
 !tests/merge.spec.ts
 !tests/mergeContext.test.mjs
 !tests/mergeModel.test.mjs

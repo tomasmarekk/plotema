@@ -1991,11 +1991,22 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         change={change}
                         go={go}
                         cast={showCast}
-                        location={showLocation}
+                        location={(id, floorId) => {
+                          if (floorId === undefined) return showLocation(id)
+                          findTarget({
+                            id,
+                            kind: "location",
+                            field: floorId ? "floorName" : "mapId",
+                            parentId: floorId || undefined,
+                            start: 0,
+                            end: 0,
+                          })
+                        }}
                       />
                     ) : page === "locations" ? (
                       <Locations
                         key={jumpTo?.serial}
+                        jump={found}
                         project={project}
                         change={change}
                         selected={location}

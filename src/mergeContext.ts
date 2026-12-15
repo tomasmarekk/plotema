@@ -1,4 +1,5 @@
 import { writingLabels } from "./writingWords.ts"
+import { markTypes as markKinds } from "./atlasModel.ts"
 import { toneKeys } from "./relationshipModel.ts"
 import { outcomeKeys } from "./objectiveModel.ts"
 import { knowledgeLabels } from "./knowledgeModel.ts"
@@ -13,6 +14,9 @@ import type {
   Choice,
   Emphasis,
   KnowledgeEvent,
+  MapLink,
+  MapMark,
+  MapPoint,
   ProductionTag,
   Project,
   ResponseVariant,
@@ -60,6 +64,8 @@ const collections: Record<string, Key> = {
   characters: "character",
   assets: "file",
   locations: "location",
+  floors: "atFloor",
+  mapMarks: "atMark",
   relationships: "castRelation",
   characterArcs: "castArc",
   points: "relTurn",
@@ -112,6 +118,12 @@ const trackLabels: Record<string, Key> = {
   note: "notes",
   $action: "wctEvent",
   $track: "wctTrack",
+}
+const mapFields: Record<string, Key> = {
+  label: "atMark",
+  link: "target",
+  points: "position",
+  $placement: "position",
 }
 const arcLabels: Record<string, Key> = {
   initial: "caStart",
@@ -202,6 +214,8 @@ const fields: Record<string, Key> = {
   castIds: "sceneCast",
   storylineIds: "storylines",
   locationId: "location",
+  floorId: "atFloor",
+  assetId: "image",
   sceneId: "arcLinked",
   pin: "position",
   assetIds: "assets",
@@ -266,6 +280,8 @@ const targets: Record<string, string> = {
   $scene: "scenes",
   $parent: "outline",
   locationId: "locations",
+  floorId: "floors",
+  assetId: "assets",
   storylineIds: "storylines",
   assetIds: "assets",
   mapId: "assets",
@@ -319,6 +335,9 @@ const clip = (value: string, limit = 180) => {
 const byId = <T extends { id: string }>(values: T[] = []) => new Map(values.map((value) => [value.id, value]))
 const point = (x: number, y: number) =>
   [x, y].map((n) => Math.round(n * 1_000_000) / 10_000 + "%").join(" × ")
+const planKey = (locationId: string, floorId?: string) =>
+  floorId ? "floors:" + floorId : "locations:" + locationId
+const coordinates = (points: MapPoint[]) => points.map(({ x, y }) => point(x, y)).join(" → ")
 const fingerprint = (hash: string) => (hash.length > 20 ? hash.slice(0, 12) + "…" + hash.slice(-6) : hash)
 type Position = { scene: Scene; index: number }
 type Path = ReturnType<typeof classify>
@@ -371,7 +390,9 @@ function classify(raw: string[]) {
 function version(project: Project, t: Translate) {
   const cast = byId(project.characters),
     assets = byId(project.assets),
-    locations = byId(project.locations)
+    locations = byId(project.locations),
+    floors = byId(project.floors),
+    marks = byId(project.mapMarks)
   const events = byId(project.events)
   const glossary = byId(project.glossary)
   const writingTerms = byId(project.writingTerms)
@@ -591,6 +612,10 @@ function version(project: Project, t: Translate) {
         return character(id)
       case "locations":
         return locations.get(id)?.name
+      case "floors":
+        return floors.get(id)?.name
+      case "mapMarks":
+        return marks.get(id)?.label
       case "assets":
         return assets.get(id)?.name
       case "characterArcs": {
@@ -689,7 +714,14 @@ function version(project: Project, t: Translate) {
       for (const scene of project.scenes) {
         const name = sceneTitle(scene.id)!
         media(scene.assetIds, name)
-        add("locations", scene.locationId, () => join(name, scene.pin && point(scene.pin.x, scene.pin.y)))
+        const placed = () =>
+          join(
+            name,
+            scene.floorId && floors.get(scene.floorId)?.name,
+            scene.pin && point(scene.pin.x, scene.pin.y),
+          )
+        add("locations", scene.locationId, placed)
+        add("floors", scene.floorId, placed)
         scene.castIds?.forEach((c) => add("characters", c, () => join(name, t("sceneCast"))))
         scene.shots?.forEach((shot, i) => {
           const label = () => join(name, t("seShot") + " " + (i + 1), shot.title)
@@ -765,6 +797,22 @@ function version(project: Project, t: Translate) {
         media(l.assetIds, l.name)
         add("assets", l.mapId, () => join(l.name, t("floorplan")))
       }
+      for (const floor of floors.values()) {
+        add("locations", floor.locationId, () => join(t("atFloor"), floor.name))
+        add("assets", floor.assetId, () => join(locations.get(floor.locationId)?.name, floor.name))
+      }
+      for (const mark of marks.values()) {
+        const caption = () =>
+          join(
+            t(markKinds[mark.kind]),
+            mark.label,
+            locations.get(mark.locationId)?.name,
+            mark.floorId && floors.get(mark.floorId)?.name,
+          )
+        add("locations", mark.locationId, caption)
+        add("floors", mark.floorId, caption)
+        if (mark.link) add(kinds[mark.link.kind], mark.link.target, caption)
+      }
       for (const a of arcs.values())
         for (const b of a.beats) add("scenes", b.sceneId, () => join(a.title, b.title))
       for (const e of entries.values()) {
@@ -789,6 +837,8 @@ function version(project: Project, t: Translate) {
     assets,
     variables,
     locations,
+    floors,
+    marks,
     entries,
     objectives,
     stages,
@@ -851,16 +901,31 @@ function relatedRows(versions: Version[], t: Translate) {
             add(goal.id, stage.id + ":" + locale.toLowerCase(), join(stage.title, locale, entry.text))
         }
       }
-    } else if (key === "$pins") {
+    } else if (key === "$pins" || key === "$file") {
+      function placement(locationId: string, floorId: string | undefined, row: string, value: string) {
+        if (key === "$pins") return add(planKey(locationId, floorId), row, value)
+        const floor = floorId ? v.floors.get(floorId) : undefined
+        const location = v.locations.get(locationId)
+        const image = floor ? floor.assetId : location?.mapId
+        if (image) add(image, row, join(location?.name, floor?.name, value))
+      }
       for (const { scene } of v.scenes.values())
         if (scene.locationId) {
           const pin = scene.pin
-          add(
+          placement(
             scene.locationId,
-            scene.id,
+            scene.floorId,
+            "scene:" + scene.id,
             join(v.reference("scenes", scene.id), pin ? point(pin.x, pin.y) : t("wtUnset")),
           )
         }
+      for (const mark of v.marks.values())
+        placement(
+          mark.locationId,
+          mark.floorId,
+          "mark:" + mark.id,
+          join(t(markKinds[mark.kind]), mark.label, coordinates(mark.points)),
+        )
     } else if (key === "responses") {
       for (const { variant, owner } of v.variants.values()) {
         add(
@@ -954,6 +1019,8 @@ function label(p: Path, t: Translate, v: Version): string {
     if (sub === "events" && !item) return t("knEvents")
   }
   if (area === "worldTracks" && !whole && Object.hasOwn(trackLabels, key)) return t(trackLabels[key])
+  if (area === "mapMarks" && !whole && Object.hasOwn(mapFields, key)) return t(mapFields[key])
+  if (area === "scenes" && sub === "$placement") return t("position")
   if (area === "storylines" && sub === "beats" && (inner === "payoff" || item === "$payoffs"))
     return t("ctTitle")
   if (area === "titlePage" && Object.hasOwn(titleKeys, key))
@@ -1072,6 +1139,19 @@ function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "bas
       : { ...base, title: t("outline"), order: -1 }
   }
   if (p.path.length === 1) return { ...base, title: v.project.title, subtitle: t("script"), order: -2 }
+  if (area === "floors" || area === "mapMarks") {
+    const mark = area === "mapMarks" ? v.marks.get(id) : undefined
+    const owner = mark?.locationId ?? v.floors.get(id)?.locationId
+    return {
+      ...base,
+      title: v.reference(area, id) ?? t(collections[area]),
+      subtitle: join(
+        mark ? t(markKinds[mark.kind]) : t(collections[area]),
+        owner && v.locations.get(owner)?.name,
+        mark && (mark.floorId ? v.floors.get(mark.floorId)?.name : t("atMain")),
+      ),
+    }
+  }
   if (area === "elements" || area === "breakdown") {
     const tag = area === "breakdown" ? v.tags.get(id) : undefined
     const element = v.elements.get(tag?.elementId ?? id)
@@ -1287,6 +1367,25 @@ function render(
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (area === "mapMarks") {
+      if (field === "link") {
+        const link = value as MapLink
+        return v.linkName(link.kind, link.target)
+      }
+      if (field === "kind") return t(markKinds[value as MapMark["kind"]])
+      if (field === "points" && Array.isArray(value)) return coordinates(value)
+    }
+    if (field === "$placement" && (area === "mapMarks" || area === "scenes")) {
+      const place = value as MapMark | Scene
+      if (!place.locationId) return t("none")
+      return join(
+        ref("locations", place.locationId),
+        place.floorId ? ref("floors", place.floorId) : t("atMain"),
+        "points" in place
+          ? join(t(markKinds[place.kind]), coordinates(place.points))
+          : place.pin && point(place.pin.x, place.pin.y),
+      )
+    }
     if (area === "worldTracks") {
       if (field === "blockId") return v.anchor(text(value))
       if (field === "assetId") return ref("assets", text(value))
@@ -1469,6 +1568,10 @@ function render(
         rows.push(join(t(trackLabels[name]), description))
         continue
       }
+      if (area === "mapMarks" && Object.hasOwn(mapFields, name)) {
+        rows.push(join(t(mapFields[name]), description))
+        continue
+      }
       const key =
         area === "responses" && Object.hasOwn(responseLabels, name)
           ? name === "cooldownMs" && field === "variants"
@@ -1511,12 +1614,15 @@ function render(
   if (key === "$file") {
     const file = value as Asset
     const hash = fingerprint(text(file.hash))
-    return join(file.name, file.mime, file.bytes != null ? file.bytes + " B" : "", hash)
+    const summary = join(file.name, file.mime, file.bytes != null ? file.bytes + " B" : "", hash)
+    const rows = related(key, id, v)
+    return [summary, rows && t("usage"), rows].filter(Boolean).join("\n")
   }
   if (key === "$pins" || key === "$values") {
     const entry = value as Record<string, unknown>
-    const content = key === "$pins" ? display(entry.mapId, "mapId") : display(entry.fields, "fields")
-    const rows = related(key, id, v)
+    const image = area === "floors" ? "assetId" : "mapId"
+    const content = key === "$pins" ? display(entry[image], image) : display(entry.fields, "fields")
+    const rows = related(key, key === "$pins" ? area + ":" + id : id, v)
     return [content || t("wtUnset"), rows && t("usage"), rows].filter(Boolean).join("\n")
   }
   if (
@@ -1568,6 +1674,8 @@ function assetFor(p: Path, value: unknown, v: Version) {
   if (p.area === "assets" && p.id !== "$order") return v.assets.get(p.id)
   if (p.area === "worldTracks" && p.sub === "states" && p.key === "assetId") return v.assets.get(text(value))
   if (p.key === "$pins" && p.area === "locations") return v.assets.get(v.locations.get(p.id)?.mapId ?? "")
+  if (p.area === "floors" && (p.key === "$pins" || p.key === "assetId" || p.key === "$references" || p.whole))
+    return v.assets.get(v.floors.get(p.id)?.assetId ?? "")
   if (p.key === "assetIds" && Array.isArray(value) && value.length === 1) return v.assets.get(value[0])
   if (p.key === "mapId" || p.key === "cover" || p.key === "portrait") return v.assets.get(text(value))
 }

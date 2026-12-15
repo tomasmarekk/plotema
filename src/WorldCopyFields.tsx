@@ -368,8 +368,9 @@ export function LocationFields({
   m,
   invalid,
   pins,
+  marks,
   change,
-}: Common & { m: Place; change: (next: Place) => void; pins: number }) {
+}: Common & { m: Place; change: (next: Place) => void; pins: number; marks: number }) {
   const t = useT()
   const a = books.source.locations.get(m.id)!,
     b = books.local.locations.get(m.targetId),
@@ -412,6 +413,11 @@ export function LocationFields({
         {pins > 0 && (
           <p className="wlib-warn">
             {t("wlibPins")} ({pins})
+          </p>
+        )}
+        {marks > 0 && (
+          <p className="wlib-warn">
+            {t("atMarks")} · {marks} · {t("atImageHint")}
           </p>
         )}
         {a.mapId && <p>{t("ccMedia")}</p>}

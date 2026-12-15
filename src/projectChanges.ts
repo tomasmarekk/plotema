@@ -7,6 +7,7 @@ import type { Key, Translate } from "./i18n"
 import type { Project, Scene, Variable } from "./model"
 import { types, valueLabel, variableIndex } from "./stateModel.ts"
 import { worldHistory } from "./worldHistory.ts"
+import { floorHistory } from "./floorModel.ts"
 import { lineKinds } from "./lineFields.ts"
 import { titleFields, titleKeys } from "./screenplaySetup.ts"
 import { dualLayout } from "./dualDialogue.ts"
@@ -103,6 +104,7 @@ export function projectChanges(a: Project, b: Project, t: Translate) {
   }
   for (const v of variables.values()) rows.push({ key: "removed", name: t("ruleVariable") + " · " + v.name })
   rows.push(...worldHistory(a, b, t))
+  rows.push(...floorHistory(a, b, t))
   const fields = new Map(a.lineFields?.map((field) => [field.id, field]))
   for (const field of b.lineFields ?? []) {
     const old = fields.get(field.id)

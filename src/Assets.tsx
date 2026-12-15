@@ -1,6 +1,7 @@
 import { useVisibleRecord } from "./useNavigation"
 import { useWorld } from "./WorldLinks"
 import { withoutWorldAsset } from "./worldModel"
+import { detachPlanAsset } from "./floorModel"
 import { unlinkAudio } from "./timing"
 import { useEffect, useState } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
@@ -227,7 +228,7 @@ export function AssetPicker({ project, ids, portrait, map, apply }: Props & Atta
 export function withoutAsset(p: Project, id: string): Project {
   const omit = (list?: string[]) => list?.filter((k) => k !== id)
   return {
-    ...withoutWorldAsset(p, id),
+    ...detachPlanAsset(withoutWorldAsset(p, id), id),
     assets: p.assets?.filter((a) => a.id !== id),
     characters: p.characters.map((c) =>
       !c.profile
@@ -241,11 +242,6 @@ export function withoutAsset(p: Project, id: string): Project {
             },
           },
     ),
-    locations: p.locations?.map((l) => ({
-      ...l,
-      assetIds: omit(l.assetIds),
-      mapId: l.mapId === id ? undefined : l.mapId,
-    })),
     scenes: p.scenes.map((s) => {
       let next = unlinkAudio(s, id)
       if (s.shots?.some((shot) => shot.panels.some((panel) => panel.imageId === id))) {
@@ -283,7 +279,8 @@ export function AssetLibrary({
   storyboard: (sceneId: string, shotId: string, panelId: string) => void
   go: (id: string) => void
   cast: (id: string) => void
-  location: (id: string) => void
+  // Missing floor follows the active scene, an empty ID opens the main map.
+  location: (id: string, floorId?: string) => void
 } & Props) {
   const t = useT()
   const { open: visit } = useWorld()
@@ -296,6 +293,7 @@ export function AssetLibrary({
   const [name, edit] = useState("")
   const patch = (patch: Partial<Asset>, key?: string) =>
     change({ ...project, assets: assets.map((v) => (v === a ? { ...v, ...patch } : v)) }, key)
+  const places = project.floors?.length ? new Map(project.locations?.map((l) => [l.id, l.name])) : undefined
   const links = a
     ? [
         ...project.characters
@@ -338,7 +336,18 @@ export function AssetLibrary({
         ) ?? []),
         ...(project.locations
           ?.filter((l) => l.assetIds?.includes(a.id) || l.mapId === a.id)
-          .map((l) => ({ name: l.name, run: () => location(l.id), type: t("location") })) ?? []),
+          .map((l) => ({
+            name: l.name,
+            run: () => location(l.id, l.mapId === a.id ? "" : undefined),
+            type: t("location"),
+          })) ?? []),
+        ...(project.floors
+          ?.filter((floor) => floor.assetId === a.id)
+          .map((floor) => ({
+            name: [places?.get(floor.locationId), floor.name].join(" · "),
+            run: () => location(floor.locationId, floor.id),
+            type: t("atFloor"),
+          })) ?? []),
       ]
     : []
   return (

@@ -5,6 +5,7 @@ import type {
   Character,
   Choice,
   Fact,
+  Floor,
   LineField,
   Location,
   Objective,
@@ -100,6 +101,7 @@ export type ReferenceContext = {
   template?: WorldTemplate
   lineFields?: LineField[]
   tags?: ProductionTag[]
+  floors?: Floor[]
   ordinal?: number
   calendarOrigin?: string
   truncated: boolean
@@ -340,6 +342,13 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       record = l
       link("asset", l.mapId)
       links("asset", l.assetIds)
+      const floors = p.floors?.filter((floor) => floor.locationId === id)
+      if (floors?.length) {
+        context.floors = floors
+        for (const floor of floors) link("asset", floor.assetId)
+      }
+      for (const mark of p.mapMarks ?? [])
+        if (mark.locationId === id && mark.link) link(mark.link.kind, mark.link.target)
       for (const s of p.scenes) if (s.locationId === id) link("scene", s)
       for (const e of p.events ?? []) if (e.locationId === id) link("event", e)
       worldLinks()
@@ -377,7 +386,11 @@ export function liveReference(p: Project, target: Target): ReferenceData {
           link("scene", s)
       for (const c of p.characters)
         if (c.profile?.portrait === id || c.profile?.assetIds?.includes(id)) link("character", c)
-      for (const l of p.locations ?? []) if (l.mapId === id || l.assetIds?.includes(id)) link("location", l)
+      const places = new Set(
+        p.floors?.filter((floor) => floor.assetId === id).map((floor) => floor.locationId),
+      )
+      for (const l of p.locations ?? [])
+        if (l.mapId === id || l.assetIds?.includes(id) || places.has(l.id)) link("location", l)
       for (const e of p.world?.entries ?? []) if (e.cover === id || e.assetIds.includes(id)) link("entry", e)
       for (const track of p.worldTracks ?? [])
         if (track.states.some((s) => s.assetId === id)) link("entry", track.entryId)
@@ -480,6 +493,10 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       }
       break
     }
+  }
+  if (record && (kind === "character" || kind === "scene" || kind === "location" || kind === "entry")) {
+    for (const mark of p.mapMarks ?? [])
+      if (mark.link?.kind === kind && mark.link.target === id) link("location", mark.locationId)
   }
   resolve("character", p.characters)
   resolve("location", p.locations)

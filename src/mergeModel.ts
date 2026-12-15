@@ -1,4 +1,4 @@
-import type { Choice, ChoiceLogic, Emphasis, Panel, Project, Shot } from "./model"
+import type { Choice, ChoiceLogic, Emphasis, MapMark, Panel, Project, Scene, Shot } from "./model"
 import { sameEmphasis } from "./emphasis.ts"
 import { samePrior } from "./priorChoices.ts"
 
@@ -89,6 +89,15 @@ const isObject = (value: unknown): value is RecordValue =>
   !!value && typeof value === "object" && !Array.isArray(value)
 const keyed = (items: unknown[]): items is { id: string }[] =>
   items.every((item) => isObject(item) && typeof item.id === "string")
+
+// Keep coordinates together with the map they describe. Normalize missing
+// floor IDs and key order so persisted and in-memory placements compare alike.
+function placement(item: Scene | MapMark) {
+  const place = { locationId: item.locationId || undefined, floorId: item.floorId || undefined }
+  if ("points" in item)
+    return { ...place, kind: item.kind, points: item.points.map(({ x, y }) => ({ x, y })) }
+  return { ...place, pin: item.pin && { x: item.pin.x, y: item.pin.y } }
+}
 
 function sameLogic(a?: ChoiceLogic, b?: ChoiceLogic) {
   if (!a || !b) return a === b
@@ -193,6 +202,11 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    if (path.length === 3 && path[0] === "mapMarks" && path[2] === "link") {
+      if (isObject(a) && isObject(b) && a.kind === b.kind && a.target === b.target) return
+      add(path, a ?? null, b ?? null, "value")
+      return
+    }
     if (path[0] === "responses" && path[2] === "variants" && path[4] === "logic") {
       if (!sameLogic(a as ChoiceLogic | undefined, b as ChoiceLogic | undefined))
         add(path, a ?? null, b ?? null, "value")
@@ -395,6 +409,12 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     if (isObject(a) || isObject(b)) {
       const left = isObject(a) ? a : {}
       const right = isObject(b) ? b : {}
+      const placed = path.length === 2 && (path[0] === "scenes" || path[0] === "mapMarks")
+      if (placed) {
+        const from = placement(a as Scene | MapMark)
+        const to = placement(b as Scene | MapMark)
+        if (JSON.stringify(from) !== JSON.stringify(to)) add([...path, "$placement"], from, to, "value")
+      }
       // Formatted paragraphs resolve as a single unit. An absent list of
       // spans and an explicitly empty one both represent plain text.
       const block = path.length === 4 && path[0] === "scenes" && path[2] === "blocks"
@@ -411,6 +431,7 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       }
       for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
         if (!path.length && (key === "revision" || key === "updatedAt")) continue
+        if (placed && ["locationId", "floorId", "pin", "kind", "points"].includes(key)) continue
         if ((block && key === "emphasis") || (styled && key === "text")) continue
         compare(
           Object.hasOwn(left, key) ? left[key] : undefined,

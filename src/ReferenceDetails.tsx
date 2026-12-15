@@ -257,7 +257,33 @@ export function ReferenceDetails(props: Props) {
             {fact("synopsis", d.record.summary)}
           </>
         )
-      case "location":
+      case "location": {
+        const floors = ctx.floors ?? []
+        for (const floor of floors)
+          if (floor.assetId) listed.add(address({ kind: "asset", targetId: floor.assetId }))
+        return (
+          <>
+            {fact("description", d.record.description)}
+            {!!floors.length && (
+              <section>
+                <h3>{t("atFloors")}</h3>
+                <Windowed items={floors} size={12} label={t("atFloors")}>
+                  {(floor) => {
+                    const file = floor.assetId && name("asset", floor.assetId)
+                    return floor.assetId && file ? (
+                      button({ kind: "asset", targetId: floor.assetId }, floor.name, file, floor.id)
+                    ) : (
+                      <p dir="auto" key={floor.id}>
+                        {floor.name}
+                      </p>
+                    )
+                  }}
+                </Windowed>
+              </section>
+            )}
+          </>
+        )
+      }
       case "beat":
         return fact("description", d.record.description)
       case "storyline":
@@ -462,6 +488,7 @@ export function ReferenceDetails(props: Props) {
   const media = ctx.assets.filter(
     (a) =>
       a.id !== cover &&
+      !listed.has(address({ kind: "asset", targetId: a.id })) &&
       (d.kind !== "asset" || a.id !== d.record.id) &&
       (d.kind !== "character" || a.id !== d.record.profile?.portrait),
   )

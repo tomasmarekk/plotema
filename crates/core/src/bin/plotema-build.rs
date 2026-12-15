@@ -1,8 +1,10 @@
 //! Offline compiler for checked-in snapshots and automated builds.
+mod common;
+
 use serde_json::{Value, json};
 use std::env;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -16,23 +18,6 @@ and choice text in the source language, and excludes audio references.
 Otherwise the report goes to stderr and the exact package bytes go to
 stdout or to a new file. Existing files are never replaced.
 Exit codes: 0 success, 1 blocked by delivery checks, 2 invalid input or I/O error.";
-
-fn read_json(reader: impl Read, limit: u64) -> Result<Value, String> {
-    let mut buffer = Vec::new();
-    reader
-        .take(limit + 1)
-        .read_to_end(&mut buffer)
-        .map_err(|e| e.to_string())?;
-    if buffer.len() as u64 > limit {
-        return Err("Input exceeds the size limit".into());
-    }
-    serde_json::from_slice(buffer.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&buffer))
-        .map_err(|e| format!("Invalid JSON at line {}, column {}", e.line(), e.column()))
-}
-
-fn open(path: &Path) -> Result<File, String> {
-    File::open(path).map_err(|e| e.to_string())
-}
 
 fn output(path: Option<PathBuf>, data: &str) -> io::Result<()> {
     if let Some(path) = path {
@@ -81,20 +66,9 @@ fn run() -> Result<bool, String> {
             _ => return Err(HELP.into()),
         }
     }
-    let limit = 190 * 1024 * 1024;
-    let mut project = if source == "-" {
-        read_json(io::stdin().lock(), limit)?
-    } else {
-        read_json(open(Path::new(&source))?, limit)?
-    };
-    if project["format"] == "plotema-1" {
-        if !project["project"].is_object() {
-            return Err("Missing portable project".into());
-        }
-        project = project["project"].take();
-    }
+    let project = common::project(Path::new(&source))?;
     let options = if let Some(path) = settings {
-        read_json(open(&path)?, 65_536)?
+        common::file(&path, 65_536)?
     } else {
         json!({"startSceneId":"","reachableOnly":true,"directions":false,"audio":false,
           "locales":[],"requireFinal":true,"allowFallback":false})

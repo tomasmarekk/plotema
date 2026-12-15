@@ -1,7 +1,7 @@
 use crate::{
     Caller, Error, Result, access, assets, editions, history, line_history,
     model::{MAX_BYTES, Project},
-    project_media, recording, reviews, views,
+    project_media, recording, reviews, story_tests, views,
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -62,6 +62,7 @@ impl Store {
         line_history::init(&db)?;
         reviews::init(&db)?;
         views::init(&db)?;
+        story_tests::init(&db)?;
         recording::init(&db)?;
         access::init(&db)?;
         project_media::init(&db)?;

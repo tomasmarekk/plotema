@@ -1,0 +1,455 @@
+//! Project-level regression cases. Only explicit captures replace expectations.
+//! Both the project head and each edited case must still match the caller's view.
+use crate::{
+    Caller,
+    Error::{Conflict, Corrupt, Invalid, NotFound},
+    Project, Result, Store,
+    graph::regression::{self, Baseline, Route},
+    model::check_id,
+    parse,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use uuid::Uuid;
+
+const FORMAT: &str = "plotema-tests-1";
+const MAX_CASES: usize = 128;
+const MAX_SUITE: usize = 16 * 1024 * 1024;
+
+pub(super) fn handles(action: &str) -> bool {
+    matches!(
+        action,
+        "storyTestList"
+            | "storyTestSave"
+            | "storyTestUpdate"
+            | "storyTestDelete"
+            | "storyTestRun"
+            | "storyTestExport"
+            | "storyTestSuggest"
+    )
+}
+
+pub(super) fn init(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS story_tests (
+            project_id TEXT NOT NULL,
+            test_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            version INTEGER NOT NULL CHECK(version > 0),
+            author TEXT NOT NULL,
+            notes TEXT NOT NULL,
+            entry TEXT NOT NULL,
+            steps INTEGER NOT NULL,
+            observations INTEGER NOT NULL,
+            PRIMARY KEY(project_id,test_id),
+            FOREIGN KEY(project_id,revision) REFERENCES revisions(id,revision)
+        );",
+    )?;
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Suite {
+    format: String,
+    project_id: String,
+    revision: i64,
+    tests: Vec<Entry>,
+}
+
+// This is the entire public export surface. Workspace notes and account
+// identity stay in separate columns and never enter a portable suite.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Entry {
+    test_id: String,
+    name: String,
+    revision: i64,
+    baseline: Baseline,
+}
+
+struct Case {
+    entry: Entry,
+    version: i64,
+    author: String,
+    notes: String,
+}
+
+impl Case {
+    fn summary(&self) -> Value {
+        let e = &self.entry;
+        json!({
+            "testId":e.test_id, "version":self.version, "name":e.name, "notes":self.notes,
+            "author":self.author, "revision":e.revision, "route":e.baseline.route(),
+            "scenes":e.baseline.scenes(), "status":e.baseline.status()
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Save {
+    name: String,
+    notes: String,
+    route: Route,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Update {
+    test_id: String,
+    version: i64,
+    name: String,
+    notes: String,
+    recapture: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Key {
+    test_id: String,
+    version: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    tests: Vec<Key>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Suggest {
+    scene_id: String,
+    choice_id: Option<String>,
+}
+
+fn named<T: DeserializeOwned + Serialize>(value: Value) -> Result<T> {
+    let parsed = T::deserialize(&value).map_err(|_| Invalid("Malformed story test"))?;
+    if json!(parsed) != value {
+        return Err(Invalid("Expected named story test fields"));
+    }
+    Ok(parsed)
+}
+
+fn check_name(name: &str) -> Result<()> {
+    if name.trim().is_empty() || name.chars().count() > 120 || name.contains(char::is_control) {
+        return Err(Invalid("A test name needs 1–120 characters on one line"));
+    }
+    Ok(())
+}
+
+fn metadata(name: String, notes: String) -> Result<(String, String)> {
+    let name = name.trim().to_owned();
+    check_name(&name)?;
+    if notes.chars().count() > 2000
+        || notes
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
+    {
+        return Err(Invalid("Expected test notes up to 2000 characters"));
+    }
+    Ok((name, notes))
+}
+
+fn author(caller: Caller<'_>) -> String {
+    match caller {
+        Caller::Desktop => "Desktop".into(),
+        Caller::Shared => "Shared workspace".into(),
+        Caller::Named(account) | Caller::Managed(account) => account.display_name.clone(),
+    }
+}
+
+fn check_budget(count: usize, steps: usize, observations: usize, bytes: usize) -> Result<()> {
+    // Reserve room for the format, project ID, revision and array separators.
+    if count > MAX_CASES || steps > 100_000 || observations > 1_000_000 || bytes > MAX_SUITE - 512 {
+        return Err(Invalid(
+            "Story test suite exceeds its case, step or size limit",
+        ));
+    }
+    Ok(())
+}
+
+fn write(db: &Connection, id: &str, case: Case) -> Result<Value> {
+    let entry = &case.entry;
+    let baseline = &entry.baseline;
+    baseline.validate()?;
+    let encoded = serde_json::to_string(entry).map_err(|_| Corrupt)?;
+    let (n, steps, observed, bytes): (u32, u32, u32, u32) = db.query_row(
+        "SELECT count(*), coalesce(sum(steps),0), coalesce(sum(observations),0),
+                coalesce(sum(length(CAST(entry AS BLOB))),0)
+         FROM story_tests WHERE project_id=?1 AND test_id<>?2",
+        params![id, entry.test_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    check_budget(
+        n as usize + 1,
+        steps as usize + baseline.route().path.len(),
+        observed as usize + baseline.observations(),
+        bytes as usize + encoded.len(),
+    )?;
+    let changed = db.execute(
+        "INSERT INTO story_tests(project_id,test_id,revision,version,author,notes,entry,steps,observations)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+         ON CONFLICT(project_id,test_id) DO UPDATE SET revision=excluded.revision,
+            version=excluded.version,author=excluded.author,notes=excluded.notes,
+            entry=excluded.entry,steps=excluded.steps,observations=excluded.observations
+         WHERE story_tests.version=excluded.version-1",
+        params![
+            id, entry.test_id, entry.revision, case.version, case.author,
+            case.notes, encoded, baseline.route().path.len() as i64,
+            baseline.observations() as i64,
+        ],
+    )?;
+    if changed != 1 {
+        return Err(Conflict);
+    }
+    Ok(case.summary())
+}
+
+fn row(row: &rusqlite::Row<'_>) -> Result<Case> {
+    let id: String = row.get(0)?;
+    let revision: i64 = row.get(1)?;
+    let data: String = row.get(5)?;
+    let entry: Entry = serde_json::from_str(&data).map_err(|_| Corrupt)?;
+    if entry.test_id != id || entry.revision != revision {
+        return Err(Corrupt);
+    }
+    entry.baseline.validate().map_err(|_| Corrupt)?;
+    Ok(Case {
+        entry,
+        version: row.get(2)?,
+        author: row.get(3)?,
+        notes: row.get(4)?,
+    })
+}
+
+const CASES: &str =
+    "SELECT test_id,revision,version,author,notes,entry FROM story_tests WHERE project_id=?1";
+
+fn list(db: &Connection, id: &str) -> Result<Value> {
+    let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY rowid DESC"))?;
+    let mut cursor = statement.query([id])?;
+    let mut out = Vec::new();
+    while let Some(record) = cursor.next()? {
+        out.push(row(record)?.summary())
+    }
+    Ok(Value::Array(out))
+}
+
+fn checked_key(key: &Key) -> Result<()> {
+    check_id(&mut HashSet::new(), &key.test_id)?;
+    if !(1..i64::MAX).contains(&key.version) {
+        return Err(Invalid("Expected a positive story test version"));
+    }
+    Ok(())
+}
+
+fn lookup(db: &Connection, id: &str, key: &Key) -> Result<Case> {
+    checked_key(key)?;
+    let mut query = db.prepare_cached(&format!("{CASES} AND test_id=?2 AND version=?3"))?;
+    let mut rows = query.query(params![id, key.test_id, key.version])?;
+    row(rows.next()?.ok_or(Conflict)?)
+}
+
+fn select(db: &Connection, id: &str, selection: Selection) -> Result<Vec<Entry>> {
+    if !(1..=MAX_CASES).contains(&selection.tests.len()) {
+        return Err(Invalid("Select 1–128 story tests"));
+    }
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for key in &selection.tests {
+        if !seen.insert(&key.test_id) {
+            return Err(Invalid("Duplicate story test ID"));
+        }
+        entries.push(lookup(db, id, key)?.entry);
+    }
+    Ok(entries)
+}
+
+impl Store {
+    pub(super) fn story_tests(
+        &self,
+        action: &str,
+        mut payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let fields = payload
+            .as_object_mut()
+            .ok_or(Invalid("Expected a story test request"))?;
+        let Some(Value::String(id)) = fields.remove("id") else {
+            return Err(Invalid("Missing project ID"));
+        };
+        let revision = fields
+            .remove("revision")
+            .and_then(|v| v.as_i64())
+            .filter(|n| *n > 0)
+            .ok_or(Invalid("Expected a saved revision"))?;
+        let db = &self.0;
+        let head: i64 = db
+            .query_row(
+                "SELECT revision FROM projects WHERE id=?1 AND archived=0",
+                [&id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(NotFound)?;
+        if head != revision {
+            return Err(Conflict);
+        }
+        let snapshot = || self.snapshot(&id, None, true);
+        match action {
+            "storyTestList" if fields.is_empty() => list(db, &id),
+            "storyTestSave" => {
+                let Save { name, notes, route } = named(payload)?;
+                let (name, notes) = metadata(name, notes)?;
+                let baseline = regression::capture(&snapshot()?, route)?;
+                let entry = Entry {
+                    test_id: Uuid::new_v4().to_string(),
+                    name,
+                    revision,
+                    baseline,
+                };
+                write(
+                    db,
+                    &id,
+                    Case {
+                        entry,
+                        version: 1,
+                        author: author(caller),
+                        notes,
+                    },
+                )
+            }
+            "storyTestUpdate" => {
+                let Update {
+                    test_id,
+                    version,
+                    name,
+                    notes,
+                    recapture,
+                } = parse(payload)?;
+                let mut case = lookup(db, &id, &Key { test_id, version })?;
+                (case.entry.name, case.notes) = metadata(name, notes)?;
+                if recapture {
+                    case.entry.baseline =
+                        regression::capture(&snapshot()?, case.entry.baseline.route().clone())?;
+                    case.entry.revision = revision;
+                    case.author = author(caller);
+                }
+                case.version += 1;
+                write(db, &id, case)
+            }
+            "storyTestDelete" => {
+                let key: Key = parse(payload)?;
+                checked_key(&key)?;
+                let changed = db.execute(
+                    "DELETE FROM story_tests WHERE project_id=?1 AND test_id=?2 AND version=?3",
+                    params![id, key.test_id, key.version],
+                )?;
+                if changed != 1 {
+                    return Err(Conflict);
+                }
+                Ok(Value::Null)
+            }
+            "storyTestRun" => {
+                let tests = select(db, &id, named(payload)?)?;
+                run(&snapshot()?, &tests, false)
+            }
+            "storyTestExport" => {
+                let tests = select(db, &id, named(payload)?)?;
+                let data = serde_json::to_string(&Suite {
+                    format: FORMAT.into(),
+                    project_id: id,
+                    revision,
+                    tests,
+                })
+                .map_err(|_| Corrupt)?;
+                if data.len() > MAX_SUITE {
+                    return Err(Corrupt);
+                }
+                Ok(Value::String(data))
+            }
+            "storyTestSuggest" => {
+                let Suggest {
+                    scene_id,
+                    choice_id,
+                } = parse(payload)?;
+                regression::suggest(&snapshot()?, &scene_id, choice_id.as_deref())
+            }
+            _ => Err(Invalid("Invalid story test request")),
+        }
+    }
+}
+
+fn run(project: &Project, tests: &[Entry], offline: bool) -> Result<Value> {
+    let baselines = tests.iter().map(|t| &t.baseline).collect::<Vec<_>>();
+    let mut report = regression::replay(project, &baselines)?;
+    let results = report["results"]
+        .as_array_mut()
+        .filter(|v| v.len() == tests.len())
+        .ok_or(Corrupt)?;
+    let mut passed = 0;
+    for (row, test) in results.iter_mut().zip(tests) {
+        row["testId"] = json!(test.test_id);
+        if offline {
+            row["name"] = json!(test.name);
+            if row["passed"].as_bool().ok_or(Corrupt)? {
+                passed += 1
+            }
+        }
+    }
+    if offline {
+        let choices = project
+            .scenes
+            .iter()
+            .map(|s| s.choices.len())
+            .sum::<usize>();
+        let coverage = |key: &str| {
+            report["coverage"][key]
+                .as_array()
+                .map(Vec::len)
+                .ok_or(Corrupt)
+        };
+        report["coverageTotals"] = json!({"scenes":project.scenes.len(),"choices":choices,"visited":coverage("scenes")?,
+            "taken":coverage("taken")?,"allowed":coverage("allowed")?,"denied":coverage("denied")?});
+        report["projectId"] = json!(project.id);
+        report["revision"] = json!(project.revision);
+        report["total"] = json!(tests.len());
+        report["passed"] = json!(passed);
+        report["failed"] = json!(tests.len() - passed);
+    }
+    Ok(report)
+}
+
+/// Replay an exported suite against an editable project without a workspace.
+/// A newer revision may legitimately remove a recorded scene or a choice.
+pub fn run_story_tests(project: Value, suite: Value) -> Result<Value> {
+    let project: Project = parse(project)?;
+    project.validate()?;
+    let suite: Suite = named(suite)?;
+    if suite.format != FORMAT
+        || suite.project_id != project.id
+        || suite.revision < 1
+        || !(1..=MAX_CASES).contains(&suite.tests.len())
+    {
+        return Err(Invalid("Expected a story test suite for this project"));
+    }
+    let mut ids = HashSet::new();
+    let (mut steps, mut observed, mut bytes) = (0, 0, 0);
+    for entry in &suite.tests {
+        check_id(&mut ids, &entry.test_id)?;
+        check_name(&entry.name)?;
+        if !(1..=suite.revision).contains(&entry.revision) {
+            return Err(Invalid("Invalid baseline revision"));
+        }
+        entry.baseline.validate()?;
+        steps += entry.baseline.route().path.len();
+        observed += entry.baseline.observations();
+        bytes += serde_json::to_vec(entry).map_err(|_| Corrupt)?.len();
+        check_budget(suite.tests.len(), steps, observed, bytes)?;
+    }
+    run(&project, &suite.tests, true)
+}

@@ -23,6 +23,7 @@ mod reviews;
 mod runtime;
 mod screenplay;
 mod storage;
+mod story_tests;
 mod timing;
 mod views;
 mod world;
@@ -35,6 +36,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use storage::Commit;
 pub use storage::Store;
+pub use story_tests::run_story_tests;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -179,6 +181,9 @@ impl Store {
             | "editionCreate"
             | "viewSave"
             | "viewDelete"
+            | "storyTestSave"
+            | "storyTestUpdate"
+            | "storyTestDelete"
             | "putAsset"
             | "reviewCreate"
             | "reviewReply"
@@ -211,6 +216,7 @@ impl Store {
             "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
             action if recording::handles(action) => self.recording(action, payload, caller),
             action if editions::handles(action) => self.editions(action, payload, caller),
+            action if story_tests::handles(action) => self.story_tests(action, payload, caller),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

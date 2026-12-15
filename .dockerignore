@@ -13,7 +13,9 @@
 !crates/core/src/access.rs
 !crates/core/src/assets.rs
 !crates/core/src/bible.rs
+!crates/core/src/bin/common/mod.rs
 !crates/core/src/bin/plotema-build.rs
+!crates/core/src/bin/plotema-test.rs
 !crates/core/src/calendar.rs
 !crates/core/src/chronology.rs
 !crates/core/src/chronology/conflicts.rs
@@ -22,6 +24,10 @@
 !crates/core/src/editions/presentation.rs
 !crates/core/src/editions/sheet.rs
 !crates/core/src/graph.rs
+!crates/core/src/graph/regression.rs
+!crates/core/src/graph/regression/compare.rs
+!crates/core/src/graph/regression/tests.rs
+!crates/core/src/graph/regression/validate.rs
 !crates/core/src/history.rs
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fountain.rs
@@ -55,6 +61,7 @@
 !crates/core/src/runtime/catalog.rs
 !crates/core/src/screenplay.rs
 !crates/core/src/storage.rs
+!crates/core/src/story_tests.rs
 !crates/core/src/timing.rs
 !crates/core/src/views.rs
 !crates/core/src/world.rs
@@ -78,6 +85,7 @@
 !crates/core/tests/reviews.rs
 !crates/core/tests/runtime.rs
 !crates/core/tests/screenplay.rs
+!crates/core/tests/story_tests.rs
 !crates/core/tests/timing.rs
 !crates/core/tests/translations.rs
 !crates/core/tests/views.rs

@@ -1,3 +1,5 @@
+pub(crate) mod regression;
+
 use crate::{
     Error::Invalid,
     Result,
@@ -392,6 +394,44 @@ impl Routes<'_> {
     }
 }
 
+// Diagnostics and suggested test paths use the same search limits. Count
+// failed guards as work and charge state width even for a repeated visit.
+struct SearchBudget {
+    transitions: usize,
+    copies: usize,
+}
+
+impl SearchBudget {
+    fn new() -> Self {
+        Self {
+            transitions: 250_000,
+            copies: 2_000_000,
+        }
+    }
+
+    fn follow<'a>(
+        &mut self,
+        link: &Link<'a>,
+        current: &State<'a>,
+        states: usize,
+    ) -> std::result::Result<Option<State<'a>>, ()> {
+        self.transitions = self.transitions.checked_sub(1).ok_or(())?;
+        if !link.allowed(current) {
+            return Ok(None);
+        }
+        if self.copies < current.width() || states >= MAX_STATES {
+            return Err(());
+        }
+        let mut next = current.clone();
+        link.apply(&mut next, |_, _, _| {});
+        self.copies = self
+            .copies
+            .checked_sub(current.width().max(next.width()))
+            .ok_or(())?;
+        Ok(Some(next))
+    }
+}
+
 pub fn analyze(project: &Project) -> Value {
     let graph = Graph::for_analysis(project);
     let mut issues = Vec::new();
@@ -418,32 +458,19 @@ pub fn analyze(project: &Project) -> Value {
         arrivals: vec![Arrival::Published(0)],
         slots: Vec::new(),
     };
-    let mut transitions = 250_000usize;
-    let mut copies = 2_000_000usize;
+    let mut budget = SearchBudget::new();
     let mut cursor = 0;
     'explore: while cursor < states.len() {
         let (source, current) = states[cursor].clone();
         let scene = &project.scenes[source];
         let mut entered = false;
         for choice in &scene.choices {
-            if transitions == 0 {
-                break 'explore;
-            }
-            transitions -= 1;
             let link = &graph.links[choice.id.as_str()];
-            if !link.allowed(&current) {
-                continue;
-            }
-            if copies < current.width() || states.len() >= MAX_STATES {
-                break 'explore;
-            }
-            let mut next = current.clone();
-            link.apply(&mut next, |_, _, _| {});
-            let cost = current.width().max(next.width());
-            if copies < cost {
-                break 'explore;
-            }
-            copies -= cost;
+            let next = match budget.follow(link, &current, states.len()) {
+                Ok(Some(next)) => next,
+                Ok(None) => continue,
+                Err(()) => break 'explore,
+            };
             entered = true;
             available.insert(&choice.id);
             let state = (link.target, next);

@@ -100,6 +100,7 @@
 !crates/core/src/model.rs
 !crates/core/src/objectives.rs
 !crates/core/src/office_package.rs
+!crates/core/src/office_reader.rs
 !crates/core/src/packet.rs
 !crates/core/src/pagination.rs
 !crates/core/src/pagination/body.rs

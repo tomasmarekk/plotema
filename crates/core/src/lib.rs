@@ -30,6 +30,7 @@ mod merge;
 mod model;
 mod objectives;
 mod office_package;
+mod office_reader;
 mod packet;
 mod pagination;
 mod pdf;

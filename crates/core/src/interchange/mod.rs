@@ -140,6 +140,7 @@ impl Script {
                 condition: String::new(),
                 effect: String::new(),
                 logic: None,
+                translations: None,
             });
         }
         let title = if heading.trim().is_empty() {

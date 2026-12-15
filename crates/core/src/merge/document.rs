@@ -110,18 +110,19 @@ impl Doc {
             for area in ["blocks", "choices"] {
                 for mut row in take_list(&mut scene, area) {
                     row["$scene"] = json!(scene_id);
-                    if area == "blocks" {
-                        let id = row["id"].as_str().unwrap().to_owned();
-                        if let Some(translations) = row
-                            .pointer_mut("/meta/translations")
-                            .and_then(Value::as_object_mut)
-                        {
-                            for (name, target) in std::mem::take(translations) {
-                                let key = locale_keys
-                                    .entry((id.clone(), name.to_ascii_lowercase()))
-                                    .or_insert(name);
-                                translations.insert(key.clone(), target);
-                            }
+                    let path = if area == "blocks" {
+                        "/meta/translations"
+                    } else {
+                        "/translations"
+                    };
+                    let id = row["id"].as_str().unwrap().to_owned();
+                    if let Some(translations) = row.pointer_mut(path).and_then(Value::as_object_mut)
+                    {
+                        for (name, target) in std::mem::take(translations) {
+                            let key = locale_keys
+                                .entry((id.clone(), name.to_ascii_lowercase()))
+                                .or_insert(name);
+                            translations.insert(key.clone(), target);
                         }
                     }
                     doc.insert(area, &scene_id, row)?;

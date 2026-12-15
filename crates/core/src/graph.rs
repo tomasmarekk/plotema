@@ -24,6 +24,10 @@ enum Rule {
     Flag(usize, bool),
 }
 
+pub(super) fn valid_flag(input: &str) -> bool {
+    !matches!(Rule::parse(input, &mut HashMap::new()), Rule::Invalid)
+}
+
 impl Rule {
     fn parse<'a>(input: &'a str, names: &mut HashMap<&'a str, usize>) -> Self {
         let input = input.trim();

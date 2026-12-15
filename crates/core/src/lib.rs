@@ -20,6 +20,7 @@ mod project_media;
 mod recording;
 mod report;
 mod reviews;
+mod runtime;
 mod screenplay;
 mod storage;
 mod timing;
@@ -89,6 +90,12 @@ impl Error {
 }
 
 type Result<T> = std::result::Result<T, Error>;
+
+/// Compile a project snapshot without opening a workspace. Referenced audio
+/// is identified by its content hash, never read from local storage.
+pub fn build_runtime(payload: Value) -> Result<Value> {
+    runtime::build(parse(payload)?)
+}
 
 // Only managed callers participate in ownership and media grants. Attribution
 // also applies to workspace-wide accounts, without changing their permissions.
@@ -268,6 +275,8 @@ impl Store {
             "chronology" => chronology::analyze(parse(payload)?),
             "eventShift" => chronology::shift(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),
+            "runtimeBuild" => build_runtime(payload),
+            "runtimePlay" => runtime::play(parse(payload)?),
             "subtitles" => timing::subtitles(parse(payload)?).map(Value::String),
             "save" | "validate" | "analyze" | "play" | "export" => {
                 let Work {

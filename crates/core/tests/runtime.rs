@@ -1,0 +1,565 @@
+use plotema_core::{Account, Role, Store, build_runtime};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+fn project() -> Value {
+    json!({
+        "id":"p","revision":0,"updatedAt":0,"title":"Signals","startSceneId":"dock",
+        "titlePage":{"contact":"PRIVATE contact","notes":"PRIVATE note"},
+        "characters":[
+            {"id":"a","name":"Ari","color":"#fedcba","description":"PRIVATE biography","profile":{"actor":"PRIVATE performer"}},
+            {"id":"b","name":"Bo","color":"#fedcba","description":""},
+            {"id":"unused","name":"PRIVATE extra","color":"#fedcba","description":""}
+        ],
+        "variables":[
+            {"id":"n","name":"Count","description":"PRIVATE count","kind":"number","initial":1,"min":0,"max":5},
+            {"id":"v","name":"Seen","description":"PRIVATE switch","kind":"switch","initial":0},
+            {"id":"m","name":"Mood","description":"PRIVATE enum","kind":"enum","initial":0,"options":["Cold","Warm"]}
+        ],
+        "scenes":[
+            {"id":"outside","title":"PRIVATE isolated","heading":"","synopsis":"","notes":"","status":"draft",
+             "blocks":[{"id":"secret","kind":"dialogue","text":"PRIVATE text","speaker":"unused"}],"choices":[]},
+            {"id":"dock","title":"Departure","heading":"PRIVATE heading","synopsis":"PRIVATE plot","notes":"PRIVATE notes",
+             "status":"draft","blocks":[
+                {"id":"action","kind":"action","speaker":"","text":"Stage direction","timing":{"durationMs":1250,"gapMs":500},
+                 "meta":{"translations":{"Pt-BR":{"text":"Action translation","status":"final"}}}},
+                {"id":"line","kind":"dialogue","speaker":"a","text":"Ready?","timing":{"durationMs":3250,"gapMs":-250},
+                 "meta":{"listener":"b","direction":"PRIVATE direction","assignee":"PRIVATE name","voice":"pickup",
+                    "translations":{"PT-br":{"text":"Target","status":"final"},"fr":{"text":"PRIVATE draft","status":"review"}}}},
+                {"id":"aside","kind":"parenthetical","speaker":"","text":"(quietly)"},
+                {"id":"cut","kind":"transition","speaker":"","text":"CUT TO:"}
+             ],
+             "choices":[
+                {"id":"stay","target":"dock","label":"Stay","condition":" !away ","effect":" visited ",
+                  "translations":{"pt-BR":{"text":"Remain","status":"final"},"fr":{"text":"Stay translation","status":"final"}},
+                  "logic":{"mode":"all","tests":[],"effects":[
+                    {"variable":"n","op":"add","value":3},{"variable":"v","op":"toggle","value":0},
+                    {"variable":"m","op":"set","value":1}]}},
+                {"id":"leave","target":"end","label":"Leave","condition":"visited","effect":"!visited",
+                  "translations":{"pt-br":{"text":"PRIVATE pending choice","status":"draft"}},
+                  "logic":{"mode":"any","tests":[{"variable":"n","op":"ge","value":5},
+                     {"variable":"m","op":"eq","value":1}],"effects":[]}},
+                {"id":"alternate","target":"stop","label":"","condition":"","effect":"",
+                   "translations":{"pt-br":{"text":"PRIVATE blank","status":"final"}}}
+             ]},
+            {"id":"end","title":"End","heading":"","synopsis":"","notes":"","status":"final","blocks":[],"choices":[]},
+            {"id":"stop","title":"Stop","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],
+             "choices":[{"id":"return","target":"dock","label":"","condition":"away","effect":""}]}
+        ]
+    })
+}
+
+fn options() -> Value {
+    json!({"startSceneId":"","reachableOnly":true,"audio":false,"directions":false,
+           "locales":["pt-BR","FR"],"allowFallback":true,"requireFinal":true})
+}
+
+fn call(db: &mut Store, action: &str, payload: Value) -> Value {
+    db.call(action, payload)
+        .unwrap_or_else(|e| panic!("{action}: {e}"))
+}
+
+fn invalid(db: &mut Store, action: &str, payload: Value) {
+    assert_eq!(db.call(action, payload).unwrap_err().code(), "invalid");
+}
+
+fn package(result: &Value) -> Value {
+    serde_json::from_str(result["content"].as_str().unwrap()).unwrap()
+}
+
+fn build(p: &Value, opts: &Value) -> Value {
+    build_runtime(json!({"project":p,"options":opts,"emit":true})).unwrap()
+}
+
+#[test]
+fn package_is_deterministic_private_and_matches_the_report_and_cli_boundary() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = project();
+    let opts = options();
+    let result = build(&p, &opts);
+    let mut req = json!({"project":p,"options":opts,"emit":true});
+    assert_eq!(call(&mut db, "runtimeBuild", req.clone()), result);
+    req["emit"] = json!(false);
+    let preview = call(&mut db, "runtimeBuild", req);
+    assert_eq!(preview, json!({"report":result["report"]}));
+    let report = &result["report"];
+    let json = result["content"].as_str().unwrap();
+    let digest = Sha256::digest(json.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join("");
+    assert_eq!(report["bytes"], json.len());
+    assert_eq!(report["sha256"], digest);
+    assert_eq!(report["blocked"], false);
+    assert_eq!(report["scenes"], 3);
+    assert_eq!(report["excluded"], 1);
+    assert_eq!(report["characters"], 2);
+    assert_eq!(report["dialogue"], 1);
+    assert_eq!(report["lines"], 1);
+    assert_eq!(report["choices"], 4);
+    assert_eq!(report["audio"], 0);
+    assert_eq!(
+        report["coverage"],
+        json!([
+            {"locale":"pt-br","total":3,"translated":3,"final":2,"fallback":1},
+            {"locale":"fr","total":3,"translated":2,"final":1,"fallback":2}
+        ])
+    );
+    for hidden in [
+        "PRIVATE",
+        "Stage direction",
+        "quietly",
+        "CUT TO:",
+        "voice",
+        "pickup",
+        "description",
+        "notes",
+        "status",
+        "assignee",
+        "heading",
+        "profile",
+    ] {
+        assert!(!json.contains(hidden), "exposed {hidden}");
+    }
+    let doc = package(&result);
+    assert_eq!(doc["format"], "plotema-runtime-1");
+    assert_eq!(doc["startSceneId"], "dock");
+    assert_eq!(doc["projectId"], "p");
+    assert_eq!(
+        doc["characters"],
+        json!([{"id":"a","name":"Ari"},{"id":"b","name":"Bo"}])
+    );
+    assert_eq!(
+        doc["scenes"][0]["lines"],
+        json!([{"id":"line","kind":"dialogue","speaker":"a","listener":"b","startMs":1500,"durationMs":3250}])
+    );
+    assert_eq!(doc["scenes"][0]["choices"][0]["condition"], "!away");
+    assert_eq!(
+        doc["strings"],
+        json!({"line":"Ready?","stay":"Stay","leave":"Leave","alternate":"","return":""})
+    );
+    assert_eq!(
+        doc["translations"],
+        json!({"pt-br":{"line":"Target","stay":"Remain"},"fr":{"stay":"Stay translation"}})
+    );
+    let mut reversed = opts.clone();
+    reversed["locales"] = json!(["fr", "PT-br"]);
+    assert_eq!(build(&p, &reversed)["content"], result["content"]);
+}
+
+#[test]
+fn runtime_player_matches_editor_for_flags_typed_logic_loops_endings_and_blocked_scenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = project();
+    let opts = options();
+    for (path, status) in [
+        (json!([]), "playing"),
+        (json!(["stay"]), "playing"),
+        (json!(["stay", "stay"]), "playing"),
+        (json!(["stay", "stay", "leave"]), "ending"),
+        (json!(["alternate"]), "blocked"),
+    ] {
+        let expected = call(&mut db, "play", json!({"project":p,"path":path}));
+        let actual = call(
+            &mut db,
+            "runtimePlay",
+            json!({"project":p,"options":opts,"path":path,"locale":"pt-bR"}),
+        );
+        for field in ["sceneId", "flags", "values", "available"] {
+            assert_eq!(actual[field], expected[field], "{field} at {path}");
+        }
+        assert_eq!(actual["status"], status);
+        if path == json!([]) {
+            assert_eq!(
+                actual["choices"],
+                json!([
+                    {"id":"stay","text":"Remain","target":"dock","fallback":false},
+                    {"id":"leave","text":"Leave","target":"end","fallback":true},
+                    {"id":"alternate","text":"","target":"stop","fallback":false}
+                ])
+            );
+            assert_eq!(
+                actual["lines"],
+                json!([
+                    {"id":"line","text":"Target","kind":"dialogue","speaker":"a","listener":"b",
+                     "startMs":1500,"durationMs":3250,"fallback":false}
+                ])
+            );
+        }
+    }
+    for path in [
+        json!(["leave"]),
+        json!(["alternate", "return"]),
+        json!(["unknown"]),
+        json!(["stay", "leave", "stay"]),
+    ] {
+        invalid(
+            &mut db,
+            "runtimePlay",
+            json!({"project":p,"options":opts,"path":path,"locale":""}),
+        );
+    }
+    invalid(
+        &mut db,
+        "runtimePlay",
+        json!({"project":p,"options":opts,"path":[],"locale":"it"}),
+    );
+    let source = call(
+        &mut db,
+        "runtimePlay",
+        json!({"project":p,"options":opts,"path":[],"locale":""}),
+    );
+    assert_eq!(source["lines"][0]["text"], "Ready?");
+    assert_eq!(source["lines"][0]["fallback"], false);
+}
+
+#[test]
+fn strict_coverage_and_explicit_fallback_apply_to_all_selected_text_kinds() {
+    let mut opts = options();
+    opts["allowFallback"] = json!(false);
+    let p = project();
+    let blocked = build(&p, &opts);
+    assert_eq!(blocked["report"]["blocked"], true);
+    assert_eq!(blocked["report"]["bytes"], 0);
+    assert_eq!(blocked["report"]["sha256"], "");
+    assert!(blocked.get("content").is_none());
+    assert_eq!(
+        blocked["report"]["issues"],
+        json!([
+            {"code":"unapproved","sceneId":"dock","lineId":"line","locale":"fr"},
+            {"code":"unapproved","sceneId":"dock","lineId":"leave","locale":"pt-br"},
+            {"code":"missing","sceneId":"dock","lineId":"leave","locale":"fr"}
+        ])
+    );
+    let mut db = Store::open(":memory:").unwrap();
+    invalid(
+        &mut db,
+        "runtimePlay",
+        json!({"project":p,"options":opts,"path":[],"locale":""}),
+    );
+    opts["requireFinal"] = json!(false);
+    opts["locales"] = json!(["PT-BR"]);
+    let loose = build(&p, &opts);
+    assert_eq!(loose["report"]["issues"], json!([]));
+    assert_eq!(
+        package(&loose)["translations"]["pt-br"]["leave"],
+        "PRIVATE pending choice"
+    );
+    opts["directions"] = json!(true);
+    opts["allowFallback"] = json!(true);
+    let all = build(&p, &opts);
+    assert_eq!(all["report"]["lines"], 4);
+    assert_eq!(
+        all["report"]["coverage"],
+        json!([{"locale":"pt-br","total":6,"translated":4,"final":3,"fallback":2}])
+    );
+    assert_eq!(
+        package(&all)["translations"]["pt-br"]["action"],
+        "Action translation"
+    );
+    assert_eq!(package(&all)["scenes"][0]["lines"][1]["startMs"], 1500);
+}
+
+#[test]
+fn entry_override_controls_scope_and_included_omissions_are_reported() {
+    let mut p = project();
+    p["scenes"][0]["omitted"] = json!(true);
+    p["scenes"][0]["productionNumber"] = json!("01");
+    let mut opts = options();
+    opts["startSceneId"] = json!("outside");
+    opts["locales"] = json!([]);
+    let result = build(&p, &opts);
+    assert_eq!(
+        result["report"]["issues"],
+        json!([{"code":"omitted","sceneId":"outside"}])
+    );
+    assert_eq!(result["report"]["excluded"], 3);
+    assert_eq!(
+        package(&result)["strings"],
+        json!({"secret":"PRIVATE text"})
+    );
+    opts["reachableOnly"] = json!(false);
+    let result = build(&p, &opts);
+    assert_eq!(result["report"]["excluded"], 0);
+    assert_eq!(result["report"]["scenes"], 4);
+    assert_eq!(package(&result)["startSceneId"], "outside");
+    let mut db = Store::open(":memory:").unwrap();
+    let frame = call(
+        &mut db,
+        "runtimePlay",
+        json!({"project":p,"options":opts,"locale":"","path":[]}),
+    );
+    assert_eq!(frame["sceneId"], "outside");
+    assert_eq!(frame["status"], "ending");
+    opts["startSceneId"] = json!("missing");
+    invalid(
+        &mut db,
+        "runtimeBuild",
+        json!({"project":p,"options":opts,"emit":false}),
+    );
+}
+
+#[test]
+fn audio_is_an_opt_in_reference_without_storage_paths_or_bytes() {
+    let mut p = project();
+    let hash = "a".repeat(64);
+    p["assets"] = json!([{"id":"audiofile","name":"PRIVATE.clip","description":"PRIVATE metadata","mime":"audio/wav","bytes":123,"hash":hash}]);
+    let blocks = &mut p["scenes"][1]["blocks"];
+    blocks[0]["timing"]["audioId"] = json!("audiofile");
+    blocks[1]["timing"]["audioId"] = json!("audiofile");
+    blocks[1]["timing"]["offsetMs"] = json!(170);
+    let mut opts = options();
+    assert!(
+        !build(&p, &opts)["content"]
+            .as_str()
+            .unwrap()
+            .contains(&hash)
+    );
+    opts["audio"] = json!(true);
+    opts["directions"] = json!(true);
+    let result = build(&p, &opts);
+    assert_eq!(result["report"]["audio"], 1);
+    let doc = package(&result);
+    assert_eq!(
+        doc["scenes"][0]["lines"][0]["audio"],
+        json!({"hash":hash,"mime":"audio/wav","offsetMs":0})
+    );
+    assert_eq!(
+        doc["scenes"][0]["lines"][1]["audio"],
+        json!({"hash":hash,"mime":"audio/wav","offsetMs":170})
+    );
+    for hidden in ["PRIVATE", "audiofile", "bytes", "offset_ms"] {
+        assert!(!result["content"].as_str().unwrap().contains(hidden));
+    }
+}
+
+#[test]
+fn warnings_do_not_block_but_invalid_conditions_block_even_beyond_the_issue_cap() {
+    let mut p = project();
+    let mut opts = options();
+    opts["locales"] = json!([]);
+    p["scenes"][1]["blocks"][1]["speaker"] = json!("");
+    p["scenes"][1]["blocks"][1]["text"] = json!(" \r\n");
+    let result = build(&p, &opts);
+    assert_eq!(result["report"]["blocked"], false);
+    assert_eq!(
+        result["report"]["issues"],
+        json!([
+            {"code":"speaker","sceneId":"dock","lineId":"line"},
+            {"code":"empty","sceneId":"dock","lineId":"line"}
+        ])
+    );
+    p["scenes"][1]["choices"][0]["condition"] = json!("not a flag");
+    let result = build(&p, &opts);
+    assert_eq!(result["report"]["issues"][2]["code"], "flag");
+    p["scenes"][1]["blocks"] = Value::Array(
+        (0..600)
+            .map(|i| {
+                json!({
+                    "id":format!("n-{i}"),"kind":"dialogue","text":"Hello","speaker":""
+                })
+            })
+            .collect(),
+    );
+    opts["locales"] = json!(["it"]);
+    let result = build(&p, &opts);
+    assert_eq!(result["report"]["issues"].as_array().unwrap().len(), 500);
+    assert_eq!(result["report"]["coverage"][0]["fallback"], 602);
+    assert_eq!(result["report"]["truncated"], true);
+    assert_eq!(result["report"]["blocked"], true);
+    assert!(result.get("content").is_none());
+}
+
+#[test]
+fn invalid_locales_and_malformed_choice_translations_are_rejected() {
+    let mut db = Store::open(":memory:").unwrap();
+    for bad in [
+        json!(["a"]),
+        json!(["fr", "FR"]),
+        json!(["pt_br"]),
+        json!([""]),
+        json!(vec!["nl"; 17]),
+    ] {
+        let mut opts = options();
+        opts["locales"] = bad;
+        invalid(
+            &mut db,
+            "runtimeBuild",
+            json!({"project":project(),"options":opts,"emit":true}),
+        );
+    }
+    let draft = json!({"text":"Draft","status":"draft"});
+    let many = (0..129)
+        .map(|i| (format!("en-{i}"), draft.clone()))
+        .collect::<serde_json::Map<_, _>>();
+    for targets in [
+        json!({"PT-br":draft,"pt-BR":draft}),
+        json!({"1":draft}),
+        json!({"fr":{"text":"a".repeat(65537),"status":"final"}}),
+        json!({"fr":{"text":"word","status":"other"}}),
+        Value::Object(many),
+    ] {
+        let mut p = project();
+        p["scenes"][1]["choices"][0]["translations"] = targets;
+        invalid(&mut db, "save", json!({"project":p}));
+        invalid(
+            &mut db,
+            "runtimeBuild",
+            json!({"project":p,"options":options(),"emit":true}),
+        );
+    }
+}
+
+#[test]
+fn choice_translations_roundtrip_through_project_snapshots_and_selective_restore() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = call(&mut db, "save", json!({"project":project()}));
+    let text = call(&mut db, "export", json!({"project":p,"format":"json"}));
+    let imported = call(&mut db, "import", json!({"format":"json","text":text}));
+    assert_eq!(imported["scenes"], p["scenes"]);
+    let text = "Updated\nlabel";
+    p["scenes"][1]["choices"][0]["translations"] = json!({"PT-br":{"text":text,"status":"final"}});
+    p["scenes"][1]["choices"][0]["label"] = json!("Remain here");
+    call(&mut db, "save", json!({"project":p}));
+    let history = call(
+        &mut db,
+        "lineHistory",
+        json!({"id":"p","revision":2,"lineId":"stay"}),
+    );
+    assert_eq!(
+        history["entries"][0]["changes"],
+        json!(["text", "translations"])
+    );
+    assert_eq!(
+        history["entries"][0]["line"]["translations"]["PT-br"]["text"],
+        text
+    );
+    let current = call(
+        &mut db,
+        "restoreText",
+        json!({"id":"p","revision":2,"lineId":"stay","fromRevision":1}),
+    );
+    let c = &current["scenes"][1]["choices"][0];
+    assert_eq!(c["label"], "Stay");
+    assert_eq!(
+        c["translations"]["PT-br"],
+        json!({"text":text,"status":"review"})
+    );
+    let translated = call(
+        &mut db,
+        "restoreText",
+        json!({"id":"p","revision":3,"lineId":"stay","fromRevision":1,"locale":"pt-BR"}),
+    );
+    let c = &translated["scenes"][1]["choices"][0];
+    assert_eq!(
+        c["translations"],
+        json!({"PT-br":{"text":"Remain","status":"review"}})
+    );
+    assert_eq!(c["logic"], p["scenes"][1]["choices"][0]["logic"]);
+}
+
+#[test]
+fn merge_locales_match_case_insensitively_and_stale_approval_does_not_ship() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut local = call(&mut db, "save", json!({"project":project()}));
+    let mut latest = local.clone();
+    local["scenes"][1]["choices"][0]["label"] = json!("Wait");
+    latest["scenes"][1]["choices"][0]["translations"]["fr"]["text"] =
+        json!("Target for old wording");
+    call(&mut db, "save", json!({"project":latest}));
+    let req = json!({"project":local,"latestRevision":2});
+    let preview = call(&mut db, "mergePreview", req.clone());
+    assert_eq!(preview["conflicts"], json!([]));
+    assert_eq!(
+        preview["notices"],
+        json!([{"lineId":"stay","status":false,"pickup":false,"locales":["fr","pt-BR"]}])
+    );
+    let mut merged = call(&mut db, "mergeApply", req);
+    let result = build(&merged, &options());
+    assert!(package(&result)["translations"]["fr"].get("stay").is_none());
+    let mut local = merged.clone();
+    local["scenes"][1]["choices"][0]["translations"] =
+        json!({"PT-Br":{"text":"L","status":"review"}});
+    merged["scenes"][1]["choices"][0]["translations"]["pt-BR"]["text"] = json!("R");
+    call(&mut db, "save", json!({"project":merged}));
+    let preview = call(
+        &mut db,
+        "mergePreview",
+        json!({"project":local,"latestRevision":4}),
+    );
+    assert_eq!(preview["conflicts"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        preview["conflicts"][0]["path"],
+        json!([
+            "scenes",
+            "dock",
+            "choices",
+            "stay",
+            "translations",
+            "pt-BR",
+            "text"
+        ])
+    );
+    assert_eq!(preview["conflicts"][0]["editable"], true);
+}
+
+#[test]
+fn building_and_replaying_require_editor_permissions_even_with_a_supplied_project() {
+    let users = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    let p = project();
+    let requests = [
+        (
+            "runtimeBuild",
+            json!({"project":p,"options":options(),"emit":true}),
+        ),
+        (
+            "runtimePlay",
+            json!({"project":p,"options":options(),"locale":"fr","path":[]}),
+        ),
+    ];
+    for (action, req) in &requests {
+        assert_eq!(
+            db.workspace_call(Some(&users[2]), action, req.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    db.enable_project_access().unwrap();
+    db.managed_call(&users[0], &users, "save", json!({"project":p}))
+        .unwrap();
+    for (version, access) in [(1, "editor"), (2, "reviewer")] {
+        db.managed_call(&users[0],&users,"updateProjectAccess",json!({
+            "id":"p","version":version,"owner":"admin","members":[{"username":"writer","access":access}]
+        })).unwrap();
+        for (action, req) in &requests {
+            let result = db.managed_call(&users[1], &users, action, req.clone());
+            if access == "editor" {
+                result.unwrap();
+            } else {
+                assert_eq!(result.unwrap_err().code(), "forbidden");
+            }
+        }
+    }
+    db.managed_call(&users[0], &users, "archive", json!({"id":"p","revision":1}))
+        .unwrap();
+    for (action, req) in requests {
+        assert_eq!(
+            db.managed_call(&users[0], &users, action, req)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}

@@ -11,7 +11,7 @@ const LIMIT: i32 = 1_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum VariableKind {
+pub(super) enum VariableKind {
     Number,
     Switch,
     Enum,
@@ -23,14 +23,14 @@ pub struct Variable {
     pub id: String,
     pub(super) name: String,
     description: String,
-    kind: VariableKind,
+    pub(super) kind: VariableKind,
     pub initial: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    min: Option<i32>,
+    pub(super) min: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    max: Option<i32>,
+    pub(super) max: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    options: Option<Vec<String>>,
+    pub(super) options: Option<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

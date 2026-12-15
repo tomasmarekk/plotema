@@ -66,7 +66,10 @@ impl<'a> Line<'a> {
     }
 
     fn targets(&self) -> Option<&'a BTreeMap<String, Translation>> {
-        self.meta().and_then(|m| m.translations.as_ref())
+        match self.content {
+            Content::Block(_) => self.meta().and_then(|m| m.translations.as_ref()),
+            Content::Choice(c) => c.translations.as_ref(),
+        }
     }
 
     fn context(&self) -> (Option<Kind>, &str, &str, &str, &str, &str, &str) {

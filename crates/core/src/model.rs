@@ -249,6 +249,8 @@ pub struct Choice {
     pub effect: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logic: Option<ChoiceLogic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub translations: Option<BTreeMap<String, Translation>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -324,23 +326,27 @@ impl LineMeta {
         {
             return Err(Invalid("Line metadata is too long"));
         }
-        if let Some(translations) = &self.translations {
-            if translations.len() > 128 {
-                return Err(Invalid("Too many translations on one line"));
+        validate_translations(self.translations.as_ref())
+    }
+}
+
+fn validate_translations(translations: Option<&BTreeMap<String, Translation>>) -> Result<()> {
+    if let Some(translations) = translations {
+        if translations.len() > 128 {
+            return Err(Invalid("Too many translations on one line"));
+        }
+        let mut seen = HashSet::new();
+        for (locale, target) in translations {
+            check_locale(locale)?;
+            if !seen.insert(locale.to_ascii_lowercase()) {
+                return Err(Invalid("Duplicate language tag"));
             }
-            let mut seen = HashSet::new();
-            for (locale, target) in translations {
-                check_locale(locale)?;
-                if !seen.insert(locale.to_ascii_lowercase()) {
-                    return Err(Invalid("Duplicate language tag"));
-                }
-                if target.text.len() > 65_536 {
-                    return Err(Invalid("Translation exceeds 64 KiB"));
-                }
+            if target.text.len() > 65_536 {
+                return Err(Invalid("Translation exceeds 64 KiB"));
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 impl Project {
@@ -432,6 +438,7 @@ impl Project {
                 if let Some(logic) = &choice.logic {
                     logic.validate(&variables)?;
                 }
+                validate_translations(choice.translations.as_ref())?;
             }
         }
         if self.encoded()?.len() > MAX_BYTES {

@@ -23,9 +23,9 @@ pub struct Timing {
     #[serde(skip_serializing_if = "Option::is_none")]
     gap_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    audio_id: Option<String>,
+    pub(super) audio_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    offset_ms: Option<i64>,
+    pub(super) offset_ms: Option<i64>,
 }
 
 impl Timing {
@@ -82,10 +82,10 @@ pub(super) struct Export {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Cue<'a> {
+pub(super) struct Cue<'a> {
     line_id: &'a str,
-    start_ms: i64,
-    end_ms: i64,
+    pub(super) start_ms: i64,
+    pub(super) end_ms: i64,
     estimated: bool,
     clamped: bool,
     text: &'a str,
@@ -96,9 +96,9 @@ struct Cue<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Timeline<'a> {
+pub(super) struct Timeline<'a> {
     duration_ms: i64,
-    cues: Vec<Cue<'a>>,
+    pub(super) cues: Vec<Cue<'a>>,
 }
 
 fn locale(tag: Option<&str>) -> Result<Option<&str>> {
@@ -135,7 +135,7 @@ fn estimate(source: &str) -> i64 {
     (wide + narrow.max(words * 375)).clamp(1000, HOUR)
 }
 
-fn blank(text: &str) -> bool {
+pub(super) fn blank(text: &str) -> bool {
     text.chars().all(|c| c.is_whitespace() || c.is_control())
 }
 
@@ -153,7 +153,7 @@ fn wording<'a>(block: &'a Block, locale: Option<&str>) -> (&'a str, bool) {
     (translation.unwrap_or(&block.text), translation.is_none())
 }
 
-fn timeline<'a>(scene: &'a Scene, locale: Option<&str>) -> Timeline<'a> {
+pub(super) fn timeline<'a>(scene: &'a Scene, locale: Option<&str>) -> Timeline<'a> {
     let mut cues = Vec::with_capacity(scene.blocks.len());
     let (mut previous_start, mut previous_end, mut duration_ms) = (0, 0, 0);
     for block in &scene.blocks {

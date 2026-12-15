@@ -1,0 +1,387 @@
+//! Compile a delivery package by projecting only fields needed by the player.
+//! The CLI, native app and remote workspace share this path, including preview.
+mod catalog;
+
+use crate::{
+    Error::Invalid,
+    Result, graph,
+    logic::{ChoiceLogic, VariableKind},
+    model::{Kind, MAX_LINES, Project, Scene},
+    timing,
+};
+use catalog::{Catalog, Report};
+use plotema_runtime::Story;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+const MAX_PACKAGE: usize = 16 * 1024 * 1024;
+const MAX_FLAG: usize = 1_024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Options {
+    start_scene_id: String,
+    reachable_only: bool,
+    directions: bool,
+    audio: bool,
+    locales: Vec<String>,
+    require_final: bool,
+    allow_fallback: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Build {
+    project: Project,
+    options: Options,
+    emit: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Play {
+    project: Project,
+    options: Options,
+    path: Vec<String>,
+    locale: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Package<'a> {
+    format: &'static str,
+    project_id: &'a str,
+    revision: i64,
+    title: &'a str,
+    start_scene_id: &'a str,
+    variables: Vec<Variable<'a>>,
+    characters: Vec<Character<'a>>,
+    scenes: Vec<RuntimeScene<'a>>,
+    strings: BTreeMap<&'a str, &'a str>,
+    translations: BTreeMap<String, BTreeMap<&'a str, &'a str>>,
+}
+
+#[derive(Serialize)]
+struct Variable<'a> {
+    id: &'a str,
+    name: &'a str,
+    kind: VariableKind,
+    initial: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    options: Option<&'a [String]>,
+}
+
+#[derive(Serialize)]
+struct Character<'a> {
+    id: &'a str,
+    name: &'a str,
+}
+
+#[derive(Serialize)]
+struct RuntimeScene<'a> {
+    id: &'a str,
+    title: &'a str,
+    lines: Vec<Line<'a>>,
+    choices: Vec<Choice<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Line<'a> {
+    id: &'a str,
+    kind: Kind,
+    speaker: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    listener: Option<&'a str>,
+    start_ms: i64,
+    duration_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio: Option<Audio<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Audio<'a> {
+    hash: &'a str,
+    mime: &'a str,
+    offset_ms: i64,
+}
+
+#[derive(Serialize)]
+struct Choice<'a> {
+    id: &'a str,
+    target: &'a str,
+    condition: &'a str,
+    effect: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logic: Option<&'a ChoiceLogic>,
+}
+
+// Use structural reachability regardless of initial flags, variable values
+// or loops. The engine is allowed to supply a different initial state.
+fn reachable<'a>(start: &'a str, scenes: &[&'a Scene]) -> Result<HashSet<&'a str>> {
+    let index = scenes
+        .iter()
+        .map(|s| (s.id.as_str(), *s))
+        .collect::<HashMap<_, _>>();
+    if !index.contains_key(start) {
+        return Err(Invalid("Unknown runtime entry scene"));
+    }
+    let mut known = HashSet::from([start]);
+    let mut stack = vec![start];
+    while let Some(id) = stack.pop() {
+        for choice in &index[id].choices {
+            if known.insert(choice.target.as_str()) {
+                stack.push(&choice.target);
+            }
+        }
+    }
+    Ok(known)
+}
+
+fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Package<'a>)> {
+    project.validate()?;
+    let start = if options.start_scene_id.is_empty() {
+        project
+            .start_scene_id
+            .as_deref()
+            .unwrap_or(&project.scenes[0].id)
+    } else {
+        &options.start_scene_id
+    };
+    let mut source = project.scenes.iter().collect::<Vec<_>>();
+    let connected = reachable(start, &source)?;
+    if options.reachable_only {
+        source.retain(|s| connected.contains(s.id.as_str()));
+    }
+    let mut catalog = Catalog::new(options)?;
+    let mut cast = HashSet::new();
+    let mut clips = HashSet::new();
+    let assets = project
+        .assets
+        .iter()
+        .flatten()
+        .map(|a| (a.id.as_str(), a))
+        .collect::<HashMap<_, _>>();
+    let mut scenes = Vec::with_capacity(source.len());
+    for scene in source {
+        if scene.omitted {
+            catalog.report.issue("omitted", &scene.id, None, None);
+        }
+        let mut lines = Vec::new();
+        // Compute timing on the full scene. Removing directions must not
+        // shift spoken lines or disclose the text that filled a pause.
+        let timeline = timing::timeline(scene, None);
+        for (block, cue) in scene.blocks.iter().zip(timeline.cues) {
+            if block.kind != Kind::Dialogue && !options.directions {
+                continue;
+            }
+            if block.kind == Kind::Dialogue {
+                catalog.report.dialogue += 1;
+                if block.speaker.is_empty() {
+                    catalog
+                        .report
+                        .issue("speaker", &scene.id, Some(&block.id), None);
+                }
+                if timing::blank(&block.text) {
+                    catalog
+                        .report
+                        .issue("empty", &scene.id, Some(&block.id), None);
+                }
+            }
+            let meta = block.meta.as_ref();
+            let listener = meta
+                .and_then(|m| m.listener.as_deref())
+                .filter(|s| !s.is_empty());
+            if !block.speaker.is_empty() {
+                cast.insert(block.speaker.as_str());
+            }
+            cast.extend(listener);
+            let audio = block
+                .timing
+                .as_ref()
+                .filter(|_| options.audio)
+                .and_then(|t| {
+                    let clip = assets[t.audio_id.as_deref()?];
+                    clips.insert(clip.hash.as_str());
+                    Some(Audio {
+                        hash: &clip.hash,
+                        mime: &clip.mime,
+                        offset_ms: t.offset_ms.unwrap_or_default(),
+                    })
+                });
+            lines.push(Line {
+                id: &block.id,
+                kind: block.kind,
+                speaker: &block.speaker,
+                listener,
+                start_ms: cue.start_ms,
+                duration_ms: cue.end_ms - cue.start_ms,
+                audio,
+            });
+            catalog.insert(
+                &scene.id,
+                &block.id,
+                &block.text,
+                meta.and_then(|m| m.translations.as_ref()),
+            );
+        }
+        let mut choices = Vec::with_capacity(scene.choices.len());
+        for choice in &scene.choices {
+            let condition = choice.condition.trim();
+            let effect = choice.effect.trim();
+            if [condition, effect]
+                .iter()
+                .any(|s| s.len() > MAX_FLAG || !graph::valid_flag(s))
+            {
+                catalog
+                    .report
+                    .issue("flag", &scene.id, Some(&choice.id), None);
+                catalog.report.blocked = true;
+            }
+            choices.push(Choice {
+                id: &choice.id,
+                target: &choice.target,
+                condition,
+                effect,
+                logic: choice.logic.as_ref(),
+            });
+            catalog.insert(
+                &scene.id,
+                &choice.id,
+                &choice.label,
+                choice.translations.as_ref(),
+            );
+        }
+        catalog.report.choices += choices.len();
+        catalog.report.lines += lines.len();
+        scenes.push(RuntimeScene {
+            id: &scene.id,
+            title: &scene.title,
+            lines,
+            choices,
+        });
+    }
+    let characters = project
+        .characters
+        .iter()
+        .filter(|c| cast.contains(c.id.as_str()))
+        .map(|c| Character {
+            id: &c.id,
+            name: &c.name,
+        })
+        .collect::<Vec<_>>();
+    let variables = project
+        .variables
+        .iter()
+        .flatten()
+        .map(|v| Variable {
+            id: &v.id,
+            name: &v.name,
+            kind: v.kind,
+            initial: v.initial,
+            min: v.min,
+            max: v.max,
+            options: v.options.as_deref(),
+        })
+        .collect();
+    catalog.report.characters = characters.len();
+    catalog.report.audio = clips.len();
+    catalog.report.scenes = scenes.len();
+    catalog.report.excluded = project.scenes.len() - scenes.len();
+    let package = Package {
+        format: "plotema-runtime-1",
+        project_id: &project.id,
+        revision: project.revision,
+        title: &project.title,
+        start_scene_id: start,
+        variables,
+        characters,
+        scenes,
+        strings: catalog.strings,
+        translations: catalog.translations,
+    };
+    Ok((catalog.report, package))
+}
+
+fn compile(package: &Package<'_>) -> Result<(String, Story)> {
+    let content =
+        serde_json::to_string(package).map_err(|_| Invalid("Cannot encode runtime package"))?;
+    if content.len() > MAX_PACKAGE {
+        return Err(Invalid("Runtime package exceeds 16 MiB"));
+    }
+    let story = Story::from_json(content.as_bytes())
+        .map_err(|_| Invalid("Runtime rejected the compiled story"))?;
+    Ok((content, story))
+}
+
+pub(super) fn build(request: Build) -> Result<Value> {
+    let (mut report, package) = project(&request.project, &request.options)?;
+    if report.blocked {
+        return Ok(json!({"report":report}));
+    }
+    let (content, story) = compile(&package)?;
+    report.bytes = content.len();
+    report.sha256 = story.fingerprint().to_owned();
+    let mut result = json!({"report":report});
+    if request.emit {
+        result["content"] = Value::String(content);
+    }
+    Ok(result)
+}
+
+pub(super) fn play(request: Play) -> Result<Value> {
+    if request.path.len() > MAX_LINES {
+        return Err(Invalid("Runtime playback exceeds the step limit"));
+    }
+    let (report, package) = project(&request.project, &request.options)?;
+    if report.blocked {
+        return Err(Invalid("Resolve blocking runtime issues before playback"));
+    }
+    let locale = request.locale.to_ascii_lowercase();
+    if !locale.is_empty() && !package.translations.contains_key(&locale) {
+        return Err(Invalid("Select a locale included in the runtime package"));
+    }
+    let (_, story) = compile(&package)?;
+    let mut player = story.start();
+    player
+        .set_locale(&locale)
+        .map_err(|_| Invalid("Unknown runtime locale"))?;
+    for choice in &request.path {
+        player
+            .choose(choice)
+            .map_err(|_| Invalid("Choice unavailable on this runtime path"))?;
+    }
+    let scene = player.scene();
+    let mut lines = Vec::with_capacity(scene.lines.len());
+    for line in &scene.lines {
+        let mut row = json!({
+            "id":line.id,"kind":line.kind,"speaker":line.speaker,
+            "startMs":line.start_ms,"durationMs":line.duration_ms,
+            "text":player.text(&line.id),"fallback":player.is_fallback(&line.id)
+        });
+        if let Some(listener) = &line.listener {
+            row["listener"] = json!(listener);
+        }
+        lines.push(row);
+    }
+    let choices = scene
+        .choices
+        .iter()
+        .map(|choice| {
+            json!({
+                "id":choice.id,"target":choice.target,"text":player.text(&choice.id),
+                "fallback":player.is_fallback(&choice.id)
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "sceneId":scene.id,"flags":player.flags(),"values":player.values(),
+        "available":player.available(),"status":player.status(),"lines":lines,"choices":choices
+    }))
+}

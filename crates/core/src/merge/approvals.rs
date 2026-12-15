@@ -1,7 +1,7 @@
 //! A merge can bring together a rewrite and an approval made against an older
 //! version of the line. Check each approval against the context that earned it.
-use crate::model::{Block, Kind, Project, Status, Voice};
-use std::collections::{HashMap, HashSet};
+use crate::model::{Block, Choice, Kind, Project, Status, Translation, Voice};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(serde::Serialize)]
 pub(super) struct Notice {
@@ -103,16 +103,49 @@ impl<'a> Line<'a> {
         )
     }
 
-    fn translations(self) -> impl Iterator<Item = (String, &'a str)> {
+    fn translations(self) -> Option<&'a BTreeMap<String, Translation>> {
         self.block
             .meta
             .as_ref()
             .and_then(|m| m.translations.as_ref())
-            .into_iter()
-            .flatten()
-            .filter(|(_, t)| matches!(t.status, Status::Final))
-            .map(|(locale, t)| (locale.to_ascii_lowercase(), t.text.as_str()))
     }
+}
+
+fn approved(targets: &BTreeMap<String, Translation>) -> impl Iterator<Item = (String, &str)> {
+    targets
+        .iter()
+        .filter(|(_, t)| matches!(t.status, Status::Final))
+        .map(|(tag, t)| (tag.to_ascii_lowercase(), t.text.as_str()))
+}
+
+fn reconcile_targets<'a>(
+    targets: &mut BTreeMap<String, Translation>,
+    matching: impl Iterator<Item = &'a BTreeMap<String, Translation>>,
+    stale: Option<&'a BTreeMap<String, Translation>>,
+) -> Vec<String> {
+    let mut valid: HashSet<_> = matching.flat_map(approved).collect();
+    for inherited in stale.into_iter().flat_map(approved) {
+        valid.remove(&inherited);
+    }
+    let mut locales = Vec::new();
+    for (locale, target) in targets {
+        if matches!(target.status, Status::Final)
+            && !valid.contains(&(locale.to_ascii_lowercase(), target.text.as_str()))
+        {
+            target.status = Status::Review;
+            locales.push(locale.clone());
+        }
+    }
+    locales
+}
+
+fn choices(project: &Project) -> HashMap<&str, &Choice> {
+    project
+        .scenes
+        .iter()
+        .flat_map(|s| &s.choices)
+        .map(|c| (c.id.as_str(), c))
+        .collect()
 }
 
 pub(super) fn reconcile(
@@ -121,19 +154,53 @@ pub(super) fn reconcile(
     latest: &Project,
     merged: &mut Project,
 ) -> Vec<Notice> {
+    let [base_choices, local_choices, latest_choices] = [base, local, latest].map(choices);
     let (base, local, latest) = (index(base), index(local), index(latest));
     let mut notices = Vec::new();
     for scene in &mut merged.scenes {
+        for choice in &mut scene.choices {
+            let Some(targets) = choice.translations.as_mut() else {
+                continue;
+            };
+            let id = choice.id.as_str();
+            let same = |c: &&Choice| c.label == choice.label && c.target == choice.target;
+            let matching = [local_choices.get(id), latest_choices.get(id)]
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(same)
+                .filter_map(|c| c.translations.as_ref());
+            let stale = base_choices
+                .get(id)
+                .copied()
+                .filter(|c| !same(c))
+                .and_then(|c| c.translations.as_ref());
+            let locales = reconcile_targets(targets, matching, stale);
+            if !locales.is_empty() {
+                notices.push(Notice {
+                    line_id: choice.id.clone(),
+                    status: false,
+                    pickup: false,
+                    locales,
+                });
+            }
+        }
         let mut previous = "";
         for block in &mut scene.blocks {
             let id = block.id.as_str();
             let old = base.get(id).copied();
             let sides = [local.get(id).copied(), latest.get(id).copied()];
-            if block.kind != Kind::Dialogue
-                && !old
+            let dialogue = block.kind == Kind::Dialogue
+                || old
                     .into_iter()
                     .chain(sides.into_iter().flatten())
-                    .any(|l| l.block.kind == Kind::Dialogue)
+                    .any(|l| l.block.kind == Kind::Dialogue);
+            if !dialogue
+                && block
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.translations.as_ref())
+                    .is_none()
             {
                 previous = cue(block);
                 continue;
@@ -152,24 +219,19 @@ pub(super) fn reconcile(
                 .map(|side| side.filter(|l| l.same_source(&line)))
                 .into_iter()
                 .flatten();
-            let status = line.approved()
+            let status = dialogue
+                && line.approved()
                 && (stale.is_some_and(Line::approved) || !matching.clone().any(Line::approved));
-            let pickup = line.recorded()
+            let pickup = dialogue
+                && line.recorded()
                 && (stale.is_some_and(Line::recorded) || !matching.clone().any(Line::recorded));
             let mut locales = Vec::new();
             if let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut()) {
-                let mut valid: HashSet<_> = matching.flat_map(Line::translations).collect();
-                for inherited in stale.into_iter().flat_map(Line::translations) {
-                    valid.remove(&inherited);
-                }
-                for (locale, target) in targets {
-                    if matches!(target.status, Status::Final)
-                        && !valid.contains(&(locale.to_ascii_lowercase(), target.text.as_str()))
-                    {
-                        target.status = Status::Review;
-                        locales.push(locale.clone());
-                    }
-                }
+                locales = reconcile_targets(
+                    targets,
+                    matching.filter_map(Line::translations),
+                    stale.and_then(Line::translations),
+                );
             }
             if status {
                 block.meta.get_or_insert_default().status = Some(Status::Review);

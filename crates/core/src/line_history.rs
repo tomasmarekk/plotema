@@ -14,7 +14,7 @@ use changes::{REMOVED, delta, index, labels, moves};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 const PAGE: usize = 24;
 const MAX_SCANNED_LINES: usize = 150_000;
@@ -262,6 +262,36 @@ impl Store {
     }
 }
 
+fn restore_translation(
+    current: &mut Option<BTreeMap<String, Translation>>,
+    past: Option<&BTreeMap<String, Translation>>,
+    tag: &str,
+) -> Result<()> {
+    let (old_tag, translation) = past
+        .and_then(|t| t.iter().find(|(k, _)| k.eq_ignore_ascii_case(tag)))
+        .ok_or(Invalid("Translation missing from the selected revision"))?;
+    let targets = current.get_or_insert_default();
+    let key = targets
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case(tag))
+        .unwrap_or(old_tag)
+        .clone();
+    if targets
+        .get(&key)
+        .is_some_and(|t| t.text == translation.text)
+    {
+        return Err(Invalid("The selected wording is already current"));
+    }
+    targets.insert(
+        key,
+        Translation {
+            text: translation.text.clone(),
+            status: Status::Review,
+        },
+    );
+    Ok(())
+}
+
 fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>) -> Result<()> {
     let missing = Invalid("The line must exist in both revisions and have the same kind");
     let unchanged = Invalid("The selected wording is already current");
@@ -275,35 +305,11 @@ fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>
                 .find(|p| p.id == id && p.kind == b.kind)
                 .ok_or(missing)?;
             if let Some(tag) = locale {
-                let (old_tag, translation) = from
-                    .meta
-                    .as_ref()
-                    .and_then(|m| m.translations.as_ref())
-                    .and_then(|t| t.iter().find(|(k, _)| k.eq_ignore_ascii_case(tag)))
-                    .ok_or(Invalid("Translation missing from the selected revision"))?;
-                let targets = b
-                    .meta
-                    .get_or_insert_default()
-                    .translations
-                    .get_or_insert_default();
-                let key = targets
-                    .keys()
-                    .find(|k| k.eq_ignore_ascii_case(tag))
-                    .unwrap_or(old_tag)
-                    .clone();
-                if targets
-                    .get(&key)
-                    .is_some_and(|t| t.text == translation.text)
-                {
-                    return Err(unchanged);
-                }
-                targets.insert(
-                    key,
-                    Translation {
-                        text: translation.text.clone(),
-                        status: Status::Review,
-                    },
-                );
+                restore_translation(
+                    &mut b.meta.get_or_insert_default().translations,
+                    from.meta.as_ref().and_then(|m| m.translations.as_ref()),
+                    tag,
+                )?;
             } else {
                 if b.text == from.text {
                     return Err(unchanged);
@@ -322,19 +328,28 @@ fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>
             return Ok(());
         }
         if let Some(choice) = scene.choices.iter_mut().find(|c| c.id == id) {
-            if locale.is_some() {
-                return Err(Invalid("Choices have no translations"));
-            }
             let from = past
                 .scenes
                 .iter()
                 .flat_map(|s| &s.choices)
                 .find(|c| c.id == id)
                 .ok_or(missing)?;
+            if let Some(tag) = locale {
+                return restore_translation(
+                    &mut choice.translations,
+                    from.translations.as_ref(),
+                    tag,
+                );
+            }
             if choice.label == from.label {
                 return Err(unchanged);
             }
             choice.label.clone_from(&from.label);
+            for target in choice.translations.iter_mut().flat_map(|t| t.values_mut()) {
+                if matches!(target.status, Status::Final) {
+                    target.status = Status::Review;
+                }
+            }
             return Ok(());
         }
     }

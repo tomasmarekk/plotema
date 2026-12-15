@@ -34,6 +34,7 @@
 !crates/core/src/editions/presentation.rs
 !crates/core/src/editions/sheet.rs
 !crates/core/src/graph.rs
+!crates/core/src/graph/continuity.rs
 !crates/core/src/graph/regression.rs
 !crates/core/src/graph/regression/compare.rs
 !crates/core/src/graph/regression/tests.rs
@@ -57,6 +58,7 @@
 !crates/core/src/merge/dependencies/publication.rs
 !crates/core/src/merge/document.rs
 !crates/core/src/merge/fields.rs
+!crates/core/src/merge/fields/payoffs.rs
 !crates/core/src/merge/fields/turns.rs
 !crates/core/src/merge/mod.rs
 !crates/core/src/merge/order.rs
@@ -103,6 +105,7 @@
 !crates/core/tests/card_order.rs
 !crates/core/tests/card_report.rs
 !crates/core/tests/chronology.rs
+!crates/core/tests/continuity.rs
 !crates/core/tests/editions.rs
 !crates/core/tests/history.rs
 !crates/core/tests/line_history.rs

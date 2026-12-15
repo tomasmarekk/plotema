@@ -439,7 +439,7 @@ impl Store {
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
             | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
             | "sceneTiming" | "subtitles" | "chronology" | "eventShift" | "eventCsv"
-            | "relationshipPaths" | "runtimeBuild" | "runtimePlay" => true,
+            | "relationshipPaths" | "continuity" | "runtimeBuild" | "runtimePlay" => true,
             "get"
             | "openProject"
             | "history"
@@ -489,6 +489,7 @@ impl Store {
                         | "subtitles"
                         | "chronology"
                         | "relationshipPaths"
+                        | "continuity"
                         | "eventShift"
                         | "eventCsv"
                         | "runtimeBuild"

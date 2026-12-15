@@ -5,6 +5,7 @@ pub(crate) mod relationship_paths;
 use crate::{
     Error::Invalid,
     Result,
+    logic::Mode,
     model::{Project, Status, check_color, check_id, check_name},
 };
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,67 @@ pub(super) struct Beat {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) scene_id: Option<String>,
     pub(super) status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) payoff: Option<Payoff>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Payoff {
+    pub(super) setups: Vec<String>,
+    pub(super) mode: Mode,
+    pub(super) required: bool,
+}
+
+// Setup dependencies describe intended continuity. They must be acyclic,
+// but may disagree with the current scene or beat order during editing.
+fn validate_payoffs(story: &Storyline, count: &mut usize) -> Result<()> {
+    use std::collections::HashMap;
+    let rules = story.beats.iter().filter(|b| b.payoff.is_some()).count();
+    if rules == 0 {
+        return Ok(());
+    }
+    *count += rules;
+    if *count > 1_000 {
+        return Err(Invalid("A project supports at most 1,000 payoff rules"));
+    }
+    let ids: HashSet<_> = story.beats.iter().map(|b| b.id.as_str()).collect();
+    let mut remaining = HashMap::new();
+    let mut next = HashMap::<_, Vec<_>>::new();
+    for beat in &story.beats {
+        let Some(rule) = &beat.payoff else { continue };
+        if !(1..=16).contains(&rule.setups.len()) {
+            return Err(Invalid("A payoff needs between 1 and 16 setups"));
+        }
+        let mut seen = HashSet::new();
+        for id in &rule.setups {
+            if id == &beat.id || !ids.contains(id.as_str()) || !seen.insert(id) {
+                return Err(Invalid("Choose distinct other beats from this storyline"));
+            }
+            next.entry(id).or_default().push(&beat.id);
+        }
+        remaining.insert(&beat.id, rule.setups.len());
+    }
+    let mut ready: Vec<_> = next
+        .keys()
+        .copied()
+        .filter(|id| !remaining.contains_key(id))
+        .collect();
+    while let Some(id) = ready.pop() {
+        if let Some(targets) = next.remove(id) {
+            for target in targets {
+                let n = remaining.get_mut(target).expect("known payoff");
+                *n -= 1;
+                if *n == 0 {
+                    ready.push(target);
+                }
+            }
+        }
+    }
+    if !next.is_empty() {
+        return Err(Invalid("A chain of setups cannot lead back to itself"));
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -233,6 +295,7 @@ impl Project {
 
         let mut storylines = HashSet::new();
         let mut beats = HashSet::new();
+        let mut payoffs = 0;
         for storyline in self.storylines.as_deref().unwrap_or_default() {
             check_id(&mut storylines, &storyline.id)?;
             check_name(&storyline.title)?;
@@ -242,6 +305,7 @@ impl Project {
                 check_name(&beat.title)?;
                 optional_ref(beat.scene_id.as_deref(), scenes, "Unknown beat scene")?;
             }
+            validate_payoffs(storyline, &mut payoffs)?;
         }
 
         for scene in &self.scenes {

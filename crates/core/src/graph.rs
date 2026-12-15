@@ -1,3 +1,4 @@
+pub(crate) mod continuity;
 pub(crate) mod regression;
 
 use crate::{

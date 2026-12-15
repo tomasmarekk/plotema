@@ -1,0 +1,607 @@
+use plotema_core::Store;
+use serde_json::{Value, json};
+
+fn beats(project: &mut Value) -> &mut Vec<Value> {
+    project["storylines"][0]["beats"].as_array_mut().unwrap()
+}
+
+fn clear_rule(beat: &mut Value) {
+    beat.as_object_mut().unwrap().remove("payoff");
+}
+
+#[test]
+fn legacy_projects_json_roundtrip_restore_and_export_privacy() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut old = sample();
+    clear_rule(&mut beats(&mut old)[2]);
+    assert_eq!(
+        check(&mut store, &old, "paths"),
+        json!({"complete":true,"results":[],"routes":[null]})
+    );
+    let mut saved = store.call("save", json!({"project":old})).unwrap();
+    assert_eq!(saved["storylines"], old["storylines"]);
+    saved["storylines"] = sample()["storylines"].take();
+    beats(&mut saved)[0]["title"] = json!("PRIVATE SETUP");
+    let saved = store.call("save", json!({"project":saved})).unwrap();
+    let text = store
+        .call("export", json!({"project":saved,"format":"json"}))
+        .unwrap();
+    let imported = store
+        .call("import", json!({"format":"json","text":text}))
+        .unwrap();
+    assert_eq!(imported["storylines"], saved["storylines"]);
+    for format in ["fdx", "fountain", "csv"] {
+        let text = store
+            .call("export", json!({"project":saved,"format":format}))
+            .unwrap();
+        assert!(!text.as_str().unwrap().contains("PRIVATE SETUP"));
+    }
+    let package = store
+        .call(
+            "runtimeBuild",
+            json!({"project":saved,"options":{
+        "startSceneId":"","reachableOnly":false,"directions":true,"audio":true,
+        "locales":[],"requireFinal":true,"allowFallback":true},"emit":true}),
+        )
+        .unwrap();
+    let text = package["content"].as_str().unwrap();
+    assert!(
+        !text.contains("PRIVATE SETUP") && !text.contains("payoff") && !text.contains("storylines")
+    );
+    let restored = store
+        .call("restore", json!({"id":"p","revision":2,"fromRevision":1}))
+        .unwrap();
+    assert_eq!(restored["storylines"], old["storylines"]);
+    let restored = store
+        .call("restore", json!({"id":"p","revision":3,"fromRevision":2}))
+        .unwrap();
+    assert_eq!(restored["storylines"], saved["storylines"]);
+}
+
+#[test]
+fn rule_cap_setup_width_and_single_beat_filter_are_enforced() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    let rows = beats(&mut p);
+    *rows = (0..17).map(|i| beat(&format!("seed{i}"), "one")).collect();
+    let names: Vec<_> = (0..16).map(|i| format!("seed{i}")).collect();
+    for i in 0..1_000 {
+        let mut item = beat(&format!("p{i}"), "two");
+        item["payoff"] = json!({"mode":"all","setups":names,"required":true});
+        rows.push(item);
+    }
+    let selected = store
+        .call(
+            "continuity",
+            json!({"project":p,"mode":"paths","beatId":"p999"}),
+        )
+        .unwrap();
+    assert_eq!(selected["results"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        path(&selected, &selected["results"][0]["success"]),
+        ["start-one", "one-two"]
+    );
+    let mut extra = beat("extra", "pay");
+    extra["payoff"] = rule(&["seed0"]);
+    beats(&mut p).push(extra);
+    assert_eq!(
+        store
+            .call("validate", json!({"project":p}))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    beats(&mut p).pop();
+    beats(&mut p)[17]["payoff"]["setups"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("seed16"));
+    assert_eq!(
+        store
+            .call("validate", json!({"project":p}))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+}
+
+#[test]
+fn cutoff_keeps_real_early_paths_and_never_infers_unreachability_or_failure() {
+    let mut p = sample();
+    p["variables"] = json!([{"id":"v","name":"Count","description":"","kind":"number","initial":0,"min":0,"max":100_000}]);
+    p["scenes"][0] = scene("start", &["pay", "start", "one"]);
+    p["scenes"][0]["choices"][1]["logic"] =
+        json!({"mode":"all","tests":[],"effects":[{"variable":"v","op":"add","value":1}]});
+    p["scenes"][0]["choices"][2]["logic"] =
+        json!({"mode":"all","tests":[{"variable":"v","op":"eq","value":100_000}],"effects":[]});
+    let mut second = beat("later", "end");
+    second["payoff"] = rule(&["clue"]);
+    beats(&mut p).push(second);
+    let result = run(&p, "paths");
+    assert_eq!(result["complete"], false);
+    assert_eq!(result["results"][0]["complete"], false);
+    assert_eq!(result["results"][1]["complete"], false);
+    assert_eq!(codes(&result["results"][0]), ["early"]);
+    assert_eq!(
+        path(&result, &issue(&result["results"][0], "early")["witness"]),
+        ["start-pay"]
+    );
+    assert_eq!(result["results"][1]["issues"], json!([]));
+}
+
+#[test]
+fn authorization_depends_on_project_membership_and_actor_role() {
+    use plotema_core::{Account, Role};
+    let mut store = Store::open(":memory:").unwrap();
+    let users = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let [admin, writer, reader] = &users;
+    let request = json!({"project":sample(),"mode":"paths"});
+    assert_eq!(
+        store
+            .workspace_call(Some(reader), "continuity", request.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    store.enable_project_access().unwrap();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        store.managed_call(actor, &users, action, payload)
+    };
+    assert_eq!(
+        call(writer, "continuity", request.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    call(admin, "save", json!({"project":sample()})).unwrap();
+    let grant = |version, access| json!({"id":"p","version":version,"owner":"admin","members":[{"username":"writer","access":access}]});
+    call(admin, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let result = call(writer, "continuity", request.clone()).unwrap();
+    assert_eq!(result["results"][0]["beatId"], "reveal");
+    call(admin, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for user in [writer, reader] {
+        assert_eq!(
+            call(user, "continuity", request.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    call(admin, "archive", json!({"id":"p","revision":1})).unwrap();
+    assert_eq!(
+        call(admin, "continuity", request).unwrap_err().code(),
+        "forbidden"
+    );
+}
+
+fn merge(
+    left: fn(&mut Value),
+    right: fn(&mut Value),
+    reverse: bool,
+    resolution: Option<&str>,
+) -> (Value, Value) {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut original = sample();
+    clear_rule(&mut beats(&mut original)[2]);
+    let mut local = store.call("save", json!({"project":original})).unwrap();
+    let mut latest = local.clone();
+    left(&mut local);
+    right(&mut latest);
+    if reverse {
+        std::mem::swap(&mut local, &mut latest);
+    }
+    store.call("save", json!({"project":latest})).unwrap();
+    let preview = store
+        .call("mergePreview", json!({"project":local}))
+        .unwrap();
+    let conflicts = preview["conflicts"].as_array().unwrap();
+    let mut request = json!({"project":local,"latestRevision":2});
+    assert_eq!(
+        conflicts.len(),
+        usize::from(resolution.is_some()),
+        "{preview}"
+    );
+    if let Some(side) = resolution {
+        assert_eq!(
+            store
+                .call("mergeApply", request.clone())
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+        request["resolutions"] = json!([{"id":conflicts[0]["id"],"side":side}]);
+    }
+    let review = store.call("mergePreview", request.clone()).unwrap();
+    assert!(review["problem"].is_null(), "{review}");
+    let result = store.call("mergeApply", request).unwrap();
+    assert_eq!(review["result"]["storylines"], result["storylines"]);
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), result);
+    (preview, result)
+}
+
+#[test]
+fn merging_independent_prose_and_links_retains_both_but_semantics_conflict_as_a_unit() {
+    let link = |p: &mut Value| beats(p)[2]["payoff"] = rule(&["clue"]);
+    let text = |p: &mut Value| beats(p)[2]["title"] = json!("Changed");
+    let other = |p: &mut Value| {
+        beats(p)[2]["payoff"] = json!({"setups":["hint"],"mode":"any","required":false})
+    };
+    for reverse in [false, true] {
+        let (_, mut merged) = merge(link, text, reverse, None);
+        assert_eq!(beats(&mut merged)[2]["payoff"], rule(&["clue"]));
+        assert_eq!(beats(&mut merged)[2]["title"], "Changed");
+        let (preview, mut chosen) = merge(link, other, reverse, Some("local"));
+        assert_eq!(
+            preview["conflicts"][0]["path"],
+            json!(["storylines", "arc", "beats", "reveal", "payoff"])
+        );
+        assert_eq!(beats(&mut chosen)[2]["payoff"]["required"], !reverse);
+    }
+}
+
+#[test]
+fn concurrently_introduced_cycles_can_be_resolved_without_losing_independent_edits() {
+    for reverse in [false, true] {
+        for side in ["latest", "local"] {
+            let (preview, mut merged) = merge(
+                |p| {
+                    beats(p)[0]["payoff"] = rule(&["hint"]);
+                    beats(p)[2]["title"] = json!("New title");
+                },
+                |p| {
+                    beats(p)[1]["payoff"] = rule(&["clue"]);
+                    beats(p)[2]["payoff"] = rule(&["clue"]);
+                    beats(p)[0]["description"] = json!("New words");
+                },
+                reverse,
+                Some(side),
+            );
+            let conflict = &preview["conflicts"][0];
+            assert_eq!(conflict["kind"], "dependency");
+            assert_eq!(
+                conflict["path"],
+                json!(["storylines", "arc", "beats", "$payoffs"])
+            );
+            assert_eq!(conflict["local"].as_array().unwrap().len(), 2);
+            let rows = beats(&mut merged);
+            assert_eq!(rows[0]["description"], "New words");
+            assert_eq!(rows[2]["title"], "New title");
+            assert_eq!(rows[2]["payoff"], rule(&["clue"]));
+            let index = usize::from(reverse != (side == "latest"));
+            assert!(rows[index].get("payoff").is_some());
+            assert!(rows[1 - index].get("payoff").is_none());
+        }
+    }
+}
+
+#[test]
+fn deleting_a_setup_against_new_use_is_resolvable_in_both_directions() {
+    for reverse in [false, true] {
+        for side in ["latest", "local"] {
+            let (preview, mut merged) = merge(
+                |p| {
+                    beats(p).remove(0);
+                    beats(p)[1]["title"] = json!("Updated payoff");
+                },
+                |p| {
+                    beats(p)[2]["payoff"] = rule(&["clue"]);
+                    let mut new = beat("later", "end");
+                    new["payoff"] = rule(&["clue"]);
+                    beats(p).push(new);
+                    beats(p)[1]["description"] = json!("Untouched");
+                },
+                reverse,
+                Some(side),
+            );
+            assert_eq!(preview["conflicts"][0]["kind"], "dependency");
+            let keep = reverse != (side == "latest");
+            let rows = beats(&mut merged);
+            assert_eq!(rows.iter().any(|b| b["id"] == "clue"), keep);
+            assert!(rows.iter().any(|b| b["title"] == "Updated payoff"));
+            assert!(rows.iter().any(|b| b["description"] == "Untouched"));
+            for name in ["reveal", "later"] {
+                let row = rows.iter().find(|r| r["id"] == name).unwrap();
+                assert_eq!(row.get("payoff").is_some(), keep);
+            }
+        }
+    }
+}
+
+fn beat(id: &str, scene: &str) -> Value {
+    json!({"id":id,"title":id,"description":"","sceneId":scene,"status":"draft"})
+}
+
+fn rule(setups: &[&str]) -> Value {
+    json!({"mode":"all","setups":setups,"required":true})
+}
+
+fn scene(id: &str, targets: &[&str]) -> Value {
+    let choices: Vec<_> = targets
+        .iter()
+        .map(|to| {
+            json!({
+                "id":format!("{id}-{to}"),"target":to,"label":to,"condition":"","effect":""
+            })
+        })
+        .collect();
+    json!({"id":id,"title":id,"heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":choices})
+}
+
+fn sample() -> Value {
+    let mut reveal = beat("reveal", "pay");
+    reveal["payoff"] = rule(&["clue", "hint"]);
+    json!({
+        "id":"p","revision":0,"updatedAt":0,"title":"Night","characters":[],
+        "scenes":[scene("start",&["one","pay"]),scene("one",&["two","pay"]),scene("two",&["pay","end"]),scene("pay",&[]),scene("end",&[])],
+        "storylines":[{"id":"arc","title":"Secret","color":"#112233","status":"draft","summary":"",
+            "beats":[beat("clue","one"),beat("hint","two"),reveal]}]
+    })
+}
+
+fn check(store: &mut Store, p: &Value, mode: &str) -> Value {
+    store
+        .call("continuity", json!({"project":p,"mode":mode}))
+        .unwrap()
+}
+
+fn run(p: &Value, mode: &str) -> Value {
+    check(&mut Store::open(":memory:").unwrap(), p, mode)
+}
+
+fn issue<'a>(row: &'a Value, code: &str) -> &'a Value {
+    row["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["code"] == code)
+        .unwrap_or_else(|| panic!("Missing {code} in {row}"))
+}
+
+fn codes(row: &Value) -> Vec<&str> {
+    row["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["code"].as_str().unwrap())
+        .collect()
+}
+
+fn path(report: &Value, witness: &Value) -> Vec<String> {
+    let mut at = witness.as_u64().unwrap() as usize;
+    let mut path = vec![];
+    assert!(report["routes"][0].is_null());
+    while at != 0 {
+        let edge = &report["routes"][at];
+        let parent = edge["parent"].as_u64().unwrap() as usize;
+        assert!(parent < at);
+        path.push(edge["choice"].as_str().unwrap().to_owned());
+        at = parent;
+    }
+    path.reverse();
+    path
+}
+
+#[test]
+fn shortest_playable_evidence_for_early_success_and_skipped_in_the_same_graph() {
+    let p = sample();
+    let mut store = Store::open(":memory:").unwrap();
+    let report = check(&mut store, &p, "paths");
+    assert_eq!(report["complete"], true);
+    let row = &report["results"][0];
+    assert_eq!(row["storylineId"], "arc");
+    assert_eq!(row["beatId"], "reveal");
+    assert_eq!(codes(row), ["early", "skipped"]);
+    let early = issue(row, "early");
+    assert_eq!(early["missing"], json!(["clue", "hint"]));
+    let skipped = issue(row, "skipped");
+    assert_eq!(skipped["sceneId"], "end");
+    for (witness, expected, destination) in [
+        (&early["witness"], vec!["start-pay"], "pay"),
+        (
+            &row["success"],
+            vec!["start-one", "one-two", "two-pay"],
+            "pay",
+        ),
+        (
+            &skipped["witness"],
+            vec!["start-one", "one-two", "two-end"],
+            "end",
+        ),
+    ] {
+        let route = path(&report, witness);
+        assert_eq!(route, expected);
+        let playback = store
+            .call("play", json!({"project":p,"path":route}))
+            .unwrap();
+        assert_eq!(playback["sceneId"], destination);
+    }
+    assert_eq!(report["routes"].as_array().unwrap().len(), 6);
+    assert_eq!(report, check(&mut store, &p, "paths"));
+    assert_eq!(check(&mut store, &p, "outline")["results"][0]["success"], 0);
+}
+
+#[test]
+fn playable_loops_apply_flags_and_typed_guards_and_ignore_impossible_shortcuts() {
+    let mut p = sample();
+    p["startSceneId"] = json!("two");
+    p["variables"] = json!([{"id":"key","name":"Key","kind":"number","description":"","min":0,"max":5,"initial":0}]);
+    p["scenes"][2] = scene("two", &["one", "pay", "end"]);
+    let links = &mut p["scenes"][2]["choices"];
+    links[0]["effect"] = json!("visited");
+    links[0]["logic"] =
+        json!({"mode":"all","tests":[],"effects":[{"op":"add","variable":"key","value":1}]});
+    links[1]["condition"] = json!("visited");
+    links[1]["logic"] =
+        json!({"mode":"all","tests":[{"op":"ge","variable":"key","value":2}],"effects":[]});
+    links[2]["condition"] = json!("unobtainable");
+    p["scenes"][1]["choices"][1]["condition"] = json!("!visited");
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(row["issues"], json!([]));
+    let route = path(&report, &row["success"]);
+    assert_eq!(
+        route,
+        ["two-one", "one-two", "two-one", "one-two", "two-pay"]
+    );
+    let mut store = Store::open(":memory:").unwrap();
+    let frame = store
+        .call("play", json!({"project":p,"path":route}))
+        .unwrap();
+    assert_eq!(frame["values"]["key"], 2);
+    assert_eq!(frame["flags"], json!(["visited"]));
+    p["scenes"][2]["choices"][1]["condition"] = json!("unobtainable");
+    assert_eq!(codes(&run(&p, "paths")["results"][0]), ["unreachable"]);
+}
+
+#[test]
+fn loops_returning_to_the_same_state_can_discharge_a_previously_early_payoff() {
+    let mut p = sample();
+    p["startSceneId"] = json!("pay");
+    p["scenes"][3] = scene("pay", &["one"]);
+    let result = run(&p, "paths");
+    let row = &result["results"][0];
+    assert_eq!(issue(row, "early")["witness"], 0);
+    assert_eq!(
+        path(&result, &row["success"]),
+        ["pay-one", "one-two", "two-pay"]
+    );
+    assert_eq!(
+        path(&result, &issue(row, "skipped")["witness"]),
+        ["pay-one", "one-two", "two-end"]
+    );
+}
+
+#[test]
+fn any_requires_one_setup_while_a_partial_all_setup_does_not_create_an_obligation() {
+    let mut p = sample();
+    p["scenes"][0] = scene("start", &["one"]);
+    p["scenes"][1] = scene("one", &["end", "pay"]);
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(codes(row), ["early", "neverReady"]);
+    assert_eq!(issue(row, "early")["missing"], json!(["hint"]));
+    assert!(row.get("success").is_none());
+    p["storylines"][0]["beats"][2]["payoff"]["mode"] = json!("any");
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(codes(row), ["skipped"]);
+    assert_eq!(path(&report, &row["success"]), ["start-one", "one-pay"]);
+    p["storylines"][0]["beats"][2]["payoff"]["required"] = json!(false);
+    assert_eq!(run(&p, "paths")["results"][0]["issues"], json!([]));
+    p["storylines"][0]["beats"][2]["payoff"]["required"] = json!(true);
+    p["scenes"][4] = scene("end", &["pay"]);
+    p["scenes"][4]["choices"][0]["condition"] = json!("locked");
+    assert_eq!(run(&p, "paths")["results"][0]["issues"], json!([]));
+}
+
+#[test]
+fn scene_ties_use_beat_order_and_omissions_only_change_outline_checks() {
+    let mut p = sample();
+    p["startSceneId"] = json!("pay");
+    p["storylines"][0]["beats"][0]["sceneId"] = json!("pay");
+    p["storylines"][0]["beats"][1]["sceneId"] = json!("pay");
+    for mode in ["outline", "paths"] {
+        let result = run(&p, mode);
+        assert_eq!(result["results"][0]["success"], 0);
+    }
+    p["storylines"][0]["beats"]
+        .as_array_mut()
+        .unwrap()
+        .swap(1, 2);
+    for mode in ["outline", "paths"] {
+        let result = run(&p, mode);
+        let row = &result["results"][0];
+        assert_eq!(codes(row), ["early", "skipped", "neverReady"]);
+        assert_eq!(issue(row, "early")["missing"], json!(["hint"]));
+        assert_eq!(
+            issue(row, "skipped")["sceneId"],
+            if mode == "outline" { "end" } else { "pay" }
+        );
+    }
+    p["scenes"][3]["omitted"] = json!(true);
+    p["scenes"][3]["productionNumber"] = json!("23A");
+    let row = &run(&p, "outline")["results"][0];
+    assert_eq!(codes(row), ["unplaced"]);
+    assert_eq!(
+        issue(row, "unplaced")["missing"],
+        json!(["clue", "hint", "reveal"])
+    );
+    assert_eq!(
+        issue(&run(&p, "paths")["results"][0], "early")["witness"],
+        0
+    );
+    p["storylines"][0]["beats"][0]["sceneId"] = json!("");
+    assert_eq!(
+        issue(&run(&p, "paths")["results"][0], "unplaced")["missing"],
+        json!(["clue"])
+    );
+}
+
+#[test]
+fn cycles_cross_story_dependencies_self_links_and_unknown_filter_are_rejected() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    let mut other = p["storylines"][0].clone();
+    other["id"] = json!("other");
+    other["beats"] = json!([beat("foreign", "start")]);
+    p["storylines"].as_array_mut().unwrap().push(other);
+    let check_invalid = |store: &mut Store, bad: &Value| {
+        assert_eq!(
+            store
+                .call("save", json!({"project":bad}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+        assert_eq!(
+            store
+                .call("continuity", json!({"project":bad,"mode":"outline"}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    };
+    for bad in [
+        rule(&[]),
+        rule(&["hint", "hint"]),
+        rule(&["reveal"]),
+        rule(&["foreign"]),
+        rule(&["missing"]),
+        json!({"mode":"all","setups":["hint"]}),
+        json!({"mode":"two","setups":["hint"],"required":true}),
+    ] {
+        let mut badp = p.clone();
+        badp["storylines"][0]["beats"][2]["payoff"] = bad;
+        check_invalid(&mut store, &badp);
+    }
+    p["storylines"][0]["beats"][0]["payoff"] = rule(&["hint"]);
+    p["storylines"][0]["beats"][1]["payoff"] = rule(&["reveal"]);
+    check_invalid(&mut store, &p);
+    p["storylines"][0]["beats"][2]["payoff"] = rule(&["clue"]);
+    check_invalid(&mut store, &p);
+    for extra in [
+        json!({"beatId":"clue"}),
+        json!({"beatId":"unknown"}),
+        json!({"mode":"fast"}),
+        json!({"state":{}}),
+    ] {
+        let mut request = json!({"project":sample(),"mode":"paths"});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert_eq!(
+            store.call("continuity", request).unwrap_err().code(),
+            "invalid"
+        );
+    }
+}

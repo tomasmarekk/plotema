@@ -1,5 +1,6 @@
 //! Merge leaves independently. Arrays with stable identities receive the
 //! same treatment as top-level collections. Anonymous sequences stay atomic.
+mod payoffs;
 mod turns;
 
 use super::{Context, Result, Side, Sides, Value, order};
@@ -129,6 +130,10 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     // Both parts select a single event. Merging them independently could
     // switch a trigger to an unrelated choice with the same ID as a scene.
     if path.len() == 5 && path[0] == "objectives" && path[2] == "stages" && path[4] == "trigger" {
+        return decide(ctx, path, sides, "value");
+    }
+    // The setup set and its semantics are one authoring decision.
+    if path.len() == 5 && path[0] == "storylines" && path[2] == "beats" && path[4] == "payoff" {
         return decide(ctx, path, sides, "value");
     }
     // Clearing the last production cell can remove the values bag or even
@@ -279,6 +284,11 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             } else {
                 HashMap::new()
             };
+            let payoffs = if significant {
+                payoffs::resolve(ctx, path, &maps, &ordered, &moved)?
+            } else {
+                HashMap::new()
+            };
             let mut result = Vec::new();
             for id in ordered {
                 path.push(id.clone());
@@ -286,6 +296,9 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 let aligned;
                 let fields = if let Some(scene) = placement.get(&id) {
                     aligned = fields.map(|row| turns::align(row, scene.as_deref()));
+                    aligned.each_ref().map(Option::as_ref)
+                } else if let Some(&donor) = payoffs.get(&id) {
+                    aligned = payoffs::align(fields, donor);
                     aligned.each_ref().map(Option::as_ref)
                 } else {
                     fields

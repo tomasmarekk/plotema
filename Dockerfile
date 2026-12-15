@@ -15,12 +15,13 @@ RUN npm run build
 FROM rust:1-bookworm AS server
 WORKDIR /build
 COPY . .
-RUN cargo build --locked --release -p plotema-server
+RUN cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-backup
 
 FROM debian:bookworm-slim
 WORKDIR /app
-RUN install -d -o 10001 -g 10001 -m 0700 /data /auth
+RUN install -d -o 10001 -g 10001 -m 0700 /data /auth /backups
 COPY --from=server /build/target/release/plotema-server /usr/local/bin/plotema-server
+COPY --from=server /build/target/release/plotema-backup /usr/local/bin/plotema-backup
 COPY --from=source /build/target/source.tar.gz ./
 COPY --from=web /build/dist ./dist
 ENV PLOTEMA_SOURCE=/app/source.tar.gz PLOTEMA_BIND=0.0.0.0:8787 PLOTEMA_DB=/data/plotema.sqlite3 PLOTEMA_PASSWORD_HASH_FILE=/auth/workspace.phc

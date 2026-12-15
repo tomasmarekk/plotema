@@ -2,6 +2,7 @@
 mod access;
 mod alternates;
 mod assets;
+pub mod backup;
 mod bible;
 mod bookmarks;
 mod breakdown;

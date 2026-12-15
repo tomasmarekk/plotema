@@ -26,12 +26,12 @@ Access to a project includes its notes, world data and review discussions. Revie
 
 ## Run locally
 
-From the repository root, install Rust with Cargo, a C compiler for bundled SQLite and Node.js 24.2+ or 26 with npm. Build both the UI and the Rust server.
+From the repository root, install Rust with Cargo, a C compiler for bundled SQLite and Node.js 24.2+ or 26 with npm. Build the UI, the Rust server and the local backup tool.
 
 ```sh
 npm ci
 npm run build
-cargo build --locked --release -p plotema-server
+cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-backup
 ```
 
 Each password must be at least 16 characters and at most 512 UTF-8 bytes. Use unique passwords from a password manager. The `hash-password` command prompts twice without echoing the password and returns an [Argon2id verifier](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#argon2id). Choose **one** of the following setups.
@@ -268,19 +268,86 @@ Keep the owner and administrators out of the members list. An access update repl
 
 ## Backup and recovery
 
-Use a SQLite-aware snapshot such as [VACUUM INTO](https://www.sqlite.org/backup.html), or stop the process cleanly and back up the whole data directory. Keep any [write-ahead log](https://www.sqlite.org/wal.html) with the database. A single JSON export omits project permissions, revision history and review threads. Preserve the active credentials file separately in protected storage. Restoring an obsolete accounts file or membership snapshot could give former team members access again.
+Run `plotema-backup` on the database host as the service account. It uses direct filesystem access. No browser endpoint, login or project grant is involved. **Anyone with the archive can read the entire workspace.** It contains active and archived projects, revisions, media, private drafts, comments, recording takes and project grants. Unsaved edits in a browser are outside the snapshot.
 
-For a native installation with the SQLite CLI, use a unique output filename in a protected directory.
+The archive is unencrypted. Keep it on protected encrypted storage outside the web root, build inputs and public source archive. Save the current `PLOTEMA_ACCOUNTS` or `PLOTEMA_PASSWORD_HASH_FILE` separately along with deployment settings and the matching Plotema release. They are external to the database. Keep backup reports private too.
+
+### Create and verify a snapshot
+
+The tool uses the [SQLite online backup API](https://sqlite.org/backup.html) to read a consistent snapshot while the server is running. It includes committed changes in the [write-ahead log](https://sqlite.org/wal.html). Keep the original database and its sidecars together. Copying just the live SQLite file can lose saved changes. The service account may need to write SQLite sidecars in the database directory.
+
+Use the tool from the same release as the server. It checks the current database schema. Before upgrading an older installation without this tool, stop its server cleanly and preserve its entire data directory. Test the upgrade on a copy.
+
+On a POSIX host, adapt this script to the actual paths. The destination directory must already exist before calling the tool. Allow space there for roughly twice the database size plus overhead during creation. Verification uses a private directory under the system temporary directory for another full database image. Use a protected local disk for that space.
 
 ```sh
+#!/bin/sh
+set -euC
 umask 077
-mkdir -p backups
-snapshot="backups/plotema-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
-sqlite3 data/plotema.sqlite3 "VACUUM INTO '$snapshot';"
-sqlite3 "$snapshot" 'PRAGMA integrity_check;'
+tool=/opt/plotema/target/release/plotema-backup
+db=/srv/plotema/data/plotema.sqlite3
+dir=/mnt/private-backups/plotema
+mkdir -p "$dir"
+file="$dir/workspace-$(date -u +%Y%m%dT%H%M%SZ).plotema-backup"
+report=$("$tool" create --database "$db" --output "$file")
+printf '%s\n' "$report" > "$file.json"
+checked=$("$tool" verify "$file")
+test "$checked" = "$report"
 ```
 
-Expect `ok`. Copy the snapshot to separate protected storage. Test recovery using a copy in a fresh directory, a separate `PLOTEMA_DB` and a different loopback port. Check project permissions, revision history and a sample export before switching the service to the recovered file. Keep the previous data intact until verified. For the Docker setup, take a complete snapshot of the stopped data volume and restore it into a fresh volume with the same ownership.
+Each successful command prints a single JSON report with `createdAt` in Unix milliseconds, archive `bytes`, counts for active `projects`, `archived` projects, `revisions`, `media`, review `threads` and `recordings`, plus `managed` and `sha256`. Exit codes are 0 for success, 1 for an operation failure and 2 for incorrect arguments. A busy workspace can be retried later. If reporting fails, check whether a file was created before retrying.
+
+Store the creation report independently where only authorized operators can change it. The `sha256` value covers the format header, timestamp, payload length and SQLite image. A whole-file hash will differ. Verification checks the archive, schema, SQLite integrity, foreign keys and project heads. A checksum alone cannot authenticate a file and verification cannot confirm every historical revision or recording. Only process backups from a trusted source.
+
+For example, install the script privately as `/opt/plotema/nightly-backup` and schedule `15 2 * * * /opt/plotema/nightly-backup` in the service account's crontab. On Windows, use Task Scheduler with the equivalent commands and a unique filename each run. Prevent overlapping runs, alert on failures and missing backups, and check the age of the last verified copy. The CLI never prunes files. An example retention policy keeps 14 daily and 8 weekly verified copies, expiring older copies only after a newer backup passes. Adjust the schedule to the amount of work you can afford to lose. [Keep a separate offline copy and rehearse recovery regularly](https://www.cyber.gov.au/sites/default/files/2023-03/ACSC_Small_Business_Guide_A4_First_Nations_0.pdf#page=11).
+
+### Restore without overwriting a workspace
+
+Choose a fresh private directory and obtain the expected digest from the independently protected creation report. Set `ARCHIVE` to the chosen archive path and `EXPECTED_SHA256` to those 64 hexadecimal digits.
+
+```sh
+set -eu
+umask 077
+tool=/opt/plotema/target/release/plotema-backup
+recovery=$(mktemp -d /srv/plotema/recovery-XXXXXXXX)
+"$tool" verify "$ARCHIVE"
+"$tool" restore "$ARCHIVE" --database "$recovery/plotema.sqlite3" \
+  --expect-sha256 "$EXPECTED_SHA256"
+```
+
+The optional digest check pins the exact copy through restore. Both creation and restore refuse an existing destination or a matching `-wal`, `-shm` or `-journal` sidecar. Choose a new path on conflict. Never remove sidecars to make a name available. Restore needs space for a full database on the destination disk. It neither changes the live server configuration nor merges changes saved after the snapshot.
+
+1. Start a test instance on a different loopback port with `PLOTEMA_DB` pointing to the restored file. Keep it off the public proxy. Use the same authentication mode and current credentials. A managed database still requires `PLOTEMA_ACCOUNTS` with at least one administrator. Unset both shared-password options. Preserve exact usernames and never assign a former user's name to someone else.
+2. Before letting other users sign in, compare restored project memberships and roles against current access decisions. Revoke stale grants. Check an editor and reviewer in separate sessions, an archived project, an older revision, comments and sample media.
+3. Stop the test instance. When ready to switch, pause editing, stop the live server and preserve its entire previous data directory. Point the service at the verified recovered database and restart. Keep the old workspace available for rollback and account for any newer work separately.
+
+### Docker volumes
+
+The image includes the same CLI. These one-off containers use the existing `plotema-data` volume, a private `plotema-backups` volume and no credentials. Keep the backup volume separate from the server container. Ensure the volumes are writable by UID 10001 and reserve space for verification under `/backups`.
+
+```sh
+docker volume create plotema-backups
+file="/backups/workspace-$(date -u +%Y%m%dT%H%M%SZ).plotema-backup"
+docker run --rm --network none --read-only --cap-drop=ALL --entrypoint plotema-backup \
+  --mount type=volume,src=plotema-data,dst=/data \
+  --mount type=volume,src=plotema-backups,dst=/backups \
+  plotema-server create --database /data/plotema.sqlite3 --output "$file"
+docker run --rm --network none --read-only --cap-drop=ALL --entrypoint plotema-backup \
+  --mount type=volume,src=plotema-backups,dst=/backups -e TMPDIR=/backups \
+  plotema-server verify "$file"
+```
+
+Copy verified backups to protected storage off the Docker host. To restore, set `file` to the archive path inside the backup volume, set `EXPECTED_SHA256` as above and use a fresh [Docker volume](https://docs.docker.com/engine/storage/volumes/).
+
+```sh
+recovered=$(docker volume create)
+docker run --rm --network none --read-only --cap-drop=ALL --entrypoint plotema-backup \
+  --mount type=volume,src=plotema-backups,dst=/backups,readonly \
+  --mount type=volume,src="$recovered",dst=/data \
+  plotema-server restore "$file" --database /data/plotema.sqlite3 --expect-sha256 "$EXPECTED_SHA256"
+```
+
+Use `$recovered` in place of `plotema-data` for the isolated recovery test and eventual switch. Keep the original volume intact.
 
 ## Offer the corresponding source
 

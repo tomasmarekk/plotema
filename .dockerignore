@@ -16,9 +16,11 @@
 !crates/core/src/alternates/library.rs
 !crates/core/src/alternates/read.rs
 !crates/core/src/assets.rs
+!crates/core/src/backup.rs
 !crates/core/src/bible.rs
 !crates/core/src/bible/relationship_paths.rs
 !crates/core/src/bin/common/mod.rs
+!crates/core/src/bin/plotema-backup.rs
 !crates/core/src/bin/plotema-build.rs
 !crates/core/src/bin/plotema-test.rs
 !crates/core/src/bookmarks.rs
@@ -138,6 +140,7 @@
 !crates/core/tests/actor_sides.rs
 !crates/core/tests/alternates.rs
 !crates/core/tests/arc_paths.rs
+!crates/core/tests/backup_cli.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/bookmarks.rs
 !crates/core/tests/breakdown.rs
@@ -191,6 +194,7 @@
 !crates/core/tests/translations.rs
 !crates/core/tests/views.rs
 !crates/core/tests/workflows.rs
+!crates/core/tests/workspace_backup.rs
 !crates/core/tests/world.rs
 !crates/core/tests/writing_terms.rs
 !crates/core/tests/xliff.rs

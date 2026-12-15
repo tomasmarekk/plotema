@@ -14,16 +14,14 @@ plotema-runtime = { path = "../runtime" }
 regex = "1"
 regex-syntax = "0.8"
 roxmltree = "0.21"
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+tempfile = "3"
 thiserror = "2"
 ttf-parser = "0.25"
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
 unicode-width = "0.2"
 uuid = { version = "1", features = ["v4"] }
-
-[dev-dependencies]
-tempfile = "3"

@@ -82,6 +82,78 @@ fn check(store: &mut Store, action: &str, request: Value, code: &str) {
 }
 
 #[test]
+fn legacy_alternates_and_retained_wording_round_trip_styles_after_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("alternates.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    let mut p = project();
+    let spans = json!([{"start":6,"end":10,"bold":true,"underline":true}]);
+    p["scenes"][0]["blocks"][2]["emphasis"] = spans.clone();
+    let original = store.call("save", json!({"project":p})).unwrap();
+    let same = create(&mut store, "words", "We're late.");
+    check(&mut store, "alternateApply", batch(1, &[&same]), "invalid");
+    assert_eq!(store.call("get", id()).unwrap(), original);
+    store.call("alternateDelete", notice(&same)).unwrap();
+    let option = create(&mut store, "words", "We're 🚢.");
+    let rewrite = create(&mut store, "words", "No");
+    drop(store);
+    // Simulate an existing workspace containing proposals before the new table.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TRIGGER clear_alternate_emphasis; DROP TABLE alternate_emphasis;")
+        .unwrap();
+    let mut store = Store::open(&path).unwrap();
+    let edited = store.call("alternateApply", batch(1, &[&option])).unwrap();
+    assert_eq!(
+        edited["scenes"][0]["blocks"][2]["emphasis"],
+        json!([{"start":6,"end":8,"bold":true,"underline":true}])
+    );
+    let edited = store.call("alternateApply", batch(2, &[&rewrite])).unwrap();
+    assert!(edited["scenes"][0]["blocks"][2].get("emphasis").is_none());
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    let items = page(&mut store, "words");
+    let parked = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["text"] == "We're late.")
+        .unwrap();
+    assert_eq!(parked["emphasis"], spans);
+    assert_eq!(parked["shared"], false);
+    let restored = store.call("alternateApply", batch(3, &[parked])).unwrap();
+    assert_eq!(restored["scenes"][0]["blocks"][2]["emphasis"], spans);
+    let unstyled = page(&mut store, "words");
+    let plain = unstyled
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["text"] == "No")
+        .unwrap();
+    assert_eq!(plain["altId"], rewrite["altId"]);
+    assert_eq!(plain["emphasis"], json!([]));
+    assert_ne!(plain["version"], rewrite["version"]);
+    let mut req = update(parked, "Now we're late.", false);
+    req["revision"] = json!(4);
+    let updated = store.call("alternateSave", req).unwrap();
+    assert_eq!(
+        updated["emphasis"],
+        json!([{"start":10,"end":14,"bold":true,"underline":true}])
+    );
+    store.call("alternateDelete", notice(&updated)).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM alternate_emphasis WHERE alt_id=?1",
+            [updated["altId"].as_str().unwrap()],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+}
+
+#[test]
 fn one_revision_for_all_kinds_preserves_other_content_and_the_discarded_wording() {
     let mut store = setup();
     let alternatives: Vec<_> = [

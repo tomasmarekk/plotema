@@ -59,6 +59,7 @@ fn setup() -> Store {
     clip["name"] = json!("Guide");
     clip["description"] = json!("");
     project["assets"] = json!([clip]);
+    project["scenes"][0]["blocks"][1]["emphasis"] = json!([{"start":0,"end":5,"italic":true}]);
     project["scenes"][0]["blocks"][1]["timing"] =
         json!({"durationMs":800,"gapMs":-12,"audioId":"voice","offsetMs":120});
     call(&mut db, "save", json!({"project":project}));
@@ -116,7 +117,14 @@ fn move_across_scenes_preserves_ids_and_attachments_and_checks_all_three_edges()
     assert_eq!(ids(&after, 1), ["third", "line", "second", "end"]);
     let moved = &after["scenes"][1]["blocks"][1];
     let old = &before["scenes"][0]["blocks"][1];
-    for field in ["timing", "text", "pageBreakBefore", "speaker", "kind"] {
+    for field in [
+        "timing",
+        "text",
+        "emphasis",
+        "pageBreakBefore",
+        "speaker",
+        "kind",
+    ] {
         assert_eq!(moved[field], old[field]);
     }
     for field in ["assignee", "tags", "listener", "values", "direction"] {
@@ -203,6 +211,7 @@ fn duplicates_are_independent_drafts_without_takes_assignments_or_external_ancho
     }
     let b = &p["scenes"][2]["blocks"][1];
     assert_eq!(b["text"], "Ready?");
+    assert_eq!(b["emphasis"], json!([{"start":0,"end":5,"italic":true}]));
     assert_eq!(b["speaker"], "a");
     assert_eq!(b["pageBreakBefore"], true);
     assert_eq!(b["timing"], json!({"durationMs":800,"gapMs":-12}));

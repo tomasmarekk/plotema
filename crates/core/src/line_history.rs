@@ -312,11 +312,16 @@ fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>
                 )?;
             } else {
                 if b.text == from.text {
-                    return Err(unchanged);
+                    if b.emphasis == from.emphasis {
+                        return Err(unchanged);
+                    }
+                    b.emphasis.clone_from(&from.emphasis);
+                    return Ok(());
                 }
                 let changed_cue =
                     b.kind == Kind::Parenthetical && b.text.trim() != from.text.trim();
                 b.text.clone_from(&from.text);
+                b.emphasis.clone_from(&from.emphasis);
                 approvals::invalidate_words(b, scene.status);
                 if changed_cue
                     && let Some(after) = scene.blocks.get_mut(i + 1)

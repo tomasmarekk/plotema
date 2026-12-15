@@ -1,7 +1,10 @@
 use super::{
     Checked, MAX_HITS, MAX_ORDINALS, Problem, Query, Selection, fields::Field, matcher::Matcher,
 };
-use crate::model::{MAX_BYTES, Project};
+use crate::{
+    emphasis::{Emphasis, replace_many},
+    model::{MAX_BYTES, Project},
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -41,6 +44,7 @@ pub(super) struct Scan<'a> {
     matcher: Matcher,
     pick: Option<Pick>,
     replace: bool,
+    replacement_units: usize,
     offset: usize,
     limit: usize,
     seen: usize,
@@ -73,6 +77,10 @@ impl<'a> Scan<'a> {
             matcher: Matcher::new(query)?,
             pick: selection.map(Pick::new).transpose()?,
             replace,
+            replacement_units: query
+                .replacement
+                .as_deref()
+                .map_or(0, |s| s.encode_utf16().count()),
             offset,
             limit,
             seen: 0,
@@ -86,7 +94,12 @@ impl<'a> Scan<'a> {
         })
     }
 
-    pub fn visit(&mut self, field: Field<'_>, text: &str) -> Checked<Option<String>> {
+    pub fn visit(
+        &mut self,
+        field: Field<'_>,
+        text: &str,
+        emphasis: Option<&mut Vec<Emphasis>>,
+    ) -> Checked<Option<String>> {
         if self.truncated || text.is_empty() || !self.query.includes(&field) {
             return Ok(None);
         }
@@ -101,6 +114,8 @@ impl<'a> Scan<'a> {
             return Ok(None);
         }
         let mut offsets = Utf16::default();
+        let emphasis = emphasis.filter(|runs| !runs.is_empty());
+        let mut edits = Vec::new();
         let mut output = String::new();
         let mut copied = 0;
         let mut count = 0;
@@ -138,6 +153,13 @@ impl<'a> Scan<'a> {
                         return Err(Problem::Limit);
                     }
                     count += 1;
+                    if emphasis.is_some() {
+                        // Only actual replacements move formatting. Keep every
+                        // offset in the original text so repeated matches and
+                        // skipped ordinals need just one pass over its runs.
+                        let start = offsets.advance(text, &range);
+                        edits.push((start, offsets.units, self.replacement_units));
+                    }
                     output.push_str(&text[copied..range.start]);
                     output.push_str(replacement);
                     copied = range.end;
@@ -164,6 +186,9 @@ impl<'a> Scan<'a> {
         // Adjacent matches with different widths may cancel each other.
         if output == text {
             return Ok(None);
+        }
+        if let Some(runs) = emphasis {
+            *runs = replace_many(runs, &edits);
         }
         self.changed += count;
         self.fields += 1;
@@ -267,11 +292,16 @@ fn prefix(text: &str, length: usize) -> &str {
 }
 
 impl Utf16 {
-    fn hit(&mut self, f: &Field<'_>, text: &str, range: Range<usize>, ordinal: usize) -> Value {
+    fn advance(&mut self, text: &str, range: &Range<usize>) -> usize {
         let start = self.units + text[self.bytes..range.start].encode_utf16().count();
-        let original = &text[range.clone()];
-        self.units = start + original.encode_utf16().count();
+        self.units = start + text[range.clone()].encode_utf16().count();
         self.bytes = range.end;
+        start
+    }
+
+    fn hit(&mut self, f: &Field<'_>, text: &str, range: Range<usize>, ordinal: usize) -> Value {
+        let start = self.advance(text, &range);
+        let original = &text[range.clone()];
         let before = &text[..range.start];
         let first = before
             .char_indices()

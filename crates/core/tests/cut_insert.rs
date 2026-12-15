@@ -46,6 +46,7 @@ fn setup(remove: bool, ids: &[&str]) -> (Store, Value) {
              "blocks":[
                 {"id":"whisper","kind":"parenthetical","text":"(quietly)","speaker":""},
                 {"id":"line","kind":"dialogue","text":"Can you hear it?","speaker":"a","pageBreakBefore":true,
+                 "emphasis":[{"start":8,"end":12,"italic":true,"underline":true}],
                  "timing":{"durationMs":700,"gapMs":-45,"audioId":"voice","offsetMs":130},
                  "meta":{"direction":"Pause","voice":"recorded","listener":"b","assignee":"Booth",
                          "values":{"rain":false,"level":"high","area":"open","cost":9},
@@ -208,6 +209,10 @@ fn independent_copy_starts_as_draft_and_demotes_the_displaced_dialogue() {
     assert_ne!(copied["id"], "line");
     assert_eq!(copied["timing"], json!({"durationMs":700,"gapMs":-45}));
     assert_eq!(copied["pageBreakBefore"], true);
+    assert_eq!(
+        copied["emphasis"],
+        json!([{"start":8,"end":12,"italic":true,"underline":true}])
+    );
     assert_eq!(actual["status"], "draft");
     assert_eq!(actual["voice"], "pending");
     assert!(actual.get("assignee").is_none());

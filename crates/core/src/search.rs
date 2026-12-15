@@ -184,8 +184,8 @@ impl Store {
             Err(error) => return Ok(json!({"error":error})),
         };
         let mut stopped = None;
-        let result = fields::visit(&mut project, |field, text| {
-            scan.visit(field, text).map_err(|why| {
+        let result = fields::visit(&mut project, |field, text, emphasis| {
+            scan.visit(field, text, emphasis).map_err(|why| {
                 stopped = Some(why);
                 Invalid("Search stopped")
             })

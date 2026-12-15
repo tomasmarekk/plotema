@@ -84,6 +84,79 @@ fn ids(value: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn competing_text_and_emphasis_are_one_choice_regardless_of_offsets() {
+    let mut original = base();
+    original["scenes"][0]["blocks"][0]["emphasis"] = json!([{"start":0,"end":5,"bold":true}]);
+    let mut local = original.clone();
+    let mut latest = original.clone();
+    let italic = json!([{"start":2,"end":5,"italic":true}]);
+    local["scenes"][0]["blocks"][0]["emphasis"] = italic.clone();
+    latest["scenes"][0]["blocks"][0]["text"] = json!("🌊");
+    latest["scenes"][0]["blocks"][0]["emphasis"] = json!([]);
+    latest["scenes"][0]["blocks"][0]["meta"] = json!({"assignee":"Rowan"});
+    let (mut store, payload) = setup(original, local, latest);
+    let review = preview(&mut store, &payload);
+    let conflicts = review["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(
+        conflicts[0]["path"],
+        json!(["scenes", "s", "blocks", "hello", "text"])
+    );
+    assert_eq!(
+        conflicts[0]["local"],
+        json!({"text":"hello","emphasis":italic})
+    );
+    assert_eq!(conflicts[0]["latest"], json!({"text":"🌊"}));
+    assert_eq!(conflicts[0]["editable"], true);
+    let theirs = preview(&mut store, &decide(&payload, &review, "latest"));
+    let line = &theirs["result"]["scenes"][0]["blocks"][0];
+    assert_eq!(line["text"], "🌊");
+    assert!(line.get("emphasis").is_none());
+    let mut custom = decide(&payload, &review, "custom");
+    custom["resolutions"][0]["text"] = json!("Again");
+    let manual = preview(&mut store, &custom);
+    assert!(
+        manual["result"]["scenes"][0]["blocks"][0]
+            .get("emphasis")
+            .is_none()
+    );
+    let mine = call(&mut store, "mergeApply", decide(&payload, &review, "local"));
+    let line = &mine["scenes"][0]["blocks"][0];
+    assert_eq!(line["text"], "hello");
+    assert_eq!(line["emphasis"], italic);
+    assert_eq!(line["meta"]["assignee"], "Rowan");
+}
+
+#[test]
+fn merged_formatting_does_not_change_approvals_and_custom_text_keeps_agreed_spans() {
+    let mut original = base();
+    original["scenes"][0]["blocks"][0]["meta"] = json!({"voice":"recorded","status":"final",
+        "translations":{"de":{"text":"Hallo","status":"final"}}});
+    let mut local = original.clone();
+    let mut latest = original.clone();
+    let spans = json!([{"start":0,"end":5,"underline":true}]);
+    local["scenes"][0]["blocks"][0]["emphasis"] = spans.clone();
+    latest["scenes"][0]["blocks"][0]["meta"]["assignee"] = json!("Arden");
+    let result = no_conflict(original.clone(), local.clone(), latest.clone());
+    let line = &result["scenes"][0]["blocks"][0];
+    assert_eq!(line["meta"], latest["scenes"][0]["blocks"][0]["meta"]);
+    assert_eq!(line["emphasis"], spans);
+
+    local["scenes"][0]["blocks"][0]["text"] = json!("hello?");
+    latest["scenes"][0]["blocks"][0]["text"] = json!("hello!");
+    latest["scenes"][0]["blocks"][0]["emphasis"] = spans.clone();
+    let (mut store, payload) = setup(original, local, latest);
+    let review = preview(&mut store, &payload);
+    let mut custom = decide(&payload, &review, "custom");
+    custom["resolutions"][0]["text"] = json!("hello…");
+    let result = call(&mut store, "mergeApply", custom);
+    let line = &result["scenes"][0]["blocks"][0];
+    assert_eq!(line["text"], "hello…");
+    assert_eq!(line["emphasis"], spans);
+    assert_eq!(line["meta"]["voice"], "pickup");
+}
+
+#[test]
 fn independent_edits_and_locale_aliases_combine_at_the_leaf() {
     let mut original = base();
     original["scenes"][0]["blocks"][0]["meta"] =

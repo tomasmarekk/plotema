@@ -62,6 +62,17 @@ pub(super) fn init(db: &Connection) -> Result<()> {
             FOREIGN KEY(project_id,alt_id) REFERENCES alternates(project_id,alt_id) ON DELETE CASCADE
         ) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS alternate_pin_target ON alternate_pins(project_id,alt_id);
+        CREATE TABLE IF NOT EXISTS alternate_emphasis (
+            project_id TEXT NOT NULL,
+            alt_id TEXT NOT NULL,
+            spans TEXT NOT NULL,
+            PRIMARY KEY(project_id,alt_id),
+            FOREIGN KEY(project_id,alt_id) REFERENCES alternates(project_id,alt_id) ON DELETE CASCADE
+        ) WITHOUT ROWID;
+        CREATE TRIGGER IF NOT EXISTS clear_alternate_emphasis AFTER UPDATE OF wording ON alternates
+        WHEN OLD.wording <> NEW.wording BEGIN
+            DELETE FROM alternate_emphasis WHERE project_id=OLD.project_id AND alt_id=OLD.alt_id;
+        END;
         CREATE TABLE IF NOT EXISTS alternate_versions (
             project_id TEXT NOT NULL REFERENCES projects(id),
             principal TEXT NOT NULL,

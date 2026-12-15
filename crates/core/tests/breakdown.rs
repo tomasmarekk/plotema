@@ -38,6 +38,10 @@ fn tag(id: &str, block: &str, start: usize, quote: &str) -> Value {
 #[test]
 fn utf16_positions_and_current_scene_follow_the_block_across_splits() {
     let mut p = sample();
+    let mut formatted = p.clone();
+    formatted["scenes"][0]["blocks"][0]["emphasis"] =
+        json!([{"start":0,"end":2,"bold":true},{"start":6,"end":8,"italic":true}]);
+    assert_eq!(check(&formatted), check(&p));
     assert_eq!(
         check(&p),
         json!([

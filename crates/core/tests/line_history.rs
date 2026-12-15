@@ -58,6 +58,42 @@ fn revisions(items: &Value) -> Vec<i64> {
 }
 
 #[test]
+fn source_restore_pairs_its_emphasis_with_wording_and_leaves_approvals_on_style_only_changes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let marks = json!([{"start":7,"end":9,"bold":true,"italic":true}]);
+    p["scenes"][0]["blocks"][1]["emphasis"] = marks.clone();
+    let mut saved = save(&mut db, p);
+    let meta = saved["scenes"][0]["blocks"][1]["meta"].clone();
+    saved["scenes"][0]["blocks"][1]["emphasis"] = json!([]);
+    save(&mut db, saved);
+    let rows = events(&mut db, "hello", 2);
+    assert_eq!(rows["entries"][0]["changes"], json!(["production"]));
+    assert!(rows["entries"][0]["line"].get("emphasis").is_none());
+    assert_eq!(rows["entries"][1]["line"]["emphasis"], marks);
+    let mut restored = call(&mut db, "restoreText", restoration("hello", 2, 1));
+    let line = &mut restored["scenes"][0]["blocks"][1];
+    assert_eq!(line["meta"], meta);
+    assert_eq!(line["emphasis"], marks);
+    line["text"] = json!("No");
+    line["emphasis"] = json!([{"start":0,"end":1,"underline":true}]);
+    line["meta"]["translations"]["fr"]["text"] = json!("Non");
+    save(&mut db, restored);
+    let mut req = restoration("hello", 4, 1);
+    req["locale"] = json!("fr");
+    let translated = call(&mut db, "restoreText", req);
+    assert_eq!(
+        translated["scenes"][0]["blocks"][1]["emphasis"],
+        json!([{"start":0,"end":1,"underline":true}])
+    );
+    let restored = call(&mut db, "restoreText", restoration("hello", 5, 1));
+    let line = &restored["scenes"][0]["blocks"][1];
+    assert_eq!(line["text"], "Before 🌒");
+    assert_eq!(line["emphasis"], marks);
+    assert_eq!(line["meta"]["voice"], "pickup");
+}
+
+#[test]
 fn dual_dialogue_tracks_both_sides_and_pauses_when_an_action_intervenes() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = save(&mut db, project());

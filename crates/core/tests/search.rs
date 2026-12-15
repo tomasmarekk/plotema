@@ -39,6 +39,49 @@ fn replacement(query: Value, all: bool, ordinals: &[usize]) -> Value {
 }
 
 #[test]
+fn selected_replacements_move_surviving_utf16_runs_and_only_inherit_shared_styles() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project("😀 Oak Oak Oak.");
+    p["scenes"][0]["blocks"][1]["emphasis"] = json!([
+        {"start":3,"end":6,"bold":true},
+        {"start":7,"end":10,"italic":true},
+        {"start":11,"end":12,"underline":true},
+        {"start":12,"end":14,"italic":true},
+        {"start":14,"end":15,"bold":true}
+    ]);
+    let original = db.call("save", json!({"project":p})).unwrap();
+    let query = json!({"text":"Oak","areas":["script"],"replacement":"🤍ch"});
+    let proposal = db
+        .call("projectReplace", replacement(query, false, &[0, 2]))
+        .unwrap();
+    let line = &proposal["project"]["scenes"][0]["blocks"][1];
+    assert_eq!(line["text"], "😀 🤍ch Oak 🤍ch.");
+    assert_eq!(
+        line["emphasis"],
+        json!([
+            {"start":3,"end":7,"bold":true},
+            {"start":8,"end":11,"italic":true},
+            {"start":16,"end":17,"bold":true}
+        ])
+    );
+    assert_eq!(line["meta"]["voice"], "pickup");
+    let query = json!({"text":"Oak","areas":["script"],"replacement":""});
+    let proposal = db
+        .call("projectReplace", replacement(query, false, &[0, 2]))
+        .unwrap();
+    let line = &proposal["project"]["scenes"][0]["blocks"][1];
+    assert_eq!(line["text"], "😀  Oak .");
+    assert_eq!(
+        line["emphasis"],
+        json!([
+            {"start":4,"end":7,"italic":true},
+            {"start":8,"end":9,"bold":true}
+        ])
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), original);
+}
+
+#[test]
 fn literals_keep_exact_unicode_and_full_utf16_offsets() {
     let (mut db, _) = setup("🎞️ Écho e\u{301}cho ÉCHO");
     let mut query = json!({"text":"écho","areas":["script"]});

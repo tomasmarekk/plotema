@@ -66,6 +66,10 @@ impl<'a> Line<'a> {
         self.block().and_then(|b| b.meta.as_ref())
     }
 
+    fn emphasis(&self) -> &'a [crate::emphasis::Emphasis] {
+        self.block().map_or(&[], |b| &b.emphasis)
+    }
+
     fn targets(&self) -> Option<&'a BTreeMap<String, Translation>> {
         match self.content {
             Content::Block(_) => self.meta().and_then(|m| m.translations.as_ref()),
@@ -130,6 +134,9 @@ impl<'a> Line<'a> {
         };
         if !self.speaker.is_empty() {
             line["speaker"] = json!(self.speaker);
+        }
+        if !self.emphasis().is_empty() {
+            line["emphasis"] = json!(self.emphasis());
         }
         if let Some(timing) = self.block().and_then(|b| b.timing.as_ref()) {
             line["timing"] = json!(timing);
@@ -302,6 +309,7 @@ pub(super) fn delta<'a>(
             .filter(|v| !v.is_empty())
     };
     if a.production() != b.production()
+        || a.emphasis() != b.emphasis()
         || cells(a) != cells(b)
         || a.block().and_then(|b| b.timing.as_ref()) != b.block().and_then(|b| b.timing.as_ref())
         || a.scene.production_number != b.scene.production_number

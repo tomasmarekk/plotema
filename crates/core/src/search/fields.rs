@@ -9,6 +9,7 @@ mod world;
 use crate::{
     Error::Invalid,
     Result,
+    emphasis::Emphasis,
     model::{Project, Status, Translation},
 };
 use std::collections::{BTreeMap, HashMap};
@@ -29,7 +30,8 @@ pub(super) struct Field<'a> {
     pub speaker_id: Option<&'a str>,
 }
 
-type Visitor<'a> = dyn FnMut(Field<'_>, &str) -> Result<Option<String>> + 'a;
+type Visitor<'a> =
+    dyn FnMut(Field<'_>, &str, Option<&mut Vec<Emphasis>>) -> Result<Option<String>> + 'a;
 type Names = HashMap<String, String>;
 
 // Keep original captions even if an earlier hit rewrites the linked text.
@@ -134,7 +136,7 @@ impl<'a> Field<'a> {
     }
 
     fn read(self, visit: &mut Visitor<'_>, field: &'static str, text: &str) -> Result<()> {
-        if !text.is_empty() && visit(Self { field, ..self }, text)?.is_some() {
+        if !text.is_empty() && visit(Self { field, ..self }, text, None)?.is_some() {
             return Err(Invalid("Cannot replace a read-only search field"));
         }
         Ok(())
@@ -146,6 +148,16 @@ impl<'a> Field<'a> {
         field: &'static str,
         text: &mut String,
     ) -> Result<bool> {
+        self.write_field(visit, field, text, None)
+    }
+
+    fn write_field(
+        self,
+        visit: &mut Visitor<'_>,
+        field: &'static str,
+        text: &mut String,
+        emphasis: Option<&mut Vec<Emphasis>>,
+    ) -> Result<bool> {
         if !text.is_empty()
             && let Some(next) = visit(
                 Self {
@@ -154,6 +166,7 @@ impl<'a> Field<'a> {
                     ..self
                 },
                 text,
+                emphasis,
             )?
             && next != *text
         {
@@ -225,7 +238,7 @@ impl<'a> Field<'a> {
 
 pub(super) fn visit(
     project: &mut Project,
-    mut visitor: impl FnMut(Field<'_>, &str) -> Result<Option<String>>,
+    mut visitor: impl FnMut(Field<'_>, &str, Option<&mut Vec<Emphasis>>) -> Result<Option<String>>,
 ) -> Result<()> {
     let index = Index::new(project);
     script::visit(project, &index, &mut visitor)?;

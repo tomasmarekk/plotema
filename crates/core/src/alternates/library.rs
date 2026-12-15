@@ -3,6 +3,7 @@ use super::{
     Store, valid_id,
 };
 use crate::{
+    emphasis::{Emphasis, remap},
     history,
     model::{Kind, Project},
 };
@@ -37,8 +38,28 @@ pub(super) struct Candidate {
     pub(super) line: String,
     pub(super) kind: String,
     pub(super) text: String,
+    pub(super) emphasis: Option<Vec<Emphasis>>,
     shared: bool,
     owned: bool,
+}
+
+// A retained script version may be explicitly plain. A proposal entered by
+// hand has no style snapshot and adapts to the current script on adoption.
+pub(super) fn read_emphasis(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<Option<Vec<Emphasis>>> {
+    row.get::<_, Option<String>>(index)?
+        .map(|s| {
+            serde_json::from_str(&s).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    index,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })
+        })
+        .transpose()
 }
 
 fn controls(text: &str) -> bool {
@@ -54,7 +75,9 @@ impl Library<'_> {
         }
         self.db
             .prepare_cached(
-                "SELECT line_id,kind,wording,shared,owner=?2 FROM alternates
+                "SELECT line_id,kind,wording,shared,owner=?2,
+             (SELECT spans FROM alternate_emphasis WHERE project_id=?1 AND alt_id=?3)
+             FROM alternates
              WHERE project_id=?1 AND (owner=?2 OR shared=1) AND alt_id=?3 AND version=?4",
             )?
             .query_row(
@@ -64,6 +87,7 @@ impl Library<'_> {
                         line: row.get(0)?,
                         kind: row.get(1)?,
                         text: row.get(2)?,
+                        emphasis: read_emphasis(row, 5)?,
                         shared: row.get(3)?,
                         owned: row.get(4)?,
                     })
@@ -126,21 +150,58 @@ impl Library<'_> {
         Ok(key)
     }
 
-    pub(super) fn retain(&self, line: &str, kind: &str, words: &str) -> Result<()> {
+    fn save_emphasis(&self, id: &str, spans: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO alternate_emphasis(project_id,alt_id,spans) VALUES(?1,?2,?3)",
+            params![self.id, id, spans],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn retain(
+        &self,
+        line: &str,
+        kind: &str,
+        words: &str,
+        marks: Option<&[Emphasis]>,
+    ) -> Result<()> {
         // Do not republish a discarded wording, or discard the user's
         // existing note/pin when they already parked this version privately.
         if words.len() > MAX_WORDS {
             return Err(AlternateLimit);
         }
-        if !self
+        let spans =
+            serde_json::to_string(marks.unwrap_or_default()).map_err(|_| crate::Error::Corrupt)?;
+        let existing: Option<(String, Option<String>)> = self
             .db
             .prepare_cached(
-                "SELECT 1 FROM alternates WHERE project_id=?1 AND owner=?2 AND line_id=?3
-             AND kind=?4 AND shared=0 AND wording=?5",
+                "SELECT a.alt_id, e.spans FROM alternates a
+             LEFT JOIN alternate_emphasis e ON e.project_id=a.project_id AND e.alt_id=a.alt_id
+             WHERE a.project_id=?1 AND a.owner=?2 AND a.line_id=?3
+             AND a.kind=?4 AND a.shared=0 AND a.wording=?5 AND coalesce(e.spans,'[]')=?6
+             ORDER BY e.spans IS NULL, a.alt_id LIMIT 1",
             )?
-            .exists(params![self.id, self.owner, line, kind, words])?
-        {
-            self.insert(line, kind, words, words, "", false)?;
+            .query_row(
+                params![self.id, self.owner, line, kind, words, spans],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let key = if let Some((key, saved)) = existing {
+            if saved.is_some() || marks.is_none() {
+                return Ok(());
+            }
+            // A plain snapshot and a proposal that inherits styles have
+            // different meanings even if their words happen to match.
+            self.db.execute(
+                "UPDATE alternates SET version=version+1 WHERE project_id=?1 AND alt_id=?2",
+                params![self.id, key],
+            )?;
+            key
+        } else {
+            self.insert(line, kind, words, words, "", false)?
+        };
+        if marks.is_some() {
+            self.save_emphasis(&key, &spans)?;
         }
         Ok(())
     }
@@ -185,6 +246,17 @@ impl Library<'_> {
                      WHERE project_id=?1 AND alt_id=?2",
                     params![self.id, pick.alt_id, text, note, shared],
                 )?;
+                // Updating the wording clears its snapshot, including edits
+                // made by an older client. Rebuild only the surviving spans.
+                if row.text != text
+                    && let Some(spans) = row.emphasis
+                {
+                    let kept = remap(&spans, &row.text, &text);
+                    self.save_emphasis(
+                        &pick.alt_id,
+                        &serde_json::to_string(&kept).map_err(|_| crate::Error::Corrupt)?,
+                    )?;
+                }
                 if !shared && row.shared {
                     self.db.execute(
                         "DELETE FROM alternate_pins WHERE project_id=?1 AND alt_id=?2 AND principal<>?3",

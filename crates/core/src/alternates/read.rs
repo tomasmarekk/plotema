@@ -69,10 +69,11 @@ const VISIBLE: &str = "FROM alternates a LEFT JOIN alternate_pins p
 
 const FIELDS: &str = "SELECT a.alt_id,a.line_id,a.kind,a.revision,a.version,a.owner=?2,a.shared,
             p.alt_id IS NOT NULL,a.wording,a.note,a.base_text,a.updated_at,
-            a.author_kind,a.username,a.display_name";
+            a.author_kind,a.username,a.display_name,
+            (SELECT spans FROM alternate_emphasis WHERE project_id=a.project_id AND alt_id=a.alt_id)";
 
 fn item(row: &Row<'_>) -> rusqlite::Result<Value> {
-    Ok(json!({
+    let mut value = json!({
         "altId":row.get::<_,String>(0)?,
         "lineId":row.get::<_,String>(1)?,
         "kind":row.get::<_,String>(2)?,
@@ -86,7 +87,11 @@ fn item(row: &Row<'_>) -> rusqlite::Result<Value> {
         "baseText":row.get::<_,String>(10)?,
         "updatedAt":row.get::<_,i64>(11)?,
         "author":history::author(row,12)?,
-    }))
+    });
+    if let Some(spans) = super::library::read_emphasis(row, 15)? {
+        value["emphasis"] = json!(spans);
+    }
+    Ok(value)
 }
 
 impl Library<'_> {

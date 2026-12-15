@@ -90,7 +90,8 @@ fn blocks(
             ..Field::new("script", "block", &block.id, &scene.title)
         };
         let before = (block.kind == Kind::Parenthetical).then(|| block.text.trim().to_owned());
-        let rewritten = row.write(visit, "text", &mut block.text)?;
+        let rewritten =
+            row.write_field(visit, "text", &mut block.text, Some(&mut block.emphasis))?;
         let metadata = Field {
             area: "production",
             detail: None,

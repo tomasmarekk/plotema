@@ -3,6 +3,7 @@ use super::{
     library::{Candidate, kind},
 };
 use crate::{
+    emphasis::{Emphasis, remap},
     merge::approvals::invalidate_words,
     model::{Kind, Project, Status},
 };
@@ -34,7 +35,12 @@ impl Library<'_> {
                 if let Some(candidate) = pending.remove(&line.id) {
                     cue_changed = line.kind == Kind::Parenthetical
                         && line.text.trim() != candidate.text.trim();
-                    self.replace(&mut line.text, kind(line.kind), candidate)?;
+                    self.replace(
+                        &mut line.text,
+                        Some(&mut line.emphasis),
+                        kind(line.kind),
+                        candidate,
+                    )?;
                     invalidate = true;
                 }
                 if invalidate {
@@ -43,7 +49,7 @@ impl Library<'_> {
             }
             for choice in &mut scene.choices {
                 if let Some(candidate) = pending.remove(&choice.id) {
-                    self.replace(&mut choice.label, "choices", candidate)?;
+                    self.replace(&mut choice.label, None, "choices", candidate)?;
                     for target in choice.translations.iter_mut().flat_map(|t| t.values_mut()) {
                         if matches!(target.status, Status::Final) {
                             target.status = Status::Review;
@@ -58,14 +64,30 @@ impl Library<'_> {
         Ok(())
     }
 
-    fn replace(&self, source: &mut String, kind: &str, candidate: Candidate) -> Result<()> {
+    fn replace(
+        &self,
+        source: &mut String,
+        emphasis: Option<&mut Vec<Emphasis>>,
+        kind: &str,
+        candidate: Candidate,
+    ) -> Result<()> {
         if candidate.kind != kind {
             return Err(Invalid("The original line changed kind"));
         }
         if *source == candidate.text {
             return Err(Invalid("The selected wording is already current"));
         }
-        self.retain(&candidate.line, kind, source)?;
+        self.retain(
+            &candidate.line,
+            kind,
+            source,
+            emphasis.as_deref().map(Vec::as_slice),
+        )?;
+        if let Some(runs) = emphasis {
+            *runs = candidate
+                .emphasis
+                .unwrap_or_else(|| remap(runs, source, &candidate.text));
+        }
         *source = candidate.text;
         Ok(())
     }

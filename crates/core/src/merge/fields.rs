@@ -4,7 +4,7 @@ mod payoffs;
 mod turns;
 
 use super::{Context, Result, Side, Sides, Value, order};
-use serde_json::Map;
+use serde_json::{Map, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 fn natural_text(ctx: &Context, path: &[String]) -> bool {
@@ -61,15 +61,48 @@ fn decide(
     sides: Sides,
     kind: &'static str,
 ) -> Result<Option<Value>> {
+    let styled = kind == "value"
+        && path.len() == 5
+        && path[0] == "scenes"
+        && path[2] == "blocks"
+        && path[4] == "text"
+        && sides[1..].iter().all(|v| v.is_some_and(Value::is_object));
     let editable = kind == "value"
         && natural_text(ctx, path)
-        && sides[1..].iter().all(|v| v.is_some_and(Value::is_string));
+        && (styled || sides[1..].iter().all(|v| v.is_some_and(Value::is_string)));
     let answer = ctx.decide(kind, path, sides, editable)?;
     Ok(match answer.side {
         Side::Local => sides[1].cloned(),
         Side::Latest => sides[2].cloned(),
+        Side::Custom if styled => Some(custom_wording(
+            sides[1].unwrap(),
+            sides[2].unwrap(),
+            answer.text.as_deref().unwrap(),
+        )?),
         Side::Custom => answer.text.map(Value::String),
     })
+}
+
+// For newly written wording keep a style only when both sides agree on
+// its placement. In particular a span cannot cross into an unrelated word
+// merely because the new text happens to be the same length.
+fn custom_wording(local: &Value, latest: &Value, text: &str) -> Result<Value> {
+    let remap = |pair: &Value| -> Result<_> {
+        let marks: Vec<crate::emphasis::Emphasis> = pair
+            .get("emphasis")
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|_| crate::Error::Corrupt)?
+            .unwrap_or_default();
+        let source = pair["text"].as_str().ok_or(crate::Error::Corrupt)?;
+        Ok(crate::emphasis::remap(&marks, source, text))
+    };
+    let mut pair = json!({"text": text});
+    let marks = remap(local)?;
+    if !marks.is_empty() && marks == remap(latest)? {
+        pair["emphasis"] = json!(marks);
+    }
+    Ok(pair)
 }
 
 pub(super) fn entity(
@@ -187,6 +220,13 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             .flat_map(|v| v.as_object().unwrap().keys())
             .collect();
         let mut object = Map::new();
+        let styled = path.len() == 4
+            && path[0] == "scenes"
+            && path[2] == "blocks"
+            && sides
+                .iter()
+                .flatten()
+                .any(|side| side.get("emphasis").is_some());
         let knowledge = path.len() == 4 && path[0] == "facts" && path[2] == "events";
         let stage = path.len() == 4 && path[0] == "objectives" && path[2] == "stages";
         let paired_requirements = stage
@@ -194,6 +234,17 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 .iter()
                 .any(|side| side.and_then(|v| v.get("mode")) != base.and_then(|v| v.get("mode")));
         for key in keys {
+            // Text and UTF-16 offsets share one coordinate system. Even a
+            // formatting-only edit must conflict with concurrent wording.
+            if styled && (key == "text" || key == "emphasis") {
+                if key == "text"
+                    && let Some(Value::Object(pair)) =
+                        coupled(ctx, path, sides, "text", &["emphasis"], "text")?
+                {
+                    object.extend(pair);
+                }
+                continue;
+            }
             // Changing the subject of a disclosure cannot implicitly combine
             // with another author's new recipient or assertion type.
             if knowledge && matches!(key.as_str(), "kind" | "characterId" | "recipientId") {

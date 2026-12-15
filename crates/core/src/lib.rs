@@ -434,6 +434,7 @@ impl Store {
             "sceneTiming" => timing::preview(parse(payload)?),
             "chronology" => chronology::analyze(parse(payload)?),
             "arcPaths" => graph::arc_paths::analyze(parse(payload)?),
+            "choicePaths" => graph::choice_paths::analyze(parse(payload)?),
             "continuity" => graph::continuity::check(parse(payload)?),
             "knowledge" => graph::knowledge::check(parse(payload)?),
             "knowledgeAt" => graph::knowledge::at(parse(payload)?),

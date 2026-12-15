@@ -1,0 +1,244 @@
+use plotema_core::{Account, Role, Store};
+use serde_json::{Value, json};
+
+fn scene(id: &str, choices: &[(&str, &str)]) -> Value {
+    let choices: Vec<_> = choices.iter().map(|(key, target)| {
+        json!({"id":key,"target":target,"label":key,"condition":"","effect":""})
+    }).collect();
+    json!({"id":id,"title":id,"heading":"","synopsis":"","notes":"",
+        "status":"draft","blocks":[],"choices":choices})
+}
+
+fn project(scenes: Vec<Value>) -> Value {
+    json!({"id":"story","revision":0,"updatedAt":0,"title":"Night train",
+        "characters":[],"scenes":scenes})
+}
+
+fn path(report: &Value, row: &Value) -> Vec<String> {
+    let mut i = row["witness"].as_u64().unwrap() as usize;
+    let mut ids = Vec::new();
+    while i != 0 {
+        let step = &report["routes"][i];
+        let parent = step["parent"].as_u64().unwrap() as usize;
+        assert!(parent < i);
+        ids.push(step["choice"].as_str().unwrap().to_owned());
+        i = parent;
+    }
+    ids.reverse();
+    ids
+}
+
+// Check every example by replaying the complete story state, including
+// assignments the search could discard and unexpired history tokens.
+fn report(p: &Value, id: &str) -> Value {
+    let mut store = Store::open(":memory:").unwrap();
+    let out = store
+        .call("choicePaths", json!({"project":p,"choiceId":id}))
+        .unwrap();
+    for row in out["examples"].as_array().unwrap() {
+        let ids = path(&out, row);
+        let frame = store.call("play", json!({"project":p,"path":ids})).unwrap();
+        let scene = p["scenes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == frame["sceneId"])
+            .unwrap();
+        let choice = scene["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(
+            frame["available"].as_array().unwrap().contains(&json!(id)),
+            row["allowed"].as_bool().unwrap()
+        );
+        for (i, v) in row["values"].as_array().unwrap().iter().enumerate() {
+            let key = choice["logic"]["tests"][i]["variable"].as_str().unwrap();
+            assert_eq!(v, &frame["values"][key]);
+        }
+    }
+    out
+}
+
+fn loop_project(max: usize) -> Value {
+    let mut p = project(vec![
+        scene("hall", &[("tick", "hall"), ("board", "end")]),
+        scene("end", &[]),
+    ]);
+    p["variables"] = json!([{"id":"time","kind":"number","name":"Time","description":"","min":0,"max":max,"initial":0}]);
+    let c = &mut p["scenes"][0]["choices"];
+    c[0]["logic"] =
+        json!({"mode":"all","tests":[],"effects":[{"variable":"time","op":"add","value":1}]});
+    c[1]["logic"] = json!({"mode":"any","tests":[{"variable":"time","op":"eq","value":max},{"variable":"time","op":"lt","value":1}],"effects":[]});
+    p
+}
+
+#[test]
+fn values_before_a_clamped_loop_and_first_shortest_examples_survive_grouping() {
+    let p = loop_project(4);
+    let r = report(&p, "board");
+    assert_eq!(r["complete"], true);
+    assert_eq!(r["available"], 2);
+    assert_eq!(r["locked"], 1);
+    let rows = r["examples"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(path(&r, &rows[0]).is_empty());
+    assert_eq!(rows[0]["checks"]["tests"], json!([false, true]));
+    assert_eq!(rows[0]["variablesPass"], true);
+    assert_eq!(rows[1]["values"], json!([1, 1]));
+    assert_eq!(rows[1]["variablesPass"], false);
+    assert_eq!(path(&r, &rows[2]), vec!["tick"; 4]);
+    assert_eq!(r["routes"].as_array().unwrap().len(), 5);
+    assert_eq!(report(&p, "board"), r);
+}
+
+#[test]
+fn independent_conditions_can_be_possible_without_ever_passing_together() {
+    let mut p = loop_project(3);
+    p["scenes"][0]["choices"][1]["logic"]["mode"] = json!("all");
+    let r = report(&p, "board");
+    assert_eq!(r["possible"]["tests"], json!([true, true]));
+    assert_eq!(r["locked"], 3);
+    assert_eq!(r["available"], 0);
+    assert_eq!(r["complete"], true);
+}
+
+#[test]
+fn flag_prior_and_consumed_checks_remain_independent_for_any_mode() {
+    let mut p = project(vec![
+        scene("unused", &[("shortcut", "gate")]),
+        scene(
+            "intro",
+            &[("pass", "gate"), ("ticket", "gate"), ("sneak", "gate")],
+        ),
+        scene("gate", &[("board", "gate")]),
+    ]);
+    p["startSceneId"] = json!("intro");
+    let c = &mut p["scenes"][1]["choices"];
+    c[1]["effect"] = json!("paid");
+    c[2]["effect"] = json!("paid");
+    let c = &mut p["scenes"][2]["choices"][0];
+    c["once"] = json!(true);
+    c["condition"] = json!("paid");
+    c["prior"] = json!({"mode":"any","tests":[{"choice":"ticket","taken":true},{"choice":"pass","taken":true}]});
+    let r = report(&p, "board");
+    assert_eq!(r["complete"], true);
+    assert_eq!(r["available"], 1);
+    assert_eq!(r["locked"], 3);
+    let rows = &r["examples"];
+    assert_eq!(rows[0]["checks"]["flag"], false);
+    assert_eq!(rows[0]["priorPass"], true);
+    assert_eq!(rows[1]["checks"]["prior"], json!([true, false]));
+    assert_eq!(path(&r, &rows[1]), vec!["ticket"]);
+    assert_eq!(rows[2]["priorPass"], false);
+    assert_eq!(path(&r, &rows[3]), vec!["ticket", "board"]);
+    assert_eq!(rows[3]["checks"]["unused"], false);
+    let empty = report(&p, "shortcut");
+    assert_eq!(empty["complete"], true);
+    assert_eq!(empty["examples"], json!([]));
+    assert_eq!(empty["possible"], Value::Null);
+}
+
+#[test]
+fn report_limit_reserves_space_for_a_late_success_without_losing_counts() {
+    let mut p = project(vec![scene("hub", &[("leave", "end")]), scene("end", &[])]);
+    let mut prior = vec![];
+    for i in 0..7 {
+        let id = format!("ask{i}");
+        p["scenes"][0]["choices"].as_array_mut().unwrap().push(
+            json!({"id":id,"label":id,"target":"hub","condition":"","effect":"","once":true}),
+        );
+        prior.push(json!({"choice":id,"taken":true}));
+    }
+    p["scenes"][0]["choices"][0]["prior"] = json!({"mode":"all","tests":prior});
+    let r = report(&p, "leave");
+    assert_eq!(r["complete"], true);
+    assert_eq!(r["locked"], 127);
+    assert_eq!(r["available"], 1);
+    assert_eq!(r["examples"].as_array().unwrap().len(), 65);
+    assert_eq!(r["examples"][64]["allowed"], true);
+    assert_eq!(path(&r, &r["examples"][64]).len(), 7);
+}
+
+#[test]
+fn cutoff_keeps_witnesses_but_unrelated_cycles_do_not_spend_the_budget() {
+    let mut p = loop_project(100_000);
+    let r = report(&p, "board");
+    assert_eq!(r["complete"], false);
+    assert_eq!(r["available"], 1);
+    assert_eq!(r["locked"], 1);
+    p["scenes"]
+        .as_array_mut()
+        .unwrap()
+        .push(scene("side", &[("outside", "end")]));
+    let r = report(&p, "outside");
+    assert_eq!(r["complete"], true);
+    assert_eq!(r["states"], 1);
+}
+
+#[test]
+fn unknown_targets_invalid_projects_and_simulated_start_overrides_are_rejected() {
+    let p = loop_project(2);
+    let mut store = Store::open(":memory:").unwrap();
+    for req in [
+        json!({"project":p,"choiceId":"absent"}),
+        json!({"project":p,"choiceId":"board","initialValues":{"time":1}}),
+        json!({"project":p,"choiceId":"board","start":"hall"}),
+        json!({"project":{},"choiceId":"board"}),
+    ] {
+        assert_eq!(
+            store.call("choicePaths", req).unwrap_err().code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
+    let mut db = Store::open(":memory:").unwrap();
+    let accounts = [
+        ("owner", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [owner, writer, reader] = &accounts;
+    let p = project(vec![scene("start", &[("retry", "start")])]);
+    let req = json!({"project":p, "choiceId":"retry"});
+    assert_eq!(
+        db.workspace_call(Some(reader), "choicePaths", req.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    db.enable_project_access().unwrap();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        db.managed_call(actor, &accounts, action, payload)
+    };
+    assert_eq!(
+        call(writer, "choicePaths", req.clone()).unwrap_err().code(),
+        "forbidden"
+    );
+    call(owner, "save", json!({"project":p})).unwrap();
+    let grant = |version, access| json!({"id":"story","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
+    call(writer, "choicePaths", req.clone()).unwrap();
+    call(owner, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for actor in [writer, reader] {
+        assert_eq!(
+            call(actor, "choicePaths", req.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    call(owner, "archive", json!({"id":"story","revision":1})).unwrap();
+    assert_eq!(
+        call(owner, "choicePaths", req).unwrap_err().code(),
+        "forbidden"
+    );
+}

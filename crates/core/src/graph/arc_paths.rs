@@ -1,6 +1,6 @@
 //! Shortest playable witnesses for the score on entry to a scene.
 //! Character development observes the script. It never unlocks a choice.
-use super::{Graph, MAX_STATES, SearchBudget, State};
+use super::{Graph, MAX_STATES, SearchBudget, State, relevant_choices};
 use crate::{Error::Invalid, Result, model::Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,38 +24,6 @@ struct Witness<'a> {
     path: Vec<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     from_scene_id: Option<&'a str>,
-}
-
-// Exclude branches with no way back to the requested scene. This pass only
-// prunes edges. Every edge used in a witness still goes through the player.
-fn relevant_choices<'a>(project: &'a Project, graph: &Graph, target: usize) -> Vec<Vec<&'a str>> {
-    let mut incoming = vec![vec![]; project.scenes.len()];
-    for link in graph.links.values() {
-        incoming[link.target].push(link.source);
-    }
-    let mut reaches = vec![false; project.scenes.len()];
-    let mut pending = vec![target];
-    reaches[target] = true;
-    while let Some(scene) = pending.pop() {
-        for &source in &incoming[scene] {
-            if !reaches[source] {
-                reaches[source] = true;
-                pending.push(source);
-            }
-        }
-    }
-    project
-        .scenes
-        .iter()
-        .map(|scene| {
-            scene
-                .choices
-                .iter()
-                .map(|choice| choice.id.as_str())
-                .filter(|&id| reaches[graph.links[id].target])
-                .collect()
-        })
-        .collect()
 }
 
 pub(crate) fn analyze(request: Request) -> Result<Value> {

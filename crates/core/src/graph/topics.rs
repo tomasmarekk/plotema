@@ -82,11 +82,14 @@ impl<'a> Gate<'a> {
         self.once && self.remember.is_some_and(|id| taken.contains(&id))
     }
 
-    pub fn passes(&self, taken: &Taken<'a>) -> bool {
-        let mut tests = self
-            .tests
+    pub fn outcomes(&self, taken: &Taken<'a>) -> impl Iterator<Item = bool> {
+        self.tests
             .iter()
-            .map(|(id, expected)| taken.contains(id) == *expected);
+            .map(|(id, expected)| taken.contains(id) == *expected)
+    }
+
+    pub fn passes(&self, taken: &Taken<'a>) -> bool {
+        let mut tests = self.outcomes(taken);
         match self.mode {
             Mode::All => tests.all(|v| v),
             Mode::Any => tests.any(|v| v),

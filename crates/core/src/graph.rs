@@ -1,4 +1,5 @@
 pub(crate) mod arc_paths;
+pub(crate) mod choice_paths;
 pub(crate) mod continuity;
 mod guarded;
 pub(crate) mod knowledge;
@@ -445,6 +446,38 @@ impl Routes<'_> {
         }
         json!(slot)
     }
+}
+
+// Exclude branches with no way back to the requested scene. This pass only
+// prunes edges. Every edge used in a witness still goes through the player.
+fn relevant_choices<'a>(project: &'a Project, graph: &Graph, target: usize) -> Vec<Vec<&'a str>> {
+    let mut incoming = vec![vec![]; project.scenes.len()];
+    for link in graph.links.values() {
+        incoming[link.target].push(link.source);
+    }
+    let mut reaches = vec![false; project.scenes.len()];
+    let mut pending = vec![target];
+    reaches[target] = true;
+    while let Some(scene) = pending.pop() {
+        for &source in &incoming[scene] {
+            if !reaches[source] {
+                reaches[source] = true;
+                pending.push(source);
+            }
+        }
+    }
+    project
+        .scenes
+        .iter()
+        .map(|scene| {
+            scene
+                .choices
+                .iter()
+                .map(|choice| choice.id.as_str())
+                .filter(|&id| reaches[graph.links[id].target])
+                .collect()
+        })
+        .collect()
 }
 
 // Diagnostics and suggested test paths use the same search limits. Count

@@ -435,6 +435,7 @@
 !src/knowledgeModel.ts
 !src/knowledgeTrace.ts
 !src/language-context.css
+!src/languages.d.ts
 !src/layout.ts
 !src/lineChanges.ts
 !src/lineFields.css
@@ -589,6 +590,7 @@
 !tests/knowledgeCast.spec.ts
 !tests/knowledgeModel.test.mjs
 !tests/knowledgeTrace.test.mjs
+!tests/languageLoading.spec.ts
 !tests/languages.test.mjs
 !tests/layout.test.mjs
 !tests/lineFields.test.mjs

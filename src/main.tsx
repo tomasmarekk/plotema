@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client"
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
 import { Button, Link, Spinner, Input, Label, TextField } from "@heroui/react"
 import { bindSession, desktop, login, logout, session, type Session, type Failure } from "./api"
-import { Language, failure, useT } from "./i18n"
+import { Language, Messages, failure, languages, useLanguage, useT } from "./i18n"
 import { preferences, type Preferences } from "./dialogs"
 import { Library } from "./Library"
 import { Workspace } from "./Workspace"
@@ -162,23 +162,31 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
 function App() {
   const [prefs, set] = useState<Preferences>(() => {
     try {
-      return { ...preferences, ...JSON.parse(localStorage.getItem("preferences") || "{}") }
+      const saved = { ...preferences, ...JSON.parse(localStorage.getItem("preferences") || "{}") }
+      if (typeof saved.language !== "string" || !Object.hasOwn(languages, saved.language))
+        saved.language = preferences.language
+      return saved
     } catch {
       return preferences
     }
   })
+  const { language, messages } = useLanguage(prefs.language)
+  useLayoutEffect(() => {
+    document.documentElement.lang = language
+  }, [language])
   useLayoutEffect(() => {
     const root = document.documentElement
     root.className = prefs.theme
     root.dataset.theme = prefs.theme
-    root.lang = prefs.language
     root.dataset.size = prefs.size
     root.dataset.font = prefs.font
     localStorage.setItem("preferences", JSON.stringify(prefs))
   }, [prefs])
   return (
-    <Language.Provider value={prefs.language}>
-      <Studio prefs={prefs} set={set} />
+    <Language.Provider value={language}>
+      <Messages.Provider value={messages}>
+        <Studio prefs={prefs} set={set} />
+      </Messages.Provider>
     </Language.Provider>
   )
 }

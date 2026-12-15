@@ -40,6 +40,7 @@ import { WorldContext, type EventLink, type OpenWorldTarget } from "./WorldLinks
 import { withoutTarget } from "./worldModel"
 import type { Reproduction } from "./issueRoutes"
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -84,7 +85,7 @@ import {
 import type { FocusTarget } from "./usePassage"
 import { useWorkspace } from "./useWorkspace"
 import { call, desktop, download } from "./api"
-import { useT, failure, type Key } from "./i18n"
+import { Language, useT, failure, type Key } from "./i18n"
 import { dualShortcut } from "./DualRow"
 import {
   addScene,
@@ -859,9 +860,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const showingPalette =
     dialog === "navAll" || dialog === "navCommands" || dialog === "navRecent" || dialog === "refChoose"
   const browsing = typeof dialog === "object" && dialog.kind === "bookmarks"
+  const language = useContext(Language)
   const navigationIndex = useMemo(
     () => (showingPalette || browsing ? destinations(project, t) : undefined),
-    [project, showingPalette, browsing, settings.prefs.language],
+    [project, showingPalette, browsing, language],
   )
   function markHere(target?: Target) {
     setDialog({ kind: "bookmarks", target })

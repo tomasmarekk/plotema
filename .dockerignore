@@ -217,10 +217,12 @@
 !crates/runtime/src/main.rs
 !crates/runtime/src/package.rs
 !crates/runtime/src/player.rs
+!crates/runtime/src/responses.rs
 !crates/runtime/src/rules.rs
 !crates/runtime/tests/cli.rs
 !crates/runtime/tests/journal.rs
 !crates/runtime/tests/playback.rs
+!crates/runtime/tests/responses.rs
 !crates/server/Cargo.toml
 !crates/server/src/auth.rs
 !crates/server/src/config.rs

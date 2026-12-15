@@ -180,6 +180,46 @@ pub(super) fn object<T: serde::de::DeserializeOwned>(input: &[u8]) -> Result<T> 
     Ok(serde_json::from_slice(input)?)
 }
 
+// Structs accept positional arrays by default. Require field names for rows
+// in object collections while retaining the streaming element limit.
+pub(super) struct Named<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Named<T> {
+    fn deserialize<D: Deserializer<'de>>(data: D) -> Result<Self, D::Error> {
+        struct Object<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+            type Value = Named<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a named object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, entries: A) -> Result<Self::Value, A::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(entries)).map(Named)
+            }
+        }
+        data.deserialize_map(Object(PhantomData))
+    }
+}
+
+pub(super) fn objects<'de, D, T, const LIMIT: usize>(data: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(bounded::<_, Named<T>, LIMIT>(data)?
+        .into_iter()
+        .map(|n| n.0)
+        .collect())
+}
+
+// Wire enums are strings. Serde also accepts {"value": null} by default.
+pub(super) fn tag<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
+    data: D,
+) -> Result<T, D::Error> {
+    T::deserialize(serde::de::value::StringDeserializer::new(
+        String::deserialize(data)?,
+    ))
+}
+
 // Normal map deserialization silently keeps the last value for a repeated key.
 // Duplicate string IDs and duplicate variable assignments must be rejected.
 #[derive(Debug)]

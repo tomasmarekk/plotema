@@ -129,6 +129,49 @@ Entering the starting scene fires matching stages at step 0. Each accepted choic
 
 Use `story.objectives()` to inspect definitions. Use `player.journal()` for all fired entries in order and `player.journal_since(count)` for the entries after the first `count`. Each entry contains `objective_id`, `stage_id`, `outcome`, `title`, `text` and `step`. The last entry for each objective gives its current state. Changing locale updates the rendering of past entries on the next read. Title and text fall back independently.
 
+## Reactive dialogue
+
+A `plotema-responses-1` file holds a selected set of events in one language. Load it independently of the scene graph. The bank contains the selected dialogue, speaker IDs and names, event keys, rules and variable definitions. Every recipient can read this information. Each session has its own variable values, clock and selection history. Story choices have no effect on a response session unless the host explicitly passes updated values.
+
+```rust
+use plotema_runtime::{Result, responses::Bank};
+use std::collections::BTreeMap;
+
+fn greet(bytes: &[u8]) -> Result<Vec<u8>> {
+    let bank = Bank::from_json(bytes)?;
+    let mut session = bank.start(42);
+    let values = BTreeMap::from([("open".to_owned(), 1)]);
+    let decision = session.fire("Hall.Open", 1500, &values)?;
+    if let Some(id) = decision.selected {
+        for line_id in &bank.variant(&id).unwrap().line_ids {
+            let line = bank.line(line_id).unwrap();
+            println!("{} says {}", line.name, line.text);
+        }
+    }
+    session.save()
+}
+```
+
+Event keys match ASCII letters case-insensitively. Time is absolute in milliseconds and can stay the same or increase between calls. Unknown keys, invalid variable overrides and backwards time return an error before changing state. Valid overrides persist even if no variant plays. Only the selected variant applies its effects, increments its use count and starts the event and variant cooldowns. A cooldown expires at the exact end of its interval. A one-use variant remains spent throughout the session.
+
+The highest eligible priority wins. Among tied variants, `ordered` picks the first, `rotate` picks the first with the fewest uses, and `shuffle` draws from the least used with a seeded sequence. Shuffle avoids the previous winner of that event whenever another equally eligible variant exists. The same seed, including zero, and input sequence reproduce the same decisions. Use `bank.resume(&saved)` to continue with the same clock, counts, variables and shuffle state. The save requires the identical bank bytes.
+
+Replay recorded inputs with `plotema-runtime responses bank.json --trace events.json`. An example `events.json` for the event above follows.
+
+```json
+{
+  "seed": 42,
+  "steps": [
+    { "key": "Hall.Open", "atMs": 1500, "values": { "open": 1 } },
+    { "key": "Hall.Open", "atMs": 2100, "values": {} }
+  ]
+}
+```
+
+The result contains the bank's `sha256`, ordered `decisions` and final `values`. Each decision contains a `selected` variant ID or `null`, plus `candidates` in author order. A candidate reports its ID, reason, use count after the event, remaining cooldown in milliseconds and zero-based failed test indices. Reasons are `eventCooldown`, `once`, `cooldown`, `condition`, `priority`, `tie` or `selected`. Only a failed condition group produces test indices.
+
+A bank can contain 1,000 events and 10,000 variants, with up to 500 variants per event and 1–16 distinct line IDs per variant. Priorities range from 0 to 999 and cooldowns from 0 to 86,400,000 ms. The command accepts up to 10,000 calls and 100,000 candidate evaluations. The bank, trace and result each have a separate 16 MiB limit. A failed trace writes a JSON error to stderr and no decisions to stdout.
+
 ## Command-line contract
 
 | Command or option | Behavior |

@@ -19,14 +19,26 @@ pub enum VariableKind {
 pub struct Variable {
     pub id: String,
     pub name: String,
+    #[serde(deserialize_with = "crate::package::tag")]
     pub kind: VariableKind,
     pub initial: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "options",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub options: Option<Vec<String>>,
+}
+
+fn options<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Option<Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct Options(#[serde(deserialize_with = "crate::package::bounded::<_, _, 64>")] Vec<String>);
+    Option::<Options>::deserialize(data).map(|row| row.map(|options| options.0))
 }
 
 impl Variable {
@@ -150,14 +162,30 @@ pub enum Operation {
 #[serde(deny_unknown_fields)]
 pub struct Test {
     pub variable: String,
+    #[serde(deserialize_with = "crate::package::tag")]
     pub op: Comparison,
     pub value: i32,
+}
+
+impl Test {
+    pub(super) fn passes(&self, values: &BTreeMap<String, i32>) -> bool {
+        let current = values[&self.variable];
+        match self.op {
+            Comparison::Eq => current == self.value,
+            Comparison::Ne => current != self.value,
+            Comparison::Gt => current > self.value,
+            Comparison::Ge => current >= self.value,
+            Comparison::Lt => current < self.value,
+            Comparison::Le => current <= self.value,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Effect {
     pub variable: String,
+    #[serde(deserialize_with = "crate::package::tag")]
     pub op: Operation,
     pub value: i32,
 }
@@ -165,8 +193,11 @@ pub struct Effect {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Logic {
+    #[serde(deserialize_with = "crate::package::tag")]
     pub mode: Mode,
+    #[serde(deserialize_with = "crate::package::objects::<_, _, 32>")]
     pub tests: Vec<Test>,
+    #[serde(deserialize_with = "crate::package::objects::<_, _, 32>")]
     pub effects: Vec<Effect>,
 }
 
@@ -209,17 +240,7 @@ impl Logic {
     }
 
     pub(super) fn allowed(&self, values: &BTreeMap<String, i32>) -> bool {
-        let mut tests = self.tests.iter().map(|test| {
-            let current = values[&test.variable];
-            match test.op {
-                Comparison::Eq => current == test.value,
-                Comparison::Ne => current != test.value,
-                Comparison::Gt => current > test.value,
-                Comparison::Ge => current >= test.value,
-                Comparison::Lt => current < test.value,
-                Comparison::Le => current <= test.value,
-            }
-        });
+        let mut tests = self.tests.iter().map(|test| test.passes(values));
         match self.mode {
             Mode::Any if !self.tests.is_empty() => tests.any(|ok| ok),
             _ => tests.all(|ok| ok),

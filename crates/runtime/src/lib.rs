@@ -22,6 +22,7 @@
 pub mod journal;
 mod package;
 mod player;
+pub mod responses;
 mod rules;
 
 pub use journal::{JournalEntry, Objective, Outcome, Stage, Trigger, TriggerKind};
@@ -67,6 +68,14 @@ pub enum Error {
 }
 
 use Error::Invalid;
+
+fn fingerprint(input: &[u8]) -> String {
+    let mut fingerprint = String::with_capacity(64);
+    for byte in Sha256::digest(input) {
+        write!(fingerprint, "{byte:02x}").unwrap();
+    }
+    fingerprint
+}
 
 /// Read a bounded JSON array of choice IDs. The player checks each choice
 /// against the current scene and state when it is taken.
@@ -236,13 +245,9 @@ impl Story {
             &scenes,
             &choices,
         )?;
-        let mut fingerprint = String::with_capacity(64);
-        for byte in Sha256::digest(input) {
-            write!(fingerprint, "{byte:02x}").unwrap();
-        }
         Ok(Self {
             package,
-            fingerprint,
+            fingerprint: fingerprint(input),
             variables,
             variable_order,
             flags,

@@ -15,6 +15,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str = "\
 plotema-runtime validate FILE
 plotema-runtime play FILE [OPTIONS]
+plotema-runtime responses FILE --trace EVENTS.json
 plotema-runtime --version
 
 Play options
@@ -253,6 +254,21 @@ fn run() -> Result<()> {
                 "plotema-runtime {}",
                 env!("CARGO_PKG_VERSION")
             )?);
+        }
+        "responses" => {
+            let bank = args.next().ok_or("Missing response package path")?;
+            if args.next().is_none_or(|arg| arg != "--trace") {
+                return Err("Expected --trace EVENTS.json".into());
+            }
+            let trace = args.next().ok_or("Missing trace path")?;
+            if args.next().is_some() {
+                return Err("Unexpected option for responses".into());
+            }
+            let bank = plotema_runtime::responses::Bank::from_json(&read(Path::new(&bank))?)?;
+            let result = bank.trace_json(&read(Path::new(&trace))?)?;
+            let mut out = io::stdout().lock();
+            out.write_all(&result)?;
+            return Ok(writeln!(out)?);
         }
         "validate" | "play" => {}
         _ => return Err("Unknown command. See --help.".into()),

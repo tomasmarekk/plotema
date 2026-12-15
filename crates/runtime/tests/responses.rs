@@ -1,0 +1,387 @@
+use plotema_runtime::{
+    Error, MAX_BYTES, Story,
+    responses::{Bank, Reason},
+};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, fs, process::Command};
+
+fn variant(id: &str) -> Value {
+    json!({"id":id,"lineIds":["line"],"priority":0,"once":false,"cooldownMs":0})
+}
+
+fn data(policy: &str) -> Value {
+    json!({
+        "format":"plotema-responses-1","projectId":"city","revision":31,"locale":"en-GB",
+        "variables":[
+            {"id":"open","name":"Open","kind":"switch","initial":0},
+            {"id":"visits","name":"Visits","kind":"number","initial":0,"min":0,"max":5},
+            {"id":"hour","name":"Hour","kind":"enum","options":["Day","Night"],"initial":0}
+        ],
+        "lines":[{"id":"line","speaker":"host","name":"Host","text":"Welcome!"}],
+        "events":[{"id":"door","key":"Hall.Open","policy":policy,"cooldownMs":0,
+            "variants":[variant("a"), variant("b"), variant("c")]}]
+    })
+}
+
+fn bank(data: &Value) -> Bank {
+    Bank::from_json(&serde_json::to_vec(data).unwrap()).unwrap()
+}
+
+#[test]
+fn selected_sequence_resolves_exact_lines_and_independent_bank_identity() {
+    let mut pkg = data("ordered");
+    pkg["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"reply","speaker":"guest","name":"Guest","text":"Hello."}));
+    pkg["events"][0]["variants"][0]["lineIds"] = json!(["reply", "line"]);
+    let bytes = serde_json::to_vec(&pkg).unwrap();
+    assert!(Story::from_json(&bytes).is_err());
+    let b = bank(&pkg);
+    assert_eq!(b.fingerprint().len(), 64);
+    assert_eq!(b.project_id(), "city");
+    assert_eq!(b.locale(), "en-GB");
+    assert_eq!(b.revision(), 31);
+    assert_eq!(b.events()[0].key, "Hall.Open");
+    let mut s = b.start(42);
+    let d = s.fire("HALL.open", 0, &BTreeMap::new()).unwrap();
+    let v = b.variant(d.selected.as_deref().unwrap()).unwrap();
+    let texts = v
+        .line_ids
+        .iter()
+        .map(|id| b.line(id).unwrap().text.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(texts, ["Hello.", "Welcome!"]);
+    assert!(b.line("hidden").is_none());
+    assert_eq!(
+        serde_json::to_value(d).unwrap(),
+        json!({
+            "selected":"a",
+            "candidates":[
+                {"id":"a","reason":"selected","remainingMs":0,"uses":1,"failed":[]},
+                {"id":"b","reason":"tie","remainingMs":0,"uses":0,"failed":[]},
+                {"id":"c","reason":"tie","remainingMs":0,"uses":0,"failed":[]}
+            ]
+        })
+    );
+    assert_eq!(
+        s.fire("hall.open", 1, &BTreeMap::new())
+            .unwrap()
+            .selected
+            .as_deref(),
+        Some("a")
+    );
+}
+
+#[test]
+fn priorities_conditions_and_effects_use_one_pre_selection_state() {
+    let mut pkg = data("ordered");
+    let rows = &mut pkg["events"][0]["variants"];
+    rows[0]["priority"] = json!(999);
+    rows[0]["logic"] = json!({"mode":"all","tests":[
+        {"variable":"open","op":"eq","value":1},
+        {"variable":"visits","op":"ge","value":0},
+        {"variable":"hour","op":"eq","value":1}
+    ],"effects":[{"variable":"visits","op":"add","value":100},
+        {"variable":"open","op":"toggle","value":0}]});
+    rows[1]["priority"] = json!(10);
+    rows[1]["logic"] = json!({"mode":"any","tests":[
+        {"variable":"hour","op":"eq","value":1},
+        {"variable":"visits","op":"lt","value":4}
+    ],"effects":[{"variable":"hour","op":"set","value":1}]});
+    rows[2]["logic"] = json!({"mode":"any","tests":[],"effects":[
+        {"variable":"open","op":"set","value":1}]});
+    let b = bank(&pkg);
+    let mut s = b.start(0);
+    let first = s.fire("Hall.Open", 0, &BTreeMap::new()).unwrap();
+    assert_eq!(first.candidates[0].reason, Reason::Condition);
+    assert_eq!(first.candidates[0].failed, [0, 2]);
+    assert_eq!(first.candidates[1].reason, Reason::Selected);
+    assert_eq!(first.candidates[1].failed, Vec::<usize>::new());
+    assert_eq!(first.candidates[2].reason, Reason::Priority);
+    assert_eq!(s.values()["hour"], 1);
+    assert_eq!(s.values()["open"], 0);
+    let next = s
+        .fire("Hall.Open", 0, &BTreeMap::from([("open".into(), 1)]))
+        .unwrap();
+    assert_eq!(next.selected.as_deref(), Some("a"));
+    assert_eq!(s.values()["visits"], 5);
+    assert_eq!(s.values()["open"], 0);
+    let last = s
+        .fire("Hall.Open", 0, &BTreeMap::from([("hour".into(), 0)]))
+        .unwrap();
+    assert_eq!(last.candidates[1].failed, [0, 1]);
+    assert_eq!(last.selected.as_deref(), Some("c"));
+    assert_eq!(b.start(0).values()["visits"], 0);
+}
+
+#[test]
+fn once_and_cooldowns_start_only_on_emission_and_time_cannot_overflow() {
+    let mut pkg = data("ordered");
+    pkg["events"].as_array_mut().unwrap().push(json!({"id":"phone","key":"Ring","policy":"ordered","cooldownMs":0,"variants":[variant("ring")]}));
+    let e = &mut pkg["events"][0];
+    e["cooldownMs"] = json!(10);
+    e["variants"].as_array_mut().unwrap().pop();
+    e["variants"][0]["once"] = json!(true);
+    e["variants"][1]["cooldownMs"] = json!(20);
+    let b = bank(&pkg);
+    let mut s = b.start(0);
+    let empty = BTreeMap::new();
+    let key = "Hall.Open";
+    assert_eq!(
+        s.fire(key, 0, &empty).unwrap().selected.as_deref(),
+        Some("a")
+    );
+    let ignored = s
+        .fire(key, 9, &BTreeMap::from([("open".into(), 1)]))
+        .unwrap();
+    assert_eq!(s.values()["open"], 1);
+    assert_eq!(ignored.selected, None);
+    assert!(
+        ignored
+            .candidates
+            .iter()
+            .all(|c| c.reason == Reason::EventCooldown && c.remaining_ms == 1)
+    );
+    assert_eq!(
+        s.fire("ring", 9, &empty).unwrap().selected.as_deref(),
+        Some("ring")
+    );
+    assert_eq!(
+        s.fire(key, 10, &empty).unwrap().selected.as_deref(),
+        Some("b")
+    );
+    let waiting = s.fire(key, 20, &empty).unwrap();
+    assert_eq!(waiting.candidates[0].reason, Reason::Once);
+    assert_eq!(waiting.candidates[1].reason, Reason::Cooldown);
+    assert_eq!(waiting.candidates[1].remaining_ms, 10);
+    assert_eq!(
+        s.fire(key, 30, &empty).unwrap().selected.as_deref(),
+        Some("b")
+    );
+    assert_eq!(
+        s.fire(key, u64::MAX - 1, &empty)
+            .unwrap()
+            .selected
+            .as_deref(),
+        Some("b")
+    );
+    let saved = s.save().unwrap();
+    assert_eq!(
+        b.resume(&saved)
+            .unwrap()
+            .fire(key, u64::MAX, &empty)
+            .unwrap()
+            .candidates[1]
+            .remaining_ms,
+        9
+    );
+}
+
+#[test]
+fn invalid_overrides_keys_and_times_are_atomic_even_mid_shuffle() {
+    let b = bank(&data("shuffle"));
+    let mut s = b.start(12);
+    s.fire("Hall.Open", 100, &BTreeMap::new()).unwrap();
+    let saved = s.save().unwrap();
+    for (key, t, values) in [
+        ("bad", 200, BTreeMap::new()),
+        ("Hall.Open", 99, BTreeMap::new()),
+        (
+            "Hall.Open",
+            200,
+            BTreeMap::from([("open".into(), 1), ("visits".into(), 6)]),
+        ),
+        ("Hall.Open", 200, BTreeMap::from([("unknown".into(), 1)])),
+    ] {
+        assert!(s.fire(key, t, &values).is_err());
+        assert_eq!(s.save().unwrap(), saved);
+    }
+}
+
+#[test]
+fn rotate_and_shuffle_balance_ties_and_replay_across_cycle_boundaries() {
+    for (policy, expected) in [
+        ("rotate", "abcabcabcabcabcabc"),
+        ("shuffle", "bacabcacbacbabcbac"),
+    ] {
+        let b = bank(&data(policy));
+        let mut s = b.start(0);
+        let mut output = String::new();
+        for i in 0..18 {
+            if i == 7 {
+                s = b.resume(&s.save().unwrap()).unwrap();
+            }
+            let d = s.fire("hall.open", i, &BTreeMap::new()).unwrap();
+            output.push_str(d.selected.as_deref().unwrap());
+        }
+        assert_eq!(output, expected);
+    }
+}
+
+#[test]
+fn cross_bank_or_tampered_saves_are_rejected() {
+    let mut pkg = data("rotate");
+    pkg["events"][0]["variants"][0]["once"] = json!(true);
+    let b = bank(&pkg);
+    let mut s = b.start(23);
+    s.fire("Hall.Open", 20, &BTreeMap::new()).unwrap();
+    let saved = s.save().unwrap();
+    let other = Bank::from_json(&serde_json::to_vec_pretty(&pkg).unwrap()).unwrap();
+    assert!(matches!(other.resume(&saved), Err(Error::WrongPackage)));
+    for (key, value) in [
+        ("/format", json!("plotema-save-1")),
+        ("/clock", json!(19)),
+        ("/values", json!({})),
+        ("/values/hour", json!(2)),
+        ("/history", json!([])),
+        ("/history/0/last", json!(4)),
+        ("/history/0/last", Value::Null),
+        ("/history/0/variants", json!([])),
+        ("/history/0/variants/0/uses", json!(2)),
+        ("/history/0/variants/1/atMs", json!(1)),
+    ] {
+        let mut bad: Value = serde_json::from_slice(&saved).unwrap();
+        *bad.pointer_mut(key).unwrap() = value;
+        assert!(
+            b.resume(&serde_json::to_vec(&bad).unwrap()).is_err(),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn strict_wire_validation_and_limits() {
+    let original = data("rotate");
+    let invalid = |pkg: &Value| Bank::from_json(&serde_json::to_vec(pkg).unwrap()).is_err();
+    for (path, bad) in [
+        ("/format", json!("plotema-runtime-1")),
+        ("/projectId", json!("x/y")),
+        ("/revision", json!(-1)),
+        ("/locale", json!("en_all")),
+        ("/lines/0/text", json!(" \t")),
+        ("/lines/0/speaker", json!("")),
+        ("/lines/0/name", json!("")),
+        ("/lines/0", json!(["line", "host", "Host", "Welcome!"])),
+        ("/events", json!([])),
+        ("/events/0/key", json!("0Door")),
+        ("/events/0/key", json!("Door!")),
+        ("/events/0/key", json!("x".repeat(97))),
+        ("/events/0/policy", json!({"rotate":null})),
+        ("/events/0/policy", json!("random")),
+        ("/events/0/cooldownMs", json!(86400001)),
+        ("/events/0/variants", json!([])),
+        ("/events/0/variants", json!(vec![variant("a"); 501])),
+        ("/events/0/variants/0/cooldownMs", json!(86400001)),
+        ("/events/0/variants/0/priority", json!(1000)),
+        ("/events/0/variants/0/lineIds", json!([])),
+        ("/events/0/variants/0/lineIds", json!(["line", "line"])),
+        ("/events/0/variants/0/lineIds", json!(["gone"])),
+        ("/events/0/variants/0/id", json!("b")),
+        ("/variables/0/initial", json!(2)),
+        ("/variables/2/options", json!(vec!["A"; 65])),
+    ] {
+        let mut pkg = original.clone();
+        *pkg.pointer_mut(path).unwrap() = bad;
+        assert!(invalid(&pkg), "{path}");
+    }
+    for logic in [
+        Value::Null,
+        json!(["all", [], []]),
+        json!({"mode":"all","tests":[["open","eq",0]],"effects":[]}),
+        json!({"mode":"all","tests":[{"variable":"open","op":"gt","value":0}],"effects":[]}),
+        json!({"mode":"all","tests":[],"effects":[{"variable":"gone","op":"set","value":0}]}),
+        json!({"mode":"all","tests":[],"effects":vec![json!({"variable":"open","op":"set","value":1});2]}),
+    ] {
+        let mut pkg = original.clone();
+        pkg["events"][0]["variants"][0]["logic"] = logic;
+        assert!(invalid(&pkg));
+    }
+    let mut pkg = original.clone();
+    pkg["events"][0]["notes"] = json!("editor only");
+    assert!(invalid(&pkg));
+    let mut pkg = original.clone();
+    pkg["events"].as_array_mut().unwrap().push(json!({"id":"unique","key":"hall.open","policy":"ordered","cooldownMs":0,"variants":[variant("new")]}));
+    assert!(invalid(&pkg));
+    pkg["events"][1]["key"] = json!("other");
+    assert!(!invalid(&pkg));
+    pkg["events"][1]["variants"][0]["id"] = json!("a");
+    assert!(invalid(&pkg));
+    assert!(Bank::from_json(&vec![0; MAX_BYTES + 1]).is_err());
+}
+
+#[test]
+fn bounded_trace_and_duplicate_variable_rejection() {
+    let b = bank(&data("ordered"));
+    assert!(
+        b.trace_json(
+            br#"{"seed":0,"steps":[{"key":"Hall.Open","atMs":0,"values":{"open":0,"open":1}}]}"#
+        )
+        .is_err()
+    );
+    let step = json!({"key":"Hall.Open","atMs":0,"values":{}});
+    let trace = |count| serde_json::to_vec(&json!({"seed":0,"steps":vec![&step;count]})).unwrap();
+    assert!(b.trace_json(&trace(10001)).is_err());
+    let mut pkg = data("ordered");
+    pkg["events"][0]["variants"] = json!(
+        (0..500)
+            .map(|id| variant(&id.to_string()))
+            .collect::<Vec<_>>()
+    );
+    let b = bank(&pkg);
+    assert!(
+        b.trace_json(&trace(201))
+            .unwrap_err()
+            .to_string()
+            .contains("100,000")
+    );
+}
+
+#[test]
+fn cli_replays_library_and_rejects_bad_later_steps_without_partial_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "plotema-responses-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let package = dir.join("bank.json");
+    let events = dir.join("trace.json");
+    let bytes = serde_json::to_vec(&data("rotate")).unwrap();
+    fs::write(&package, &bytes).unwrap();
+    let mut trace = json!({"seed":1,"steps":[{"key":"hall.open","atMs":7,"values":{}},{"key":"Hall.Open","atMs":7,"values":{"open":1}}]});
+    let call = |data: &Value| {
+        fs::write(&events, serde_json::to_vec(data).unwrap()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_plotema-runtime"))
+            .arg("responses")
+            .arg(&package)
+            .arg("--trace")
+            .arg(&events)
+            .output()
+            .unwrap()
+    };
+    let ok = call(&trace);
+    trace["steps"][1]["atMs"] = json!(4);
+    let bad = call(&trace);
+    fs::remove_file(package).unwrap();
+    fs::remove_file(events).unwrap();
+    fs::remove_dir(dir).unwrap();
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let result: Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(
+        result["sha256"],
+        Bank::from_json(&bytes).unwrap().fingerprint()
+    );
+    assert_eq!(result["decisions"][1]["selected"], "b");
+    assert_eq!(result["values"]["open"], 1);
+    assert!(!bad.status.success());
+    assert!(bad.stdout.is_empty());
+    assert!(serde_json::from_slice::<Value>(&bad.stderr).unwrap()["error"].is_string());
+}

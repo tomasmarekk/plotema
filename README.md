@@ -89,6 +89,31 @@ Open **Story checks** or the **Issues** tab below the script. Filter by issue ty
 
 The inspector shows the choices taken along the path and the values behind each unavailable response. Step back to try a different route, then choose **Replay this path** to return to the reported state. **Open scene** returns to the editor. An unreachable scene has no replay. If analysis stops at a limit, the report keeps confirmed blocked states and skips conclusions that need a complete search.
 
+## Testing a story after a rewrite
+
+Open **Play**, make a decision and choose **Save as test**. Give the run a name and explain why it matters in the notes. You can save the first scene alone, a partial route, a dead end or a complete ending. **View test** opens the saved path. Tests live in the workspace alongside the project's revisions. Project editors share the list and can update or remove tests. Back up the workspace database to preserve them.
+
+1. In **The Last Signal**, take **Answer the call → Continue → Ask Eli about the light**. Save this test. Then start again and use **Check the logbook → Continue → Show Ida the page**. Save a second test.
+2. Open **Tools → Story tests** and choose **Run all**. Use the checkboxes to run or export a subset. The search box filters the list. Selecting the filtered rows preserves earlier selections outside the filter. Review the count and names in **Export suite**.
+3. Edit the first choice's effect on Trust from +2 to +1. Run the tests again. The first path differs immediately after the first decision, even though its third choice becomes unavailable later. The second test still passes.
+4. Choose **Replay to this step** to inspect the first difference. On a partial replay, **Last playable step** stops before the missing or locked choice. Click a scene or choice action to edit the current script. The recorded path shows current labels for the original IDs.
+5. For a deliberate change that still permits the full route, **Accept new result** records a new expectation for all editors. If the route is broken, correct the choice or play and save a replacement. Editing the name or notes alone preserves the old expectation.
+
+**Coverage** describes the latest run. A visited scene can contain choices that no test has taken. **Seen both ways** finds choices observed both available and locked. Select **Untested choices** or **Unvisited scenes** in the filter and use **Find playable path** to search from the project's normal start. For a choice, the suggested path includes the decision itself. Save it as a new test to keep it. The search reports an exhausted budget separately from an unreachable target. An explicit starting scene, initial flag or variable override can exercise states outside normal play.
+
+The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
+
+### Running tests outside the editor
+
+Choose **Export suite** and pair the suite with an editable JSON or portable project export that retains the same project ID. The suite contains the chosen test names, routes, state and expected outcomes. Keep test names and IDs suitable for the recipient. Notes, author identities, dialogue and media stay outside the suite. A project export includes private data, so keep it in a trusted build environment.
+
+```sh
+cargo build --locked --release -p plotema-core --bin plotema-test
+target/release/plotema-test story.plotema --suite story.tests.json
+```
+
+On Windows use `target\release\plotema-test.exe`. The command prints a JSON report to standard output. Exit code 0 means every test passed, 1 means at least one test differed and 2 means invalid input, a limit or a file error. The [core contract](crates/core/README.md#story-tests) describes the limits and result fields.
+
 ## Desktop development
 
 Install stable Rust, a current Node.js 24 LTS release with npm, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for the target system. Run the following in the repository root.

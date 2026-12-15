@@ -39,6 +39,13 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
+| `storyTestList` | `id`, `revision` | Shared story tests |
+| `storyTestSave` | `id`, `revision`, `name`, `notes`, `route` | New test captured from the saved script |
+| `storyTestUpdate` | `id`, `revision`, `testId`, `version`, `name`, `notes`, boolean `recapture` | Updated test, optionally with a new expectation for the same route |
+| `storyTestDelete` | `id`, `revision`, `testId`, `version` | Null |
+| `storyTestRun` | `id`, `revision`, `tests` | Ordered results and observed coverage |
+| `storyTestExport` | `id`, `revision`, `tests` | Portable suite as JSON text |
+| `storyTestSuggest` | `id`, `revision`, `sceneId`, optional `choiceId` | Shortest path from project start, including the requested choice, or null with a `complete` search flag |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
 | `chronology` | `project` | Continuity findings and truncation flag |
@@ -441,6 +448,32 @@ Every selected line must still match its original words and speaker, with no cha
 A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
+
+## Story tests
+
+All story test commands take a project ID in `id` and the current saved project `revision`. The revision pins the operation to the editor's visible snapshot. Tests live in SQLite and are shared by project editors. A reviewer cannot read or modify the test list. A mismatched head or test version returns a conflict. An archived project cannot run or update tests.
+
+A route contains `start` (an empty string follows the current project start), `initial` (positive flag names), `initialValues` (integer variable overrides by ID) and `path` (ordered choice IDs). Saving computes the expectation from the stored script. An explicit start is preserved even if the project's normal entry changes.
+
+The returned test record contains `testId`, `name`, `notes`, `author`, `revision`, `version`, `route`, the ordered `scenes` array and the final `status`. Its revision identifies the captured script. The version counts changes to this test. The author is the last person to capture the expectation. Renaming a test leaves its captured revision and author unchanged.
+
+The run and export commands take a nonempty `tests` array of distinct `{testId, version}` pairs. Results follow that order. Each run result has `testId`, `passed`, `steps` taken in this run, `sceneId`, `status` and an optional `first` difference. The difference contains the zero-based path position `at` (0 is the starting state), a `code`, an affected `key` when applicable, and string values `expected` and `actual`. A changed effect can precede a later locked choice. Replay retains the first difference and continues while decisions remain valid. Missing starts or invalid overrides produce `invalid` status. Other statuses are `playing`, `blocked` and `ending`.
+
+The report's `coverage` contains distinct IDs in project order. The `scenes` array includes initial and final visits. The `taken` array records successful decisions. The `allowed` and `denied` arrays record the outcomes of each whole choice guard at visited states, including choices the player never took. An ID may appear in both. The CLI adds test names, project ID, revision, totals and `coverageTotals`. Its `plotema-tests-1` input is a regression suite for the same project ID. Preserve the exported JSON as a unit.
+
+| Limit | Maximum |
+| --- | ---: |
+| Shared tests per project | 128 |
+| Name and notes, in characters | 120 and 2,000 |
+| Decisions per test | 10,000 |
+| Initial flags, bytes per flag | 512 and 256 |
+| Initial variable overrides | 1,000 |
+| Observed choices per test | 100,000 |
+| Encoded baseline | 1 MiB |
+| Combined decisions and observed choices | 100,000 and 1,000,000 |
+| Exported suite | 16 MiB |
+
+See [graph tests](src/graph/regression/tests.rs) and [command and CLI tests](tests/story_tests.rs).
 
 ## Runtime delivery
 

@@ -160,7 +160,7 @@ button.chosen {
   margin: auto;
 }
 .dock {
-  height: min(var(--dock), calc(100% - 255px));
+  height: min(var(--dock), max(42%, calc(100% - 255px)));
   background: var(--panel);
   border-top: var(--hair);
 }

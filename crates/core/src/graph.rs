@@ -4,6 +4,7 @@ pub(crate) mod continuity;
 mod guarded;
 pub(crate) mod knowledge;
 pub(crate) mod regression;
+pub(crate) mod script_path;
 mod topics;
 pub(crate) mod world_continuity;
 
@@ -306,17 +307,46 @@ pub fn play(
         trail.push(&project.scenes[scene].id);
     }
     let scene = &project.scenes[scene];
+    let (available, blocked) = choice_menu(&graph, scene, &state);
+    let mut names: Vec<_> = graph
+        .names
+        .iter()
+        .filter(|(_, id)| state.flags.contains(id))
+        .map(|(&name, _)| name)
+        .collect();
+    names.sort_unstable();
+    let values: BTreeMap<_, _> = graph
+        .variables
+        .iter()
+        .map(|(&id, variable)| (id, state.value(variable)))
+        .collect();
+    let mut result = json!({"sceneId": scene.id, "flags": names, "available": available,
+        "blocked": blocked, "trail": trail, "values":values, "lastChanges":last_changes});
+    if !state.taken.is_empty() {
+        result["taken"] = json!(state.taken.iter().map(|(_, id)| id).collect::<Vec<_>>());
+    }
+    if !journal.objectives().is_empty() {
+        result["journal"] = json!(progress.entries("").collect::<Vec<_>>());
+    }
+    Ok(result)
+}
+
+fn choice_menu<'a>(
+    graph: &Graph<'_>,
+    scene: &'a Scene,
+    state: &State<'_>,
+) -> (Vec<&'a String>, Vec<Value>) {
     let mut available = Vec::new();
     let mut blocked = Vec::new();
     for c in &scene.choices {
         let link = &graph.links[c.id.as_str()];
-        if link.allowed(&state) {
+        if link.allowed(state) {
             available.push(&c.id);
             continue;
         }
         let mut row = json!({"id":c.id, "condition":c.condition});
         if link.mode.is_some() {
-            let failed: Vec<_> = if link.variables_pass(&state) {
+            let failed: Vec<_> = if link.variables_pass(state) {
                 vec![]
             } else {
                 link.tests
@@ -341,27 +371,7 @@ pub fn play(
         }
         blocked.push(row);
     }
-    let mut names: Vec<_> = graph
-        .names
-        .iter()
-        .filter(|(_, id)| state.flags.contains(id))
-        .map(|(&name, _)| name)
-        .collect();
-    names.sort_unstable();
-    let values: BTreeMap<_, _> = graph
-        .variables
-        .iter()
-        .map(|(&id, variable)| (id, state.value(variable)))
-        .collect();
-    let mut result = json!({"sceneId": scene.id, "flags": names, "available": available,
-        "blocked": blocked, "trail": trail, "values":values, "lastChanges":last_changes});
-    if !state.taken.is_empty() {
-        result["taken"] = json!(state.taken.iter().map(|(_, id)| id).collect::<Vec<_>>());
-    }
-    if !journal.objectives().is_empty() {
-        result["journal"] = json!(progress.entries("").collect::<Vec<_>>());
-    }
-    Ok(result)
+    (available, blocked)
 }
 
 fn issue(scene: &Scene, code: &str, message: &str) -> Value {

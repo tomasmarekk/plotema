@@ -197,6 +197,16 @@ fn unknown_targets_invalid_projects_and_simulated_start_overrides_are_rejected()
 
 #[test]
 fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
+    let p = project(vec![scene("start", &[("retry", "start")])]);
+    check_access("choicePaths", &p, json!({"project":p, "choiceId":"retry"}));
+    check_access(
+        "scriptPath",
+        &p,
+        request(&p, &["retry"], &["start", "start"], 0),
+    );
+}
+
+fn check_access(name: &str, p: &Value, req: Value) {
     let mut db = Store::open(":memory:").unwrap();
     let accounts = [
         ("owner", Role::Admin),
@@ -209,10 +219,8 @@ fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
         role,
     });
     let [owner, writer, reader] = &accounts;
-    let p = project(vec![scene("start", &[("retry", "start")])]);
-    let req = json!({"project":p, "choiceId":"retry"});
     assert_eq!(
-        db.workspace_call(Some(reader), "choicePaths", req.clone())
+        db.workspace_call(Some(reader), name, req.clone())
             .unwrap_err()
             .code(),
         "forbidden"
@@ -222,23 +230,124 @@ fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
         db.managed_call(actor, &accounts, action, payload)
     };
     assert_eq!(
-        call(writer, "choicePaths", req.clone()).unwrap_err().code(),
+        call(writer, name, req.clone()).unwrap_err().code(),
         "forbidden"
     );
     call(owner, "save", json!({"project":p})).unwrap();
     let grant = |version, access| json!({"id":"story","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
     call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
-    call(writer, "choicePaths", req.clone()).unwrap();
+    call(writer, name, req.clone()).unwrap();
     call(owner, "updateProjectAccess", grant(2, "reviewer")).unwrap();
     for actor in [writer, reader] {
         assert_eq!(
-            call(actor, "choicePaths", req.clone()).unwrap_err().code(),
+            call(actor, name, req.clone()).unwrap_err().code(),
             "forbidden"
         );
     }
     call(owner, "archive", json!({"id":"story","revision":1})).unwrap();
+    assert_eq!(call(owner, name, req).unwrap_err().code(), "forbidden");
+}
+
+fn request(p: &Value, path: &[&str], scenes: &[&str], visit: usize) -> Value {
+    json!({"project":p, "route":{"start":"","initial":[],"initialValues":{},"path":path},"scenes":scenes,"visit":visit})
+}
+
+#[test]
+fn script_path_keeps_repeated_visits_separate_and_matches_playback() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(4);
+    p["scenes"][0]["choices"][1]["condition"] = json!("paid");
+    p["scenes"][0]["choices"][1]["prior"] =
+        json!({"mode":"all","tests":[{"choice":"tick","taken":true}]});
+    let scenes = ["hall", "hall", "hall", "end"];
+    let path = ["tick", "tick", "board"];
+    for visit in 0..=path.len() {
+        let mut req = request(&p, &path, &scenes, visit);
+        req["route"]["initialValues"] = json!({"time":2});
+        req["route"]["initial"] = json!(["paid"]);
+        let report = db.call("scriptPath", req).unwrap();
+        assert_eq!(report["through"], 3);
+        assert!(report["stop"].is_null());
+        let play=db.call("play",json!({"project":p,"path":&path[..visit],"initial":["paid"],"initialValues":{"time":2}})).unwrap();
+        assert_eq!(report["menu"]["visit"], visit);
+        for key in ["blocked", "available", "values"] {
+            assert_eq!(report["menu"][key], play[key]);
+        }
+    }
+}
+
+#[test]
+fn editing_a_route_stops_at_the_first_invalid_step_and_keeps_earlier_visits_inspectable() {
+    let mut p = project(vec![
+        scene("a", &[("visit", "b")]),
+        scene("b", &[("repeat", "b"), ("leave", "c")]),
+        scene("c", &[]),
+    ]);
+    p["scenes"][1]["choices"][0]["once"] = json!(true);
+    let mut db = Store::open(":memory:").unwrap();
+    for (id, expected, reason) in [
+        ("gone", "b", "missing"),
+        ("repeat", "b", "locked"),
+        ("visit", "b", "moved"),
+        ("leave", "b", "redirected"),
+    ] {
+        for visit in [0, 3] {
+            let report = db
+                .call(
+                    "scriptPath",
+                    request(
+                        &p,
+                        &["visit", "repeat", id],
+                        &["a", "b", "b", expected],
+                        visit,
+                    ),
+                )
+                .unwrap();
+            assert_eq!(report["through"], 2);
+            assert_eq!(report["stop"], reason);
+            assert_eq!(report["menu"]["visit"], visit.min(2));
+            if visit > 0 {
+                assert_eq!(report["menu"]["blocked"][0]["consumed"], true);
+                assert_eq!(report["menu"]["available"], json!(["leave"]));
+            }
+        }
+    }
+}
+
+#[test]
+fn script_path_detects_entry_changes_and_rejects_malformed_requests() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(3);
+    p["startSceneId"] = json!("end");
+    let mut req = request(&p, &["tick"], &["hall", "hall"], 0);
     assert_eq!(
-        call(owner, "choicePaths", req).unwrap_err().code(),
-        "forbidden"
+        db.call("scriptPath", req.clone()).unwrap(),
+        json!({"through":-1,"stop":"start","menu":null})
     );
+    req["route"]["start"] = json!("hall");
+    assert_eq!(db.call("scriptPath", req.clone()).unwrap()["through"], 1);
+    req["route"]["initialValues"] = json!({"time":4});
+    for bad in [
+        req,
+        request(&p, &[], &[], 0),
+        request(&p, &[], &["end"], 1),
+        request(&p, &["tick"], &["end"], 0),
+    ] {
+        assert_eq!(db.call("scriptPath", bad).unwrap_err().code(), "invalid");
+    }
+}
+
+#[test]
+fn script_path_only_returns_one_menu_for_a_long_loop() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = loop_project(3);
+    let result = db
+        .call(
+            "scriptPath",
+            request(&p, &vec!["tick"; 50_000], &vec!["hall"; 50_001], 49_999),
+        )
+        .unwrap();
+    assert_eq!(result["through"], 50_000);
+    assert_eq!(result["menu"]["values"]["time"], 3);
+    assert!(result.to_string().len() < 300);
 }

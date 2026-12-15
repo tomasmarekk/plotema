@@ -1603,6 +1603,12 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     ) : page === "storylines" ? (
                       <Storylines
                         key={jumpTo?.serial}
+                        replay={(path, name) =>
+                          play({
+                            start: "",
+                            test: { name, route: { start: "", path, initial: [], initialValues: {} } },
+                          })
+                        }
                         beat={found?.kind === "beat" ? found.id : undefined}
                         project={project}
                         change={change}
@@ -1934,6 +1940,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           flush={flush}
           fromTests={page === "storyTests"}
           fromObjectives={page === "objectives"}
+          fromContinuity={
+            page === "storylines" && typeof playing === "object" && "test" in playing && !!playing.test
+          }
           fromMap={
             page === "characters" && typeof playing === "object" && "test" in playing && !!playing.test
           }

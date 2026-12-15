@@ -1,0 +1,132 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {
+  checkIndex,
+  concerns,
+  indexBeats,
+  exampleRoute,
+  filterBeats,
+  outcomes,
+  firstSplit,
+} from "../src/continuityModel.ts"
+import { mergeContext } from "../src/mergeContext.ts"
+import { resultChanges } from "../src/mergeModel.ts"
+import { makeProject, makeScene } from "../src/model.ts"
+
+const rule = { setups: ["clue"], mode: "all", required: true }
+function fixture() {
+  const p = makeProject("The journal", "Prelude")
+  const a = makeScene("Library")
+  const b = makeScene("Ballroom")
+  a.id = "a"
+  b.id = "b"
+  p.startSceneId = "a"
+  a.choices = [
+    { id: "find", label: "Look", target: "b" },
+    { id: "skip", label: "Look", target: "b" },
+  ]
+  b.choices = [{ id: "again", label: "Return", target: "a" }]
+  p.scenes.push(a, b)
+  p.storylines = [
+    {
+      id: "past",
+      title: "A memory",
+      summary: "",
+      color: "#ee0099",
+      status: "draft",
+      beats: [
+        { id: "clue", title: "A torn page", description: "A red rose", status: "draft", sceneId: "a" },
+        { id: "reveal", title: "A signature", description: "", status: "draft", sceneId: "b", payoff: rule },
+        {
+          id: "loose",
+          title: "A writer",
+          description: "",
+          status: "draft",
+          payoff: { ...rule, required: false },
+        },
+      ],
+    },
+  ]
+  return p
+}
+const first = { storylineId: "past", beatId: "reveal", issues: [], success: 1, complete: true }
+const report = {
+  routes: [null, { choice: "find", parent: 0 }],
+  results: [first, { ...first, beatId: "loose", complete: false, success: undefined }],
+  complete: false,
+}
+
+test("filter beats across storylines and distinguish unfinished checks from success", () => {
+  const index = indexBeats(fixture())
+  const checks = checkIndex(report)
+  assert.deepEqual(
+    filterBeats(index, checks, "all", " Red Rose ").map((row) => row.beat.id),
+    ["clue"],
+  )
+  assert.equal(filterBeats(index, checks, "rules", "ballroom").length, 1)
+  assert.equal(filterBeats(index, checks, "attention", "").length, 1)
+  assert.deepEqual(
+    index.outgoing.get("clue").map((item) => item.beat.id),
+    ["reveal", "loose"],
+  )
+  assert.equal(filterBeats(index, checks, "rules", "", "other").length, 0)
+  assert.equal(concerns(checks.get("loose")), true)
+  assert.equal(concerns(checks.get("reveal")), false)
+  assert.equal(concerns(undefined), false)
+})
+test("separate per-rule witnesses respect the entry scene, repeated scenes, and a zero-step success", () => {
+  const p = fixture(),
+    index = indexBeats(p)
+  const result = checkIndex(report, {
+    complete: true,
+    results: [{ ...first, beatId: "loose" }],
+    routes: [null, { parent: 0, choice: "skip" }, { parent: 1, choice: "again" }],
+  })
+  const a = result.get("reveal"),
+    b = result.get("loose")
+  const good = outcomes(a, index.byId.get("reveal"))[0]
+  assert.deepEqual(exampleRoute(p, index, a, good).path, ["find"])
+  assert.deepEqual(exampleRoute(p, index, b, good).path, ["skip"])
+  const loop = exampleRoute(p, index, b, { code: "skipped", sceneId: "a", witness: 2 })
+  assert.deepEqual(
+    loop.steps.map((step) => step.scene.id),
+    ["a", "b", "a"],
+  )
+  const root = outcomes({ ...a, result: { ...first, success: 0 } }, index.byId.get("clue"))[0]
+  assert.deepEqual(exampleRoute(p, index, b, root).path, [])
+  assert.equal(exampleRoute(p, index, a, { ...good, witness: 2 }), undefined)
+  assert.equal(exampleRoute(p, index, b, { ...good, sceneId: "a" }), undefined)
+  const invalid = { ...b, routes: [null, { parent: 0, choice: "again" }] }
+  assert.equal(exampleRoute(p, index, invalid, good), undefined)
+})
+test("compare choice identity rather than captions or scene titles, including prefix paths", () => {
+  assert.equal(firstSplit(["find"], ["skip"]), 1)
+  assert.equal(firstSplit([], []), undefined)
+  assert.equal(firstSplit(["find", "again"], ["find", "again", "skip"]), 3)
+  assert.equal(firstSplit(["find", "again", "find"], ["find", "again", "skip"]), 3)
+})
+test("merge preview groups setup requirements and identifies dependency conflicts by beat name", () => {
+  const base = fixture()
+  const next = structuredClone(base)
+  assert.deepEqual(resultChanges(base, next), [])
+  const b = next.storylines[0].beats[1]
+  b.payoff.mode = "any"
+  b.payoff.required = false
+  const delta = resultChanges(base, next)
+  assert.equal(delta.length, 1)
+  assert.deepEqual(delta[0].path, ["storylines", "past", "beats", "reveal", "payoff"])
+  const explain = mergeContext(base, base, next, (key) => key)
+  const change = explain(delta[0])
+  assert.equal(change.field, "ctTitle")
+  assert.match(change.local, /ctAllSet · A torn page · ctRequired/)
+  assert.match(change.latest, /ctAnySet · A torn page · ctOptional/)
+  const conflict = explain({
+    ...delta[0],
+    path: ["storylines", "past", "beats", "$payoffs"],
+    local: [{ id: "clue" }, { id: "reveal", payoff: rule }],
+    base: [],
+    latest: [],
+  })
+  assert.match(conflict.local, /A signature · ctAllSet · A torn page/)
+  assert.equal(conflict.field, "ctTitle")
+})

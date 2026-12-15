@@ -3,7 +3,7 @@ import { outcomeKeys } from "./objectiveModel.ts"
 import { formatStoryTime, span } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { MergeConflict } from "./mergeModel"
-import type { Asset, Block, Choice, Project, Scene, WorldKind, WorldLink } from "./model"
+import type { Asset, Beat, Block, Choice, Project, Scene, WorldKind, WorldLink } from "./model"
 import { sceneLabel } from "./model.ts"
 import { titleKeys } from "./screenplaySetup.ts"
 import { groupIndex, outlineTree } from "./outline.ts"
@@ -65,6 +65,7 @@ const fields: Record<string, Key> = {
   published: "objVisibility",
   characterId: "character",
   storylineId: "arcOne",
+  payoff: "ctTitle",
   trigger: "objTrigger",
   outcome: "objOutcome",
   requires: "objPrereqs",
@@ -602,6 +603,8 @@ function relatedRows(versions: Version[], t: Translate) {
 
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (area === "storylines" && sub === "beats" && (inner === "payoff" || item === "$payoffs"))
+    return t("ctTitle")
   if (area === "titlePage" && Object.hasOwn(titleKeys, key))
     return t(titleKeys[key as keyof typeof titleKeys])
   if (key === "$order") return join(t(collections[collection] ?? "outline"), t("position"))
@@ -794,8 +797,20 @@ function render(
   function ref(area: string, id: string) {
     return v.reference(area, id, p) ?? t("wtUnset")
   }
+  function payoffText(rule: Beat["payoff"]) {
+    if (!rule) return t("none")
+    return join(
+      t(rule.mode === "any" ? "ctAnySet" : "ctAllSet"),
+      rule.setups.map((id) => ref("beats", id)).join(", "),
+      t(rule.required ? "ctRequired" : "ctOptional"),
+    )
+  }
+  if (area === "storylines" && sub === "beats" && item === "$payoffs" && Array.isArray(value))
+    return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (area === "storylines" && field === "payoff" && typeof value === "object")
+      return payoffText(value as Beat["payoff"])
     if (area === "objectives") {
       if ((field === "published" || field === "$published") && typeof value === "boolean")
         return t(value ? "objPublic" : "objPrivate")

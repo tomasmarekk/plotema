@@ -18,9 +18,13 @@ export function routeLengths(routes: Analysis["routes"]) {
 }
 
 export function reproduce(analysis: Analysis, issue: Finding): Reproduction | undefined {
-  const { routes } = analysis
-  if (!routes || routes[0] !== null || issue.witness === undefined) return
-  let cursor = issue.witness
+  const path = routeChoices(analysis.routes, issue.witness)
+  if (path) return { issue, path }
+}
+
+export function routeChoices(routes: Analysis["routes"], witness?: number) {
+  if (!routes || routes[0] !== null || witness === undefined) return
+  let cursor = witness
   const path: string[] = []
   while (cursor !== 0) {
     const step = routes[cursor]
@@ -36,5 +40,5 @@ export function reproduce(analysis: Analysis, issue: Finding): Reproduction | un
     path.push(step.choice)
     cursor = step.parent
   }
-  return { issue, path: path.reverse() }
+  return path.reverse()
 }

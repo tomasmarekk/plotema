@@ -1,0 +1,177 @@
+import { expect, type Page } from "@playwright/test"
+import { button, test, users } from "./accountServer"
+import type { Project } from "../src/model"
+import { example } from "../src/example"
+
+test.use({
+  managed: true,
+  trace: "off",
+  screenshot: "off",
+  video: "off",
+  viewport: { width: 1510, height: 950 },
+})
+
+async function request(page: Page, action: string, payload: object): Promise<Project> {
+  const { origin } = new URL(page.url())
+  const res = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(res.status(), action).toBe(200)
+  return res.json()
+}
+const title = "Setups and payoffs"
+const gift = "A parting gift · A debt between siblings"
+const fare = "The bus fare · A debt between siblings"
+const panel = (page: Page) => page.locator(".ct-detail")
+const edit = (page: Page) => page.getByRole("dialog", { name: "Setups and payoff", exact: true })
+async function enter(page: Page, project = example()) {
+  const saved = await request(page, "save", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Storylines", exact: true }).click()
+  await button(page, title).click()
+  await expect(panel(page)).toBeVisible()
+  return saved
+}
+
+test("compare a broken and a working arc across guarded choices and replay either side", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const original = await enter(page)
+  const detail = panel(page)
+  await button(page, "Needs attention").click()
+  await expect(page.locator(".ct-row")).toHaveCount(1)
+  await button(page, gift).click()
+  await expect(detail).toContainText("Missing setups · The bus fare")
+  await button(detail, "Compare paths").click()
+  const routes = detail.locator(".ct-route")
+  await expect(routes).toHaveCount(2)
+  await expect(routes.first().locator("[data-split]")).toContainText("Check the logbook")
+  await expect(routes.last().locator("[data-split]")).toContainText("Answer the call")
+  const positions = await routes.evaluateAll((panes) =>
+    panes.map((pane) =>
+      Array.from(pane.querySelectorAll(".ct-step"), (e) => Math.round(e.getBoundingClientRect().top)),
+    ),
+  )
+  expect(positions[0]).toHaveLength(4)
+  expect(positions[0]).toEqual([...positions[0]].sort((a, b) => a - b))
+  expect(positions[1]).toEqual(positions[0])
+  for (const path of [routes.first(), routes.last()]) {
+    await button(path, "Replay path").click()
+    const player = page.locator(".player")
+    await expect(player.locator(".manuscript")).toContainText("two coins, still warm")
+    await expect(button(player, "Save as test")).toBeEnabled()
+    await button(player, "Back").click()
+    await expect(player.locator(".manuscript")).toContainText("Every year.")
+    await button(player, "Replay this path").click()
+    await expect(player.locator(".manuscript")).toContainText("two coins, still warm")
+    await button(player, "Back to setups and payoffs").click()
+    await expect(routes).toHaveCount(2)
+  }
+  await button(detail, "Ending without payoff").click()
+  await expect(routes.first()).toContainText("Cut the power")
+  await button(routes.first(), "Replay path").click()
+  await expect(page.locator(".player .manuscript")).toContainText("There you are.")
+  await button(page, "Back to setups and payoffs").click()
+  await button(page, "Payoffs").click()
+  await button(page, "Script order").click()
+  await expect(detail).toContainText("The payoff follows its setups in the script.")
+  await expect(routes).toHaveCount(0)
+  expect(await request(page, "get", { id: original.id })).toEqual(original)
+})
+
+test("change an obligation into alternative setups, save, reject a cycle and undo the edit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page)
+  const detail = panel(page)
+  await button(page, gift).click()
+  await button(detail, "Edit setups").click()
+  const dialog = edit(page)
+  const search = dialog.getByRole("textbox", { name: "Find a beat or scene" })
+  await search.fill("The Night Watch")
+  await search.press("ArrowDown")
+  const setup = dialog.getByRole("checkbox", { name: "Recognition", exact: true })
+  await expect(setup).toBeFocused()
+  await setup.press("Space")
+  await expect(setup).toBeChecked()
+  await dialog.getByText("Any setup", { exact: true }).click()
+  await dialog.getByText("Require payoff before the ending", { exact: true }).click()
+  await button(dialog, "Save").click()
+  await expect(detail).toContainText("Every path that reaches this payoff has enough setup.")
+  await expect(detail).not.toContainText("Ending without payoff")
+  await page.keyboard.press("Control+s")
+  const get = () => request(page, "get", { id: p.id })
+  const rule = async () => (await get()).storylines![2].beats[3].payoff
+  await expect.poll(rule).toEqual({ mode: "any", required: false, setups: ["fare-a", "fare-b"] })
+  await button(detail, "The bus fare").click()
+  await expect(button(page, fare)).toHaveAttribute("aria-pressed", "true")
+  await button(panel(page), "Add setups").click()
+  await expect(dialog.getByRole("checkbox", { name: "A parting gift", exact: true })).toBeDisabled()
+  await button(dialog, "Cancel").click()
+  await page.keyboard.press("Control+z")
+  await page.keyboard.press("Control+s")
+  await expect.poll(rule).toEqual(p.storylines![2].beats[3].payoff)
+  expect((await get()).scenes).toEqual(p.scenes)
+})
+
+test("removing a setup discloses the affected payoff, preserves manuscript and is reversible", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page)
+  await button(page, gift).click()
+  await button(panel(page), "Edit beat · The bus fare").click()
+  const dialog = page.getByRole("dialog")
+  await button(dialog, "Delete").click()
+  await expect(dialog).toContainText("Deleting this beat also removes it")
+  await expect(dialog).toContainText("A parting gift")
+  await button(dialog, "Delete").click()
+  await expect(dialog).toHaveCount(0)
+  await page.keyboard.press("Control+s")
+  const get = () => request(page, "get", { id: p.id })
+  await expect.poll(async () => (await get()).storylines![2].beats.length).toBe(3)
+  const saved = await get()
+  expect(saved.storylines![2].beats[2].payoff).toBeUndefined()
+  expect(saved.scenes).toEqual(p.scenes)
+  await page.keyboard.press("Control+z")
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await get()).storylines).toEqual(p.storylines)
+})
+
+test("create and remove a rule on a narrow screen, then inspect an unplaced setup from beat order", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const data = example()
+  const story = data.storylines![2]
+  delete story.beats[3].payoff
+  delete story.beats[1].sceneId
+  const original = await enter(page, data)
+  await page.setViewportSize({ width: 390, height: 790 })
+  await button(page, "All beats").click()
+  await button(page, gift).click()
+  await button(panel(page), "Add setups").click()
+  const dialog = edit(page)
+  await dialog.getByText("The bus fare", { exact: true }).click()
+  await button(dialog, "Save").click()
+  await expect(panel(page)).toContainText("Place the beats in scenes")
+  await expect(panel(page)).toContainText("No scene")
+  await button(page, "Beat order").click()
+  await button(page, "Show the setups and payoffs for this beat · A parting gift").click()
+  await expect(panel(page)).toContainText("Place the beats in scenes")
+  await button(panel(page), "Edit setups").click()
+  await button(dialog, "Remove rule").click()
+  await expect(button(panel(page), "Add setups")).toBeVisible()
+  await page.keyboard.press("Control+s")
+  await expect
+    .poll(async () => (await request(page, "get", { id: original.id })).storylines)
+    .toEqual(original.storylines)
+})

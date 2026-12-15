@@ -199,6 +199,7 @@
 !src/ChronologyForm.tsx
 !src/ChronologyList.tsx
 !src/ChronologyTools.tsx
+!src/Continuity.tsx
 !src/Delivery.tsx
 !src/DialogueViews.tsx
 !src/EditionSetup.tsx
@@ -230,6 +231,7 @@
 !src/PasteCast.tsx
 !src/PastePreview.tsx
 !src/PasteScript.tsx
+!src/PayoffEditor.tsx
 !src/PlayState.tsx
 !src/Production.tsx
 !src/ProjectAccessDialog.tsx
@@ -305,6 +307,8 @@
 !src/chronologyForm.css
 !src/chronologyLanes.ts
 !src/chronologyModel.ts
+!src/continuity.css
+!src/continuityModel.ts
 !src/delivery.css
 !src/deliveryModel.ts
 !src/dialogs.tsx
@@ -350,6 +354,8 @@
 !src/pageProof.ts
 !src/paste.css
 !src/pasteModel.ts
+!src/payoff-editor.css
+!src/payoffModel.ts
 !src/play-state.css
 !src/production.css
 !src/projectAccess.ts
@@ -420,6 +426,8 @@
 !tests/chronology.spec.ts
 !tests/chronology.test.mjs
 !tests/chronologyLanes.test.mjs
+!tests/continuity.spec.ts
+!tests/continuityModel.test.mjs
 !tests/delivery.spec.ts
 !tests/delivery.test.mjs
 !tests/desktop.windows.mjs
@@ -452,6 +460,7 @@
 !tests/pageProof.test.mjs
 !tests/paste.spec.ts
 !tests/pasteModel.test.mjs
+!tests/payoffModel.test.mjs
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs
 !tests/projectSearch.spec.ts

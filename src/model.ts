@@ -68,6 +68,7 @@ export interface Beat {
   description: string
   sceneId?: string
   status: Status
+  payoff?: { setups: string[]; mode: "all" | "any"; required: boolean }
 }
 export interface Location {
   id: string

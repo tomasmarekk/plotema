@@ -1,5 +1,8 @@
 import { useVisibleRecord } from "./useNavigation"
 import { WorldReferences } from "./WorldLinks"
+import { Continuity } from "./Continuity"
+import { PayoffEditor } from "./PayoffEditor"
+import { dependentPayoffs } from "./payoffModel"
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
   Button,
@@ -34,6 +37,7 @@ import {
   Trash2,
   Unlink,
   Users,
+  Waypoints,
   X,
 } from "lucide-react"
 import { useT } from "./i18n"
@@ -74,11 +78,13 @@ type Props = {
   go: (sceneId: string, blockId?: string) => void
   play: (sceneId: string) => void
   create: (storylineId: string) => void
+  replay: (path: string[], name: string) => void
 }
 type Dialog =
   | { kind: "story"; value?: Storyline }
   | { kind: "beat"; story: Storyline; value?: Beat; sceneId?: string }
   | { kind: "assign"; scene: Scene }
+  | { kind: "payoff"; story: Storyline; value: Beat }
 type Close = { close: () => void }
 const color = (value: string) => ({ "--arc": value }) as CSSProperties
 const pageSize = 32
@@ -202,7 +208,8 @@ function BeatForm({
     ],
     [columns, unplaced],
   )
-  if (value && confirm)
+  if (value && confirm) {
+    const affected = dependentPayoffs(story, value.id)
     return (
       <Popup
         title={value.title}
@@ -212,8 +219,14 @@ function BeatForm({
         submit={() => save({ ...story, beats: story.beats.filter((b) => b.id !== value.id) })}
       >
         {t("arcDeleteBeat")}
+        {!!affected.length && (
+          <p>
+            {t("peDeleteWarning")} {affected.map((b) => b.title).join(", ")}
+          </p>
+        )}
       </Popup>
     )
+  }
   return (
     <Popup
       title={t(value ? "arcEditBeat" : "arcAddBeat")}
@@ -431,6 +444,7 @@ function AppearanceCard({
 
 function BeatOrder({
   active,
+  inspect,
   columns,
   edit,
   save,
@@ -440,6 +454,7 @@ function BeatOrder({
   setPage,
 }: Pick<Props, "go" | "play"> & {
   active: Track
+  inspect: (beat: Beat) => void
   columns: Map<string, Column>
   edit: (b?: Beat) => void
   save: (story: Storyline) => void
@@ -520,6 +535,9 @@ function BeatOrder({
                   <small>{t("arcUnplaced")}</small>
                 )}
               </div>
+              <Icon label={t("ctPayHint") + " · " + beat.title} run={() => inspect(beat)}>
+                <Waypoints style={beat.payoff ? { color: story.color } : undefined} />
+              </Icon>
               {col && (
                 <Icon label={t("current") + " · " + col.scene.title} run={() => play(col.scene.id)}>
                   <Play />
@@ -534,7 +552,7 @@ function BeatOrder({
   )
 }
 
-export function Storylines({ beat, project, change, selected, select, go, play, create }: Props) {
+export function Storylines({ beat, project, change, selected, select, go, play, create, replay }: Props) {
   const t = useT()
   const board = useMemo(() => storylineBoard(project), [project])
   const active = board.byId.get(selected) ?? board.tracks[0]
@@ -546,7 +564,13 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
   })
   const [query, search] = useState("")
   const [only, limit] = useState(false)
-  const [order, inOrder] = useState(false)
+  const [view, switchView] = useState<"board" | "order" | "continuity">("board")
+  const [inspect, setInspect] = useState<string>()
+  const order = view === "order"
+  const continuity = view === "continuity"
+  function inOrder(enabled: boolean) {
+    switchView(enabled ? "order" : "board")
+  }
   const [page, setPage] = useState(0)
   const scroll = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState({ x: 0, y: 0, width: 900, height: 600 })
@@ -577,7 +601,7 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
       node.removeEventListener("scroll", resize)
       observer.disconnect()
     }
-  }, [order, !!active])
+  }, [view, !!active])
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollLeft = 0
   }, [query, only])
@@ -587,6 +611,10 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
   }
   function save(story: Storyline) {
     change(setStoryline(project, story))
+    if (continuity && dialog?.kind === "beat" && !dialog.value) {
+      const old = new Set(dialog.story.beats.map((b) => b.id))
+      setInspect(story.beats.find((b) => !old.has(b.id))?.id)
+    }
     if (!board.byId.has(story.id)) {
       search("")
       limit(false)
@@ -627,8 +655,8 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
           <Tooltip delay={400}>
             <Button
               size="sm"
-              variant={order ? "ghost" : "tertiary"}
-              aria-pressed={!order}
+              variant={view === "board" ? "tertiary" : "ghost"}
+              aria-pressed={view === "board"}
               onPress={() => inOrder(false)}
               aria-label={t("arcBoard")}
             >
@@ -650,8 +678,26 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
             </Button>
             <Tooltip.Content>{t("arcOrder")}</Tooltip.Content>
           </Tooltip>
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
+              variant={continuity ? "tertiary" : "ghost"}
+              aria-pressed={continuity}
+              onPress={() => {
+                if (!continuity) {
+                  setInspect(undefined)
+                  switchView("continuity")
+                }
+              }}
+              aria-label={t("ctTitle")}
+            >
+              <Waypoints />
+              <span className="arc-view-label">{t("ctTitle")}</span>
+            </Button>
+            <Tooltip.Content>{t("ctTitle")}</Tooltip.Content>
+          </Tooltip>
           <span className="spacer" />
-          {!order && (
+          {view === "board" && (
             <>
               <div className="arc-search">
                 <Search size={14} />
@@ -717,6 +763,19 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
             {t("arcNew")}
           </Button>
         </div>
+      ) : continuity ? (
+        <Continuity
+          key={inspect}
+          project={project}
+          selected={active.story.id}
+          initial={inspect}
+          select={choose}
+          go={go}
+          replay={replay}
+          setup={({ story, beat }) => show({ kind: "payoff", story, value: beat })}
+          edit={({ story, beat }) => editBeat(board.byId.get(story.id)!, beat)}
+          add={(story) => editBeat(board.byId.get(story.id)!)}
+        />
       ) : (
         <>
           <div className="arc-focus">
@@ -796,6 +855,10 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
           {order ? (
             <BeatOrder
               active={active}
+              inspect={(b) => {
+                setInspect(b.id)
+                switchView("continuity")
+              }}
               columns={board.scenes}
               edit={(value) => editBeat(active, value)}
               save={save}
@@ -989,6 +1052,15 @@ export function Storylines({ beat, project, change, selected, select, go, play, 
       )}
       {dialog?.kind === "beat" && (
         <BeatForm {...dialog} columns={board.columns} save={save} close={() => show(undefined)} />
+      )}
+      {dialog?.kind === "payoff" && (
+        <PayoffEditor
+          project={project}
+          story={dialog.story}
+          beat={dialog.value}
+          save={save}
+          close={() => show(undefined)}
+        />
       )}
       {dialog?.kind === "assign" && (
         <AssignForm

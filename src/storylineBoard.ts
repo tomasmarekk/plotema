@@ -1,4 +1,5 @@
 import { withoutTarget } from "./worldModel.ts"
+import { prunePayoffs } from "./payoffModel.ts"
 import type { Beat, Project, Scene, Storyline } from "./model"
 
 export type Appearance = { direct: boolean; beats: { beat: Beat; order: number }[] }
@@ -63,7 +64,7 @@ export function setStoryline(project: Project, story: Storyline): Project {
   const list = [...(project.storylines ?? [])]
   const index = list.findIndex((s) => s.id === story.id)
   if (index < 0) list.push(story)
-  else list[index] = story
+  else list[index] = story.beats.length < list[index].beats.length ? prunePayoffs(story) : story
   return { ...project, storylines: list }
 }
 

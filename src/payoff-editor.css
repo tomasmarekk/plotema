@@ -1,0 +1,326 @@
+.pe-shell.modal__container {
+  padding: 12px;
+  justify-content: center;
+}
+.pe-editor.modal__dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(810px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+  border: var(--hair);
+  border-radius: 14px;
+  font: 400 13px/1.45 var(--font-sans);
+}
+.pe-head,
+.pe-footer,
+.pe-filter,
+.pe-caption,
+.pe-story,
+.pe-reason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pe-head,
+.pe-footer {
+  flex: none;
+  padding: 11px 16px;
+}
+.pe-head {
+  border-bottom: var(--hair);
+  gap: 14px;
+}
+.pe-head .modal__heading {
+  color: var(--foreground);
+  flex: none;
+  font-size: 15px;
+  font-weight: 630;
+}
+.pe-head .tool {
+  flex: none;
+  margin-left: auto;
+}
+.pe-story {
+  color: var(--secondary-text);
+}
+.pe-story i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+.pe-story span,
+.pe-target small,
+.pe-copy small:not(.pe-reason),
+.pe-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pe-editor svg {
+  width: 15px;
+  height: 15px;
+}
+.pe-editor :is(.checkbox__indicator, .radio__indicator) svg {
+  width: 100%;
+  height: 100%;
+}
+.pe-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 35%);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "list target" "list options";
+  min-height: 0;
+  overflow: auto;
+}
+.pe-target,
+.pe-options {
+  min-width: 0;
+  padding: 18px;
+}
+.pe-caption {
+  font-size: 12px;
+  color: var(--secondary-text);
+  font-weight: 580;
+}
+.pe-caption svg {
+  color: var(--accent-line);
+}
+.pe-target {
+  grid-area: target;
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 4px;
+  border-bottom: var(--hair);
+}
+.pe-target strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 600;
+}
+.pe-options {
+  grid-area: options;
+}
+.pe-options .pe-modes {
+  gap: 11px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: var(--hair);
+}
+.pe-modes .radio {
+  margin: 0;
+}
+.pe-options .label,
+.pe-row .label {
+  color: var(--foreground);
+  white-space: normal;
+  font-size: 13px;
+}
+.pe-options .checkbox__content {
+  align-items: flex-start;
+}
+.pe-options .checkbox__control {
+  margin-top: 2px;
+}
+.pe-editor small,
+.pe-editor p {
+  font: 400 12px/1.45 var(--font-sans);
+  color: var(--secondary-text);
+}
+.pe-options p {
+  margin: 6px 0 0 26px;
+}
+.pe-candidates {
+  grid-area: list;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 10px;
+  padding: 10px 14px 14px;
+  border-right: var(--hair);
+  background: var(--rail);
+}
+.pe-filter {
+  justify-content: space-between;
+}
+.pe-caption span {
+  color: var(--accent-line);
+  font-variant-numeric: tabular-nums;
+}
+.pe-filter .button {
+  font-size: 12px;
+}
+.pe-search {
+  position: relative;
+}
+.pe-search > svg,
+.pe-search .tool {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--secondary-text);
+  z-index: 1;
+}
+.pe-search > svg {
+  left: 10px;
+  pointer-events: none;
+}
+.pe-search .tool {
+  right: 4px;
+}
+.pe-search .input {
+  padding-inline: 33px;
+  font-size: 13px;
+}
+.pe-list {
+  min-height: 130px;
+  max-height: clamp(150px, calc(100dvh - 300px), 365px);
+  flex: 1 1 365px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.pe-list .play-pages {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--rail);
+  justify-content: space-between;
+  padding: 4px 8px;
+}
+.pe-list > p {
+  margin: 24px auto;
+  text-align: center;
+  text-wrap: balance;
+}
+.pe-list .pe-row,
+.pe-row .checkbox__content {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.pe-list:has(.play-pages) .pe-row {
+  scroll-margin-top: 40px;
+}
+.pe-row .checkbox__content {
+  padding: 8px 10px;
+  gap: 12px;
+  border-radius: 8px;
+}
+.pe-row .checkbox__content[data-hovered] {
+  background: var(--surface-secondary);
+}
+.pe-row:has(:checked) .checkbox__content {
+  background: color-mix(in srgb, var(--accent-line) 12%, transparent);
+}
+.pe-row:has(:focus-visible) .checkbox__content {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.pe-row:has(:disabled) {
+  opacity: 0.75;
+}
+.pe-row:has(:disabled) .label {
+  opacity: 1;
+}
+.pe-row .label {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+}
+.pe-order {
+  font:
+    500 12px/1.4 ui-monospace,
+    monospace;
+  color: var(--secondary-text);
+}
+.pe-copy,
+.pe-detail {
+  display: grid;
+  grid-template-columns: 100%;
+  min-width: 0;
+}
+.pe-copy strong {
+  font-weight: 560;
+}
+.pe-editor .pe-reason {
+  gap: 5px;
+  margin-top: 2px;
+  color: var(--ink);
+}
+.pe-reason svg {
+  height: 12px;
+  width: 12px;
+}
+.pe-reason .lucide-circle-alert {
+  color: color-mix(in srgb, var(--warning) 75%, var(--foreground));
+}
+.pe-footer {
+  justify-content: flex-end;
+  border-top: var(--hair);
+  flex-wrap: wrap;
+}
+.pe-footer .pe-remove {
+  color: color-mix(in srgb, var(--danger) 64%, var(--foreground));
+  margin-right: auto;
+}
+@media (max-width: 660px) {
+  .pe-shell.modal__container {
+    padding: 6px;
+  }
+  .pe-head,
+  .pe-footer {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  .pe-head .modal__heading {
+    flex-shrink: 1;
+  }
+  .pe-story {
+    display: none;
+  }
+  .pe-body {
+    grid-template-columns: 100%;
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "target" "list" "options";
+  }
+  .pe-candidates,
+  .pe-options,
+  .pe-target {
+    padding: 10px 12px;
+    border-right: 0;
+    gap: 6px;
+  }
+  .pe-target {
+    gap: 1px;
+  }
+  .pe-target strong {
+    font-size: 14px;
+    -webkit-line-clamp: 2;
+  }
+  .pe-list {
+    max-height: clamp(138px, 100dvh - 490px, 300px);
+  }
+  .pe-options .pe-modes {
+    flex-flow: row wrap;
+    gap: 6px 16px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+  .pe-filter .button,
+  .pe-footer .button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}

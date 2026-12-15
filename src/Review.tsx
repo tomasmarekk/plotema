@@ -67,6 +67,7 @@ export function Playback({
   fromTests,
   fromMap,
   fromObjectives,
+  fromContinuity,
   onCaptured,
   go,
 }: Props & {
@@ -79,6 +80,7 @@ export function Playback({
   fromTests?: boolean
   fromMap?: boolean
   fromObjectives?: boolean
+  fromContinuity?: boolean
   onCaptured?: (id: string) => void
   go: (scene: string) => void
 }) {
@@ -125,7 +127,19 @@ export function Playback({
     path.length === example.path.length &&
     path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
-  const backToTests = !fromMap && !fromObjectives && (test || fromTests) && onTests
+  const inspecting = fromMap || fromObjectives || fromContinuity
+  const backToTests = !inspecting && (test || fromTests) && onTests
+  const backLabel = t(
+    backToTests
+      ? "qaReturn"
+      : fromObjectives
+        ? "objReturn"
+        : fromMap
+          ? "relReturn"
+          : fromContinuity
+            ? "ctReturn"
+            : "returnScript",
+  )
   const samePrefix =
     test &&
     route.start === test.route.start &&
@@ -140,23 +154,11 @@ export function Playback({
         <Button
           size="sm"
           variant="ghost"
-          aria-label={t(
-            backToTests ? "qaReturn" : fromObjectives ? "objReturn" : fromMap ? "relReturn" : "returnScript",
-          )}
+          aria-label={backLabel}
           onPress={() => (backToTests ? backToTests() : close())}
         >
           <ArrowLeft />
-          <span>
-            {t(
-              backToTests
-                ? "qaReturn"
-                : fromObjectives
-                  ? "objReturn"
-                  : fromMap
-                    ? "relReturn"
-                    : "returnScript",
-            )}
-          </span>
+          <span>{backLabel}</span>
         </Button>
         <span className="spacer" />
         {flush && onTests && (
@@ -236,7 +238,7 @@ export function Playback({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t(fromMap || fromObjectives ? "returnToIssue" : "qaReplay")}
+            aria-label={t(inspecting ? "returnToIssue" : "qaReplay")}
             isDisabled={!!returned}
             onPress={() => {
               setRoute(test.route)
@@ -244,7 +246,7 @@ export function Playback({
             }}
           >
             <RotateCcw />
-            <span>{t(fromMap || fromObjectives ? "returnToIssue" : "qaReplay")}</span>
+            <span>{t(inspecting ? "returnToIssue" : "qaReplay")}</span>
           </Button>
         </div>
       )}

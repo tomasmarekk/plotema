@@ -304,6 +304,7 @@ export function example(): Project {
         },
         {
           id: "signal-b",
+          payoff: { setups: ["signal-a"], mode: "all", required: false },
           title: "Verify the caller",
           sceneId: "answer",
           description: "Mara tests a memory only Eli could have.",
@@ -318,6 +319,7 @@ export function example(): Project {
         },
         {
           id: "signal-d",
+          payoff: { setups: ["signal-a"], mode: "all", required: false },
           title: "Landfall",
           sceneId: "dark",
           description: "Cabin lights replace the beacon.",
@@ -348,6 +350,7 @@ export function example(): Project {
         },
         {
           id: "manifest-c",
+          payoff: { setups: ["manifest-a", "manifest-b"], mode: "all", required: false },
           title: "The last passenger",
           sceneId: "list",
           description: "Mara finds her name on the manifest.",
@@ -385,6 +388,7 @@ export function example(): Project {
         },
         {
           id: "fare-d",
+          payoff: { setups: ["fare-b"], mode: "all", required: true },
           title: "A parting gift",
           sceneId: "dawn",
           description: "The coins become tangible.",

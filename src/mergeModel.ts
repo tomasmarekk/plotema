@@ -124,6 +124,18 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    if (path[0] === "storylines" && path[2] === "beats" && path[4] === "payoff") {
+      if (
+        isObject(a) &&
+        isObject(b) &&
+        a.mode === b.mode &&
+        a.required === b.required &&
+        JSON.stringify(a.setups) === JSON.stringify(b.setups)
+      )
+        return
+      add(path, a ?? null, b ?? null, "value")
+      return
+    }
     if (path[0] === "objectives" && path[2] === "stages" && path[4] === "trigger") {
       if (isObject(a) && isObject(b) && a.kind === b.kind && a.target === b.target) return
       add(path, a ?? null, b ?? null, "value")

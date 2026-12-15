@@ -11,7 +11,7 @@ The first launch opens **The Last Signal**, an editable short story with two end
 1. In **Script**, place the cursor in a line of dialogue. Open **Character** beside **Scene** and **Line** to see the speaker's profile, reference files and other appearances. The inspector follows the selected line.
 2. Open **Storylines** to see where several arcs meet in one scene. Add a beat without a scene, assign it later and rearrange it in **Beat order**. Moving a beat leaves the playback order intact.
 3. Scroll to **Choices** in the opening scene. Expand both choices and edit a response directly. Use the pencil to change the destination, label, condition or effect. A paragraph menu can split a scene and move the remaining blocks and outgoing choices together.
-4. Switch to **Story map** to connect scenes or adjust their layout. In **Locations**, place a scene on a map image. The paths on the map follow your choices.
+4. Switch to **Story map** to connect scenes or adjust their layout. In **Locations**, place a scene on a map image. Lines between scene pins follow your choices. Draw paths to plan movement independently.
 5. Press **Play** and choose **Check the logbook**. Continue to **Footsteps Below**. Compare the available responses with the route through **Answer the call**. **Inspect path** shows the values changed by each choice and explains why other choices are unavailable. Read and export just the route you took.
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
@@ -499,6 +499,19 @@ Open **Edit → Rename character** from a dialogue line to start with its speake
 4. Compare **Before** and **After**, then **Apply changes** to save one revision. **Undo** reverses the rename and wording edits together.
 
 Replacement text inherits emphasis shared by the entire match. Changing dialogue, direction or the immediately preceding parenthetical can send final lines and translations back to **In review** and recorded lines to **Pickup**. Check affected translations in **Localization** and tagged passages in **Breakdown**. Existing tags retain their original quotes. Previously issued recording packets and review documents can still show the old name.
+
+## Planning a location across floors
+
+Open **Locations**. Select a location, then use **New floor** beside **Floors** to add a plan. A floor can represent a room, a deck, or an earlier version of a set. Start on the grid or choose an image in the location inspector. In **Assets**, the uses of a shared image open each plan separately.
+
+1. Choose **Attach** to find an existing scene, or select a scene already on this floor and choose **Place scene**. Pick a position. Moving a scene from a different plan asks for confirmation. **Unplaced scenes** finds scenes assigned to this floor that still need a pin.
+2. Use **Spot** to mark a prop, **Path** to trace movement, or **Zone** to outline an area. Pick successive points and choose **Finish** for a path or zone. Plotema closes the zone for you. Add a name, notes, a color and an optional link to a character, scene, location or world entry. Drawing a route leaves the script and its choices unchanged.
+3. Choose **Edit points** to drag a vertex. Turn on **Move all points together** to shift the whole drawing. **Snap to grid** aligns pointer placements with the grid. For precise placement use **Coordinates (%)**. X increases from the left and Y from the top. While drawing a new path or zone, Undo removes the last point. Escape cancels the draft.
+4. Drag empty space to pan. With the map focused, use the arrows to pan, **+** and **−** to zoom, **0** to fit the plan and Enter to place a point at the center while drawing. **Map layers** controls labels, scene pins, story connections and each kind of drawing.
+5. Check **Story connections → Floor transitions** for choices that leave or enter this floor. Follow an endpoint to inspect the other side. Dashed connections indicate conditional choices. The list includes choices with unplaced endpoints.
+6. On busy plans the map limits the number of items drawn together. Search **Scenes** or **Map annotations** below the map to find and focus an item, even if it overlaps another one. Project search also finds names and notes across floors.
+
+Changing or removing a background keeps the positions. Check alignment after switching images. Deleting a floor moves its drawings to the main floor with their coordinates and links. Its scenes return to the main floor without pins. Deleting the location removes its plans and drawings and detaches its scenes. Use an editable project export to carry these plans to another workspace. Include the media in a portable project when sharing images.
 
 ## Tracking an object through a story
 

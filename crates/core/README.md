@@ -248,6 +248,24 @@ The result contains `project` and `characterIds` in selection order. After inspe
 
 Limits are 500 selected characters, 500 relationships, 128 MiB of distinct original media counted once per hash, and 8 MiB for the resulting serialized project. See the [transfer tests](tests/cast_copy.rs).
 
+## Location plans
+
+The main plan uses the existing location `mapId` and scene `pin`. Projects can omit `floors`, `mapMarks` and scene `floorId`. An additional floor has its own `id`, `locationId`, `name` and optional image `assetId`. A scene may belong to a floor before receiving a pin. Omit `floorId` for the main plan. A named floor reference must belong to the same location.
+
+An annotation has an `id`, `locationId`, optional `floorId`, `kind`, `label`, `notes`, `color` and `points`. Its optional `link` pairs a `kind` of `scene`, `character`, `location` or `entry` with an existing `target` of that kind. Coordinates are fractions in [0, 1] measured from the top left. The editor displays percentages.
+
+| Constraint | Limit |
+| --- | --- |
+| Additional floors | 64 per location and 2,000 per project |
+| Annotations | 20,000 per project with up to 100,000 points in total |
+| Points per shape | One for a spot, 2–128 for a path, 3–128 for a zone |
+| Floor name or annotation label | One line, up to 256 UTF-8 bytes |
+| Notes | Up to 4,096 UTF-8 bytes |
+
+Adjacent vertices must differ. A zone needs three distinct points and closes implicitly. Floor names within a location are compared after trimming, NFC normalization and lowercasing. The project size limit still applies.
+
+Editable revisions preserve the plans. Reviewer projections omit additional floors, annotations and scene placements specific to those floors. Runtime choices use the story graph. Drawings never supply conditions or trigger movement. Project templates and world transfers leave project-specific floor layouts and annotations behind.
+
 ## Project templates
 
 A portable `plotema-template-1` document contains `format`, `name`, `description`, `outline`, `start`, `links`, `storylines`, `lineFields` and `worldTemplates`. Scene references are zero-based positions in depth-first outline order. Groups have `type: "group"`, a group `kind`, a title and children. Scene nodes have only `type: "scene"` and a title. The entry position can differ from the first outline position.

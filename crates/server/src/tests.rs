@@ -362,6 +362,35 @@ async fn sign_in_save_conflict_and_revoke() {
 }
 
 #[tokio::test]
+async fn paste_rechecks_access_and_head_over_http() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (writer, _) = sign_in(&server, "", "Writer", PASSWORD).await;
+    let (reader, _) = sign_in(&server, "", "reader", OTHER_PASSWORD).await;
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    send(&server, edit("save", script()), StatusCode::OK).await;
+    send(&server, edit("updateProjectAccess",json!({
+        "id":"a","version":1,"owner":"Writer","members":[{"username":"reader","access":"reviewer"}]
+    })), StatusCode::OK).await;
+    let request = json!({"id":"a","sceneId":"s1","revision":1,"text":"Fog.","format":"plain","mode":"blocks","position":"append"});
+    for action in ["pastePreview", "pasteApply"] {
+        let denied = command(&reader, "reader", action, request.clone());
+        send(&server, denied, StatusCode::FORBIDDEN).await;
+    }
+    let preview = send(
+        &server,
+        edit("pastePreview", request.clone()),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(read(preview).await["canApply"], true);
+    let saved = send(&server, edit("pasteApply", request.clone()), StatusCode::OK).await;
+    assert_eq!(read(saved).await["revision"], 2);
+    let stale = send(&server, edit("pasteApply", request), StatusCode::CONFLICT).await;
+    assert_eq!(read(stale).await["code"], "conflict");
+}
+
+#[tokio::test]
 async fn alternate_conflict_and_size_errors_are_distinct_over_http() {
     let tmp = tempfile::tempdir().unwrap();
     let server = managed(tmp.path());

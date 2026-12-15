@@ -2,6 +2,7 @@
 //! reading order. Branches become editorial notes, never executable code.
 mod fdx;
 mod fountain;
+mod paste;
 pub mod translations;
 
 use crate::{
@@ -31,6 +32,14 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
         project.revision = 0;
         return Ok(project);
     }
+    let mut script = screenplay(text, format, title, false)?;
+    if script.project.title.trim().is_empty() {
+        script.project.title = "Untitled".into();
+    }
+    Ok(script.project)
+}
+
+fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<Script> {
     let mut script = Script {
         project: Project {
             id: id(),
@@ -56,16 +65,16 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
         speakers: HashMap::new(),
         lines: 0,
         page_break: false,
+        pasting,
+        has_heading: false,
     };
     match format {
         "fountain" => fountain::read(text, &mut script)?,
         "fdx" => fdx::read(text, &mut script)?,
+        "plain" if pasting => paste::plain(text, &mut script)?,
         _ => return Err(Invalid("Unknown import format")),
     }
-    if script.project.title.trim().is_empty() {
-        script.project.title = "Untitled".into();
-    }
-    Ok(script.project)
+    Ok(script)
 }
 
 pub fn export(
@@ -125,11 +134,15 @@ struct Script {
     speakers: HashMap<String, String>,
     lines: usize,
     page_break: bool,
+    pasting: bool,
+    has_heading: bool,
 }
 
 impl Script {
     fn heading(&mut self, heading: &str) -> Result<()> {
-        if self.project.scenes.len() >= MAX_SCENES {
+        if self.project.scenes.len() >= MAX_SCENES
+            || (self.pasting && self.project.scenes.len() >= paste::SCENES)
+        {
             return Err(Invalid("Too many scenes"));
         }
         let scene_id = id();
@@ -183,6 +196,7 @@ impl Script {
         number: Option<&str>,
         omitted: bool,
     ) -> Result<()> {
+        self.has_heading = true;
         let omitted =
             omitted || (number.is_some() && heading.trim().eq_ignore_ascii_case("OMITTED"));
         self.heading(if omitted { "OMITTED" } else { heading })?;
@@ -219,6 +233,19 @@ impl Script {
     }
 
     fn speaker(&mut self, name: &str) -> Result<String> {
+        if self.pasting {
+            let (name, extension) = paste::cue_parts(name);
+            let speaker =
+                self.speaker_id(&name.split_whitespace().collect::<Vec<_>>().join(" "))?;
+            if let Some(text) = extension {
+                self.block(Kind::Parenthetical, &speaker, text)?;
+            }
+            return Ok(speaker);
+        }
+        self.speaker_id(name)
+    }
+
+    fn speaker_id(&mut self, name: &str) -> Result<String> {
         let name = name.trim();
         if name.is_empty() || self.omitted() {
             return Ok(String::new());
@@ -226,9 +253,16 @@ impl Script {
         if name.len() > 1024 || self.speakers.len() >= MAX_LINES {
             return Err(Invalid("Invalid character list"));
         }
-        let key = name.to_lowercase();
+        let key = if self.pasting {
+            paste::normalize(name)
+        } else {
+            name.to_lowercase()
+        };
         if let Some(existing) = self.speakers.get(&key) {
             return Ok(existing.clone());
+        }
+        if self.pasting && self.speakers.len() >= paste::CUES {
+            return Err(Invalid("Too many character cues"));
         }
         const PALETTE: [&str; 6] = [
             "#9dd2ff", "#ffba85", "#91e2c4", "#c5a6fa", "#fc95c6", "#f7de8e",
@@ -250,7 +284,7 @@ impl Script {
         if self.omitted() {
             return Ok(());
         }
-        if self.lines >= MAX_LINES {
+        if self.lines >= MAX_LINES || (self.pasting && self.lines >= paste::BLOCKS) {
             return Err(Invalid("Too many blocks"));
         }
         self.lines += 1;

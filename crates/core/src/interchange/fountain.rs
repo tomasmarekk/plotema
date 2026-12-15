@@ -1,7 +1,7 @@
 use super::*;
 use std::fmt::Write;
 
-fn natural_heading(line: &str) -> bool {
+pub(super) fn natural_heading(line: &str) -> bool {
     let upper = line.to_ascii_uppercase();
     ["INT", "EXT", "INT./EXT", "INT/EXT", "I/E", "EST"]
         .iter()
@@ -70,7 +70,7 @@ fn title_page<'a>(input: &'a str, script: &mut Script) -> &'a str {
     rest
 }
 
-fn numbered_heading(line: &str) -> Option<(&str, &str)> {
+pub(super) fn numbered_heading(line: &str) -> Option<(&str, &str)> {
     let (heading, number) = line.strip_suffix('#')?.rsplit_once('#')?;
     heading
         .ends_with(char::is_whitespace)

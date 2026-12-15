@@ -215,6 +215,7 @@ impl Store {
             | "alternatePrefer"
             | "alternateDelete"
             | "alternateApply"
+            | "pasteApply"
             | "cardApply"
             | "cardPlanSave"
             | "cardPlanDelete"
@@ -256,6 +257,7 @@ impl Store {
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),
             action if card_order::handles(action) => self.cards(action, payload, caller),
             action if alternates::handles(action) => self.alternates(action, payload, caller),
+            "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "reviewList" => self.review_list(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => self.review_change(action, payload),
             "putAsset" => self.put_asset(parse(payload)?),

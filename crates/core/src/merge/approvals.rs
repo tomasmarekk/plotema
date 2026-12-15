@@ -33,13 +33,14 @@ fn cue(block: &Block) -> &str {
 
 // Restoring words carries no approval of the replacement in the current
 // context. Leave unrelated statuses and the scene-wide default untouched.
-pub(crate) fn invalidate_words(block: &mut Block, scene_status: Status) {
+pub(crate) fn invalidate_words(block: &mut Block, scene_status: Status) -> bool {
     let line = Line {
         block,
         cue: "",
         scene_status,
     };
     let (status, pickup) = (line.approved(), line.recorded());
+    let mut changed = status || pickup;
     if status {
         block.meta.get_or_insert_default().status = Some(Status::Review);
     }
@@ -50,9 +51,11 @@ pub(crate) fn invalidate_words(block: &mut Block, scene_status: Status) {
         for translation in targets.values_mut() {
             if matches!(translation.status, Status::Final) {
                 translation.status = Status::Review;
+                changed = true;
             }
         }
     }
+    changed
 }
 
 // Splits preserve block IDs. Match across the whole script, resetting the

@@ -451,6 +451,8 @@ impl Store {
             | "bookmarkSave"
             | "referenceRead"
             | "referenceVersions"
+            | "pastePreview"
+            | "pasteApply"
             | "lineHistory"
             | "projectSearch"
             | "projectReplace"
@@ -549,6 +551,7 @@ impl Store {
                 if access != Access::Reviewer => {}
             "bookmarkList" | "bookmarkSave" if access != Access::Reviewer => {}
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
+            "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}
             action if alternates::handles(action) && access != Access::Reviewer => {}

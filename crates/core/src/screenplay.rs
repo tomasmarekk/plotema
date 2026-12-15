@@ -50,6 +50,17 @@ impl TitlePage {
     }
 }
 
+pub(crate) fn valid_number(number: &str) -> bool {
+    number.len() <= 16
+        && number
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && number
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
 impl Project {
     pub(crate) fn validate_screenplay(&self) -> Result<()> {
         if let Some(page) = &self.title_page {
@@ -68,15 +79,7 @@ impl Project {
         let mut seen = HashSet::new();
         for scene in &self.scenes {
             if let Some(number) = &scene.production_number {
-                if number.len() > 16
-                    || !number
-                        .as_bytes()
-                        .first()
-                        .is_some_and(u8::is_ascii_alphanumeric)
-                    || !number
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-                {
+                if !valid_number(number) {
                     return Err(Invalid(
                         "Scene numbers must start with an ASCII letter or digit and use 1 to 16 letters, digits, dots, underscores or hyphens",
                     ));

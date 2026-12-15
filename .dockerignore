@@ -42,6 +42,9 @@
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fountain.rs
 !crates/core/src/interchange/mod.rs
+!crates/core/src/interchange/paste/cast.rs
+!crates/core/src/interchange/paste/mod.rs
+!crates/core/src/interchange/paste/plain.rs
 !crates/core/src/interchange/translations.rs
 !crates/core/src/lib.rs
 !crates/core/src/line_history.rs
@@ -109,6 +112,7 @@
 !crates/core/tests/objectives.rs
 !crates/core/tests/outline.rs
 !crates/core/tests/pagination.rs
+!crates/core/tests/paste.rs
 !crates/core/tests/pdf.rs
 !crates/core/tests/production.rs
 !crates/core/tests/project_media.rs

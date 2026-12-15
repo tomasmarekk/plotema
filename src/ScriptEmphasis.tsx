@@ -55,7 +55,21 @@ export function useScriptEmphasis(block: Block | undefined, patch: Patch) {
       pending.current = undefined
     display(pending.current?.style ?? sharedStyle(block.emphasis, start, end))
   }
-  useLayoutEffect(sync, [block])
+  useLayoutEffect(() => {
+    sync()
+    // Native selections from accessibility tools and setSelectionRange
+    // need not involve the pointer or keyboard events React tracks.
+    const root = paper.current!
+    function selected() {
+      if (document.activeElement === current()) sync()
+    }
+    root.addEventListener("select", selected)
+    document.addEventListener("selectionchange", selected)
+    return () => {
+      root.removeEventListener("select", selected)
+      document.removeEventListener("selectionchange", selected)
+    }
+  }, [block])
   useLayoutEffect(() => {
     const root = paper.current!
     function before(e: Event) {

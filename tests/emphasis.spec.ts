@@ -91,6 +91,32 @@ test("style a word with keys and buttons without changing voice or translation a
   await expect(line(page, 2)).toHaveValue(original.text)
 })
 
+test("follow native selection changes without moving focus out of the paragraph", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await prepare(page, true)
+  const input = line(page, 0)
+  const check = async (marked: boolean) => {
+    await expect(button(script(page), "Bold")).toHaveAttribute("aria-pressed", String(marked))
+    await expect(button(script(page), "Italic")).toHaveAttribute("aria-pressed", String(marked))
+    await expect(button(script(page), "Underline")).toHaveAttribute("aria-pressed", "false")
+    await expect(input).toBeFocused()
+  }
+  await select(input, 0)
+  await check(false)
+  await select(input, 4, 10)
+  await check(true)
+  await select(input, 1, 7)
+  await check(false)
+  await select(input, 7)
+  await check(true)
+  await page.keyboard.press("Control+b")
+  await page.keyboard.type(" new")
+  await expect(styled(page, 0)).toHaveText(["at ", " new", "the"])
+})
+
 test("preserve emphasis across insertion, deletion, a split and typing at a caret", async ({
   page,
   signIn,

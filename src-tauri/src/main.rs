@@ -79,6 +79,7 @@ fn supported_download(filename: &str) -> bool {
             ".wav",
             ".zip",
             ".xlsx",
+            ".docx",
         ]
         .iter()
         .any(|e| filename.ends_with(e))
@@ -94,13 +95,16 @@ fn download_bytes(filename: &str, content: String) -> Result<Vec<u8>, Failure> {
     }
     let wave = filename.ends_with(".wav");
     let workbook = filename.ends_with(".xlsx");
-    if !wave && !workbook && !filename.ends_with(".zip") {
+    let document = filename.ends_with(".docx");
+    if !wave && !workbook && !document && !filename.ends_with(".zip") {
         return Ok(content.into_bytes());
     }
     // A standard float WAV header may add 14 bytes. ZIP entries also
     // include up to 2,000 public filenames and directory records.
     let limit: usize = if wave {
         6 * 1024 * 1024 + 14
+    } else if document {
+        8 * 1024 * 1024
     } else if workbook {
         32 * 1024 * 1024
     } else {
@@ -121,13 +125,17 @@ fn download_bytes(filename: &str, content: String) -> Result<Vec<u8>, Failure> {
             && bytes[bytes.len() - 22..].starts_with(b"PK\x05\x06")
             && bytes.ends_with(&[0, 0])
     };
-    // Plotema workbooks always start with this package manifest.
-    if workbook
+    // Both Office package types start with the same manifest.
+    if (workbook || document)
         && !bytes
             .get(30..)
             .is_some_and(|s| s.starts_with(b"[Content_Types].xml"))
     {
-        return Err(storage("Invalid workbook"));
+        return Err(storage("Invalid Office package"));
+    }
+    const WORD_PART: &[u8] = b"word/document.xml";
+    if document && !bytes.windows(WORD_PART.len()).any(|name| name == WORD_PART) {
+        return Err(storage("Invalid Word document"));
     }
     if !signature || bytes.len() > limit {
         return Err(storage("Invalid binary download"));
@@ -155,7 +163,15 @@ fn workbook_downloads_require_the_binary_package_and_a_local_filename() {
     let decode = |data: &[u8]| download_bytes("Voice report.xlsx", STANDARD.encode(data));
     assert_eq!(decode(&bytes).ok(), Some(bytes.clone()));
     assert!(decode(&bytes[..100]).is_err());
+    assert!(supported_download("Scene edits.docx"));
+    assert!(!supported_download("../edits.docx"));
+    let word = |data: &[u8]| download_bytes("Scene edits.docx", STANDARD.encode(data));
+    assert!(word(&bytes).is_err());
+    bytes[52..69].copy_from_slice(b"word/document.xml");
+    assert_eq!(word(&bytes).ok(), Some(bytes.clone()));
+    assert!(word(&bytes[..100]).is_err());
     bytes[30] = b'?';
+    assert!(word(&bytes).is_err());
     assert!(decode(&bytes).is_err());
     assert!(download_bytes("Voice report.xlsx", "no base64".into()).is_err());
 }

@@ -50,7 +50,8 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
 
 export async function download(
   title: string,
-  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt" | "xlf" | "wav" | "zip" | "xlsx",
+  format:
+    Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt" | "xlf" | "wav" | "zip" | "xlsx" | "docx",
   content: string,
 ) {
   const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
@@ -60,10 +61,11 @@ export async function download(
     pdf: "application/pdf",
     wav: "audio/wav",
     zip: "application/zip",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   }
   let blob: Blob
-  if (format === "pdf" || format === "wav" || format === "zip" || format === "xlsx") {
+  if (format === "pdf" || format === "wav" || format === "zip" || format === "xlsx" || format === "docx") {
     const raw = atob(content)
     const bytes = new Uint8Array(raw.length)
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)

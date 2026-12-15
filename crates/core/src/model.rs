@@ -335,7 +335,7 @@ pub struct Character {
     pub profile: Option<Profile>,
 }
 
-fn valid_id(id: &str) -> Result<()> {
+pub(super) fn valid_id(id: &str) -> Result<()> {
     if id.is_empty()
         || id.len() > MAX_ID_BYTES
         || !id

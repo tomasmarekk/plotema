@@ -427,7 +427,7 @@ impl Store {
                 }
                 return self.get_asset(request);
             }
-            "import" | "sheetRead" => {
+            "import" | "sheetRead" | "sheetBuild" => {
                 return self.dispatch(action, payload, Caller::Managed(actor));
             }
             action if crate::project_templates::library::personal(action) => {

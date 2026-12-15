@@ -46,8 +46,8 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
     Ok(script.project)
 }
 
-fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<Script> {
-    let mut script = Script {
+fn blank_script(title: String, pasting: bool) -> Script {
+    Script {
         project: Project {
             id: id(),
             title,
@@ -85,7 +85,11 @@ fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<
         page_break: false,
         pasting,
         has_heading: false,
-    };
+    }
+}
+
+fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<Script> {
+    let mut script = blank_script(title, pasting);
     match format {
         "fountain" => fountain::read(text, &mut script)?,
         "fdx" => fdx::read(text, &mut script)?,
@@ -201,13 +205,16 @@ impl Script {
     }
 
     fn heading(&mut self, heading: &str) -> Result<()> {
+        self.push_scene(heading, id(), true)
+    }
+
+    fn push_scene(&mut self, heading: &str, scene_id: String, link: bool) -> Result<()> {
         if self.project.scenes.len() >= MAX_SCENES
             || (self.pasting && self.project.scenes.len() >= paste::SCENES)
         {
             return Err(Invalid("Too many scenes"));
         }
-        let scene_id = id();
-        if let Some(previous) = self.project.scenes.last_mut() {
+        if link && let Some(previous) = self.project.scenes.last_mut() {
             previous.choices.push(Choice {
                 id: id(),
                 label: String::new(),

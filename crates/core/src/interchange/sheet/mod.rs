@@ -1,5 +1,6 @@
 //! Read one visible sheet and prepare a new, unsaved project. The table
 //! itself and columns that were not mapped do not enter project history.
+pub(crate) mod build;
 #[cfg(test)]
 mod tests;
 mod xlsx;

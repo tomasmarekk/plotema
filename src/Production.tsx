@@ -1,6 +1,8 @@
 import {
   useEffect,
   useLayoutEffect,
+  lazy,
+  Suspense,
   useContext,
   useMemo,
   useRef,
@@ -8,7 +10,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react"
-import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
+import { Button, Input, Pagination, Table, TextArea, Spinner } from "@heroui/react"
 import {
   Upload,
   History,
@@ -18,6 +20,7 @@ import {
   Settings2,
   ArrowDownWideNarrow,
   FileSpreadsheet,
+  ChartNoAxesColumn,
   Save,
   PencilLine,
   Pin,
@@ -72,7 +75,12 @@ import { AlternateButton, AlternateContext } from "./AlternateLinks"
 import "./production.css"
 import "./dialogueViews.css"
 
+const WorkloadDesk = lazy(() => import("./WorkloadDesk"))
+
 interface ProductionProps {
+  flush: () => Promise<Project>
+  workload: boolean
+  toggleWorkload: (visible: boolean) => void
   session?: RefObject<ViewState | undefined>
   lineHistory: (id: string, locale?: string) => void
   record: (ids: string[], locale: string, speaker: string) => void
@@ -171,6 +179,9 @@ export function Production(props: ProductionProps) {
 }
 
 function DialogueTable({
+  flush,
+  workload,
+  toggleWorkload,
   session,
   lineHistory,
   record,
@@ -298,6 +309,31 @@ function DialogueTable({
   function reset(next: Partial<LineFilter>) {
     const settings = next.locale !== undefined ? changeLanguage(filter, next.locale) : filter
     apply({ current, settings: { ...settings, ...next } })
+  }
+  function selectWorkload(matches: DialogueRow[], target: string) {
+    if (!matches.length) return
+    const ids = new Set(matches.map((row) => row.id))
+    const keep = target === locale && rows.filter((row) => ids.has(row.id)).length === ids.size
+    let result = rows
+    // Keep an existing view if every selected line is visible. Otherwise
+    // remove limiting filters and retain the user's chosen column layout.
+    if (!keep) {
+      const base = ready ? { ...filter, ...initialFilter, locale, since: undefined, groups: [] } : freshView()
+      const settings = changeLanguage(base, target)
+      const catalogForLocale = catalog(project, target, t, {
+        source: l("source"),
+        target: languages[target] ?? target,
+        missing: l("missing"),
+      })
+      result = viewRows(lines, settings, catalogForLocale)
+      apply({ current, settings })
+    }
+    const place = result.findIndex((row) => ids.has(row.id))
+    check(ids)
+    setPage(Math.max(0, Math.floor(place / pageSize)))
+    const first = result[place] ?? matches[0]
+    select(first.scene.id, first.id)
+    toggleWorkload(false)
   }
   function schema(next: Project) {
     const ids = new Set(next.lineFields?.map((f) => "field/" + f.id))
@@ -592,6 +628,16 @@ function DialogueTable({
           <Button
             size="sm"
             variant="ghost"
+            aria-label={t("wlTitle")}
+            isDisabled={busy || !ready || (!!since && !changed)}
+            onPress={() => toggleWorkload(true)}
+          >
+            <ChartNoAxesColumn />
+            {t("wlShort")}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
             aria-label={t("dvReport")}
             isDisabled={!rows.length || busy}
             onPress={() => present("report")}
@@ -679,7 +725,7 @@ function DialogueTable({
             select={(v) => reset({ locale: v === "*" ? "" : v, voice: "", status: "" })}
           >
             <Languages />
-            <span className="pg-clip">{locale ? languages[locale] : l("source")}</span>
+            <span className="pg-clip">{locale ? (languages[locale] ?? locale) : l("source")}</span>
             <ChevronDown />
           </Menu>
         )}
@@ -970,6 +1016,33 @@ function DialogueTable({
           </Table.Footer>
         )}
       </Table>
+      {workload &&
+        (!ready || (!!since && !changed) ? (
+          <Popup title={t("wlTitle")} close={() => toggleWorkload(false)}>
+            <div role="status">
+              {!ready ? t("dvStale") : loadError ? failure(t, loadError) : t("loading")}
+            </div>
+            {ready && !!loadError && (
+              <Button size="sm" variant="ghost" onPress={() => reload(retry + 1)}>
+                {t("retry")}
+              </Button>
+            )}
+          </Popup>
+        ) : (
+          <Suspense fallback={<Spinner size="sm" />}>
+            <WorkloadDesk
+              project={project}
+              selected={selectedRows}
+              filtered={activeFilters ? rows : undefined}
+              since={since}
+              language={locale}
+              flush={flush}
+              close={() => toggleWorkload(false)}
+              open={open}
+              show={selectWorkload}
+            />
+          </Suspense>
+        ))}
       {panel === "layout" && <ArrangeColumns {...data} compact={compact} apply={patch} />}
       {panel === "sort" && <SortLines {...data} apply={patch} />}
       {panel === "filters" && <FilterLines {...data} id={project.id} apply={(v) => patch(v, true)} />}

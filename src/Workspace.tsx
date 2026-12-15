@@ -9,6 +9,7 @@ import { useAlternateCounts } from "./useAlternateCounts"
 import { closeReference, emptyReferences, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import {
   HardDrive,
+  ChartNoAxesColumn,
   Table2,
   SlidersHorizontal,
   Workflow,
@@ -180,6 +181,7 @@ type Dialog =
   | "newProject"
   | "library"
   | "backupTitle"
+  | "wlTitle"
   | "projectAccess"
   | "leaveReviews"
   | "newScene"
@@ -570,7 +572,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   function doAction(key: string) {
     if (
-      ["library", "history", "edArchive", "newProject", "discard", "backupTitle"].includes(key) &&
+      ["library", "history", "edArchive", "newProject", "discard", "backupTitle", "wlTitle"].includes(key) &&
       protectRecording(() => {
         recording(undefined)
         markRecording(false)
@@ -587,6 +589,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       return
     }
     switch (key) {
+      case "wlTitle":
+        if (page !== "dialogue") switchPage("dialogue")
+        setDialog("wlTitle")
+        break
       case "backupTitle":
         if (desktop) setDialog(key)
         break
@@ -1078,6 +1084,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const grid = (compact: boolean) => (
     <Production
       session={compact ? undefined : sheet}
+      flush={flush}
+      workload={!compact && dialog === "wlTitle"}
+      toggleWorkload={(visible) => setDialog(visible ? "wlTitle" : undefined)}
       lineHistory={lineHistory}
       record={prepare}
       translations={() => setDialog("translations")}
@@ -1087,7 +1096,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       change={change}
       selected={selected}
       select={choose}
-      open={go}
+      open={
+        dialog === "wlTitle"
+          ? (sceneId, targetId) => showPassage({ kind: "block", sceneId, targetId }, true)
+          : go
+      }
     />
   )
   useEffect(() => {
@@ -1333,6 +1346,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("checks", <ShieldCheck />),
         item("storyTests", <ListChecks />),
+        item("wlTitle", <ChartNoAxesColumn />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
         item("current", <Play />, !canPlaySelection),

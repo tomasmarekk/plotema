@@ -406,6 +406,9 @@
 !src/VoiceUpdates.tsx
 !src/WaveIntake.tsx
 !src/Windowed.tsx
+!src/WorkloadDesk.tsx
+!src/WorkloadDetail.tsx
+!src/WorkloadTable.tsx
 !src/Workspace.tsx
 !src/World.tsx
 !src/WorldInspector.tsx
@@ -596,6 +599,8 @@
 !src/viewSets.ts
 !src/wav.ts
 !src/workflow.ts
+!src/workload.css
+!src/workloadModel.ts
 !src/workspace.css
 !src/workspaceChange.ts
 !src/world-links.css
@@ -747,6 +752,8 @@
 !tests/wav.spec.ts
 !tests/wav.test.mjs
 !tests/workflow.test.mjs
+!tests/workload.spec.ts
+!tests/workload.test.mjs
 !tests/workspace.spec.ts
 !tests/workspaceBackup.spec.ts
 !tests/workspaceChange.test.mjs

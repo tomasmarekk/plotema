@@ -20,7 +20,7 @@ function dialogue() {
       name: "Milena",
       description: "",
       color: "#98c2ac",
-      profile: { aliases: "Řidička, Night shift" },
+      profile: { aliases: "Renée Dupré, Night shift" },
     },
     { id: "guard", name: "Paul", description: "", color: "#ebb988" },
   ]
@@ -75,7 +75,7 @@ test("speaker keyboard search respects composition, selected text, approvals and
   await expect(picker(page)).toHaveCount(0)
   await cue.press("F2")
   await expect(search).toBeFocused()
-  await search.fill("ridicka")
+  await search.fill("renee dupre")
   await expect(picker(page).getByRole("menuitem", { name: "Milena" })).toBeVisible()
   await search.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true })
   await expect(search).toBeFocused()

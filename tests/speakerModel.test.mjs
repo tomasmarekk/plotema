@@ -5,7 +5,7 @@ import { matchSpeakers, speakerAfter, speakerRoster } from "../src/speakerModel.
 const cast = new Map([
   ["extra", { id: "extra", name: "Announcer" }],
   ["a", { id: "a", name: "Eli", profile: { aliases: "Caller, Tenor" } }],
-  ["b", { id: "b", name: "Ana", profile: { aliases: "Česká; Radio 2" } }],
+  ["b", { id: "b", name: "Ana", profile: { aliases: "Zoë Noël; Radio 2" } }],
   ["c", { id: "c", name: "Éli" }],
   ["d", { id: "d", name: "Radio" }],
   ["e", { id: "e", name: "우주" }],
@@ -62,7 +62,8 @@ test("recency is local to this cue, scene cast includes listeners, each ID occur
 test("search names, aliases and stable IDs with accents, non-Latin text and exact-match priority", () => {
   const rows = speakerRoster({ blocks: [says("b")] }, 1, cast)
   const ids = (q) => matchSpeakers(rows, q).map((row) => row.person.id)
-  assert.deepEqual(ids(" ceska "), ["b"])
+  assert.deepEqual(ids(" zoe noel "), ["b"])
+  assert.deepEqual(ids("Zoe\u0308 Noe\u0308l"), ["b"])
   assert.deepEqual(ids("TENOR"), ["a"])
   assert.deepEqual(ids("radio"), ["d", "b"])
   assert.deepEqual(ids("EXTRA"), ["extra"])

@@ -1,0 +1,1052 @@
+use plotema_core::{Account, Role, Store};
+use serde_json::{Value, json};
+
+const CHECK: &str = "worldContinuity";
+const AT: &str = "worldContinuityAt";
+
+fn scene(id: &str, text: &[(&str, &str)], exits: &[(&str, &str)]) -> Value {
+    let blocks: Vec<_> = text
+        .iter()
+        .map(|(id, line)| json!({"id":id,"kind":"action","speaker":"","text":line}))
+        .collect();
+    let choices: Vec<_> = exits
+        .iter()
+        .map(|(id, target)| json!({"id":id,"label":id,"condition":"","effect":"","target":target}))
+        .collect();
+    json!({"id":id,"title":id,"heading":"","synopsis":"","notes":"","status":"draft",
+        "blocks":blocks,"choices":choices})
+}
+
+fn project() -> Value {
+    let key = json!({"id":"custody","title":"Keeper of the key","entryId":"brass","initial":"rack",
+        "notes":"Private staging plan","states":[
+            {"id":"rack","label":"Hook behind the clerk","link":{"kind":"location","target":"office"}},
+            {"id":"pocket","label":"Inside Iris's coat","link":{"kind":"character","target":"iris"}},
+            {"id":"box","label":"In the parcel","link":{"kind":"entry","target":"case"}}
+        ],
+        // Events can be planned out of order. Actions at a single paragraph remain ordered.
+        "events":[
+            {"id":"pack","blockId":"wrap","expected":"pocket","next":"box","note":"Private insert shot"},
+            {"id":"inspect","blockId":"wrap","expected":"box","note":""},
+            {"id":"collect","blockId":"lift","expected":"rack","next":"pocket","note":""}
+        ]
+    });
+    let props = [("brass", "Brass key"), ("case", "Parcel")].map(|(id, name)| {
+        json!({"id":id,"name":name,"templateId":"prop","aliases":"","description":"",
+            "tags":"","values":{},"assetIds":[],"links":[],"status":"draft"})
+    });
+    json!({"id":"post","revision":0,"updatedAt":0,"title":"The last collection",
+        "characters":[
+            {"id":"iris","name":"Iris","color":"#3f658f","description":""},
+            {"id":"lee","name":"Lee","color":"#aa6654","description":""}
+        ],
+        "locations":[{"id":"office","name":"Postal counter","description":""}],
+        "world":{"templates":[{"id":"prop","name":"Prop","color":"#889977","fields":[]}],"entries":props},
+        "scenes":[
+            scene("hall",&[("wait","The last clerk waves Iris over.")],
+                &[("queue","line"),("turn","counter"),("bypass","mail")]),
+            scene("line",&[("delay","The queue inches forward.")],&[("walk","counter"),("leave","mail")]),
+            scene("counter",&[("lift","Iris slips the brass key into her coat.")],&[("cross","mail")]),
+            scene("mail",&[("desk","The parcel sits open on a table."),
+                ("wrap","Iris drops the key in and checks inside."),("seal","The clerk seals it.")],&[])
+        ],
+        "worldTracks":[key]})
+}
+
+fn call(db: &mut Store, command: &str, payload: Value) -> Value {
+    db.call(command, payload)
+        .unwrap_or_else(|e| panic!("{command}: {e}"))
+}
+
+fn reject(db: &mut Store, command: &str, payload: Value) {
+    assert_eq!(
+        db.call(command, payload).unwrap_err().code(),
+        "invalid",
+        "{command}"
+    );
+}
+
+fn report(p: &Value, mode: &str) -> Value {
+    call(
+        &mut Store::open(":memory:").unwrap(),
+        CHECK,
+        json!({"project":p,"mode":mode}),
+    )
+}
+
+fn event<'a>(r: &'a Value, id: &str) -> &'a Value {
+    r["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["eventId"] == id)
+        .unwrap()
+}
+
+fn path(r: &Value, index: &Value) -> Vec<String> {
+    let mut at = index.as_u64().unwrap() as usize;
+    let mut route = Vec::new();
+    assert!(r["routes"][0].is_null());
+    while at != 0 {
+        let step = &r["routes"][at];
+        route.push(step["choice"].as_str().unwrap().to_owned());
+        let parent = step["parent"].as_u64().unwrap() as usize;
+        assert!(parent < at);
+        at = parent;
+    }
+    route.reverse();
+    route
+}
+
+fn snapshot(db: &mut Store, p: &Value, block: &str, route: &[&str]) -> Value {
+    let output = call(
+        db,
+        AT,
+        json!({"project":p,"mode":"paths","trackId":"custody","blockId":block,"path":route}),
+    );
+    assert_eq!(output["rows"].as_array().unwrap().len(), 1);
+    output["rows"][0].clone()
+}
+
+#[test]
+fn shortest_opposite_witnesses_both_replay_and_a_failed_check_still_changes_state() {
+    let p = project();
+    let report = report(&p, "paths");
+    assert_eq!(report["complete"], true);
+    let pack = event(&report, "pack");
+    assert_eq!(pack["issue"], "mismatch");
+    assert_eq!(pack["actual"], "rack");
+    assert_eq!(path(&report, &pack["success"]), ["turn", "cross"]);
+    assert_eq!(path(&report, &pack["failure"]), ["bypass"]);
+    let inspect = event(&report, "inspect");
+    assert_eq!(path(&report, &inspect["success"]), ["bypass"]);
+    assert!(inspect.get("failure").is_none());
+    let mut db = Store::open(":memory:").unwrap();
+    // Independently replay the checker output in both the ordinary player and the state inspector.
+    for e in p["worldTracks"][0]["events"].as_array().unwrap() {
+        let id = e["id"].as_str().unwrap();
+        let row = event(&report, id);
+        for (result, passes) in [("success", true), ("failure", false)] {
+            if let Some(slot) = row.get(result) {
+                let route = path(&report, slot);
+                let frame = call(&mut db, "play", json!({"project":p,"path":route}));
+                assert_eq!(frame["sceneId"], row["sceneId"]);
+                let at = call(
+                    &mut db,
+                    AT,
+                    json!({"project":p,"mode":"paths","path":route,"blockId":e["blockId"]}),
+                );
+                let observed = at["rows"][0]["events"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["eventId"] == id)
+                    .unwrap();
+                assert_eq!(observed["passed"], passes);
+                if !passes {
+                    assert_eq!(observed["before"], row["actual"]);
+                }
+            }
+        }
+    }
+    let shortcut = snapshot(&mut db, &p, "wrap", &["bypass"]);
+    assert_eq!(shortcut["before"], "rack");
+    assert_eq!(shortcut["after"], "box");
+    assert!(shortcut["events"][0].get("origin").is_none());
+    assert_eq!(
+        shortcut["events"][1]["origin"],
+        json!({"eventId":"pack","step":1})
+    );
+}
+
+#[test]
+fn manuscript_order_skips_omissions_but_playable_paths_include_them_and_keep_unplaced_drafts() {
+    let mut p = project();
+    let outline = report(&p, "outline");
+    assert_eq!(outline["routes"], json!([null]));
+    assert_eq!(event(&outline, "pack")["success"], 0);
+    assert!(event(&outline, "inspect").get("issue").is_none());
+    p["worldTracks"][0]["events"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    let reordered = report(&p, "outline");
+    assert_eq!(event(&reordered, "inspect")["actual"], "pocket");
+    assert_eq!(event(&reordered, "inspect")["failure"], 0);
+    assert_eq!(event(&reordered, "pack")["success"], 0);
+    p["scenes"][2]["productionNumber"] = json!("2B");
+    p["scenes"][2]["omitted"] = json!(true);
+    let outline = report(&p, "outline");
+    assert_eq!(event(&outline, "pack")["actual"], "rack");
+    assert_eq!(event(&outline, "collect")["issue"], "unplaced");
+    let paths = report(&p, "paths");
+    assert_eq!(path(&paths, &event(&paths, "collect")["success"]), ["turn"]);
+    let mut db = Store::open(":memory:").unwrap();
+    reject(
+        &mut db,
+        AT,
+        json!({"project":p,"mode":"outline","blockId":"lift"}),
+    );
+    let sealed = call(
+        &mut db,
+        AT,
+        json!({"project":p,"mode":"outline","blockId":"seal"}),
+    );
+    assert_eq!(
+        sealed["rows"][0]["origin"],
+        json!({"eventId":"pack","step":2})
+    );
+    p["worldTracks"][0]["events"][2]
+        .as_object_mut()
+        .unwrap()
+        .remove("blockId");
+    let paths = report(&p, "paths");
+    assert_eq!(event(&paths, "collect")["issue"], "unplaced");
+    assert_eq!(event(&paths, "collect")["sceneId"], "");
+    assert!(event(&paths, "pack").get("success").is_none());
+}
+
+#[test]
+fn loop_reentry_carries_prior_changes_without_looking_past_the_cursor_or_counting_no_ops() {
+    let mut p = project();
+    p["scenes"] = json!([scene(
+        "mail",
+        &[
+            ("desk", "The parcel is waiting."),
+            ("wrap", "Iris opens the parcel."),
+            ("seal", "She repacks the key.")
+        ],
+        &[("again", "mail")]
+    )]);
+    p["worldTracks"][0]["events"] = json!([
+       {"id":"inspect","blockId":"desk","expected":"box","note":""},
+       {"id":"open","blockId":"wrap","next":"pocket","note":""},
+       {"id":"same","blockId":"wrap","next":"pocket","note":""},
+       {"id":"hold","blockId":"wrap","expected":"pocket","note":""},
+       {"id":"pack","blockId":"seal","next":"box","note":""}
+    ]);
+    let r = report(&p, "paths");
+    assert_eq!(r["complete"], true);
+    assert_eq!(event(&r, "inspect")["failure"], 0);
+    assert_eq!(path(&r, &event(&r, "inspect")["success"]), ["again"]);
+    let mut db = Store::open(":memory:").unwrap();
+    let first = snapshot(&mut db, &p, "desk", &[]);
+    assert_eq!(first["before"], "rack");
+    assert_eq!(first["after"], "rack");
+    assert!(first.get("origin").is_none());
+    let route = ["again"; 3];
+    let row = snapshot(&mut db, &p, "wrap", &route);
+    assert_eq!(row["before"], "box");
+    assert_eq!(row["after"], "pocket");
+    let previous = json!({"eventId":"pack","step":2});
+    assert_eq!(row["origin"], previous);
+    assert_eq!(row["events"][0]["origin"], previous);
+    assert_eq!(
+        row["events"][2]["origin"],
+        json!({"eventId":"open","step":3})
+    );
+    let later = snapshot(&mut db, &p, "seal", &route);
+    assert_eq!(later["origin"], json!({"eventId":"open","step":3}));
+    assert_eq!(later["after"], "box");
+}
+
+#[test]
+fn different_attributes_of_the_same_object_are_independent_and_filterable() {
+    let mut p = project();
+    p["worldTracks"].as_array_mut().unwrap().push(json!({
+        "id":"surface","entryId":"brass","title":"Finish","initial":"clean","notes":"",
+        "states":[{"id":"clean","label":"Polished"},{"id":"salt","label":"Tarnished"}],
+        "events":[{"id":"weather","blockId":"lift","next":"salt","note":""},
+            {"id":"shine","blockId":"seal","expected":"clean","note":""}]
+    }));
+    let mut db = Store::open(":memory:").unwrap();
+    let req = json!({"project":p,"mode":"paths","trackId":"surface"});
+    let one = call(&mut db, CHECK, req);
+    assert_eq!(one["results"].as_array().unwrap().len(), 2);
+    let shine = event(&one, "shine");
+    assert_eq!(path(&one, &shine["failure"]), ["turn", "cross"]);
+    assert_eq!(path(&one, &shine["success"]), ["bypass"]);
+    let all = call(
+        &mut db,
+        AT,
+        json!({"project":p,"mode":"paths","blockId":"seal","path":["turn","cross"]}),
+    );
+    assert_eq!(all["rows"].as_array().unwrap().len(), 2);
+    for (track, state) in [("surface", "salt"), ("custody", "box")] {
+        let at = call(
+            &mut db,
+            AT,
+            json!({"project":p,"mode":"paths","blockId":"seal","path":["turn","cross"],"trackId":track}),
+        );
+        let row = &at["rows"][0];
+        assert_eq!(row["trackId"], track);
+        assert_eq!(row["after"], state);
+        assert!(all["rows"].as_array().unwrap().contains(row));
+    }
+}
+
+#[test]
+fn guarded_choices_custom_starts_and_stale_routes_agree_with_the_player() {
+    let mut p = project();
+    p["startSceneId"] = json!("hall");
+    p["variables"] = json!([{"id":"coins","name":"Postage","description":"","kind":"number","initial":0,"min":0,"max":5}]);
+    p["scenes"][0]["choices"][1]["condition"] = json!("stamp");
+    p["scenes"][0]["choices"][1]["logic"] = json!({"mode":"all",
+        "tests":[{"variable":"coins","op":"ge","value":2}],"effects":[]});
+    p["scenes"][1]["choices"][0]["condition"] = json!("stamp");
+    p["scenes"].as_array_mut().unwrap().swap(0, 2);
+    let r = report(&p, "paths");
+    assert_eq!(event(&r, "collect")["issue"], "unreachable");
+    assert!(event(&r, "pack").get("success").is_none());
+    let mut db = Store::open(":memory:").unwrap();
+    for (flags, coins, allowed) in [
+        (vec![], 3, false),
+        (vec!["stamp"], 1, false),
+        (vec!["stamp"], 3, true),
+        (vec!["stamp"], 6, false),
+    ] {
+        let mut req = json!({"project":p,"initial":flags,"initialValues":{"coins":coins},"path":["turn","cross"]});
+        assert_eq!(db.call("play", req.clone()).is_ok(), allowed);
+        req["mode"] = json!("paths");
+        req["blockId"] = json!("wrap");
+        if allowed {
+            assert_eq!(call(&mut db, AT, req)["rows"][0]["before"], "pocket");
+        } else {
+            reject(&mut db, AT, req);
+        }
+    }
+    let visit = call(
+        &mut db,
+        AT,
+        json!({"project":p,"mode":"paths","start":"counter","path":["cross"],"blockId":"desk"}),
+    );
+    assert_eq!(
+        visit["rows"][0]["origin"],
+        json!({"eventId":"collect","step":0})
+    );
+    // A once-only stamp can unlock a route that depends on taking that exact choice.
+    p["scenes"][2]["choices"].as_array_mut().unwrap().push(json!({
+        "id":"pay","label":"Buy a stamp","effect":"stamp","condition":"","once":true,"target":"hall",
+        "logic":{"mode":"all","tests":[],"effects":[{"op":"add","variable":"coins","value":2}]}
+    }));
+    p["scenes"][2]["choices"][1]["prior"] =
+        json!({"mode":"all","tests":[{"choice":"pay","taken":true}]});
+    let r = report(&p, "paths");
+    let route = path(&r, &event(&r, "pack")["success"]);
+    assert_eq!(route, ["pay", "turn", "cross"]);
+    let snapshot = json!({"project":p,"mode":"paths","path":route,"blockId":"wrap"});
+    assert_eq!(
+        call(&mut db, AT, snapshot.clone())["rows"][0]["before"],
+        "pocket"
+    );
+    reject(
+        &mut db,
+        AT,
+        json!({"project":p,"mode":"paths","path":["pay","pay"],"blockId":"wait"}),
+    );
+    p["scenes"][2]["choices"][1]["target"] = json!("line");
+    let mut stale = snapshot;
+    stale["project"] = p;
+    reject(&mut db, AT, stale);
+}
+
+#[test]
+fn inspector_rejects_wrong_scene_unknown_track_and_impossible_or_mixed_evidence() {
+    let p = project();
+    let mut db = Store::open(":memory:").unwrap();
+    for mut req in [
+        json!({"mode":"paths","blockId":"lift","path":["bypass"]}),
+        json!({"mode":"paths","blockId":"lift","start":"missing"}),
+        json!({"mode":"paths","blockId":"lift","path":["expired"]}),
+        json!({"mode":"paths","blockId":"wait","trackId":"removed"}),
+        json!({"mode":"paths","blockId":"queue"}),
+        json!({"mode":"outline","blockId":"wrap","path":["bypass"]}),
+    ] {
+        req["project"] = p.clone();
+        reject(&mut db, AT, req);
+    }
+    reject(
+        &mut db,
+        CHECK,
+        json!({"project":p,"mode":"paths","trackId":"missing"}),
+    );
+    reject(
+        &mut db,
+        CHECK,
+        json!({"project":p,"mode":"paths","initial":["stamp"]}),
+    );
+}
+
+#[test]
+fn budget_exhaustion_preserves_known_examples_and_leaves_unproven_events_open() {
+    let mut p = project();
+    p["scenes"][0] = scene(
+        "hall",
+        &[("wait", "The clock ticks.")],
+        &[("bypass", "mail"), ("tick", "hall"), ("turn", "counter")],
+    );
+    p["variables"] = json!([{"id":"seconds","kind":"number","name":"Wait","description":"",
+        "min":0,"max":100_000,"initial":0}]);
+    p["scenes"][0]["choices"][1]["logic"] = json!({"mode":"all","tests":[],"effects":[
+        {"op":"add","variable":"seconds","value":1}]});
+    p["scenes"][0]["choices"][2]["logic"] = json!({"mode":"all","tests":[
+        {"op":"eq","variable":"seconds","value":100_000}],"effects":[]});
+    let r = report(&p, "paths");
+    assert_eq!(r["complete"], false);
+    let pack = event(&r, "pack");
+    assert_eq!(pack["complete"], false);
+    assert_eq!(path(&r, &pack["failure"]), ["bypass"]);
+    assert_eq!(pack["issue"], "mismatch");
+    assert!(pack.get("success").is_none());
+    let collect = event(&r, "collect");
+    assert_eq!(collect["complete"], false);
+    assert!(collect.get("issue").is_none());
+}
+
+#[test]
+fn many_checks_can_share_one_witness_but_visits_cannot_exhaust_the_inspector() {
+    let mut p = project();
+    p["scenes"][2] = scene(
+        "counter",
+        &[("lift", "The key hangs on its hook.")],
+        &[("again", "counter")],
+    );
+    let checks: Vec<_> = (0..10_000)
+        .map(|i| {
+            json!({
+                "id":format!("check{i}"),"expected":"rack","blockId":"lift","note":""
+            })
+        })
+        .collect();
+    p["worldTracks"][0]["events"] = json!(checks);
+    let r = report(&p, "paths");
+    assert_eq!(r["results"].as_array().unwrap().len(), 10_000);
+    let slot = &event(&r, "check0")["success"];
+    assert_eq!(path(&r, slot), ["turn"]);
+    assert!(
+        r["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| &e["success"] == slot)
+    );
+    let mut route = vec!["turn"];
+    route.extend(["again"; 201]);
+    let mut db = Store::open(":memory:").unwrap();
+    reject(
+        &mut db,
+        AT,
+        json!({"project":p,"mode":"paths","blockId":"lift","path":route}),
+    );
+    p["worldTracks"][0]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+        "id":"excess","expected":"rack","note":""}));
+    reject(&mut db, "validate", json!({"project":p}));
+}
+
+fn track(n: usize, count: usize) -> Value {
+    let states: Vec<_> = (0..count)
+        .map(|i| json!({"id":format!("s{n}-{i}"),"label":format!("Stage {i}")}))
+        .collect();
+    json!({"id":format!("t{n}"),"title":format!("Wear {n}"),"entryId":"brass","notes":"",
+        "initial":format!("s{n}-0"),"states":states,"events":[]})
+}
+
+#[test]
+fn state_caps_apply_per_track_and_per_project_and_ids_are_globally_stable() {
+    let mut p = project();
+    let mut db = Store::open(":memory:").unwrap();
+    p["worldTracks"] = json!([track(0, 65)]);
+    reject(&mut db, "validate", json!({"project":p}));
+    let tracks: Vec<_> = (0..1000).map(|i| track(i, 10)).collect();
+    p["worldTracks"] = json!(tracks);
+    call(&mut db, "validate", json!({"project":p}));
+    p["worldTracks"][0] = track(0, 11);
+    reject(&mut db, "validate", json!({"project":p}));
+    p["worldTracks"][0] = track(0, 1);
+    p["worldTracks"]
+        .as_array_mut()
+        .unwrap()
+        .push(track(1000, 1));
+    reject(&mut db, "validate", json!({"project":p}));
+    let mut p = project();
+    p["worldTracks"].as_array_mut().unwrap().push(track(1, 64));
+    p["worldTracks"][1]["events"] =
+        json!([{"id":"polish","blockId":"lift","next":"s1-63","note":""}]);
+    call(&mut db, "validate", json!({"project":p}));
+    for (ptr, value) in [
+        ("/id", "custody"),
+        ("/states/1/id", "pocket"),
+        ("/events/0/id", "pack"),
+        ("/events/0/next", "rack"),
+        ("/initial", "box"),
+    ] {
+        let mut bad = p.clone();
+        *bad["worldTracks"][1].pointer_mut(ptr).unwrap() = json!(value);
+        reject(&mut db, "validate", json!({"project":bad}));
+    }
+}
+
+#[test]
+fn validation_rejects_ambiguous_or_dangling_data_and_checks_byte_lengths() {
+    let mut p = project();
+    let mut db = Store::open(":memory:").unwrap();
+    p["worldTracks"][0]["title"] = json!("é".repeat(512));
+    p["worldTracks"][0]["notes"] = json!("é".repeat(32768));
+    p["worldTracks"][0]["events"][0]["note"] = json!("A\r\nB\tC");
+    call(&mut db, "validate", json!({"project":p}));
+    for (ptr, value) in [
+        ("/entryId", json!("unknown")),
+        ("/title", json!(" ")),
+        ("/title", json!("é".repeat(513))),
+        ("/notes", json!("é".repeat(32769))),
+        ("/states", json!([])),
+        ("/states/2/label", json!("  hOOK behind the CLERK  ")),
+        ("/states/2/label", json!("x\ny")),
+        ("/states/2/label", json!("é".repeat(513))),
+        ("/states/2/link", json!({"kind":"entry","target":"brass"})),
+        ("/states/2/link", json!({"kind":"scene","target":"mail"})),
+        (
+            "/states/2/link",
+            json!({"kind":"character","target":"office"}),
+        ),
+        ("/states/2/link", Value::Null),
+        ("/events/0/blockId", json!("turn")),
+        ("/events/0/blockId", json!("")),
+        ("/events/0/expected", Value::Null),
+        ("/events/0/next", json!("")),
+        ("/events/0/next", json!("missing")),
+        ("/events/0/note", json!("bad\u{0}note")),
+        (
+            "/events/0",
+            json!({"id":"pack","blockId":"wrap","note":"no check or change"}),
+        ),
+    ] {
+        let mut bad = project();
+        *bad["worldTracks"][0].pointer_mut(ptr).unwrap() = value;
+        reject(&mut db, "save", json!({"project":bad}));
+    }
+    assert_eq!(call(&mut db, "list", json!({})), json!([]));
+}
+
+#[test]
+fn legacy_projects_and_saved_history_keep_world_notes_out_of_shared_surfaces() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let tracks = p.as_object_mut().unwrap().remove("worldTracks").unwrap();
+    assert_eq!(
+        report(&p, "paths"),
+        json!({"complete":true,"results":[],"routes":[null]})
+    );
+    let mut current = call(&mut db, "save", json!({"project":p}));
+    assert!(current.get("worldTracks").is_none());
+    current["worldTracks"] = tracks.clone();
+    let saved = call(&mut db, "save", json!({"project":current}));
+    assert_eq!(saved["worldTracks"], tracks);
+    let backup = call(&mut db, "export", json!({"project":saved,"format":"json"}));
+    let imported = call(&mut db, "import", json!({"text":backup,"format":"json"}));
+    assert_eq!(imported["worldTracks"], tracks);
+    let public = call(
+        &mut db,
+        "runtimeBuild",
+        json!({"project":saved,"options":{
+        "startSceneId":"","reachableOnly":false,"directions":true,"audio":true,
+        "locales":[],"requireFinal":true,"allowFallback":true},"emit":true}),
+    );
+    let package = public["content"].as_str().unwrap();
+    assert!(package.contains("The clerk seals it."));
+    assert!(!package.contains("Private"));
+    assert!(!package.contains("worldTracks"));
+    for format in ["fountain", "fdx", "csv"] {
+        let text = call(&mut db, "export", json!({"project":saved,"format":format}));
+        assert!(!text.as_str().unwrap().contains("Private"));
+    }
+    let library = call(
+        &mut db,
+        "worldCopySource",
+        json!({"id":"post","revision":2}),
+    );
+    assert!(!library.to_string().contains("Private"));
+    assert!(library.get("worldTracks").is_none());
+    let review = db.review_project("post").unwrap();
+    assert_eq!(review["world"], saved["world"]);
+    assert!(review.get("worldTracks").is_none());
+    let old = call(
+        &mut db,
+        "restore",
+        json!({"id":"post","revision":2,"fromRevision":1}),
+    );
+    assert!(old.get("worldTracks").is_none());
+    let back = call(
+        &mut db,
+        "restore",
+        json!({"id":"post","revision":3,"fromRevision":2}),
+    );
+    assert_eq!(back["worldTracks"], tracks);
+}
+
+#[test]
+fn editorial_analysis_requires_edit_access_to_the_active_project() {
+    let mut db = Store::open(":memory:").unwrap();
+    let accounts = [
+        ("host", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let [host, writer, reader] = &accounts;
+    let p = project();
+    let commands = [
+        (CHECK, json!({"project":p,"mode":"paths"})),
+        (AT, json!({"project":p,"mode":"outline","blockId":"lift"})),
+    ];
+    for (name, request) in &commands {
+        assert_eq!(
+            db.workspace_call(Some(reader), name, request.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    db.enable_project_access().unwrap();
+    let mut access = |actor: &Account, name: &str, request: Value| {
+        db.managed_call(actor, &accounts, name, request)
+    };
+    access(host, "save", json!({"project":p})).unwrap();
+    for (name, request) in &commands {
+        assert_eq!(
+            access(writer, name, request.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    for (version, role) in [(1, "editor"), (2, "reviewer")] {
+        access(
+            host,
+            "updateProjectAccess",
+            json!({"id":"post","version":version,"owner":"host","members":[
+                {"username":"writer","access":role},{"username":"reader","access":"reviewer"}
+            ]}),
+        )
+        .unwrap();
+        let data = access(writer, "get", json!({"id":"post"})).unwrap();
+        assert_eq!(data.get("worldTracks").is_some(), role == "editor");
+        for (name, request) in &commands {
+            assert_eq!(
+                access(reader, name, request.clone()).unwrap_err().code(),
+                "forbidden"
+            );
+            let result = access(writer, name, request.clone());
+            if role == "editor" {
+                result.unwrap();
+            } else {
+                assert_eq!(result.unwrap_err().code(), "forbidden");
+            }
+        }
+    }
+    access(host, "archive", json!({"id":"post","revision":1})).unwrap();
+    for (name, request) in &commands {
+        assert_eq!(
+            access(host, name, request.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+}
+
+fn image_asset(db: &mut Store, suffix: &str) -> Value {
+    let bytes = format!(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII{suffix}"
+    );
+    let mut image = call(db, "putAsset", json!({"mime":"image/png","base64":bytes}));
+    image["id"] = json!("reference");
+    image["description"] = json!("Lighting reference");
+    image["name"] = json!("Cover");
+    image
+}
+
+#[test]
+fn optional_image_is_a_real_project_asset_and_cannot_be_substituted_with_sound() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let image = image_asset(&mut db, "=");
+    p["worldTracks"][0]["states"][0]["assetId"] = json!("reference");
+    reject(&mut db, "validate", json!({"project":p}));
+    p["assets"] = json!([image]);
+    let saved = call(&mut db, "save", json!({"project":p}));
+    assert_eq!(saved["worldTracks"], p["worldTracks"]);
+    let mut unlinked = saved;
+    unlinked.as_object_mut().unwrap().remove("worldTracks");
+    call(&mut db, "save", json!({"project":unlinked}));
+    let mut links = |kind: &str, id: &str, revision: u32| {
+        let r = call(
+            &mut db,
+            "referenceRead",
+            json!({"id":"post","revision":revision,"kind":kind,"targetId":id}),
+        );
+        r["context"]["labels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                (
+                    x["kind"].as_str().unwrap().to_owned(),
+                    x["targetId"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let owner = links("entry", "brass", 1);
+    for (kind, id) in [
+        ("entry", "case"),
+        ("location", "office"),
+        ("character", "iris"),
+        ("asset", "reference"),
+        ("block", "lift"),
+        ("scene", "mail"),
+    ] {
+        if kind != "scene" {
+            assert!(
+                owner.contains(&(kind.to_owned(), id.to_owned())),
+                "missing {kind}/{id}"
+            );
+        }
+        let key = ("entry".to_owned(), "brass".to_owned());
+        assert!(
+            links(kind, id, 1).contains(&key),
+            "missing reverse reference on {kind}/{id}"
+        );
+        assert!(
+            !links(kind, id, 2).contains(&key),
+            "stale reverse reference on {kind}/{id}"
+        );
+    }
+    let mut audio = call(
+        &mut db,
+        "putAsset",
+        json!({"mime":"audio/wav","base64":"UklGRjAwMDBXQVZFMQ=="}),
+    );
+    audio["id"] = json!("reference");
+    audio["description"] = json!("");
+    audio["name"] = json!("Bell");
+    p["assets"] = json!([audio]);
+    reject(&mut db, "validate", json!({"project":p}));
+    p["worldTracks"][0]["states"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("assetId");
+    call(&mut db, "validate", json!({"project":p}));
+}
+
+#[test]
+fn track_search_targets_the_entry_without_offering_bulk_replacement() {
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "save", json!({"project":project()}));
+    for (phrase, field) in [
+        ("Keeper of the key", "title"),
+        ("Private staging plan", "notes"),
+        ("Inside Iris's coat", "label"),
+        ("Private insert shot", "notes"),
+    ] {
+        let r = call(
+            &mut db,
+            "projectSearch",
+            json!({"id":"post","revision":1,"query":{
+                "text":phrase,"areas":["world"]
+            }}),
+        );
+        let hits = r["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 1, "{r}");
+        let h = &hits[0];
+        assert_eq!(h["kind"], "entry");
+        assert_eq!(h["id"], "brass");
+        assert_eq!(h["field"], field);
+        assert_eq!(h["editable"], false);
+    }
+}
+
+#[test]
+fn anchors_follow_a_move_but_deletion_and_passage_copy_leave_the_original_identity_alone() {
+    let mut db = Store::open(":memory:").unwrap();
+    let before = call(&mut db, "save", json!({"project":project()}));
+    let action = |verb, revision, from| {
+        json!({"id":"post","revision":revision,"sceneId":from,
+        "blockIds":["lift"],"action":verb,"acknowledge":true})
+    };
+    for (verb, revision) in [("duplicate", 1), ("move", 2)] {
+        let mut req = action(verb, revision, "counter");
+        req["destination"] = json!({"sceneId":"line"});
+        let next = call(&mut db, "rangeApply", req);
+        let location = if verb == "move" { "line" } else { "counter" };
+        assert_eq!(
+            event(&report(&next, "outline"), "collect")["sceneId"],
+            location
+        );
+        assert_eq!(next["worldTracks"], before["worldTracks"]);
+    }
+    let req = action("delete", 3, "line");
+    let preview = call(&mut db, "rangePreview", req.clone());
+    assert_eq!(preview["impact"]["worldEvents"], 1);
+    let deleted = call(&mut db, "rangeApply", req);
+    assert_eq!(
+        event(&report(&deleted, "paths"), "collect")["issue"],
+        "unplaced"
+    );
+    let detached = &deleted["worldTracks"][0]["events"][2];
+    assert!(detached.get("blockId").is_none());
+    assert_eq!(detached["next"], "pocket");
+    let restored = call(
+        &mut db,
+        "restore",
+        json!({"id":"post","revision":4,"fromRevision":1}),
+    );
+    assert_eq!(restored["worldTracks"], before["worldTracks"]);
+}
+
+#[test]
+fn restoring_a_cut_warns_about_unplaced_events_and_preserves_manual_reassignment() {
+    let mut db = Store::open(":memory:").unwrap();
+    let before = call(&mut db, "save", json!({"project":project()}));
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut cut = call(
+        &mut db,
+        "cutSave",
+        json!({"id":"post","revision":1,"sceneId":"mail",
+        "blockIds":["wrap"],"cutId":id,"title":"Wrapping","note":"","remove":true,"acknowledge":true}),
+    );
+    let restore = |revision| json!({"id":"post","revision":revision,"cutId":id,"version":1,"mode":"restore","acknowledge":true});
+    let preview = call(&mut db, "cutInsertPreview", restore(2));
+    assert_eq!(preview["impact"]["worldEvents"], 2);
+    cut["worldTracks"][0]["events"][0]["blockId"] = json!("desk");
+    call(&mut db, "save", json!({"project":cut}));
+    let preview = call(&mut db, "cutInsertPreview", restore(3));
+    assert_eq!(preview["impact"]["worldEvents"], 1);
+    let restored = call(&mut db, "cutInsertApply", restore(3));
+    assert_eq!(restored["scenes"], before["scenes"]);
+    assert_eq!(restored["worldTracks"], cut["worldTracks"]);
+}
+
+#[test]
+fn cast_merge_redirects_only_character_links_without_rewriting_history() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    // Location, linked entry and removed character intentionally share their ID.
+    p["locations"][0]["id"] = json!("iris");
+    p["world"]["entries"][1]["id"] = json!("iris");
+    p["worldTracks"][0]["states"][0]["link"]["target"] = json!("iris");
+    p["worldTracks"][0]["states"][2]["link"]["target"] = json!("iris");
+    call(&mut db, "save", json!({"project":p}));
+    let mut req = json!({"id":"post","revision":1,"keepId":"lee","removeIds":["iris"]});
+    let preview = call(&mut db, "castMergePreview", req.clone());
+    assert_eq!(preview["impact"]["worldStates"], 1);
+    req["acknowledge"] = json!(true);
+    let merged = call(&mut db, "castMergeApply", req);
+    p["worldTracks"][0]["states"][1]["link"]["target"] = json!("lee");
+    assert_eq!(merged["worldTracks"], p["worldTracks"]);
+}
+
+fn merge(left: fn(&mut Value), right: fn(&mut Value), path: Value, side: &str) -> Value {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut local = call(&mut db, "save", json!({"project":project()}));
+    let mut latest = local.clone();
+    left(&mut local);
+    right(&mut latest);
+    resolve_merge(db, local, latest, path, side)
+}
+
+fn resolve_merge(mut db: Store, local: Value, latest: Value, path: Value, side: &str) -> Value {
+    call(&mut db, "save", json!({"project":latest}));
+    let mut input = json!({"project":local,"latestRevision":2});
+    let preview = call(&mut db, "mergePreview", input.clone());
+    let conflicts = preview["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1, "{preview}");
+    assert_eq!(conflicts[0]["path"], path);
+    reject(&mut db, "mergeApply", input.clone());
+    input["resolutions"] = json!([{"id":conflicts[0]["id"],"side":side}]);
+    let review = call(&mut db, "mergePreview", input.clone());
+    assert!(review["problem"].is_null(), "{review}");
+    let result = call(&mut db, "mergeApply", input);
+    assert_eq!(review["result"]["worldTracks"], result["worldTracks"]);
+    assert_eq!(result, call(&mut db, "get", json!({"id":"post"})));
+    result
+}
+
+#[test]
+fn a_new_reference_cannot_silently_adopt_a_different_image_under_the_same_id() {
+    for side in ["local", "latest"] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut p = project();
+        let original = image_asset(&mut db, "=");
+        let replacement = image_asset(&mut db, "A");
+        assert_ne!(original["hash"], replacement["hash"]);
+        p["assets"] = json!([original]);
+        let mut local = call(&mut db, "save", json!({"project":p}));
+        let mut latest = local.clone();
+        local["assets"][0] = replacement.clone();
+        let state = json!({"id":"hook","label":"On the spare hook","assetId":"reference"});
+        latest["worldTracks"][0]["states"]
+            .as_array_mut()
+            .unwrap()
+            .push(state);
+        let merged = resolve_merge(
+            db,
+            local,
+            latest,
+            json!(["assets", "reference", "$file"]),
+            side,
+        );
+        let saved = &merged["worldTracks"][0]["states"][3];
+        assert_eq!(saved["label"], "On the spare hook");
+        if side == "local" {
+            assert_eq!(merged["assets"][0], replacement);
+            assert!(saved.get("assetId").is_none());
+        } else {
+            assert_eq!(merged["assets"][0], original);
+            assert_eq!(saved["assetId"], "reference");
+        }
+    }
+}
+
+#[test]
+fn merging_one_sided_actions_never_builds_an_empty_event_or_a_hybrid_link() {
+    for side in ["local", "latest"] {
+        let p = merge(
+            |p| {
+                p["worldTracks"][0]["events"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("expected");
+                p["worldTracks"][0]["title"] = json!("Chain of custody");
+            },
+            |p| {
+                p["worldTracks"][0]["events"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("next");
+                p["worldTracks"][0]["events"][0]["note"] = json!("Check with wardrobe.");
+            },
+            json!(["worldTracks", "custody", "events", "pack", "$action"]),
+            side,
+        );
+        let track = &p["worldTracks"][0];
+        assert_eq!(track["title"], "Chain of custody");
+        let event = &track["events"][0];
+        assert_eq!(event["note"], "Check with wardrobe.");
+        assert_eq!(event.get("next").is_some(), side == "local");
+        assert_eq!(event.get("expected").is_some(), side == "latest");
+        let p = merge(
+            |p| p["worldTracks"][0]["states"][1]["link"]["target"] = json!("lee"),
+            |p| {
+                p["worldTracks"][0]["states"][1]["link"] =
+                    json!({"kind":"location","target":"office"})
+            },
+            json!(["worldTracks", "custody", "states", "pocket", "link"]),
+            side,
+        );
+        let target = if side == "local" {
+            json!({"kind":"character","target":"lee"})
+        } else {
+            json!({"kind":"location","target":"office"})
+        };
+        assert_eq!(p["worldTracks"][0]["states"][1]["link"], target);
+    }
+}
+
+#[test]
+fn resolving_a_concurrently_deleted_anchor_keeps_the_new_event_as_a_draft_or_restores_its_line() {
+    for side in ["local", "latest"] {
+        let p = merge(
+            |p| {
+                p["scenes"][3]["blocks"].as_array_mut().unwrap().remove(0);
+            },
+            |p| {
+                let check = json!({"id":"before","blockId":"desk","expected":"pocket",
+                    "note":"Check before wrapping."});
+                p["worldTracks"][0]["events"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(check);
+            },
+            json!(["scenes", "mail", "blocks", "desk", "$references"]),
+            side,
+        );
+        let row = &p["worldTracks"][0]["events"][3];
+        assert_eq!(row["note"], "Check before wrapping.");
+        assert_eq!(row.get("blockId").is_some(), side == "latest");
+        assert_eq!(
+            p["scenes"][3]["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["id"] == "desk"),
+            side == "latest"
+        );
+    }
+}
+
+#[test]
+fn deleting_a_state_resolves_new_required_references_with_it_and_keeps_unrelated_edits() {
+    for side in ["local", "latest"] {
+        let p = merge(
+            |p| {
+                let track = &mut p["worldTracks"][0];
+                track["states"].as_array_mut().unwrap().remove(1);
+                track["events"][0]["expected"] = json!("box");
+                track["events"][2]["next"] = json!("box");
+            },
+            |p| {
+                let track = &mut p["worldTracks"][0];
+                track["notes"] = json!("Check the lining.");
+                let check = json!({"id":"frisk","blockId":"desk","expected":"pocket","note":""});
+                track["events"].as_array_mut().unwrap().push(check);
+            },
+            json!(["worldTracks", "custody", "states", "pocket", "$references"]),
+            side,
+        );
+        let track = &p["worldTracks"][0];
+        assert_eq!(track["notes"], "Check the lining.");
+        let kept = side == "latest";
+        assert_eq!(
+            track["states"].as_array().unwrap().len(),
+            if kept { 3 } else { 2 }
+        );
+        assert_eq!(
+            track["events"].as_array().unwrap().len(),
+            if kept { 4 } else { 3 }
+        );
+        let target = if kept { "pocket" } else { "box" };
+        assert_eq!(track["events"][0]["expected"], target);
+        assert_eq!(track["events"][2]["next"], target);
+    }
+}
+
+#[test]
+fn deleting_an_optional_location_link_never_discards_the_new_state_label() {
+    for side in ["local", "latest"] {
+        let p = merge(
+            |p| {
+                p["locations"] = json!([]);
+                p["worldTracks"][0]["states"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("link");
+            },
+            |p| {
+                let state = json!({"id":"drawer","label":"Locked in the till","link":{"kind":"location","target":"office"}});
+                p["worldTracks"][0]["states"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(state);
+            },
+            json!(["locations", "office", "$references"]),
+            side,
+        );
+        let state = &p["worldTracks"][0]["states"][3];
+        assert_eq!(state["label"], "Locked in the till");
+        assert_eq!(state.get("link").is_some(), side == "latest");
+    }
+}

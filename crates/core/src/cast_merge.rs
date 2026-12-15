@@ -44,6 +44,8 @@ struct Impact {
     events: usize,
     objectives: usize,
     world_links: usize,
+    #[serde(skip_serializing_if = "crate::world_tracks::is_zero")]
+    world_states: usize,
     relationships: usize,
     character_arcs: usize,
     initial_holders: usize,
@@ -335,6 +337,15 @@ impl Plan<'_> {
         }
         for arc in project.character_arcs.iter_mut().flatten() {
             self.impact.character_arcs += usize::from(self.replace(&mut arc.character_id));
+        }
+        for track in project.world_tracks.iter_mut().flatten() {
+            for state in &mut track.states {
+                if let Some(link) = &mut state.link
+                    && link.kind == Target::Character
+                {
+                    self.impact.world_states += usize::from(self.replace(&mut link.target));
+                }
+            }
         }
         for objective in project.objectives.iter_mut().flatten() {
             if let Some(id) = &mut objective.character_id {

@@ -3,7 +3,7 @@
 use super::{Invalid, Project, Result, Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) const COLLECTIONS: [&str; 18] = [
+pub(super) const COLLECTIONS: [&str; 19] = [
     "characters",
     "storylines",
     "locations",
@@ -14,6 +14,7 @@ pub(super) const COLLECTIONS: [&str; 18] = [
     "glossary",
     "writingTerms",
     "facts",
+    "worldTracks",
     "elements",
     "breakdown",
     "variables",
@@ -55,6 +56,17 @@ impl Key {
                 "events".into(),
                 self.id.clone(),
             ],
+            "worldStates" | "worldEvents" => vec![
+                "worldTracks".into(),
+                item["$track"].as_str().unwrap_or_default().into(),
+                if self.area == "worldStates" {
+                    "states"
+                } else {
+                    "events"
+                }
+                .into(),
+                self.id.clone(),
+            ],
             "stages" => vec![
                 "objectives".into(),
                 item["$objective"].as_str().unwrap_or_default().into(),
@@ -79,6 +91,8 @@ impl Key {
             "blocks" | "choices" => vec!["scenes".into(), self.id.clone(), self.area.into()],
             "stages" => vec!["objectives".into(), self.id.clone(), "stages".into()],
             "knowledge" => vec!["facts".into(), self.id.clone(), "events".into()],
+            "worldStates" => vec!["worldTracks".into(), self.id.clone(), "states".into()],
+            "worldEvents" => vec!["worldTracks".into(), self.id.clone(), "events".into()],
             "variants" => vec!["responses".into(), self.id.clone(), "variants".into()],
             "templates" | "entries" => vec!["world".into(), self.area.into()],
             _ => vec![self.area.into()],
@@ -155,6 +169,15 @@ impl Doc {
                     for mut event in take_list(&mut row, "events") {
                         event["$fact"] = json!(fact);
                         doc.insert("knowledge", &fact, event)?;
+                    }
+                }
+                if area == "worldTracks" {
+                    let track = row["id"].as_str().unwrap().to_owned();
+                    for (field, child) in [("states", "worldStates"), ("events", "worldEvents")] {
+                        for mut item in take_list(&mut row, field) {
+                            item["$track"] = json!(track);
+                            doc.insert(child, &track, item)?;
+                        }
                     }
                 }
                 if area == "objectives" {
@@ -237,6 +260,7 @@ impl Doc {
         let container = match area {
             "stages" => "$objective",
             "knowledge" => "$fact",
+            "worldStates" | "worldEvents" => "$track",
             "variants" => "$response",
             _ => "$scene",
         };
@@ -260,6 +284,10 @@ impl Doc {
                 }
                 if area == "facts" {
                     item["events"] = Value::Array(self.sequence("knowledge", &key.id));
+                }
+                if area == "worldTracks" {
+                    item["states"] = Value::Array(self.sequence("worldStates", &key.id));
+                    item["events"] = Value::Array(self.sequence("worldEvents", &key.id));
                 }
                 if area == "responses" {
                     item["variants"] = Value::Array(self.sequence("variants", &key.id));

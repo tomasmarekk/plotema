@@ -231,6 +231,24 @@ impl Changes {
                 .filter(|e| linked(&e.block_id) && unplaced.contains(&(&fact.id, &e.id)))
                 .count();
         }
+        let unplaced: HashSet<_> = project
+            .world_tracks
+            .iter()
+            .flatten()
+            .flat_map(|t| {
+                t.events
+                    .iter()
+                    .filter(|e| e.block_id.is_none())
+                    .map(|e| (&t.id, &e.id))
+            })
+            .collect();
+        for track in source.world_tracks.iter().flatten() {
+            self.script.world_events += track
+                .events
+                .iter()
+                .filter(|e| linked(&e.block_id) && unplaced.contains(&(&track.id, &e.id)))
+                .count();
+        }
     }
 
     fn reconcile(

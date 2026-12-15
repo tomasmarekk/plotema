@@ -56,6 +56,7 @@ mod workload;
 mod workload_xlsx;
 mod world;
 mod world_copy;
+mod world_tracks;
 mod writing_terms;
 
 pub use access::{Account, Role};
@@ -414,6 +415,8 @@ impl Store {
             "continuity" => graph::continuity::check(parse(payload)?),
             "knowledge" => graph::knowledge::check(parse(payload)?),
             "knowledgeAt" => graph::knowledge::at(parse(payload)?),
+            "worldContinuity" => graph::world_continuity::check(parse(payload)?),
+            "worldContinuityAt" => graph::world_continuity::at(parse(payload)?),
             "storyboardReport" => storyboard::report(parse(payload)?),
             "breakdownCheck" | "breakdownSuggest" | "breakdownReport" => {
                 breakdown::run(action, payload)

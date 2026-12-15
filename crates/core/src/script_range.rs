@@ -117,6 +117,8 @@ pub(crate) struct Impact {
     pub(crate) panels: usize,
     pub(crate) breakdown: usize,
     pub(crate) knowledge: usize,
+    #[serde(skip_serializing_if = "crate::world_tracks::is_zero")]
+    pub(crate) world_events: usize,
     reviews: usize,
     pub(crate) pickups: usize,
     translation_reviews: usize,
@@ -328,6 +330,16 @@ impl Impact {
             for event in &mut fact.events {
                 if linked(&event.block_id) {
                     self.knowledge += 1;
+                    if action == Action::Delete {
+                        event.block_id = None;
+                    }
+                }
+            }
+        }
+        for track in project.world_tracks.iter_mut().flatten() {
+            for event in &mut track.events {
+                if linked(&event.block_id) {
+                    self.world_events += 1;
                     if action == Action::Delete {
                         event.block_id = None;
                     }

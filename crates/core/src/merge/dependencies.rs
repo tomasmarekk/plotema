@@ -176,6 +176,10 @@ impl Rules {
                 ("blocks", "timing/audioId") => self.choose(owner, "timing/offsetMs", chosen),
                 ("scenes", "locationId") => self.choose(owner, "pin", chosen),
                 ("entries", "templateId") => self.choose(owner, "values", chosen),
+                ("worldEvents", "expected" | "next") => {
+                    self.choose(owner, "expected", chosen);
+                    self.choose(owner, "next", chosen);
+                }
                 ("knowledge", "characterId" | "recipientId") => {
                     for field in ["kind", "characterId", "recipientId"] {
                         self.choose(owner, field, chosen);
@@ -318,6 +322,29 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                 link("characters", &row["characterId"], "characterId");
                 link("characters", &row["recipientId"], "recipientId");
             }
+            "worldTracks" => {
+                link("entries", &row["entryId"], "entryId");
+                link("worldStates", &row["initial"], "initial");
+            }
+            "worldStates" => {
+                link("worldTracks", &row["$track"], "$track");
+                link("assets", &row["assetId"], "assetId");
+                if let Some(target) = row.get("link") {
+                    let area = match target["kind"].as_str() {
+                        Some("character") => "characters",
+                        Some("location") => "locations",
+                        Some("entry") => "entries",
+                        _ => continue,
+                    };
+                    link(area, &target["target"], "link");
+                }
+            }
+            "worldEvents" => {
+                link("worldTracks", &row["$track"], "$track");
+                link("blocks", &row["blockId"], "blockId");
+                link("worldStates", &row["expected"], "expected");
+                link("worldStates", &row["next"], "next");
+            }
             "objectives" => {
                 link("characters", &row["characterId"], "characterId");
                 link("locations", &row["locationId"], "locationId");
@@ -424,6 +451,8 @@ fn detachable(base: &Doc, (owner, field, _): &Reference) -> bool {
             | ("characterArcs", "points" | "storylineId")
             | ("elements", "entryId")
             | ("knowledge", "blockId")
+            | ("worldEvents", "blockId")
+            | ("worldStates", "link" | "assetId")
             | ("facts", "initial")
             | ("objectives", "characterId" | "locationId" | "storylineId")
             | ("stages", "trigger" | "requires")
@@ -541,9 +570,10 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
     production::plan(ctx, docs, moved, &mut rules)?;
     publication::plan(ctx, docs, &mut rules)?;
     let mut watch = BTreeSet::new();
-    let has_facts = docs
-        .iter()
-        .any(|doc| doc.rows[&Key::project()].get("facts").is_some());
+    let has_anchors = docs.iter().any(|doc| {
+        let root = &doc.rows[&Key::project()];
+        root.get("facts").is_some() || root.get("worldTracks").is_some()
+    });
     for key in docs[0].rows.keys() {
         match (docs[1].rows.get(key), docs[2].rows.get(key)) {
             (Some(l), Some(r)) => {
@@ -552,7 +582,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
                 }
             }
             (Some(_), None) | (None, Some(_))
-                if key.area != "lineFields" && (key.area != "blocks" || has_facts) =>
+                if key.area != "lineFields" && (key.area != "blocks" || has_anchors) =>
             {
                 watch.insert(key.clone());
             }
@@ -585,6 +615,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             .flat_map(|table| table.get(&target).into_iter().flat_map(|m| m.keys()))
             .collect();
         let mut owners = BTreeSet::new();
+        let mut image_owners = BTreeSet::new();
         let mut trigger = values[0].is_none()
             || target.area == "assets"
                 && values[1..]
@@ -620,6 +651,16 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             let opposite = values[other].unwrap();
             trigger |= differs(base, opposite, related);
             for (owner, field, _) in &incoming {
+                if target.area == "assets" && owner.area == "worldStates" && *field == "assetId" {
+                    // A fresh visual reference points to the file the writer saw.
+                    let old = docs[0].rows.get(owner).unwrap_or(&Value::Null);
+                    let row = docs[other].rows.get(owner).unwrap_or(&Value::Null);
+                    if row["assetId"] == target.id && old["assetId"] != row["assetId"] {
+                        trigger = true;
+                        image_owners.insert(owner);
+                    }
+                    continue;
+                }
                 if target.area == "assets" && *field == "timing/audioId" {
                     // A new trim or assignment cannot silently target different
                     // bytes. Keep independent duration, gap and text changes.
@@ -688,6 +729,9 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
             if !both(&file) {
                 rules.choose(&file, "", chosen);
             }
+        }
+        for owner in image_owners {
+            rules.choose(owner, "assetId", chosen);
         }
         for (owner, field, linked) in owners {
             if target.area == "templates"

@@ -4,6 +4,7 @@ mod guarded;
 pub(crate) mod knowledge;
 pub(crate) mod regression;
 mod topics;
+pub(crate) mod world_continuity;
 
 use crate::{
     Error::Invalid,

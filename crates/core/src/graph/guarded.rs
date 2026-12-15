@@ -1,16 +1,72 @@
 //! Guarded scene reachability and compact, replayable evidence shared by
 //! editorial checks. Explore each rule independently over this state graph.
-use super::{Graph, MAX_STATES, SearchBudget, State};
-use crate::model::Project;
+use super::{Graph, MAX_STATES, SearchBudget, State, begin};
+use crate::{Error::Invalid, Result, model::Project};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    hash::Hash,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Reading {
     Outline,
     Paths,
+}
+
+pub(super) type Places<'a> = HashMap<&'a str, (usize, usize)>;
+
+pub(super) fn places(project: &Project) -> Places<'_> {
+    project
+        .scenes
+        .iter()
+        .enumerate()
+        .flat_map(|(i, scene)| {
+            scene
+                .blocks
+                .iter()
+                .enumerate()
+                .map(move |(j, block)| (block.id.as_str(), (i, j)))
+        })
+        .collect()
+}
+
+// Each earlier visit runs to its end, even on a return to the same scene.
+pub(super) fn prior_visits(
+    project: &Project,
+    mode: Reading,
+    target: usize,
+    start: Option<&str>,
+    path: &[String],
+    initial: &[String],
+    initial_values: &BTreeMap<String, i32>,
+) -> Result<Vec<usize>> {
+    if mode == Reading::Outline {
+        if start.is_some() || !path.is_empty() || !initial.is_empty() || !initial_values.is_empty()
+        {
+            return Err(Invalid("Script order cannot use playback inputs"));
+        }
+        if project.scenes[target].omitted {
+            return Err(Invalid("An omitted paragraph is not in script order"));
+        }
+        return Ok((0..target)
+            .filter(|&i| !project.scenes[i].omitted)
+            .collect());
+    }
+    let (graph, mut scene, mut state) = begin(project, start, path, initial, initial_values)?;
+    let mut prior = Vec::with_capacity(path.len());
+    for id in path {
+        let link = graph.available(id, scene, &state)?;
+        prior.push(scene);
+        link.apply(&mut state, |_, _, _| {});
+        scene = link.target;
+    }
+    if scene != target {
+        return Err(Invalid("Path must end at the selected paragraph's scene"));
+    }
+    Ok(prior)
 }
 
 #[derive(Default)]
@@ -107,6 +163,58 @@ impl<'a> Paths<'a> {
         if self.nodes.is_empty() {
             self.nodes = reachable(project);
         }
+    }
+
+    // Explore a single independent editorial state alongside the guarded
+    // player. Actions arrive in script order as (scene, result index, action).
+    // Each observation selects the success or failure slot for its first proof.
+    pub fn explore<T: Copy + Eq + Hash, A: Copy, R>(
+        &mut self,
+        initial: T,
+        actions: impl Iterator<Item = (usize, usize, A)>,
+        rows: &mut [R],
+        observe: impl for<'r> Fn(A, &mut T, &'r mut R) -> &'r mut Option<usize>,
+    ) -> bool {
+        let mut by_scene: HashMap<usize, Vec<_>> = HashMap::new();
+        for (scene, index, action) in actions {
+            by_scene.entry(scene).or_default().push((index, action));
+        }
+        let mut seen = HashSet::from([(0usize, initial)]);
+        let mut steps = vec![Step::first(initial)];
+        let mut cursor = 0;
+        while cursor < steps.len() {
+            let node = steps[cursor].node;
+            let mut value = steps[cursor].mask;
+            let actions = by_scene.get(&self.nodes[node].scene);
+            let work = 1 + actions.map_or(0, Vec::len) + self.nodes[node].edges.len();
+            let Some(left) = self.remaining.checked_sub(work) else {
+                return false;
+            };
+            self.remaining = left;
+            for &(index, action) in actions.into_iter().flatten() {
+                let slot = observe(action, &mut value, &mut rows[index]);
+                if slot.is_none() {
+                    *slot = self.witness(&mut steps, cursor);
+                    if slot.is_none() {
+                        return false;
+                    }
+                }
+            }
+            // Beyond an unexpanded node a shorter witness could exist.
+            if !self.nodes[node].expanded {
+                return false;
+            }
+            for &(next, choice) in &self.nodes[node].edges {
+                if seen.insert((next, value)) {
+                    if steps.len() >= MAX_STATES {
+                        return false;
+                    }
+                    steps.push(Step::next(next, value, cursor, choice));
+                }
+            }
+            cursor += 1;
+        }
+        true
     }
 
     // Reconstruct each search edge at most once even when thousands of

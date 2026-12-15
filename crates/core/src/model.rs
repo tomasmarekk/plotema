@@ -16,6 +16,7 @@ use crate::{
     storyboard::Shot,
     timing::Timing,
     world::World,
+    world_tracks::Track,
     writing_terms::WritingTerm,
 };
 use serde::{Deserialize, Serialize};
@@ -83,6 +84,12 @@ pub struct Project {
     pub responses: Option<Vec<ResponseEvent>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub world: Option<World>,
+    #[serde(
+        default,
+        deserialize_with = "crate::world_tracks::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub world_tracks: Option<Vec<Track>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fields: Option<Vec<Field>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -507,6 +514,7 @@ impl Project {
         self.validate_glossary()?;
         self.validate_writing_terms()?;
         self.validate_facts(&speakers)?;
+        self.validate_world_tracks()?;
         self.validate_breakdown()?;
         if self.encoded()?.len() > MAX_BYTES {
             return Err(Invalid("Project exceeds 8 MiB"));

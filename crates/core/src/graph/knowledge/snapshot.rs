@@ -4,7 +4,7 @@ use super::{Action, Plan, Reading, places, select};
 use crate::{
     Error::Invalid,
     Result,
-    graph::begin,
+    graph::guarded::prior_visits,
     model::{MAX_BYTES, Project},
 };
 use serde::Deserialize;
@@ -26,43 +26,6 @@ pub(crate) struct Request {
     initial: Vec<String>,
     #[serde(default)]
     initial_values: BTreeMap<String, i32>,
-}
-
-fn prior_visits(request: &Request, target: usize) -> Result<Vec<usize>> {
-    let Request {
-        project,
-        mode,
-        start,
-        path,
-        initial,
-        initial_values,
-        ..
-    } = request;
-    if *mode == Reading::Outline {
-        if start.is_some() || !path.is_empty() || !initial.is_empty() || !initial_values.is_empty()
-        {
-            return Err(Invalid("Script order cannot use playback inputs"));
-        }
-        if project.scenes[target].omitted {
-            return Err(Invalid("An omitted paragraph is not in script order"));
-        }
-        return Ok((0..target)
-            .filter(|&i| !project.scenes[i].omitted)
-            .collect());
-    }
-    let (graph, mut scene, mut state) =
-        begin(project, start.as_deref(), path, initial, initial_values)?;
-    let mut prior = Vec::with_capacity(path.len());
-    for id in path {
-        let link = graph.available(id, scene, &state)?;
-        prior.push(scene);
-        link.apply(&mut state, |_, _, _| {});
-        scene = link.target;
-    }
-    if scene != target {
-        return Err(Invalid("Path must end at the selected paragraph's scene"));
-    }
-    Ok(prior)
 }
 
 impl<'a> Plan<'a> {
@@ -101,7 +64,15 @@ pub(crate) fn at(request: Request) -> Result<Value> {
     let &(scene, block) = places
         .get(request.block_id.as_str())
         .ok_or(Invalid("Unknown knowledge paragraph"))?;
-    let prior = prior_visits(&request, scene)?;
+    let prior = prior_visits(
+        project,
+        request.mode,
+        scene,
+        request.start.as_deref(),
+        &request.path,
+        &request.initial,
+        &request.initial_values,
+    )?;
     let facts = select(project, request.fact_id.as_deref())?;
     let plans: Vec<_> = facts
         .iter()

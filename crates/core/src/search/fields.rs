@@ -247,5 +247,24 @@ pub(super) fn visit(
     if let Some(data) = &mut project.world {
         world::visit(data, &index, &mut visitor)?;
     }
+    // Track text is useful when finding its entry, but changing a state
+    // label can alter the meaning of many script checks. Keep it read-only.
+    for track in project.world_tracks.iter().flatten() {
+        let row = Field::new(
+            "world",
+            "entry",
+            &track.entry_id,
+            &index.entries[&track.entry_id],
+        )
+        .detail(&track.title);
+        row.read(&mut visitor, "title", &track.title)?;
+        row.read(&mut visitor, "notes", &track.notes)?;
+        for state in &track.states {
+            row.read(&mut visitor, "label", &state.label)?;
+        }
+        for event in &track.events {
+            row.read(&mut visitor, "notes", &event.note)?;
+        }
+    }
     Ok(())
 }

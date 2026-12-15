@@ -61,6 +61,7 @@
 !crates/core/src/graph/regression/tests.rs
 !crates/core/src/graph/regression/validate.rs
 !crates/core/src/graph/topics.rs
+!crates/core/src/graph/world_continuity.rs
 !crates/core/src/history.rs
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fountain.rs
@@ -151,6 +152,7 @@
 !crates/core/src/workload_xlsx.rs
 !crates/core/src/world.rs
 !crates/core/src/world_copy.rs
+!crates/core/src/world_tracks.rs
 !crates/core/src/writing_terms.rs
 !crates/core/tests/access.rs
 !crates/core/tests/actor_sides.rs
@@ -220,6 +222,7 @@
 !crates/core/tests/workload.rs
 !crates/core/tests/workspace_backup.rs
 !crates/core/tests/world.rs
+!crates/core/tests/world_continuity.rs
 !crates/core/tests/world_copy.rs
 !crates/core/tests/writing_terms.rs
 !crates/core/tests/xliff.rs

@@ -18,6 +18,7 @@ fn natural_text(ctx: &Context, path: &[String]) -> bool {
             && ctx.text_fields.contains(last);
     }
     if path.len() == 2 && path[0] == "titlePage"
+        || path.len() == 5 && path[0] == "worldTracks" && last == "note"
         || path.len() == 3 && path[0] == "glossary" && matches!(last.as_str(), "source" | "target")
         || path.len() == 3 && path[0] == "writingTerms" && last == "shortcut"
         || path[0] == "characterArcs"
@@ -134,14 +135,16 @@ fn coupled(
     ctx: &mut Context,
     path: &mut Vec<String>,
     sides: Sides,
-    first: &str,
+    required: Option<&str>,
     related: &[&str],
     marker: &str,
 ) -> Result<Option<Value>> {
     let pairs = sides.map(|side| {
         let row = side?;
         let mut pair = Map::new();
-        pair.insert(first.into(), row.get(first)?.clone());
+        if let Some(first) = required {
+            pair.insert(first.into(), row.get(first)?.clone());
+        }
         for &field in related {
             if let Some(value) = row.get(field) {
                 pair.insert(field.into(), value.clone());
@@ -187,6 +190,11 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     // Reattaching a quote is one decision. Never take the offset from a
     // different selection, even if both users stayed on the same line.
     if path.len() == 3 && path[0] == "breakdown" && path[2] == "anchor" {
+        return decide(ctx, path, sides, "value");
+    }
+    // Both halves identify one typed record. The same ID may name a
+    // character, a location and a world entry in the same project.
+    if path.len() == 5 && path[0] == "worldTracks" && path[2] == "states" && path[4] == "link" {
         return decide(ctx, path, sides, "value");
     }
     // Both parts select a single event. Merging them independently could
@@ -247,18 +255,30 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                 .flatten()
                 .any(|side| side.get("emphasis").is_some());
         let knowledge = path.len() == 4 && path[0] == "facts" && path[2] == "events";
+        let world_event = path.len() == 4 && path[0] == "worldTracks" && path[2] == "events";
+        if world_event {
+            // Either part may be absent. Mixing two edits could create a
+            // transition neither author wrote, or clear both halves.
+            let transition = coupled(ctx, path, sides, None, &["expected", "next"], "$action")?;
+            if let Some(Value::Object(values)) = transition {
+                object.extend(values);
+            }
+        }
         let stage = path.len() == 4 && path[0] == "objectives" && path[2] == "stages";
         let paired_requirements = stage
             && sides[1..]
                 .iter()
                 .any(|side| side.and_then(|v| v.get("mode")) != base.and_then(|v| v.get("mode")));
         for key in keys {
+            if world_event && matches!(key.as_str(), "expected" | "next") {
+                continue;
+            }
             // Text and UTF-16 offsets share one coordinate system. Even a
             // formatting-only edit must conflict with concurrent wording.
             if styled && (key == "text" || key == "emphasis") {
                 if key == "text"
                     && let Some(Value::Object(pair)) =
-                        coupled(ctx, path, sides, "text", &["emphasis"], "text")?
+                        coupled(ctx, path, sides, Some("text"), &["emphasis"], "text")?
                 {
                     object.extend(pair);
                 }
@@ -272,7 +292,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                         ctx,
                         path,
                         sides,
-                        "kind",
+                        Some("kind"),
                         &["characterId", "recipientId"],
                         "$action",
                     )?
@@ -284,7 +304,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             if paired_requirements && (key == "mode" || key == "requires") {
                 if key == "mode"
                     && let Some(Value::Object(pair)) =
-                        coupled(ctx, path, sides, "mode", &["requires"], "$requires")?
+                        coupled(ctx, path, sides, Some("mode"), &["requires"], "$requires")?
                 {
                     object.extend(pair);
                 }
@@ -298,7 +318,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             {
                 if key == "audioId"
                     && let Some(Value::Object(pair)) =
-                        coupled(ctx, path, sides, "audioId", &["offsetMs"], "audioId")?
+                        coupled(ctx, path, sides, Some("audioId"), &["offsetMs"], "audioId")?
                 {
                     object.extend(pair);
                 }
@@ -313,7 +333,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
                         ctx,
                         path,
                         sides,
-                        "productionNumber",
+                        Some("productionNumber"),
                         &["omitted"],
                         "$production",
                     )?;

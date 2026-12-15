@@ -27,6 +27,16 @@ pub(super) fn read(p: &Project, kind: Kind, id: &str) -> (Value, Value) {
                         context.link(Kind::Entry, &entry.id);
                     }
                 }
+                for track in p.world_tracks.iter().flatten() {
+                    if track
+                        .states
+                        .iter()
+                        .filter_map(|s| s.link.as_ref())
+                        .any(|link| link.target == id && world_kind(link.kind) == kind)
+                    {
+                        context.link(Kind::Entry, &track.entry_id);
+                    }
+                }
             }
             (value, context.finish(p))
         }
@@ -290,6 +300,17 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             for link in &entry.links {
                 c.link(world_kind(link.kind), &link.target);
             }
+            for track in p.world_tracks.iter().flatten().filter(|t| t.entry_id == id) {
+                for state in &track.states {
+                    if let Some(link) = &state.link {
+                        c.link(world_kind(link.kind), &link.target);
+                    }
+                    c.optional(Kind::Asset, &state.asset_id);
+                }
+                for event in &track.events {
+                    c.optional(Kind::Block, &event.block_id);
+                }
+            }
             for element in p.elements.iter().flatten() {
                 if element.entry_id.as_deref() == Some(id) {
                     c.link(Kind::Element, &element.id);
@@ -337,6 +358,15 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     {
                         c.link(Kind::Entry, &entry.id);
                     }
+                }
+            }
+            for track in p.world_tracks.iter().flatten() {
+                if track
+                    .states
+                    .iter()
+                    .any(|s| s.asset_id.as_deref() == Some(id))
+                {
+                    c.link(Kind::Entry, &track.entry_id);
                 }
             }
             Some(json!(file))
@@ -408,7 +438,9 @@ fn script<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
         }
         c.ordinal = Some(ordinal);
         c.line_fields = p.line_fields.as_deref();
-        if kind != Kind::Choice && (p.facts.is_some() || p.breakdown.is_some()) {
+        if kind != Kind::Choice
+            && (p.facts.is_some() || p.breakdown.is_some() || p.world_tracks.is_some())
+        {
             let ids: HashSet<_> = if kind == Kind::Block {
                 [id].into()
             } else {
@@ -430,6 +462,15 @@ fn script<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                 };
                 if linked {
                     c.link(Kind::Element, &tag.element_id);
+                }
+            }
+            for track in p.world_tracks.iter().flatten() {
+                if track
+                    .events
+                    .iter()
+                    .any(|event| event.block_id.as_deref().is_some_and(|b| ids.contains(b)))
+                {
+                    c.link(Kind::Entry, &track.entry_id);
                 }
             }
         }

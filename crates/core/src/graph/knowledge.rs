@@ -2,10 +2,7 @@
 //! and encounter the same paragraph again, with different outcomes.
 mod snapshot;
 
-use super::{
-    MAX_STATES,
-    guarded::{Paths, Reading, Step},
-};
+use super::guarded::{Paths, Places, Reading, places};
 use crate::{
     Error::Invalid,
     Result,
@@ -15,7 +12,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub(crate) use snapshot::at;
-use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -38,23 +34,6 @@ struct ResultRow<'a> {
     failure: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     issue: Option<&'static str>,
-}
-
-type Places<'a> = HashMap<&'a str, (usize, usize)>;
-
-fn places(project: &Project) -> Places<'_> {
-    project
-        .scenes
-        .iter()
-        .enumerate()
-        .flat_map(|(i, scene)| {
-            scene
-                .blocks
-                .iter()
-                .enumerate()
-                .map(move |(j, block)| (block.id.as_str(), (i, j)))
-        })
-        .collect()
 }
 
 fn select<'a>(project: &'a Project, filter: Option<&str>) -> Result<&'a [Fact]> {
@@ -151,52 +130,18 @@ impl<'a> Plan<'a> {
 }
 
 fn explore(paths: &mut Paths<'_>, plan: &Plan, results: &mut [ResultRow]) -> bool {
-    let mut by_scene: HashMap<usize, Vec<&Action>> = HashMap::new();
-    for action in &plan.actions {
-        by_scene.entry(action.scene).or_default().push(action);
-    }
-    let mut seen = HashSet::from([(0usize, plan.initial)]);
-    let mut steps = vec![Step::first(plan.initial)];
-    let mut cursor = 0;
-    while cursor < steps.len() {
-        let node = steps[cursor].node;
-        let mut known = steps[cursor].mask;
-        let actions = by_scene.get(&paths.nodes[node].scene);
-        let work = 1 + actions.map_or(0, Vec::len) + paths.nodes[node].edges.len();
-        let Some(left) = paths.remaining.checked_sub(work) else {
-            return false;
-        };
-        paths.remaining = left;
-        for action in actions.into_iter().flatten() {
-            let result = &mut results[action.index];
-            let slot = if action.apply(&mut known) {
-                &mut result.success
+    paths.explore(
+        plan.initial,
+        plan.actions.iter().map(|a| (a.scene, a.index, a)),
+        results,
+        |action, known, row| {
+            if action.apply(known) {
+                &mut row.success
             } else {
-                &mut result.failure
-            };
-            if slot.is_none() {
-                *slot = paths.witness(&mut steps, cursor);
-                if slot.is_none() {
-                    return false;
-                }
+                &mut row.failure
             }
-        }
-        // Beyond an unexpanded node a shorter witness could exist. Preserve
-        // the evidence already established in BFS order and stop here.
-        if !paths.nodes[node].expanded {
-            return false;
-        }
-        for &(next, choice) in &paths.nodes[node].edges {
-            if seen.insert((next, known)) {
-                if steps.len() >= MAX_STATES {
-                    return false;
-                }
-                steps.push(Step::next(next, known, cursor, choice));
-            }
-        }
-        cursor += 1;
-    }
-    true
+        },
+    )
 }
 
 pub(crate) fn check(request: Request) -> Result<Value> {

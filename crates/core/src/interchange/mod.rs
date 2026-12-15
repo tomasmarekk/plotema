@@ -71,6 +71,7 @@ fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<
             variables: None,
             responses: None,
             world: None,
+            world_tracks: None,
             line_fields: None,
             events: None,
             calendar_origin: None,

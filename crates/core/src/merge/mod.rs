@@ -163,7 +163,7 @@ fn combine(
         }
         let significant = matches!(
             slot.area,
-            "blocks" | "choices" | "outline" | "stages" | "knowledge" | "variants"
+            "blocks" | "choices" | "outline" | "stages" | "knowledge" | "worldEvents" | "variants"
         );
         let merged = order::merge(ctx, &slot.order_path(nested), orders, significant)?;
         output.order.insert(slot.clone(), merged);

@@ -161,11 +161,14 @@ fn name(label: &str, max: usize) -> Result<()> {
     check_name(label)
 }
 
+fn valid_text(text: &str, max_bytes: usize) -> bool {
+    text.len() <= max_bytes
+        && !text.contains(|c: char| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
+}
+
 fn metadata(title: &str, description: &str) -> Result<()> {
     name(title, 120)?;
-    if description.len() > 4096
-        || description.contains(|c: char| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
-    {
+    if !valid_text(description, 4096) {
         return Err(Invalid("Invalid template description"));
     }
     Ok(())
@@ -359,7 +362,7 @@ fn instantiate(template: &Template, title: String) -> Result<Project> {
         project.outline = Some(outline);
     }
     for link in &template.links {
-        if link.label.len() > 1024 || link.label.contains(char::is_control) {
+        if !valid_text(&link.label, 65_536) {
             return Err(Invalid("Invalid template choice label"));
         }
         let target = scenes

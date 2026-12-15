@@ -188,6 +188,43 @@ fn nested_graph_uses_script_order_and_regenerates_every_identity() {
 }
 
 #[test]
+fn multiline_choice_alternates_round_trip_at_the_utf8_limit() {
+    let mut store = Store::open(":memory:").unwrap();
+    let project = build(&mut store, sample());
+    let saved = call(&mut store, "save", json!({"project":project}));
+    let mut label = String::from("Café\r\nWait\tor\ngo\r");
+    label.push_str(&"A".repeat(65_536 - label.len()));
+    let alt = call(
+        &mut store,
+        "alternateSave",
+        json!({"id":saved["id"],"revision":saved["revision"],
+            "lineId":saved["scenes"][0]["choices"][0]["id"],
+            "text":label,"note":"","shared":false}),
+    );
+    let edited = call(
+        &mut store,
+        "alternateApply",
+        json!({"id":saved["id"],"revision":saved["revision"],
+            "picks":[{"altId":alt["altId"],"version":alt["version"]}]}),
+    );
+    let template = call(&mut store, "templateExtract", options(&edited));
+    assert_eq!(template["links"][0]["label"], label);
+    let imported = call(
+        &mut store,
+        "templateImport",
+        json!({"text":template.to_string()}),
+    );
+    assert_eq!(imported, template);
+    let rebuilt = build(&mut store, imported);
+    assert_eq!(rebuilt["scenes"][0]["choices"][0]["label"], label);
+
+    let mut oversized = template;
+    label.push('a');
+    oversized["links"][0]["label"] = json!(label);
+    reject(&mut store, &oversized);
+}
+
+#[test]
 fn extraction_is_an_allow_list_even_when_every_option_is_selected() {
     let mut store = Store::open(":memory:").unwrap();
     let mut p = build(&mut store, sample());
@@ -336,7 +373,10 @@ fn rejects_projects_positional_rows_unknown_fields_and_hidden_payloads() {
             json!([{"from":0,"to":0,"label":"Link","effect":"mark"}]),
         ),
         ("links", json!([[0, 0, "Tuple"]])),
-        ("links", json!([{"from":0,"to":0,"label":"Link\ncomment"}])),
+        (
+            "links",
+            json!([{"from":0,"to":0,"label":"Link\u{b}comment"}]),
+        ),
         (
             "storylines",
             json!([{"title":"Case","color":"#012345","scenes":[1]}]),

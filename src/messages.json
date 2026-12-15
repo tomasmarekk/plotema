@@ -31571,15 +31571,15 @@
       "ko": "추천 보기"
     },
     "wcHint": {
-      "en": "Choose with the arrow keys, then press Enter. Escape closes the list.",
-      "cs": "Vyberte návrh šipkami a stiskněte Enter. Klávesou Esc seznam zavřete.",
-      "de": "Mit den Pfeiltasten auswählen und mit Enter bestätigen. Esc schließt die Liste.",
-      "es": "Elige con las flechas y pulsa Intro. Esc cierra la lista.",
-      "fr": "Utilisez les flèches pour choisir, puis appuyez sur Entrée. Échap ferme la liste.",
-      "pt-BR": "Escolha com as setas e pressione Enter. Esc fecha a lista.",
-      "zh-CN": "用方向键选择，然后按 Enter。按 Esc 关闭列表。",
-      "ja": "矢印キーで選び、Enter キーで確定します。Esc キーで一覧を閉じます。",
-      "ko": "방향키로 선택한 후 Enter 키를 누르세요. Esc 키로 목록을 닫습니다."
+      "en": "↑↓ Choose · Enter to insert · Esc to close",
+      "cs": "↑↓ Vybrat · Enter vloží · Esc zavře",
+      "de": "↑↓ Auswählen · Enter einfügen · Esc schließen",
+      "es": "↑↓ Elegir · Intro insertar · Esc cerrar",
+      "fr": "↑↓ Choisir · Entrée insérer · Échap fermer",
+      "pt-BR": "↑↓ Escolher · Enter inserir · Esc fechar",
+      "zh-CN": "↑↓ 选择 · Enter 插入 · Esc 关闭",
+      "ja": "↑↓ 選択 · Enter で挿入 · Esc で閉じる",
+      "ko": "↑↓ 선택 · Enter 삽입 · Esc 닫기"
     },
     "wcEmpty": {
       "en": "No matching suggestions",

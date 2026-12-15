@@ -429,6 +429,7 @@ export function Settings({
         change={(writing) => set({ ...prefs, writing })}
         options={{ all: t("wcAll"), headings: t("wcCues"), manual: t("wcManual") }}
       />
+      <small>{t("wcTip")}</small>
       <div className="row spread">
         <small>Plotema 0.1.0 · AGPL-3.0</small>
         {!desktop && (

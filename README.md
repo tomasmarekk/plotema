@@ -59,6 +59,21 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Completing names and scene headings
+
+In **Script**, type the first few letters of a name, place or phrase. For example, type `Mar` in **The Last Signal**, press the down arrow to highlight **Mara Vale**, then press Enter or Tab to insert the name. You can also click or tap a result. Escape closes the list. Until you highlight an automatic suggestion, Enter and Tab keep their usual script actions.
+
+- **Ctrl+Space** opens the list with the first match highlighted, even in an empty field. If your system uses that shortcut, choose **Writing suggestions → Show suggestions** from the book icon beside the scene number. **Settings → Writing suggestions** lets you choose all script elements, headings and transitions, or requests only. This preference stays on your device.
+- In a scene heading, try `INT. LI` for locations or type a spaced dash and `NI` for **NIGHT**. Suggestions can also complete a previous heading without its trailing production number. Parentheticals and transitions draw on other directions of the same type.
+- Names come from the cast, aliases, locations, world entries, production elements and source glossary. The current scene and the person addressed in a line affect the order. The list skips omitted scenes and the field you are editing. It does not collect dialogue, action paragraphs, notes, actor details, translations or file names.
+- Inserting a name edits the words at the caret. To change the speaker, use **F2**. A location suggestion leaves the scene's location link alone. **Undo** reverses the insertion separately from your typing. Changing a recorded line flags it for a pickup and returns approved wording and translations to review.
+
+To reuse your own phrase, select it and choose **Writing suggestions → Save selection to vocabulary**. Set an optional abbreviation, such as `mv` for **Mara Vale**. Typing the abbreviation gives that suggestion priority. You still choose when to insert it.
+
+Open **Writing suggestions → Writing vocabulary** to search entries, add terms or hide an exact spelling in one category. **Apply and continue editing** stages an entry while you work on others. **Save** commits the set as one edit. Delete a saved abbreviation to return to a learned spelling or restore a hidden suggestion from **Hidden**. These changes leave the manuscript and character records intact.
+
+Project editors share saved and hidden entries. They travel with editable project JSON and revision history. Review copies, performer sheets and runtime exports omit the dictionary. A project can keep up to 2,000 saved and hidden entries in total. Each takes one line of up to 512 UTF-8 bytes, with up to 48 bytes for an abbreviation.
+
 ## Emphasizing words
 
 In **Script**, select words in an action, dialogue, parenthetical or transition. Use **Ctrl+B** for bold, **Ctrl+I** for italics or **Ctrl+U** for underline. Use Command on macOS. Combine styles or choose **Clear formatting** to remove all three from the selection. In a narrow window, open **Text formatting** in the script toolbar.
@@ -684,6 +699,7 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | --- | --- |
 | Enter / Shift+Enter | Start a new block / insert a line break |
 | Tab | Cycle block type in the script |
+| Ctrl+Space | Show writing suggestions at the caret |
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
 | F2 or Ctrl+2 in dialogue | Choose a speaker |
 | Ctrl+Alt+V | Preview and insert script paragraphs or scenes |

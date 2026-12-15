@@ -150,6 +150,20 @@ Use the separate **Restore** action at the bottom of a project comparison to bri
 4. A moved paragraph keeps its discussion. If its wording changes, compare the original with the current text. A deleted paragraph leaves the discussion available under **Removed**. Editors can use **More actions → Reattach** to select a new scene, paragraph or choice. The old quote remains in the activity history.
 5. Editors can resolve or reopen a thread. Comments live in the workspace database and survive restoring a previous script revision. Copies, screenplay exports, JSON and portable project bundles omit discussions. Back up the database to keep them.
 
+## Timing a scene
+
+Open **Timing** or choose **Scene timing** in a paragraph's menu. Each script paragraph has a cue. Dialogue appears on speaker tracks. Action and transitions still take time, including between spoken lines.
+
+1. Choose a cue and drag its right edge to change its duration. Drag the body to change the gap before it. The next cues follow. A negative gap starts the cue during the preceding one. Plotema keeps start times in script order and flags overlaps that it had to shorten.
+2. With the tracks focused, use Left and Right to select a cue, Up and Down to change tracks, Shift plus Left or Right to move by 100 ms and Alt plus Left or Right to resize by 100 ms. Escape cancels a drag. Drag the ruler to seek or click the time display to enter a value such as `1:04.500`.
+3. Upload a recording in **Assets** and choose it under **Audio clip**. Scrub the waveform, set the start offset and select **Fit to audio** to use the remaining recording length. Changing the clip alone leaves the cue duration untouched. An audio link follows the paragraph through changes to its text. Review the recording after a rewrite.
+4. Use the controls below the monitor to play the scene, change speed, mute, loop the scene or repeat a single cue. The monitor can show overlapping dialogue and the first reference image attached to the scene. The script stays editable in **Script**. Use **Show in script** to return to the selected paragraph.
+5. Choose a subtitle language and review **Timing warnings**. A missing translation falls back to the original in the monitor. Adjust the reading speed limit to suit your audience. **Match reading speed** extends a short line to meet that limit. The limit is a local review setting. It does not certify compliance with a delivery standard.
+
+Use **Export subtitles** for the selected scene, or **Read → Export → Export subtitles** for the current group, range or playback path. The reader skips omitted scenes and their running time. Opening an individual scene in **Timing** explicitly selects it, including an omitted scene. The export writes one subtitle per nonempty spoken paragraph, optionally prefixed by the speaker. It excludes directions, action text, choices and notes. Incomplete translations block a localized export. Draft and review translations are included when filled in.
+
+The player supports up to 16 simultaneous audio cues and displays up to 32 simultaneous paragraphs. Waveforms are available for decodable clips up to five minutes long. Playback timing depends on the device and media loading. Check exported subtitles against the final recording. A portable project includes both the timing and its linked media.
+
 ## Preparing a recording session
 
 Open **Recording** and choose a speaker, or select lines in **Dialogue** and use **Prepare recording**. A session covers one speaker and one language. For translated sessions only approved translations are eligible. Use a public title and role name that the recipient may see. The internal draft name stays in the workspace.

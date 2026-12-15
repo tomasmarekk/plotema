@@ -41,6 +41,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
+| `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
+| `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
 | `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
 | `editionList` | `id` | Edition summaries, newest first |
@@ -434,6 +436,16 @@ Every selected line must still match its original words and speaker, with no cha
 A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
+
+## Scene timing and subtitles
+
+An optional block `timing` object stores integer milliseconds. Set `durationMs` from 100 to 3,600,000 for a fixed span. Omit it for an estimate based on words and grapheme clusters in the source text. The estimate has a one-second floor and a one-hour ceiling. Set `gapMs` from −3,600,000 to 3,600,000 for a pause or overlap, default zero. An optional `audioId` references an audio asset in this project. The optional clip `offsetMs` can range from zero to 3,600,000 and requires an audio link.
+
+Each cue starts at the preceding end plus its gap, bounded below by the preceding start. Both previous times begin at zero. The scene ends at the greatest end time. The `sceneTiming` response contains `durationMs` and one entry in `cues` per block in script order. Each entry contains `lineId`, `startMs`, `endMs`, `estimated`, `clamped`, `text` and `missing`. A missing translation for nonempty dialogue sets `missing` and displays the source. Times remain the same for all languages.
+
+For `subtitles`, send `format` as `srt` or `vtt`. Use a case-insensitive locale tag for translated text. Omit `locale` or pass an empty string for the original language. A localized export requires a nonempty translation for every spoken line. Supply a nonempty `sceneIds` array in playback order. Each ID explicitly includes its scene, even if marked omitted. Repeat IDs to include repeat visits. Each visit advances by the scene's full duration. Limits are 10,000 visits, 100,000 blocks across visits and 16 MiB of UTF-8 output. The command rejects selections without spoken text. SubRip uses sequential cue numbers and CRLF, WebVTT uses a file header and LF. Both use millisecond precision.
+
+These commands require an editor in a managed project. Neither command changes the project. Save timing decisions through the normal project save. Per-line history records timing edits as production changes. Clip and offset are resolved together if a concurrent edit replaces the linked audio.
 
 ## Screenplay layout
 

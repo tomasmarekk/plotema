@@ -299,6 +299,18 @@ Filter characters by **Shared voice actor** to check where two speaking roles ha
 
 **Export** uses every matching character across pages. **Character totals (CSV)** counts repeated visits. **Scene credits (CSV)** lists each matching role once per distinct scene, with a visit count for replay analysis. Both files include stable IDs and revision information. Actor names, notes and dialogue text stay out of these files. Check character names and scene titles before sharing.
 
+## Following a character arc
+
+Open **Characters → Character arcs**. From **Script**, select a line of dialogue and open the speaker's arc in the **Character** inspector.
+
+1. In *The Last Signal*, choose Mara's **Trust in the caller** and select **Footsteps Below**. Choose **Compare paths**. Mara arrives at +4 after answering the call or −4 after checking the logbook. The turning point expects +4. Choose **Follow a path** to inspect the visits or **Replay path** to play through the choices.
+2. Use **Compare arcs** to see **Duty to the living** alongside trust. **Script order** includes alternate branches and skips omitted scenes by default. Choose a [saved story test](#testing-a-story-after-a-rewrite) from that menu to follow the visits reached in the current draft, including repeats and omitted scenes.
+3. Choose **New character arc**, name the ends of the scale and set a starting level from −5 to +5. Optionally link a storyline. Select a scene and choose **Add turning point**. Record the motivation, action, consequence and level after the scene. That level carries forward until the next turn. Enable **Check the level on arrival** and set the expected value to flag mismatches. Edits apply to every visit and leave playback rules unchanged.
+
+**Compare paths** shows one shortest playable route per arrival level found using the project's starting values. A limited search may miss other levels. **Outside this sequence** includes unvisited turns and unplaced drafts. Removing a scene leaves its turns unplaced.
+
+Each arc supports one turn per scene and up to 10,000 turns. A project can hold 2,000 arcs and 50,000 turns. Editors share arcs through the editable project and revision history. Reviewer copies, actor sides and playable builds omit them. **Export arc data** writes the entire selected arc to CSV, including private notes on turns outside the current sequence. The export is limited to 32 MiB.
+
 ## Tracking relationships through a story
 
 Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.

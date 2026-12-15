@@ -1,7 +1,13 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Button, Input, Label, ListBox, Pagination, TextArea, TextField } from "@heroui/react"
+import { Button, Input, Label, ListBox, Pagination, Tabs, TextArea, TextField } from "@heroui/react"
 import {
   ArrowUpRight,
+  Archive,
+  AudioLines,
+  FilePlus2,
+  Link2,
+  MoreHorizontal,
+  Sheet,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -17,15 +23,24 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react"
-import { call, type Failure } from "./api"
+import { call, download, type Failure } from "./api"
 import { failure, Language, useT, type Key } from "./i18n"
-import { number, uid } from "./model"
+import { number, uid, type Project } from "./model"
 import type { ChangeReason, Log, Row, Session, Sync } from "./recordingModel"
 import { Icon, Menu, Popup } from "./ui"
+import { AudioHandoff } from "./AudioHandoff"
+import { ReadAudio } from "./ReadAudio"
+import { WaveIntake } from "./WaveIntake"
+import { audioCsv, concerns, ready, type ApplyAudio } from "./wav"
 import "./take-desk.css"
+import "./sessionAudio.css"
 
 interface Props {
   id: string
+  visible: boolean
+  project: Project
+  link: ApplyAudio
+  undo: () => void
   session: Session
   update: (next: Session) => void
   locate: (lineId: string) => void
@@ -43,7 +58,19 @@ type Draft = {
   retry?: { takeId: string; version: number }
 }
 type Entry = { row: Row; order: number; log: Log; changes: ChangeReason[] }
-const filters = ["all", "pending", "recorded", "takeSelected", "pickup", "recChanged", "unsaved"] as const
+const filters = [
+  "all",
+  "pending",
+  "recorded",
+  "takeSelected",
+  "pickup",
+  "recChanged",
+  "unsaved",
+  "waHasAudio",
+  "waNoAudio",
+  "waIssues",
+  "waChosen",
+] as const
 type Filter = (typeof filters)[number]
 const reasons: Record<ChangeReason, Key> = {
   missing: "removed",
@@ -69,8 +96,16 @@ function status(log: Log) {
   return log.takes.length ? "recorded" : "pending"
 }
 
-function matches(entry: Entry, filter: Filter, dirty: Set<string>) {
+function matches(entry: Entry, filter: Filter, dirty: Set<string>, fps: number) {
   switch (filter) {
+    case "waHasAudio":
+      return entry.log.takes.some((t) => !!t.audio)
+    case "waNoAudio":
+      return !entry.log.takes.some((t) => t.audio)
+    case "waIssues":
+      return entry.log.takes.some((t) => t.audio && concerns(t.audio, entry.row, fps).length)
+    case "waChosen":
+      return !!ready(entry.log, entry.changes)
     case "pending":
       return !entry.log.takes.length
     case "recorded":
@@ -143,6 +178,7 @@ const Queue = memo(function Queue({
                   {!!changes.length && <TriangleAlert size={12} aria-label={t("recChanged")} />}
                   {dirty.has(row.readId) && <Pencil size={12} aria-label={t("unsaved")} />}
                   <span className="spacer" />
+                  {log.takes.some((t) => t.audio) && <AudioLines size={13} aria-label={t("waHasAudio")} />}
                   {!!log.takes.length && (
                     <span>
                       {t("takeHeading")} {log.takes.length}
@@ -194,7 +230,7 @@ export function TakeDesk(props: Props) {
   return <Desk key={props.id + "/" + props.session.summary.sessionId} {...props} />
 }
 
-function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
+function Desk({ id, session, update, locate, refresh, onDirty, visible, project, link, undo }: Props) {
   const t = useT()
   const language = useContext(Language)
   const date = useMemo(
@@ -208,7 +244,11 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
       }),
     [language],
   )
+  const [linked, acknowledge] = useState<{ saved: Project; version: number; count: number }>()
   const [picked, choose] = useState("")
+  const [audio, audition] = useState(false)
+  const [start, jump] = useState<{ readId: string; takeId: string }>()
+  const [panel, present] = useState<"link" | "zip" | { readId?: string; takeId?: string }>()
   const [query, search] = useState("")
   const [filter, setFilter] = useState<Filter>("all")
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>())
@@ -237,7 +277,7 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
   const shown = useMemo(
     () =>
       entries.filter((entry) => {
-        if (!matches(entry, filter, dirty)) return false
+        if (!matches(entry, filter, dirty, packet.fps)) return false
         const { row, order, log } = entry
         return (
           !q ||
@@ -258,7 +298,7 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
           )
         )
       }),
-    [entries, filter, q, dirty],
+    [entries, filter, q, dirty, packet.fps],
   )
   const position = Math.max(
     0,
@@ -267,7 +307,7 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
   const current = shown[position]
   const active = current?.row.readId ?? ""
   const draft = drafts.get(active) ?? blank
-  const saving = busy || drafts.size > 0
+  const saving = busy || drafts.size > 0 || !!panel
   useLayoutEffect(() => {
     onDirty?.(saving)
   }, [onDirty, saving])
@@ -282,7 +322,7 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
   }, [session])
   useLayoutEffect(() => {
     if (viewport.current) viewport.current.scrollTop = 0
-  }, [active])
+  }, [active, audio])
 
   function write(readId: string, patch: Partial<Draft>) {
     setDrafts((previous) => {
@@ -365,8 +405,48 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
     })
   }
 
+  // A take-log edit is independent of the manuscript. Offer project undo
+  // only while this desk still shows the exact revision just linked.
+  const offerUndo = visible && linked?.saved === project && linked.version === summary.version
+  useEffect(() => {
+    if (!offerUndo || panel || modal || saving) return
+    function key(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.shiftKey ||
+        e.altKey ||
+        e.key.toLowerCase() !== "z"
+      )
+        return
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable || e.target.closest("input,textarea,.reference-pane,.review-panel"))
+      )
+        return
+      e.preventDefault()
+      acknowledge(undefined)
+      undo()
+    }
+    window.addEventListener("keydown", key)
+    return () => window.removeEventListener("keydown", key)
+  }, [offerUndo, panel, modal, saving, undo])
+  const withAudio = entries.filter((e) => e.log.takes.some((v) => v.audio)).length
+  const downloadable = entries.filter((e) => ready(e.log, e.changes)).length
+  function enter(focus?: { readId: string; takeId: string }) {
+    present(undefined)
+    if (!focus) return
+    search("")
+    setFilter("all")
+    choose(focus.readId)
+    jump(focus)
+    audition(true)
+  }
   return (
-    <div className="take-desk">
+    <div className="take-desk" data-audio={audio}>
       <aside className="take-queue">
         <div className="take-toolbar row">
           <strong className="ellipsis">{t("takeQueue")}</strong>
@@ -405,6 +485,78 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
         <Queue entries={shown} position={position} dirty={dirty} choose={choose} />
       </aside>
       <section className="take-details" aria-label={t("takeHeading")}>
+        <div className="wa-tools wa-row">
+          <Tabs
+            selectedKey={audio ? "waAudio" : "waLog"}
+            onSelectionChange={(k) => audition(k === "waAudio")}
+          >
+            <Tabs.ListContainer>
+              <Tabs.List aria-label={t("waSession")}>
+                <Tabs.Tab id="waLog">
+                  {t("waLog")}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="waAudio">
+                  <AudioLines />
+                  {t("audio")} · {withAudio}/{entries.length}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
+          <span className="spacer" />
+          <Button size="sm" isDisabled={busy} variant="secondary" onPress={() => present({})}>
+            <FilePlus2 />
+            {t("waImport")}
+          </Button>
+          <Menu
+            label={t("waDeliveryActions")}
+            select={(k) => {
+              if (k === "report")
+                void download(
+                  "Plotema - " + summary.sessionId.slice(0, 8) + " - audio",
+                  "csv",
+                  audioCsv(session),
+                ).catch(warn)
+              else present(k === "link" ? "link" : "zip")
+            }}
+            items={[
+              {
+                id: "zip",
+                label: t("waZip") + " · " + downloadable,
+                disabled: busy || !downloadable,
+                icon: <Archive />,
+              },
+              ...(!plan.locale
+                ? [{ id: "link", label: t("waLink"), disabled: busy || !downloadable, icon: <Link2 /> }]
+                : []),
+              { id: "report", label: t("waReport"), icon: <Sheet /> },
+            ]}
+          >
+            <MoreHorizontal />
+          </Menu>
+        </div>
+        {offerUndo && (
+          <div className="wa-row wa-notice" role="status">
+            <CheckCircle2 className="wa-ok" size={15} />
+            {t("waLink")} · {linked.count} · {t("revision")} {project.revision}
+            <span className="spacer" />
+            <Button
+              size="sm"
+              variant="tertiary"
+              isDisabled={busy}
+              onPress={() => {
+                acknowledge(undefined)
+                undo()
+              }}
+            >
+              {t("undo")}
+            </Button>
+            <Icon label={t("close")} run={() => acknowledge(undefined)}>
+              <X />
+            </Icon>
+          </div>
+        )}
         {!!error && (
           <div className="row take-warning" role="alert">
             <TriangleAlert size={15} />
@@ -505,161 +657,193 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
                     )}
                   </dl>
                 )}
-                <div
-                  className="take-form"
-                  onKeyDown={(event) => {
-                    if (
-                      event.target instanceof HTMLTextAreaElement &&
-                      (event.ctrlKey || event.metaKey) &&
-                      event.key === "Enter" &&
-                      !event.nativeEvent.isComposing &&
-                      !event.repeat
-                    ) {
-                      event.preventDefault()
-                      event.stopPropagation()
-                      append()
-                    }
-                  }}
-                >
-                  <TextField
-                    fullWidth
-                    isReadOnly={busy}
-                    isInvalid={actualLong || invalid(draft.actual)}
-                    value={draft.actual}
-                    onChange={(actual) => write(active, { actual, retry: undefined })}
-                  >
-                    <Label>{t("takeActual")}</Label>
-                    <TextArea rows={2} placeholder={t("takeActualHint")} dir="auto" />
-                  </TextField>
-                  <TextField
-                    fullWidth
-                    isReadOnly={busy}
-                    isInvalid={notesLong || invalid(draft.note)}
-                    value={draft.note}
-                    onChange={(note) => write(active, { note, retry: undefined })}
-                  >
-                    <Label>{t("takeNote")}</Label>
-                    <TextArea rows={2} placeholder={t("notesHint")} dir="auto" />
-                  </TextField>
-                  <div className="take-submit row">
-                    {(actualLong || notesLong || takeInvalid || limit) && (
-                      <span role="alert">
-                        {t(limit ? "takeLimit" : takeInvalid ? "invalid" : "takeTooLong")}
-                      </span>
-                    )}
-                    <span className="spacer" />
-                    {(draft.actual || draft.note || draft.retry) && (
-                      <Icon label={t("takeReset")} disabled={busy} run={() => show({ reset: active })}>
-                        <X />
-                      </Icon>
-                    )}
-                    <Button size="sm" isDisabled={disabled} onPress={append} aria-label={t("takeLog")}>
-                      <Plus />
-                      {t("takeLog")}
-                    </Button>
-                  </div>
-                </div>
-                <div className="take-pickup" data-flagged={!!log.pickup}>
-                  <TextField
-                    fullWidth
-                    value={reason}
-                    isReadOnly={busy}
-                    isInvalid={reasonLong || invalid(reason)}
-                    onChange={(value) => write(active, { reason: value === log.pickup ? undefined : value })}
-                  >
-                    <Label>
-                      <Flag size={13} />
-                      {t("takeReason")}
-                    </Label>
-                    <TextArea rows={1} dir="auto" />
-                  </TextField>
-                  <div className="row">
-                    {draft.reason !== undefined && (
-                      <Icon
-                        label={t("accessReset")}
-                        disabled={busy}
-                        run={() => write(active, { reason: undefined })}
-                      >
-                        <X />
-                      </Icon>
-                    )}
-                    {log.pickup && (draft.reason === undefined || !reason.trim()) ? (
-                      <Button
-                        size="sm"
-                        variant="tertiary"
-                        isDisabled={busy}
-                        onPress={() => void send({ action: "pickup", reason: "" })}
-                      >
-                        {t("takeClear")}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        isDisabled={
-                          busy ||
-                          !reason.trim() ||
-                          reasonLong ||
-                          invalid(reason) ||
-                          reason.trim() === log.pickup
+                {audio ? (
+                  <ReadAudio
+                    key={active + "/" + (start?.takeId ?? "")}
+                    id={id}
+                    session={session}
+                    row={row}
+                    log={log}
+                    initial={start?.readId === active ? start.takeId : undefined}
+                    select={(takeId) => void send({ action: "choose", takeId })}
+                    attach={(takeId) => present({ readId: active, takeId })}
+                    visible={visible && !panel && !modal}
+                    busy={busy}
+                    update={update}
+                  />
+                ) : (
+                  <>
+                    <div
+                      className="take-form"
+                      onKeyDown={(event) => {
+                        if (
+                          event.target instanceof HTMLTextAreaElement &&
+                          (event.ctrlKey || event.metaKey) &&
+                          event.key === "Enter" &&
+                          !event.nativeEvent.isComposing &&
+                          !event.repeat
+                        ) {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          append()
                         }
-                        onPress={() => void send({ action: "pickup", reason: reason.trim() })}
+                      }}
+                    >
+                      <TextField
+                        fullWidth
+                        isReadOnly={busy}
+                        isInvalid={actualLong || invalid(draft.actual)}
+                        value={draft.actual}
+                        onChange={(actual) => write(active, { actual, retry: undefined })}
                       >
-                        {t(log.pickup ? "accessSave" : "takeRequest")}
-                      </Button>
-                    )}
-                  </div>
-                  {log.pickup && draft.reason !== undefined && (
-                    <small>
-                      {t("currentVersion")} · {log.pickup}
-                    </small>
-                  )}
-                  {(reasonLong || invalid(reason)) && (
-                    <span role="alert">{t(reasonLong ? "takeTooLong" : "invalid")}</span>
-                  )}
-                </div>
-                <div className="take-history">
-                  <h2 className="row">
-                    {t("takeHeading")} · {log.takes.length}
-                    <span className="spacer" />
-                    <span data-state={status(log)}>{t(status(log))}</span>
-                  </h2>
-                  {log.takes
-                    .map((take, index) => {
-                      const selected = take.takeId === log.chosen
-                      const label = t(selected ? "takeUnselect" : "takeSelect") + " " + (index + 1)
-                      return (
-                        <article key={take.takeId} data-selected={selected}>
-                          <Icon
-                            label={label}
-                            disabled={busy}
-                            run={() => void send({ action: "choose", takeId: selected ? "" : take.takeId })}
-                          >
-                            {selected ? <CheckCircle2 /> : <Circle />}
+                        <Label>{t("takeActual")}</Label>
+                        <TextArea rows={2} placeholder={t("takeActualHint")} dir="auto" />
+                      </TextField>
+                      <TextField
+                        fullWidth
+                        isReadOnly={busy}
+                        isInvalid={notesLong || invalid(draft.note)}
+                        value={draft.note}
+                        onChange={(note) => write(active, { note, retry: undefined })}
+                      >
+                        <Label>{t("takeNote")}</Label>
+                        <TextArea rows={2} placeholder={t("notesHint")} dir="auto" />
+                      </TextField>
+                      <div className="take-submit row">
+                        {(actualLong || notesLong || takeInvalid || limit) && (
+                          <span role="alert">
+                            {t(limit ? "takeLimit" : takeInvalid ? "invalid" : "takeTooLong")}
+                          </span>
+                        )}
+                        <span className="spacer" />
+                        {(draft.actual || draft.note || draft.retry) && (
+                          <Icon label={t("takeReset")} disabled={busy} run={() => show({ reset: active })}>
+                            <X />
                           </Icon>
-                          <strong>
-                            {t("takeNumber")} {number(index)}
-                          </strong>
-                          <div>
-                            {take.actual ? (
-                              <p dir="auto">{take.actual}</p>
-                            ) : (
-                              <small>{t("takeAsWritten")}</small>
-                            )}
-                            {take.note && (
-                              <p dir="auto" className="take-note">
-                                {take.note}
-                              </p>
-                            )}
-                          </div>
-                          <time dateTime={new Date(take.createdAt).toISOString()}>
-                            {date.format(take.createdAt)}
-                          </time>
-                        </article>
-                      )
-                    })
-                    .reverse()}
-                </div>
+                        )}
+                        <Button size="sm" isDisabled={disabled} onPress={append} aria-label={t("takeLog")}>
+                          <Plus />
+                          {t("takeLog")}
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="take-pickup" data-flagged={!!log.pickup}>
+                      <TextField
+                        fullWidth
+                        value={reason}
+                        isReadOnly={busy}
+                        isInvalid={reasonLong || invalid(reason)}
+                        onChange={(value) =>
+                          write(active, { reason: value === log.pickup ? undefined : value })
+                        }
+                      >
+                        <Label>
+                          <Flag size={13} />
+                          {t("takeReason")}
+                        </Label>
+                        <TextArea rows={1} dir="auto" />
+                      </TextField>
+                      <div className="row">
+                        {draft.reason !== undefined && (
+                          <Icon
+                            label={t("accessReset")}
+                            disabled={busy}
+                            run={() => write(active, { reason: undefined })}
+                          >
+                            <X />
+                          </Icon>
+                        )}
+                        {log.pickup && (draft.reason === undefined || !reason.trim()) ? (
+                          <Button
+                            size="sm"
+                            variant="tertiary"
+                            isDisabled={busy}
+                            onPress={() => void send({ action: "pickup", reason: "" })}
+                          >
+                            {t("takeClear")}
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={
+                              busy ||
+                              !reason.trim() ||
+                              reasonLong ||
+                              invalid(reason) ||
+                              reason.trim() === log.pickup
+                            }
+                            onPress={() => void send({ action: "pickup", reason: reason.trim() })}
+                          >
+                            {t(log.pickup ? "accessSave" : "takeRequest")}
+                          </Button>
+                        )}
+                      </div>
+                      {log.pickup && draft.reason !== undefined && (
+                        <small>
+                          {t("currentVersion")} · {log.pickup}
+                        </small>
+                      )}
+                      {(reasonLong || invalid(reason)) && (
+                        <span role="alert">{t(reasonLong ? "takeTooLong" : "invalid")}</span>
+                      )}
+                    </div>
+                    <div className="take-history">
+                      <h2 className="row">
+                        {t("takeHeading")} · {log.takes.length}
+                        <span className="spacer" />
+                        <span data-state={status(log)}>{t(status(log))}</span>
+                      </h2>
+                      {log.takes
+                        .map((take, index) => {
+                          const selected = take.takeId === log.chosen
+                          const label = t(selected ? "takeUnselect" : "takeSelect") + " " + (index + 1)
+                          return (
+                            <article key={take.takeId} data-selected={selected}>
+                              <Icon
+                                label={label}
+                                disabled={busy}
+                                run={() =>
+                                  void send({ action: "choose", takeId: selected ? "" : take.takeId })
+                                }
+                              >
+                                {selected ? <CheckCircle2 /> : <Circle />}
+                              </Icon>
+                              <strong>
+                                {t("takeNumber")} {number(index)}
+                              </strong>
+                              <div>
+                                {take.audio && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onPress={() => enter({ readId: active, takeId: take.takeId })}
+                                  >
+                                    <AudioLines />
+                                    {t("waReview")}
+                                  </Button>
+                                )}
+                                {take.actual ? (
+                                  <p dir="auto">{take.actual}</p>
+                                ) : (
+                                  <small>{t("takeAsWritten")}</small>
+                                )}
+                                {take.note && (
+                                  <p dir="auto" className="take-note">
+                                    {take.note}
+                                  </p>
+                                )}
+                              </div>
+                              <time dateTime={new Date(take.createdAt).toISOString()}>
+                                {date.format(take.createdAt)}
+                              </time>
+                            </article>
+                          )
+                        })
+                        .reverse()}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </>
@@ -678,6 +862,29 @@ function Desk({ id, session, update, locate, refresh, onDirty }: Props) {
           </div>
         )}
       </section>
+      {panel &&
+        (typeof panel === "object" ? (
+          <WaveIntake
+            id={id}
+            session={session}
+            target={panel.readId ? { readId: panel.readId, takeId: panel.takeId } : undefined}
+            refresh={refresh}
+            update={update}
+            close={enter}
+          />
+        ) : (
+          <AudioHandoff
+            session={session}
+            project={project}
+            apply={async (...args) => {
+              const saved = await link(...args)
+              if (saved.revision > args[2]) acknowledge({ saved, version: args[1], count: args[3].length })
+              return saved
+            }}
+            mode={panel}
+            close={() => present(undefined)}
+          />
+        ))}
       {modal === "brief" && (
         <Popup title={t("recBrief")} close={() => show(undefined)}>
           <p className="take-brief" dir="auto">

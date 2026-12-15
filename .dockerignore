@@ -89,6 +89,10 @@
 !crates/core/src/production.rs
 !crates/core/src/project_media.rs
 !crates/core/src/recording.rs
+!crates/core/src/recording/archive.rs
+!crates/core/src/recording/audio.rs
+!crates/core/src/recording/link.rs
+!crates/core/src/recording/wave.rs
 !crates/core/src/references.rs
 !crates/core/src/references/context.rs
 !crates/core/src/references/projection.rs
@@ -140,6 +144,7 @@
 !crates/core/tests/production.rs
 !crates/core/tests/project_media.rs
 !crates/core/tests/recording.rs
+!crates/core/tests/recording_links.rs
 !crates/core/tests/references.rs
 !crates/core/tests/relationships.rs
 !crates/core/tests/report.rs
@@ -207,6 +212,8 @@
 !src/AlternatePreview.tsx
 !src/Alternates.tsx
 !src/Assets.tsx
+!src/AudioDialog.tsx
+!src/AudioHandoff.tsx
 !src/Bookmarks.tsx
 !src/Branches.tsx
 !src/BreakdownDesk.tsx
@@ -277,6 +284,7 @@
 !src/PlayState.tsx
 !src/Production.tsx
 !src/ProjectAccessDialog.tsx
+!src/ReadAudio.tsx
 !src/Readthrough.tsx
 !src/Recordings.tsx
 !src/ReferenceDetails.tsx
@@ -314,6 +322,7 @@
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
 !src/TakeDesk.tsx
+!src/TakePlayer.tsx
 !src/TestCoverage.tsx
 !src/TestPath.tsx
 !src/TimingAudio.tsx
@@ -324,6 +333,7 @@
 !src/Variables.tsx
 !src/ViewOptions.tsx
 !src/VoiceUpdates.tsx
+!src/WaveIntake.tsx
 !src/Windowed.tsx
 !src/Workspace.tsx
 !src/World.tsx
@@ -450,6 +460,7 @@
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
 !src/script-path.css
+!src/sessionAudio.css
 !src/shot-editor.css
 !src/shotModel.ts
 !src/speaker-picker.css
@@ -462,6 +473,8 @@
 !src/storylines.css
 !src/style.css
 !src/take-desk.css
+!src/take-player.css
+!src/takePlayerModel.ts
 !src/timing.ts
 !src/timingAudio.css
 !src/timingLanes.ts
@@ -477,6 +490,7 @@
 !src/useWorkspace.ts
 !src/variables.css
 !src/viewIcons.tsx
+!src/wav.ts
 !src/workflow.ts
 !src/workspace.css
 !src/workspaceChange.ts
@@ -585,6 +599,7 @@
 !tests/storyboardAssets.spec.ts
 !tests/storylines.test.mjs
 !tests/structure.spec.ts
+!tests/takePlayer.test.mjs
 !tests/team.spec.ts
 !tests/timing.spec.ts
 !tests/timing.test.mjs
@@ -592,6 +607,8 @@
 !tests/timingTracks.test.mjs
 !tests/translationMemory.test.mjs
 !tests/variables.spec.ts
+!tests/wav.spec.ts
+!tests/wav.test.mjs
 !tests/workflow.test.mjs
 !tests/workspace.spec.ts
 !tests/workspaceChange.test.mjs

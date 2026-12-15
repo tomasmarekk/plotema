@@ -144,6 +144,9 @@ export function useWorkspace(
   function applyRecording(sessionId: string, version: number, revision: number, lineIds: string[]) {
     return applyRevision("recordingApply", revision, { sessionId, version, lineIds })
   }
+  function applyAudio(sessionId: string, version: number, revision: number, readIds: string[], fit: boolean) {
+    return applyRevision("recordingAudioLink", revision, { sessionId, version, readIds, fit })
+  }
   const restoreText: RestoreText = (revision, lineId, fromRevision, locale) =>
     applyRevision("restoreText", revision, { lineId, fromRevision, locale: locale || undefined })
 
@@ -153,7 +156,8 @@ export function useWorkspace(
   const applyPaste = (revision: number, data: PasteInsert) => applyRevision("pasteApply", revision, data)
 
   async function applyRevision(
-    action: "recordingApply" | "restoreText" | "cardApply" | "alternateApply" | "pasteApply",
+    action:
+      "recordingApply" | "recordingAudioLink" | "restoreText" | "cardApply" | "alternateApply" | "pasteApply",
     revision: number,
     data: Record<string, unknown>,
   ) {
@@ -165,6 +169,7 @@ export function useWorkspace(
     pending.current = (async () => {
       try {
         const saved = await call<Project>(action, { id: head.id, revision, ...data })
+        if (action === "recordingAudioLink" && saved.revision === revision) return head
         past.current = [...past.current.slice(-79), head]
         future.current = []
         last.current.key = ""
@@ -228,6 +233,7 @@ export function useWorkspace(
     change,
     applyMerge,
     applyRecording,
+    applyAudio,
     applyOrder,
     applyAlternates,
     applyPaste,

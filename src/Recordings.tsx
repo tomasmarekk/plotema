@@ -44,6 +44,7 @@ import {
 import { Icon, Menu, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import { SessionBuilder } from "./SessionBuilder"
+import type { ApplyAudio } from "./wav"
 import { TakeDesk } from "./TakeDesk"
 import { VoiceUpdates, type ApplyRecording } from "./VoiceUpdates"
 import "./recording.css"
@@ -53,6 +54,8 @@ type Props = {
   visible: boolean
   flush: () => Promise<Project>
   apply: ApplyRecording
+  applyAudio: ApplyAudio
+  undo: () => void
   go: (sceneId: string, blockId: string) => void
   seed?: RecordingSeed
   onDirty: (value: boolean) => void
@@ -68,7 +71,7 @@ type Contents = { sessions: SessionSummary[]; drafts: DraftSummary[] }
 // manuscript keystroke while the recording workspace is out of view.
 export const Recordings = memo(RecordingRoom, (prev, next) => !prev.visible && !next.visible)
 
-function RecordingRoom({ project, flush, apply, go, seed, visible, onDirty }: Props) {
+function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visible, onDirty }: Props) {
   const t = useT()
   const { id } = project
   const index = useMemo(() => recordingIndex(project), [project])
@@ -454,6 +457,10 @@ function RecordingRoom({ project, flush, apply, go, seed, visible, onDirty }: Pr
           <TakeDesk
             key={session.summary.sessionId}
             id={id}
+            visible={visible && !preview && !pending}
+            project={project}
+            link={applyAudio}
+            undo={undo}
             session={session}
             update={update}
             locate={locate}

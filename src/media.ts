@@ -15,7 +15,16 @@ const mimeByExtension: Record<string, string> = {
   wav: "audio/wav",
   ogg: "audio/ogg",
 }
-const maxFile = 6 * 1024 * 1024
+export const maxFile = 6 * 1024 * 1024
+
+export function fileBase64(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(",")[1])
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
 
 export async function uploadMedia(project: Project, files: File[]) {
   const assets = [...(project.assets ?? [])]
@@ -25,12 +34,7 @@ export async function uploadMedia(project: Project, files: File[]) {
       ? file.type
       : mimeByExtension[file.name.split(".").pop()?.toLowerCase() ?? ""]
     if (!mimeTypes.includes(mime) || !file.size || file.size > maxFile) throw { code: "fileTypes" }
-    const base64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result).split(",")[1])
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(file)
-    })
+    const base64 = await fileBase64(file)
     const key = await upload({ mime, base64 })
     let item = assets.find((a) => a.hash === key.hash)
     if (!item) {

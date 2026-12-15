@@ -263,6 +263,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     flush,
     restoreText,
     applyRecording,
+    applyAudio,
     applyAlternates,
     applyPaste,
     applyOrder,
@@ -1568,6 +1569,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         key={rec.serial}
                         visible={page === "recordings"}
                         apply={applyRecording}
+                        applyAudio={applyAudio}
+                        undo={undo}
                         project={project}
                         flush={flush}
                         seed={rec.seed}

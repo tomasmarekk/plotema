@@ -1,0 +1,399 @@
+.wa-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.wa-tools {
+  border-bottom: var(--hair);
+  padding: 6px 11px;
+  gap: 5px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.wa-tools .tabs__tab,
+.wa-tools .button,
+.wa-monitor > .wa-subhead .button,
+.wa-performances .button,
+.wa-dialog .button {
+  font-size: 12px;
+  min-height: 28px;
+  height: auto;
+  max-width: 100%;
+  border-radius: 7px;
+  line-height: 1.35;
+}
+.wa-tools .tabs__tab {
+  width: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.wa-tools .tabs__list {
+  width: max-content;
+  max-width: none;
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.wa-tools .tabs {
+  width: max-content;
+  max-width: 100%;
+}
+.wa-tools .tabs__tab,
+.wa-tools .button,
+.wa-subhead .button {
+  padding: 5px 9px;
+  min-width: 0;
+}
+.wa-tools .lucide,
+.wa-dialog .lucide,
+.wa-performances .lucide,
+.wa-subhead .lucide {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.wa-tools .button:last-child,
+.wa-more.button {
+  width: 29px;
+  min-width: 29px;
+  padding-inline: 0;
+}
+.wa-tools .tabs__indicator {
+  border-radius: 6px;
+}
+.take-desk[data-audio="true"] .take-sheet {
+  padding-block: 18px 34px;
+}
+.take-desk[data-audio="true"] .take-copy {
+  margin-block: 10px;
+}
+.take-desk[data-audio="true"] .take-cue {
+  margin-top: 9px;
+}
+.wa-monitor {
+  margin-top: 16px;
+  min-width: 0;
+}
+.wa-monitor .wp-player {
+  border-block: var(--hair);
+  padding-block: 14px;
+}
+.wa-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 13px;
+  border: var(--hair);
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.wa-empty > svg {
+  width: 26px;
+  height: 26px;
+  color: var(--secondary-text);
+}
+.wa-empty .button svg {
+  width: 15px;
+}
+.wa-subhead {
+  min-height: 50px;
+  flex-wrap: wrap;
+  padding-block: 6px;
+}
+.wa-performances > article {
+  padding: 9px 10px 9px 4px;
+  line-height: 1.5;
+  border-block-end: var(--hair);
+  border-inline-start: 2px solid transparent;
+}
+.wa-performances > article[data-owner="A"] {
+  border-inline-start-color: var(--accent-line);
+  background: var(--rec-soft);
+}
+.wa-performances > article[data-owner="B"] {
+  background: var(--panel);
+}
+.wa-performances > article > .button[aria-pressed] {
+  min-width: 49px;
+  gap: 5px;
+}
+.wa-performances .wa-row .wa-row {
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.wa-performances .wa-row strong {
+  font-weight: 550;
+}
+.wa-performances .wa-row .button {
+  flex: none;
+}
+.wa-expand {
+  min-width: 0;
+  flex: 1;
+}
+.wa-dialog .wa-expand strong,
+.wa-dialog strong {
+  color: var(--foreground);
+  font-weight: 550;
+}
+.wa-expand strong,
+.wa-expand small,
+.wa-file small {
+  display: block;
+}
+.wa-expand p {
+  white-space: pre-wrap;
+  user-select: text;
+}
+.wa-expand small b {
+  color: var(--foreground);
+}
+.wa-file {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.wa-monitor .wa-warn,
+.wa-dialog .wa-warn {
+  color: var(--warning);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.wa-monitor .wa-ok,
+.wa-dialog .wa-ok {
+  color: var(--success);
+}
+.wa-shell.modal__container {
+  padding: 12px;
+}
+.wa-dialog.modal__dialog {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  width: min(760px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  margin: auto;
+  gap: 0;
+  padding: 0;
+  border: var(--hair);
+  border-radius: 15px;
+  font: 400 13px/1.48 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.wa-dialog .modal__header,
+.wa-dialog .modal__footer {
+  padding: 12px 20px;
+  flex: none;
+}
+.wa-dialog .modal__header {
+  flex-direction: row;
+  border-bottom: var(--hair);
+}
+.wa-dialog .modal__header > svg {
+  color: var(--accent-line);
+  width: 18px;
+  height: 18px;
+}
+.wa-dialog .modal__body {
+  display: flex;
+  flex-direction: column;
+  color: var(--secondary-text);
+  padding: 17px 20px;
+  gap: 12px;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.wa-dialog .modal__body > * {
+  flex-shrink: 0;
+}
+.wa-dialog .modal__footer {
+  flex-wrap: wrap;
+  gap: 6px;
+  border-top: var(--hair);
+}
+.wa-dialog .modal__footer .button {
+  height: auto;
+  min-height: 31px;
+  white-space: normal;
+  padding-block: 5px;
+}
+.wa-dialog small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.wa-dialog .wa-warn,
+.wa-error {
+  font-size: 12px;
+}
+.wa-error {
+  color: var(--danger);
+  padding: 7px 20px;
+  overflow: auto;
+  max-height: 22vh;
+}
+.wa-drop {
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 15px 10px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+  background: var(--panel);
+}
+.wa-drop[data-over="true"] {
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-line) 8%, var(--surface));
+}
+.wa-drop input[hidden] {
+  display: none;
+}
+.wa-drop .button {
+  white-space: normal;
+}
+.wa-assign article,
+.wa-delivery article {
+  padding-block: 12px;
+  border-top: var(--hair);
+  min-width: 0;
+}
+.wa-assign article[data-state="done"] {
+  color: var(--success);
+}
+.wa-assign article[data-state="skip"] .wa-expand {
+  color: var(--muted);
+}
+.wa-assign .wa-expand strong {
+  font-weight: 550;
+}
+.wa-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 10px;
+}
+.wa-options > *,
+.wa-options .combo-box__input-group,
+.wa-options input {
+  max-width: 100%;
+  min-width: 0;
+}
+.wa-assign .wa-warn,
+.wa-delivery article .wa-warn {
+  padding-top: 4px;
+}
+.wa-fit,
+.wa-select {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wa-fit .label {
+  font-size: 13px;
+}
+.wa-select .world-search {
+  flex: 1;
+  min-width: 100px;
+}
+.wa-delivery .wa-expand strong {
+  font-size: 13px;
+  font-weight: 510;
+}
+.wa-delivery article small {
+  overflow-wrap: anywhere;
+}
+.wa-delivery > .wa-warn {
+  margin-bottom: 8px;
+}
+@container (max-width:480px) {
+  .wa-performances > article {
+    gap: 4px;
+    padding-right: 2px;
+  }
+  .wa-subhead {
+    gap: 5px;
+  }
+  .wa-subhead .spacer,
+  .wa-tools .spacer {
+    display: none;
+  }
+  .wa-tools {
+    padding-inline: 6px;
+  }
+  .wa-tools .tabs__tab,
+  .wa-tools .button {
+    padding-inline: 6px;
+  }
+  .wa-row.wa-subhead small {
+    margin-left: auto;
+  }
+}
+@media (max-width: 550px) {
+  .wa-dialog .modal__header,
+  .wa-dialog .modal__footer,
+  .wa-dialog .modal__body {
+    padding: 10px 12px;
+  }
+  .wa-dialog .modal__footer .spacer {
+    display: none;
+  }
+  .wa-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wa-dialog .modal__footer small {
+    width: 100%;
+  }
+  .wa-assign .wa-row {
+    gap: 5px;
+  }
+  .wa-file small {
+    font-size: 10px;
+  }
+  .wa-dialog .modal__footer .button {
+    min-width: 0;
+  }
+}
+.wa-notice {
+  padding: 4px 12px;
+  background: var(--rec-soft);
+  border-bottom: var(--hair);
+  font-size: 12px;
+}
+.wa-notice .wa-ok {
+  color: var(--success);
+}
+@media (min-width: 560px) and (max-width: 680px) and (max-height: 520px) {
+  .take-desk {
+    flex-direction: row;
+  }
+  .take-queue {
+    height: auto;
+    width: clamp(182px, 30%, 214px);
+    flex: none;
+    border-right: var(--hair);
+  }
+  .take-desk .take-queue .take-toolbar {
+    padding-inline: 6px;
+  }
+  .take-desk .wa-tools {
+    padding-block: 3px;
+  }
+  .take-desk .wa-tools .tabs__tab,
+  .take-desk .wa-tools .button {
+    padding-inline: 4px;
+  }
+}

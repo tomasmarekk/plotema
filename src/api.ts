@@ -50,15 +50,16 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
 
 export async function download(
   title: string,
-  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt" | "xlf",
+  format: Format | "txt" | "plotema" | "html" | "pdf" | "vtt" | "srt" | "xlf" | "wav" | "zip",
   content: string,
 ) {
   const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
   if (desktop) return invoke<boolean>("download", { filename, content })
   const link = document.createElement("a")
+  const binary = { pdf: "application/pdf", wav: "audio/wav", zip: "application/zip" }
   const blob =
-    format === "pdf"
-      ? new Blob([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], { type: "application/pdf" })
+    format === "pdf" || format === "wav" || format === "zip"
+      ? new Blob([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], { type: binary[format] })
       : new Blob([content], {
           type: format === "vtt" ? "text/vtt;charset=utf-8" : "application/octet-stream",
         })

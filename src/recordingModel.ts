@@ -42,7 +42,24 @@ export type SessionSummary = {
   selected: number
   pickups: number
 }
-export type Take = { takeId: string; actual: string; note: string; createdAt: number }
+export type TakeAudio = {
+  hash: string
+  bytes: number
+  sampleRate: number
+  channels: number
+  bits: number
+  float: boolean
+  frames: number
+  durationMs: number
+  peak: number
+  rms: number
+  fullScale: number
+  leadingMs: number
+  trailingMs: number
+  silent: boolean
+  peaks?: number[]
+}
+export type Take = { takeId: string; actual: string; note: string; createdAt: number; audio?: TakeAudio }
 export type Log = { takes: Take[]; chosen: string; pickup: string }
 export type ChangeReason =
   "missing" | "speaker" | "text" | "translation" | "cue" | "direction" | "listener" | "scene"

@@ -1,6 +1,6 @@
 //! Check a writer's path against the working draft. Keep repeated visits
 //! distinct and never substitute a new destination for an earlier decision.
-use super::{begin, choice_menu, regression::Route};
+use super::{Rule, begin, choice_menu, regression::Route};
 use crate::{
     Error::Invalid,
     Result,
@@ -17,6 +17,8 @@ pub(crate) struct Request {
     route: Route,
     scenes: Vec<String>,
     visit: usize,
+    #[serde(default)]
+    details: bool,
 }
 
 pub(crate) fn inspect(request: Request) -> Result<Value> {
@@ -25,6 +27,7 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
         route,
         scenes,
         visit,
+        details,
     } = request;
     project.validate()?;
     if route.path.len() > MAX_LINES || scenes.len() != route.path.len() + 1 || visit >= scenes.len()
@@ -45,6 +48,15 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
         &route.initial,
         &route.initial_values,
     )?;
+
+    // Each origin is the visit where the decision was made. Journal steps
+    // are arrivals. Keep only the latest actual change, including resets.
+    let journal = details
+        .then(|| crate::runtime::journal::draft(project.objectives.iter().flatten()))
+        .transpose()?;
+    let mut progress = journal.as_ref().map(|plan| plan.start(origin));
+    let mut value_steps = BTreeMap::new();
+    let mut flag_steps = BTreeMap::new();
 
     // Inspect only the requested visit (or the first break before it). Doing
     // this at every visit would repeatedly scan every exit in cyclic scenes.
@@ -72,15 +84,43 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
                 .iter()
                 .map(|(&id, var)| (id, state.value(var)))
                 .collect();
-            menu = Some(
-                json!({"visit":through, "available":available,"blocked":blocked,"values":values}),
-            );
+            let mut view =
+                json!({"visit":through, "available":available,"blocked":blocked,"values":values});
+            if let Some(timeline) = &progress {
+                let mut flags = BTreeMap::new();
+                for (&name, id) in &graph.names {
+                    let step = flag_steps.get(id);
+                    let on = state.flags.contains(id);
+                    if on || step.is_some() {
+                        flags.insert(name, json!({"on":on,"step":step}));
+                    }
+                }
+                let stages: Vec<_> = timeline.entries("").map(|entry| {
+                    json!({"id":entry.stage_id,"step":entry.step,"outcome":entry.outcome})
+                }).collect();
+                view["details"] = json!({"flags":flags, "valueSteps":value_steps,"journal":stages});
+            }
+            menu = Some(view);
         }
         let Some(link) = next else {
             stop = reason;
             break;
         };
-        link.apply(&mut state, |_, _, _| {});
+        if let Some(timeline) = &mut progress
+            && through < visit
+        {
+            if let Rule::Flag(id, next) = link.effect
+                && state.flags.contains(&id) != next
+            {
+                flag_steps.insert(id, through);
+            }
+            link.apply(&mut state, |id, _, _| {
+                value_steps.insert(id, through);
+            });
+            timeline.advance(&route.path[through], &project.scenes[link.target].id);
+        } else {
+            link.apply(&mut state, |_, _, _| {});
+        }
         current = link.target;
         through += 1;
     }

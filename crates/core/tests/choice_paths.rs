@@ -351,3 +351,87 @@ fn script_path_only_returns_one_menu_for_a_long_loop() {
     assert_eq!(result["menu"]["values"]["time"], 3);
     assert!(result.to_string().len() < 300);
 }
+
+#[test]
+fn arrival_sources_exclude_later_choices_and_ignore_no_op_writes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(2);
+    p["scenes"][0]["choices"][0]["effect"] = json!("seen");
+    p["scenes"][0]["choices"][1]["effect"] = json!("!seen");
+    p["scenes"][0]["choices"][1]["logic"]["effects"] =
+        json!([{"variable":"time","op":"set","value":0}]);
+    let path = ["tick", "tick", "tick", "board"];
+    let mut req = request(&p, &path, &["hall", "hall", "hall", "hall", "end"], 0);
+    req["route"]["initial"] = json!(["visitor"]);
+    req["route"]["initialValues"] = json!({"time":1});
+    let plain = db.call("scriptPath", req.clone()).unwrap();
+    assert!(plain["menu"].get("details").is_none());
+    req["details"] = json!(true);
+    for visit in 0..=4 {
+        req["visit"] = json!(visit);
+        let out = db.call("scriptPath", req.clone()).unwrap();
+        let menu = &out["menu"];
+        let details = &menu["details"];
+        assert_eq!(out["through"], 4);
+        assert_eq!(details["flags"]["visitor"], json!({"on":true,"step":null}));
+        assert_eq!(menu["values"]["time"], [1, 2, 2, 2, 0][visit]);
+        assert_eq!(
+            details["valueSteps"]["time"],
+            json!([null, 0, 0, 0, 3])[visit]
+        );
+        match visit {
+            0 => assert!(details["flags"].get("seen").is_none()),
+            4 => assert_eq!(details["flags"]["seen"], json!({"on":false,"step":3})),
+            _ => assert_eq!(details["flags"]["seen"], json!({"on":true,"step":0})),
+        }
+    }
+}
+
+#[test]
+fn arrival_journal_preserves_play_order_and_stops_before_a_redirect() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(1);
+    p["objectives"] = json!([{"id":"train","published":false,"title":"Catch the train","notes":"", "stages":[
+      {"id":"start","title":"Start","text":"Start","notes":"","mode":"all","requires":[],"outcome":"active","trigger":{"kind":"scene","target":"hall"}},
+      {"id":"wait","title":"Wait","text":"Wait","notes":"","mode":"all","requires":["start"],"outcome":"active","trigger":{"kind":"choice","target":"tick"}},
+      {"id":"boarded","title":"On board","text":"On board","notes":"","mode":"all","requires":["wait"],"outcome":"completed","trigger":{"kind":"scene","target":"end"}}
+    ]}]);
+    let mut req = request(&p, &["tick", "board"], &["hall", "hall", "end"], 2);
+    req["details"] = json!(true);
+    let journey = json!([
+        {"id":"start","step":0,"outcome":"active"},
+        {"id":"wait","step":1,"outcome":"active"},
+        {"id":"boarded","step":2,"outcome":"completed"}
+    ]);
+    for visit in 0..=2 {
+        req["visit"] = json!(visit);
+        let out = db.call("scriptPath", req.clone()).unwrap();
+        assert_eq!(
+            out["menu"]["details"]["journal"],
+            json!(&journey.as_array().unwrap()[..=visit])
+        );
+    }
+    req["scenes"][2] = json!("hall");
+    let out = db.call("scriptPath", req).unwrap();
+    assert_eq!(out["stop"], "redirected");
+    assert_eq!(out["menu"]["visit"], 1);
+    assert_eq!(
+        out["menu"]["details"]["journal"],
+        json!(&journey.as_array().unwrap()[..2])
+    );
+}
+
+#[test]
+fn path_details_do_not_grow_with_repeated_writes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut req = request(
+        &loop_project(5),
+        &vec!["tick"; 50_000],
+        &vec!["hall"; 50_001],
+        49_999,
+    );
+    req["details"] = json!(true);
+    let out = db.call("scriptPath", req).unwrap();
+    assert_eq!(out["menu"]["details"]["valueSteps"]["time"], 4);
+    assert!(out.to_string().len() < 400);
+}

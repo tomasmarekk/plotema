@@ -7,6 +7,8 @@ mod compare;
 mod tests;
 mod validate;
 
+pub(crate) use compare::trace;
+
 use super::{Graph, Invalid, Project, Result, Rule, SearchBudget, State};
 use crate::model::MAX_ID_BYTES;
 use crate::runtime::journal::draft;

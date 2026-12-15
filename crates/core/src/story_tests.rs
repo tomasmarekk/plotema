@@ -28,6 +28,7 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestRun"
             | "storyTestExport"
             | "storyTestSuggest"
+            | "castPresence"
     )
 }
 
@@ -117,6 +118,13 @@ struct Key {
 #[serde(deny_unknown_fields)]
 struct Selection {
     tests: Vec<Key>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Presence {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    test: Option<Key>,
 }
 
 #[derive(Deserialize)]
@@ -302,6 +310,16 @@ impl Store {
         }
         let snapshot = || self.snapshot(&id, None, true);
         match action {
+            "castPresence" => {
+                // Read the active draft and the selected case in the same
+                // transaction. Never accept caller-supplied visits or routes.
+                let Presence { test } = named(payload)?;
+                let case = test.map(|key| lookup(db, &id, &key)).transpose()?;
+                crate::cast_presence::report(
+                    &snapshot()?,
+                    case.as_ref().map(|case| &case.entry.baseline),
+                )
+            }
             "storyTestList" if fields.is_empty() => list(db, &id),
             "storyTestSave" => {
                 let Save { name, notes, route } = named(payload)?;

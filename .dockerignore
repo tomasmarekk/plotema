@@ -32,6 +32,7 @@
 !crates/core/src/card_report.rs
 !crates/core/src/card_report/print.rs
 !crates/core/src/cast_merge.rs
+!crates/core/src/cast_presence.rs
 !crates/core/src/chronology.rs
 !crates/core/src/chronology/conflicts.rs
 !crates/core/src/chronology/sheet.rs
@@ -134,6 +135,8 @@
 !crates/core/tests/card_order.rs
 !crates/core/tests/card_report.rs
 !crates/core/tests/cast_merge.rs
+!crates/core/tests/cast_presence.rs
+!crates/core/tests/cast_presence_access.rs
 !crates/core/tests/chronology.rs
 !crates/core/tests/continuity.rs
 !crates/core/tests/cut_insert.rs

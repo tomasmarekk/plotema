@@ -283,6 +283,7 @@ impl<'a> Engine<'a> {
         journal: &Journal,
         coverage: &mut Coverage<'a>,
         remaining: &mut usize,
+        mut visit: impl FnMut(usize),
     ) -> Result<Outcome<'a>> {
         let route = &baseline.route;
         let mut cursor = match self.start(route) {
@@ -317,6 +318,7 @@ impl<'a> Engine<'a> {
         loop {
             let scene = &self.project.scenes[cursor.scene];
             let menu = self.menu(&mut cursor, remaining)?;
+            visit(cursor.scene);
             coverage.scenes.insert(&scene.id);
             coverage.allowed.extend(menu.available.iter().copied());
             coverage.denied.extend(menu.blocked.iter().copied());
@@ -354,6 +356,22 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// Return the visits made on the current draft. The recorded frames describe
+/// the old draft, and the suite's coverage sets discard order and repetitions.
+pub(crate) fn trace(project: &Project, baseline: &Baseline) -> Result<(Vec<usize>, Value)> {
+    baseline.validate()?;
+    let mut visits = Vec::with_capacity(baseline.route.path.len() + 1);
+    let mut remaining = super::CASE_OBSERVATIONS;
+    let outcome = Engine::new(project).run(
+        baseline,
+        &super::draft(project.objectives.iter().flatten())?,
+        &mut Coverage::default(),
+        &mut remaining,
+        |index| visits.push(index),
+    )?;
+    Ok((visits, json!(outcome)))
+}
+
 pub(super) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value> {
     if baselines.len() > SUITE_CASES
         || baselines.iter().map(|b| b.route.path.len()).sum::<usize>() > SUITE_STEPS
@@ -376,7 +394,7 @@ pub(super) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value
     let mut remaining = SUITE_OBSERVATIONS;
     let mut results = Vec::with_capacity(baselines.len());
     for baseline in baselines {
-        results.push(engine.run(baseline, &journal, &mut coverage, &mut remaining)?);
+        results.push(engine.run(baseline, &journal, &mut coverage, &mut remaining, |_| {})?);
     }
     Ok(json!({"results":results,"coverage":coverage.ordered(project)}))
 }

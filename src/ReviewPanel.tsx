@@ -13,6 +13,7 @@ import {
   Flag,
   History,
   Link2,
+  PenLine,
   MessageSquare,
   MessageSquarePlus,
   MessagesSquare,
@@ -31,6 +32,7 @@ import {
   sceneAnchor,
   quote,
   validReviewText,
+  suggestionProblem,
   reviewScopes,
   snapshot,
   samePassage,
@@ -44,6 +46,7 @@ import {
 } from "./reviewModel"
 import type { Reviews } from "./useReviews"
 import "./review-panel.css"
+import { LatestScript, SuggestionActions, SuggestionContext, SuggestionDraft } from "./Suggestion"
 
 type Props = { reviews: Reviews }
 const okName = (s: string) => !s.trim() || validReviewText(s, true)
@@ -82,41 +85,47 @@ function Identity({ reviews: r }: Props) {
 function Compose({ reviews: r }: Props) {
   const t = useT()
   const draft = r.draft!
-  const { anchor, priority, body, assignee } = draft
+  const { anchor, priority, body, assignee, suggestion } = draft
+  const proposing = suggestion !== undefined
   const [updating, wait] = useState(false)
-  const newer = !!r.reload && r.latest > r.project.revision
+  const newer = r.latest > r.project.revision
   const actual = snapshot(r.project, anchor)
-  const outdated = !actual || !samePassage(anchor, actual)
+  const outdated = !actual || !samePassage(anchor, actual, proposing)
   const replacement = actual
     ? snapshot(r.project, { kind: anchor.kind, sceneId: anchor.sceneId, targetId: anchor.targetId })
     : snapshot(r.project, sceneAnchor(r.sceneId))
   return (
     <Popup
       key={anchor.revision + ":" + r.project.revision}
-      title={t("noteAdd")}
+      title={t(proposing ? "sgSuggest" : "noteAdd")}
       close={() => r.compose(undefined)}
-      button={t("noteAdd")}
+      button={t(proposing ? "sgSend" : "noteAdd")}
       disabled={
         newer ||
         outdated ||
         updating ||
-        !validReviewText(body) ||
+        (proposing && !!suggestionProblem(anchor, suggestion)) ||
+        ((!proposing || !!body.trim()) && !validReviewText(body)) ||
         !validReviewText(r.author, true) ||
         !okName(assignee) ||
         r.busy
       }
       submit={r.create}
     >
-      <div className="note-excerpt">
-        <strong>{anchor.sceneTitle}</strong>
-        {anchor.kind !== "scene" && (
-          <p>
-            {anchor.speaker && <b>{anchor.speaker} · </b>}
-            {quote(anchor) || t(anchor.kind === "choice" ? "continue" : "emptyBlock")}
-          </p>
-        )}
-      </div>
-      {newer && (
+      {!proposing && (
+        <div className="note-excerpt">
+          <strong>{anchor.sceneTitle}</strong>
+          {anchor.kind !== "scene" && (
+            <p>
+              {anchor.speaker && <b>{anchor.speaker} · </b>}
+              {quote(anchor) || t(anchor.kind === "choice" ? "continue" : "emptyBlock")}
+            </p>
+          )}
+        </div>
+      )}
+      <SuggestionDraft reviews={r} current={outdated || newer ? undefined : actual} />
+      {newer && !r.reload && <LatestScript reviews={r} />}
+      {newer && r.reload && (
         <div className="note-update">
           <p>{t("noteNewer")}</p>
           <Button
@@ -138,7 +147,8 @@ function Compose({ reviews: r }: Props) {
           </Button>
         </div>
       )}
-      {!newer && outdated && replacement && (
+      {!newer && outdated && proposing && <p role="alert">{t("sgChanged")}</p>}
+      {!newer && outdated && !proposing && replacement && (
         <div className="note-update">
           <p>{t(actual ? "noteChanged" : "noteRemoved")}</p>
           <div className="note-excerpt">
@@ -163,10 +173,10 @@ function Compose({ reviews: r }: Props) {
       )}
       <Identity reviews={r} />
       <Field
-        label={t("noteBody")}
-        required
+        label={t(proposing ? "sgOptional" : "noteBody")}
+        required={!proposing}
         multi
-        focus
+        focus={!proposing}
         value={body}
         change={(body) => r.compose({ ...draft, body })}
       />
@@ -183,12 +193,13 @@ function Compose({ reviews: r }: Props) {
         />
         <span>{t("notePriority")}</span>
       </div>
-      <small>{t("noteLocal")}</small>
+      <small>{t(proposing ? "sgHint" : "noteLocal")}</small>
     </Popup>
   )
 }
 function Status({ item }: { item: ReviewItem }) {
   const t = useT()
+  const edit = item.thread.suggestion
   return (
     <>
       {item.thread.priority === "high" && (
@@ -197,14 +208,34 @@ function Status({ item }: { item: ReviewItem }) {
           {t("notePriority")}
         </span>
       )}
-      {item.thread.resolved && (
+      {edit && (
+        <span className={"sg-status sg-" + edit.status}>
+          {edit.status === "pending" ? (
+            <PenLine size={12} />
+          ) : edit.status === "accepted" ? (
+            <CheckCheck size={14} />
+          ) : (
+            <X size={14} />
+          )}
+          {edit.status === "pending"
+            ? t("sgProposal")
+            : edit.status === "accepted"
+              ? t("sgAccepted") + " · " + t("revision") + " " + edit.revision
+              : t("sgDeclined")}
+        </span>
+      )}
+      {!edit && item.thread.resolved && (
         <span className="note-done">
           <CheckCheck size={14} />
           {t("noteResolved")}
         </span>
       )}
       {!item.current && <span className="note-warn">{t("noteRemoved")}</span>}
-      {item.changed && <span className="note-warn">{t("noteChanged")}</span>}
+      {item.changed && (
+        <span className="note-warn">
+          {t(edit && item.current?.text === item.thread.anchor.text ? "edited" : "noteChanged")}
+        </span>
+      )}
       {item.moved && <span>{t("noteMoved")}</span>}
     </>
   )
@@ -298,7 +329,16 @@ function Inbox({ reviews: r }: Props) {
                   {anchor.kind !== "scene" &&
                     " · " + (quote(anchor) || t(anchor.kind === "choice" ? "continue" : "emptyBlock"))}
                 </div>
-                <div className="note-preview">{first.body}</div>
+                <div className="note-preview">
+                  {thread.suggestion ? (
+                    <>
+                      <span className="sg-wording">{thread.suggestion.text || t("sgDelete")}</span>
+                      {first.body && " · " + first.body}
+                    </>
+                  ) : (
+                    first.body
+                  )}
+                </div>
                 <div className="row note-tags">
                   <span>#{thread.id}</span>
                   <Status item={item} />
@@ -328,21 +368,25 @@ function EventRow({ event: e }: { event: ReviewEvent }) {
     return (
       <div className="note-message">
         <Byline event={e} />
-        <p>{e.body}</p>
+        {e.body && <p>{e.body}</p>}
       </div>
     )
   const label =
-    e.action === "resolve"
-      ? t("noteResolved")
-      : e.action === "reopen"
-        ? t("noteReopened")
-        : e.action === "assign"
-          ? e.body
-            ? t("assignee") + " · " + e.body
-            : t("noteUnassigned")
-          : e.action === "prioritize"
-            ? t(e.body === "high" ? "notePriority" : "noteNormal")
-            : t("noteRelinked")
+    e.action === "accept"
+      ? t("sgAccepted")
+      : e.action === "decline"
+        ? t("sgDeclined")
+        : e.action === "resolve"
+          ? t("noteResolved")
+          : e.action === "reopen"
+            ? t("noteReopened")
+            : e.action === "assign"
+              ? e.body
+                ? t("assignee") + " · " + e.body
+                : t("noteUnassigned")
+              : e.action === "prioritize"
+                ? t(e.body === "high" ? "notePriority" : "noteNormal")
+                : t("noteRelinked")
   return (
     <div className="note-event">
       <div className="row">
@@ -480,7 +524,9 @@ function EditTarget({
 function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
   const { thread, current, jump } = item
   const t = useT()
-  const { anchor, events, id, assignee, resolved, priority } = thread
+  const { anchor, events, id, assignee, resolved, priority, suggestion } = thread
+  const canEdit = !r.readOnly && !(suggestion && resolved)
+  const previousCount = useRef(events.length)
   const body = r.replies[id] ?? ""
   const feed = useRef<HTMLDivElement>(null)
   const [editing, edit] = useState<{ thread: Thread; assign: boolean }>()
@@ -488,8 +534,10 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
   const blocked = r.busy || !validReviewText(r.author, true)
   useLayoutEffect(() => {
     const el = feed.current
-    if (el && events.length > 1) el.scrollTop = el.scrollHeight
-  }, [id, events.length])
+    if (el && events.length > 1 && (!suggestion || previousCount.current !== events.length))
+      el.scrollTop = el.scrollHeight
+    previousCount.current = events.length
+  }, [id, events.length, suggestion])
   const showLocation = !!jump && !!current
   const changePriority = () =>
     r.update(thread, { action: "prioritize", priority: priority === "high" ? "normal" : "high" })
@@ -512,32 +560,36 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
             </span>
             <Status item={item} />
           </div>
-          {(anchor.kind !== "scene" || item.changed || item.moved) && (
-            <div className="note-excerpt" data-full={expanded}>
-              {(item.changed || item.moved) && (
-                <b>
-                  {t("noteOriginal")} · {anchor.sceneTitle}
-                </b>
-              )}
-              <p>
-                {anchor.speaker && <b>{anchor.speaker} · </b>}
-                {quote(anchor) || t(anchor.kind === "choice" ? "continue" : "emptyBlock")}
-              </p>
-              {item.changed && current && (
-                <>
-                  <b>{t("notePresent")}</b>
-                  <p>
-                    {current.speaker && <b>{current.speaker} · </b>}
-                    {current.text || t(current.kind === "choice" ? "continue" : "emptyBlock")}
-                  </p>
-                </>
-              )}
-              {(quote(anchor).length > 110 || (item.changed && (current?.text.length ?? 0) > 110)) && (
-                <Icon label={t(expanded ? "collapseAll" : "expandAll")} run={() => expand(!expanded)}>
-                  {expanded ? <ChevronUp /> : <ChevronDown />}
-                </Icon>
-              )}
-            </div>
+          {suggestion ? (
+            <SuggestionContext item={item} reviews={r} />
+          ) : (
+            (anchor.kind !== "scene" || item.changed || item.moved) && (
+              <div className="note-excerpt" data-full={expanded}>
+                {(item.changed || item.moved) && (
+                  <b>
+                    {t("noteOriginal")} · {anchor.sceneTitle}
+                  </b>
+                )}
+                <p>
+                  {anchor.speaker && <b>{anchor.speaker} · </b>}
+                  {quote(anchor) || t(anchor.kind === "choice" ? "continue" : "emptyBlock")}
+                </p>
+                {item.changed && current && (
+                  <>
+                    <b>{t("notePresent")}</b>
+                    <p>
+                      {current.speaker && <b>{current.speaker} · </b>}
+                      {current.text || t(current.kind === "choice" ? "continue" : "emptyBlock")}
+                    </p>
+                  </>
+                )}
+                {(quote(anchor).length > 110 || (item.changed && (current?.text.length ?? 0) > 110)) && (
+                  <Icon label={t(expanded ? "collapseAll" : "expandAll")} run={() => expand(!expanded)}>
+                    {expanded ? <ChevronUp /> : <ChevronDown />}
+                  </Icon>
+                )}
+              </div>
+            )
           )}
         </div>
         <div className="note-feed">
@@ -547,14 +599,15 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
         </div>
       </div>
       <div className="note-compose">
-        {!r.user && (
+        {!r.user && canEdit && (
           <div className="note-identity">
             <Field label={t("noteYourName")} value={r.author} change={r.rename} />
           </div>
         )}
-        {(!r.readOnly || assignee) && (
+        {suggestion && <SuggestionActions reviews={r} item={item} />}
+        {(canEdit || assignee) && (
           <div className="row note-controls">
-            {r.readOnly ? (
+            {!canEdit ? (
               <small>
                 {t("assignee")} · {assignee}
               </small>
@@ -580,7 +633,7 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
                       icon: <Flag />,
                       disabled: blocked,
                     },
-                    { id: "attach", label: t("noteLink"), icon: <Link2 /> },
+                    ...(suggestion ? [] : [{ id: "attach", label: t("noteLink"), icon: <Link2 /> }]),
                   ]}
                   select={(action) =>
                     action === "priority" ? void changePriority() : edit({ thread, assign: false })
@@ -588,15 +641,17 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
                 >
                   <Ellipsis />
                 </Menu>
-                <Button
-                  isDisabled={blocked}
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => void r.update(thread, { action: resolved ? "reopen" : "resolve" })}
-                >
-                  {resolved ? <Undo2 /> : <Check />}
-                  {t(resolved ? "noteReopen" : "noteResolve")}
-                </Button>
+                {!suggestion && (
+                  <Button
+                    isDisabled={blocked}
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => void r.update(thread, { action: resolved ? "reopen" : "resolve" })}
+                  >
+                    {resolved ? <Undo2 /> : <Check />}
+                    {t(resolved ? "noteReopen" : "noteResolve")}
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -657,7 +712,7 @@ export function ReviewPanel({ reviews: r, close }: Props & { close?: () => void 
               <ArrowLeft />
             </Icon>
             <strong className="ellipsis">
-              {t("noteBody")} #{r.current.thread.id}
+              {t(r.current.thread.suggestion ? "sgProposal" : "noteBody")} #{r.current.thread.id}
             </strong>
             <span className="spacer" />
             <Icon disabled={pos <= 0} label={t("notePrior")} run={() => r.view(r.results[pos - 1].thread.id)}>
@@ -705,7 +760,7 @@ export function ReviewPanel({ reviews: r, close }: Props & { close?: () => void 
           </Icon>
         </div>
       )}
-      {!r.readOnly && r.latest > r.project.revision && <small className="note-error">{t("noteNewer")}</small>}
+      {!r.readOnly && r.latest > r.project.revision && !r.draft && <LatestScript reviews={r} />}
       {!r.loaded ? (
         !r.error && <Spinner aria-label={t("loading")} />
       ) : r.current ? (

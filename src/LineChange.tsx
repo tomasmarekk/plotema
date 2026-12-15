@@ -1,13 +1,13 @@
-import { useState, useEffect, useMemo, useContext } from "react"
+import { useState, useEffect, useContext } from "react"
 import { Button, Spinner } from "@heroui/react"
-import { GitCompare, AlertCircle } from "lucide-react"
+import { GitCompare } from "lucide-react"
 import { call } from "./api"
 import { useT, Language, failure } from "./i18n"
 import { Popup } from "./ui"
 import { Wording } from "./MergeComparison"
 import { Windowed } from "./Windowed"
 import { type Project } from "./model"
-import { inspectLine, affectedApprovals } from "./lineChanges"
+import { inspectLine } from "./lineChanges"
 
 export function LineChange({
   project,
@@ -91,41 +91,4 @@ function Details({ project, lineId, revision }: { project: Project; lineId: stri
   )
 }
 
-export function RestoreImpact({
-  project,
-  lineId,
-  replacement,
-  locale,
-}: {
-  project: Project
-  lineId: string
-  replacement: string
-  locale: string
-}) {
-  const t = useT()
-  const changes = useMemo(
-    () => affectedApprovals(project, lineId, replacement, locale),
-    [project, lineId, replacement, locale],
-  )
-  if (!changes.length) return null
-  return (
-    <div className="rev-approvals">
-      <strong className="row">
-        <AlertCircle size={15} />
-        {t("mergeReviewFlags")}
-      </strong>
-      {changes.map((c) => (
-        <p key={c.id}>
-          {[
-            c.speaker || t(c.kind),
-            c.status && t("final") + " → " + t("review"),
-            c.pickup && t("recorded") + " → " + t("pickup"),
-            c.locales.length > 0 && c.locales.join(", ") + " → " + t("review"),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      ))}
-    </div>
-  )
-}
+export { RestoreImpact } from "./RestoreImpact"

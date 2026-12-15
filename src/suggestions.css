@@ -1,0 +1,155 @@
+.sg-context,
+.sg-draft,
+.sg-latest,
+.sg-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sg-context {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.sg-context > strong,
+.sg-source small {
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.sg-source {
+  gap: 3px;
+}
+.sg-reason {
+  max-height: 7rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--secondary-text);
+}
+.sg-draft .sg-toggle,
+.sg-context > button,
+.sg-latest > button {
+  justify-self: start;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  padding-block: 6px;
+}
+.fields > .sg-toggle {
+  align-self: flex-start;
+}
+.sg-draft textarea {
+  min-height: 60px;
+  max-height: 24vh;
+  resize: vertical;
+}
+.sg-draft .row button {
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.sg-draft .note-excerpt p {
+  max-height: 6rem;
+}
+.sg-diff {
+  border: var(--hair);
+  border-radius: 10px;
+  background: var(--rail);
+  font-size: 14px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.sg-diff section {
+  --signal: var(--danger);
+  --text: color-mix(in srgb, var(--signal) 63%, var(--foreground));
+  padding: 10px 13px 12px;
+}
+.sg-diff section + section {
+  --signal: var(--success);
+  border-top: var(--hair);
+}
+.sg-diff section strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 610;
+  letter-spacing: 0.01em;
+  margin-bottom: 5px;
+}
+.sg-diff section p {
+  position: relative;
+  overflow: auto;
+  max-height: min(18vh, 12rem);
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  color: var(--foreground);
+}
+.sg-diff :is(ins, del) {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--signal) 16%, transparent);
+  color: color-mix(in srgb, var(--signal) 40%, var(--foreground));
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.sg-diff ins {
+  text-decoration: none;
+  font-weight: 550;
+}
+.sg-diff [data-caret="true"] {
+  border-inline-start: 2px solid var(--text);
+}
+.sg-context .sg-diff {
+  font-size: 13px;
+}
+.sg-context .sg-diff section {
+  padding: 8px 10px 10px;
+}
+.review-panel .sg-context .note-excerpt {
+  margin-top: 0;
+}
+.sg-context .note-warn {
+  font-size: 12px;
+}
+.sg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sg-actions button {
+  flex: 1;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+  padding: 6px 9px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.sg-actions button:last-child {
+  flex-grow: 1.45;
+}
+.sg-accepted,
+.sg-wording {
+  color: color-mix(in srgb, var(--success) 63%, var(--foreground));
+}
+.sg-pending {
+  color: var(--accent-line);
+}
+.sg-declined {
+  color: var(--secondary-text);
+}
+.fields .sg-reason + .rev-approvals,
+.fields .sg-diff + .rev-approvals {
+  margin-top: 0;
+}
+.sg-latest {
+  font-size: 12px;
+  gap: 6px;
+}
+.sg-latest > button {
+  font-size: 12px;
+}

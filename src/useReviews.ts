@@ -4,6 +4,7 @@ import type { Translate } from "./i18n"
 import { uid, type Project } from "./model"
 import {
   snapshot,
+  quote,
   anchorInput,
   reviewIndex,
   reviewKey,
@@ -30,8 +31,16 @@ interface Options {
   reveal?: () => void
   reload?: () => Promise<void>
   flush?: () => Promise<Project>
+  acceptSuggestion?: (revision: number, data: Record<string, unknown>) => Promise<Project>
+  loadLatest?: () => Promise<void>
 }
-export type NoteDraft = { anchor: Anchor; priority: ReviewPriority; assignee: string; body: string }
+export type NoteDraft = {
+  anchor: Anchor
+  priority: ReviewPriority
+  assignee: string
+  body: string
+  suggestion?: string
+}
 type Update =
   | { action: "resolve" | "reopen" }
   | { action: "assign"; assignee: string }
@@ -46,6 +55,9 @@ export type Reviews = ReturnType<typeof useReviews>
 // old messages or any other author's comments into the download.
 export function unsentText(reviews: Pick<Reviews, "draft" | "replies">, t: Translate) {
   const notes: string[] = []
+  const draft = reviews.draft
+  if (draft?.suggestion !== undefined && draft.suggestion && draft.suggestion !== quote(draft.anchor))
+    notes.push(t("sgReplacement") + "\n" + draft.suggestion)
   if (reviews.draft?.body.trim()) notes.push(t("noteBody") + "\n" + reviews.draft.body)
   for (const [id, body] of Object.entries(reviews.replies)) {
     if (body.trim()) notes.push(t("noteReply") + " #" + id + "\n" + body)
@@ -61,6 +73,8 @@ export function useReviews({
   navigate,
   reveal,
   flush,
+  acceptSuggestion,
+  loadLatest,
   reload,
   onAccess,
   readOnly,
@@ -188,29 +202,40 @@ export function useReviews({
     const target = items.find((r) => r.thread.id === threadId)?.jump
     if (target) navigate(target)
   }
-  async function savedAnchor(anchor: Anchor) {
+  async function savedAnchor(anchor: Anchor, proposal = false) {
     const stored = flush ? await flush() : project
     const actual = snapshot(stored, anchorInput(anchor))
-    if (!actual || !samePassage(anchor, actual)) throw { code: "noteConflict" }
+    if (!actual || !samePassage(anchor, actual, proposal)) throw { code: "noteConflict" }
     return anchorInput(actual)
   }
-  async function send(action: string, payload: object) {
+  async function send(action: string, payload: object, accept?: { revision: number; threadId: number }) {
     const actor = author.trim()
     const data = { id, ...payload, ...(!user ? { author: actor } : {}) }
-    const signature = JSON.stringify([action, data])
+    const signature = JSON.stringify([action, data, accept])
     if (last.current?.signature !== signature) last.current = { signature, requestId: uid() }
     let result: { threadId: number }
     try {
-      result = await call(action, { ...data, requestId: last.current.requestId })
+      const request = { ...data, requestId: last.current.requestId }
+      if (accept) {
+        if (!acceptSuggestion || readOnly || user?.role === "reviewer") throw { code: "forbidden" }
+        await acceptSuggestion(accept.revision, request)
+        result = { threadId: accept.threadId }
+      } else result = await call(action, request)
     } catch (e) {
       if ((e as Failure)?.code === "conflict") {
         await refresh()
-        throw { code: "noteConflict" }
+        throw { code: accept ? "sgUnavailable" : "noteConflict" }
       }
       throw e
     }
     last.current = undefined
-    if (!user) localStorage.setItem(identityKey, actor)
+    if (!user) {
+      try {
+        localStorage.setItem(identityKey, actor)
+      } catch {
+        // Missing storage must not turn a committed review into a failed request.
+      }
+    }
     await refresh()
     return result.threadId
   }
@@ -232,10 +257,11 @@ export function useReviews({
   async function create() {
     if (!draft) return
     await perform(async () => {
-      const anchor = await savedAnchor(draft.anchor)
+      const anchor = await savedAnchor(draft.anchor, draft.suggestion !== undefined)
       const threadId = await send("reviewCreate", {
         anchor,
         body: draft.body.trim(),
+        ...(draft.suggestion === undefined ? {} : { suggestion: draft.suggestion }),
         priority: draft.priority,
         assignee: draft.assignee.trim(),
       })
@@ -248,6 +274,24 @@ export function useReviews({
     await perform(async () => {
       await send("reviewUpdate", { threadId: thread.id, version: thread.version, ...patch })
     }, propagate)
+  }
+  async function decide(thread: Thread, action: "accept" | "decline", revision: number) {
+    await perform(async () => {
+      const threadId = thread.id
+      if (!thread.suggestion || thread.suggestion.status !== "pending" || readOnly || !acceptSuggestion)
+        throw { code: "sgUnavailable" }
+      await send(
+        "reviewUpdate",
+        { threadId, version: thread.version, action },
+        action === "accept" ? { revision, threadId } : undefined,
+      )
+    }, true)
+  }
+  async function loadScript() {
+    await perform(async () => {
+      await loadLatest?.()
+      await refresh()
+    }, true)
   }
   function replyText(id: number, body: string) {
     rewrite((prev) => ({ ...prev, [id]: body }))
@@ -288,6 +332,8 @@ export function useReviews({
     draft,
     compose,
     create,
+    decide,
+    loadScript,
     update,
     reply,
     replies,

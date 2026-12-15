@@ -333,6 +333,7 @@
 !src/RelationshipHistory.tsx
 !src/RelationshipMap.tsx
 !src/RelationshipPaths.tsx
+!src/RestoreImpact.tsx
 !src/Review.tsx
 !src/ReviewMark.tsx
 !src/ReviewPanel.tsx
@@ -359,6 +360,7 @@
 !src/StoryboardReport.tsx
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
+!src/Suggestion.tsx
 !src/TakeDesk.tsx
 !src/TakePlayer.tsx
 !src/TestCoverage.tsx
@@ -384,11 +386,13 @@
 !src/WorldTemplates.tsx
 !src/Xliff.tsx
 !src/access.css
+!src/affectedApprovals.ts
 !src/alternate-links.css
 !src/alternateModel.ts
 !src/alternateReport.ts
 !src/alternates.css
 !src/api.ts
+!src/approval-impact.css
 !src/assets.css
 !src/bookmarkModel.ts
 !src/bookmarks.css
@@ -530,6 +534,7 @@
 !src/storylineBoard.ts
 !src/storylines.css
 !src/style.css
+!src/suggestions.css
 !src/tabPages.ts
 !src/take-desk.css
 !src/take-player.css
@@ -679,6 +684,8 @@
 !tests/storyboardAssets.spec.ts
 !tests/storylines.test.mjs
 !tests/structure.spec.ts
+!tests/suggestionSync.spec.ts
+!tests/suggestions.spec.ts
 !tests/tabPages.test.mjs
 !tests/takePlayer.test.mjs
 !tests/team.spec.ts

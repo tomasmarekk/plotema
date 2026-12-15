@@ -162,6 +162,24 @@ export function useWorkspace(
   const applyAlternates = (revision: number, picks: AlternatePick[]) =>
     applyRevision("alternateApply", revision, { picks })
   const applyPaste = (revision: number, data: PasteInsert) => applyRevision("pasteApply", revision, data)
+  const acceptSuggestion = (revision: number, data: Record<string, unknown>) =>
+    applyRevision("reviewUpdate", revision, data)
+
+  // A review can outlive the revision on screen. Reload only an unchanged
+  // workspace, even if an autosave or a keystroke arrives during the fetch.
+  async function loadLatest() {
+    const start = current.current
+    if (pending.current || dirty.current) throw { code: "staleEdit" }
+    const next = await call<Project>("get", { id: start.project.id })
+    if (pending.current || dirty.current || start !== current.current) throw { code: "staleEdit" }
+    if (next.revision <= start.project.revision) return
+    past.current = []
+    future.current = []
+    last.current.key = ""
+    current.current = localEdit(next)
+    render(current.current)
+    setError(null)
+  }
 
   async function applyRevision(
     action:
@@ -174,7 +192,8 @@ export function useWorkspace(
       | "cutSave"
       | "cutInsertApply"
       | "rangeApply"
-      | "castMergeApply",
+      | "castMergeApply"
+      | "reviewUpdate",
     revision: number,
     data: Record<string, unknown>,
   ) {
@@ -185,7 +204,11 @@ export function useWorkspace(
     setState("saving")
     pending.current = (async () => {
       try {
-        const saved = await call<Project>(action, { id: head.id, revision, ...data })
+        const payload = { id: head.id, revision, ...data }
+        const saved =
+          action === "reviewUpdate"
+            ? (await call<{ project: Project }>(action, payload)).project
+            : await call<Project>(action, payload)
         if ((action === "recordingAudioLink" || action === "cutSave") && saved.revision === revision)
           return head
         past.current = [...past.current.slice(-79), head]
@@ -259,6 +282,8 @@ export function useWorkspace(
     applyOrder,
     applyAlternates,
     applyPaste,
+    acceptSuggestion,
+    loadLatest,
     restoreText,
     undo,
     canUndo: !!past.current.length,

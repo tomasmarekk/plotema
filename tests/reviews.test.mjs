@@ -10,6 +10,10 @@ import {
   reviewIndex,
   anchorInput,
   quote,
+  proposedText,
+  suggestionProblem,
+  revisedAnchor,
+  samePassage,
   snapshot,
   sceneAnchor,
 } from "../src/reviewModel.ts"
@@ -105,6 +109,29 @@ test("a unique quote follows surrounding edits on the same line, ambiguous match
     assert.equal(row.jump.targetId, "b")
   }
 })
+test("only proposals follow the same character through a rename and check the type and destination", () => {
+  const { p, discussion } = fixture()
+  const suggestion = { status: "pending", text: "Cut" }
+  const edit = { ...discussion, suggestion }
+  const choice = {
+    ...discussion,
+    suggestion,
+    anchor: snapshot(p, { kind: "choice", sceneId: "first", targetId: "b" }),
+  }
+  const changed = () => reviewIndex(p, [edit, choice, discussion]).map((item) => item.changed)
+  assert.deepEqual(changed(), [false, false, false])
+  p.characters[0].name = "Vera"
+  assert.deepEqual(changed(), [false, false, true])
+  p.characters.push({ id: "other", name: "Jules" })
+  p.scenes[0].blocks[0].speaker = "other"
+  p.scenes[0].choices[0].target = "first"
+  assert.deepEqual(changed(), [true, true, false])
+  p.scenes[0].blocks[0].speaker = "s"
+  p.scenes[0].blocks[0].kind = "action"
+  assert.deepEqual(changed(), [true, true, true])
+  const legacy = { ...edit, anchor: { ...edit.anchor, speakerId: undefined, blockKind: undefined } }
+  assert.equal(reviewIndex(p, [legacy])[0].changed, true)
+})
 test("a speaker edit is flagged even if the spoken words are identical", () => {
   const { p, discussion } = fixture()
   p.characters[0].name = "Vera"
@@ -143,4 +170,129 @@ test("display names and notes enforce the server's UTF-8 limits", () => {
   assert.ok(!validReviewText("bad\x00body"))
   assert.ok(validReviewText("x\ny"))
   assert.ok(!validReviewText("  "))
+})
+
+test("suggestions replace only the chosen UTF-16 range and preserve every authored space", () => {
+  const { anchor } = fixture()
+  const second = { ...anchor, text: "📽️ Camera\r\n🎥 Camera", start: 15, end: 21 }
+  assert.equal(quote(second), "Camera")
+  assert.equal(proposedText(second, "  🪐\n水  "), "📽️ Camera\r\n🎥   🪐\n水  ")
+  assert.equal(suggestionProblem(second, "  🪐\n水  "), undefined)
+  assert.equal(suggestionProblem(second, ""), undefined)
+  assert.equal(proposedText(second, ""), "📽️ Camera\r\n🎥 ")
+  assert.equal(proposedText(second, "\t"), "📽️ Camera\r\n🎥 \t")
+  assert.equal(suggestionProblem(second, "Camera"), "sgInvalid")
+  const lastWord = { ...anchor, text: "   Camera \r\n" }
+  for (const text of ["", "  ", "\n\t"]) assert.equal(suggestionProblem(lastWord, text), "sgInvalid")
+})
+
+test("whole paragraphs and choice labels require changed, nonblank text within byte limits", () => {
+  const { p, anchor } = fixture()
+  const scene = snapshot(p, sceneAnchor("first"))
+  assert.equal(suggestionProblem(scene, "Another entrance"), "sgInvalid")
+  for (const kind of ["block", "choice"]) {
+    const whole = snapshot(p, { kind, targetId: "b", sceneId: "first" })
+    assert.equal(proposedText(whole, "Start again"), "Start again")
+    for (const text of [whole.text, "", " \r\n", "a\x00b", "bad\uD800", "\uDC00"]) {
+      assert.equal(suggestionProblem(whole, text), "sgInvalid")
+    }
+    const max = "🌒".repeat(16384)
+    assert.equal(suggestionProblem(whole, max), undefined)
+    assert.equal(suggestionProblem(whole, max + "!"), "sgLong")
+  }
+  const full = { ...anchor, text: "é".repeat(131072), start: 0, end: 1 }
+  assert.equal(suggestionProblem(full, "ě"), undefined)
+  assert.equal(suggestionProblem(full, "水"), "sgLong")
+})
+
+test("a stale suggestion can be proposed again only on its unique quote in the current paragraph", () => {
+  const { p, discussion, anchor } = fixture()
+  const pending = { ...discussion, suggestion: { text: "Lens", status: "pending" } }
+  const line = p.scenes[0].blocks.pop()
+  p.scenes[1].blocks.push(line)
+  p.revision++
+  const item = () => reviewIndex(p, [pending])[0]
+  assert.equal(samePassage(anchor, item().current), true)
+  assert.equal(item().moved, true)
+  line.text = "📽️ 🎥 Camera one"
+  assert.equal(samePassage(anchor, item().current), false)
+  const revised = revisedAnchor(item())
+  assert.deepEqual(anchorInput(revised), { ...target, sceneId: "next", start: 7, end: 13, revision: 8 })
+  assert.equal(quote(revised), "Camera")
+  assert.equal(proposedText(revised, "Lens"), "📽️ 🎥 Lens one")
+  assert.equal(quote(anchor), "Camera")
+  for (const text of ["Camera or Camera?", "The lens"]) {
+    line.text = text
+    assert.equal(revisedAnchor(item()), undefined)
+  }
+  p.scenes[1].blocks = []
+  assert.equal(revisedAnchor(item()), undefined)
+})
+
+test("an accepted quote follows its replacement, while an undo or a new speaker counts as changed", () => {
+  const { p, discussion, anchor } = fixture()
+  const accepted = {
+    ...discussion,
+    resolved: true,
+    suggestion: { text: "🌕", status: "accepted", revision: 8 },
+  }
+  const item = () => reviewIndex(p, [accepted])[0]
+  p.revision = 8
+  p.scenes[0].blocks[0].text = "🎥 🌕 one"
+  assert.equal(item().changed, false)
+  assert.deepEqual(item().jump, { ...target, end: 5 })
+  p.characters[0].name = "Vera"
+  assert.equal(item().changed, false)
+  p.characters.push({ id: "replacement", name: "Jules" })
+  p.scenes[0].blocks[0].speaker = "replacement"
+  assert.equal(item().changed, true)
+  p.scenes[0].blocks[0].speaker = "s"
+  p.characters[0].name = "Jules"
+  p.revision = 9
+  p.scenes[0].blocks[0].text = anchor.text
+  const reverted = item()
+  assert.equal(reverted.changed, true)
+  assert.equal(reverted.thread.resolved, true)
+  assert.equal(reverted.thread.suggestion.revision, 8)
+  assert.equal(
+    matchingNotes([reverted], { status: "noteResolved", scope: "edited", query: "" }, "", "").length,
+    1,
+  )
+})
+
+test("an accepted deletion can jump to the cut without suggesting a whole-line edit", () => {
+  const { p, discussion } = fixture()
+  p.revision = 8
+  p.scenes[0].blocks[0].text = "🎥  one"
+  const [cut] = reviewIndex(p, [
+    { ...discussion, resolved: true, suggestion: { text: "", status: "accepted", revision: 8 } },
+  ])
+  assert.equal(cut.changed, false)
+  assert.deepEqual(cut.jump, { ...target, end: target.start })
+  assert.equal(revisedAnchor(cut), undefined)
+})
+
+test("proposal search includes replacement text and combines suggestion scope with decision status", () => {
+  const { p, discussion } = fixture()
+  p.revision = 9
+  const items = reviewIndex(p, [
+    discussion,
+    { ...discussion, id: 2, suggestion: { text: "Wide angle", status: "pending" } },
+    { ...discussion, id: 3, suggestion: { text: "", status: "pending" } },
+    { ...discussion, id: 4, resolved: true, suggestion: { text: "Telephoto", status: "declined" } },
+    {
+      ...discussion,
+      id: 5,
+      resolved: true,
+      suggestion: { text: "Fish-eye", status: "accepted", revision: 8 },
+    },
+  ])
+  const find = (status, query = "", scope = "sgSuggestions") =>
+    matchingNotes(items, { status, scope, query }, "first", "").map((i) => i.thread.id)
+  assert.deepEqual(find("noteOpen"), [2, 3])
+  assert.deepEqual(find("noteResolved"), [4, 5])
+  assert.deepEqual(find("all", " wIdE ANgLe "), [2])
+  assert.deepEqual(find("noteResolved", "tELEpHoTo", "all"), [4])
+  assert.deepEqual(find("all", "fish", "edited"), [5])
+  assert.deepEqual(find("all", "", "edited"), [5])
 })

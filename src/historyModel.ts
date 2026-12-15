@@ -9,6 +9,7 @@ export const operations = {
   restore: "revRestored",
   recording: "revRecorded",
   restoreText: "revRecovered",
+  suggestion: "sgApplied",
   archive: "revArchived",
   unarchive: "revReopened",
   unknown: "revUnknown",

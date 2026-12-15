@@ -457,20 +457,6 @@
 .rev-event button {
   margin-inline-start: auto;
 }
-.rev-approvals {
-  margin-top: 17px;
-  padding: 12px 14px;
-  border-left: 2px solid var(--warning);
-  background: color-mix(in srgb, var(--warning) 5%, transparent);
-  font-size: 12px;
-}
-.rev-approvals svg {
-  color: var(--warning);
-}
-.rev-approvals p {
-  color: var(--secondary-text);
-  margin-top: 5px;
-}
 .rev-delta {
   color: var(--foreground);
 }

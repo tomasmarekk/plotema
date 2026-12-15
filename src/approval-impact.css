@@ -1,0 +1,27 @@
+.rev-approvals {
+  margin-top: 17px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 5%, transparent);
+  font-size: 12px;
+}
+.rev-approvals svg {
+  color: var(--warning);
+}
+.rev-approvals p {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  overflow-wrap: anywhere;
+  color: var(--secondary-text);
+  margin-top: 5px;
+}
+.rev-approvals p span {
+  padding: 2px 0;
+}
+.rev-approvals p span:first-child {
+  flex: 1 0 100%;
+  color: var(--foreground);
+  font-weight: 550;
+}

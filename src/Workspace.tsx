@@ -256,6 +256,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applyRange,
     applyCast,
     applyAlternates,
+    acceptSuggestion,
+    loadLatest,
     applyPaste,
     applyOrder,
     applyMerge,
@@ -977,6 +979,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     visible: notesOpen,
     navigate: showPassage,
     reveal: revealNotes,
+    acceptSuggestion,
+    loadLatest,
     flush,
   })
   function comment() {

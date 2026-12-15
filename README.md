@@ -198,6 +198,27 @@ Open **Dialogue** and use **Production fields** to add up to 32 project columns.
 
 Filters and hidden columns are display preferences. Anyone with project editing access can still open the full script. A shared view includes its search terms and filter values.
 
+## Translating a project
+
+Open **Localization** from **Go to** (Ctrl+G). Choose the target language independently of the interface language. The first translation or glossary entry saves the language in the project. Each nonempty script paragraph, choice caption, objective title and journal entry has its own identity, even when two rows have the same wording.
+
+1. Filter by speaker, type or status, or search for a scene, phrase or ID. Select a row to see the source and edit its translation. Scroll down in the editor for neighboring lines, incoming choices, speaker and listener details, direction, timing, recordings and linked images when available. Ctrl+Enter moves to the next matching entry from the text field. Add Shift to go back.
+2. Open **Glossary** to set preferred translations for names and recurring terms. You can preserve the original spelling, match case and add up to twelve accepted alternatives and a usage note per term. Use **Show matching entries** beside a term to see where it occurs. **Insert preferred term** adds the preferred form at the cursor.
+3. In **Quality checks**, optionally set character limits for dialogue and choices and a reading speed limit for timed dialogue. These limits apply while the view is open. Check **Missing** separately from **Issues**. Warnings about terminology, inconsistent final wording, length and reading speed call for judgment. Missing or extra placeholders and changes to the order of unnumbered format codes block approval here. If the check is incomplete, narrow the list and choose **Translation actions → Check selection**.
+4. Use **Include a saved revision** in **Quality checks** to compare earlier wording with the current row. **Reuse translations** proposes drafts for empty entries with one unambiguous final translation for the same source, language and context. For example, choices must lead to the same destination. Dialogue must match the speaker, listener, cue and direction. Review the proposed changes and exclude any you want to handle by hand.
+5. Check rows across pages to limit a batch. Without checked rows, **Reuse translations**, **Change status** and **Export XLIFF** use all matches. Undo reverses a batch in one step. Editing approved wording returns it to draft. Changes to source text or delivery context can return final translations to review.
+6. **Translation actions → Export issues CSV** includes source and target wording, context, IDs, missing translations and check results for the selected or filtered rows. This report can include unpublished objectives and journal entries. Review it before sharing.
+
+### Exchange translations with a localization team
+
+1. Open **Localization**, choose a target language and select the rows you want to send. With no selection, the export follows the current filters. **Export XLIFF** shows the unit count. Enter the actual source language, which must differ from the target.
+2. Check what will leave the project. Each unit contains source text, the existing target translation if present and stable IDs. Unpublished objectives and their journal entries stay out unless you explicitly include them. **Include context notes** can add scene and objective titles, speakers, listeners, cues, direction and choice destinations. Leave it off when sharing the wording alone. Author notes, internal stage names, branch rules and media are excluded.
+3. Send the UTF-8 `.xlf` file to the translator. Use the plain-text [XLIFF 2.0](https://docs.oasis-open.org/xliff/xliff-core/v2.0/os/xliff-core-v2.0-os.html) format. Keep the file, unit and segment IDs, language tags, source text and single segment per unit intact. Edit only `<target>`. Avoid resegmentation, inline markup and embedded resources. Split large jobs into smaller selections to keep each file under 8 MiB. A single target may contain up to 65,536 UTF-8 bytes.
+4. Choose **Import XLIFF** for the same project and target language. Preview checks every unit in the file, including those outside the current filter. New translations are selected automatically. Review each replacement against its current translation before selecting it. Blank, unchanged, unmatched and stale units are skipped. A changed speaker, listener, cue, direction or choice destination can make a translation stale even when the words match.
+5. Choose **Import drafts**. Incoming translations start as drafts, including any marked final by a translation tool. Review them before approving. To revise a stale unit, export its current text and context again.
+
+The file ID identifies a project and language pair. Unit IDs distinguish script paragraphs, choice captions, objective titles and journal entries. Segment IDs fingerprint the source and context. These checks detect accidental mismatches. Exchange files through a trusted channel because the fingerprints do not authenticate the sender.
+
 ## Organizing a long script
 
 In **Structure**, choose **New group** to create an act, chapter, episode, sequence, quest, conversation or folder. Choose its parent and use **Group existing items** to wrap a contiguous range. A group can contain empty groups while you plan. **Ungroup** keeps every child in place.

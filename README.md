@@ -59,6 +59,19 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Emphasizing words
+
+In **Script**, select words in an action, dialogue, parenthetical or transition. Use **Ctrl+B** for bold, **Ctrl+I** for italics or **Ctrl+U** for underline. Use Command on macOS. Combine styles or choose **Clear formatting** to remove all three from the selection. In a narrow window, open **Text formatting** in the script toolbar.
+
+- To write in a style, toggle it at the caret and type. Toggle again to stop. After you move the caret, new letters inherit the styles on both sides.
+- Formatting stays with the words when you split a paragraph or move a passage. Copying part of a formatted paragraph between script fields can also keep its emphasis when the clipboard allows Plotema data. Other applications receive plain text.
+- **Line history** shows earlier emphasis. **Restore wording** restores the words and their formatting together. Check both versions before resolving a conflict on a styled line.
+- A change in emphasis alone keeps translation approvals and recording status. Add a direction if you need a different delivery. Source-language performer sheets show emphasis on dialogue and cues. Translations, CSV files and runtime dialogue use plain text.
+
+Preview the result with **Ctrl+P**. PDF, Fountain and FDX carry inline emphasis in script paragraphs. Title fields, scene headings and speaker names use their own layout. FDX exchange covers bold, italic and underline. Check other styles in the original file.
+
+In Fountain, `*quiet*`, `**now**` and `_here_` mark italic, bold and underlined words on a single line. Spaces at the edges of a styled phrase lose their formatting. When an asterisk after a slash would open a `/*` comment, the exporter drops the conflicting pair of markers to preserve the words. Keep a project backup for exact formatting.
+
 ## Writing two voices at once
 
 In **Script**, write two consecutive speeches for different characters. Put the caret in the first speech and choose **Pair with next speaker** from its paragraph menu or the two-column toolbar button. You can also use **Ctrl+Alt+D** or **⌘D** in the Mac desktop app. On a keyboard that reserves the shortcut, use the button.
@@ -631,7 +644,7 @@ See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration
 | `.plotema` | Current project including the media it references. Use this to transfer work between machines. |
 | JSON | Project data, stable internal IDs, editorial notes and media references. The media bytes stay in the workspace. |
 | PDF | Selected pages with embedded fonts, scene bookmarks and the chosen title details. |
-| Fountain and FDX | Linear screenplay exchange with title details, scene numbers, dual dialogue and manual breaks. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
+| Fountain and FDX | Linear screenplay exchange with title details, scene numbers, inline emphasis, dual dialogue and manual breaks. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
 | CSV | Production data, cast reports or a translation batch. Review returned translations against source IDs and context before applying. |
 | Actor brief | A text file containing the selected public fields and the character's own dialogue. Check the preview for story spoilers. |
 
@@ -655,7 +668,8 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Ctrl+Alt+B | Bookmark the current location or edit its bookmark |
 | Ctrl+D in Go to | Bookmark the highlighted result or edit its bookmark |
 | Ctrl+K or Ctrl+F / Ctrl+H | Search the project / preview replacements |
-| Ctrl+B / Ctrl+J | Toggle the outline / bottom panel |
+| Ctrl+B / Ctrl+I / Ctrl+U in a script paragraph | Toggle bold / italic / underline |
+| Ctrl+B outside a script paragraph / Ctrl+J | Toggle the outline / bottom panel |
 | Arrow keys / Home / End | Navigate outline rows while a row has focus |
 | Alt+Up / Alt+Down | Move the focused scene or group among its siblings |
 | Ctrl+Alt+T | Tag a selected passage or open the scene breakdown |

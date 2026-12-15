@@ -298,6 +298,7 @@ impl Script {
         }
         self.lines += 1;
         self.scene()?.blocks.push(Block {
+            dual_with: None,
             id: id(),
             kind,
             speaker: speaker.to_owned(),

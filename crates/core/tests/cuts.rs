@@ -60,6 +60,45 @@ fn get() -> Value {
 }
 
 #[test]
+fn duplicated_dual_dialogue_uses_only_the_new_paragraph_ids() {
+    for library in [false, true] {
+        for both in [false, true] {
+            let mut db = Store::open(":memory:").unwrap();
+            let mut p = script();
+            p["scenes"][0]["blocks"][3]["dualWith"] = json!("b1");
+            call(&mut db, "save", json!({"project":p}));
+            let ids = if both {
+                json!(["b1", "c1", "d1"])
+            } else {
+                json!(["c1", "d1"])
+            };
+            let after = if library {
+                let mut capture = save(false);
+                capture["blockIds"] = ids;
+                call(&mut db, "cutSave", capture);
+                call(&mut db, "cutInsertApply", insert(1))
+            } else {
+                call(
+                    &mut db,
+                    "rangeApply",
+                    json!({"id":"p","revision":1,"sceneId":"s",
+                    "blockIds":ids,"action":"duplicate","destination":{"sceneId":"s"},"acknowledge":true}),
+                )
+            };
+            let blocks = after["scenes"][0]["blocks"].as_array().unwrap();
+            assert_eq!(blocks[3]["dualWith"], "b1");
+            let copy = blocks.last().unwrap();
+            if both {
+                assert_ne!(blocks[4]["id"], "b1");
+                assert_eq!(copy["dualWith"], blocks[4]["id"]);
+            } else {
+                assert!(copy.get("dualWith").is_none());
+            }
+        }
+    }
+}
+
+#[test]
 fn copy_indexes_full_source_and_historical_exports_with_no_script_write() {
     let path = tempfile::tempdir().unwrap();
     let file = path.path().join("cuts.db");

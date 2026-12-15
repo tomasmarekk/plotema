@@ -360,7 +360,6 @@ pub(super) fn prepare(
         if options.mode == Mode::Copy {
             impact.dropped_audio +=
                 usize::from(b.timing.as_ref().is_some_and(|t| t.audio_id.is_some()));
-            duplicate(b);
             continue;
         }
         if scene.status.label() != dest.status.label() {
@@ -377,6 +376,9 @@ pub(super) fn prepare(
         if changed || unlinked {
             preview.affected_ids.push(b.id.clone());
         }
+    }
+    if options.mode == Mode::Copy {
+        duplicate(&mut inserted);
     }
     let boundary = previous != cue(inserted.last());
     if !preview.can_apply {

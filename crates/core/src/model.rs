@@ -242,6 +242,8 @@ pub struct Block {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page_break_before: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dual_with: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<LineMeta>,
@@ -285,7 +287,7 @@ pub struct Character {
     pub profile: Option<Profile>,
 }
 
-pub(super) fn check_id<'a>(ids: &mut HashSet<&'a str>, id: &'a str) -> Result<()> {
+fn valid_id(id: &str) -> Result<()> {
     if id.is_empty()
         || id.len() > MAX_ID_BYTES
         || !id
@@ -294,6 +296,11 @@ pub(super) fn check_id<'a>(ids: &mut HashSet<&'a str>, id: &'a str) -> Result<()
     {
         return Err(Invalid("Invalid ID"));
     }
+    Ok(())
+}
+
+pub(super) fn check_id<'a>(ids: &mut HashSet<&'a str>, id: &'a str) -> Result<()> {
+    valid_id(id)?;
     if !ids.insert(id) {
         return Err(Invalid("Duplicate ID"));
     }
@@ -444,6 +451,12 @@ impl Project {
         for scene in &self.scenes {
             for block in &scene.blocks {
                 check_id(&mut lines, &block.id)?;
+                if let Some(left) = &block.dual_with {
+                    valid_id(left)?;
+                    if left == &block.id {
+                        return Err(Invalid("A dialogue cannot be paired with itself"));
+                    }
+                }
                 if !block.speaker.is_empty() && !speakers.contains(block.speaker.as_str()) {
                     return Err(Invalid("Unknown character"));
                 }

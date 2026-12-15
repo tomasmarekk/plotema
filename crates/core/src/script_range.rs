@@ -211,9 +211,7 @@ impl Request {
             }
             Action::Duplicate => {
                 let mut blocks = project.scenes[source].blocks[range].to_vec();
-                for block in &mut blocks {
-                    duplicate(block);
-                }
+                duplicate(&mut blocks);
                 project.scenes[target].blocks.splice(index..index, blocks);
             }
         }
@@ -236,8 +234,22 @@ impl Request {
     }
 }
 
-pub(crate) fn duplicate(block: &mut Block) {
-    block.id = Uuid::new_v4().to_string();
+// Allocate all identities first. A copied right speech must never reach back
+// into the original script when its left partner was outside the selection.
+pub(crate) fn duplicate(blocks: &mut [Block]) {
+    let mut ids = HashMap::new();
+    for block in &mut *blocks {
+        let next = Uuid::new_v4().to_string();
+        let old = std::mem::replace(&mut block.id, next.clone());
+        ids.insert(old, next);
+    }
+    for block in blocks {
+        block.dual_with = block.dual_with.as_ref().and_then(|id| ids.get(id).cloned());
+        draft(block);
+    }
+}
+
+fn draft(block: &mut Block) {
     let meta = block.meta.get_or_insert_default();
     meta.assignee = None;
     meta.status = Some(Status::Draft);

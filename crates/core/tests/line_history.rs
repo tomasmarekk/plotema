@@ -58,6 +58,34 @@ fn revisions(items: &Value) -> Vec<i64> {
 }
 
 #[test]
+fn dual_dialogue_tracks_both_sides_and_pauses_when_an_action_intervenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = save(&mut db, project());
+    for invalid in ["", "next", "invalid pointer"] {
+        p["scenes"][0]["blocks"][2]["dualWith"] = json!(invalid);
+        reject(&mut db, "save", json!({"project":p}), "invalid");
+    }
+    p["scenes"][0]["blocks"][2]["dualWith"] = json!("hello");
+    p = save(&mut db, p);
+    assert_eq!(p["scenes"][0]["blocks"][1]["meta"]["voice"], "recorded");
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().insert(
+        2,
+        json!({"id":"pause","kind":"action","speaker":"","text":"A pause."}),
+    );
+    p = save(&mut db, p);
+    assert_eq!(p["scenes"][0]["blocks"][3]["dualWith"], "hello");
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(2);
+    save(&mut db, p);
+    for id in ["hello", "cue", "next"] {
+        let history = events(&mut db, id, 4);
+        assert_eq!(revisions(&history), [4, 3, 2, 1]);
+        for entry in &history["entries"].as_array().unwrap()[..3] {
+            assert_eq!(entry["changes"], json!(["production"]));
+        }
+    }
+}
+
+#[test]
 fn same_id_survives_splits_deletions_reappearances_and_whole_project_restore() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = save(&mut db, project());

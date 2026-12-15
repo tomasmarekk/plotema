@@ -44,6 +44,7 @@ pub(super) struct Line<'a> {
     speaker: &'a str,
     listener: &'a str,
     cue: &'a str,
+    partner: Option<&'a str>,
 }
 
 impl<'a> Line<'a> {
@@ -162,6 +163,7 @@ fn collect<'a>(project: &'a Project, filter: Option<&str>) -> Index<'a> {
     let name = |s: &str| names.get(s).copied().unwrap_or_default();
     let mut result = Index::new();
     for scene in &project.scenes {
+        let partners = crate::screenplay::partners(scene);
         for (index, b) in scene.blocks.iter().enumerate() {
             if filter.is_some_and(|id| id != b.id) {
                 continue;
@@ -183,6 +185,7 @@ fn collect<'a>(project: &'a Project, filter: Option<&str>) -> Index<'a> {
                     content: Content::Block(b),
                     speaker: name(&b.speaker),
                     listener: name(listener),
+                    partner: partners.get(index).copied().flatten(),
                     cue: if b.kind == Kind::Dialogue { cue } else { "" },
                 },
             );
@@ -202,6 +205,7 @@ fn collect<'a>(project: &'a Project, filter: Option<&str>) -> Index<'a> {
                     content: Content::Choice(c),
                     speaker: "",
                     listener: "",
+                    partner: None,
                     cue: "",
                 },
             );
@@ -303,6 +307,9 @@ pub(super) fn delta<'a>(
         || a.scene.production_number != b.scene.production_number
         || a.scene.omitted != b.scene.omitted
         || a.scene.page_break_before != b.scene.page_break_before
+        || a.partner != b.partner
+        || a.block().and_then(|b| b.dual_with.as_ref())
+            != b.block().and_then(|b| b.dual_with.as_ref())
         || a.block().is_some_and(|b| b.page_break_before)
             != b.block().is_some_and(|b| b.page_break_before)
     {

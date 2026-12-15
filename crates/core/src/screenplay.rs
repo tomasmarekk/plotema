@@ -3,7 +3,7 @@
 use crate::{
     Error::Invalid,
     Result,
-    model::{Kind, Project, Scene},
+    model::{Block, Kind, Project, Scene},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -143,4 +143,89 @@ pub(crate) fn parenthetical(text: &str) -> String {
     } else {
         format!("({text})")
     }
+}
+
+/// One speaker's uninterrupted paragraphs, or a single non-speech block.
+/// The first dialogue on the right remembers the last dialogue on the left.
+/// Cutting one side makes the reference dormant until those same lines meet
+/// again. Never promote the next speaker to replace a missing partner.
+pub(crate) struct Speech<'a> {
+    pub(crate) range: std::ops::Range<usize>,
+    pub(crate) speaker: &'a str,
+    pub(crate) first: Option<usize>,
+    pub(crate) last: Option<usize>,
+    pub(crate) right: bool,
+}
+
+pub(crate) fn cues(blocks: &[Block]) -> Vec<Option<&str>> {
+    let mut ids = vec![None; blocks.len()];
+    let mut next = None;
+    for (i, b) in blocks.iter().enumerate().rev() {
+        next = match b.kind {
+            Kind::Parenthetical if b.speaker.is_empty() => next.or(Some("")),
+            Kind::Dialogue | Kind::Parenthetical => Some(b.speaker.as_str()),
+            _ => None,
+        };
+        ids[i] = next;
+    }
+    ids
+}
+
+pub(crate) fn runs(scene: &Scene) -> Vec<Speech<'_>> {
+    let blocks = &scene.blocks;
+    let ids = cues(blocks);
+    let mut result: Vec<Speech<'_>> = Vec::new();
+    let mut i = 0;
+    let mut can_start = false;
+    while i < blocks.len() {
+        let start = i;
+        i += 1;
+        if ids[start].is_some() {
+            while i < blocks.len() && ids[i] == ids[start] {
+                i += 1;
+            }
+        }
+        let speaker = ids[start].unwrap_or_default();
+        let mut dialogue = (start..i).filter(|&j| blocks[j].kind == Kind::Dialogue);
+        let first = dialogue.next();
+        let last = dialogue.next_back().or(first);
+        let eligible = !speaker.is_empty()
+            && blocks[start..i]
+                .iter()
+                .any(|b| b.kind == Kind::Dialogue && !b.text.trim().is_empty())
+            && !blocks[start + 1..i].iter().any(|b| b.page_break_before);
+        let right = can_start
+            && eligible
+            && !blocks[start].page_break_before
+            && result.last().and_then(|r| r.last).is_some_and(|left| {
+                first.and_then(|j| blocks[j].dual_with.as_ref()) == Some(&blocks[left].id)
+            });
+        can_start = eligible && !right;
+        result.push(Speech {
+            range: start..i,
+            speaker,
+            first,
+            last,
+            right,
+        });
+    }
+    result
+}
+
+// Keep both columns in line history even though only one stores the anchor.
+// Most scenes have no pairs and need no per-paragraph allocation.
+pub(crate) fn partners(scene: &Scene) -> Vec<Option<&str>> {
+    if !scene.blocks.iter().any(|b| b.dual_with.is_some()) {
+        return Vec::new();
+    }
+    let mut partners = vec![None; scene.blocks.len()];
+    for pair in runs(scene).windows(2).filter(|p| p[1].right) {
+        let (left, right) = (&pair[0], &pair[1]);
+        debug_assert_ne!(left.speaker, right.speaker);
+        if let (Some(a), Some(b)) = (left.last, right.first) {
+            partners[left.range.clone()].fill(Some(scene.blocks[b].id.as_str()));
+            partners[right.range.clone()].fill(Some(scene.blocks[a].id.as_str()));
+        }
+    }
+    partners
 }

@@ -35,13 +35,21 @@ import {
   type eligibleLinks,
 } from "./castCopyModel"
 
-export function Projects({ items, pick }: { items: Summary[]; pick: (p: Summary) => void }) {
+export function Projects({
+  items,
+  pick,
+  title,
+}: {
+  items: Summary[]
+  pick: (p: Summary) => void
+  title?: string
+}) {
   const t = useT(),
     [query, search] = useState("")
   const shown = items.filter((p) => fold(p.title + " " + p.id).includes(fold(query)))
   return (
     <section className="cc-projects">
-      <h3>{t("ccChoose")}</h3>
+      <h3>{title ?? t("ccChoose")}</h3>
       <p>{t(items.length ? "ccHint" : "ccNone")}</p>
       {!!items.length && <WorldSearch label={t("ccSearch")} value={query} update={search} />}
       {!shown.length && !!items.length && <p>{t("noResults")}</p>}

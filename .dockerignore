@@ -451,11 +451,14 @@
 !src/WorkloadTable.tsx
 !src/Workspace.tsx
 !src/World.tsx
+!src/WorldCopyFields.tsx
 !src/WorldInspector.tsx
+!src/WorldLibrary.tsx
 !src/WorldLinks.tsx
 !src/WorldNetwork.tsx
 !src/WorldTable.tsx
 !src/WorldTemplates.tsx
+!src/WorldTransfer.tsx
 !src/WritingAssist.tsx
 !src/WritingVocabulary.tsx
 !src/Xliff.tsx
@@ -664,8 +667,11 @@
 !src/world-network.css
 !src/world-templates.css
 !src/world.css
+!src/worldCopyHistory.ts
+!src/worldCopyModel.ts
 !src/worldGrid.ts
 !src/worldHistory.ts
+!src/worldLibrary.css
 !src/worldModel.ts
 !src/writing-assist.css
 !src/writing-options.css
@@ -835,6 +841,8 @@
 !tests/workspaceChange.test.mjs
 !tests/world.spec.ts
 !tests/world.test.mjs
+!tests/worldCopy.spec.ts
+!tests/worldCopyModel.test.mjs
 !tests/worldHistory.test.mjs
 !tests/writingAssist.spec.ts
 !tests/writingModes.spec.ts

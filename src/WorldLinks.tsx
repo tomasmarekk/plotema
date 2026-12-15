@@ -36,6 +36,7 @@ export type EventLink = {
   count: number
 }
 type Connections = {
+  library: () => void
   objectives: (focus: ObjectiveFocus) => void
   chronology: (link: EventLink) => void
   project: Project

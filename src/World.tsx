@@ -8,6 +8,7 @@ import {
   Ellipsis,
   Globe2,
   ListFilter,
+  LibraryBig,
   Network,
   PanelRight,
   Pencil,
@@ -149,7 +150,7 @@ function TemplateList({
 }
 
 export function World({ initial, remember }: { initial: string; remember: (id: string) => void }) {
-  const { project, change, open } = useWorld()
+  const { project, change, open, library } = useWorld()
   const t = useT(),
     language = useContext(Language)
   const [form, show] = useState<WorldForm>()
@@ -294,6 +295,10 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
               <Plus />
               {t("wtNew")}
             </Button>
+            <Button size="sm" variant="ghost" onPress={library}>
+              <LibraryBig />
+              {t("wlibOpen")}
+            </Button>
           </div>
         ) : (
           <>
@@ -315,6 +320,9 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
                 <Plus />
                 {t("worldNew")}
               </Button>
+              <Icon label={t("wlibOpen")} run={library}>
+                <LibraryBig />
+              </Icon>
               <span className="spacer" />
               <Menu
                 style="world-filter"

@@ -1,11 +1,12 @@
 import { useVisibleRecord } from "./useNavigation"
 import { withoutTarget } from "./worldModel.ts"
-import { WorldReferences } from "./WorldLinks"
+import { WorldReferences, useWorld } from "./WorldLinks"
 import { useState, type PointerEvent } from "react"
 import { Button, Input } from "@heroui/react"
 import {
   ArrowUpRight,
   ChevronDown,
+  LibraryBig,
   MapPin,
   MapPinPlus,
   MapPinned,
@@ -32,6 +33,7 @@ type Props = {
   go: (id: string) => void
 }
 export function Locations({ project, change, selected, select, sceneId, choose, go }: Props) {
+  const { library } = useWorld()
   const t = useT(),
     { locations = [], scenes } = project
   const [dialog, set] = useState<"new" | "rename" | "delete" | "attach">()
@@ -78,9 +80,14 @@ export function Locations({ project, change, selected, select, sceneId, choose, 
           <h2>
             {t("locations")} · {locations.length}
           </h2>
-          <Icon label={t("newLocation")} run={() => set("new")}>
-            <Plus />
-          </Icon>
+          <div className="row">
+            <Icon label={t("wlibOpen")} run={library}>
+              <LibraryBig />
+            </Icon>
+            <Icon label={t("newLocation")} run={() => set("new")}>
+              <Plus />
+            </Icon>
+          </div>
         </div>
         <div className="row search">
           <Search size={14} />

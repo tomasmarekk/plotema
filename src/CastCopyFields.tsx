@@ -132,7 +132,7 @@ function Match({
   )
 }
 
-function FileInfo({ asset }: { asset: Asset }) {
+export function FileInfo({ asset }: { asset: Asset }) {
   const [open, expand] = useState(false)
   return (
     <div className="cc-file">

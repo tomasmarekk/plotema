@@ -24,6 +24,7 @@ import {
   UserRoundPen,
   MessageSquareQuote,
   BookMarked,
+  LibraryBig,
   Bookmark,
   BookmarkPlus,
   Command,
@@ -190,6 +191,7 @@ type Dialog =
   | "newProject"
   | "library"
   | "backupTitle"
+  | "wlibOpen"
   | "wlTitle"
   | "swLayout"
   | "projectAccess"
@@ -236,6 +238,7 @@ const Recordings = lazy(() => import("./Recordings").then((m) => ({ default: m.R
 const SceneTiming = lazy(() => import("./SceneTiming").then((m) => ({ default: m.SceneTiming })))
 const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 const MergeEditor = lazy(() => import("./MergeEditor").then((m) => ({ default: m.MergeEditor })))
+const WorldLibrary = lazy(() => import("./WorldLibrary"))
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
 export function Workspace({ initial, open, settings, managed }: Props) {
   const t = useT()
@@ -281,6 +284,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applyRange,
     applyCast,
     applyCopy,
+    applyWorld,
     applyNames,
     applyPass,
     applyAlternates,
@@ -606,6 +610,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "cnTitle",
         "vpTitle",
         "rsTitle",
+        "wlibOpen",
         "newProject",
         "discard",
         "backupTitle",
@@ -643,6 +648,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           afterSave({ kind: "castNames", id: speaker || person || project.characters[0].id })
         break
       }
+      case "wlibOpen":
+        afterSave("wlibOpen")
+        break
       case "rsTitle":
         afterSave({ kind: "responses" })
         break
@@ -1415,6 +1423,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("storyTests", <ListChecks />),
         item("vpTitle", <MessageSquareQuote />, !project.characters.length),
         item("rsTitle", <Radio />),
+        item("wlibOpen", <LibraryBig />),
         item("wlTitle", <ChartNoAxesColumn />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
@@ -2306,6 +2315,22 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
+      {dialog === "wlibOpen" && (
+        <Suspense fallback={<Spinner />}>
+          <WorldLibrary
+            project={project}
+            username={managed?.user.username}
+            flush={flush}
+            apply={applyWorld}
+            close={close}
+            done={(result) => {
+              if (result.entryIds.length) openTarget("entry", result.entryIds[0])
+              else if (result.locationIds.length) openTarget("location", result.locationIds[0])
+              else openTarget("entry", "")
+            }}
+          />
+        </Suspense>
+      )}
       {dialog === "backupTitle" && <BackupAccess close={close} flush={flush} />}
       {dialog === "library" && <Library active={project} open={open} close={close} />}
       {typeof dialog === "object" && dialog.kind === "outline" && (
@@ -2824,7 +2849,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   )
   return (
     <WorldContext.Provider
-      value={{ project, change, open: openTarget, chronology, objectives: showObjectives }}
+      value={{
+        project,
+        change,
+        open: openTarget,
+        chronology,
+        objectives: showObjectives,
+        library: () => doAction("wlibOpen"),
+      }}
     >
       <AlternateContext.Provider value={{ open: openAlternates, counts: alternates.counts }}>
         {contents}

@@ -8,6 +8,7 @@ import type { ApplyCut, InsertCut } from "./cutModel"
 import type { ApplyRange } from "./passageModel"
 import type { ApplyPass } from "./dialoguePassModel"
 import type { ApplyNames } from "./castNameModel"
+import type { ApplyWorld, Receipt } from "./worldCopyModel"
 import type { ApplyCopy } from "./castCopyModel"
 import type { ApplyCast } from "./castMergeModel"
 import type { Order } from "./cardModel"
@@ -162,6 +163,13 @@ export function useWorkspace(
   const applyRange: ApplyRange = (revision, data) => applyRevision("rangeApply", revision, data)
   const applyPass: ApplyPass = (revision, data) => applyRevision("dialoguePassApply", revision, data)
   const applyNames: ApplyNames = (revision, data) => applyRevision("castNameApply", revision, data)
+  const applyWorld: ApplyWorld = async (revision, data) => {
+    let receipt: Receipt | undefined
+    await applyRevision("worldCopyApply", revision, data, (value) => {
+      receipt = value
+    })
+    return receipt!
+  }
   const applyCopy: ApplyCopy = (revision, data) => applyRevision("castCopyApply", revision, data)
   const applyCast: ApplyCast = (revision, data) => applyRevision("castMergeApply", revision, data)
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
@@ -202,6 +210,7 @@ export function useWorkspace(
       | "cutSave"
       | "cutInsertApply"
       | "rangeApply"
+      | "worldCopyApply"
       | "castCopyApply"
       | "castMergeApply"
       | "castNameApply"
@@ -209,6 +218,7 @@ export function useWorkspace(
       | "reviewUpdate",
     revision: number,
     data: Record<string, unknown>,
+    receive?: (value: Receipt) => void,
   ) {
     const head = await flush()
     if (pending.current || dirty.current || head.revision !== revision || head !== current.current.project)
@@ -218,8 +228,10 @@ export function useWorkspace(
     pending.current = (async () => {
       try {
         const payload = { id: head.id, revision, ...data }
-        const saved =
-          action === "reviewUpdate" || action === "castCopyApply"
+        const result = action === "worldCopyApply" ? await call<Receipt>(action, payload) : undefined
+        const saved = result
+          ? result.project
+          : action === "reviewUpdate" || action === "castCopyApply"
             ? (await call<{ project: Project }>(action, payload)).project
             : await call<Project>(action, payload)
         if ((action === "recordingAudioLink" || action === "cutSave") && saved.revision === revision)
@@ -230,6 +242,7 @@ export function useWorkspace(
         current.current = localEdit(saved)
         render(current.current)
         setError(null)
+        if (result) receive?.(result)
         return saved
       } finally {
         applying.current = false
@@ -293,6 +306,7 @@ export function useWorkspace(
     applyRange,
     applyCast,
     applyCopy,
+    applyWorld,
     applyNames,
     applyPass,
     applyOrder,

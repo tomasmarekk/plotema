@@ -19,6 +19,8 @@ import type {
   Scene,
   Shot,
   TagAnchor,
+  TrackEvent,
+  TrackState,
   WritingKind,
   WorldKind,
   WorldLink,
@@ -67,6 +69,9 @@ const collections: Record<string, Key> = {
   stages: "objStage",
   facts: "knFact",
   knowledge: "storyEvent",
+  worldTracks: "wctTrack",
+  trackStates: "wctState",
+  trackEvents: "wctEvent",
   responses: "rsEvent",
   variants: "rsVariant",
   elements: "beElement",
@@ -93,6 +98,20 @@ const responseLabels: Record<string, Key> = {
   once: "rsOnce",
   lineIds: "rsSource",
   $response: "rsEvent",
+}
+const trackLabels: Record<string, Key> = {
+  entryId: "worldEntry",
+  states: "wctStates",
+  events: "wctEvents",
+  initial: "wctInitial",
+  expected: "wctExpected",
+  next: "wctNext",
+  label: "wctState",
+  link: "worldLinks",
+  assetId: "image",
+  note: "notes",
+  $action: "wctEvent",
+  $track: "wctTrack",
 }
 const arcLabels: Record<string, Key> = {
   initial: "caStart",
@@ -227,6 +246,7 @@ const targets: Record<string, string> = {
   elementId: "elements",
   $objective: "objectives",
   $fact: "facts",
+  $track: "worldTracks",
   $response: "responses",
   recipientId: "characters",
   characterId: "characters",
@@ -321,6 +341,7 @@ function classify(raw: string[]) {
     (area === "characterArcs" && sub === "points") ||
     (area === "objectives" && sub === "stages") ||
     (area === "facts" && sub === "events") ||
+    (area === "worldTracks" && (sub === "states" || sub === "events")) ||
     (area === "responses" && sub === "variants") ||
     (area === "events" && sub === "after") ||
     (area === "entries" && sub === "links") ||
@@ -328,8 +349,9 @@ function classify(raw: string[]) {
     (area === "lineFields" && sub === "options") ||
     (area === "outline" && sub === "children")
   ) {
-    // Story chronology and fact events have separate ID namespaces.
-    collection = area === "facts" ? "knowledge" : sub
+    // Chronology, knowledge, and continuity events have separate ID namespaces.
+    if (area === "worldTracks") collection = sub === "states" ? "trackStates" : "trackEvents"
+    else collection = area === "facts" ? "knowledge" : sub
     depth = 4
     if (area === "templates" && inner === "options") {
       collection = inner
@@ -354,6 +376,13 @@ function version(project: Project, t: Translate) {
   const glossary = byId(project.glossary)
   const writingTerms = byId(project.writingTerms)
   const facts = byId(project.facts)
+  const tracks = byId(project.worldTracks)
+  const trackStates = new Map<string, { state: TrackState; owner: string }>()
+  const trackEvents = new Map<string, { event: TrackEvent; owner: string }>()
+  for (const track of tracks.values()) {
+    for (const state of track.states) trackStates.set(state.id, { state, owner: track.id })
+    for (const event of track.events) trackEvents.set(event.id, { event, owner: track.id })
+  }
   const responses = byId(project.responses)
   const variants = new Map<string, { variant: ResponseVariant; owner: string; index: number }>()
   for (const event of responses.values())
@@ -463,6 +492,16 @@ function version(project: Project, t: Translate) {
   function eventCaption(event: KnowledgeEvent) {
     return join(action(event), anchor(event.blockId))
   }
+  function trackAction(event: Pick<TrackEvent, "expected" | "next">) {
+    const state = (id: string) => trackStates.get(id)?.state.label ?? t("wtUnset")
+    return join(
+      event.expected && t("wctExpected") + " " + state(event.expected),
+      event.next && t("wctNext") + " " + state(event.next),
+    )
+  }
+  function trackCaption(event: TrackEvent) {
+    return join(trackAction(event), anchor(event.blockId))
+  }
   let names: Map<string, string> | undefined
   function prompts() {
     return (names ??= choiceNames(project, t))
@@ -524,6 +563,14 @@ function version(project: Project, t: Translate) {
       }
       case "facts":
         return facts.get(id)?.title
+      case "worldTracks":
+        return tracks.get(id)?.title
+      case "trackStates":
+        return trackStates.get(id)?.state.label
+      case "trackEvents": {
+        const row = trackEvents.get(id)
+        return row && trackCaption(row.event)
+      }
       case "responses":
         return responses.get(id)?.key
       case "variants":
@@ -610,6 +657,24 @@ function version(project: Project, t: Translate) {
         add("entries", e.entryId, () => join(t("beElement"), reference("elements", e.id)))
       for (const tag of tags.values())
         add("elements", tag.elementId, () => join("×" + tag.quantity, clip(passage(tag.anchor)), tag.notes))
+      for (const track of tracks.values()) {
+        const owner = join(t("wctTrack"), track.title)
+        add("entries", track.entryId, () => owner)
+        add("trackStates", track.initial, () => join(owner, t("wctInitial")))
+        for (const state of track.states) {
+          const caption = () => join(owner, state.label)
+          add("worldTracks", track.id, () => state.label)
+          if (state.link) add(kinds[state.link.kind], state.link.target, caption)
+          add("assets", state.assetId, caption)
+        }
+        for (const event of track.events) {
+          const caption = () => join(owner, trackCaption(event))
+          add("worldTracks", track.id, () => trackCaption(event))
+          add("blocks", event.blockId, caption)
+          add("trackStates", event.expected, caption)
+          if (event.next !== event.expected) add("trackStates", event.next, caption)
+        }
+      }
       for (const fact of facts.values()) {
         for (const holder of fact.initial)
           add("characters", holder, () => join(t("knFact"), fact.title, t("knAtStart")))
@@ -728,6 +793,11 @@ function version(project: Project, t: Translate) {
     objectives,
     stages,
     facts,
+    tracks,
+    trackEvents,
+    trackStates,
+    trackAction,
+    trackCaption,
     elements,
     tags,
     passage,
@@ -883,6 +953,7 @@ function label(p: Path, t: Translate, v: Version): string {
     if (sub === "initial") return t("knAtStart")
     if (sub === "events" && !item) return t("knEvents")
   }
+  if (area === "worldTracks" && !whole && Object.hasOwn(trackLabels, key)) return t(trackLabels[key])
   if (area === "storylines" && sub === "beats" && (inner === "payoff" || item === "$payoffs"))
     return t("ctTitle")
   if (area === "titlePage" && Object.hasOwn(titleKeys, key))
@@ -1025,15 +1096,27 @@ function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "bas
       order: scene.index * sceneStride + (pos ? pos.index + 1 : 0),
     }
   }
-  if (area === "facts") {
-    const row = sub === "events" ? v.knowledge.get(item) : undefined
-    const event = row?.event
-    const pos = event?.blockId && v.blocks.get(event.blockId)
-    const fact = v.facts.get(id) ?? (row && v.facts.get(row.owner))
+  if (area === "facts" || area === "worldTracks") {
+    const fact = area === "facts"
+    const known = fact && sub === "events" ? v.knowledge.get(item) : undefined
+    const event = !fact && sub === "events" ? v.trackEvents.get(item) : undefined
+    const state = !fact && sub === "states" ? v.trackStates.get(item) : undefined
+    const block = known?.event.blockId ?? event?.event.blockId
+    const pos = block && v.blocks.get(block)
+    const track = v.tracks.get(event?.owner ?? state?.owner ?? id)
     const current = {
       ...base,
-      title: fact?.title ?? t("knFacts"),
-      subtitle: join(t("knFact"), event && v.eventCaption(event)),
+      title: fact
+        ? (v.facts.get(known?.owner ?? id)?.title ?? t("knFacts"))
+        : (track?.title ?? t("wctTitle")),
+      subtitle: fact
+        ? join(t("knFact"), known && v.eventCaption(known.event))
+        : join(
+            t("wctTrack"),
+            track && v.entries.get(track.entryId)?.name,
+            state?.state.label,
+            event && v.trackCaption(event.event),
+          ),
     }
     if (!pos) return current
     const { scene, index } = pos
@@ -1170,7 +1253,7 @@ function render(
   }
   if (value == null && p.area === "objectives" && p.inner === "trigger") return t("objDraft")
   if (value == null && p.area === "responses" && p.inner === "logic") return t("none")
-  if (p.area === "facts" && p.inner === "blockId") return v.anchor(text(value))
+  if ((p.area === "facts" || p.area === "worldTracks") && p.inner === "blockId") return v.anchor(text(value))
   if (p.area === "scenes" && p.sub === "blocks" && p.inner === "dualWith")
     return value ? v.anchor(text(value)) : t("offValue")
   if (value == null && p.area === "scenes" && p.sub === "blocks" && p.inner === "timing") {
@@ -1204,6 +1287,17 @@ function render(
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (area === "worldTracks") {
+      if (field === "blockId") return v.anchor(text(value))
+      if (field === "assetId") return ref("assets", text(value))
+      if (field === "initial" || field === "expected" || field === "next")
+        return ref("trackStates", text(value))
+      if (field === "$action") return v.trackAction(value as TrackEvent)
+      if (field === "link") {
+        const link = value as NonNullable<TrackState["link"]>
+        return v.linkName(link.kind, link.target)
+      }
+    }
     if (area === "responses") {
       if (field === "policy")
         return t(value === "ordered" ? "rsOrdered" : value === "rotate" ? "rsRotate" : "rsShuffle")
@@ -1297,7 +1391,8 @@ function render(
       return value
     }
     if (Array.isArray(value)) {
-      const ordered = field === "$order" || (area === "facts" && field === "events")
+      const ordered =
+        field === "$order" || ((area === "facts" || area === "worldTracks") && field === "events")
       const start = level === 0 ? Math.max(0, Math.min(focus - 3, value.length - 20)) : 0
       const end = Math.min(start + 20, value.length)
       const rows = value.slice(start, end).map((child, i) => {
@@ -1370,6 +1465,10 @@ function render(
       }
       const description = display(raw, name, level + 1)
       if (!description) continue
+      if (area === "worldTracks" && Object.hasOwn(trackLabels, name)) {
+        rows.push(join(t(trackLabels[name]), description))
+        continue
+      }
       const key =
         area === "responses" && Object.hasOwn(responseLabels, name)
           ? name === "cooldownMs" && field === "variants"
@@ -1449,7 +1548,12 @@ function render(
   if (key !== "$references") return content
   if (area === "responses") return [content, related(area, id, v)].filter(Boolean).join("\n")
   const lines = area === "scenes" && collection === "scenes" ? related(area, id, v) : ""
-  const nested = collection === "choices" || collection === "stages" || collection === "blocks"
+  const nested =
+    collection === "choices" ||
+    collection === "stages" ||
+    collection === "blocks" ||
+    collection === "trackStates" ||
+    collection === "trackEvents"
   const used = v.usage(nested ? collection : area, nested ? item : id)
   return [content, lines, used && t("usage"), used].filter(Boolean).join("\n")
 }
@@ -1462,6 +1566,7 @@ function assetFor(p: Path, value: unknown, v: Version) {
     if (ids.size === 1) return v.assets.get([...ids][0]!)
   }
   if (p.area === "assets" && p.id !== "$order") return v.assets.get(p.id)
+  if (p.area === "worldTracks" && p.sub === "states" && p.key === "assetId") return v.assets.get(text(value))
   if (p.key === "$pins" && p.area === "locations") return v.assets.get(v.locations.get(p.id)?.mapId ?? "")
   if (p.key === "assetIds" && Array.isArray(value) && value.length === 1) return v.assets.get(value[0])
   if (p.key === "mapId" || p.key === "cover" || p.key === "portrait") return v.assets.get(text(value))
@@ -1482,6 +1587,10 @@ export function mergeContext(base: Project, local: Project, latest: Project, t: 
           return v.variants.has(p.item)
         if (p.area === "facts" && p.sub === "events" && p.item && p.item !== "$order")
           return v.knowledge.has(p.item)
+        if (p.area === "worldTracks" && p.item && p.item !== "$order") {
+          if (p.sub === "states") return v.trackStates.has(p.item)
+          if (p.sub === "events") return v.trackEvents.has(p.item)
+        }
         if (p.area === "objectives" && p.sub === "stages" && p.item && p.item !== "$order")
           return v.stages.has(p.item)
         if (p.area === "scenes" && p.item && p.item !== "$order") {

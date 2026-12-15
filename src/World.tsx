@@ -1,3 +1,4 @@
+import { entryTrackCount, trackTargetUses } from "./worldTrackModel"
 import { useVisibleRecord } from "./useNavigation"
 import { useContext, useMemo, useRef, useState, type CSSProperties } from "react"
 import { Button, Spinner } from "@heroui/react"
@@ -9,6 +10,7 @@ import {
   Globe2,
   ListFilter,
   LibraryBig,
+  Waypoints,
   Network,
   PanelRight,
   Pencil,
@@ -150,7 +152,7 @@ function TemplateList({
 }
 
 export function World({ initial, remember }: { initial: string; remember: (id: string) => void }) {
-  const { project, change, open, library } = useWorld()
+  const { project, change, open, library, continuity } = useWorld()
   const t = useT(),
     language = useContext(Language)
   const [form, show] = useState<WorldForm>()
@@ -320,6 +322,9 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
                 <Plus />
                 {t("worldNew")}
               </Button>
+              <Icon label={t("wctTitle")} run={() => continuity()}>
+                <Waypoints />
+              </Icon>
               <Icon label={t("wlibOpen")} run={library}>
                 <LibraryBig />
               </Icon>
@@ -541,24 +546,41 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
       {form && (form.mode === "create" || form.mode === "copy" || form.mode === "rename") && (
         <EntryDialog template={template} mode={form.mode} entry={form.entry} save={saveEntry} close={close} />
       )}
-      {form?.mode === "delete" && form.entry && (
+      {form?.mode === "delete" && form.entry && entryTrackCount(project, form.entry.id) > 0 ? (
         <Popup
           title={t("delete") + " · " + form.entry.name}
-          danger
           close={close}
-          button={t("delete")}
-          submit={() => {
-            change(removeEntry(project, form.entry!.id))
-            pick(rows[index + 1]?.entry.id ?? rows[index - 1]?.entry.id ?? "", false)
-            close()
-          }}
+          button={t("wctTitle")}
+          submit={() => continuity(form.entry!.id)}
         >
-          <p>{t("removeReference")}</p>
-          <small>
-            {t("worldIncoming")} · {refs.get("entry:" + form.entry.id)?.length ?? 0}　{t("worldOutgoing")} ·{" "}
-            {form.entry.links.length}
-          </small>
+          <p>{t("wctProtected")}</p>
         </Popup>
+      ) : (
+        form?.mode === "delete" &&
+        form.entry && (
+          <Popup
+            title={t("delete") + " · " + form.entry.name}
+            danger
+            close={close}
+            button={t("delete")}
+            submit={() => {
+              change(removeEntry(project, form.entry!.id))
+              pick(rows[index + 1]?.entry.id ?? rows[index - 1]?.entry.id ?? "", false)
+              close()
+            }}
+          >
+            <p>{t("removeReference")}</p>
+            {trackTargetUses(project, "entry", form.entry.id) > 0 && (
+              <small>
+                {t("wctStates")} · {trackTargetUses(project, "entry", form.entry.id)}
+              </small>
+            )}
+            <small>
+              {t("worldIncoming")} · {refs.get("entry:" + form.entry.id)?.length ?? 0}　{t("worldOutgoing")} ·{" "}
+              {form.entry.links.length}
+            </small>
+          </Popup>
+        )
       )}
       {form?.mode === "link" && <WorldLinkDialog source={form.source} edge={form.edge} close={close} />}
     </section>

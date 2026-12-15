@@ -1,5 +1,6 @@
 import { detachObjectiveTarget } from "./objectiveModel.ts"
 import { detachEventTarget } from "./chronologyModel.ts"
+import { detachTrackAsset, detachTrackTarget, entryTrackCount } from "./worldTrackModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { Project, WorldTemplate, WorldEntry, WorldLink, WorldKind, WorldField, Scene } from "./model"
 import { validTitle } from "./outline.ts"
@@ -184,6 +185,7 @@ export function blankEntry(id: string, templateId: string, name: string): WorldE
 }
 export function withoutTarget(project: Project, kind: WorldKind, id: string): Project {
   project = detachEventTarget(detachObjectiveTarget(project, kind, id), kind, id)
+  project = detachTrackTarget(project, kind, id)
   const w = project.world
   if (!w) return project
   let changed = false
@@ -196,6 +198,7 @@ export function withoutTarget(project: Project, kind: WorldKind, id: string): Pr
   return changed ? { ...project, world: { ...w, entries } } : project
 }
 export function withoutWorldAsset(project: Project, id: string): Project {
+  project = detachTrackAsset(project, id)
   const w = project.world
   if (!w) return project
   const entries = w.entries.map((e) =>
@@ -206,7 +209,7 @@ export function withoutWorldAsset(project: Project, id: string): Project {
   return { ...project, world: { ...w, entries } }
 }
 export function removeEntry(project: Project, id: string): Project {
-  if (!project.world?.entries.some((e) => e.id === id)) return project
+  if (!project.world?.entries.some((e) => e.id === id) || entryTrackCount(project, id)) return project
   const next = withoutTarget(project, "entry", id)
   const w = next.world!
   const result = { ...next, world: { ...w, entries: w.entries.filter((e) => e.id !== id) } }

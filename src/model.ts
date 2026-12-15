@@ -1,6 +1,7 @@
 import type { Translate } from "./i18n"
 import { matchesEntry, withoutTarget } from "./worldModel.ts"
 import { detachFactBlocks } from "./knowledgeModel.ts"
+import { detachTrackBlocks } from "./worldTrackModel.ts"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
 import {
   canAddScene,
@@ -91,6 +92,28 @@ export interface Fact {
   notes: string
   initial: string[]
   events: KnowledgeEvent[]
+}
+export interface TrackState {
+  id: string
+  label: string
+  link?: { kind: "entry" | "location" | "character"; target: string }
+  assetId?: string
+}
+export interface TrackEvent {
+  id: string
+  blockId?: string
+  expected?: string
+  next?: string
+  note: string
+}
+export interface WorldTrack {
+  id: string
+  entryId: string
+  title: string
+  notes: string
+  initial: string
+  states: TrackState[]
+  events: TrackEvent[]
 }
 export interface StoryEvent {
   id: string
@@ -401,6 +424,7 @@ export interface Project extends Summary {
   titlePage?: TitlePage
   lineFields?: LineField[]
   world?: World
+  worldTracks?: WorldTrack[]
   variables?: Variable[]
   responses?: ResponseEvent[]
   outline?: OutlineItem[]
@@ -579,9 +603,12 @@ export function sceneDependents(project: Project, id: string) {
 }
 export function removeScene(project: Project, id: string) {
   if (project.scenes.length === 1 || sceneDependents(project, id).length) return project
-  if (project.facts?.length) {
+  if (project.facts?.length || project.worldTracks?.length) {
     const scene = project.scenes.find((s) => s.id === id)
-    if (scene) project = detachFactBlocks(project, new Set(scene.blocks.map((b) => b.id)))
+    if (scene) {
+      const ids = new Set(scene.blocks.map((b) => b.id))
+      project = detachTrackBlocks(detachFactBlocks(project, ids), ids)
+    }
   }
   return {
     ...withoutTarget(project, "scene", id),

@@ -294,6 +294,7 @@ function Consequences({
     ["cutBlank", d.unassigned],
     ["cutRemovedListeners", d.removedListeners],
     ["cutFacts", d.knowledge],
+    ["wctDetached", d.worldEvents ?? 0],
   ]
   const affected = new Set(check.affectedIds)
   if (affected.size) warnings.push("cutCheck")

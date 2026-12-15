@@ -6,7 +6,7 @@ import type { Reading } from "./continuityModel"
 import type { Report, Snapshot } from "./knowledgeTrace"
 import type { TestRoute } from "./storyTests"
 
-function useResult<T>(action: string, request?: object) {
+export function useResult<T>(action: string, request?: object) {
   const t = useT()
   const [answer, set] = useState<{ request: object; data?: T; error?: unknown }>()
   useEffect(() => {

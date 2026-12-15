@@ -8,6 +8,7 @@ import { Button, Spinner } from "@heroui/react"
 import {
   BookOpen,
   Brain,
+  Waypoints,
   ArrowRight,
   ArrowLeft,
   RotateCcw,
@@ -25,6 +26,7 @@ import type { TestPlay, TestRoute } from "./storyTests"
 import { CaptureTest, type Capture } from "./CaptureTest"
 import "./play-state.css"
 
+const WorldAtLine = lazy(() => import("./WorldAtLine"))
 const KnowledgeLedger = lazy(() => import("./KnowledgeLedger"))
 
 type Props = { project: Project; close: () => void }
@@ -74,6 +76,7 @@ export function Playback({
   fromMap,
   fromObjectives,
   fromKnowledge,
+  worldBlock,
   fromContinuity,
   fromConversations,
   onCaptured,
@@ -89,6 +92,7 @@ export function Playback({
   fromMap?: boolean
   fromObjectives?: boolean
   fromKnowledge?: boolean
+  worldBlock?: string
   fromContinuity?: boolean
   fromConversations?: boolean
   onCaptured?: (id: string) => void
@@ -96,6 +100,7 @@ export function Playback({
 }) {
   const t = useT()
   const [inspect, setInspect] = useState(false)
+  const [showWorld, inspectWorld] = useState(false)
   const [route, setRoute] = useState<TestRoute>(
     () => test?.route ?? { start, path: example?.path ?? [], initial: [], initialValues: {} },
   )
@@ -139,7 +144,8 @@ export function Playback({
     path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
   const limited = frame?.blocked.some((b) => b.consumed || b.priorFailed?.length)
-  const inspecting = fromKnowledge || fromMap || fromObjectives || fromContinuity || fromConversations
+  const inspecting =
+    !!worldBlock || fromKnowledge || fromMap || fromObjectives || fromContinuity || fromConversations
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
     backToTests
@@ -148,13 +154,15 @@ export function Playback({
         ? "objReturn"
         : fromMap
           ? "relReturn"
-          : fromKnowledge
-            ? "knReturn"
-            : fromContinuity
-              ? "ctReturn"
-              : fromConversations
-                ? "conversations"
-                : "returnScript",
+          : worldBlock
+            ? "wctReturn"
+            : fromKnowledge
+              ? "knReturn"
+              : fromContinuity
+                ? "ctReturn"
+                : fromConversations
+                  ? "conversations"
+                  : "returnScript",
   )
   const samePrefix =
     test &&
@@ -324,6 +332,12 @@ export function Playback({
                     {t("knInspect")}
                   </Button>
                 )}
+                {Boolean(project.worldTracks?.length && scene.blocks.length) && (
+                  <Button size="sm" variant="secondary" onPress={() => inspectWorld(true)}>
+                    <Waypoints />
+                    {t("wctInspect")}
+                  </Button>
+                )}
                 <Reading project={project} scene={scene} />
                 <ObjectiveJournal entries={frame.journal} project={project} />
                 {scene.choices
@@ -377,6 +391,17 @@ export function Playback({
           />
         )}
       </div>
+      {showWorld && scene && frame && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <WorldAtLine
+            project={project}
+            scene={scene}
+            initialBlock={returned ? worldBlock : undefined}
+            route={route}
+            close={() => inspectWorld(false)}
+          />
+        </Suspense>
+      )}
       {inspect && scene && frame && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <KnowledgeLedger project={project} scene={scene} route={route} close={() => setInspect(false)} />

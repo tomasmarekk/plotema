@@ -454,6 +454,8 @@
 !src/WorkloadTable.tsx
 !src/Workspace.tsx
 !src/World.tsx
+!src/WorldAtLine.tsx
+!src/WorldContinuity.tsx
 !src/WorldCopyFields.tsx
 !src/WorldInspector.tsx
 !src/WorldLibrary.tsx
@@ -461,6 +463,8 @@
 !src/WorldNetwork.tsx
 !src/WorldTable.tsx
 !src/WorldTemplates.tsx
+!src/WorldTrackForms.tsx
+!src/WorldTrackProof.tsx
 !src/WorldTransfer.tsx
 !src/WritingAssist.tsx
 !src/WritingVocabulary.tsx
@@ -654,6 +658,7 @@
 !src/useTypewriter.ts
 !src/useViewSets.ts
 !src/useWorkspace.ts
+!src/useWorldReading.ts
 !src/variables.css
 !src/viewIcons.tsx
 !src/viewSets.css
@@ -670,12 +675,15 @@
 !src/world-network.css
 !src/world-templates.css
 !src/world.css
+!src/worldContinuity.css
 !src/worldCopyHistory.ts
 !src/worldCopyModel.ts
 !src/worldGrid.ts
 !src/worldHistory.ts
 !src/worldLibrary.css
 !src/worldModel.ts
+!src/worldReading.ts
+!src/worldTrackModel.ts
 !src/writing-assist.css
 !src/writing-options.css
 !src/writing-vocabulary.css
@@ -844,9 +852,12 @@
 !tests/workspaceChange.test.mjs
 !tests/world.spec.ts
 !tests/world.test.mjs
+!tests/worldContinuity.spec.ts
 !tests/worldCopy.spec.ts
 !tests/worldCopyModel.test.mjs
 !tests/worldHistory.test.mjs
+!tests/worldReading.test.mjs
+!tests/worldTrackModel.test.mjs
 !tests/writingAssist.spec.ts
 !tests/writingModes.spec.ts
 !tests/writingSuggestions.test.mjs

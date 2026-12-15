@@ -31,6 +31,7 @@ import {
   TextSelect,
   BookMarked,
   Brain,
+  Waypoints,
   Tags,
   SlidersHorizontal,
   Clapperboard,
@@ -104,6 +105,7 @@ export type ScriptAction =
   | "beAddScene"
   | "rsLink"
   | "knLine"
+  | "wctLine"
   | "pasteScript"
   | "objectives"
   | "chronology"
@@ -211,6 +213,10 @@ export function Script({
   const tagged = useMemo(
     () => new Set(project.breakdown?.map((tag) => tag.anchor.blockId)),
     [project.breakdown],
+  )
+  const tracked = useMemo(
+    () => new Set(project.worldTracks?.flatMap((track) => track.events.map((e) => e.blockId))),
+    [project.worldTracks],
   )
   const knowledge = useMemo(() => {
     const ids = new Set<string>()
@@ -322,7 +328,8 @@ export function Script({
   }
   function remove(i: number, confirmed = false) {
     if (!blocks[i]) return
-    if (!confirmed && knowledge.has(blocks[i].id)) return confirmDetach(blocks[i].id)
+    if (!confirmed && (knowledge.has(blocks[i].id) || tracked.has(blocks[i].id)))
+      return confirmDetach(blocks[i].id)
     const next = blocks.filter((_, idx) => idx !== i)
     update({ blocks: next })
     if (next.length) {
@@ -598,6 +605,7 @@ export function Script({
                     : []),
                   { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
                   { id: "knLine", label: t("knLine"), icon: <Brain /> },
+                  { id: "wctLine", label: t("wctLine"), icon: <Waypoints /> },
                   ...(b.kind === "dialogue" ? [{ id: "rsLink", label: t("rsLink"), icon: <Radio /> }] : []),
                   { id: "passage", label: t("pgSelect"), icon: <TextSelect /> },
                   { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
@@ -630,7 +638,13 @@ export function Script({
                   if (id === "delete") remove(i)
                   else if (id === "dual") dual.toggle(i)
                   else if (id === "passage") passage.begin(i)
-                  else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript" || id === "rsLink")
+                  else if (
+                    id === "bdTagLine" ||
+                    id === "knLine" ||
+                    id === "wctLine" ||
+                    id === "pasteScript" ||
+                    id === "rsLink"
+                  )
                     command(id, b.id)
                   else if (id === "alternates") alternates?.open(b.id)
                   else if (id === "history") lineHistory(b.id)
@@ -752,7 +766,8 @@ export function Script({
               confirmDetach("")
             }}
           >
-            {t("knDetach")}
+            {knowledge.has(unplace) && <p>{t("knDetach")}</p>}
+            {tracked.has(unplace) && <p>{t("wctDetachLine")}</p>}
           </Popup>
         )}
         {cut && (
@@ -855,6 +870,15 @@ export function Script({
               run={() => command("knLine", current.id)}
             >
               <Brain />
+            </Icon>
+          )}
+          {current && !!project.world?.entries.length && (
+            <Icon
+              label={t("wctLine")}
+              className={tracked.has(current.id) ? "chosen" : ""}
+              run={() => command("wctLine", current.id)}
+            >
+              <Waypoints />
             </Icon>
           )}
           <Menu

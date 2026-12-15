@@ -37,6 +37,7 @@ export type EventLink = {
 }
 type Connections = {
   library: () => void
+  continuity: (entryId?: string, trackId?: string, blockId?: string) => void
   objectives: (focus: ObjectiveFocus) => void
   chronology: (link: EventLink) => void
   project: Project

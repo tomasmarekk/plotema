@@ -19,6 +19,7 @@ export type Preview = {
     panels: number
     breakdown: number
     knowledge: number
+    worldEvents?: number
     reviews: number
     pickups: number
     translationReviews: number

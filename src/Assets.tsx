@@ -327,6 +327,15 @@ export function AssetLibrary({
         ...(project.world?.entries
           .filter((e) => e.assetIds.includes(a.id))
           .map((e) => ({ name: e.name, run: () => visit("entry", e.id), type: t("world") })) ?? []),
+        ...(project.worldTracks?.flatMap((track) =>
+          track.states
+            .filter((state) => state.assetId === a.id)
+            .map((state) => ({
+              name: [track.title, state.label].join(" · "),
+              run: () => visit("entry", track.entryId),
+              type: t("wctTitle"),
+            })),
+        ) ?? []),
         ...(project.locations
           ?.filter((l) => l.assetIds?.includes(a.id) || l.mapId === a.id)
           .map((l) => ({ name: l.name, run: () => location(l.id), type: t("location") })) ?? []),

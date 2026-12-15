@@ -144,6 +144,8 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       choices: new Map<string, string>(),
       stages: new Map<string, string>(),
       knowledge: new Map<string, string>(),
+      trackEvents: new Map<string, string>(),
+      trackStates: new Map<string, string>(),
       variants: new Map<string, string>(),
     }
     for (const scene of project.scenes) {
@@ -154,6 +156,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       for (const row of goal.stages) owners.stages.set(row.id, goal.id)
     for (const fact of project.facts ?? [])
       for (const row of fact.events) owners.knowledge.set(row.id, fact.id)
+    for (const track of project.worldTracks ?? []) {
+      for (const row of track.events) owners.trackEvents.set(row.id, track.id)
+      for (const row of track.states) owners.trackStates.set(row.id, track.id)
+    }
     for (const event of project.responses ?? [])
       for (const row of event.variants) owners.variants.set(row.id, event.id)
     return owners
@@ -164,6 +170,8 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     choices: new Map<string, { parent: string; item: unknown }>(),
     stages: new Map<string, { parent: string; item: unknown }>(),
     knowledge: new Map<string, { parent: string; item: unknown }>(),
+    trackEvents: new Map<string, { parent: string; item: unknown }>(),
+    trackStates: new Map<string, { parent: string; item: unknown }>(),
     variants: new Map<string, { parent: string; item: unknown }>(),
   }
   for (const scene of before.scenes) {
@@ -174,6 +182,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     for (const item of goal.stages) previous.stages.set(item.id, { parent: goal.id, item })
   for (const fact of before.facts ?? [])
     for (const item of fact.events) previous.knowledge.set(item.id, { parent: fact.id, item })
+  for (const track of before.worldTracks ?? []) {
+    for (const item of track.events) previous.trackEvents.set(item.id, { parent: track.id, item })
+    for (const item of track.states) previous.trackStates.set(item.id, { parent: track.id, item })
+  }
   for (const event of before.responses ?? [])
     for (const item of event.variants) previous.variants.set(item.id, { parent: event.id, item })
   function add(path: string[], local: unknown, latest: unknown, kind: MergeConflict["kind"]) {
@@ -225,6 +237,24 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       add(path, a ?? null, b ?? null, "value")
       return
     }
+    // Keep an expectation and its resulting state together. The anchor and
+    // note can still be merged independently, as can a state's image.
+    if (path[0] === "worldTracks") {
+      if (path.length === 4 && path[2] === "events" && isObject(a) && isObject(b)) {
+        const { id: _left, blockId: from, note: leftNote, ...left } = a
+        const { id: _right, blockId: to, note: rightNote, ...right } = b
+        if (left.expected !== right.expected || left.next !== right.next)
+          add([...path, "$action"], left, right, "value")
+        if (from !== to) add([...path, "blockId"], from, to, "value")
+        if (leftNote !== rightNote) add([...path, "note"], leftNote, rightNote, "value")
+        return
+      }
+      if (path[2] === "states" && path[4] === "link") {
+        if (isObject(a) && isObject(b) && a.kind === b.kind && a.target === b.target) return
+        add(path, a ?? null, b ?? null, "value")
+        return
+      }
+    }
     // Rust treats the assertion and both participants as one decision. Only
     // the anchor can be changed independently of that decision.
     if (path.length === 4 && path[0] === "facts" && path[2] === "events" && isObject(a) && isObject(b)) {
@@ -261,15 +291,17 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       const right = Array.isArray(b) ? b : []
       if (keyed(left) && keyed(right)) {
         const collection = path.at(-1)
-        const line =
-          path[0] === "facts" && collection === "events"
-            ? "knowledge"
-            : collection === "blocks" ||
-                collection === "choices" ||
-                collection === "stages" ||
-                collection === "variants"
-              ? collection
-              : undefined
+        let line: keyof typeof owners | undefined
+        if (path[0] === "facts" && collection === "events") line = "knowledge"
+        else if (path[0] === "worldTracks" && collection === "events") line = "trackEvents"
+        else if (path[0] === "worldTracks" && collection === "states") line = "trackStates"
+        else if (
+          collection === "blocks" ||
+          collection === "choices" ||
+          collection === "stages" ||
+          collection === "variants"
+        )
+          line = collection
         const byId = new Map(left.map((row) => [row.id, row]))
         const keep = new Set(right.map((row) => row.id))
         const prior = left.filter((row) => keep.has(row.id))
@@ -296,7 +328,9 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
                     ? "$fact"
                     : line === "variants"
                       ? "$response"
-                      : "$scene",
+                      : line === "trackEvents" || line === "trackStates"
+                        ? "$track"
+                        : "$scene",
               ],
               moved.parent,
               path[1],
@@ -315,6 +349,11 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
           } else if (collection === "facts") {
             const { events, ...fact } = row as RecordValue
             add([...path, row.id], null, fact, "add")
+            compare([], events, [...path, row.id, "events"])
+          } else if (collection === "worldTracks") {
+            const { events, states, ...track } = row as RecordValue
+            add([...path, row.id], null, track, "add")
+            compare([], states, [...path, row.id, "states"])
             compare([], events, [...path, row.id, "events"])
           } else if (collection === "responses") {
             const { variants, ...event } = row as RecordValue
@@ -336,6 +375,11 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
           } else if (collection === "facts") {
             const { events, ...fact } = row as RecordValue
             add([...path, row.id], fact, null, "delete")
+            compare(events, [], [...path, row.id, "events"])
+          } else if (collection === "worldTracks") {
+            const { events, states, ...track } = row as RecordValue
+            add([...path, row.id], track, null, "delete")
+            compare(states, [], [...path, row.id, "states"])
             compare(events, [], [...path, row.id, "events"])
           } else if (collection === "responses") {
             const { variants, ...event } = row as RecordValue

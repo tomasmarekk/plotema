@@ -182,6 +182,9 @@ export function liveReference(p: Project, target: Target): ReferenceData {
   function worldLinks() {
     for (const e of p.world?.entries ?? [])
       if (e.links.some((l) => l.kind === kind && l.target === id)) link("entry", e)
+    for (const track of p.worldTracks ?? [])
+      if (track.states.some((s) => s.link?.kind === kind && s.link.target === id))
+        link("entry", track.entryId)
   }
   function blockLinks(block: Block) {
     link("character", block.speaker)
@@ -253,7 +256,7 @@ export function liveReference(p: Project, target: Target): ReferenceData {
             if (panel.imageId && assets.has(panel.imageId)) link("asset", panel.imageId)
         }
       }
-      if ((p.facts?.length || p.breakdown?.length) && kind !== "choice") {
+      if ((p.facts?.length || p.breakdown?.length || p.worldTracks?.length) && kind !== "choice") {
         const ids = new Set(kind === "block" ? [id] : scene.blocks.map((b) => b.id))
         for (const tag of p.breakdown ?? []) {
           const a = tag.anchor
@@ -262,6 +265,8 @@ export function liveReference(p: Project, target: Target): ReferenceData {
         }
         for (const f of p.facts ?? [])
           if (f.events.some((e) => e.blockId && ids.has(e.blockId))) link("fact", f)
+        for (const track of p.worldTracks ?? [])
+          if (track.events.some((e) => e.blockId && ids.has(e.blockId))) link("entry", track.entryId)
       }
       break
     }
@@ -348,6 +353,14 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       link("asset", e.cover)
       links("asset", e.assetIds)
       for (const l of e.links) link(l.kind, l.target)
+      for (const track of p.worldTracks ?? []) {
+        if (track.entryId !== id) continue
+        for (const state of track.states) {
+          if (state.link) link(state.link.kind, state.link.target)
+          link("asset", state.assetId)
+        }
+        for (const event of track.events) link("block", event.blockId)
+      }
       for (const element of p.elements ?? []) if (element.entryId === id) link("element", element)
       worldLinks()
       break
@@ -366,6 +379,8 @@ export function liveReference(p: Project, target: Target): ReferenceData {
         if (c.profile?.portrait === id || c.profile?.assetIds?.includes(id)) link("character", c)
       for (const l of p.locations ?? []) if (l.mapId === id || l.assetIds?.includes(id)) link("location", l)
       for (const e of p.world?.entries ?? []) if (e.cover === id || e.assetIds.includes(id)) link("entry", e)
+      for (const track of p.worldTracks ?? [])
+        if (track.states.some((s) => s.assetId === id)) link("entry", track.entryId)
       break
     }
     case "relationship":

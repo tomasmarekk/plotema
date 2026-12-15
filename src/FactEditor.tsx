@@ -14,6 +14,7 @@ export function KnowledgeForm({
   title,
   subtitle,
   warning,
+  discard,
   remove,
   close,
   save,
@@ -23,6 +24,7 @@ export function KnowledgeForm({
   title: string
   subtitle?: string
   warning: string
+  discard?: string
   remove?: () => void
   close: () => void
   save: () => void
@@ -31,7 +33,16 @@ export function KnowledgeForm({
 }) {
   const t = useT()
   const [confirm, ask] = useState(false)
+  const [leaving, leave] = useState(false)
+  const dismiss = () => (discard ? leave(true) : close())
   const submit = useRef<HTMLButtonElement>(null)
+  if (leaving && discard) {
+    return (
+      <Popup title={t("unsaved")} close={() => leave(false)} submit={close} button={t("recDrop")} danger>
+        <p>{discard}</p>
+      </Popup>
+    )
+  }
   if (confirm && remove) {
     return (
       <Popup title={t("delete")} close={() => ask(false)} submit={remove} danger button={t("delete")}>
@@ -48,7 +59,7 @@ export function KnowledgeForm({
     <Modal.Backdrop
       isOpen
       onOpenChange={(open) => {
-        if (!open) close()
+        if (!open) dismiss()
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="ke-shell">
@@ -60,7 +71,7 @@ export function KnowledgeForm({
                 {subtitle}
               </span>
             )}
-            <Icon label={t("close")} run={close}>
+            <Icon label={t("close")} run={dismiss}>
               <X />
             </Icon>
           </div>
@@ -86,7 +97,7 @@ export function KnowledgeForm({
                 {t("delete")}
               </Button>
             )}
-            <Button size="sm" variant="secondary" onPress={close}>
+            <Button size="sm" variant="secondary" onPress={dismiss}>
               {t("cancel")}
             </Button>
             <Button ref={submit} size="sm" isDisabled={disabled} onPress={save}>

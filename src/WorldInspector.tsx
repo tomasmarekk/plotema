@@ -9,6 +9,7 @@ import {
   FileText,
   Images,
   Link2,
+  Waypoints,
   Pencil,
   Plus,
   ScanText,
@@ -154,7 +155,7 @@ function Relations({ entry, incoming, show }: Pick<Props, "entry" | "incoming" |
 
 export function WorldInspector({ entry, template, incoming, show, hide, panel, tab }: Props) {
   const t = useT()
-  const { project, change } = useWorld()
+  const { project, change, continuity } = useWorld()
   const [copied, mark] = useState(false)
   const [error, warn] = useState<unknown>()
   const cover = project.assets?.find((a) => a.id === entry.cover)
@@ -277,6 +278,17 @@ export function WorldInspector({ entry, template, incoming, show, hide, panel, t
                 />
               </>
             )}
+            <Button
+              className="world-summary"
+              variant="tertiary"
+              size="sm"
+              onPress={() => continuity(entry.id)}
+            >
+              <Waypoints />
+              {t("wctTitle")} ·{" "}
+              {project.worldTracks?.filter((track) => track.entryId === entry.id).length ?? 0}
+              <ArrowUpRight />
+            </Button>
             <Button className="world-summary" variant="tertiary" size="sm" onPress={() => tab("worldLinks")}>
               <Link2 />
               {t("worldLinks")} · {entry.links.length + incoming.length}

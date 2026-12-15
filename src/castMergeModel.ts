@@ -27,6 +27,7 @@ export const impactKeys = {
   events: "chronology",
   objectives: "objectives",
   worldLinks: "cmCountWorld",
+  worldStates: "wctStates",
   relationships: "castRelationships",
   characterArcs: "caTitle",
   initialHolders: "cmCountInitial",
@@ -47,7 +48,7 @@ export type ApplyCast = (revision: number, plan: CastPlan) => Promise<Project>
 export type CastPreview = {
   character: Character
   conflicts: Field[]
-  impact: Record<keyof typeof impactKeys, number>
+  impact: Record<Exclude<keyof typeof impactKeys, "worldStates">, number> & { worldStates?: number }
   losses: Record<"aliases" | "relationships" | "turns" | "tells" | "worldLinks" | "listeners", string[]>
   affectedIds: string[]
 }

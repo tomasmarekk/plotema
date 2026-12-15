@@ -1,5 +1,5 @@
 import type { Key, Translate } from "./i18n"
-import type { Project, WorldEntry, WorldField, WorldTemplate } from "./model"
+import type { Project, WorldEntry, WorldField, WorldTemplate, WorldTrack } from "./model"
 import { worldKindKeys, worldTargets, worldValue } from "./worldModel.ts"
 
 type Summary = { key: Key; name: string }
@@ -76,6 +76,7 @@ function index(project: Project) {
   const targets = worldTargets(project)
   const assets = new Map(project.assets?.map((a) => [a.id, a.name]))
   return {
+    owner: (track: WorldTrack) => targets.get("entry:" + track.entryId)?.name ?? track.entryId,
     template: (e: WorldEntry) => templates.get(e.templateId)?.name ?? e.templateId,
     field: (e: WorldEntry, id: string) => fields.get(e.templateId)?.get(id),
     asset: (id: string) => assets.get(id) ?? id,
@@ -90,6 +91,41 @@ function index(project: Project) {
         }
       }),
   }
+}
+
+// Keep long notes and paragraph text out of revision summaries. Order changes
+// matter even when the states and actions themselves are unchanged.
+function trackChanges(a: WorldTrack, b: WorldTrack, t: Translate) {
+  const edits: string[] = []
+  if (a.notes !== b.notes) edits.push(t("notes"))
+  if (a.initial !== b.initial) {
+    const label = (track: WorldTrack) =>
+      track.states.find((s) => s.id === track.initial)?.label ?? t("wtUnset")
+    edits.push(t("wctInitial") + " " + beforeAfter(label(a), label(b)))
+  }
+  const states = (track: WorldTrack) => track.states.map((state) => ({ ...state, name: state.label }))
+  const changed = ordered(states(a), states(b), (x, y) => {
+    const fields = []
+    if (x.assetId !== y.assetId) fields.push(t("image"))
+    if (x.link?.target !== y.link?.target || x.link?.kind !== y.link?.kind) fields.push(t("worldLinks"))
+    if (x.label !== y.label || fields.length) return [beforeAfter(x.label, y.label), ...fields].join(" · ")
+  })
+  if (changed.length) edits.push(t("wctStates") + " · " + brief(changed))
+  if (
+    a.events.length !== b.events.length ||
+    a.events.some((event, i) => {
+      const current = b.events[i]
+      return (
+        event.id !== current.id ||
+        event.blockId !== current.blockId ||
+        event.expected !== current.expected ||
+        event.next !== current.next ||
+        event.note !== current.note
+      )
+    })
+  )
+    edits.push(t("wctEvents") + " " + beforeAfter(String(a.events.length), String(b.events.length)))
+  return edits
 }
 
 export function worldHistory(a: Project, b: Project, t: Translate): Summary[] {
@@ -185,5 +221,33 @@ export function worldHistory(a: Project, b: Project, t: Translate): Summary[] {
     }
   }
   for (const old of entries.values()) add("removed", "worldEntries", [before.template(old), old.name])
+  const tracks = new Map(a.worldTracks?.map((track) => [track.id, track]))
+  const describe = (track: WorldTrack) =>
+    [
+      track.title,
+      t("wctStates") + " " + track.states.length,
+      t("wctEvents") + " " + track.events.length,
+    ].join(" · ")
+  for (const track of b.worldTracks ?? []) {
+    const old = tracks.get(track.id)
+    tracks.delete(track.id)
+    if (!old) {
+      rows.push({ key: "added", name: [t("wctTitle"), after.owner(track), describe(track)].join(" · ") })
+      continue
+    }
+    const edits = trackChanges(old, track, t)
+    if (old.title !== track.title || old.entryId !== track.entryId || edits.length) {
+      const owner =
+        old.entryId === track.entryId
+          ? after.owner(track)
+          : beforeAfter(before.owner(old), after.owner(track))
+      rows.push({
+        key: "edited",
+        name: [t("wctTitle"), owner, beforeAfter(old.title, track.title), ...edits].join(" · "),
+      })
+    }
+  }
+  for (const old of tracks.values())
+    rows.push({ key: "removed", name: [t("wctTitle"), before.owner(old), describe(old)].join(" · ") })
   return rows
 }

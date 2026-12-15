@@ -1,6 +1,7 @@
 import { BackupAccess, BackupIndicator } from "./BackupAccess"
 import type { TagAnchor } from "./model"
 import { setElement, setTag, validTagAnchor } from "./breakdownModel"
+import { detachTrackBlocks } from "./worldTrackModel"
 import { detachFactBlocks, factCharacterUses, removeFactCharacter } from "./knowledgeModel"
 import "./navigator.css"
 import "./references.css"
@@ -25,6 +26,7 @@ import {
   MessageSquareQuote,
   BookMarked,
   LibraryBig,
+  Waypoints,
   Bookmark,
   BookmarkPlus,
   Command,
@@ -126,6 +128,8 @@ const Localization = lazy(() => import("./LocalizationDesk"))
 const ConversationDesk = lazy(() => import("./ConversationDesk"))
 const BreakdownDesk = lazy(() => import("./BreakdownDesk"))
 const TagEditor = lazy(() => import("./BreakdownEditor").then((m) => ({ default: m.TagEditor })))
+const WorldContinuity = lazy(() => import("./WorldContinuity"))
+const WorldAtLine = lazy(() => import("./WorldAtLine"))
 const KnowledgeDesk = lazy(() => import("./KnowledgeDesk"))
 const KnowledgeLedger = lazy(() => import("./KnowledgeLedger"))
 const Cast = lazy(() => import("./Cast").then((m) => ({ default: m.Cast })))
@@ -215,6 +219,7 @@ type Dialog =
   | { kind: "alternates"; lineId: string }
   | { kind: "productionTag"; anchor: TagAnchor }
   | { kind: "knowledge"; blockId: string }
+  | { kind: "wctLine"; blockId: string }
   | { kind: "paste"; sceneId: string; blockId: string }
   | "merge"
   | "shortcuts"
@@ -368,7 +373,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   const { left, right, bottom, l, r, h, dock } = layout
   const [focused, focus] = useState(false),
-    [playing, play] = useState<string | Reproduction | { start: string; test?: TestPlay }>()
+    [playing, play] = useState<
+      string | Reproduction | { start: string; test?: TestPlay; worldBlock?: string }
+    >()
   const [testFocus, focusTest] = useState({ id: "", serial: 0 })
   const [reading, read] = useState<string[] | null>()
   const [issue, fail] = useState<unknown>()
@@ -386,6 +393,12 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }, [])
   const [reviewing, review] = useState(false)
   const [worldFocus, pointWorld] = useState({ id: "", request: 0 })
+  const [worldReading, reviewWorld] = useState<{ entryId?: string; trackId?: string; blockId?: string }>()
+  function continuity(entryId?: string, trackId?: string, blockId?: string) {
+    close()
+    switchPage("world")
+    reviewWorld({ entryId, trackId, blockId })
+  }
   const [variableId, selectVariable] = useState("")
   const [flyout, setFlyout] = useState<"left" | "right">()
   useEffect(() => setFlyout(undefined), [width])
@@ -473,6 +486,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }, [page])
   function switchPage(mode: Page) {
     setPage(mode)
+    reviewWorld(undefined)
     if (mode === "recordings") recording((prev) => prev ?? { serial: 0 })
     focus(false)
     setFlyout(undefined)
@@ -491,10 +505,15 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   function update(patch: Partial<Scene>, field?: string) {
     let next = project
-    if (patch.blocks && patch.blocks.length < scene.blocks.length && project.facts?.length) {
+    if (
+      patch.blocks &&
+      (project.facts?.length || project.worldTracks?.length) &&
+      (patch.blocks.length < scene.blocks.length ||
+        patch.blocks.some((b, i) => scene.blocks[i] && scene.blocks[i].id !== b.id))
+    ) {
       const removed = new Set(scene.blocks.map((b) => b.id))
       for (const b of patch.blocks) removed.delete(b.id)
-      next = detachFactBlocks(project, removed)
+      next = detachTrackBlocks(detachFactBlocks(project, removed), removed)
     }
     change(
       { ...next, scenes: scenes.map((s) => (s === scene ? { ...s, ...patch } : s)) },
@@ -550,6 +569,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       }
       case "rsLink":
         afterSave({ kind: "responses", lineIds: [target ?? selected] })
+        break
+      case "wctLine":
+        setDialog({ kind: "wctLine", blockId: target ?? selected })
         break
       case "knLine":
         setDialog({ kind: "knowledge", blockId: target ?? selected })
@@ -611,6 +633,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "vpTitle",
         "rsTitle",
         "wlibOpen",
+        "wctTitle",
         "newProject",
         "discard",
         "backupTitle",
@@ -648,6 +671,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           afterSave({ kind: "castNames", id: speaker || person || project.characters[0].id })
         break
       }
+      case "wctTitle":
+        continuity()
+        break
       case "wlibOpen":
         afterSave("wlibOpen")
         break
@@ -1424,6 +1450,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("vpTitle", <MessageSquareQuote />, !project.characters.length),
         item("rsTitle", <Radio />),
         item("wlibOpen", <LibraryBig />),
+        item("wctTitle", <Waypoints />),
         item("wlTitle", <ChartNoAxesColumn />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
@@ -1800,6 +1827,20 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       />
                     ) : page === "structure" ? (
                       <Outline key={jumpTo?.serial} {...hierarchy} wide choose={choose} />
+                    ) : page === "world" && worldReading ? (
+                      <WorldContinuity
+                        initial={worldReading}
+                        go={(sceneId, targetId) =>
+                          targetId ? showPassage({ sceneId, targetId, kind: "block" }, true) : go(sceneId)
+                        }
+                        replay={(path, name, worldBlock) =>
+                          play({
+                            worldBlock,
+                            start: "",
+                            test: { name, route: { start: "", path, initial: [], initialValues: {} } },
+                          })
+                        }
+                      />
                     ) : page === "world" ? (
                       <World
                         key={worldFocus.request}
@@ -2271,6 +2312,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           fromTests={page === "storyTests"}
           fromConversations={page === "conversations"}
           fromObjectives={page === "objectives"}
+          worldBlock={typeof playing === "object" && "worldBlock" in playing ? playing.worldBlock : undefined}
           fromKnowledge={
             page === "knowledge" && typeof playing === "object" && "test" in playing && !!playing.test
           }
@@ -2449,6 +2491,18 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             }}
             close={close}
             remove={close}
+          />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "wctLine" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <WorldAtLine
+            project={project}
+            scene={scene}
+            initialBlock={dialog.blockId}
+            close={close}
+            change={change}
+            open={continuity}
           />
         </Suspense>
       )}
@@ -2856,6 +2910,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         chronology,
         objectives: showObjectives,
         library: () => doAction("wlibOpen"),
+        continuity,
       }}
     >
       <AlternateContext.Provider value={{ open: openAlternates, counts: alternates.counts }}>

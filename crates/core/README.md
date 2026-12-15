@@ -304,6 +304,16 @@ Reading the outline depth first must visit every scene exactly once in the same 
 
 Set `startSceneId` to an existing scene ID to keep the entry point fixed across scene moves. Omit it to start at the first scene in script order. If an edit removes the entry scene, choose a new one or remove the field in the same edit. JSON export, import and SQLite snapshots preserve the outline and entry point. See the [outline tests](tests/outline.rs).
 
+## Objectives
+
+The optional `objectives` array holds up to 1,000 objectives with up to 10,000 stages across the project. Objective and stage IDs share one unique namespace. Each title is a nonblank single line of at most 1,024 UTF-8 bytes. An objective has `title`, `published`, author `notes` and an ordered `stages` array, which may be empty. Optional `characterId`, `locationId` and `storylineId` links must identify an existing item or be empty.
+
+Each stage has a working `title`, journal `text` of up to 65,536 UTF-8 bytes, `notes`, an `outcome` of `active`, `completed` or `failed`, a `mode` of `all` or `any`, and a `requires` array. The array may reference up to 64 distinct earlier stages in that objective. A `trigger` names a `kind` of `scene` or `choice` and an existing `target` of that kind. Omit the trigger for an unplaced draft. The editor permits blank journal text and prerequisites on terminal stages so writers can revise an incomplete sequence.
+
+Only the objective title and stage text provide journal wording. Each accepts the same optional `translations` map as choice labels. Saving changed source wording sends inherited final translations back to review. A historical restore preserves that revision's approvals. JSON project exchange and snapshots retain all authoring fields, including private objectives. Screenplay exports exclude objectives.
+
+Three-way merges match stages by ID even across objectives. Trigger kind and target move together. Incompatible changes to prerequisite mode and membership use a single `$requires` decision. When a deletion conflicts with a reference, choosing deletion can leave the edited stage as a draft. Publishing concurrently edited private wording needs an explicit `$published` or `$objective` decision. The merged order must still satisfy every prerequisite. Translation review notices carry `objectiveId` and the objective or stage ID in `lineId`. See the [objective tests](tests/objectives.rs).
+
 ## Story logic
 
 Every connection is explicit. An empty label represents a plain continuation. A scene without outbound choices is an ending.

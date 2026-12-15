@@ -168,6 +168,11 @@ impl Store {
             }
             None
         };
+        if mode == Commit::Save
+            && let Some(previous) = &previous
+        {
+            crate::merge::approvals::on_save(previous, &mut project);
+        }
         project.revision += 1;
         project.updated_at = tx.query_row(
             "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)",

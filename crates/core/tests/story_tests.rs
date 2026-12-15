@@ -47,6 +47,169 @@ fn export(db: &mut Store, revision: i64, case: &Value) -> Value {
     serde_json::from_str(out.as_str().unwrap()).unwrap()
 }
 
+fn journal_project() -> Value {
+    let mut p = project("p");
+    p["objectives"] = json!([{"id":"train","title":"Catch the train","published":false,"notes":"Confidential notes","stages":[
+        {"id":"arrive","title":"First step","notes":"","text":"Waiting at the platform","outcome":"active","mode":"all","requires":[],"trigger":{"kind":"scene","target":"start"}},
+        {"id":"ticket","title":"Second step","notes":"","text":"Ticket ready","outcome":"active","mode":"any","requires":[],"trigger":{"kind":"scene","target":"start"}},
+        {"id":"board","title":"Third step","notes":"","text":"On board","outcome":"completed","mode":"all","requires":["ticket","arrive"],"trigger":{"kind":"choice","target":"go"}}
+    ]}]);
+    p
+}
+
+#[test]
+fn journal_assertions_record_behavior_without_editor_or_reader_text() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut saved = db
+        .call("save", json!({"project":journal_project()}))
+        .unwrap();
+    let case = db.call("storyTestSave", create()).unwrap();
+    let suite = export(&mut db, 1, &case);
+    let events = &suite["tests"][0]["baseline"]["journal"];
+    assert_eq!(
+        events,
+        &json!([
+            {"objectiveId":"train","stageId":"arrive","step":0,"outcome":"active"},
+            {"objectiveId":"train","stageId":"ticket","step":0,"outcome":"active"},
+            {"objectiveId":"train","stageId":"board","step":1,"outcome":"completed"}
+        ])
+    );
+    for excluded in [
+        "First step",
+        "Catch the train",
+        "Confidential notes",
+        "Waiting at the platform",
+        "On board",
+    ] {
+        assert!(!suite.to_string().contains(excluded));
+    }
+    let run = |p: &Value| run_story_tests(p.clone(), suite.clone()).unwrap()["results"][0].clone();
+    assert_eq!(run(&saved)["passed"], true);
+    saved["objectives"][0]["stages"][2]["text"] = json!("Boarding now");
+    saved["objectives"][0]["published"] = json!(true);
+    assert_eq!(run(&saved)["passed"], true);
+    let mut reordered = saved.clone();
+    reordered["objectives"][0]["stages"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    assert_eq!(
+        run(&reordered)["first"],
+        json!({"at":0,"code":"journalOrder","objectiveId":"train","key":"arrive","expected":"arrive","actual":"ticket"})
+    );
+    let mut changed = saved.clone();
+    changed["objectives"][0]["stages"][2]["outcome"] = json!("failed");
+    let diff = json!({"at":1,"code":"journal","objectiveId":"train","key":"board","expected":"completed","actual":"failed"});
+    assert_eq!(run(&changed)["first"], diff);
+    db.call("save", json!({"project":changed})).unwrap();
+    let online = db.call("storyTestRun", select(2, &case)).unwrap();
+    assert_eq!(online["results"][0]["first"], diff);
+    saved["objectives"][0]["stages"][2]
+        .as_object_mut()
+        .unwrap()
+        .remove("trigger");
+    assert_eq!(
+        run(&saved)["first"],
+        json!({"at":1,"code":"journal","objectiveId":"train","key":"board","expected":"completed","actual":"missing"})
+    );
+    saved["objectives"] = json!([]);
+    assert_eq!(run(&saved)["first"]["key"], "arrive");
+
+    for (field, value) in [
+        ("outcome", json!("failed")),
+        ("stageId", json!("ticket")),
+        ("step", json!(1)),
+        ("objectiveId", json!("board")),
+        ("text", json!("unexpected")),
+    ] {
+        let mut malformed = suite.clone();
+        malformed["tests"][0]["baseline"]["journal"][0][field] = value;
+        assert_eq!(
+            run_story_tests(saved.clone(), malformed)
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn older_tests_keep_their_contract_but_captured_empty_journals_detect_new_progress() {
+    let mut db = Store::open(":memory:").unwrap();
+    setup(&mut db);
+    let case = db.call("storyTestSave", create()).unwrap();
+    let old = export(&mut db, 1, &case);
+    assert!(old["tests"][0]["baseline"].get("journal").is_none());
+    let p = journal_project();
+    assert_eq!(run_story_tests(p.clone(), old).unwrap()["passed"], 1);
+
+    let mut incomplete = p.clone();
+    incomplete["objectives"][0]["stages"] = json!([]);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("save", json!({"project":incomplete})).unwrap();
+    let case = db.call("storyTestSave", create()).unwrap();
+    let tracked = export(&mut db, 1, &case);
+    assert_eq!(tracked["tests"][0]["baseline"]["journal"], json!([]));
+    let first = run_story_tests(p, tracked).unwrap()["results"][0]["first"].clone();
+    assert_eq!(
+        first,
+        json!({"at":0,"code":"journal","objectiveId":"train","key":"arrive","expected":"missing","actual":"active"})
+    );
+}
+
+#[test]
+fn stage_suggestions_track_progress_on_identical_graph_states_and_exclude_closed_outcomes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = journal_project();
+    p["scenes"][0]["choices"].as_array_mut().unwrap().push(json!({
+        "id":"wait","label":"Stay for another minute","target":"start","condition":"","effect":""
+    }));
+    let stages = &mut p["objectives"][0]["stages"];
+    stages[1]["trigger"] = json!({"kind":"choice","target":"wait"});
+    stages.as_array_mut().unwrap().extend([
+        json!({"id":"late","title":"Leave early","notes":"","text":"","mode":"all","requires":["ticket"],"trigger":{"kind":"scene","target":"finish"},"outcome":"failed"}),
+        json!({"id":"pending","title":"Draft","notes":"","text":"","mode":"all","requires":[],"outcome":"active"})
+    ]);
+    let saved = db.call("save", json!({"project":p})).unwrap();
+    for (target, route) in [
+        ("arrive", json!([])),
+        ("ticket", json!(["wait"])),
+        ("board", json!(["wait", "go"])),
+        ("late", json!(null)),
+        ("pending", json!(null)),
+    ] {
+        let result = db
+            .call(
+                "storyTestSuggest",
+                json!({"id":"p","revision":1,"stageId":target}),
+            )
+            .unwrap();
+        assert_eq!(result, json!({"path":route,"complete":true}), "{target}");
+        if !route.is_null() {
+            let frame = db
+                .call("play", json!({"project":saved,"path":route}))
+                .unwrap();
+            assert!(
+                frame["journal"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|entry| entry["stageId"] == target)
+            );
+        }
+    }
+    for payload in [
+        json!({"id":"p","revision":1,"stageId":"train"}),
+        json!({"id":"p","revision":1,"sceneId":"start","stageId":"ticket"}),
+        json!({"id":"p","revision":1,"choiceId":"go","stageId":"board"}),
+    ] {
+        assert_eq!(
+            db.call("storyTestSuggest", payload).unwrap_err().code(),
+            "invalid"
+        );
+    }
+}
+
 #[test]
 fn shared_cases_survive_reopen_and_never_enter_script_history_or_workspace_exports() {
     let dir = tempfile::tempdir().unwrap();

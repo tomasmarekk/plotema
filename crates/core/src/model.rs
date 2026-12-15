@@ -5,6 +5,7 @@ use crate::{
     bible::{Location, Pin, Profile, Relationship, Storyline},
     chronology::{Schedule, StoryEvent},
     logic::{ChoiceLogic, Variable},
+    objectives::Objective,
     production::{Field, Schema},
     screenplay::TitlePage,
     timing::Timing,
@@ -39,6 +40,8 @@ pub struct Project {
     pub assets: Option<Vec<Asset>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relationships: Option<Vec<Relationship>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub objectives: Option<Vec<Objective>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline: Option<Vec<OutlineItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -187,7 +190,7 @@ impl Voice {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Translation {
     pub text: String,
@@ -330,7 +333,9 @@ impl LineMeta {
     }
 }
 
-fn validate_translations(translations: Option<&BTreeMap<String, Translation>>) -> Result<()> {
+pub(super) fn validate_translations(
+    translations: Option<&BTreeMap<String, Translation>>,
+) -> Result<()> {
     if let Some(translations) = translations {
         if translations.len() > 128 {
             return Err(Invalid("Too many translations on one line"));
@@ -441,6 +446,7 @@ impl Project {
                 validate_translations(choice.translations.as_ref())?;
             }
         }
+        self.validate_objectives(&speakers, &scenes)?;
         if self.encoded()?.len() > MAX_BYTES {
             return Err(Invalid("Project exceeds 8 MiB"));
         }

@@ -1,6 +1,7 @@
 //! Compile a delivery package by projecting only fields needed by the player.
 //! The CLI, native app and remote workspace share this path, including preview.
 mod catalog;
+pub(crate) mod journal;
 
 use crate::{
     Error::Invalid,
@@ -60,6 +61,8 @@ struct Package<'a> {
     scenes: Vec<RuntimeScene<'a>>,
     strings: BTreeMap<&'a str, &'a str>,
     translations: BTreeMap<String, BTreeMap<&'a str, &'a str>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    objectives: Vec<plotema_runtime::Objective>,
 }
 
 #[derive(Serialize)]
@@ -294,6 +297,7 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
     catalog.report.audio = clips.len();
     catalog.report.scenes = scenes.len();
     catalog.report.excluded = project.scenes.len() - scenes.len();
+    let objectives = journal::project(project, &scenes, &mut catalog);
     let package = Package {
         format: "plotema-runtime-1",
         project_id: &project.id,
@@ -305,6 +309,7 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
         scenes,
         strings: catalog.strings,
         translations: catalog.translations,
+        objectives,
     };
     Ok((catalog.report, package))
 }
@@ -380,8 +385,12 @@ pub(super) fn play(request: Play) -> Result<Value> {
             })
         })
         .collect::<Vec<_>>();
-    Ok(json!({
+    let mut result = json!({
         "sceneId":scene.id,"flags":player.flags(),"values":player.values(),
         "available":player.available(),"status":player.status(),"lines":lines,"choices":choices
-    }))
+    });
+    if !story.objectives().is_empty() {
+        result["journal"] = json!(player.journal());
+    }
+    Ok(result)
 }

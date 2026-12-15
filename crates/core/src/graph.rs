@@ -251,6 +251,8 @@ pub fn play(
         state.set(variable, value);
     }
     let mut trail = vec![&project.scenes[scene].id];
+    let journal = crate::runtime::journal::draft(project.objectives.iter().flatten())?;
+    let mut progress = journal.start(trail[0]);
     let mut last_changes = Vec::new();
     for (index, id) in path.iter().enumerate() {
         let link = graph
@@ -266,6 +268,7 @@ pub fn play(
             }
         });
         scene = link.target;
+        progress.advance(id, &project.scenes[scene].id);
         trail.push(&project.scenes[scene].id);
     }
     let scene = &project.scenes[scene];
@@ -304,10 +307,12 @@ pub fn play(
         .iter()
         .map(|(&id, variable)| (id, state.value(variable)))
         .collect();
-    Ok(
-        json!({"sceneId": scene.id, "flags": names, "available": available,
-        "blocked": blocked, "trail": trail, "values":values, "lastChanges":last_changes}),
-    )
+    let mut result = json!({"sceneId": scene.id, "flags": names, "available": available,
+        "blocked": blocked, "trail": trail, "values":values, "lastChanges":last_changes});
+    if !journal.objectives().is_empty() {
+        result["journal"] = json!(progress.entries("").collect::<Vec<_>>());
+    }
+    Ok(result)
 }
 
 fn issue(scene: &Scene, code: &str, message: &str) -> Value {

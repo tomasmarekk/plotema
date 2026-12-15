@@ -71,6 +71,196 @@ fn build(p: &Value, opts: &Value) -> Value {
     build_runtime(json!({"project":p,"options":opts,"emit":true})).unwrap()
 }
 
+fn with_objectives() -> Value {
+    let mut p = project();
+    p["objectives"] = json!([
+        {"id":"line","title":"Catch the ferry","notes":"PRIVATE note","published":true,"characterId":"unused",
+          "translations":{"PT-br":{"text":"A balsa","status":"final"},"fr":{"text":"PRIVATE title","status":"review"}},
+          "stages":[
+            {"id":"stay","title":"PRIVATE summary","notes":"PRIVATE stage","text":"Wait on shore","mode":"all","requires":[],"outcome":"active","trigger":{"kind":"scene","target":"dock"},
+              "translations":{"pt-BR":{"text":"Espere","status":"final"},"FR":{"text":"Attendez","status":"final"}}},
+            {"id":"depart","title":"PRIVATE final","notes":"","text":"Boarded","mode":"all","requires":["stay"],"outcome":"completed","trigger":{"kind":"choice","target":"leave"},
+              "translations":{"PT-BR":{"text":"PRIVATE boarding","status":"draft"}}}
+          ]},
+        {"id":"draft","title":"PRIVATE objective","published":false,"notes":"PRIVATE notes",
+          "stages":[{"id":"internal","title":"PRIVATE","notes":"","text":"PRIVATE journal","outcome":"active","mode":"any","requires":[],"trigger":{"kind":"scene","target":"dock"}},
+          {"id":"unplaced","title":"PRIVATE","notes":"","text":"","outcome":"failed","mode":"all","requires":[]}]}
+    ]);
+    p
+}
+
+#[test]
+fn journal_projection_keeps_only_explicit_text_and_selected_approved_locales() {
+    let mut p = with_objectives();
+    let opts = options();
+    let result = build(&p, &opts);
+    assert!(!result["content"].as_str().unwrap().contains("PRIVATE"));
+    let doc = package(&result);
+    assert_eq!(
+        doc["objectives"],
+        json!([
+          {"id":"line","title":"Catch the ferry","translations":{"pt-br":"A balsa"},"stages":[
+            {"id":"stay","text":"Wait on shore","mode":"all","requires":[],"outcome":"active","trigger":{"kind":"scene","target":"dock"},"translations":{"pt-br":"Espere","fr":"Attendez"}},
+            {"id":"depart","text":"Boarded","mode":"all","requires":["stay"],"outcome":"completed","trigger":{"kind":"choice","target":"leave"}}
+          ]}
+        ])
+    );
+    assert_eq!(doc["strings"]["line"], "Ready?");
+    assert_eq!(doc["strings"]["stay"], "Stay");
+    assert_eq!(result["report"]["objectives"], 1);
+    assert_eq!(result["report"]["stages"], 2);
+    assert_eq!(
+        result["report"]["coverage"],
+        json!([
+            {"locale":"pt-br","total":6,"translated":6,"final":4,"fallback":2},
+            {"locale":"fr","total":6,"translated":4,"final":2,"fallback":4}
+        ])
+    );
+    let issues = result["report"]["issues"].as_array().unwrap();
+    assert!(issues.contains(
+        &json!({"code":"unapproved","sceneId":"dock","objectiveId":"line","locale":"fr"})
+    ));
+    assert!(issues.contains(&json!({"code":"unapproved","sceneId":"dock","objectiveId":"line","stageId":"depart","locale":"pt-br"})));
+    assert!(issues.contains(&json!({"code":"missing","sceneId":"dock","objectiveId":"line","stageId":"depart","locale":"fr"})));
+    let mut strict = opts.clone();
+    strict["allowFallback"] = json!(false);
+    assert!(build(&p, &strict).get("content").is_none());
+    let mut source = opts.clone();
+    source["locales"] = json!([]);
+    assert!(
+        !package(&build(&p, &source))["objectives"]
+            .to_string()
+            .contains("translations")
+    );
+    p["objectives"][0]["published"] = json!(false);
+    assert_eq!(build(&p, &opts), build(&project(), &opts));
+}
+
+#[test]
+fn editor_and_runtime_interleave_choice_and_destination_on_the_same_step() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = with_objectives();
+    let opts = options();
+    let path = json!(["stay", "stay", "leave"]);
+    let editor = call(&mut db, "play", json!({"project":p,"path":path}));
+    assert_eq!(editor["journal"].as_array().unwrap().len(), 3);
+    assert_eq!(editor["journal"][1]["stageId"], "internal");
+    let fr = call(
+        &mut db,
+        "runtimePlay",
+        json!({"project":p,"options":opts,"path":path,"locale":"fr"}),
+    );
+    assert_eq!(
+        fr["journal"],
+        json!([
+            {"objectiveId":"line","stageId":"stay","text":"Attendez","title":"Catch the ferry","outcome":"active","step":0},
+            {"objectiveId":"line","stageId":"depart","text":"Boarded","title":"Catch the ferry","outcome":"completed","step":3}
+        ])
+    );
+    let pt = call(
+        &mut db,
+        "runtimePlay",
+        json!({"project":p,"options":opts,"path":path,"locale":"pt-BR"}),
+    );
+    assert_eq!(pt["journal"][0]["title"], "A balsa");
+    assert_eq!(pt["journal"][0]["text"], "Espere");
+    p["objectives"].as_array_mut().unwrap().pop();
+    for path in [json!([]), json!(["stay"]), path, json!(["alternate"])] {
+        let expected = call(&mut db, "play", json!({"project":p,"path":path}));
+        let shipped = call(
+            &mut db,
+            "runtimePlay",
+            json!({"project":p,"options":opts,"path":path,"locale":""}),
+        );
+        assert_eq!(shipped["journal"], expected["journal"]);
+    }
+    p["objectives"][0]["published"] = json!(false);
+    assert!(
+        call(
+            &mut db,
+            "runtimePlay",
+            json!({"project":p,"options":opts,"path":[],"locale":""})
+        )
+        .get("journal")
+        .is_none()
+    );
+    assert!(
+        call(&mut db, "play", json!({"project":project(),"path":[]}))
+            .get("journal")
+            .is_none()
+    );
+}
+
+#[test]
+fn reachable_only_prunes_dependent_stages_without_unlocking_new_routes() {
+    let mut p = with_objectives();
+    let stages = &mut p["objectives"][0]["stages"];
+    stages.as_array_mut().unwrap().pop();
+    for (id, scene, mode, requires) in [
+        ("hidden", "outside", "all", json!([])),
+        ("both", "dock", "all", json!(["stay", "hidden"])),
+        ("one", "dock", "any", json!(["stay", "hidden"])),
+        ("none", "dock", "any", json!(["both", "hidden"])),
+        ("chained", "end", "all", json!(["none"])),
+    ] {
+        stages.as_array_mut().unwrap().push(json!({"id":id,"title":"stage","text":id,"notes":"","trigger":{"kind":"scene","target":scene},"mode":mode,"outcome":"active","requires":requires}));
+    }
+    let opts = options();
+    let doc = package(&build(&p, &opts));
+    let stages = doc["objectives"][0]["stages"].as_array().unwrap();
+    assert_eq!(stages.len(), 2);
+    assert_eq!(stages[1]["id"], "one");
+    assert_eq!(stages[1]["requires"], json!(["stay"]));
+    let mut all = opts.clone();
+    all["reachableOnly"] = json!(false);
+    assert_eq!(build(&p, &all)["report"]["stages"], 6);
+    let mut only_end = opts.clone();
+    only_end["startSceneId"] = json!("end");
+    assert!(package(&build(&p, &only_end)).get("objectives").is_none());
+}
+
+#[test]
+fn incomplete_published_journal_or_excessive_title_expansion_blocks_emission() {
+    let mut p = with_objectives();
+    p["objectives"][1]["published"] = json!(true);
+    p["objectives"][0]["stages"][1]["text"] = json!("  ");
+    p["objectives"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"empty","title":"Empty","notes":"","published":true,"stages":[]}));
+    let result = build(&p, &options());
+    assert_eq!(result["report"]["blocked"], true);
+    assert!(result.get("content").is_none());
+    let issues = result["report"]["issues"].as_array().unwrap();
+    for issue in [
+        json!({"code":"objectiveTrigger","sceneId":"","objectiveId":"empty"}),
+        json!({"code":"objectiveTrigger","sceneId":"","objectiveId":"draft","stageId":"unplaced"}),
+        json!({"code":"objectiveText","sceneId":"dock","objectiveId":"line","stageId":"depart"}),
+    ] {
+        assert!(issues.contains(&issue), "{issue}");
+    }
+    let mut large = with_objectives();
+    let goal = &mut large["objectives"][0];
+    goal["translations"] = json!({"pt-br":{"text":"a".repeat(65536),"status":"final"}});
+    let stage = goal["stages"][0].clone();
+    goal["stages"] = (0..129)
+        .map(|id| {
+            let mut s = stage.clone();
+            s["id"] = json!(format!("item{id}"));
+            s
+        })
+        .collect();
+    let result = build(&large, &options());
+    assert_eq!(result["report"]["blocked"], true);
+    assert!(
+        result["report"]["issues"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"code":"objectiveLimit","sceneId":"","objectiveId":"line"}))
+    );
+    assert!(result.get("content").is_none());
+}
+
 #[test]
 fn package_is_deterministic_private_and_matches_the_report_and_cli_boundary() {
     let mut db = Store::open(":memory:").unwrap();

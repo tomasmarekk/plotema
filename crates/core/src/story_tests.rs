@@ -122,8 +122,9 @@ struct Selection {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Suggest {
-    scene_id: String,
+    scene_id: Option<String>,
     choice_id: Option<String>,
+    stage_id: Option<String>,
 }
 
 fn named<T: DeserializeOwned + Serialize>(value: Value) -> Result<T> {
@@ -376,8 +377,15 @@ impl Store {
                 let Suggest {
                     scene_id,
                     choice_id,
+                    stage_id,
                 } = parse(payload)?;
-                regression::suggest(&snapshot()?, &scene_id, choice_id.as_deref())
+                match (stage_id, scene_id, choice_id) {
+                    (Some(id), None, None) => regression::suggest_stage(&snapshot()?, &id),
+                    (None, Some(scene), choice) => {
+                        regression::suggest(&snapshot()?, &scene, choice.as_deref())
+                    }
+                    _ => Err(Invalid("Specify a story test scene or an objective stage")),
+                }
             }
             _ => Err(Invalid("Invalid story test request")),
         }

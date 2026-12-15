@@ -122,6 +122,53 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn cli_validation_and_resume_include_localized_journal() {
+    let file = Scratch::new("goals.json");
+    let state = Scratch::new("goals-save.json");
+    let mut story: Value = serde_json::from_slice(&fs::read(EXAMPLE).unwrap()).unwrap();
+    story["objectives"] = json!([{"id":"ferry","title":"Get home","translations":{"fr":"Rentrer"},"stages":[
+        {"id":"lit","text":"Light on","outcome":"active","mode":"all","requires":[],"trigger":{"kind":"choice","target":"light"}},
+        {"id":"here","text":"Arrived","translations":{"fr":"Arrivée"},"outcome":"completed","mode":"all","requires":["lit"],"trigger":{"kind":"scene","target":"west"}}
+    ]}]);
+    fs::File::create_new(&file.0)
+        .unwrap()
+        .write_all(story.to_string().as_bytes())
+        .unwrap();
+    let validation = result(cli().arg("validate").arg(&file.0).output().unwrap());
+    assert_eq!(validation["objectives"], 1);
+    assert_eq!(validation["stages"], 2);
+    let partial = result(
+        cli()
+            .arg("play")
+            .arg(&file.0)
+            .args(["--choose", "light", "--locale", "fr", "--save"])
+            .arg(&state.0)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        partial["journal"][0],
+        json!({"objectiveId":"ferry","stageId":"lit","step":1,"outcome":"active","title":"Rentrer","text":"Light on"})
+    );
+    let end = result(
+        cli()
+            .arg("play")
+            .arg(&file.0)
+            .arg("--resume")
+            .arg(&state.0)
+            .args(["--choose", "cross"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(end["journal"][0], partial["journal"][0]);
+    assert_eq!(
+        end["journal"][1],
+        json!({"objectiveId":"ferry","stageId":"here","step":2,"outcome":"completed","title":"Rentrer","text":"Arrivée"})
+    );
+    assert!(result(play().output().unwrap()).get("journal").is_none());
+}
+
+#[test]
 fn resume_and_replay_match_an_uninterrupted_run() {
     let state = Scratch::new("save.json");
     let path = Scratch::new("path.json");

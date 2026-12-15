@@ -19,10 +19,12 @@
 //! ```
 #![forbid(unsafe_code)]
 
+pub mod journal;
 mod package;
 mod player;
 mod rules;
 
+pub use journal::{JournalEntry, Objective, Outcome, Stage, Trigger, TriggerKind};
 pub use package::{Audio, Character, Choice, Line, LineKind, Scene};
 use package::{Package, check_id, check_name, valid_locale};
 pub use player::Player;
@@ -91,6 +93,7 @@ pub struct Story {
     scenes: HashMap<String, usize>,
     lines: HashMap<String, (usize, usize)>,
     choices: HashMap<String, (usize, usize)>,
+    journal: journal::Journal,
 }
 
 impl Story {
@@ -213,6 +216,12 @@ impl Story {
                 return Err(Invalid("Unknown translation ID or translation over 64 KiB"));
             }
         }
+        let journal = journal::Journal::load(
+            std::mem::take(&mut package.objectives),
+            &locales,
+            &scenes,
+            &choices,
+        )?;
         let mut fingerprint = String::with_capacity(64);
         for byte in Sha256::digest(input) {
             write!(fingerprint, "{byte:02x}").unwrap();
@@ -228,6 +237,7 @@ impl Story {
             scenes,
             lines,
             choices,
+            journal,
         })
     }
 
@@ -255,6 +265,9 @@ impl Story {
     }
     pub fn scenes(&self) -> &[Scene] {
         &self.package.scenes
+    }
+    pub fn objectives(&self) -> &[Objective] {
+        self.journal.objectives()
     }
     pub fn scene(&self, id: &str) -> Option<&Scene> {
         Some(&self.package.scenes[*self.scenes.get(id)?])

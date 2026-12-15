@@ -111,9 +111,20 @@ fn plain(text: &str) -> String {
 fn interactive(story: &Story, player: &mut Player<'_>) -> Result<()> {
     let mut input = io::stdin().lock();
     let mut prompt = io::stderr().lock();
+    let mut displayed = 0;
     loop {
         let scene = player.scene();
         writeln!(prompt, "\n{}", scene.title)?;
+        for event in player.journal_since(displayed) {
+            writeln!(
+                prompt,
+                "[{}] {} — {}",
+                event.outcome.as_str(),
+                plain(event.title),
+                plain(event.text)
+            )?;
+            displayed += 1;
+        }
         for line in &scene.lines {
             if let Some(actor) = story.character(&line.speaker) {
                 write!(prompt, "{}  ", actor.name)?;
@@ -216,11 +227,15 @@ fn play(story: &Story, o: Options) -> Result<Value> {
             })
         })
         .collect::<Vec<_>>();
-    Ok(json!({
+    let mut result = json!({
         "sha256":story.fingerprint(),"sceneId":scene.id,"locale":player.locale(),
         "status":player.status(),"flags":player.flags(),"values":player.values(),
         "available":player.available(),"lines":lines,"choices":choices
-    }))
+    });
+    if !story.objectives().is_empty() {
+        result["journal"] = json!(player.journal());
+    }
+    Ok(result)
 }
 
 fn run() -> Result<()> {
@@ -245,7 +260,7 @@ fn run() -> Result<()> {
         if args.next().is_some() {
             return Err("Unexpected option for validate".into());
         }
-        json!({
+        let mut result = json!({
             "valid":true,"format":FORMAT,"sha256":story.fingerprint(),
             "projectId":story.project_id(),"revision":story.revision(),"title":story.title(),
             "startSceneId":story.start_scene_id(),"locales":story.locales().collect::<Vec<_>>(),
@@ -253,7 +268,18 @@ fn run() -> Result<()> {
             "variables":story.variables().len(),
             "lines":story.scenes().iter().map(|s|s.lines.len()).sum::<usize>(),
             "choices":story.scenes().iter().map(|s|s.choices.len()).sum::<usize>()
-        })
+        });
+        if !story.objectives().is_empty() {
+            result["objectives"] = json!(story.objectives().len());
+            result["stages"] = json!(
+                story
+                    .objectives()
+                    .iter()
+                    .map(|o| o.stages.len())
+                    .sum::<usize>()
+            );
+        }
+        result
     } else {
         let args = args
             .map(|arg| arg.into_string().map_err(|_| "Options require UTF-8 text"))

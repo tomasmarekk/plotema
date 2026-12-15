@@ -19,6 +19,8 @@ pub(super) struct Package {
     pub scenes: Vec<Scene>,
     pub strings: Unique<String>,
     pub translations: Unique<Unique<String>>,
+    #[serde(default, deserialize_with = "bounded::<_, _, 1000>")]
+    pub objectives: Vec<crate::Objective>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

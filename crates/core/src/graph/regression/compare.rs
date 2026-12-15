@@ -1,7 +1,9 @@
+use super::Observed;
 use super::{
     Baseline, Cursor, Engine, HashSet, Invalid, Menu, Project, Result, SUITE_CASES,
     SUITE_OBSERVATIONS, SUITE_STEPS, Serialize, Value, json,
 };
+use plotema_runtime::journal::{Journal, Timeline};
 
 #[derive(Serialize)]
 pub(super) struct Difference {
@@ -10,6 +12,8 @@ pub(super) struct Difference {
     key: String,
     expected: String,
     actual: String,
+    #[serde(rename = "objectiveId", skip_serializing_if = "Option::is_none")]
+    objective_id: Option<String>,
 }
 
 pub(super) fn difference(
@@ -25,7 +29,89 @@ pub(super) fn difference(
         key: key.into(),
         expected: expected.to_string(),
         actual: actual.to_string(),
+        objective_id: None,
     }
+}
+
+fn journal_difference(
+    at: usize,
+    trace: &[Observed],
+    route: &Timeline<'_>,
+    offset: &mut usize,
+) -> Option<Difference> {
+    // Until the first difference the two offsets are equal. Read only new
+    // events, retaining step order even for repeated entries into a scene.
+    let expected = &trace[*offset..];
+    let expected = &expected[..expected.partition_point(|e| e.step == at)];
+    let actual = route.entries("").skip(*offset).collect::<Vec<_>>();
+    *offset += expected.len();
+    for i in 0..expected.len().max(actual.len()) {
+        let before = expected.get(i);
+        let after = actual.get(i);
+        let (mut change, objective) = match (before, after) {
+            (Some(old), Some(new))
+                if old.stage_id == new.stage_id && old.objective_id == new.objective_id =>
+            {
+                if old.outcome == new.outcome {
+                    continue;
+                }
+                (
+                    difference(
+                        at,
+                        "journal",
+                        &old.stage_id,
+                        old.outcome.as_str(),
+                        new.outcome.as_str(),
+                    ),
+                    old.objective_id.as_str(),
+                )
+            }
+            (Some(old), Some(new))
+                if actual[i..]
+                    .iter()
+                    .any(|e| e.stage_id == old.stage_id && e.objective_id == old.objective_id) =>
+            {
+                if expected[i..]
+                    .iter()
+                    .any(|e| e.stage_id == new.stage_id && e.objective_id == new.objective_id)
+                {
+                    (
+                        difference(
+                            at,
+                            "journalOrder",
+                            &old.stage_id,
+                            &old.stage_id,
+                            new.stage_id,
+                        ),
+                        old.objective_id.as_str(),
+                    )
+                } else {
+                    (
+                        difference(at, "journal", new.stage_id, "missing", new.outcome.as_str()),
+                        new.objective_id,
+                    )
+                }
+            }
+            (Some(old), _) => (
+                difference(
+                    at,
+                    "journal",
+                    &old.stage_id,
+                    old.outcome.as_str(),
+                    "missing",
+                ),
+                old.objective_id.as_str(),
+            ),
+            (None, Some(new)) => (
+                difference(at, "journal", new.stage_id, "missing", new.outcome.as_str()),
+                new.objective_id,
+            ),
+            (None, None) => unreachable!(),
+        };
+        change.objective_id = Some(objective.to_owned());
+        return Some(change);
+    }
+    None
 }
 
 #[derive(Serialize)]
@@ -194,6 +280,7 @@ impl<'a> Engine<'a> {
     fn run(
         &self,
         baseline: &Baseline,
+        journal: &Journal,
         coverage: &mut Coverage<'a>,
         remaining: &mut usize,
     ) -> Result<Outcome<'a>> {
@@ -222,6 +309,11 @@ impl<'a> Engine<'a> {
         };
         let mut first = None;
         let mut steps = 0;
+        let mut offset = 0;
+        let mut progress = baseline
+            .journal
+            .as_ref()
+            .map(|trace| (trace, journal.start(&self.project.scenes[cursor.scene].id)));
         loop {
             let scene = &self.project.scenes[cursor.scene];
             let menu = self.menu(&mut cursor, remaining)?;
@@ -230,6 +322,11 @@ impl<'a> Engine<'a> {
             coverage.denied.extend(menu.blocked.iter().copied());
             if first.is_none() {
                 first = self.compare(steps, baseline, &cursor, &menu);
+                if first.is_none()
+                    && let Some((trace, timeline)) = &progress
+                {
+                    first = journal_difference(steps, trace, timeline, &mut offset);
+                }
             }
             // A mismatch is not a stop condition. Still count every choice
             // and scene that can actually be exercised on the current draft.
@@ -238,6 +335,11 @@ impl<'a> Engine<'a> {
             {
                 coverage.taken.insert(menu.available[index]);
                 self.advance(&mut cursor, id)?;
+                if first.is_none()
+                    && let Some((_, timeline)) = &mut progress
+                {
+                    timeline.advance(id, &self.project.scenes[cursor.scene].id);
+                }
                 steps += 1;
             } else {
                 return Ok(Outcome {
@@ -269,11 +371,12 @@ pub(super) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value
         }
     }
     let engine = Engine::new(project);
+    let journal = super::draft(project.objectives.iter().flatten())?;
     let mut coverage = Coverage::default();
     let mut remaining = SUITE_OBSERVATIONS;
     let mut results = Vec::with_capacity(baselines.len());
     for baseline in baselines {
-        results.push(engine.run(baseline, &mut coverage, &mut remaining)?);
+        results.push(engine.run(baseline, &journal, &mut coverage, &mut remaining)?);
     }
     Ok(json!({"results":results,"coverage":coverage.ordered(project)}))
 }

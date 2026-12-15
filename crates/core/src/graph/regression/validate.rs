@@ -84,6 +84,34 @@ impl Baseline {
 
     pub(crate) fn validate(&self) -> Result<()> {
         self.route.validate()?;
+        if let Some(trace) = &self.journal {
+            let mut closed = HashSet::new();
+            let mut stages = HashSet::new();
+            let mut objectives = HashSet::new();
+            let mut last = 0;
+            for entry in trace {
+                if entry.step < last
+                    || entry.step > self.route.path.len()
+                    || !id(&entry.objective_id)
+                    || !id(&entry.stage_id)
+                    || !stages.insert(&entry.stage_id)
+                    || closed.contains(&entry.objective_id)
+                {
+                    return Err(Invalid("Invalid story test journal event"));
+                }
+                objectives.insert(&entry.objective_id);
+                if entry.outcome != super::StageOutcome::Active {
+                    closed.insert(&entry.objective_id);
+                }
+                last = entry.step;
+            }
+            if objectives.len() > crate::objectives::MAX_OBJECTIVES
+                || stages.len() > crate::objectives::MAX_STAGES
+                || !stages.is_disjoint(&objectives)
+            {
+                return Err(Invalid("Invalid story test journal identifiers"));
+            }
+        }
         if self.frames.len() != self.route.path.len() + 1
             || self.menus.len() > self.frames.len()
             || self.frames.iter().any(|f| f.menu >= self.menus.len())

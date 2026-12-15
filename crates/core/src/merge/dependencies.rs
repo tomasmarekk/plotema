@@ -1,6 +1,7 @@
 //! Deletions and domain edits can affect otherwise independent records. Group
 //! each such decision with the fields whose meaning depends on that decision.
 mod production;
+mod publication;
 use super::{Context, Doc, Key, Result, Side, Sides, Value, fields, order};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -281,6 +282,25 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
                     reference("scenes", &turn["sceneId"], "turns", Some(turn));
                 }
             }
+            "objectives" => {
+                link("characters", &row["characterId"], "characterId");
+                link("locations", &row["locationId"], "locationId");
+                link("storylines", &row["storylineId"], "storylineId");
+            }
+            "stages" => {
+                link("objectives", &row["$objective"], "$objective");
+                if let Some(trigger) = row.get("trigger") {
+                    let area = if trigger["kind"] == "scene" {
+                        "scenes"
+                    } else {
+                        "choices"
+                    };
+                    link(area, &trigger["target"], "trigger");
+                }
+                for id in row["requires"].as_array().into_iter().flatten() {
+                    reference("stages", id, "requires", Some(id));
+                }
+            }
             "characters" => {
                 link("assets", &row["profile"]["portrait"], "profile/portrait");
                 for id in row["profile"]["assetIds"].as_array().into_iter().flatten() {
@@ -359,6 +379,17 @@ fn decision(ctx: &mut Context, target: &Key, values: Sides, field: &str) -> Resu
     )
 }
 
+// New drafts can remain useful after their optional attachment disappears.
+// A stage itself still requires a surviving parent objective.
+fn detachable(base: &Doc, (owner, field, _): &Reference) -> bool {
+    matches!(
+        (owner.area, *field),
+        ("relationships", "turns")
+            | ("objectives", "characterId" | "locationId" | "storylineId")
+            | ("stages", "trigger" | "requires")
+    ) && !base.rows.contains_key(owner)
+}
+
 // A deleted parent and its deleted descendants have to survive or disappear
 // together. Include the same-side chain through removed outline ancestors,
 // scene content and references. A surviving owner only needs the reference
@@ -385,13 +416,11 @@ fn deletions(
             }
             for (reference, item) in incoming {
                 let (owner, field, member) = reference;
-                if !docs[deleted].rows.contains_key(owner)
-                    && !(*field == "turns" && !docs[0].rows.contains_key(owner))
-                {
+                if !docs[deleted].rows.contains_key(owner) && !detachable(&docs[0], reference) {
                     neighbors.entry(target).or_default().insert(owner);
                     neighbors.entry(owner).or_default().insert(target);
                 }
-                let edited = if !member.is_empty() {
+                let edited = if !member.is_empty() && *field != "requires" {
                     edges[0].get(target).and_then(|m| m.get(reference)) != Some(item)
                 } else if owner.area == "project" {
                     docs[0].rows[owner][*field] != docs[retained].rows[owner][*field]
@@ -421,7 +450,7 @@ fn deletions(
                 if let Some(incoming) = edges[retained].get(target) {
                     for reference in incoming.keys() {
                         if docs[deleted].rows.contains_key(&reference.0)
-                            || reference.1 == "turns" && !docs[0].rows.contains_key(&reference.0)
+                            || detachable(&docs[0], reference)
                         {
                             rules.reference(reference, chosen);
                         }
@@ -470,6 +499,7 @@ fn changed_fields(before: &Value, after: &Value) -> BTreeSet<String> {
 pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> Result<Rules> {
     let mut rules = Rules::default();
     production::plan(ctx, docs, moved, &mut rules)?;
+    publication::plan(ctx, docs, &mut rules)?;
     let mut watch = BTreeSet::new();
     for key in docs[0].rows.keys() {
         match (docs[1].rows.get(key), docs[2].rows.get(key)) {
@@ -478,9 +508,7 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
                     watch.insert(key.clone());
                 }
             }
-            (Some(_), None) | (None, Some(_))
-                if !matches!(key.area, "blocks" | "choices" | "lineFields") =>
-            {
+            (Some(_), None) | (None, Some(_)) if !matches!(key.area, "blocks" | "lineFields") => {
                 watch.insert(key.clone());
             }
             _ => {}

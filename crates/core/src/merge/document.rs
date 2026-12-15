@@ -3,12 +3,13 @@
 use super::{Invalid, Project, Result, Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) const COLLECTIONS: [&str; 10] = [
+pub(super) const COLLECTIONS: [&str; 11] = [
     "characters",
     "storylines",
     "locations",
     "assets",
     "relationships",
+    "objectives",
     "variables",
     "lineFields",
     "events",
@@ -35,6 +36,12 @@ impl Key {
     pub fn path(&self, item: &Value) -> Vec<String> {
         match self.area {
             "project" => vec![],
+            "stages" => vec![
+                "objectives".into(),
+                item["$objective"].as_str().unwrap_or_default().into(),
+                "stages".into(),
+                self.id.clone(),
+            ],
             "blocks" | "choices" => vec![
                 "scenes".into(),
                 item["$scene"].as_str().unwrap_or_default().into(),
@@ -51,6 +58,7 @@ impl Key {
             "outline" if self.id.is_empty() => vec!["outline".into()],
             "outline" => vec!["outline".into(), self.id.clone(), "children".into()],
             "blocks" | "choices" => vec!["scenes".into(), self.id.clone(), self.area.into()],
+            "stages" => vec!["objectives".into(), self.id.clone(), "stages".into()],
             "templates" | "entries" => vec!["world".into(), self.area.into()],
             _ => vec![self.area.into()],
         }
@@ -84,6 +92,18 @@ fn take_list(object: &mut Value, field: &str) -> Vec<Value> {
 
 type LocaleKeys = HashMap<(String, String), String>;
 
+fn normalize_translations(keys: &mut LocaleKeys, row: &mut Value, path: &str, namespace: &str) {
+    let id = format!("{namespace}{}", row["id"].as_str().unwrap());
+    if let Some(translations) = row.pointer_mut(path).and_then(Value::as_object_mut) {
+        for (name, target) in std::mem::take(translations) {
+            let key = keys
+                .entry((id.clone(), name.to_ascii_lowercase()))
+                .or_insert(name);
+            translations.insert(key.clone(), target);
+        }
+    }
+}
+
 impl Doc {
     pub fn split(project: &Project, locale_keys: &mut LocaleKeys) -> Result<Self> {
         let mut root =
@@ -101,7 +121,16 @@ impl Doc {
             } else {
                 &mut root
             };
-            for row in take_list(owner, area) {
+            for mut row in take_list(owner, area) {
+                if area == "objectives" {
+                    let objective = row["id"].as_str().unwrap().to_owned();
+                    normalize_translations(locale_keys, &mut row, "/translations", "objective:");
+                    for mut stage in take_list(&mut row, "stages") {
+                        stage["$objective"] = json!(objective);
+                        normalize_translations(locale_keys, &mut stage, "/translations", "stage:");
+                        doc.insert("stages", &objective, stage)?;
+                    }
+                }
                 doc.insert(area, "", row)?;
             }
         }
@@ -115,16 +144,7 @@ impl Doc {
                     } else {
                         "/translations"
                     };
-                    let id = row["id"].as_str().unwrap().to_owned();
-                    if let Some(translations) = row.pointer_mut(path).and_then(Value::as_object_mut)
-                    {
-                        for (name, target) in std::mem::take(translations) {
-                            let key = locale_keys
-                                .entry((id.clone(), name.to_ascii_lowercase()))
-                                .or_insert(name);
-                            translations.insert(key.clone(), target);
-                        }
-                    }
+                    normalize_translations(locale_keys, &mut row, path, "");
                     doc.insert(area, &scene_id, row)?;
                 }
             }
@@ -179,6 +199,11 @@ impl Doc {
 
     fn sequence(&mut self, area: &'static str, parent: &str) -> Vec<Value> {
         let mut rows = Vec::new();
+        let container = if area == "stages" {
+            "$objective"
+        } else {
+            "$scene"
+        };
         for id in self
             .order
             .remove(&Key::new(area, parent))
@@ -188,12 +213,15 @@ impl Doc {
             if self
                 .rows
                 .get(&key)
-                .is_some_and(|v| v.get("$scene").is_some_and(|p| p != parent))
+                .is_some_and(|v| v.get(container).is_some_and(|p| p != parent))
             {
                 continue;
             }
             if let Some(mut item) = self.rows.remove(&key) {
-                item.as_object_mut().unwrap().remove("$scene");
+                item.as_object_mut().unwrap().remove(container);
+                if area == "objectives" {
+                    item["stages"] = Value::Array(self.sequence("stages", &key.id));
+                }
                 rows.push(item);
             }
         }

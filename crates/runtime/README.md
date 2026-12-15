@@ -72,6 +72,39 @@ The [complete example](examples/ferry.rs) uses a game-supplied battery value and
 
 `player.set_variable(id, value)` accepts integers inside the declared domain. Number variables have inclusive bounds. Switches use 0 and 1. Enum values are zero-based option indices. Mode `all` requires every test to pass, and `any` requires one match. An empty test list passes in both modes. Numeric comparisons support `eq`, `ne`, `lt`, `le`, `gt` and `ge`. Switches and enums support equality and inequality. A choice can set any variable, toggle a switch or add to a number with clamping to its bounds. It can write a given variable once.
 
+## Objective journal
+
+The optional `objectives` array contains published objectives. Each has an `id`, a player-facing `title` and ordered `stages`. Each stage has an `id`, journal `text`, `outcome`, `trigger`, `mode` and `requires`. Objectives and stages use a separate ID namespace from lines and choices. Objective titles and stage texts can each have a `translations` object keyed by locale. The compiler applies the same language selection, approval and fallback settings as for choice labels. Internal stage names, notes and character, location and storyline links stay in the editor.
+
+For example, adding this field to the ferry package records the moment the traveler lights the lantern and then reaches the west bank.
+
+```json
+{
+  "objectives": [{
+    "id": "passage",
+    "title": "Cross the river",
+    "translations": { "fr": "Traverser la rivière" },
+    "stages": [
+      {
+        "id": "lit", "text": "The lantern is on.", "outcome": "active",
+        "trigger": { "kind": "choice", "target": "light" },
+        "mode": "all", "requires": []
+      },
+      {
+        "id": "arrived", "text": "You reached the west bank.", "outcome": "completed",
+        "translations": { "fr": "Vous avez atteint la rive ouest." },
+        "trigger": { "kind": "scene", "target": "west" },
+        "mode": "all", "requires": ["lit"]
+      }
+    ]
+  }]
+}
+```
+
+Entering the starting scene fires matching stages at step 0. Each accepted choice advances the step by one, fires choice stages and then processes entry into the destination at that same step. A refused choice leaves the journal unchanged. A stage fires once, in declaration order, when its trigger matches and its prerequisites hold. Each prerequisite names a distinct earlier stage of the same objective. An empty list passes in either mode. A stage can satisfy a later stage on the same trigger. An unmet stage needs another matching visit. The first `completed` or `failed` outcome closes that objective permanently for this run. Journal progress never changes game rules.
+
+Use `story.objectives()` to inspect definitions. Use `player.journal()` for all fired entries in order and `player.journal_since(count)` for the entries after the first `count`. Each entry contains `objective_id`, `stage_id`, `outcome`, `title`, `text` and `step`. The last entry for each objective gives its current state. Changing locale updates the rendering of past entries on the next read. Title and text fall back independently.
+
 ## Command-line contract
 
 | Command or option | Behavior |
@@ -93,11 +126,15 @@ A successful `validate` or `play` exits with code 0. Both `blocked` and `ending`
 
 Playback fields include `sha256`, `sceneId`, `locale`, `status`, `flags`, `values`, `available`, `lines` and `choices`. The two arrays contain resolved `text` and a `fallback` boolean. `choices` includes disabled choices. Use `available` to decide which IDs the user can activate. Flags and variable keys are sorted for repeatable output.
 
+For a package with objectives, `validate` reports `objectives` and `stages` counts. The `play` result includes a chronological `journal` array with `objectiveId`, `stageId`, `outcome`, `title`, `text` and `step`. The array is empty until a stage fires. Interactive mode displays each new entry before the lines of the destination scene.
+
 ## Package and save boundaries
 
-- Packages, saves and CLI path files are each limited to 16 MiB. A package supports 1–10,000 scenes, 100,000 combined lines and choices, 1,000 variables and 128 locales. A scripted route supports up to 100,000 steps. The runtime keeps current state without accumulating a transcript.
+- Packages, saves and CLI path files are each limited to 16 MiB. A package supports 1–10,000 scenes, 100,000 combined lines and choices, 1,000 variables and 128 locales. A scripted route supports up to 100,000 steps.
+- A package supports 1,000 objectives, 10,000 stages overall and 64 prerequisites per stage. The total size of titles repeated once per stage must fit in 8 MiB for each language, including the source.
 - Every scene target, cast reference, rule operand and source string is checked before playback. Line and choice IDs share one namespace. Self-loops, disconnected scenes, overlapping lines and scenes without dialogue are valid. Validation checks structure and references. Use the editor's story checks to inspect reachability and continuity.
 - `plotema-save-1` stores a SHA-256 fingerprint of the original package bytes. Even reformatting the JSON changes that fingerprint. Keep the matching package with its saves. Resume checks the fingerprint, scene, locale, variable domains and flag names. The fingerprint identifies a package. A host that needs tamper resistance must authenticate its own saves.
+- With objectives, saves also store the initial scene and up to 100,000 accepted choice indices in the current run. Each index refers to the full choice list of its scene. Resume verifies the route and destination and reconstructs the journal. Host code can override flags or variables between decisions, so resume validates their final domains without rechecking historical conditions. Packages without objectives retain no route in the save.
 - The package contains player-visible text and story logic. Treat the full file as readable by anyone receiving it.
 
 ## Verification

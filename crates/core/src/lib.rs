@@ -12,6 +12,7 @@ mod line_history;
 mod logic;
 mod merge;
 mod model;
+mod objectives;
 mod packet;
 mod pagination;
 mod pdf;

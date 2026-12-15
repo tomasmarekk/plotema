@@ -9,6 +9,8 @@ mod validate;
 
 use super::{Graph, Invalid, Project, Result, Rule, SearchBudget, State};
 use crate::model::MAX_ID_BYTES;
+use crate::runtime::journal::draft;
+use plotema_runtime::journal::{Outcome as StageOutcome, Timeline};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -36,6 +38,18 @@ pub(crate) struct Baseline {
     route: Route,
     frames: Vec<Frame>,
     menus: Vec<Menu<String>>,
+    // Absent on old captures. An empty trace explicitly tracks that nothing fired.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    journal: Option<Vec<Observed>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Observed {
+    step: usize,
+    objective_id: String,
+    stage_id: String,
+    outcome: StageOutcome,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -251,6 +265,8 @@ pub(crate) fn capture(project: &Project, route: Route) -> Result<Baseline> {
         }
     })?;
     let mut menus = Vec::new();
+    let journal = draft(project.objectives.iter().flatten())?;
+    let mut timeline = journal.start(&project.scenes[cursor.scene].id);
     let mut slots = HashMap::new();
     let mut frames = Vec::with_capacity(route.path.len() + 1);
     let mut remaining = CASE_OBSERVATIONS;
@@ -321,12 +337,24 @@ pub(crate) fn capture(project: &Project, route: Route) -> Result<Baseline> {
         frames.push(frame);
         if let Some(id) = next {
             engine.advance(&mut cursor, id)?;
+            timeline.advance(id, &project.scenes[cursor.scene].id);
         }
     }
     let baseline = Baseline {
         route,
         frames,
         menus,
+        journal: (!journal.objectives().is_empty()).then(|| {
+            timeline
+                .entries("")
+                .map(|event| Observed {
+                    step: event.step,
+                    objective_id: event.objective_id.into(),
+                    stage_id: event.stage_id.into(),
+                    outcome: event.outcome,
+                })
+                .collect()
+        }),
     };
     baseline.check_size()?;
     Ok(baseline)
@@ -352,13 +380,53 @@ pub(crate) fn suggest(project: &Project, scene_id: &str, choice_id: Option<&str>
     } else if target == graph.entry {
         return Ok(json!({"path":[],"complete":true}));
     }
-    let mut states = vec![(graph.entry, State::default())];
-    let mut seen = HashSet::from([states[0].clone()]);
+    search(project, &graph, None, |link, id, _| {
+        choice_id.map_or(link.target == target, |wanted| id == wanted)
+    })
+}
+
+pub(crate) fn suggest_stage(project: &Project, stage_id: &str) -> Result<Value> {
+    let (objective, target) = project
+        .objectives
+        .iter()
+        .flatten()
+        .find_map(|o| {
+            o.stages
+                .iter()
+                .position(|s| s.id == stage_id)
+                .map(|pos| (o, pos))
+        })
+        .ok_or(Invalid("Unknown objective stage"))?;
+    if objective.stages[target].trigger.is_none() {
+        return Ok(json!({"path":null,"complete":true}));
+    }
+    // Unrelated objectives cannot affect guards or satisfy this stage.
+    let journal = draft([objective])?;
+    let graph = Graph::for_analysis(project);
+    let start = journal.start(&project.scenes[graph.entry].id);
+    if start.fired()[target] {
+        return Ok(json!({"path":[],"complete":true}));
+    }
+    search(project, &graph, Some(start), |_, _, fired| fired[target])
+}
+
+fn search(
+    project: &Project,
+    graph: &Graph<'_>,
+    timeline: Option<Timeline<'_>>,
+    reached: impl Fn(&super::Link<'_>, &str, &[bool]) -> bool,
+) -> Result<Value> {
+    let first = timeline
+        .as_ref()
+        .map(|t| t.fired().to_vec())
+        .unwrap_or_default();
+    let mut seen = HashSet::from([(graph.entry, State::default(), first)]);
+    let mut states = vec![(graph.entry, State::default(), timeline)];
     let mut parents = vec![(0usize, "")];
     let mut budget = SearchBudget::new();
     let mut cursor = 0;
     while cursor < states.len() {
-        let (source, current) = states[cursor].clone();
+        let (source, current, progress) = states[cursor].clone();
         for choice in &project.scenes[source].choices {
             let link = &graph.links[choice.id.as_str()];
             let next = match budget.follow(link, &current, states.len()) {
@@ -366,7 +434,19 @@ pub(crate) fn suggest(project: &Project, scene_id: &str, choice_id: Option<&str>
                 Ok(None) => continue,
                 Err(()) => return Ok(json!({"path":null,"complete":false})),
             };
-            if choice_id.map_or(link.target == target, |id| choice.id == id) {
+            let mut fired = vec![];
+            let mut advanced = None;
+            if let Some(previous) = &progress {
+                let Some(left) = budget.copies.checked_sub(previous.fired().len()) else {
+                    return Ok(json!({"path":null,"complete":false}));
+                };
+                budget.copies = left;
+                let mut route = previous.clone();
+                route.advance(&choice.id, &project.scenes[link.target].id);
+                fired.extend(route.fired());
+                advanced = Some(route);
+            }
+            if reached(link, &choice.id, &fired) {
                 let mut path = vec![choice.id.as_str()];
                 let mut index = cursor;
                 while index != 0 {
@@ -377,9 +457,8 @@ pub(crate) fn suggest(project: &Project, scene_id: &str, choice_id: Option<&str>
                 path.reverse();
                 return Ok(json!({"path":path,"complete":true}));
             }
-            let child = (link.target, next);
-            if seen.insert(child.clone()) {
-                states.push(child);
+            if seen.insert((link.target, next.clone(), fired)) {
+                states.push((link.target, next, advanced));
                 parents.push((cursor, &choice.id));
             }
         }

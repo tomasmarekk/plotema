@@ -1,10 +1,14 @@
 //! A merge can bring together a rewrite and an approval made against an older
 //! version of the line. Check each approval against the context that earned it.
+mod journal;
 use crate::model::{Block, Choice, Kind, Project, Status, Translation, Voice};
+pub(crate) use journal::on_save;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(serde::Serialize)]
 pub(super) struct Notice {
+    #[serde(rename = "objectiveId", skip_serializing_if = "Option::is_none")]
+    objective_id: Option<String>,
     #[serde(rename = "lineId")]
     pub(super) line_id: String,
     pub(super) status: bool,
@@ -155,8 +159,8 @@ pub(super) fn reconcile(
     merged: &mut Project,
 ) -> Vec<Notice> {
     let [base_choices, local_choices, latest_choices] = [base, local, latest].map(choices);
+    let mut notices = journal::reconcile(base, local, latest, merged);
     let (base, local, latest) = (index(base), index(local), index(latest));
-    let mut notices = Vec::new();
     for scene in &mut merged.scenes {
         for choice in &mut scene.choices {
             let Some(targets) = choice.translations.as_mut() else {
@@ -178,6 +182,7 @@ pub(super) fn reconcile(
             let locales = reconcile_targets(targets, matching, stale);
             if !locales.is_empty() {
                 notices.push(Notice {
+                    objective_id: None,
                     line_id: choice.id.clone(),
                     status: false,
                     pickup: false,
@@ -241,6 +246,7 @@ pub(super) fn reconcile(
             }
             if status || pickup || !locales.is_empty() {
                 notices.push(Notice {
+                    objective_id: None,
                     line_id: block.id.clone(),
                     status,
                     pickup,

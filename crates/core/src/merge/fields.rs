@@ -126,6 +126,11 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
     if latest == base {
         return Ok(local.cloned());
     }
+    // Both parts select a single event. Merging them independently could
+    // switch a trigger to an unrelated choice with the same ID as a scene.
+    if path.len() == 5 && path[0] == "objectives" && path[2] == "stages" && path[4] == "trigger" {
+        return decide(ctx, path, sides, "value");
+    }
     // Clearing the last production cell can remove the values bag or even
     // all metadata. Merge that as clearing its keys, so a change to another
     // column or the assignment on the other side survives independently.
@@ -157,7 +162,21 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
             .flat_map(|v| v.as_object().unwrap().keys())
             .collect();
         let mut object = Map::new();
+        let stage = path.len() == 4 && path[0] == "objectives" && path[2] == "stages";
+        let paired_requirements = stage
+            && sides[1..]
+                .iter()
+                .any(|side| side.and_then(|v| v.get("mode")) != base.and_then(|v| v.get("mode")));
         for key in keys {
+            if paired_requirements && (key == "mode" || key == "requires") {
+                if key == "mode"
+                    && let Some(Value::Object(pair)) =
+                        paired(ctx, path, sides, "mode", "requires", "$requires")?
+                {
+                    object.extend(pair);
+                }
+                continue;
+            }
             if timing
                 && (key == "audioId" || key == "offsetMs")
                 && sides[1..].iter().any(|side| {
@@ -208,7 +227,7 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
         });
         if matches!(
             name,
-            "assetIds" | "castIds" | "characterIds" | "storylineIds"
+            "assetIds" | "castIds" | "characterIds" | "storylineIds" | "requires"
         ) {
             let ids = arrays.map(|list| {
                 list.iter()

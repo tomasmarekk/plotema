@@ -44,6 +44,7 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
             locations: None,
             assets: None,
             relationships: None,
+            objectives: None,
             outline: None,
             start_scene_id: None,
             variables: None,

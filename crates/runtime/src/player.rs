@@ -2,7 +2,8 @@ use crate::{
     Choice, Error, MAX_BYTES, Result, Scene, Story, blank, package::Unique, rules::flag,
     valid_locale,
 };
-use serde::Deserialize;
+use crate::{JournalEntry, MAX_STEPS, journal::Timeline};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const SAVE: &str = "plotema-save-1";
@@ -14,6 +15,17 @@ pub struct Player<'a> {
     flags: BTreeSet<String>,
     values: BTreeMap<String, i32>,
     locale: String,
+    progress: Option<(Timeline<'a>, Trail)>,
+}
+
+// Keep choice indexes relative to each visited scene. The package digest
+// fixes their meaning. No localized text or editable event list enters saves.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Trail {
+    start_scene_id: String,
+    #[serde(deserialize_with = "crate::package::bounded::<_,_,MAX_STEPS>")]
+    choices: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -26,6 +38,12 @@ struct Save {
     #[serde(deserialize_with = "crate::package::bounded::<_, _, 200000>")]
     flags: Vec<String>,
     values: Unique<i32>,
+    #[serde(default, deserialize_with = "present_trail")]
+    journal: Option<Trail>,
+}
+
+fn present_trail<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Option<Trail>, D::Error> {
+    Trail::deserialize(data).map(Some)
 }
 
 impl Story {
@@ -42,6 +60,15 @@ impl Story {
                 .map(|v| (v.id.clone(), v.initial))
                 .collect(),
             locale: String::new(),
+            progress: (!self.objectives().is_empty()).then(|| {
+                (
+                    self.journal.start(scene_id),
+                    Trail {
+                        start_scene_id: scene_id.to_string(),
+                        choices: Vec::new(),
+                    },
+                )
+            }),
         })
     }
 
@@ -57,7 +84,27 @@ impl Story {
         if state.fingerprint != self.fingerprint {
             return Err(Error::WrongPackage);
         }
-        let mut player = self.start_at(&state.scene_id)?;
+        let mut player = match state.journal {
+            Some(trail) if !self.objectives().is_empty() => {
+                let mut player = self.start_at(&trail.start_scene_id)?;
+                for index in trail.choices {
+                    let choice = player
+                        .scene()
+                        .choices
+                        .get(index)
+                        .ok_or(Error::InvalidState)?;
+                    // Integrators may change variables and flags between choices.
+                    // Replay the structural route, then restore their checked state.
+                    player.arrive(index, choice)?;
+                }
+                if player.scene().id != state.scene_id {
+                    return Err(Error::InvalidState);
+                }
+                player
+            }
+            None if self.objectives().is_empty() => self.start_at(&state.scene_id)?,
+            _ => return Err(Error::InvalidState),
+        };
         if state.flags.len() > self.flags.len() || state.values.0.len() != player.values.len() {
             return Err(Error::InvalidState);
         }
@@ -77,6 +124,17 @@ impl Story {
 impl<'a> Player<'a> {
     pub fn scene(&self) -> &'a Scene {
         &self.story.package.scenes[self.current]
+    }
+    /// Localized, chronological entries. Changing the locale also affects prior events.
+    pub fn journal(&self) -> Vec<JournalEntry<'a>> {
+        self.journal_since(0)
+    }
+    /// Fetch only entries added after the host last displayed the journal.
+    pub fn journal_since(&self, count: usize) -> Vec<JournalEntry<'a>> {
+        self.progress
+            .as_ref()
+            .map(|(timeline, _)| timeline.entries(&self.locale).skip(count).collect())
+            .unwrap_or_default()
     }
     pub fn flags(&self) -> &BTreeSet<String> {
         &self.flags
@@ -171,20 +229,35 @@ impl<'a> Player<'a> {
         if !self.allowed(choice) {
             return Err(Error::Unavailable);
         }
+        self.arrive(j, choice)?;
         if let Some((name, v)) = flag(&choice.effect) {
             self.set_flag(name, v)?
         }
         if let Some(logic) = &choice.logic {
             logic.apply(&self.story.variables, &mut self.values)
         }
+        Ok(())
+    }
+    fn arrive(&mut self, index: usize, choice: &Choice) -> Result<()> {
+        if let Some((timeline, trail)) = &mut self.progress {
+            if trail.choices.len() >= MAX_STEPS {
+                return Err(Error::Invalid("Journal route exceeds 100,000 choices"));
+            }
+            timeline.advance(&choice.id, &choice.target);
+            trail.choices.push(index);
+        }
         self.current = self.story.scenes[&choice.target];
         Ok(())
     }
     pub fn save(&self) -> Result<Vec<u8>> {
-        let bytes = serde_json::to_vec(&serde_json::json!({
+        let mut state = serde_json::json!({
             "format":SAVE,"fingerprint":self.story.fingerprint(),"sceneId":self.scene().id,
             "locale":self.locale,"flags":self.flags,"values":self.values
-        }))?;
+        });
+        if let Some((_, trail)) = &self.progress {
+            state["journal"] = serde_json::to_value(trail)?;
+        }
+        let bytes = serde_json::to_vec(&state)?;
         if bytes.len() > MAX_BYTES {
             return Err(Error::InvalidState);
         }

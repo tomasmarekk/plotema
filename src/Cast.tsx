@@ -1,3 +1,5 @@
+import { CastMerge } from "./CastMerge"
+import type { ApplyCast } from "./castMergeModel"
 import { useVisibleRecord } from "./useNavigation"
 import type { RelationshipEdit } from "./RelationshipEditor"
 import { Portrait } from "./CastPortrait"
@@ -23,6 +25,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
+  Combine,
   Brain,
   ChevronDown,
   Download,
@@ -78,6 +81,9 @@ import { Icon, Menu, Picker, Popup } from "./ui"
 import "./cast.css"
 
 interface Props {
+  flush: () => Promise<Project>
+  applyCast: ApplyCast
+  undo: () => void
   panel?: string
   initialNetwork?: { peer: string; edit: RelationshipEdit }
   sceneId: string
@@ -163,6 +169,8 @@ export function Cast(props: Props) {
     props.initialNetwork,
   )
   const [breakdown, compare] = useState(false)
+  const [merging, merge] = useState(false)
+  const [merged, report] = useState<{ id: string; saved: Project }>()
   const newId = useRef("")
   const input = useRef<HTMLInputElement>(null)
   const roster = useRef<HTMLElement>(null)
@@ -232,22 +240,47 @@ export function Cast(props: Props) {
         }}
       />
     )
+  const mergeDialog = merging && active && (
+    <CastMerge
+      project={project}
+      active={active}
+      scan={breakdown}
+      assets={assets}
+      credits={credits}
+      flush={props.flush}
+      apply={props.applyCast}
+      close={() => merge(false)}
+      done={(id, saved) => {
+        merge(false)
+        compare(false)
+        search("")
+        page("castProfile")
+        choose(id)
+        report({ id, saved })
+      }}
+    />
+  )
   if (breakdown)
     return (
-      <Breakdown
-        cast={project.characters}
-        credits={credits}
-        close={() => compare(false)}
-        open={(id) => {
-          search("")
-          page("castProfile")
-          choose(id)
-          compare(false)
-        }}
-      />
+      <>
+        {mergeDialog}
+        <Breakdown
+          merge={() => merge(true)}
+          cast={project.characters}
+          credits={credits}
+          close={() => compare(false)}
+          open={(id) => {
+            search("")
+            page("castProfile")
+            choose(id)
+            compare(false)
+          }}
+        />
+      </>
     )
   return (
     <section className="cast-database" aria-label={t("characters")}>
+      {mergeDialog}
       {list && (
         <aside className="cast-roster">
           <div className="cast-roster-head">
@@ -327,6 +360,12 @@ export function Cast(props: Props) {
               </Pagination.Content>
             </Pagination>
           )}
+          {project.characters.length > 1 && (
+            <Button size="sm" variant="ghost" className="cm-open" onPress={() => merge(true)}>
+              <Combine />
+              {t("cmMerge")}
+            </Button>
+          )}
         </aside>
       )}
       <div className="cast-sheet">
@@ -334,12 +373,37 @@ export function Cast(props: Props) {
           <Icon label={t("castToggle")} className={list ? "chosen" : ""} run={() => show(!list)}>
             <PanelLeft />
           </Icon>
+          {!list && project.characters.length > 1 && (
+            <Icon className="cm-open" label={t("cmMerge")} run={() => merge(true)}>
+              <Combine />
+            </Icon>
+          )}
           {!list && active && (
             <Icon label={t("newCharacter")} run={add}>
               <Plus />
             </Icon>
           )}
         </div>
+        {merged?.id === active?.id && merged?.saved === project && (
+          <div role="status" className="cm-done">
+            <span>
+              {t("cmDone")} · {active?.name}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onPress={() => {
+                report(undefined)
+                props.undo()
+              }}
+            >
+              {t("undo")}
+            </Button>
+            <Icon label={t("close")} run={() => report(undefined)}>
+              <X />
+            </Icon>
+          </div>
+        )}
         {active ? (
           <CharacterSheet
             {...props}
@@ -381,11 +445,13 @@ const defaults: BreakdownFilter = {
 }
 
 function Breakdown({
+  merge,
   cast,
   credits,
   close,
   open,
 }: {
+  merge: () => void
   cast: Character[]
   credits: Map<string, Credits>
   close: () => void
@@ -438,6 +504,11 @@ function Breakdown({
           {rows.length} / {all.length}
         </span>
         <span className="spacer" />
+        {cast.length > 1 && (
+          <Icon label={t("cmMerge")} className="cm-open" run={merge}>
+            <Combine />
+          </Icon>
+        )}
         <Button size="sm" variant="secondary" isDisabled={saving || !rows.length} onPress={() => void save()}>
           <Download />
           {l("exportAll")} · CSV

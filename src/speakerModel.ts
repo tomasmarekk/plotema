@@ -61,7 +61,7 @@ export function speakerRoster(scene: Scene, at: number, cast: Cast) {
     const person = cast.get(id)!
     const name = fold(person.name)
     const aliases = (person.profile?.aliases ?? "")
-      .split(/[,;|\r\n]/)
+      .split(/[,;|，、\r\n]/)
       .map(fold)
       .filter(Boolean)
     return { person, group, id: fold(id), name, aliases, duplicate: names.get(name)! > 1 }

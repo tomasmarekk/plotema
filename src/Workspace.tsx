@@ -264,6 +264,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     restoreText,
     applyRecording,
     applyAudio,
+    applyCast,
     applyAlternates,
     applyPaste,
     applyOrder,
@@ -1733,6 +1734,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       />
                     ) : page === "characters" ? (
                       <Cast
+                        applyCast={applyCast}
+                        flush={flush}
+                        undo={undo}
                         knowledge={(id) => {
                           setKnowledgeSeed({ person: id })
                           switchPage("knowledge")

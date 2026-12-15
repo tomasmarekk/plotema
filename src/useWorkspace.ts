@@ -4,6 +4,7 @@ import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
+import type { ApplyCast } from "./castMergeModel"
 import type { Order } from "./cardModel"
 import type { PasteInsert } from "./pasteModel"
 import type { RestoreText } from "./historyModel"
@@ -150,6 +151,7 @@ export function useWorkspace(
   const restoreText: RestoreText = (revision, lineId, fromRevision, locale) =>
     applyRevision("restoreText", revision, { lineId, fromRevision, locale: locale || undefined })
 
+  const applyCast: ApplyCast = (revision, data) => applyRevision("castMergeApply", revision, data)
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
   const applyAlternates = (revision: number, picks: AlternatePick[]) =>
     applyRevision("alternateApply", revision, { picks })
@@ -157,7 +159,13 @@ export function useWorkspace(
 
   async function applyRevision(
     action:
-      "recordingApply" | "recordingAudioLink" | "restoreText" | "cardApply" | "alternateApply" | "pasteApply",
+      | "recordingApply"
+      | "recordingAudioLink"
+      | "restoreText"
+      | "cardApply"
+      | "alternateApply"
+      | "pasteApply"
+      | "castMergeApply",
     revision: number,
     data: Record<string, unknown>,
   ) {
@@ -234,6 +242,7 @@ export function useWorkspace(
     applyMerge,
     applyRecording,
     applyAudio,
+    applyCast,
     applyOrder,
     applyAlternates,
     applyPaste,

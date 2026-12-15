@@ -230,6 +230,8 @@
 !src/CardWall.tsx
 !src/Cast.tsx
 !src/CastInspector.tsx
+!src/CastMerge.tsx
+!src/CastMergeReview.tsx
 !src/CastPortrait.tsx
 !src/ChoiceHistory.tsx
 !src/Chronology.tsx
@@ -364,6 +366,8 @@
 !src/cardWall.css
 !src/cards.css
 !src/cast.css
+!src/castMerge.css
+!src/castMergeModel.ts
 !src/castModel.ts
 !src/checks.css
 !src/choice-history.css
@@ -516,6 +520,8 @@
 !tests/breakdownIndex.test.mjs
 !tests/breakdownModel.test.mjs
 !tests/cast.test.mjs
+!tests/castMerge.spec.ts
+!tests/castMerge.test.mjs
 !tests/checks.spec.ts
 !tests/choiceHistory.spec.ts
 !tests/choiceHistory.test.mjs

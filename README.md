@@ -59,6 +59,24 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Writing across scenes
+
+To revise a transition, open **Script view** beside the scene number or on the bar above the manuscript. You can also choose **View → Script view**, open **Settings** or press **Ctrl+Shift+P** and search for `Script view`.
+
+- **One scene** is the default.
+- **Top-level group** shows the outermost group containing the current scene, including nested groups. Ungrouped scenes open individually.
+- **Continuous script** shows the whole project in script order. Adjacent scenes can belong to different branches. Choices still determine the route during playback.
+
+Click a heading or paragraph to edit it in place. Scrolling alone keeps your editing position. Click the scene name beside the crosshair to return to your heading or paragraph. Use the outline or **Ctrl+G** to jump elsewhere.
+
+In either multi-scene view, use the bar arrows or **Alt+Page Up** and **Alt+Page Down** to move between headings within the current scope. Press **Down** at the end of the last paragraph to reach the next heading. Press **Up** at the start of a heading to return to the previous scene’s end. In an empty scene, **Enter** on the heading creates the first action paragraph.
+
+**Ctrl+Z** undoes project edits in reverse order across scenes. **Select passage** stays within one scene. Use **Move passage** to transfer paragraphs to another.
+
+**Typewriter scrolling** and **Resume at my last edit** are off by default. Choose **Upper third** or **Middle** to keep the line you’re typing in that part of the window. You can still scroll away to read.
+
+These preferences apply across projects on this device. Resume saves only scene and paragraph IDs and selection positions locally for each project and named account. People sharing a login and browser profile share that position. Resume follows a moved paragraph by ID. If you delete it, the selection is lost. Turning resume off clears the current project’s saved position. The open tab can still remember the scene.
+
 ## Completing names and scene headings
 
 In **Script**, type the first few letters of a name, place or phrase. For example, type `Mar` in **The Last Signal**, press the down arrow to highlight **Mara Vale**, then press Enter or Tab to insert the name. You can also click or tap a result. Escape closes the list. Until you highlight an automatic suggestion, Enter and Tab keep their usual script actions.

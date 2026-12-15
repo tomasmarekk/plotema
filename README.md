@@ -47,6 +47,18 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Trying alternate lines
+
+Select Eli's first radio call in **The Last Signal** and press **Ctrl+Shift+L** (⌘+Shift+L on macOS). Choose **New alternate**, try a shorter call and add a delivery note. **Preview in scene** puts the new words between the surrounding lines. **Compare wording** highlights what would change. Press **Ctrl+Enter** or **⌘+Enter** to save the proposal. The script still contains the original call.
+
+- Use **Add a line** to bring in another paragraph or choice. You can also open **Line alternates** from the script, live references or the dialogue table. In a translated view the proposal applies to the source language.
+- Search by scene, speaker, wording or note. Star a preferred reading for yourself. A proposal follows its line when the line moves. **Missing lines** lets you recover the wording after deletion. If the paragraph type changes, review the proposal and duplicate it for the new type before using it.
+- **Share with project editors** makes the wording and its note visible to other editors. They can choose it or make their own copy. Only its author can edit or delete the original. **A shared password gives everyone the same identity and access to the same personal drafts.** Use individual accounts for private proposals.
+- Select **Choose for review** on one reading per line. **Review changes** shows the old and new wording in script order, including choices. Check which approvals, translations and recorded lines will need attention. **Apply to script** saves up to 256 changes in one revision and keeps the previous wording in your personal alternates. Undo restores the previous script in one step.
+- If another editor changes a selection, the entire update stops. **Refresh alternates** loads the latest versions and clears the selection when the collection changed. Review the readings again before applying. If the script revision itself changed, copy any unsaved text before reopening the project.
+
+Alternates, notes and stars stay in the workspace database. Portable project files, playback and production exports use the script wording. To print alternatives, filter the lines and export a **Writer’s comparison sheet**. This separate HTML file can include private readings. Use **Shared with editors** to restrict it to shared proposals. Writer’s notes require a separate opt-in.
+
 ## Finding and replacing text across a project
 
 Use **Search project** or **Ctrl+K** to find wording, a name or an ID. For example, search for `Meridian` in the sample to see the ship in dialogue, scene material and world records. The sidebar counts occurrences by area. Narrow the results to the current scene or one of its outline groups. Add paragraph types, a speaker or a translation language as needed.

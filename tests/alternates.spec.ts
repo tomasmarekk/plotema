@@ -117,6 +117,26 @@ test("writing, previewing, preferring and revising a private line leaves the man
   expect(data).not.toContain(second)
 })
 
+test("pasting a long reading in a narrow scene preview keeps the writing area in view", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page)
+  await open(page)
+  await page.setViewportSize({ width: 360, height: 630 })
+  await button(editor(page), "Preview in scene").click()
+  await button(editor(page), "New alternate").click()
+  const input = wording(page)
+  await expect(input).toBeFocused()
+  const reading = "North Point, can you hear us? ".repeat(100).trimEnd()
+  await input.fill(reading)
+  await expect(editor(page).locator(".alt-page .focus p")).toHaveText(reading)
+  await expect(input).toBeInViewport({ ratio: 0.99 })
+  await expect(input).toBeFocused()
+  expect(await get(page, p)).toEqual(p)
+})
+
 test("one review applies a recorded line and a translated choice, then undo restores both", async ({
   page,
   signIn,

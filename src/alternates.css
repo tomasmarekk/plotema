@@ -552,6 +552,10 @@
     flex-direction: column;
     overflow: auto;
   }
+  /* Let the scene grow below the caret when a paste expands the preview. */
+  .alt-layout:has(.alt-compose) .alt-preview {
+    order: 1;
+  }
   .alt-layout > * {
     flex: none;
   }

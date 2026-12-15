@@ -1,0 +1,599 @@
+.alt-editor.modal__dialog {
+  --alt-on: color-mix(in srgb, var(--accent-line) 10%, transparent);
+  --alt-border: color-mix(in srgb, var(--accent-line) 54%, transparent);
+  container: alternates / inline-size;
+  background: var(--paper);
+  color: var(--foreground);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  font: 13px/1.5 var(--font-sans);
+}
+.alt-editor strong,
+.alt-line strong {
+  font-weight: 600;
+}
+.alt-editor small,
+.alt-line small,
+.alt-hint {
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.alt-editor button,
+.alt-search .alt-line {
+  min-height: 30px;
+  height: auto;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.35;
+  gap: 6px;
+  border-radius: 7px;
+  padding-block: 6px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.alt-editor button svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.alt-editor .tool {
+  min-width: 28px;
+  width: 28px;
+  padding-inline: 0;
+}
+.alt-editor button:focus-visible {
+  outline-offset: -2px;
+}
+.alt-bar,
+.alt-options header,
+.alt-stack > header,
+.alt-list .alt-filter,
+.alt-preview header,
+.alt-compose footer,
+.alt-review header,
+.alt-modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.alt-bar {
+  min-height: 51px;
+  flex-wrap: wrap;
+  padding: 9px 16px;
+  gap: 9px;
+  background: var(--rail);
+  border-bottom: var(--hair);
+  flex: none;
+}
+.alt-bar strong {
+  font-size: 14px;
+}
+.alt-bar > small {
+  max-width: 28vw;
+  margin-inline-start: 5px;
+}
+.alt-bar .spacer,
+.alt-options .spacer {
+  flex: 1;
+}
+.alt-logo,
+.alt-editor .alt-star,
+.alt-line small svg,
+.alt-candidate > small,
+.alt-editor .alt-pick[aria-pressed="true"] {
+  color: var(--accent-line);
+}
+.alt-error,
+.alt-shared {
+  border-bottom: var(--hair);
+  padding: 7px 17px;
+  font-size: 12px;
+  color: var(--secondary-text);
+  background: var(--panel);
+}
+.alt-error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+.alt-wait {
+  margin: auto;
+}
+.alt-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(246px, 22%, 350px) minmax(0, 1fr) clamp(340px, 31%, 520px);
+  grid-template-rows: minmax(0, 1fr);
+}
+.alt-list,
+.alt-stack,
+.alt-compose {
+  min-height: 0;
+  min-width: 0;
+  background: var(--rail);
+  display: flex;
+  flex-direction: column;
+}
+.alt-list {
+  border-inline-end: var(--hair);
+}
+.alt-list header {
+  padding: 14px 13px 8px;
+  border-bottom: var(--hair);
+}
+.alt-list .alt-filter {
+  margin-top: 7px;
+  justify-content: space-between;
+}
+.alt-list header button:first-child {
+  margin-inline-start: -6px;
+}
+.alt-editor .input {
+  font-size: 13px;
+  min-width: 0;
+  width: 100%;
+}
+.alt-list header > :first-child {
+  width: 100%;
+  min-width: 0;
+}
+.alt-list .input {
+  text-overflow: ellipsis;
+}
+.alt-lines {
+  scroll-padding: 8px;
+}
+.alt-options {
+  scroll-padding: 14px;
+}
+.alt-editor .alt-line small svg {
+  width: 12px;
+  height: 12px;
+}
+.alt-editor .alt-line .alt-excerpt {
+  font-weight: 400;
+}
+.alt-filter {
+  flex-shrink: 0;
+}
+.alt-editor .alt-modes {
+  row-gap: 5px;
+}
+.alt-editor .alt-bar strong {
+  white-space: nowrap;
+}
+.alt-lines,
+.alt-options,
+.alt-preview,
+.alt-review,
+.alt-compose,
+.alt-search {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.alt-lines,
+.alt-search {
+  padding: 8px;
+}
+.alt-lines,
+.alt-options,
+.alt-review {
+  flex: 1;
+}
+.alt-search {
+  max-height: 54vh;
+  padding: 0;
+}
+.alt-editor .alt-line,
+.alt-search .alt-line,
+.alt-editor .alt-read {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: 100%;
+  font-weight: 400;
+  gap: 4px;
+  padding: 10px 11px;
+  justify-content: flex-start;
+  margin-block-end: 3px;
+  white-space: normal;
+  overflow: hidden;
+}
+.alt-line :is(strong, small) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.alt-line .ellipsis {
+  min-width: 0;
+}
+.alt-line strong {
+  font-size: 13px;
+}
+.alt-line small {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+.alt-line .alt-n {
+  color: var(--secondary-text);
+  font-size: 11px;
+  font-weight: 550;
+  min-width: 20px;
+  text-align: center;
+  padding: 1px 5px;
+  background: var(--default);
+  border-radius: 5px;
+}
+.alt-line .alt-excerpt,
+.alt-excerpt,
+.alt-read span,
+.alt-read small {
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.44;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.alt-editor .alt-line[aria-pressed="true"] {
+  background: var(--alt-on);
+  box-shadow: inset 2px 0 var(--accent-line);
+}
+.alt-line[aria-pressed="true"] strong {
+  color: var(--accent-line);
+}
+.alt-preview {
+  padding: clamp(22px, 3.8cqw, 65px);
+  padding-top: clamp(22px, 3.1cqw, 50px);
+}
+.alt-preview header,
+.alt-stack > header,
+.alt-review header {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.alt-preview header > div {
+  min-width: 0;
+}
+.alt-preview h2,
+.alt-review h2 {
+  font-size: 21px;
+  font-weight: 610;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  margin-top: 5px;
+}
+.alt-modes {
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 22px 0 29px;
+  border-bottom: var(--hair);
+  padding-bottom: 10px;
+}
+.alt-editor .alt-modes button[aria-pressed="false"] {
+  color: var(--secondary-text);
+}
+.alt-editor .alt-modes button[aria-pressed="true"] {
+  background: var(--default);
+  color: var(--foreground);
+}
+.alt-diff > div {
+  min-width: 0;
+  padding: 4px 0 5px 17px;
+  border-inline-start: 2px solid var(--border);
+}
+.alt-diff .alt-candidate {
+  border-color: var(--accent-line);
+}
+.alt-preview .alt-diff {
+  display: grid;
+  gap: 30px;
+}
+.alt-editor .merge-text {
+  font: 16px/1.55 var(--script);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.alt-preview .merge-text {
+  font-size: clamp(16px, 1.3cqw, 19px);
+}
+.alt-diff .alt-source mark {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+.alt-note,
+.alt-change {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: var(--hair);
+}
+.alt-note p,
+.alt-change p {
+  margin-top: 5px;
+  color: var(--ink);
+}
+.alt-change strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.alt-change svg {
+  color: var(--warning);
+  flex: none;
+}
+.alt-page,
+.alt-context {
+  font: 16px/1.5 var(--script);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.alt-page > strong,
+.alt-context b {
+  text-transform: uppercase;
+}
+.alt-context {
+  margin-top: 20px;
+  color: var(--secondary-text);
+}
+.alt-context:not(.focus) p {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.alt-context.is-dialogue,
+.alt-context.is-parenthetical {
+  margin-inline: 12%;
+}
+.alt-context b {
+  display: block;
+  text-align: center;
+}
+.alt-context.focus {
+  padding: 14px 16px;
+  color: var(--foreground);
+  background: var(--alt-on);
+  border-inline-start: 2px solid var(--accent-line);
+}
+.alt-stack,
+.alt-compose {
+  border-inline-start: var(--hair);
+  background: var(--panel);
+}
+.alt-stack > header {
+  padding: 14px 17px;
+  border-bottom: var(--hair);
+  flex-wrap: wrap;
+}
+.alt-stack > header strong {
+  font-size: 13px;
+}
+.alt-hint {
+  margin: 17px;
+}
+.alt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin: 64px 10%;
+  gap: 15px;
+  color: var(--secondary-text);
+}
+.alt-options {
+  padding: 14px 16px 0;
+}
+.alt-options article {
+  padding: 6px 6px 8px;
+  margin-bottom: 12px;
+  border: var(--hair);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.alt-options article[data-active="true"] {
+  border-color: var(--alt-border);
+  background: color-mix(in srgb, var(--paper) 95%, var(--accent-line));
+}
+.alt-options header {
+  padding-inline-start: 7px;
+  gap: 2px;
+}
+.alt-options header small {
+  font-size: 11.5px;
+}
+.alt-options header small svg {
+  vertical-align: -2px;
+  display: inline;
+}
+.alt-editor .alt-read {
+  gap: 8px;
+  padding: 7px 8px;
+}
+.alt-read span {
+  color: var(--foreground);
+  font: 15px/1.44 var(--script);
+  -webkit-line-clamp: 5;
+  white-space: pre-wrap;
+}
+.alt-read small {
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.alt-problem {
+  display: block;
+  padding: 4px 9px;
+}
+.alt-editor .alt-pick {
+  color: var(--secondary-text);
+}
+.alt-stack > .alt-hint {
+  margin: 0;
+  padding: 11px 17px;
+  border-top: var(--hair);
+}
+.alt-compose {
+  padding: 23px;
+  gap: 17px;
+}
+.alt-compose > * {
+  flex-shrink: 0;
+}
+.alt-compose h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.alt-compose textarea.alt-wording {
+  font: 16px/1.5 var(--script);
+}
+.alt-compose textarea {
+  max-height: 35vh;
+  min-height: 65px;
+  resize: vertical;
+  font-size: 14px;
+}
+.alt-compose > button {
+  margin-top: -12px;
+  align-self: start;
+}
+.alt-compose footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.alt-compose .checkbox__content .label {
+  white-space: normal;
+}
+.alt-review {
+  padding: 32px max(5%, (100% - 1120px)/2);
+}
+.alt-review > p {
+  margin: 6px 0 24px;
+  color: var(--secondary-text);
+}
+.alt-review article {
+  border-top: var(--hair);
+  padding: 19px 0 29px;
+}
+.alt-review .alt-diff {
+  margin-top: 13px;
+  display: grid;
+  gap: 25px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.alt-review + .alt-bar {
+  border-top: var(--hair);
+  border-bottom: none;
+}
+@container alternates (max-width:1050px) {
+  .alt-layout {
+    grid-template-columns: minmax(195px, 23%) minmax(0, 1fr) minmax(283px, 33%);
+  }
+  .alt-preview {
+    padding: 22px 19px;
+  }
+  .alt-options {
+    padding: 11px 10px 0;
+  }
+  .alt-editor .alt-bar > small {
+    display: none;
+  }
+}
+@container alternates (max-width:850px) {
+  .alt-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 44%);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .alt-list {
+    grid-column: 1/-1;
+    border-inline-end: none;
+    border-bottom: var(--hair);
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    align-items: center;
+  }
+  .alt-list header {
+    border-bottom: none;
+  }
+  .alt-lines {
+    display: flex;
+    gap: 6px;
+    max-height: 135px;
+  }
+  .alt-lines .alt-line,
+  .alt-lines .play-pages {
+    width: 214px;
+    flex: none;
+    margin-bottom: 0;
+  }
+  .alt-preview h2 {
+    font-size: 18px;
+  }
+  .alt-stack > header {
+    padding: 12px;
+  }
+  .alt-editor .alt-bar {
+    gap: 5px;
+    padding: 8px 11px;
+  }
+}
+@container alternates (max-width:605px) {
+  .alt-layout {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .alt-layout > * {
+    flex: none;
+  }
+  .alt-list {
+    display: flex;
+    align-items: stretch;
+  }
+  .alt-list header {
+    display: flex;
+    padding-block: 6px;
+    gap: 6px;
+    align-items: center;
+  }
+  .alt-list .alt-filter {
+    margin: 0;
+    gap: 0;
+    max-width: 58%;
+  }
+  .alt-list header .text-field {
+    min-width: 0;
+    flex: 1;
+  }
+  .alt-lines {
+    min-height: 100px;
+  }
+  .alt-preview,
+  .alt-options,
+  .alt-compose {
+    overflow: visible;
+  }
+  .alt-stack,
+  .alt-compose {
+    border-inline-start: none;
+    border-top: var(--hair);
+  }
+  .alt-review .alt-diff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .alt-editor .alt-logo {
+    display: none;
+  }
+  .alt-editor .alt-bar strong {
+    width: 100%;
+  }
+}

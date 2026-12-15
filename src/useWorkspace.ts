@@ -6,6 +6,7 @@ import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
 import type { Order } from "./cardModel"
 import type { RestoreText } from "./historyModel"
+import type { AlternatePick } from "./alternateModel"
 
 export async function initialProject(): Promise<Project | null> {
   const list = await call<Summary[]>("list")
@@ -146,9 +147,11 @@ export function useWorkspace(
     applyRevision("restoreText", revision, { lineId, fromRevision, locale: locale || undefined })
 
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
+  const applyAlternates = (revision: number, picks: AlternatePick[]) =>
+    applyRevision("alternateApply", revision, { picks })
 
   async function applyRevision(
-    action: "recordingApply" | "restoreText" | "cardApply",
+    action: "recordingApply" | "restoreText" | "cardApply" | "alternateApply",
     revision: number,
     data: Record<string, unknown>,
   ) {
@@ -224,6 +227,7 @@ export function useWorkspace(
     applyMerge,
     applyRecording,
     applyOrder,
+    applyAlternates,
     restoreText,
     undo,
     canUndo: !!past.current.length,

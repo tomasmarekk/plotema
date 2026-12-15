@@ -68,6 +68,7 @@ import { lineValueLabel, valueOfField } from "./lineFields"
 import { Language, failure, languages, useT, useGridLabels } from "./i18n"
 import { sceneLabel, type Block, type Project, type Status, type Voice } from "./model"
 import { Field, Icon, Menu, Popup, StatusIcon, SelectionMark } from "./ui"
+import { AlternateButton, AlternateContext } from "./AlternateLinks"
 import "./production.css"
 import "./dialogueViews.css"
 
@@ -95,15 +96,18 @@ type CellSelection = { ids: Set<string>; initial?: string }
 // Keep a draft in the active cell. Re-sorting or filtering on each keystroke
 // would move the insertion point or remove the row before the edit is done.
 function CellEditor({
+  id,
   text,
   label,
   finish,
 }: {
+  id: string
   text: string
   label: string
   finish: (value: string, step?: number) => void
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
+  const alternates = useContext(AlternateContext)
   const closed = useRef(false)
   useLayoutEffect(() => {
     const node = ref.current!
@@ -119,6 +123,21 @@ function CellEditor({
     finish(value, step)
   }
   function key(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (
+      alternates &&
+      !e.nativeEvent.isComposing &&
+      (e.ctrlKey || e.metaKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === "l"
+    ) {
+      e.preventDefault()
+      e.stopPropagation()
+      // Commit the draft first. A sort or filter may move the row on blur.
+      e.currentTarget.blur()
+      requestAnimationFrame(() => alternates.open(id))
+      return
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.currentTarget.blur()
       return
@@ -168,6 +187,7 @@ function DialogueTable({
     l = useGridLabels()
   const viewport = useRef<HTMLDivElement>(null)
   const language = useContext(Language)
+  const alternates = useContext(AlternateContext)
   const [view, setView] = useState<ViewState>(() => session?.current ?? { settings: freshView(compact) })
   const { current, settings: filter } = view
   const { locale, sorts, groups, since } = filter
@@ -353,7 +373,7 @@ function DialogueTable({
   // last column was removed. The stale view stays empty until repaired.
   if (!cols.length) cols.push(defaultColumn("text"))
   const fields = cols.map((c) => c.id)
-  const minWidth = cols.reduce((sum, c) => sum + c.width, 99)
+  const minWidth = cols.reduce((sum, c) => sum + c.width, (alternates ? 4 : 3) * 33)
   const widths = new Map<LineColumn, number>(cols.map((c) => [c.id, c.width]))
   // Assign spare space to the writing area. Fixed pixel offsets let pinned
   // columns line up under their headings, even after a sidebar resize.
@@ -427,7 +447,14 @@ function DialogueTable({
           )
         const label = l("editHint") + " · " + id
         if (editing === id)
-          return <CellEditor label={label} text={text} finish={(value, step) => finish(row, value, step)} />
+          return (
+            <CellEditor
+              id={id}
+              label={label}
+              text={text}
+              finish={(value, step) => finish(row, value, step)}
+            />
+          )
         return (
           <Button variant="ghost" className="pg-text" onPress={() => begin(row)} aria-label={label}>
             <span dir="auto" className="pg-clip" title={text || l("editHint")}>
@@ -837,6 +864,13 @@ function DialogueTable({
                   )}
                 </Table.Column>
               ))}
+              {alternates && (
+                <Table.Column
+                  id="alternates"
+                  className="pg-alternate"
+                  aria-label={t(locale ? "altSource" : "altTitle")}
+                />
+              )}
               <Table.Column id="history" className="pg-history" aria-label={t("revLine")} />
               <Table.Column id="open" className="pg-open" aria-label={l("open")} />
             </Table.Header>
@@ -851,6 +885,7 @@ function DialogueTable({
                   id={row.id}
                   textValue={row.block.text}
                   data-line-id={row.id}
+                  data-alt-id={row.id}
                   data-current-line={selected === row.id}
                   data-marked={checked.has(row.id)}
                 >
@@ -866,6 +901,11 @@ function DialogueTable({
                       {cell(row, key)}
                     </Table.Cell>
                   ))}
+                  {alternates && (
+                    <Table.Cell className="pg-alternate">
+                      <AlternateButton id={row.id} place="grid" localized={!!locale} />
+                    </Table.Cell>
+                  )}
                   <Table.Cell className="pg-history">
                     <Button
                       isIconOnly

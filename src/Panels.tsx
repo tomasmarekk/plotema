@@ -7,6 +7,7 @@ import { failure, useT, type Key } from "./i18n"
 import { Icon, Menu, StatusIcon, WritingArea } from "./ui"
 import { CastInspector } from "./CastInspector"
 import { Inspector, type ScriptProps } from "./Script"
+import { AlternateButton } from "./AlternateLinks"
 import { flagMap } from "./workflow"
 import { EditLineValues } from "./LineFields.tsx"
 import { lineValueLabel, valueOfField } from "./lineFields.ts"
@@ -175,7 +176,7 @@ export function Properties({
               <span className="ordinal">{number(scene.blocks.indexOf(block))}</span>
               {t(block.kind)}
             </h2>
-            <section>
+            <section data-alt-id={block.id}>
               <WritingArea
                 label={t("text")}
                 value={block.text}
@@ -184,6 +185,7 @@ export function Properties({
                 }
                 placeholder={t("write")}
               />
+              <AlternateButton place="inspector" id={block.id} line={scene.blocks.indexOf(block) + 1} />
             </section>
             <section>
               <div className="property">

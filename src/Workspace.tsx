@@ -1,5 +1,7 @@
 import "./navigator.css"
 import "./references.css"
+import { AlternateContext } from "./AlternateLinks"
+import { useAlternateCounts } from "./useAlternateCounts"
 import { closeReference, emptyReferences, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import {
   Table2,
@@ -8,6 +10,7 @@ import {
   ArrowRight,
   LayoutGrid,
   Columns2,
+  MessageSquareDiff,
   Bookmark,
   BookmarkPlus,
   Command,
@@ -133,6 +136,7 @@ const Delivery = lazy(() => import("./Delivery").then((m) => ({ default: m.Deliv
 const Production = lazy(() => import("./Production").then((m) => ({ default: m.Production })))
 
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
+const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const References = lazy(() => import("./References").then((m) => ({ default: m.References })))
 const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
 type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale" | "start" | "end">
@@ -161,6 +165,7 @@ type Dialog =
   | "export"
   | "history"
   | { kind: "lineHistory"; lineId: string; locale?: string }
+  | { kind: "alternates"; lineId: string }
   | "merge"
   | "shortcuts"
   | "discard"
@@ -214,7 +219,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [recordingDirty, markRecording] = useState(false)
   const [leaveRecording, confirmLeave] = useState<() => void>()
   const cardGuard = useRef<((finish: () => void) => boolean) | null>(null)
+  const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
   function protectRecording(next: () => void) {
+    if (alternateGuard.current?.(next)) return true
     if (cardGuard.current?.(next)) return true
     if (!recordingDirty) return false
     confirmLeave(() => next)
@@ -237,12 +244,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     flush,
     restoreText,
     applyRecording,
+    applyAlternates,
     applyOrder,
     applyMerge,
     error,
     state,
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
   const { scenes, id, title } = project
+  const alternates = useAlternateCounts(id)
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
   const [eventId, selectEvent] = useState("")
   const [deliveryOptions, configureDelivery] = useState<BuildOptions>()
@@ -587,6 +596,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "navCommands":
         launch("navCommands")
         break
+      case "altTitle":
+        openAlternates(selected)
+        break
       case "refToggle":
         if (split) hideReferences()
         else if (selectedRef) alongside(selectedRef)
@@ -881,6 +893,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     reviews.start(b && page === "script" ? selectedBlock(scene.id, b.id, b.text) : sceneAnchor(scene.id))
   }
   const lineHistory = (lineId: string, locale?: string) => afterSave({ kind: "lineHistory", lineId, locale })
+  function openAlternates(lineId: string) {
+    afterSave({ kind: "alternates", lineId })
+  }
   const scriptProps = {
     lineHistory,
     showTiming: (blockId: string) => {
@@ -991,6 +1006,23 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       const k = e.key.toLowerCase()
       if (e.defaultPrevented) return
       const inReferences = e.target instanceof HTMLElement && !!e.target.closest(".reference-pane")
+      if (
+        e.shiftKey &&
+        !e.altKey &&
+        k === "l" &&
+        (inReferences || page === "script" || page === "dialogue")
+      ) {
+        if (e.target instanceof HTMLElement && e.target.closest(".review-panel,.recording-workspace")) return
+        const row = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("[data-alt-id]") : null
+        if (
+          !row &&
+          (inReferences || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)
+        )
+          return
+        e.preventDefault()
+        if (!inReferences || !selectedRef?.revision) openAlternates(row?.dataset.altId || selected)
+        return
+      }
       if (!e.altKey && !e.shiftKey && (k === "\\" || e.code === "Backslash")) {
         e.preventDefault()
         doAction("refToggle")
@@ -1096,6 +1128,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("redo", <Redo2 />, !canRedo),
         item("search", <Search />),
         item("replace"),
+        item("altTitle", <MessageSquareDiff />),
         item("rename", undefined, page === "variables" || page === "world"),
       ],
     ],
@@ -1142,10 +1175,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       ],
     ],
   ]
-  return (
-    <WorldContext.Provider
-      value={{ project, change, open: openTarget, chronology, objectives: showObjectives }}
-    >
+  const contents = (
+    <>
       <div
         onSelectCapture={(e) => navigation.remember(e.target)}
         onBlurCapture={(e) => navigation.remember(e.target)}
@@ -1998,6 +2029,20 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
+      {typeof dialog === "object" && dialog.kind === "alternates" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <Alternates
+            project={project}
+            lineId={dialog.lineId}
+            apply={applyAlternates}
+            guard={alternateGuard}
+            close={close}
+            refresh={alternates.refresh}
+            shared={!desktop && !settings.user}
+            jump={(sceneId, lineId) => go(sceneId, lineId)}
+          />
+        </Suspense>
+      )}
       {(dialog === "history" || (typeof dialog === "object" && dialog.kind === "lineHistory")) && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <History
@@ -2024,6 +2069,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("navBookmarkHere"), "Ctrl / ⌘ + Alt + B"],
             [t("refToggle"), "Ctrl / ⌘ + \\"],
             [t("refAlongside"), "Ctrl / ⌘ + G → Ctrl / ⌘ + Enter"],
+            [t("altTitle"), "Ctrl / ⌘ + Shift + L"],
             [t("projectSearch"), "Ctrl / ⌘ + K / F"],
             [t("replace"), "Ctrl / ⌘ + H"],
             [t("dock"), "Ctrl / ⌘ + J"],
@@ -2216,6 +2262,15 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           }}
         />
       )}
+    </>
+  )
+  return (
+    <WorldContext.Provider
+      value={{ project, change, open: openTarget, chronology, objectives: showObjectives }}
+    >
+      <AlternateContext.Provider value={{ open: openAlternates, counts: alternates.counts }}>
+        {contents}
+      </AlternateContext.Provider>
     </WorldContext.Provider>
   )
 }

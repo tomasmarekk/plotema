@@ -1,0 +1,124 @@
+/* Keep counts in the existing gutters, clear of comment buttons and text. */
+.paragraph .lineno[data-alt-count],
+.branch .branch-number[data-alt-count],
+.rsheet .rsheet-ordinal[data-alt-count] {
+  color: var(--accent-line);
+  font-weight: 600;
+}
+.branch-number[data-alt-count],
+.rsheet-ordinal[data-alt-count] {
+  position: relative;
+}
+:is(.lineno, .branch-number, .rsheet-ordinal)[data-alt-count]::after {
+  position: absolute;
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  top: calc(100% + 1px);
+  left: calc(50% - 2.5px);
+}
+.paragraph .lineno[data-alt-count]::after {
+  top: calc(50% - 2.5px);
+  left: calc(100% + 5px);
+}
+.paragraph:has(.lineno[data-alt-count]) button.grip {
+  color: var(--accent-line);
+}
+.edit-tools .alt-toolbar,
+.reply-line .alt-reply {
+  flex: none;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  padding: 0;
+  color: var(--secondary-text);
+}
+.alt-symbol {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+}
+.alt-link .alt-symbol svg {
+  width: 15px;
+  height: 15px;
+}
+.alt-link[data-alt-count] .alt-symbol {
+  color: var(--accent-line);
+}
+.alt-link[data-alt-count]:not(.alt-inspector) .alt-symbol svg {
+  transform: translate(-2px, -2px);
+}
+.alt-symbol span {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 13px;
+  padding: 0 2px;
+  font: 650 9px/13px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  border-radius: 7px;
+  color: var(--background);
+  background: var(--accent-line);
+}
+.inspector .alt-inspector {
+  justify-content: flex-start;
+  text-align: start;
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  border-radius: 5px;
+  padding: 1px 5px 1px 0;
+  margin-top: 5px;
+  gap: 4px;
+  color: var(--secondary-text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 500 12px/1.35 var(--font-sans);
+}
+.inspector .alt-inspector strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-line);
+  margin-left: auto;
+}
+.production-grid .pg-table :is(th, td).pg-alternate {
+  width: 33px;
+  padding: 0 3px;
+}
+.production-grid .pg-table td.pg-alternate button {
+  justify-content: center;
+  color: var(--muted);
+  margin: 0;
+  padding: 0;
+  width: 100%;
+}
+.reply-line:has(.alt-reply) {
+  position: relative;
+  padding-inline-end: 32px;
+  min-height: 26px;
+}
+.reply-line.dialogue:has(.alt-reply) {
+  padding-inline-end: max(32px, 13%);
+}
+.reply-line.parenthetical:has(.alt-reply) {
+  padding-inline-end: max(32px, 19%);
+}
+.reply-line .alt-reply {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+@container (max-width: 420px) {
+  .script-pane .edit-tools .type-btn {
+    min-width: 0;
+    gap: 5px;
+    flex-shrink: 1;
+    padding-inline: 5px;
+  }
+}

@@ -20,6 +20,7 @@ import { number, type LineMeta, type Project, type Scene } from "./model"
 import type { Target } from "./navigation"
 import { editReference, referenceSceneNames, type ReferenceLabel, type Wording } from "./referenceSceneModel"
 import { Menu, StatusIcon, WritingArea } from "./ui"
+import { useAlternateLinks } from "./AlternateLinks"
 import { Windowed } from "./Windowed"
 import "./reference-scene.css"
 
@@ -38,11 +39,15 @@ const blockLimit = 32
 const choiceLimit = 16
 
 function LineTools({
+  id,
+  alternates,
   label,
   text,
   history,
   jump,
 }: {
+  id: string
+  alternates: ReturnType<typeof useAlternateLinks>
   label: string
   text: string
   history?: () => void
@@ -71,12 +76,14 @@ function LineTools({
         items={[
           ...(jump ? [{ id: "jump", label: t("open"), icon: <ArrowUpRight /> }] : []),
           { id: "copy", label: t("refCopyText"), icon: <Copy />, disabled: !text },
+          ...(alternates?.items ?? []),
           ...(history ? [{ id: "history", label: t("revLine"), icon: <History /> }] : []),
         ]}
-        select={(id) => {
-          if (id === "history") history?.()
-          if (id === "jump") jump?.()
-          if (id === "copy") void copy()
+        select={(action) => {
+          if (action === "alternates") alternates?.open(id)
+          if (action === "history") history?.()
+          if (action === "jump") jump?.()
+          if (action === "copy") void copy()
         }}
       >
         <Ellipsis />
@@ -132,6 +139,7 @@ export function ReferenceScene({
 }: Props) {
   const t = useT()
   const prefix = useId()
+  const alternates = useAlternateLinks(!readOnly)
   const root = useRef<HTMLDivElement>(null)
   const source = readOnly ? labels : project
   const names = useMemo(() => referenceSceneNames(source), [source])
@@ -272,9 +280,12 @@ export function ReferenceScene({
                 className="rsheet-line"
                 data-kind={b.kind}
                 data-line-id={b.id}
+                data-alt-id={readOnly ? undefined : b.id}
                 data-highlight={i === blockIndex}
               >
-                <span className="rsheet-ordinal">{number(i)}</span>
+                <span className="rsheet-ordinal" {...alternates?.marker(b.id)}>
+                  {number(i)}
+                </span>
                 <div className="rsheet-body">
                   {b.pageBreakBefore && <div className="rsheet-print">{t("spManual")}</div>}
                   {b.kind === "dialogue" && (
@@ -314,6 +325,8 @@ export function ReferenceScene({
                   {b.meta && <Progress meta={b.meta} />}
                 </div>
                 <LineTools
+                  id={b.id}
+                  alternates={alternates}
                   label={label}
                   text={b.text}
                   history={readOnly ? undefined : () => lineHistory(b.id)}
@@ -345,10 +358,13 @@ export function ReferenceScene({
                   <div
                     className="rsheet-choice"
                     data-choice-id={choice.id}
+                    data-alt-id={readOnly ? undefined : choice.id}
                     data-highlight={choiceIndex === i}
                     key={choice.id}
                   >
-                    <span className="rsheet-ordinal">{number(i)}</span>
+                    <span className="rsheet-ordinal" {...alternates?.marker(choice.id)}>
+                      {number(i)}
+                    </span>
                     <div className="rsheet-body">
                       {wording(target, label, choice.label, t("continue"))}
                       <Button
@@ -362,6 +378,8 @@ export function ReferenceScene({
                       </Button>
                     </div>
                     <LineTools
+                      id={choice.id}
+                      alternates={alternates}
                       label={label}
                       text={choice.label}
                       history={readOnly ? undefined : () => lineHistory(choice.id)}

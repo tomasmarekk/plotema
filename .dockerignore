@@ -172,6 +172,10 @@
 !src-tauri/icons/icon.png
 !src-tauri/src/main.rs
 !src-tauri/tauri.conf.json
+!src/AlternateLinks.tsx
+!src/AlternateOptions.tsx
+!src/AlternatePreview.tsx
+!src/Alternates.tsx
 !src/Assets.tsx
 !src/Bookmarks.tsx
 !src/Branches.tsx
@@ -268,6 +272,10 @@
 !src/WorldTable.tsx
 !src/WorldTemplates.tsx
 !src/access.css
+!src/alternate-links.css
+!src/alternateModel.ts
+!src/alternateReport.ts
+!src/alternates.css
 !src/api.ts
 !src/assets.css
 !src/bookmarkModel.ts
@@ -369,6 +377,8 @@
 !src/timingSound.ts
 !src/timingTracks.css
 !src/ui.tsx
+!src/useAlternateCounts.ts
+!src/useAlternateLibrary.ts
 !src/useNavigation.ts
 !src/useReviews.ts
 !src/useWorkspace.ts
@@ -385,6 +395,9 @@
 !src/worldHistory.ts
 !src/worldModel.ts
 !tests/accountServer.ts
+!tests/alternateModel.test.mjs
+!tests/alternateReport.test.mjs
+!tests/alternates.spec.ts
 !tests/bookmarks.test.mjs
 !tests/cast.test.mjs
 !tests/checks.spec.ts

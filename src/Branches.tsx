@@ -1,4 +1,5 @@
 import { ReviewMark } from "./ReviewMark"
+import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
 import { choiceLabels, variableIndex } from "./stateModel"
 import { useState, type CSSProperties } from "react"
 import { Button, Disclosure } from "@heroui/react"
@@ -29,6 +30,7 @@ type Props = Pick<
 // Render one hop only. Converging paths share their edits, loops cannot recurse.
 export function Branches({ lineHistory, project, scene, choice, update, change, go, character }: Props) {
   const t = useT()
+  const alternates = useAlternateLinks()
   if (!scene.choices.length) return null
   const vars = variableIndex(project.variables)
   const targets = new Map(project.scenes.map((s) => [s.id, s]))
@@ -47,11 +49,13 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
           >
             {({ isExpanded }) => (
               <>
-                <div className="branch-line row" id={"review-choice-" + c.id}>
+                <div className="branch-line row" id={"review-choice-" + c.id} data-alt-id={c.id}>
                   <Disclosure.Heading className="branch-heading">
                     <Disclosure.Trigger aria-label={t("branchEdit") + " · " + label}>
                       <Disclosure.Indicator />
-                      <span className="branch-number">{number(index)}</span>
+                      <span className="branch-number" {...alternates?.marker(c.id)}>
+                        {number(index)}
+                      </span>
                       <span className="branch-caption">
                         <strong>{label}</strong>
                         {(condition || effect) && (
@@ -83,6 +87,7 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
                     label={t("more") + " · " + label}
                     style="tool"
                     items={[
+                      ...(alternates?.items ?? []),
                       { id: "history", label: t("revLine"), icon: <History /> },
                       { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
                       {
@@ -92,11 +97,11 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
                         icon: <ArrowDown />,
                       },
                     ]}
-                    select={(id) =>
-                      id === "history"
-                        ? lineHistory(c.id)
-                        : update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })
-                    }
+                    select={(id) => {
+                      if (id === "alternates") alternates?.open(c.id)
+                      else if (id === "history") lineHistory(c.id)
+                      else update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })
+                    }}
                   >
                     <Ellipsis />
                   </Menu>
@@ -133,6 +138,7 @@ function Reply({
 }: { project: Project; target: Scene } & Pick<Props, "change" | "go" | "character">) {
   const t = useT()
   const [limit, more] = useState(6)
+  const alternates = useAlternateLinks()
   const { blocks } = target
   let incoming = 0
   for (const s of project.scenes) for (const c of s.choices) if (c.target === target.id) incoming++
@@ -164,7 +170,8 @@ function Reply({
         {blocks.slice(0, limit).map((b, i) => {
           const actor = project.characters.find((c) => c.id === b.speaker)
           return (
-            <div key={b.id} className={"reply-line " + b.kind}>
+            <div key={b.id} className={"reply-line " + b.kind} data-alt-id={b.id}>
+              {!!alternates?.counts.get(b.id) && <AlternateButton place="reply" id={b.id} line={i + 1} />}
               {b.kind === "dialogue" && (
                 <Menu
                   label={t("speaker") + " · " + number(i)}

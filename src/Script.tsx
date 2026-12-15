@@ -41,6 +41,7 @@ import {
   Pencil,
 } from "lucide-react"
 import { Branches } from "./Branches"
+import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
 import { AssetPicker } from "./Assets"
 import { useT } from "./i18n"
 import { pathToScene, sceneLimit, sceneStart, validTitle } from "./outline"
@@ -137,6 +138,7 @@ export function Script({
     index = project.scenes.indexOf(scene)
 
   const reviews = useContext(ReviewContext)
+  const alternates = useAlternateLinks()
   const [cut, split] = useState(""),
     [title, name] = useState("")
   const stories = sceneStories(project, scene)
@@ -245,7 +247,7 @@ export function Script({
           select={(k) => (current ? changeKind(current, k as Kind) : insert(-1, k as Kind))}
         >
           <Symbol />
-          {t(kind)}
+          <span className="ellipsis">{t(kind)}</span>
           <ChevronDown size={13} />
         </Menu>
         <i className="divider" />
@@ -263,6 +265,7 @@ export function Script({
           )
         })}
         <span className="spacer" />
+        {current && <AlternateButton place="toolbar" id={current.id} />}
         <Icon label={t("read")} run={() => command("read")}>
           <BookOpen />
         </Icon>
@@ -394,15 +397,23 @@ export function Script({
             {blocks.map((b, i) => {
               const speaker = project.characters.find((c) => c.id === b.speaker)
               return (
-                <div key={b.id} data-selected={active === b.id} className={"paragraph " + b.kind}>
+                <div
+                  key={b.id}
+                  data-alt-id={b.id}
+                  data-selected={active === b.id}
+                  className={"paragraph " + b.kind}
+                >
                   {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
-                  <span className="lineno">{number(i)}</span>
+                  <span className="lineno" {...alternates?.marker(b.id)}>
+                    {number(i)}
+                  </span>
                   <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
                   <Menu
                     label={t("more") + " " + (i + 1)}
                     style="grip tool"
                     items={[
                       { id: "add", label: t("paragraph"), icon: <Plus /> },
+                      ...(alternates?.items ?? []),
                       { id: "history", label: t("revLine"), icon: <History /> },
                       { id: "timing", label: t("tmTitle"), icon: <SlidersHorizontal /> },
                       {
@@ -428,6 +439,7 @@ export function Script({
                     ]}
                     select={(id) => {
                       if (id === "delete") remove(i)
+                      else if (id === "alternates") alternates?.open(b.id)
                       else if (id === "history") lineHistory(b.id)
                       else if (id === "timing") showTiming(b.id)
                       else if (id === "pageBreak")

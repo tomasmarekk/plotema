@@ -63,6 +63,7 @@ const keys: Record<string, string> = {
   navBack: "Ctrl [",
   navForward: "Ctrl ]",
   navBookmarkHere: "Ctrl Alt B",
+  altTitle: "Ctrl Shift L",
   refToggle: "Ctrl \\",
 }
 const tabIcons = { navAll: <LayoutGrid />, navCommands: <Command />, navRecent: <History /> }

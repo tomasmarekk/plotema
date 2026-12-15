@@ -19,6 +19,7 @@ import {
   Columns2,
   MessageSquareDiff,
   ClipboardPaste,
+  FilePenLine,
   BookMarked,
   Bookmark,
   BookmarkPlus,
@@ -163,6 +164,7 @@ const Production = lazy(() => import("./Production").then((m) => ({ default: m.P
 const ViewSetEditor = lazy(() => import("./ViewSetEditor"))
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
+const WordReview = lazy(() => import("./WordReview").then((m) => ({ default: m.WordReview })))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
 const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
 const References = lazy(() => import("./References").then((m) => ({ default: m.References })))
@@ -192,6 +194,7 @@ type Dialog =
   | "delete"
   | "checks"
   | "settings"
+  | "wrTitle"
   | "edArchive"
   | "spPages"
   | "spSetup"
@@ -269,6 +272,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applyAlternates,
     acceptSuggestion,
     loadLatest,
+    applyWord,
     applyPaste,
     applyOrder,
     applyMerge,
@@ -577,7 +581,16 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   function doAction(key: string) {
     if (
-      ["library", "history", "edArchive", "newProject", "discard", "backupTitle", "wlTitle"].includes(key) &&
+      [
+        "library",
+        "history",
+        "edArchive",
+        "wrTitle",
+        "newProject",
+        "discard",
+        "backupTitle",
+        "wlTitle",
+      ].includes(key) &&
       protectRecording(() => {
         recording(undefined)
         markRecording(false)
@@ -614,6 +627,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         break
       case "projectAccess":
       case "history":
+      case "wrTitle":
       case "edArchive":
       case "newProject":
         afterSave(key)
@@ -1006,7 +1020,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     navigate: showPassage,
     reveal: revealNotes,
     acceptSuggestion,
-    loadLatest,
+    loadLatest: async () => {
+      await loadLatest()
+    },
     flush,
   })
   function comment() {
@@ -1300,6 +1316,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("spSetup", <FileCog />),
         item("spPages", <Printer />),
         item("edArchive", <BookCopy />),
+        item("wrTitle", <FilePenLine />),
         item("export", <Download />),
         item("delivery", <PackageOpen />),
         item("settings", <Cog />),
@@ -2373,6 +2390,27 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               setKnowledgeSeed({ fact, blockId })
               close()
               switchPage("knowledge")
+            }}
+          />
+        </Suspense>
+      )}
+      {dialog === "wrTitle" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <WordReview
+            project={project}
+            index={index}
+            apply={applyWord}
+            reload={loadLatest}
+            close={close}
+            done={(sceneId, blockId) => {
+              go(sceneId, blockId)
+              // Let the modal release its focus scope and mount the destination scene.
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  if (!document.querySelector('[role="dialog"]'))
+                    document.getElementById("b-" + blockId)?.focus()
+                }),
+              )
             }}
           />
         </Suspense>

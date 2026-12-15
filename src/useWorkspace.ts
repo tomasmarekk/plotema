@@ -161,6 +161,8 @@ export function useWorkspace(
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
   const applyAlternates = (revision: number, picks: AlternatePick[]) =>
     applyRevision("alternateApply", revision, { picks })
+  const applyWord = (revision: number, data: { data: string; lineIds: string[]; overrideIds: string[] }) =>
+    applyRevision("wordApply", revision, data)
   const applyPaste = (revision: number, data: PasteInsert) => applyRevision("pasteApply", revision, data)
   const acceptSuggestion = (revision: number, data: Record<string, unknown>) =>
     applyRevision("reviewUpdate", revision, data)
@@ -172,13 +174,14 @@ export function useWorkspace(
     if (pending.current || dirty.current) throw { code: "staleEdit" }
     const next = await call<Project>("get", { id: start.project.id })
     if (pending.current || dirty.current || start !== current.current) throw { code: "staleEdit" }
-    if (next.revision <= start.project.revision) return
+    if (next.revision <= start.project.revision) return start.project.revision
     past.current = []
     future.current = []
     last.current.key = ""
     current.current = localEdit(next)
     render(current.current)
     setError(null)
+    return next.revision
   }
 
   async function applyRevision(
@@ -188,6 +191,7 @@ export function useWorkspace(
       | "restoreText"
       | "cardApply"
       | "alternateApply"
+      | "wordApply"
       | "pasteApply"
       | "cutSave"
       | "cutInsertApply"
@@ -281,6 +285,7 @@ export function useWorkspace(
     applyCast,
     applyOrder,
     applyAlternates,
+    applyWord,
     applyPaste,
     acceptSuggestion,
     loadLatest,

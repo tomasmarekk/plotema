@@ -415,6 +415,7 @@
 !src/VoiceUpdates.tsx
 !src/WaveIntake.tsx
 !src/Windowed.tsx
+!src/WordReview.tsx
 !src/WorkloadDesk.tsx
 !src/WorkloadDetail.tsx
 !src/WorkloadTable.tsx
@@ -613,6 +614,8 @@
 !src/viewSets.css
 !src/viewSets.ts
 !src/wav.ts
+!src/word-review.css
+!src/wordReviewModel.ts
 !src/workflow.ts
 !src/workload.css
 !src/workloadModel.ts
@@ -773,6 +776,8 @@
 !tests/viewSets.test.mjs
 !tests/wav.spec.ts
 !tests/wav.test.mjs
+!tests/wordReview.spec.ts
+!tests/wordReview.test.mjs
 !tests/workflow.test.mjs
 !tests/workload.spec.ts
 !tests/workload.test.mjs

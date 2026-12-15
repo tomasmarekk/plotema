@@ -1,0 +1,307 @@
+.rsd-shell.modal__container {
+  padding: clamp(8px, 2vw, 28px);
+}
+.rsd-dialog.modal__dialog {
+  --rsd-muted: color-mix(in srgb, var(--muted) 78%, var(--foreground));
+  --rsd-soft: color-mix(in srgb, var(--foreground) 3%, var(--panel));
+  width: min(810px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: auto;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border: var(--hair);
+  border-radius: 13px;
+  background: var(--panel);
+  color: var(--foreground);
+  font: 400 13px/1.45 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.rsd-dialog svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.rsd-dialog :is(.modal__header, .modal__footer),
+.rsd-head,
+.rsd-clean,
+.rsd-disclosure,
+.rsd-dialog .modal__footer .rsd-ok {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 8px;
+}
+.rsd-dialog :is(.modal__header, .modal__footer) {
+  padding: 12px 18px;
+  flex: none;
+}
+.rsd-dialog .modal__header {
+  border-bottom: var(--hair);
+}
+.rsd-dialog .modal__header > svg {
+  width: 19px;
+  height: 19px;
+}
+.rsd-dialog .modal__heading {
+  font: 620 16px/1.3 var(--font-sans);
+  margin: 0;
+}
+.rsd-dialog .modal__header small {
+  margin-left: auto;
+  color: var(--rsd-muted);
+  font-size: 12px;
+}
+.rsd-dialog .button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 31px;
+  padding: 6px 11px;
+  line-height: 1.35;
+  font-size: 12px;
+  font-weight: 550;
+  gap: 6px;
+  border-radius: 7px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rsd-dialog .button.tool {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  color: var(--rsd-muted);
+}
+.rsd-dialog .modal__body {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  display: block;
+  scrollbar-width: thin;
+}
+.rsd-columns {
+  display: grid;
+  grid-template-columns: minmax(265px, 39%) minmax(0, 1fr);
+  min-height: 370px;
+}
+.rsd-dialog h3,
+.rsd-dialog p {
+  margin: 0;
+}
+.rsd-dialog h3 {
+  font-weight: 620;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+.rsd-options,
+.rsd-report {
+  min-width: 0;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  overflow-wrap: anywhere;
+}
+.rsd-options {
+  border-right: var(--hair);
+  background: var(--rsd-soft);
+}
+.rsd-options .select__trigger {
+  min-width: 0;
+  height: 34px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.rsd-options :is(.label, .checkbox, .pg-clip) {
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rsd-event {
+  margin-top: -7px;
+  font-size: 12px;
+  user-select: text;
+  color: var(--rsd-muted);
+}
+.rsd-disclosure {
+  align-items: flex-start;
+  border-top: var(--hair);
+  padding-top: 12px;
+  margin-top: auto;
+  font-size: 12px;
+  color: var(--rsd-muted);
+}
+.rsd-disclosure svg {
+  margin-top: 1px;
+}
+.rsd-report {
+  color: var(--rsd-muted);
+  font-size: 12px;
+  align-self: stretch;
+}
+.rsd-report[aria-busy="true"],
+.rsd-problem {
+  align-items: center;
+  justify-content: center;
+}
+.rsd-problem {
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  gap: 12px;
+  text-align: center;
+}
+.rsd-head span {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.rsd-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 22px;
+  border-block: var(--hair);
+  margin: 0;
+  padding: 13px 0;
+}
+.rsd-totals > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+.rsd-totals dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--foreground);
+}
+.rsd-hash {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.rsd-hash code {
+  user-select: all;
+  word-break: break-all;
+  text-wrap: balance;
+}
+.rsd-dialog .rsd-ok,
+.rsd-clean svg {
+  color: color-mix(in srgb, var(--success) 68%, var(--foreground));
+}
+.rsd-dialog .rsd-warn {
+  color: color-mix(in srgb, var(--warning) 62%, var(--foreground));
+}
+.rsd-dialog .rsd-error,
+.rsd-problem [role="alert"] {
+  color: color-mix(in srgb, var(--danger) 74%, var(--foreground));
+}
+.rsd-issues h3 {
+  font-size: 13px;
+}
+.rsd-issues p {
+  margin-top: 4px;
+}
+.rsd-issues .play-pages {
+  margin-block: 4px;
+}
+.rsd-issues .button.rsd-issue {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 9px;
+  padding: 8px;
+  margin-top: 4px;
+  text-align: left;
+  font-weight: 400;
+  color: var(--rsd-muted);
+}
+.rsd-issue > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rsd-issue strong {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--foreground);
+}
+.rsd-issue code,
+.rsd-issue small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+.rsd-dialog .modal__footer {
+  border-top: var(--hair);
+  justify-content: flex-end;
+  margin: 0;
+}
+.rsd-dialog .modal__footer .rsd-ok {
+  margin-right: auto;
+}
+@media (max-width: 680px) {
+  .rsd-columns {
+    display: block;
+  }
+  .rsd-options {
+    border-right: 0;
+    border-bottom: var(--hair);
+  }
+  .rsd-report[aria-busy="true"] {
+    min-height: 125px;
+  }
+  .rsd-options,
+  .rsd-report {
+    padding: 14px;
+    gap: 11px;
+  }
+  .rsd-dialog :is(.modal__header, .modal__footer) {
+    padding: 9px 12px;
+  }
+  .rsd-dialog .modal__footer {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .rsd-dialog .modal__footer .rsd-ok {
+    flex-basis: 100%;
+  }
+  .rsd-dialog .modal__footer .button {
+    flex: 1 1 0;
+    align-self: stretch;
+    padding-inline: 8px;
+  }
+  .rsd-totals {
+    gap: 6px 12px;
+  }
+}
+@media (max-width: 400px) {
+  .rsd-dialog .modal__footer .button svg {
+    display: none;
+  }
+  .rsd-dialog .modal__header small {
+    display: none;
+  }
+  .rsd-dialog .modal__header .button {
+    margin-left: auto;
+  }
+}

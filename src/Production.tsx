@@ -21,6 +21,7 @@ import {
   ArrowDownWideNarrow,
   FileSpreadsheet,
   ChartNoAxesColumn,
+  Radio,
   Save,
   PencilLine,
   Pin,
@@ -80,6 +81,7 @@ const WorkloadDesk = lazy(() => import("./WorkloadDesk"))
 interface ProductionProps {
   flush: () => Promise<Project>
   workload: boolean
+  responses: (lineIds: string[]) => void
   toggleWorkload: (visible: boolean) => void
   session?: RefObject<ViewState | undefined>
   lineHistory: (id: string, locale?: string) => void
@@ -182,6 +184,7 @@ function DialogueTable({
   flush,
   workload,
   toggleWorkload,
+  responses,
   session,
   lineHistory,
   record,
@@ -781,6 +784,13 @@ function DialogueTable({
             </Button>
           )}
           <span className="spacer" />
+          <Icon
+            label={t("rsLink")}
+            disabled={busy || selection > 500}
+            run={() => responses(selectedRows.map((r) => r.id))}
+          >
+            <Radio />
+          </Icon>
           {!selectedRows.some((r) => lineStatus(r, locale) === "missing") && (
             <Menu
               label={t("status")}

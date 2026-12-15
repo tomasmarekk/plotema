@@ -20,6 +20,7 @@ import {
   MessageSquareDiff,
   ClipboardPaste,
   FilePenLine,
+  Radio,
   BookMarked,
   Bookmark,
   BookmarkPlus,
@@ -164,6 +165,7 @@ const Production = lazy(() => import("./Production").then((m) => ({ default: m.P
 const ViewSetEditor = lazy(() => import("./ViewSetEditor"))
 const Navigator = lazy(() => import("./Navigator").then((m) => ({ default: m.Navigator })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
+const ResponseDesk = lazy(() => import("./ResponseDesk"))
 const WordReview = lazy(() => import("./WordReview").then((m) => ({ default: m.WordReview })))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
 const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
@@ -194,6 +196,7 @@ type Dialog =
   | "delete"
   | "checks"
   | "settings"
+  | { kind: "responses"; eventId?: string; variantId?: string; lineIds?: string[] }
   | "wrTitle"
   | "edArchive"
   | "spPages"
@@ -530,6 +533,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         switchPage("breakdown")
         break
       }
+      case "rsLink":
+        afterSave({ kind: "responses", lineIds: [target ?? selected] })
+        break
       case "knLine":
         setDialog({ kind: "knowledge", blockId: target ?? selected })
         break
@@ -586,6 +592,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "history",
         "edArchive",
         "wrTitle",
+        "rsTitle",
         "newProject",
         "discard",
         "backupTitle",
@@ -607,6 +614,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       return
     }
     switch (key) {
+      case "rsTitle":
+        afterSave({ kind: "responses" })
+        break
       case "swLayout":
         setDialog("swLayout")
         break
@@ -1111,6 +1121,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       flush={flush}
       workload={!compact && dialog === "wlTitle"}
       toggleWorkload={(visible) => setDialog(visible ? "wlTitle" : undefined)}
+      responses={(lineIds) => afterSave({ kind: "responses", lineIds })}
       lineHistory={lineHistory}
       record={prepare}
       translations={() => setDialog("translations")}
@@ -1372,6 +1383,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("checks", <ShieldCheck />),
         item("storyTests", <ListChecks />),
+        item("rsTitle", <Radio />),
         item("wlTitle", <ChartNoAxesColumn />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
@@ -1863,6 +1875,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         go={go}
                         selected={variableId}
                         select={selectVariable}
+                        response={(eventId, variantId) =>
+                          afterSave({ kind: "responses", eventId, variantId })
+                        }
                         edit={(id, value) => {
                           choose(id)
                           setDialog({ kind: "choice", value })
@@ -2391,6 +2406,21 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               close()
               switchPage("knowledge")
             }}
+          />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "responses" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <ResponseDesk
+            project={project}
+            change={change}
+            close={close}
+            flush={flush}
+            initial={dialog}
+            undo={undo}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            open={(sceneId, targetId) => showPassage({ sceneId, targetId, kind: "block" }, true)}
           />
         </Suspense>
       )}

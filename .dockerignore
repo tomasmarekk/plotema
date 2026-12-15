@@ -372,6 +372,10 @@
 !src/RelationshipHistory.tsx
 !src/RelationshipMap.tsx
 !src/RelationshipPaths.tsx
+!src/ResponseDelivery.tsx
+!src/ResponseDesk.tsx
+!src/ResponseForms.tsx
+!src/ResponseRehearsal.tsx
 !src/RestoreImpact.tsx
 !src/Review.tsx
 !src/ReviewMark.tsx
@@ -564,6 +568,9 @@
 !src/relationshipMap.css
 !src/relationshipModel.ts
 !src/relationships.css
+!src/response-delivery.css
+!src/response-desk.css
+!src/responseDeskModel.ts
 !src/review-panel.css
 !src/reviewModel.ts
 !src/reviewer.css
@@ -725,6 +732,7 @@
 !tests/projectAccess.test.mjs
 !tests/projectSearch.spec.ts
 !tests/projectSearch.test.mjs
+!tests/reactiveDialogue.spec.ts
 !tests/reading.test.mjs
 !tests/recording.spec.ts
 !tests/recording.test.mjs
@@ -736,6 +744,8 @@
 !tests/relationLayout.test.mjs
 !tests/relationships.spec.ts
 !tests/relationships.test.mjs
+!tests/responseAuthoring.spec.ts
+!tests/responseDeskModel.test.mjs
 !tests/responseModel.test.mjs
 !tests/reviews.spec.ts
 !tests/reviews.test.mjs

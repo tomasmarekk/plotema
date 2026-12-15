@@ -25,6 +25,7 @@ import {
   Target,
   CalendarRange,
   ClipboardPaste,
+  Radio,
   Columns2,
   Unlink2,
   TextSelect,
@@ -101,6 +102,7 @@ export type ScriptAction =
   | "bdSceneTitle"
   | "bdTagLine"
   | "beAddScene"
+  | "rsLink"
   | "knLine"
   | "pasteScript"
   | "objectives"
@@ -596,6 +598,7 @@ export function Script({
                     : []),
                   { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
                   { id: "knLine", label: t("knLine"), icon: <Brain /> },
+                  ...(b.kind === "dialogue" ? [{ id: "rsLink", label: t("rsLink"), icon: <Radio /> }] : []),
                   { id: "passage", label: t("pgSelect"), icon: <TextSelect /> },
                   { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
                   ...(alternates?.items ?? []),
@@ -627,7 +630,8 @@ export function Script({
                   if (id === "delete") remove(i)
                   else if (id === "dual") dual.toggle(i)
                   else if (id === "passage") passage.begin(i)
-                  else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript") command(id, b.id)
+                  else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript" || id === "rsLink")
+                    command(id, b.id)
                   else if (id === "alternates") alternates?.open(b.id)
                   else if (id === "history") lineHistory(b.id)
                   else if (id === "storyboard") command("storyboard", b.id)

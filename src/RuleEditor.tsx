@@ -126,11 +126,19 @@ type RuleEditorProps = {
   variables: Variable[]
   logic?: ChoiceLogic
   hasFlag: boolean
+  response?: boolean
   change: (logic?: ChoiceLogic) => void
   createVariable?: (created: (variable: Variable) => void) => void
 }
 
-export function RuleEditor({ variables, logic = empty, hasFlag, change, createVariable }: RuleEditorProps) {
+export function RuleEditor({
+  variables,
+  logic = empty,
+  hasFlag,
+  response,
+  change,
+  createVariable,
+}: RuleEditorProps) {
   const t = useT()
   const editor = useRef<HTMLDivElement>(null)
   const added = useRef<"tests" | "effects" | undefined>(undefined)
@@ -298,7 +306,7 @@ export function RuleEditor({ variables, logic = empty, hasFlag, change, createVa
           {add("effects")}
         </div>
         {logic.effects.map((effect, i) => row("effects", effect, i))}
-        {!available && <small>{t("ruleUnique")}</small>}
+        {!available && <small>{t(response ? "rsUnique" : "ruleUnique")}</small>}
       </section>
     </div>
   )

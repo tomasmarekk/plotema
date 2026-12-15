@@ -16,6 +16,20 @@ The first launch opens **The Last Signal**, an editable short story with two end
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
 
+## Finding and replacing text across a project
+
+Use **Search project** or **Ctrl+K** to find wording, a name or an ID. For example, search for `Meridian` in the sample to see the ship in dialogue, scene material and world records. The sidebar counts occurrences by area. Narrow the results to the current scene or one of its outline groups. Add paragraph types, a speaker or a translation language as needed.
+
+- Press **Up** or **Down** in the search box to move between occurrences, including across pages. **Enter** opens the current result. For script paragraphs the matching text is selected. A translated line opens the localization editor. A relationship change or storyline beat opens its editor.
+- Use the case, whole word and regular expression buttons separately or together. Spaces count. Regular expressions use Rust syntax. A pattern must consume text and cannot use lookaround or backreferences.
+- Opening a result or preparing an edit keeps the search and matching options in the current workspace's recent list. **Clear recent searches** removes the list. Search history stays out of project files.
+
+**Ctrl+H** opens **Find and replace** with script text selected. Choose another area or **All** to change the scope. Read-only matches such as IDs are hidden. The replacement is literal, including dollar signs. An empty replacement removes the matches.
+
+1. Uncheck any occurrences to keep. The checkbox above the results covers every page. To start from an empty selection, clear it and tick the occurrences to change. Changing the query or filters resets the selection.
+2. Select **Replace all** or **Replace selection** to inspect the proposed wording. Click a single result to preview just that occurrence. The summary distinguishes changed fields from individual matches and reports new recording pickups and approvals that would need review.
+3. **Back** returns to the selection. **Confirm** applies the reviewed edits as one undo step. If another editor has saved a newer revision, resolve that difference before retrying. Narrow a search that reaches the 100,000 occurrence limit before replacing all results.
+
 ## Tracking relationships through a story
 
 Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.
@@ -290,7 +304,7 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Enter / Shift+Enter | Start a new block / insert a line break |
 | Tab | Cycle block type in the script |
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
-| Ctrl+K / Ctrl+H | Search the project / preview replacements |
+| Ctrl+K or Ctrl+F / Ctrl+H | Search the project / preview replacements |
 | Ctrl+B / Ctrl+J | Toggle the outline / bottom panel |
 | Arrow keys / Home / End | Navigate outline rows while a row has focus |
 | Alt+Up / Alt+Down | Move the focused scene or group among its siblings |

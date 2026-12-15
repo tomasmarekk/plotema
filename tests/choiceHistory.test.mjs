@@ -16,7 +16,7 @@ function project() {
   const scenes = [
     {
       id: "shore",
-      title: "Přístav",
+      title: "Harbour Café",
       choices: [
         { id: "arrive", label: "Continue to shore", target: "pier" },
         { id: "back", label: "Ask about the bell", target: "pier", prior: prior("leave", "ring") },
@@ -46,7 +46,7 @@ test("search prioritizes the source scene, omits self and existing tests, and re
   const results = (q, ignore = ["leave", "ring"]) =>
     previousChoices(index, new Set(ignore), q, "Continue").map((r) => r.choice.id)
   assert.deepEqual(results(""), ["repeat", "arrive", "back", "shore-exit"])
-  assert.deepEqual(results("pristav #014B"), ["arrive", "back"])
+  assert.deepEqual(results("cafe #014B"), ["arrive", "back"])
   assert.deepEqual(results("cOntInuE"), ["repeat", "arrive", "shore-exit"])
   assert.deepEqual(results("BELL shore"), ["back"])
   assert.deepEqual(results("ring"), [])
@@ -196,7 +196,7 @@ test("inspect line and merge render a single prior group with the correct prompt
   assert.equal(fields[0].before, "offValue")
   assert.equal(fields[0].after, "onValue")
   assert.match(fields[1].before, /hcAll\nhcTaken.*Ring the bell/)
-  assert.match(fields[1].after, /hcAny\nhcTaken.*Přístav.*Continue to shore\nhcUntaken.*Ring twice/)
+  assert.match(fields[1].after, /hcAny\nhcTaken.*Harbour Café.*Continue to shore\nhcUntaken.*Ring twice/)
   const rows = resultChanges(a, b).filter((c) => c.path[3] === "leave")
   assert.deepEqual(
     rows.map((c) => c.path.slice(4)),

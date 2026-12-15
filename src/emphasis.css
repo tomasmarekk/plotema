@@ -1,0 +1,119 @@
+/* The overlay and textarea occupy exactly the same line boxes. Keep the
+   control above the text for native selection, spelling and the caret. */
+.emphasis-input {
+  position: relative;
+}
+.emphasis-input .emphasis-text {
+  position: absolute;
+  inset: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  unicode-bidi: plaintext;
+}
+.paragraph.transition .emphasis-text {
+  text-transform: uppercase;
+  text-align: right;
+}
+.emphasis-input textarea.writing {
+  position: relative;
+  caret-color: var(--ink);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.emphasis-input textarea.writing::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--accent-line) 32%, transparent);
+}
+.emphasis-input[data-composing] .emphasis-text {
+  visibility: hidden;
+}
+.emphasis-input[data-composing] textarea.writing {
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
+/* Keep matching letter advances across style and fallback font boundaries.
+   Wrapped transitions must not scroll horizontally on End or Shift+End. */
+.screenplay textarea.writing,
+.rsheet textarea.writing,
+.emphasis-text {
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+.paragraph.transition .emphasis-text,
+.paragraph.transition textarea.writing {
+  white-space: break-spaces;
+}
+.emphasis-tools,
+.emphasis-options {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.emphasis-tools {
+  padding-inline-start: 6px;
+  margin-inline-start: 3px;
+  border-inline-start: var(--edge);
+}
+.emphasis-options {
+  padding: 6px;
+}
+.emphasis-options button[aria-pressed="true"],
+.emphasis-tools button[aria-pressed="true"],
+.emphasis-compact.chosen {
+  background: var(--surface-tertiary);
+  color: var(--accent-line);
+}
+.script-pane .edit-tools .script-overflow,
+.script-pane .edit-tools .emphasis-compact {
+  display: none;
+}
+@container (max-width: 755px) {
+  .script-pane .edit-tools .tool-kind,
+  .script-pane .edit-tools .divider:nth-of-type(2) {
+    display: none;
+  }
+}
+@container (max-width: 612px) {
+  .script-pane .edit-tools .emphasis-tools {
+    display: none;
+  }
+  .script-pane .edit-tools .emphasis-compact {
+    display: inline-flex;
+  }
+}
+@container (max-width: 506px) {
+  .script-pane .edit-tools .type-btn {
+    min-width: 26px;
+    padding-inline: 4px;
+    gap: 2px;
+  }
+  .script-pane .edit-tools .type-btn span {
+    display: none;
+  }
+}
+@container (max-width: 375px) {
+  .script-pane .edit-tools .script-extra {
+    display: none;
+  }
+  .script-pane .edit-tools .script-overflow {
+    display: inline-flex;
+  }
+}
+@container (max-width: 415px) {
+  .script-pane > .edit-tools {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+}
+@media (forced-colors: active) {
+  .emphasis-input .emphasis-text {
+    display: none;
+  }
+  .emphasis-input textarea.writing {
+    color: CanvasText;
+    -webkit-text-fill-color: CanvasText;
+  }
+}

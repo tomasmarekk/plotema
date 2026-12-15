@@ -1,3 +1,4 @@
+import { Emphasized } from "./Emphasized"
 import { Button, TextArea } from "@heroui/react"
 import {
   ArrowDown,
@@ -138,7 +139,9 @@ export function PassageRow({
             {name || t("speaker")}
           </b>
         )}
-        <span dir="auto">{b.text || t(b.kind)}</span>
+        <span dir="auto">
+          <Emphasized text={b.text || t(b.kind)} emphasis={b.emphasis} />
+        </span>
       </Button>
     </div>
   )

@@ -1,3 +1,5 @@
+import { Emphasized } from "./Emphasized"
+import { clip } from "./emphasis"
 import {
   useDeferredValue,
   useEffect,
@@ -598,7 +600,10 @@ function ReviewDesk({
                 blocks.map(({ id, kind, cue, continued, body }, i) => {
                   const active = current?.kind === "block" && current.targetId === id
                   const { start, end } = active ? current : {}
-                  const raw = scene.blocks[i].text
+                  const { text: raw, emphasis } = scene.blocks[i]
+                  const part = (from: number, to: number) => (
+                    <Emphasized text={raw.slice(from, to)} emphasis={clip(emphasis, from, to)} />
+                  )
                   return (
                     <section
                       id={"review-block-" + id}
@@ -610,12 +615,12 @@ function ReviewDesk({
                       <p className={body === raw ? "" : "reviewer-parentheses"} data-review-text={id}>
                         {start != null && end != null ? (
                           <>
-                            {raw.slice(0, start)}
-                            <mark>{raw.slice(start, end)}</mark>
-                            {raw.slice(end)}
+                            {part(0, start)}
+                            <mark>{part(start, end)}</mark>
+                            {part(end, raw.length)}
                           </>
                         ) : (
-                          raw
+                          <Emphasized text={raw} emphasis={emphasis} />
                         )}
                       </p>
                       {margin("block", id, i)}

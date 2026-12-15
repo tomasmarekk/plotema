@@ -1,4 +1,5 @@
-import type { Choice, Panel, Project, Shot } from "./model"
+import type { Choice, Emphasis, Panel, Project, Shot } from "./model"
+import { sameEmphasis } from "./emphasis.ts"
 import { samePrior } from "./priorChoices.ts"
 
 export type MergeConflict = {
@@ -303,8 +304,23 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     if (isObject(a) || isObject(b)) {
       const left = isObject(a) ? a : {}
       const right = isObject(b) ? b : {}
+      // Formatted paragraphs resolve as a single unit. An absent list of
+      // spans and an explicitly empty one both represent plain text.
+      const block = path.length === 4 && path[0] === "scenes" && path[2] === "blocks"
+      const from = block ? (left.emphasis as Emphasis[] | undefined) : undefined
+      const to = block ? (right.emphasis as Emphasis[] | undefined) : undefined
+      const styled = from?.length || to?.length
+      if (styled && (left.text !== right.text || !sameEmphasis(from, to))) {
+        add(
+          [...path, "text"],
+          from?.length ? { text: left.text, emphasis: from } : { text: left.text },
+          to?.length ? { text: right.text, emphasis: to } : { text: right.text },
+          "value",
+        )
+      }
       for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
         if (!path.length && (key === "revision" || key === "updatedAt")) continue
+        if ((block && key === "emphasis") || (styled && key === "text")) continue
         compare(
           Object.hasOwn(left, key) ? left[key] : undefined,
           Object.hasOwn(right, key) ? right[key] : undefined,

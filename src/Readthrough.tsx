@@ -1,3 +1,4 @@
+import { Emphasized } from "./Emphasized"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ComboBox, Input, Label, ListBox, Modal, Spinner } from "@heroui/react"
 import {
@@ -131,14 +132,16 @@ const Chapter = memo(function Chapter({
   const display = scene.omitted ? "OMITTED" : scene.title
   const label = visits ? number(index) : sceneLabel(scene, index)
   const blocks = scene.omitted ? [] : scene.blocks
-  const rows = readingBlocks(blocks).map(({ id, kind, cue, continued, body, pageBreakBefore }) => (
+  const rows = readingBlocks(blocks).map(({ id, kind, cue, continued, body, emphasis, pageBreakBefore }) => (
     <div
       key={id}
       data-break={pageBreakBefore}
       className={"read-block " + kind + (continued ? " continued" : "")}
     >
       {cue && <b>{cast.get(cue)}</b>}
-      <p>{body}</p>
+      <p>
+        <Emphasized text={body} emphasis={emphasis} />
+      </p>
     </div>
   ))
   return (

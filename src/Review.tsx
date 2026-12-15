@@ -1,3 +1,4 @@
+import { Emphasized } from "./Emphasized"
 import { ObjectiveJournal } from "./ObjectiveJournal"
 import { IssueReport, type CheckActions } from "./IssueReport"
 import type { Reproduction } from "./issueRoutes"
@@ -51,7 +52,9 @@ export function Reading({ scene, project }: { scene: Scene; project: Project }) 
           {b.kind === "dialogue" && b.speaker && (
             <b>{project.characters.find((c) => c.id === b.speaker)?.name}</b>
           )}
-          <p>{b.text}</p>
+          <p>
+            <Emphasized text={b.text} emphasis={b.emphasis} />
+          </p>
         </div>
       ))}
     </article>

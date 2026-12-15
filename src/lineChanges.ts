@@ -1,11 +1,19 @@
 import type { Key, Translate } from "./i18n"
+import { sameEmphasis } from "./emphasis.ts"
 import type { Block, Project } from "./model"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
 import { priorLabel } from "./priorChoices.ts"
 import { dualLayout } from "./dualDialogue.ts"
 import { lineValueLabel, valueOfField } from "./lineFields.ts"
 
-type Value = { label: Key; value: string; ref?: string; locale?: string; name?: string }
+type Value = {
+  emphasis?: Block["emphasis"]
+  label: Key
+  value: string
+  ref?: string
+  locale?: string
+  name?: string
+}
 
 // Use the snapshot directly for inspection so that the sparse index does not
 // have to duplicate translated text, production data or rule definitions.
@@ -66,7 +74,7 @@ function lineFields(project: Project, id: string, t: Translate) {
         put("dualTitle", cast(partner.speaker), partner.id)
       } else if (scene.blocks[i].dualWith) put("dualTitle", t("dualPending"), scene.blocks[i].dualWith)
       put("type", t(kind))
-      put("text", text)
+      if (text) values.set("text-", { label: "text", value: text, emphasis: scene.blocks[i].emphasis })
       put("speakerLabel", cast(speaker), speaker)
       put("listener", cast(meta?.listener), meta?.listener)
       put("direction", meta?.direction)
@@ -102,11 +110,23 @@ export function inspectLine(before: Project, after: Project, id: string, t: Tran
   return [...new Set([...was.keys(), ...now.keys()])].flatMap((key) => {
     const a = was.get(key),
       b = now.get(key)
-    if (a?.value === b?.value && a?.ref === b?.ref) return []
+    const styled = !sameEmphasis(a?.emphasis, b?.emphasis)
+    if (!styled && a?.value === b?.value && a?.ref === b?.ref) return []
     const display = (field?: Value) =>
       !field ? undefined : a?.value === b?.value && field.ref ? field.value + " · " + field.ref : field.value
     const { label, locale, name } = (b ?? a)!
-    return [{ key, label, locale, name, before: display(a), after: display(b) }]
+    return [
+      {
+        key,
+        label: styled && a?.value === b?.value ? ("emphasis" as const) : label,
+        locale,
+        name,
+        before: display(a),
+        after: display(b),
+        ...(a?.emphasis ? { beforeMarks: a.emphasis } : {}),
+        ...(b?.emphasis ? { afterMarks: b.emphasis } : {}),
+      },
+    ]
   })
 }
 
@@ -136,6 +156,7 @@ export function affectedApprovals(project: Project, id: string, replacement: str
       break
     }
     const line = scene.blocks[i]
+    if (!locale && line.text === replacement) break
     const affected = [line]
     if (
       !locale &&

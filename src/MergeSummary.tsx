@@ -128,12 +128,18 @@ export function Comparison({
               <div className="merge-versions">
                 <div>
                   <small>{label}</small>
-                  <Wording text={info.local} asset={info.localAsset} missing={false} />
+                  <Wording
+                    text={info.local}
+                    emphasis={info.emphasis?.local}
+                    asset={info.localAsset}
+                    missing={false}
+                  />
                 </div>
                 <div>
                   <small>{resultLabel ?? t("mergeResult")}</small>
                   <Wording
                     text={info.latest}
+                    emphasis={info.emphasis?.latest}
                     from={info.local}
                     asset={info.latestAsset}
                     missing={item.latest == null}

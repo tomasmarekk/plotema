@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Emphasized } from "./Emphasized"
 import { dualLayout } from "./dualDialogue"
 import { Button, Disclosure } from "@heroui/react"
 import {
@@ -17,7 +18,7 @@ import {
   NotebookPen,
 } from "lucide-react"
 import { useT } from "./i18n"
-import { number, type LineMeta, type Project, type Scene } from "./model"
+import { number, type Emphasis, type LineMeta, type Project, type Scene } from "./model"
 import type { Target } from "./navigation"
 import { editReference, referenceSceneNames, type ReferenceLabel, type Wording } from "./referenceSceneModel"
 import { Menu, StatusIcon, WritingArea } from "./ui"
@@ -166,13 +167,13 @@ export function ReferenceScene({
   }, [jump, blockIndex, choiceIndex, scene.id])
 
   if (!current) return null
-  function wording(field: Wording, label: string, value: string, hint: string) {
+  function wording(field: Wording, label: string, value: string, hint: string, emphasis?: Emphasis[]) {
     if (readOnly) {
       if (!value && typeof field !== "string" && field.kind === "block")
         return <small>{t("emptyBlock")}</small>
       return (
         <p className="rsheet-wording" dir="auto">
-          {value || hint}
+          <Emphasized text={value || hint} emphasis={emphasis} />
         </p>
       )
     }
@@ -181,6 +182,7 @@ export function ReferenceScene({
         id={prefix + "-" + (typeof field === "string" ? field : field.kind + "-" + field.targetId)}
         label={t("refWording") + " · " + label}
         placeholder={hint}
+        emphasis={emphasis}
         value={value}
         change={(text) => {
           const edit = editReference(project, scene.id, field, text)
@@ -329,7 +331,7 @@ export function ReferenceScene({
                       {b.meta.direction}
                     </p>
                   )}
-                  {wording(target, label, b.text, t(b.kind))}
+                  {wording(target, label, b.text, t(b.kind), b.emphasis ?? [])}
                   {b.meta && <Progress meta={b.meta} />}
                 </div>
                 <LineTools

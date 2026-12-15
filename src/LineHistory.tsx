@@ -4,6 +4,7 @@ import { ChevronDown, Languages, RotateCcw, TextCursorInput, UserRound } from "l
 import { call } from "./api"
 import { failure, useT } from "./i18n"
 import { type Project } from "./model"
+import { Emphasized } from "./Emphasized"
 import { Wording } from "./MergeComparison"
 import { LineChange, RestoreImpact } from "./LineChange"
 import { Menu } from "./ui"
@@ -245,7 +246,14 @@ export function LineHistory({ project, rows, target, busy, blocked, restore }: P
               {!reason && prior !== undefined && (
                 <RestoreImpact project={project} lineId={lineId} replacement={prior} locale={locale} />
               )}
-              <Neighbors project={project} lineId={lineId} text={prior} today={today} locale={locale} />
+              <Neighbors
+                emphasis={active?.line?.emphasis}
+                project={project}
+                lineId={lineId}
+                text={prior}
+                today={today}
+                locale={locale}
+              />
             </div>
           </div>
           <footer className="rev-foot row">
@@ -296,7 +304,12 @@ function Passage({
       <p className="rev-meta">
         {line ? [line.sceneTitle, line.speaker || t(line.kind)].join(" · ") : t("removed")}
       </p>
-      <Wording text={text ?? ""} from={other ?? ""} missing={text === undefined} />
+      <Wording
+        text={text ?? ""}
+        from={other ?? ""}
+        missing={text === undefined}
+        emphasis={locale ? undefined : line?.emphasis}
+      />
       {line?.timing && (
         <small>
           {t("tmSpan")} {line.timing.durationMs ?? t("tmEstimate")} · {t("tmGap")} {line.timing.gapMs ?? 0}
@@ -305,7 +318,9 @@ function Passage({
       {locale && line && (
         <div className="rev-original">
           <small>{t("revSource")}</small>
-          <p dir="auto">{line.text}</p>
+          <p dir="auto">
+            <Emphasized text={line.text} emphasis={line.emphasis} />
+          </p>
         </div>
       )}
     </section>
@@ -313,6 +328,7 @@ function Passage({
 }
 
 function Neighbors({
+  emphasis,
   project,
   lineId,
   text,
@@ -322,6 +338,7 @@ function Neighbors({
   project: Project
   lineId: string
   text?: string
+  emphasis?: LineVersion["emphasis"]
   today?: LineVersion
   locale: string
 }) {
@@ -338,7 +355,12 @@ function Neighbors({
       {scene.blocks.slice(Math.max(0, i - 2), i + 3).map((b) => (
         <div data-current={b.id === lineId} key={b.id}>
           <small>{project.characters.find((c) => c.id === b.speaker)?.name || t(b.kind)}</small>
-          <p dir="auto">{b.id === lineId ? text : b.text}</p>
+          <p dir="auto">
+            <Emphasized
+              text={b.id === lineId ? text : b.text}
+              emphasis={b.id === lineId ? emphasis : b.emphasis}
+            />
+          </p>
         </div>
       ))}
     </section>

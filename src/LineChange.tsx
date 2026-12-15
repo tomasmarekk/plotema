@@ -72,11 +72,16 @@ function Details({ project, lineId, revision }: { project: Project; lineId: stri
             <div className="merge-versions">
               <div>
                 <small>#{revision - 1}</small>
-                <Wording text={c.before ?? ""} from={c.after} missing={false} />
+                <Wording emphasis={c.beforeMarks} text={c.before ?? ""} from={c.after} missing={false} />
               </div>
               <div>
                 <small>#{revision}</small>
-                <Wording text={c.after ?? ""} from={c.before} missing={c.after === undefined} />
+                <Wording
+                  emphasis={c.afterMarks}
+                  text={c.after ?? ""}
+                  from={c.before}
+                  missing={c.after === undefined}
+                />
               </div>
             </div>
           </article>

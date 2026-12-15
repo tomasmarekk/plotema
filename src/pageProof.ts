@@ -1,4 +1,4 @@
-import type { Project, Scene } from "./model"
+import type { Emphasis, Project, Scene } from "./model"
 import { readingCopy } from "./reading.ts"
 
 export type Paper = "letter" | "a4"
@@ -9,6 +9,7 @@ export type ProofLine = {
   text: string
   kind: string
   bold?: boolean
+  emphasis?: Emphasis[]
   scene?: number
   block?: number
 }

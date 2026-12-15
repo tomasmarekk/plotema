@@ -65,7 +65,7 @@ export function readingCopy(project: Project, order: readonly Scene[], visits = 
   function copyBlocks(blocks: Block[], visit: number) {
     const prefix = "b" + visit + "-"
     const { paired } = dualLayout(blocks)
-    return blocks.map(({ kind, speaker, text, pageBreakBefore }, j) => {
+    return blocks.map(({ kind, speaker, text, emphasis, pageBreakBefore }, j) => {
       if (speaker) speakers.add(speaker)
       const pair = paired[j]
       return {
@@ -73,6 +73,7 @@ export function readingCopy(project: Project, order: readonly Scene[], visits = 
         kind,
         speaker,
         text,
+        ...(emphasis?.length ? { emphasis } : {}),
         ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
         ...(pair?.right === j ? { dualWith: prefix + pair.left } : {}),
       }
@@ -125,6 +126,18 @@ export function readingBlocks(blocks: readonly Block[]) {
     const continued = current !== undefined && current === speaker
     speaker = current
     const body = parenthesis && !(text.startsWith("(") && text.endsWith(")")) ? "(" + text + ")" : text
-    return { id: block.id, kind, cue, continued, body, pageBreakBefore: block.pageBreakBefore }
+    const emphasis =
+      body !== text
+        ? block.emphasis?.map((m) => ({ ...m, start: m.start + 1, end: m.end + 1 }))
+        : block.emphasis
+    return {
+      id: block.id,
+      kind,
+      cue,
+      continued,
+      body,
+      pageBreakBefore: block.pageBreakBefore,
+      ...(emphasis?.length ? { emphasis } : {}),
+    }
   })
 }

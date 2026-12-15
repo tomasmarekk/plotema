@@ -15,7 +15,8 @@ import {
 } from "@heroui/react"
 import { CircleCheck, CircleDashed, CircleDot, ChevronDown } from "lucide-react"
 import { failure, useT } from "./i18n"
-import type { Status } from "./model"
+import type { Emphasis, Status } from "./model"
+import { Emphasized } from "./Emphasized"
 
 export function Icon({
   label,
@@ -177,6 +178,7 @@ export function WritingArea({
   label,
   change,
   keys,
+  emphasis,
   focus,
   id,
   style = "",
@@ -184,7 +186,8 @@ export function WritingArea({
   value: string
   placeholder?: string
   label: string
-  change: (v: string) => void
+  change: (v: string, input: HTMLTextAreaElement) => void
+  emphasis?: readonly Emphasis[]
   keys?: (e: KeyboardEvent<HTMLTextAreaElement>) => void
   focus?: () => void
   id?: string
@@ -209,8 +212,9 @@ export function WritingArea({
     document.fonts.ready.then(resize)
     return () => observer.disconnect()
   }, [value, style])
-  return (
+  const input = (
     <TextArea
+      key="input"
       ref={ref}
       id={id}
       rows={1}
@@ -220,8 +224,23 @@ export function WritingArea({
       value={value}
       onKeyDown={keys}
       onFocus={focus}
-      onChange={(e) => change(e.target.value)}
+      onChange={(e) => change(e.target.value, e.currentTarget)}
+      onCompositionStart={
+        emphasis && ((e) => e.currentTarget.parentElement?.setAttribute("data-composing", ""))
+      }
+      onCompositionEnd={emphasis && ((e) => e.currentTarget.parentElement?.removeAttribute("data-composing"))}
     />
+  )
+  if (!emphasis) return input
+  return (
+    <div className={emphasis.length ? "emphasis-input" : undefined}>
+      {!!emphasis.length && (
+        <div aria-hidden="true" className="emphasis-text">
+          <Emphasized text={value} emphasis={emphasis} fixedMetrics />
+        </div>
+      )}
+      {input}
+    </div>
   )
 }
 

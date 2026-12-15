@@ -1,3 +1,4 @@
+import { reword } from "./emphasis.ts"
 import { reviewChoiceTranslations } from "./runtimeText.ts"
 import { choiceLabels, variableIndex } from "./stateModel.ts"
 import type { Block, Choice, Project, Scene, LineMeta } from "./model"
@@ -61,6 +62,13 @@ export function trackChanges(previous: Project, next: Project): Project {
             : undefined
       if (!location) return b
       const prior = location.blocks[location.index]
+      // Plain editors (the dialogue grid, map, inspector and live references)
+      // copy the original spans by reference. Leave explicit ranges from the
+      // manuscript editor, search and passage operations untouched.
+      if (prior.emphasis?.length && b.emphasis === prior.emphasis && b.text !== prior.text) {
+        b = { ...b, ...reword(prior, b.text) }
+        changed = true
+      }
       const sameText =
         prior.text === b.text &&
         prior.kind === b.kind &&

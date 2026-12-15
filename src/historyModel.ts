@@ -1,5 +1,6 @@
 import type { Key, Translate } from "./i18n"
-import type { Kind, LineMeta, Project, Summary, Timing } from "./model"
+import { sameEmphasis } from "./emphasis.ts"
+import type { Emphasis, Kind, LineMeta, Project, Summary, Timing } from "./model"
 
 export const operations = {
   create: "revCreated",
@@ -46,6 +47,7 @@ export type Revision = Omit<Summary, "id"> & {
 }
 
 export type LineVersion = {
+  emphasis?: Emphasis[]
   timing?: Timing
   sceneId: string
   sceneTitle: string
@@ -127,6 +129,7 @@ export function currentLine(project: Project, id: string): LineVersion | undefin
         timing: block.timing,
         speaker: project.characters.find((c) => c.id === block.speaker)?.name,
         text: block.text,
+        ...(block.emphasis?.length ? { emphasis: block.emphasis } : {}),
         translations: block.meta?.translations,
       }
     const choice = scene.choices.find((c) => c.id === id)
@@ -173,5 +176,6 @@ export function restoreReason(
   const proposed = wording(entry.line, locale)
   if (proposed === undefined) return "revNoText"
   if (entry.line?.kind !== today.kind) return "revKind"
-  if (proposed === wording(today, locale)) return "revSame"
+  if (proposed === wording(today, locale) && (locale || sameEmphasis(today.emphasis, entry.line?.emphasis)))
+    return "revSame"
 }

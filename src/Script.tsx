@@ -4,6 +4,8 @@ import { usePassage, type PassageFocus } from "./usePassage"
 import { selectRange, type ApplyRange } from "./passageModel"
 import { Windowed } from "./Windowed"
 import { ScriptRows } from "./ScriptRows"
+import { useScriptEmphasis, EmphasisTools } from "./ScriptEmphasis"
+import { clip } from "./emphasis"
 import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
 import { cueIndexAt, pairChange } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
@@ -215,6 +217,7 @@ export function Script({
     })
   const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus, cuts })
   const dual = useDualDialogue(blocks, set, focus, patch)
+  const formatting = useScriptEmphasis(current, patch)
   const currentIndex = blocks.indexOf(current)
   const pairing = pairChange(dual.layout, currentIndex)
   useEffect(() => {
@@ -265,7 +268,11 @@ export function Script({
     const speaker = right ? blocks[at].speaker : kind === "dialogue" ? speakerAfter(scene, at, cast) : ""
     const b = makeBlock(kind, right, speaker)
     const next = blocks.slice()
-    if (left !== undefined) next[at] = { ...next[at], text: left }
+    if (left !== undefined) {
+      const from = next[at]
+      next[at] = { ...from, text: left, emphasis: clip(from.emphasis, 0, left.length) }
+      if (from.emphasis) b.emphasis = clip(from.emphasis, from.text.length - right.length, from.text.length)
+    }
     next.splice(at + 1, 0, b)
     update({ blocks: next })
     set(b.id)
@@ -284,7 +291,7 @@ export function Script({
   }
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
-    if (passage.keys(e, i) || dual.shortcut(e, i)) return
+    if (formatting.shortcut(e) || passage.keys(e, i) || dual.shortcut(e, i)) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
     if (
       b.kind === "dialogue" &&
@@ -379,6 +386,7 @@ export function Script({
               <Columns2 />
             </Icon>
           )}
+          {current && <EmphasisTools {...formatting.tools} />}
           <span className="spacer" />
           {current && (
             <Icon label={t("pgSelect")} run={() => passage.begin(blocks.indexOf(current))}>
@@ -402,13 +410,29 @@ export function Script({
               <Brain />
             </Icon>
           )}
-          <Icon label={t("read")} run={() => command("read")}>
+          <Menu
+            style="tool script-overflow"
+            label={t("more") + " · " + t("script")}
+            items={[
+              { id: "read", label: t("read"), icon: <BookOpen /> },
+              { id: "shortcuts", label: t("shortcuts"), icon: <Keyboard /> },
+              { id: "focus", label: t(focused ? "leaveFocus" : "focus"), icon: <Focus /> },
+            ]}
+            select={(action) => command(action as ScriptAction)}
+          >
+            <Ellipsis />
+          </Menu>
+          <Icon className="script-extra" label={t("read")} run={() => command("read")}>
             <BookOpen />
           </Icon>
-          <Icon label={t("shortcuts")} run={() => command("shortcuts")}>
+          <Icon className="script-extra" label={t("shortcuts")} run={() => command("shortcuts")}>
             <Keyboard />
           </Icon>
-          <Icon label={t(focused ? "leaveFocus" : "focus")} run={() => command("focus")}>
+          <Icon
+            className="script-extra"
+            label={t(focused ? "leaveFocus" : "focus")}
+            run={() => command("focus")}
+          >
             <Focus />
           </Icon>
         </div>
@@ -519,7 +543,7 @@ export function Script({
               )}
             </div>
           )}
-          <div className="screenplay">
+          <div className="screenplay" {...formatting.paper}>
             <WritingArea
               style="slug"
               focus={() => {
@@ -668,7 +692,8 @@ export function Script({
                       label={t(b.kind) + " " + (i + 1)}
                       placeholder={t(b.kind === "action" ? "write" : b.kind)}
                       value={b.text}
-                      change={(text) => patch(b.id, { text }, true)}
+                      emphasis={b.emphasis ?? []}
+                      change={(text, input) => formatting.edit(b, text, input)}
                       focus={() => set(b.id)}
                       keys={(e) => keys(e, i, b)}
                     />

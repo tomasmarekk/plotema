@@ -1,0 +1,218 @@
+import { expect, type Locator, type Page } from "@playwright/test"
+import { button, test, users } from "./accountServer"
+import { example } from "../src/example"
+import type { Project } from "../src/model"
+
+test.use({
+  managed: true,
+  trace: "off",
+  screenshot: "off",
+  video: "off",
+  viewport: { width: 1600, height: 960 },
+})
+const script = (page: Page) => page.locator(".script-pane")
+const paragraph = (page: Page, i: number) => script(page).locator(".screenplay .paragraph").nth(i)
+const line = (page: Page, i: number) => paragraph(page, i).locator("textarea")
+const styled = (page: Page, i: number) => paragraph(page, i).locator(".emphasis-text span")
+async function call(page: Page, action: string, payload: object): Promise<Project> {
+  const { origin } = new URL(page.url())
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(response.status(), action).toBe(200)
+  return response.json()
+}
+async function prepare(page: Page, styled = false) {
+  const story = example()
+  const b = story.scenes[0].blocks
+  b[0].text = "Fog at the window. Fog in the hall."
+  b[2].text = "🚢 The last ship."
+  b[2].meta = {
+    status: "final",
+    voice: "recorded",
+    translations: { fr: { text: "Le dernier navire.", status: "final" } },
+  }
+  if (styled) b[0].emphasis = [{ start: 4, end: 10, bold: true, italic: true }]
+  const saved = await call(page, "save", { project: story })
+  await button(page, "Refresh projects").click()
+  await button(page, story.title).click()
+  await expect(page.locator(".scene-title")).toHaveText("The Night Watch")
+  return saved
+}
+async function select(input: Locator, start: number, end = start) {
+  await input.focus()
+  await input.evaluate(
+    (el: HTMLTextAreaElement, [start, end]) => el.setSelectionRange(start, end, "backward"),
+    [start, end],
+  )
+}
+async function save(page: Page, id: string) {
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  return (await call(page, "get", { id })).scenes[0].blocks
+}
+
+test("style a word with keys and buttons without changing voice or translation approvals", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = await prepare(page)
+  const input = line(page, 2)
+  await select(input, 7, 11)
+  await page.keyboard.press("Control+b")
+  await expect(styled(page, 2)).toHaveText(["last"])
+  await expect(button(script(page), "Bold")).toHaveAttribute("aria-pressed", "true")
+  await button(script(page), "Italic").click()
+  await expect(input).toBeFocused()
+  await page.keyboard.press("Control+u")
+  expect(
+    await input.evaluate((e: HTMLTextAreaElement) => [
+      e.selectionStart,
+      e.selectionEnd,
+      e.selectionDirection,
+    ]),
+  ).toEqual([7, 11, "backward"])
+  const marks = [{ start: 7, end: 11, bold: true, italic: true, underline: true }]
+  const original = story.scenes[0].blocks[2]
+  expect((await save(page, story.id))[2]).toEqual({ ...original, emphasis: marks })
+  await button(script(page), "Clear formatting").click()
+  await expect(styled(page, 2)).toHaveCount(0)
+  await page.keyboard.press("Control+z")
+  await expect(styled(page, 2)).toHaveText(["last"])
+  await page.keyboard.press("Control+y")
+  await expect(styled(page, 2)).toHaveCount(0)
+  await page.keyboard.press("Control+z")
+  expect((await save(page, story.id))[2]).toEqual({ ...original, emphasis: marks })
+  await page.reload()
+  await button(page, story.title).click()
+  await expect(styled(page, 2)).toHaveText(["last"])
+  await expect(line(page, 2)).toHaveValue(original.text)
+})
+
+test("preserve emphasis across insertion, deletion, a split and typing at a caret", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = await prepare(page, true)
+  const input = line(page, 0)
+  await select(input, 0)
+  await page.keyboard.type("Slow ")
+  await expect(styled(page, 0)).toHaveText(["at the"])
+  await select(input, 10, 12)
+  await page.keyboard.press("Enter")
+  await expect(styled(page, 0)).toHaveText(["a"])
+  await expect(styled(page, 1)).toHaveText(["the"])
+  await expect(line(page, 1)).toBeFocused()
+  await line(page, 1).press("End")
+  await page.keyboard.press("Control+i")
+  await page.keyboard.type(" Echo.")
+  await page.keyboard.press("Control+i")
+  await page.keyboard.type(" Plain.")
+  const blocks = await save(page, story.id)
+  expect(blocks[0].emphasis).toEqual([{ start: 9, end: 10, bold: true, italic: true }])
+  expect(blocks[1].text).toBe("the window. Fog in the hall. Echo. Plain.")
+  const at = blocks[1].text.indexOf(" Echo.")
+  expect(blocks[1].emphasis).toEqual([
+    { start: 0, end: 3, bold: true, italic: true },
+    { start: at, end: at + 6, italic: true },
+  ])
+})
+
+test("edit the same selection from a compact formatting menu and cancel it safely", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await prepare(page)
+  await page.setViewportSize({ width: 390, height: 840 })
+  const input = line(page, 0)
+  await select(input, 0, 3)
+  await button(script(page), "Text formatting").click()
+  const menu = page.getByRole("dialog", { name: "Text formatting" })
+  await button(menu, "Underline").click()
+  await expect(menu).toHaveCount(0)
+  await expect(input).toBeFocused()
+  await expect(styled(page, 0)).toHaveText(["Fog"])
+  await button(script(page), "Text formatting").click()
+  await page.keyboard.press("Escape")
+  await expect(menu).toHaveCount(0)
+  await expect(styled(page, 0)).toHaveText(["Fog"])
+  await page.setViewportSize({ width: 320, height: 680 })
+  const tools = script(page).locator(".edit-tools")
+  await expect(button(tools, "Text formatting")).toBeInViewport()
+  await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await tools.locator(".script-overflow").click()
+  await expect(page.getByRole("menuitem", { name: "Read", exact: true })).toBeVisible()
+})
+
+test("transfer styled text within a script and restore formatting alone from history", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = await prepare(page, true)
+  await select(line(page, 0), 0, 10)
+  const data = await line(page, 0).evaluate((el) => {
+    // Read the event's DataTransfer. Firefox constructs a separate object.
+    const event = new ClipboardEvent("copy", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: new DataTransfer(),
+    })
+    el.dispatchEvent(event)
+    const clipboardData = event.clipboardData!
+    return Object.fromEntries(clipboardData.types.map((t) => [t, clipboardData.getData(t)]))
+  })
+  expect(data["text/plain"]).toBe("Fog at the")
+  await select(line(page, 1), 0)
+  await line(page, 1).evaluate((el, data) => {
+    const event = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: new DataTransfer(),
+    })
+    for (const [type, value] of Object.entries(data)) event.clipboardData!.setData(type, value)
+    el.dispatchEvent(event)
+  }, data)
+  await expect(styled(page, 1)).toHaveText(["at the"])
+  await select(line(page, 2), 7, 11)
+  await page.keyboard.press("Control+i")
+  const updated = await save(page, story.id)
+  expect(updated[1].emphasis).toEqual(story.scenes[0].blocks[0].emphasis)
+  await button(page, "More actions 3").click()
+  await page.getByRole("menuitem", { name: "Line history", exact: true }).click()
+  const history = page.getByRole("dialog", { name: "Line history", exact: true })
+  await history
+    .locator(".rev-row")
+    .filter({ has: page.getByText("#1", { exact: true }) })
+    .click()
+  await expect(history.locator(".rev-texts .merge-text span")).toHaveText(["last"])
+  await expect(history.locator(".rev-approvals")).toHaveCount(0)
+  await button(history, "Restore wording").click()
+  await expect(history).toHaveCount(0)
+  await expect(styled(page, 2)).toHaveCount(0)
+  const restored = await call(page, "get", { id: story.id })
+  expect(restored.scenes[0].blocks[2]).toEqual(story.scenes[0].blocks[2])
+})
+
+test("carry emphasis through a reading copy, page preview and selectable SVG text", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await prepare(page, true)
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: "Page preview", exact: true }).click()
+  const modal = page.getByRole("dialog").last()
+  await button(modal, "Next page").click()
+  const word = modal.locator(".proof-paper tspan").filter({ hasText: "at the" })
+  await expect(word).toHaveCount(1)
+  await expect(word).toHaveCSS("font-weight", "700")
+  await expect(word).toHaveCSS("font-style", "italic")
+  await expect(modal.locator('.proof-paper text[data-kind="action"]').first()).toHaveText(
+    "Fog at the window. Fog in the hall.",
+  )
+})

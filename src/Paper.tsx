@@ -1,3 +1,4 @@
+import { Emphasized } from "./Emphasized"
 import { memo, useEffect, useState } from "react"
 import { createPortal, flushSync } from "react-dom"
 import { useT } from "./i18n"
@@ -31,7 +32,7 @@ export const Sheet = memo(function Sheet({ page, layout }: { page: ProofPage; la
           data-kind={l.kind}
           xmlSpace="preserve"
         >
-          {l.text}
+          <Emphasized text={l.text} emphasis={l.emphasis} svg />
         </text>
       ))}
     </svg>

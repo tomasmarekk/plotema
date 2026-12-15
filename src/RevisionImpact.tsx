@@ -2,6 +2,8 @@ import { useContext, useMemo, useState } from "react"
 import { Button, Chip, Pagination } from "@heroui/react"
 import { History, Languages, Mic, Minus, Plus } from "lucide-react"
 import { Language, useT } from "./i18n"
+import { Emphasized } from "./Emphasized"
+import { clip, sameEmphasis } from "./emphasis"
 import { wordChanges } from "./mergeModel"
 import { revisionImpact, type RevisionLine, type TranslationChange } from "./impact"
 import type { Project, RuleEffect, RuleTest } from "./model"
@@ -20,9 +22,27 @@ function references(steps: (RuleTest | RuleEffect)[], peers: (RuleTest | RuleEff
   return details.length ? <code dir="ltr"> · {details.join(", ")}</code> : null
 }
 
-function ChangedWords({ text, peer }: { text: string; peer?: string }) {
+function ChangedWords({
+  text,
+  peer,
+  emphasis,
+}: {
+  text: string
+  peer?: string
+  emphasis?: RevisionLine["emphasis"]
+}) {
   const parts = useMemo(() => wordChanges(peer ?? text, text), [peer, text])
-  return parts.map((p, i) => (p.changed ? <mark key={i}>{p.text}</mark> : p.text))
+  let cursor = 0
+  return parts.map((p, i) => {
+    const start = cursor
+    cursor += p.text.length
+    const text = emphasis?.length ? (
+      <Emphasized key={i} text={p.text} emphasis={clip(emphasis, start, cursor)} />
+    ) : (
+      p.text
+    )
+    return p.changed ? <mark key={i}>{text}</mark> : text
+  })
 }
 
 function VersionLine({
@@ -50,6 +70,7 @@ function VersionLine({
       <div>
         <small>
           #{revision} · {line.sceneNumber}. <bdi>{line.scene}</bdi> · {t(line.kind)} {line.position}
+          {peer && !sameEmphasis(line.emphasis, peer.emphasis) && " · " + t("emphasis")}
         </small>
         {line.kind === "dialogue" && (
           <div>
@@ -67,7 +88,7 @@ function VersionLine({
         )}
         <div className="impact-text" dir="auto">
           {line.text ? (
-            <ChangedWords text={line.text} peer={peer?.text} />
+            <ChangedWords text={line.text} peer={peer?.text} emphasis={line.emphasis} />
           ) : (
             <em>{line.kind === "choices" ? t("auto") + " · " + t("continue") : t("emptyBlock")}</em>
           )}

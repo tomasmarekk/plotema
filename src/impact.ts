@@ -1,5 +1,6 @@
 import type { Translate } from "./i18n"
-import type { Choice, Kind, LineMeta, Project, RuleEffect, RuleTest, Timing } from "./model"
+import { sameEmphasis } from "./emphasis.ts"
+import type { Emphasis, Choice, Kind, LineMeta, Project, RuleEffect, RuleTest, Timing } from "./model"
 import { sameTiming } from "./timing.ts"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
 import { samePrior } from "./priorChoices.ts"
@@ -13,6 +14,7 @@ export interface TranslationChange {
 }
 
 export interface RevisionLine {
+  emphasis?: Emphasis[]
   sceneId: string
   scene: string
   sceneNumber: number
@@ -58,6 +60,7 @@ function index(project: Project) {
         position: j + 1,
         kind: b.kind,
         text: b.text,
+        ...(b.emphasis?.length ? { emphasis: b.emphasis } : {}),
         speakerId: b.speaker,
         timing: b.timing,
         audio: b.timing?.audioId ? media.get(b.timing.audioId) : undefined,
@@ -173,6 +176,7 @@ export function revisionImpact(before: Project, after: Project, t?: Translate): 
       a?.kind !== b?.kind
     const sourceChanged =
       content ||
+      !sameEmphasis(a?.emphasis, b?.emphasis) ||
       !sameTiming(a?.timing, b?.timing) ||
       a?.destinationId !== b?.destinationId ||
       !sameRules(a?.choice, b?.choice) ||

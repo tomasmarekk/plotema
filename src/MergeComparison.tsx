@@ -5,7 +5,9 @@ import { AssetMedia } from "./Assets"
 import { Icon, Menu, Popup } from "./ui"
 import { type Key, useT } from "./i18n"
 import { type MergeDescription } from "./mergeContext"
-import { type Asset, type Project } from "./model"
+import { type Asset, type Emphasis, type Project } from "./model"
+import { Emphasized } from "./Emphasized"
+import { clip } from "./emphasis"
 import { type MergeDecision, type MergeConflict, type Decisions, wordChanges } from "./mergeModel"
 
 const kinds: Record<MergeConflict["kind"], Key> = {
@@ -30,23 +32,35 @@ type Props = {
 
 export function Wording({
   text,
+  emphasis,
   from,
   asset,
   missing,
 }: {
   text: string
+  emphasis?: Emphasis[]
   from?: string
   asset?: Asset
   missing: boolean
 }) {
   const t = useT()
   const parts = useMemo(() => wordChanges(from ?? text, text), [from, text])
+  let end = 0
   return (
     <>
       {asset && <AssetMedia className="merge-asset" asset={asset} />}
       <div dir="auto" className="merge-text">
         {text ? (
-          parts.map((p, i) => (p.changed ? <mark key={i}>{p.text}</mark> : p.text))
+          parts.map((p, i) => {
+            const start = end
+            end += p.text.length
+            const wording = emphasis?.length ? (
+              <Emphasized key={i} text={p.text} emphasis={clip(emphasis, start, end)} />
+            ) : (
+              p.text
+            )
+            return p.changed ? <mark key={i}>{wording}</mark> : wording
+          })
         ) : (
           <em>{t(missing ? "removed" : "mergeNone")}</em>
         )}
@@ -294,7 +308,7 @@ function ResolutionView({
         <small>
           {t("mergeBase")} · {t("revision")} {base}
         </small>
-        <Wording text={info.base} asset={info.baseAsset} missing={false} />
+        <Wording text={info.base} emphasis={info.emphasis?.base} asset={info.baseAsset} missing={false} />
       </div>
       <div className="merge-versions">
         {(["local", "latest"] as const).map((side) => {
@@ -308,6 +322,7 @@ function ResolutionView({
               </div>
               <Wording
                 text={info[side]}
+                emphasis={info.emphasis?.[side]}
                 from={info.base}
                 asset={mine ? info.localAsset : info.latestAsset}
                 missing={item[side] == null}

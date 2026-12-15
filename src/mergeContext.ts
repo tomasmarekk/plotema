@@ -10,6 +10,7 @@ import type {
   Beat,
   Block,
   Choice,
+  Emphasis,
   KnowledgeEvent,
   ProductionTag,
   Project,
@@ -36,6 +37,7 @@ export type MergeDescription = {
   base: string
   local: string
   latest: string
+  emphasis?: { base?: Emphasis[]; local?: Emphasis[]; latest?: Emphasis[] }
   sceneId?: string
   lineId?: string
   order?: number
@@ -1216,6 +1218,13 @@ function render(
     const rows: string[] = []
     for (const [name, raw] of Object.entries(record)) {
       if (name === "id" || name === "type" || raw == null || raw === "") continue
+      // Include the complete paragraph before its metadata so whole-line
+      // additions and deletions can use its original UTF-16 offsets too.
+      if (field === "blocks" && name === "emphasis") continue
+      if (field === "blocks" && name === "text") {
+        rows.unshift(text(raw))
+        continue
+      }
       if (name === "blocks" || name === "choices" || name === "children") {
         if (Array.isArray(raw) && raw.length)
           rows.push(join(t(collections[name]), String(raw.length), clip(display(raw[0], name, level + 1))))
@@ -1334,9 +1343,31 @@ export function mergeContext(base: Project, local: Project, latest: Project, t: 
         }
         return !!p.id && !!v.reference(p.area, p.id, p)
       }) ?? mine
+    let emphasis: MergeDescription["emphasis"]
+    if (
+      p.collection === "blocks" &&
+      (p.whole || (p.path.length === 5 && (p.key === "text" || p.key === "$references")))
+    ) {
+      const { base, local, latest } = c as Record<
+        "base" | "local" | "latest",
+        Pick<Block, "text" | "emphasis"> | null
+      >
+      if (base?.emphasis?.length || local?.emphasis?.length || latest?.emphasis?.length)
+        emphasis = { base: base?.emphasis, local: local?.emphasis, latest: latest?.emphasis }
+      if (p.path.length === 5 && p.key === "text" && typeof local === "object" && local)
+        return {
+          ...context(p, active, t),
+          field: t("text") + " · " + t("emphasis"),
+          base: base?.text ?? "",
+          local: local?.text ?? "",
+          latest: latest?.text ?? "",
+          emphasis,
+        }
+    }
     const focus = firstDifference(c)
     return {
       ...context(p, active, t),
+      emphasis,
       base: render(c, p, c.base, original, t, focus, related),
       local: render(c, p, c.local, mine, t, focus, related),
       latest: render(c, p, c.latest, theirs, t, focus, related),

@@ -69,6 +69,58 @@ function project() {
   return p
 }
 
+test("formatted wording stays editable as raw multiline text with side-specific UTF-16 spans", () => {
+  const p = project()
+  const local = { text: "🌊\nHear that?", emphasis: [{ start: 3, end: 7, italic: true }] }
+  const base = { text: "Hear that?", emphasis: [{ start: 0, end: 4, bold: true }] }
+  const latest = { text: "A quieter line." }
+  const info = mergeContext(p, p, p, t)(conflict([...line, "text"], base, local, latest, "value", true))
+  assert.equal(info.field, "text · emphasis")
+  assert.equal(info.lineId, "reply")
+  assert.equal(info.sceneId, "dock")
+  assert.equal(info.base, base.text)
+  assert.equal(info.local, local.text)
+  assert.equal(info.latest, latest.text)
+  assert.deepEqual(info.emphasis, { base: base.emphasis, local: local.emphasis, latest: undefined })
+  const plain = mergeContext(p, p, p, t)(conflict([...line, "text"], "A", "B", "C", "value", true))
+  assert.equal(plain.local, "B")
+  assert.equal(plain.emphasis, undefined)
+  const removed = mergeContext(
+    p,
+    p,
+    p,
+    t,
+  )(conflict(line, base, null, { ...p.scenes[0].blocks[2], ...local }, "delete"))
+  assert.equal(removed.latest.slice(0, local.text.length), local.text)
+  assert.deepEqual(removed.emphasis.latest, local.emphasis)
+  assert.match(removed.latest, /Jules/)
+  assert.doesNotMatch(removed.latest, /italic|emphasis|\bstart\b/)
+})
+
+test("result review groups marks and wording while preserving independent changes", () => {
+  const a = project()
+  const b = structuredClone(a)
+  const reply = b.scenes[0].blocks[2]
+  reply.emphasis = []
+  assert.deepEqual(resultChanges(a, b), [])
+  reply.emphasis = [{ start: 0, end: 4, bold: true }]
+  const [change] = resultChanges(a, b)
+  assert.deepEqual(change.path, [...line, "text"])
+  const style = mergeContext(a, a, b, t)(change)
+  assert.equal(style.local, style.latest)
+  assert.deepEqual(style.emphasis.latest, reply.emphasis)
+  const c = structuredClone(b)
+  c.scenes[0].blocks[2].emphasis = [{ bold: true, end: 4, start: 0, italic: false }]
+  assert.deepEqual(resultChanges(b, c), [])
+  reply.text = "You heard?"
+  reply.meta.assignee = "Sam"
+  const rows = resultChanges(a, b)
+  assert.deepEqual(rows.map((c) => c.path.slice(4).join("/")).sort(), ["meta/assignee", "text"])
+  const words = rows.find((c) => c.path.at(-1) === "text")
+  assert.deepEqual(words.local, { text: "Hear that?" })
+  assert.deepEqual(words.latest, { text: reply.text, emphasis: reply.emphasis })
+})
+
 function boardProject() {
   const p = project()
   p.assets = [

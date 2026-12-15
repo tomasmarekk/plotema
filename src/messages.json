@@ -11,6 +11,61 @@
     "ko": "한국어"
   },
   "ui": {
+    "emphasis": {
+      "en": "Text formatting",
+      "cs": "Formátování textu",
+      "de": "Textformatierung",
+      "es": "Formato de texto",
+      "fr": "Mise en forme du texte",
+      "pt-BR": "Formatação de texto",
+      "zh-CN": "文本格式",
+      "ja": "文字の書式",
+      "ko": "텍스트 서식"
+    },
+    "bold": {
+      "en": "Bold",
+      "cs": "Tučné",
+      "de": "Fett",
+      "es": "Negrita",
+      "fr": "Gras",
+      "pt-BR": "Negrito",
+      "zh-CN": "粗体",
+      "ja": "太字",
+      "ko": "굵게"
+    },
+    "italic": {
+      "en": "Italic",
+      "cs": "Kurzíva",
+      "de": "Kursiv",
+      "es": "Cursiva",
+      "fr": "Italique",
+      "pt-BR": "Itálico",
+      "zh-CN": "斜体",
+      "ja": "斜体",
+      "ko": "기울임꼴"
+    },
+    "underline": {
+      "en": "Underline",
+      "cs": "Podtržení",
+      "de": "Unterstreichen",
+      "es": "Subrayado",
+      "fr": "Souligné",
+      "pt-BR": "Sublinhado",
+      "zh-CN": "下划线",
+      "ja": "下線",
+      "ko": "밑줄"
+    },
+    "clearFormatting": {
+      "en": "Clear formatting",
+      "cs": "Vymazat formátování",
+      "de": "Formatierung löschen",
+      "es": "Borrar formato",
+      "fr": "Effacer la mise en forme",
+      "pt-BR": "Limpar formatação",
+      "zh-CN": "清除格式",
+      "ja": "書式をクリア",
+      "ko": "서식 지우기"
+    },
     "script": {
       "en": "Script",
       "cs": "Scénář",

@@ -82,14 +82,15 @@ export function filterBreakdown(rows: BreakdownRow[], filter: BreakdownFilter, s
     })
 }
 
+export function castCell(value: string | number) {
+  const text = String(value)
+  const protect = /^[\s\p{Cf}]*[=+@\-＝＋＠－]|^[\t\r\n]/u.test(text)
+  return '"' + (protect ? "'" : "") + text.replaceAll('"', '""') + '"'
+}
+
 export function breakdownCsv(rows: BreakdownRow[], t: Translate) {
-  const cell = (value: string | number) => {
-    const text = String(value)
-    const protect = /^[\s\p{Cf}]*[=+@\-＝＋＠－]|^[\t\r\n]/u.test(text)
-    return '"' + (protect ? "'" : "") + text.replaceAll('"', '""') + '"'
-  }
-  const header = ["ID", ...castColumns.map((key) => t(key))].map(cell).join(",")
-  const lines = rows.map((r) => [r.id, ...castColumns.map((key) => r[key])].map(cell).join(","))
+  const header = ["ID", ...castColumns.map((key) => t(key))].map(castCell).join(",")
+  const lines = rows.map((r) => [r.id, ...castColumns.map((key) => r[key])].map(castCell).join(","))
   return "\ufeff" + [header, ...lines, ""].join("\r\n")
 }
 

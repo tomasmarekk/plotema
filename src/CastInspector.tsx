@@ -1,7 +1,9 @@
+import { Portrait } from "./CastPortrait"
+import { AtScene } from "./RelationshipContext"
 import { useMemo, useState } from "react"
-import { Avatar, Button, Input, Label, TextField } from "@heroui/react"
+import { Button, Input, Label, TextField } from "@heroui/react"
 import { ArrowUpRight, Plus } from "lucide-react"
-import { AssetMedia, AssetPicker } from "./Assets"
+import { AssetPicker } from "./Assets"
 import { indexCast, patchCharacter, patchProfile } from "./castModel"
 import { useT } from "./i18n"
 import { sceneLabel, type Character, type Project } from "./model"
@@ -25,14 +27,7 @@ export function CastInspector({ project, person: c, sceneId, change, go, open }:
     [project.scenes, project.storylines, c.id],
   )
   const profile = c.profile ?? {}
-  const portrait = profile.portrait && project.assets?.find((a) => a.id === profile.portrait)
-  const initials = c.name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((s) => Array.from(s)[0])
-    .join("")
-    .toUpperCase()
+  const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
   const prefix = "cast/" + c.id + "/"
   const edit = (key: "role" | "actor" | "voice" | "arc", value: string) =>
     change(patchProfile(project, c.id, { [key]: value }), prefix + key)
@@ -40,20 +35,7 @@ export function CastInspector({ project, person: c, sceneId, change, go, open }:
   return (
     <div className="inspector cast-context">
       <div className="cast-context-title row">
-        <Avatar className="cast-portrait" aria-hidden>
-          {portrait ? (
-            <AssetMedia asset={portrait} className="cast-image" />
-          ) : (
-            <Avatar.Fallback
-              style={{
-                background: c.color + "29",
-                color: "color-mix(in srgb," + c.color + " 52%,var(--foreground))",
-              }}
-            >
-              {initials}
-            </Avatar.Fallback>
-          )}
-        </Avatar>
+        <Portrait character={c} assets={assets} />
         <div>
           <strong>{c.name}</strong>
           <Button size="sm" variant="ghost" onPress={open} aria-label={t("castProfile") + " · " + c.name}>
@@ -97,6 +79,7 @@ export function CastInspector({ project, person: c, sceneId, change, go, open }:
           change={(v) => edit("voice", v)}
         />
       </section>
+      <AtScene project={project} person={c.id} sceneId={sceneId} change={change} />
       <section>
         <h3>{t("castMedia")}</h3>
         <AssetPicker

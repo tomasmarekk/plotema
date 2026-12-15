@@ -64,6 +64,7 @@ export function Playback({
   flush,
   onTests,
   fromTests,
+  fromMap,
   onCaptured,
   go,
 }: Props & {
@@ -74,6 +75,7 @@ export function Playback({
   flush?: () => Promise<Project>
   onTests?: (id?: string) => void
   fromTests?: boolean
+  fromMap?: boolean
   onCaptured?: (id: string) => void
   go: (scene: string) => void
 }) {
@@ -120,7 +122,7 @@ export function Playback({
     path.length === example.path.length &&
     path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
-  const backToTests = (test || fromTests) && onTests
+  const backToTests = !fromMap && (test || fromTests) && onTests
   const samePrefix =
     test &&
     route.start === test.route.start &&
@@ -135,11 +137,11 @@ export function Playback({
         <Button
           size="sm"
           variant="ghost"
-          aria-label={t(backToTests ? "qaReturn" : "returnScript")}
+          aria-label={t(backToTests ? "qaReturn" : fromMap ? "relReturn" : "returnScript")}
           onPress={() => (backToTests ? backToTests() : close())}
         >
           <ArrowLeft />
-          <span>{t(backToTests ? "qaReturn" : "returnScript")}</span>
+          <span>{t(backToTests ? "qaReturn" : fromMap ? "relReturn" : "returnScript")}</span>
         </Button>
         <span className="spacer" />
         {flush && onTests && (
@@ -219,7 +221,7 @@ export function Playback({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t("qaReplay")}
+            aria-label={t(fromMap ? "returnToIssue" : "qaReplay")}
             isDisabled={!!returned}
             onPress={() => {
               setRoute(test.route)
@@ -227,7 +229,7 @@ export function Playback({
             }}
           >
             <RotateCcw />
-            <span>{t("qaReplay")}</span>
+            <span>{t(fromMap ? "returnToIssue" : "qaReplay")}</span>
           </Button>
         </div>
       )}

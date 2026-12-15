@@ -76,7 +76,17 @@ export interface Location {
   mapId?: string
   assetIds?: string[]
 }
+export type RelationshipTone = "warm" | "neutral" | "tense" | "mixed"
+export interface RelationshipTurn {
+  id: string
+  sceneId?: string
+  label: string
+  description: string
+  tone?: RelationshipTone
+}
 export interface Relationship {
+  tone?: RelationshipTone
+  turns?: RelationshipTurn[]
   id: string
   from: string
   to: string
@@ -382,6 +392,14 @@ export function removeScene(project: Project, id: string) {
   return {
     ...withoutTarget(project, "scene", id),
     startSceneId: project.startSceneId === id ? undefined : project.startSceneId,
+    relationships: project.relationships?.map((link) =>
+      link.turns?.some((turn) => turn.sceneId === id)
+        ? {
+            ...link,
+            turns: link.turns.map((turn) => (turn.sceneId === id ? { ...turn, sceneId: undefined } : turn)),
+          }
+        : link,
+    ),
     outline: project.outline ? excludeScene(project.outline, id) : undefined,
     storylines: project.storylines?.map((a) => ({
       ...a,

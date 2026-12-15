@@ -1,0 +1,43 @@
+.rel-played article,
+.rel-scene article {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rel-played article + article,
+.rel-scene article + article {
+  padding-top: 10px;
+  border-top: var(--hair);
+}
+.rel-scene .row h3 {
+  margin: 0;
+}
+.rel-played article p,
+.rel-scene article p {
+  margin: 4px 0;
+  color: var(--secondary-text);
+}
+.rel-played article > div small,
+.rel-scene article > div small {
+  margin-left: 7px;
+}
+.rel-scene small,
+.rel-played article > small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.rel-scene article button {
+  height: auto;
+  min-height: 26px;
+  padding: 4px 6px;
+  font-size: 11.5px;
+  max-width: 100%;
+  white-space: normal;
+  margin-left: -6px;
+}
+.rel-scene article button svg {
+  width: 13px;
+  height: 13px;
+}

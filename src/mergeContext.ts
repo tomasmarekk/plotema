@@ -1,3 +1,4 @@
+import { toneKeys } from "./relationshipModel.ts"
 import { formatStoryTime, span } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { MergeConflict } from "./mergeModel"
@@ -36,6 +37,7 @@ const collections: Record<string, Key> = {
   assets: "file",
   locations: "location",
   relationships: "castRelation",
+  turns: "relTurn",
   variables: "ruleVariable",
   storylines: "arcOne",
   events: "storyEvent",
@@ -53,6 +55,8 @@ const fields: Record<string, Key> = {
   titlePage: "spTitlePage",
   productionNumber: "spNumber",
   $production: "spNumber",
+  $placement: "relPlacement",
+  tone: "relTone",
   omitted: "spOmitted",
   pageBreakBefore: "spBreak",
   timing: "timing",
@@ -224,6 +228,7 @@ function classify(raw: string[]) {
   if (
     (area === "scenes" && (sub === "blocks" || sub === "choices")) ||
     (area === "storylines" && sub === "beats") ||
+    (area === "relationships" && sub === "turns") ||
     (area === "events" && sub === "after") ||
     (area === "entries" && sub === "links") ||
     (area === "templates" && sub === "fields") ||
@@ -237,7 +242,7 @@ function classify(raw: string[]) {
       depth = 6
     }
   }
-  const whole = key !== "$order" && path.length === depth
+  const whole = key !== "$order" && key !== "$placement" && path.length === depth
   const list = path.at(-2)
   if (
     key === "$order" &&
@@ -348,6 +353,8 @@ function version(project: Project, t: Translate) {
         return arcs.get(id)?.title
       case "beats":
         return beats.get(p?.id + ":" + id)
+      case "turns":
+        return relations.get(p?.id ?? "")?.turns?.find((turn) => turn.id === id)?.label
       case "relationships":
         return relationName(id)
       case "variables":
@@ -552,6 +559,7 @@ function label(p: Path, t: Translate, v: Version): string {
   if (whole) return t(collections[collection] ?? "changes")
   if (area === "entries" && sub === "values" && item) return v.entryField(p.id, item)?.name ?? t("wtField")
   if (area === "entries" && sub === "links" && key === "label") return t("worldRelation")
+  if (area === "relationships" && sub === "turns" && key === "label") return t("relTurn")
   if (area === "relationships" && key === "label") return t("castRelation")
   if (area === "characters" && sub === "profile") {
     if (key === "voice") return t("castVoiceDirection")
@@ -730,6 +738,8 @@ function render(
     }
     if (typeof value === "string") {
       if (!value) return field === "$parent" ? t("groupRoot") : ""
+      if (field === "tone" && Object.hasOwn(toneKeys, value))
+        return t(toneKeys[value as keyof typeof toneKeys])
       if (field === "hash") return fingerprint(value)
       if (field === "$order") return ref(collection, value)
       if (Object.hasOwn(targets, field)) return ref(targets[field], value)
@@ -757,6 +767,11 @@ function render(
     }
     if (typeof value !== "object") return ""
     const record = value as Record<string, unknown>
+    if (field === "$placement" && area === "relationships")
+      return join(
+        ref("turns", text(record.id)),
+        record.sceneId ? ref("scenes", text(record.sceneId)) : t("relUnplaced"),
+      )
     if (field === "links" && Object.hasOwn(kinds, text(record.kind))) {
       const l = value as WorldLink
       return v.linkName(l.kind, l.target, l.label)

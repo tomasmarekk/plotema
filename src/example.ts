@@ -6,6 +6,7 @@ import {
   type Project,
   type Scene,
   type Character,
+  type Relationship,
   type Storyline,
   type OutlineGroup,
   type Variable,
@@ -412,12 +413,45 @@ export function example(): Project {
         "A lighthouse at the end of a narrow causeway. The outgoing tide covers the path for seven hours. Beyond the point lies the reef.",
     },
   ]
-  const relationships = [
+  const relationships: Relationship[] = [
     {
       id: "siblings",
       from: "mara",
       to: "eli",
       label: "Younger sister",
+      tone: "mixed",
+      turns: [
+        {
+          id: "answer-trust",
+          sceneId: "answer",
+          label: "Believes him",
+          tone: "warm",
+          description:
+            "He remembers the bus fare. For the first time in twelve years, she can speak to her brother.",
+        },
+        {
+          id: "log-doubt",
+          sceneId: "log",
+          label: "Suspects a trap",
+          tone: "tense",
+          description:
+            "The warning is in her own hand. If the man on the radio is Eli, why would she tell herself to leave him there?",
+        },
+        {
+          id: "reef-debt",
+          sceneId: "reef",
+          label: "Shares his burden",
+          tone: "mixed",
+          description: "Now she knows what the light costs him.",
+        },
+        {
+          id: "dawn-loss",
+          sceneId: "dawn",
+          label: "Lets him go",
+          tone: "warm",
+          description: "The coins in her pocket are enough.",
+        },
+      ],
       description: "She remembers the last time he left. He thinks it was yesterday.",
     },
     {
@@ -425,6 +459,16 @@ export function example(): Project {
       from: "ida",
       to: "mara",
       label: "Former supervisor",
+      tone: "neutral",
+      turns: [
+        {
+          id: "stairs-secret",
+          sceneId: "stairs",
+          label: "Breaks her silence",
+          tone: "mixed",
+          description: "For years she let Mara believe she was the only one hearing the call.",
+        },
+      ],
       description: "Ida trained Mara and kept the old watch logs hidden.",
     },
   ]

@@ -1,3 +1,4 @@
+import { OnPath } from "./RelationshipContext"
 import { useMemo, useState, type ReactNode } from "react"
 import { Windowed } from "./Windowed"
 import { Button, Input } from "@heroui/react"
@@ -297,6 +298,7 @@ export function PlayState({
           })}
         </section>
       )}
+      {frame && <OnPath project={project} trail={frame.trail} />}
       {(names.length > 0 || !variables.size) && (
         <section>
           <h2>{t("initial")}</h2>

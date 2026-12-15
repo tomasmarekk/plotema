@@ -1,7 +1,9 @@
+import { Portrait } from "./CastPortrait"
+import { RelationshipDesk } from "./RelationshipDesk"
+import { RelationshipEditor } from "./RelationshipEditor"
 import { WorldReferences } from "./WorldLinks"
 import { useLayoutEffect, useMemo, useRef, useState, type Ref } from "react"
 import {
-  Avatar,
   Button,
   Checkbox,
   ColorSwatchPicker,
@@ -33,7 +35,7 @@ import {
   X,
 } from "lucide-react"
 import { download } from "./api"
-import { AssetMedia, AssetPicker } from "./Assets"
+import { AssetPicker } from "./Assets"
 import {
   actorBrief,
   appearancePage,
@@ -73,6 +75,8 @@ import { Icon, Menu, Picker, Popup } from "./ui"
 import "./cast.css"
 
 interface Props {
+  sceneId: string
+  launch: (path: string[], name: string) => void
   record: (speaker: string) => void
   project: Project
   change: (project: Project, key?: string) => void
@@ -91,33 +95,6 @@ const pages = [
 ] as const
 const emptyCredits: Credits = { appearances: [], spoken: 0 }
 const rosterPageSize = 60
-
-function Portrait({ character: c, assets }: { character: Character; assets: Map<string, Asset> }) {
-  const portrait = c.profile?.portrait && assets.get(c.profile.portrait)
-  const initials = c.name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((s) => Array.from(s)[0])
-    .join("")
-    .toUpperCase()
-  return (
-    <Avatar className="cast-portrait" aria-hidden>
-      {portrait ? (
-        <AssetMedia asset={portrait} className="cast-image" />
-      ) : (
-        <Avatar.Fallback
-          style={{
-            background: c.color + "29",
-            color: "color-mix(in srgb," + c.color + " 52%,var(--foreground))",
-          }}
-        >
-          {initials}
-        </Avatar.Fallback>
-      )}
-    </Avatar>
-  )
-}
 
 function SearchBox({ label, value, set }: { label: string; value: string; set: (v: string) => void }) {
   const t = useT()
@@ -176,6 +153,7 @@ export function Cast(props: Props) {
   const [rosterPage, turn] = useState(0)
   const [list, show] = useState(() => innerWidth >= 740)
   const [tab, page] = useState<string>("castProfile")
+  const [network, map] = useState<{ peer?: string }>()
   const [breakdown, compare] = useState(false)
   const newId = useRef("")
   const input = useRef<HTMLInputElement>(null)
@@ -198,13 +176,13 @@ export function Cast(props: Props) {
       input.current?.select()
       newId.current = ""
     }
-  }, [active?.id, list, breakdown])
+  }, [active?.id, list, breakdown, network])
   useLayoutEffect(() => {
     if (roster.current) roster.current.scrollTop = 0
   }, [start, query])
   useLayoutEffect(() => {
     if (!query) roster.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [start, query, active?.id, list, breakdown])
+  }, [start, query, active?.id, list, breakdown, network])
 
   function choose(id: string) {
     if (innerWidth < 740) show(false)
@@ -227,6 +205,23 @@ export function Cast(props: Props) {
     choose(character.id)
   }
 
+  if (active && network)
+    return (
+      <RelationshipDesk
+        {...props}
+        focus={active}
+        credits={credits}
+        assets={assets}
+        initialPeer={network.peer}
+        close={() => map(undefined)}
+        open={(id) => {
+          search("")
+          page("castProfile")
+          choose(id)
+          map(undefined)
+        }}
+      />
+    )
   if (breakdown)
     return (
       <Breakdown
@@ -339,6 +334,7 @@ export function Cast(props: Props) {
           <CharacterSheet
             {...props}
             key={active.id}
+            network={(peer) => map({ peer })}
             c={active}
             credits={credits.get(active.id) ?? emptyCredits}
             select={(id) => {
@@ -573,6 +569,7 @@ function Breakdown({
 }
 
 function CharacterSheet({
+  network,
   record,
   project,
   change,
@@ -586,6 +583,7 @@ function CharacterSheet({
   page,
   input,
 }: Props & {
+  network: (peer?: string) => void
   c: Character
   credits: Credits
   assets: Map<string, Asset>
@@ -655,6 +653,16 @@ function CharacterSheet({
             {profile.role && <span className="ellipsis">{profile.role}</span>}
           </div>
         </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="cast-brief-button cast-network-open"
+          aria-label={t("relMap")}
+          onPress={() => network()}
+        >
+          <Network />
+          <span>{t("relMap")}</span>
+        </Button>
         <Button
           variant="secondary"
           size="sm"
@@ -799,7 +807,7 @@ function CharacterSheet({
           </div>
         </Tabs.Panel>
         <Tabs.Panel id="castRelationships" className="cast-panel">
-          <Relations {...{ c, project, select, change, links, assets }} />
+          <Relations {...{ c, project, select, change, links, assets, network }} />
         </Tabs.Panel>
         <Tabs.Panel id="castAppearances" className="cast-panel">
           <Appearances items={credits.appearances} go={go} cast={project.characters} />
@@ -811,6 +819,7 @@ function CharacterSheet({
 }
 
 function Relations({
+  network,
   c,
   project,
   change,
@@ -819,10 +828,12 @@ function Relations({
   assets,
 }: Pick<Props, "project" | "select" | "change"> & {
   c: Character
+  network: (peer?: string) => void
   links: Relationship[]
   assets: Map<string, Asset>
 }) {
   const t = useT()
+  const [manage, inspect] = useState<Relationship>()
   const [partner, choose] = useState("")
   const [label, describe] = useState("")
   const others = project.characters.filter((v) => v.id !== c.id)
@@ -838,6 +849,17 @@ function Relations({
   }
   return (
     <div className="cast-relations">
+      {manage && (
+        <RelationshipEditor
+          project={project}
+          edit={{ kind: "relationship", from: manage.from, to: manage.to, id: manage.id }}
+          save={(next) => {
+            change(next)
+            inspect(undefined)
+          }}
+          close={() => inspect(undefined)}
+        />
+      )}
       <div className="cast-add-relation">
         <Picker
           label={t("character")}
@@ -887,7 +909,13 @@ function Relations({
               <Icon label={t("castReverse")} run={() => update({ from: to, to: from })}>
                 <ArrowLeftRight />
               </Icon>
-              <Icon label={t("delete") + " · " + link.label} run={() => change(setRelationship(project, id))}>
+              <Icon label={t("relShow") + " · " + peer.name} run={() => network(peer.id)}>
+                <Network />
+              </Icon>
+              <Icon
+                label={t("delete") + " · " + link.label}
+                run={() => (link.turns?.length ? inspect(link) : change(setRelationship(project, id)))}
+              >
                 <Trash2 />
               </Icon>
             </div>
@@ -906,6 +934,11 @@ function Relations({
                 onChange={(e) => update({ description: e.target.value }, "description")}
               />
             </div>
+            <Button size="sm" variant="ghost" onPress={() => network(peer.id)}>
+              <Network />
+              {t("relHistory")} · {link.turns?.length ?? 0}
+              <ArrowUpRight />
+            </Button>
           </section>
         )
       })}

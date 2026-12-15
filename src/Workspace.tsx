@@ -1127,6 +1127,13 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                   />
                 ) : page === "characters" ? (
                   <Cast
+                    sceneId={scene.id}
+                    launch={(path, name) =>
+                      play({
+                        start: "",
+                        test: { name, route: { start: "", path, initial: [], initialValues: {} } },
+                      })
+                    }
                     record={(speaker) => prepare([], "", speaker)}
                     project={project}
                     change={change}
@@ -1359,6 +1366,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           test={typeof playing === "object" && "test" in playing ? playing.test : undefined}
           flush={flush}
           fromTests={page === "storyTests"}
+          fromMap={
+            page === "characters" && typeof playing === "object" && "test" in playing && !!playing.test
+          }
           onCaptured={(id) => focusTest(({ serial }) => ({ id, serial: serial + 1 }))}
           onTests={(id) => {
             play(undefined)

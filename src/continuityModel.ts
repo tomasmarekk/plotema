@@ -112,8 +112,18 @@ export function outcomes(check: Check, entry: Entry) {
 // Resolve choice IDs against their actual source on every visit. A loop can
 // visit the same scene several times with a different incoming choice.
 export function exampleRoute(project: Project, index: Index, check: Check, issue: Outcome) {
-  const path = routeChoices(check.routes, issue.witness)
-  const start = index.scenes.get(sceneStart(project))?.scene
+  return followWitness(project, index.scenes, check.routes, issue.witness, issue.sceneId)
+}
+
+export function followWitness(
+  project: Project,
+  scenes: Index["scenes"],
+  routes: Analysis["routes"],
+  witness: number | undefined,
+  sceneId: string,
+) {
+  const path = routeChoices(routes, witness)
+  const start = scenes.get(sceneStart(project))?.scene
   if (!path || !start) return
   const steps: Step[] = [{ scene: start }]
   const choices = new Map<string, Map<string, Scene["choices"][number]>>()
@@ -125,11 +135,11 @@ export function exampleRoute(project: Project, index: Index, check: Check, issue
       choices.set(current.id, table)
     }
     const selected = table.get(choice)
-    const scene = selected && index.scenes.get(selected.target)?.scene
+    const scene = selected && scenes.get(selected.target)?.scene
     if (!selected || !scene) return
     steps.push({ scene, via: selected.label })
     current = scene
   }
-  if (current.id !== issue.sceneId) return
+  if (current.id !== sceneId) return
   return { steps, path }
 }

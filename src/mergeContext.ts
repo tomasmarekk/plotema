@@ -1,9 +1,20 @@
 import { toneKeys } from "./relationshipModel.ts"
 import { outcomeKeys } from "./objectiveModel.ts"
+import { knowledgeLabels } from "./knowledgeModel.ts"
 import { formatStoryTime, span } from "./chronologyModel.ts"
 import type { Key, Translate } from "./i18n"
 import type { MergeConflict } from "./mergeModel"
-import type { Asset, Beat, Block, Choice, Project, Scene, WorldKind, WorldLink } from "./model"
+import type {
+  Asset,
+  Beat,
+  Block,
+  Choice,
+  KnowledgeEvent,
+  Project,
+  Scene,
+  WorldKind,
+  WorldLink,
+} from "./model"
 import { sceneLabel } from "./model.ts"
 import { titleKeys } from "./screenplaySetup.ts"
 import { groupIndex, outlineTree } from "./outline.ts"
@@ -40,6 +51,8 @@ const collections: Record<string, Key> = {
   relationships: "castRelation",
   objectives: "objOne",
   stages: "objStage",
+  facts: "knFact",
+  knowledge: "storyEvent",
   turns: "relTurn",
   variables: "ruleVariable",
   storylines: "arcOne",
@@ -60,6 +73,10 @@ const fields: Record<string, Key> = {
   $production: "spNumber",
   $placement: "relPlacement",
   $objective: "objOne",
+  $fact: "knFact",
+  $action: "storyEvent",
+  blockId: "line",
+  recipientId: "keRecipient",
   $requires: "objPrereqs",
   $published: "objReview",
   published: "objVisibility",
@@ -157,6 +174,8 @@ const fields: Record<string, Key> = {
 }
 const targets: Record<string, string> = {
   $objective: "objectives",
+  $fact: "facts",
+  recipientId: "characters",
   characterId: "characters",
   storylineId: "storylines",
   requires: "stages",
@@ -247,13 +266,15 @@ function classify(raw: string[]) {
     (area === "storylines" && sub === "beats") ||
     (area === "relationships" && sub === "turns") ||
     (area === "objectives" && sub === "stages") ||
+    (area === "facts" && sub === "events") ||
     (area === "events" && sub === "after") ||
     (area === "entries" && sub === "links") ||
     (area === "templates" && sub === "fields") ||
     (area === "lineFields" && sub === "options") ||
     (area === "outline" && sub === "children")
   ) {
-    collection = sub
+    // Story chronology and fact events have separate ID namespaces.
+    collection = area === "facts" ? "knowledge" : sub
     depth = 4
     if (area === "templates" && inner === "options") {
       collection = inner
@@ -275,6 +296,10 @@ function version(project: Project, t: Translate) {
     assets = byId(project.assets),
     locations = byId(project.locations)
   const events = byId(project.events)
+  const facts = byId(project.facts)
+  const knowledge = new Map<string, { event: KnowledgeEvent; owner: string }>()
+  for (const fact of facts.values())
+    for (const event of fact.events) knowledge.set(event.id, { event, owner: fact.id })
   const objectives = byId(project.objectives)
   const stages = byId(project.objectives?.flatMap((goal) => goal.stages))
   const arcs = byId(project.storylines),
@@ -315,6 +340,24 @@ function version(project: Project, t: Translate) {
   }
   function blockCaption(b: Block) {
     return join(character(b.speaker) || t(b.kind), clip(b.text))
+  }
+  function anchor(blockId?: string) {
+    if (!blockId) return t("keUnplaced")
+    const pos = blocks.get(blockId)
+    if (!pos) return t("wtUnset")
+    return join(
+      sceneTitle(pos.scene.id),
+      t("line") + " " + (pos.index + 1),
+      blockCaption(pos.scene.blocks[pos.index]),
+    )
+  }
+  function action(event: Pick<KnowledgeEvent, "kind" | "characterId" | "recipientId">) {
+    const actor = character(event.characterId) || t("wtUnset")
+    const receiver = event.kind === "tell" && (character(event.recipientId ?? "") || t("wtUnset"))
+    return join(t(knowledgeLabels[event.kind]), receiver ? actor + " → " + receiver : actor)
+  }
+  function eventCaption(event: KnowledgeEvent) {
+    return join(action(event), anchor(event.blockId))
   }
   function choiceCaption(c: Choice, logic = false) {
     const target = sceneTitle(c.target) ?? t("end")
@@ -363,6 +406,12 @@ function version(project: Project, t: Translate) {
       case "after":
       case "events":
         return events.get(id)?.title
+      case "facts":
+        return facts.get(id)?.title
+      case "knowledge": {
+        const row = knowledge.get(id)
+        return row && eventCaption(row.event)
+      }
       case "characters":
         return character(id)
       case "locations":
@@ -423,6 +472,17 @@ function version(project: Project, t: Translate) {
         for (const child of group.children) {
           add("outline", group.id, () => reference("outline", child.type + ":" + child.id) ?? "")
         }
+      for (const fact of facts.values()) {
+        for (const holder of fact.initial)
+          add("characters", holder, () => join(t("knFact"), fact.title, t("knAtStart")))
+        for (const event of fact.events) {
+          const caption = () => join(fact.title, eventCaption(event))
+          add("facts", fact.id, () => eventCaption(event))
+          add("blocks", event.blockId, caption)
+          add("characters", event.characterId, caption)
+          add("characters", event.recipientId, caption)
+        }
+      }
       for (const scene of project.scenes) {
         const name = sceneTitle(scene.id)!
         media(scene.assetIds, name)
@@ -503,6 +563,11 @@ function version(project: Project, t: Translate) {
     entries,
     objectives,
     stages,
+    facts,
+    knowledge,
+    anchor,
+    action,
+    eventCaption,
     scenes,
     groups,
     sections,
@@ -603,6 +668,11 @@ function relatedRows(versions: Version[], t: Translate) {
 
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
+  if (area === "facts") {
+    if (key === "$order") return join(t(sub === "events" ? "knEvents" : "knFacts"), t("position"))
+    if (sub === "initial") return t("knAtStart")
+    if (sub === "events" && !item) return t("knEvents")
+  }
   if (area === "storylines" && sub === "beats" && (inner === "payoff" || item === "$payoffs"))
     return t("ctTitle")
   if (area === "titlePage" && Object.hasOwn(titleKeys, key))
@@ -719,6 +789,27 @@ function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "bas
       : { ...base, title: t("outline"), order: -1 }
   }
   if (p.path.length === 1) return { ...base, title: v.project.title, subtitle: t("script"), order: -2 }
+  if (area === "facts") {
+    const row = sub === "events" ? v.knowledge.get(item) : undefined
+    const event = row?.event
+    const pos = event?.blockId && v.blocks.get(event.blockId)
+    const fact = v.facts.get(id) ?? (row && v.facts.get(row.owner))
+    const current = {
+      ...base,
+      title: fact?.title ?? t("knFacts"),
+      subtitle: join(t("knFact"), event && v.eventCaption(event)),
+    }
+    if (!pos) return current
+    const { scene, index } = pos
+    return {
+      ...current,
+      sceneId: scene.id,
+      lineId: scene.blocks[index].id,
+      order: v.scenes.get(scene.id)!.index * sceneStride + index + 1,
+      previous: index > 0 ? v.blockCaption(scene.blocks[index - 1]) : undefined,
+      next: scene.blocks[index + 1] && v.blockCaption(scene.blocks[index + 1]),
+    }
+  }
   if (area === "objectives") {
     const goal = v.objectives.get(id)
     const stage = sub === "stages" ? v.stages.get(item) : undefined
@@ -778,6 +869,7 @@ function render(
   }
   if (value == null && p.area === "events" && p.sub === "start") return t("unscheduled")
   if (value == null && p.area === "objectives" && p.inner === "trigger") return t("objDraft")
+  if (p.area === "facts" && p.inner === "blockId") return v.anchor(text(value))
   if (value == null && p.area === "scenes" && p.sub === "blocks" && p.inner === "timing") {
     if (p.key === "durationMs") return t("tmEstimate")
     if (p.key === "gapMs" || p.key === "offsetMs") return "0"
@@ -809,6 +901,22 @@ function render(
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""
+    if (area === "facts") {
+      if (field === "initial") {
+        if (typeof value === "string") return ref("characters", value)
+        if (Array.isArray(value) && !value.length) return t("knNoOne")
+      }
+      if (field === "kind" && typeof value === "string" && Object.hasOwn(knowledgeLabels, value))
+        return t(knowledgeLabels[value as keyof typeof knowledgeLabels])
+      if (typeof value === "object" && !Array.isArray(value) && "kind" in value) {
+        const event = value as KnowledgeEvent
+        if (field === "$action") return v.action(event)
+        if (field === "events" || field === "knowledge") {
+          const owner = "$fact" in value && text(value.$fact)
+          return join(owner ? ref("facts", owner) : "", v.eventCaption(event))
+        }
+      }
+    }
     if (area === "storylines" && field === "payoff" && typeof value === "object")
       return payoffText(value as Beat["payoff"])
     if (area === "objectives") {
@@ -850,7 +958,7 @@ function render(
       return value
     }
     if (Array.isArray(value)) {
-      const ordered = field === "$order"
+      const ordered = field === "$order" || (area === "facts" && field === "events")
       const start = level === 0 ? Math.max(0, Math.min(focus - 3, value.length - 20)) : 0
       const end = Math.min(start + 20, value.length)
       const rows = value.slice(start, end).map((child, i) => {
@@ -927,11 +1035,15 @@ function render(
                 ? collections[name]
                 : undefined
       const caption =
-        name === "label" && field === "relationships"
-          ? "castRelation"
-          : name === "voice" && area === "characters"
-            ? "castVoiceDirection"
-            : key
+        area === "facts" && name === "initial"
+          ? "knAtStart"
+          : area === "facts" && name === "events"
+            ? "knEvents"
+            : name === "label" && field === "relationships"
+              ? "castRelation"
+              : name === "voice" && area === "characters"
+                ? "castVoiceDirection"
+                : key
       rows.push(join(caption ? t(caption) : "", description))
     }
     return rows.join("\n")
@@ -979,7 +1091,7 @@ function render(
   const content = display(value, p.whole || key === "$references" ? collection : key)
   if (key !== "$references") return content
   const lines = area === "scenes" && collection === "scenes" ? related(area, id, v) : ""
-  const nested = collection === "choices" || collection === "stages"
+  const nested = collection === "choices" || collection === "stages" || collection === "blocks"
   const used = v.usage(nested ? collection : area, nested ? item : id)
   return [content, lines, used && t("usage"), used].filter(Boolean).join("\n")
 }
@@ -1003,6 +1115,8 @@ export function mergeContext(base: Project, local: Project, latest: Project, t: 
     // A split can move a paragraph while its original scene still exists.
     const active =
       versions.find((v) => {
+        if (p.area === "facts" && p.sub === "events" && p.item && p.item !== "$order")
+          return v.knowledge.has(p.item)
         if (p.area === "objectives" && p.sub === "stages" && p.item && p.item !== "$order")
           return v.stages.has(p.item)
         if (p.area === "scenes" && p.item && p.item !== "$order") {

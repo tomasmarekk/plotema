@@ -1,3 +1,4 @@
+import { detachFactBlocks, factCharacterUses, removeFactCharacter } from "./knowledgeModel"
 import "./navigator.css"
 import "./references.css"
 import { AlternateContext } from "./AlternateLinks"
@@ -100,6 +101,8 @@ import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
+const KnowledgeDesk = lazy(() => import("./KnowledgeDesk"))
+const KnowledgeLedger = lazy(() => import("./KnowledgeLedger"))
 const Cast = lazy(() => import("./Cast").then((m) => ({ default: m.Cast })))
 const Objectives = lazy(() => import("./ObjectiveDesk").then((m) => ({ default: m.ObjectiveDesk })))
 const Chronology = lazy(() => import("./Chronology").then((m) => ({ default: m.Chronology })))
@@ -168,6 +171,7 @@ type Dialog =
   | "history"
   | { kind: "lineHistory"; lineId: string; locale?: string }
   | { kind: "alternates"; lineId: string }
+  | { kind: "knowledge"; blockId: string }
   | { kind: "paste"; sceneId: string; blockId: string }
   | "merge"
   | "shortcuts"
@@ -276,6 +280,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [person, setPerson] = useState(""),
     [story, setStory] = useState(""),
     [location, setLocation] = useState("")
+  const [knowledgeSeed, setKnowledgeSeed] = useState<{ person?: string; fact?: string; blockId?: string }>()
   const showCast = (id: string) => {
     setPerson(id)
     switchPage("characters")
@@ -404,6 +409,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
   }
   useEffect(() => {
+    if (page !== "knowledge") setKnowledgeSeed(undefined)
     if (page !== "chronology") {
       seedEvent(false)
       linkEvents(undefined)
@@ -428,8 +434,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     }
   }
   function update(patch: Partial<Scene>, field?: string) {
+    let next = project
+    if (patch.blocks && patch.blocks.length < scene.blocks.length && project.facts?.length) {
+      const removed = new Set(scene.blocks.map((b) => b.id))
+      for (const b of patch.blocks) removed.delete(b.id)
+      next = detachFactBlocks(project, removed)
+    }
     change(
-      { ...project, scenes: scenes.map((s) => (s === scene ? { ...s, ...patch } : s)) },
+      { ...next, scenes: scenes.map((s) => (s === scene ? { ...s, ...patch } : s)) },
       field ? scene.id + field : undefined,
     )
   }
@@ -450,6 +462,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       .catch(() => {})
   function command(action: ScriptAction, target?: string) {
     switch (action) {
+      case "knLine":
+        setDialog({ kind: "knowledge", blockId: target ?? selected })
+        break
       case "pasteScript":
         afterSave({ kind: "paste", sceneId: scene.id, blockId: target ?? selected })
         break
@@ -713,6 +728,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         }
         break
       }
+      case "fact":
+        reveal("knowledge")
+        break
       case "character":
         setPerson(id)
         reveal("characters")
@@ -1561,8 +1579,29 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         initial={worldFocus.id}
                         remember={(id) => pointWorld((old) => ({ ...old, id }))}
                       />
+                    ) : page === "knowledge" ? (
+                      <KnowledgeDesk
+                        key={jumpTo?.serial}
+                        project={project}
+                        change={change}
+                        go={(sceneId, targetId) =>
+                          targetId ? showPassage({ sceneId, targetId, kind: "block" }, true) : go(sceneId)
+                        }
+                        character={showCast}
+                        initial={found?.kind === "fact" ? { fact: found.id } : knowledgeSeed}
+                        replay={(path, name) =>
+                          play({
+                            start: "",
+                            test: { name, route: { start: "", path, initial: [], initialValues: {} } },
+                          })
+                        }
+                      />
                     ) : page === "characters" ? (
                       <Cast
+                        knowledge={(id) => {
+                          setKnowledgeSeed({ person: id })
+                          switchPage("knowledge")
+                        }}
                         key={jumpTo?.serial}
                         panel={found?.kind === "character" ? activatedPanel(found.field) : undefined}
                         initialNetwork={
@@ -1940,6 +1979,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           flush={flush}
           fromTests={page === "storyTests"}
           fromObjectives={page === "objectives"}
+          fromKnowledge={
+            page === "knowledge" && typeof playing === "object" && "test" in playing && !!playing.test
+          }
           fromContinuity={
             page === "storylines" && typeof playing === "object" && "test" in playing && !!playing.test
           }
@@ -2060,6 +2102,22 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             jump={(id) => {
               close()
               go(id)
+            }}
+          />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "knowledge" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <KnowledgeLedger
+            project={project}
+            scene={scene}
+            initialBlock={dialog.blockId}
+            close={close}
+            change={change}
+            open={(fact, blockId) => {
+              setKnowledgeSeed({ fact, blockId })
+              close()
+              switchPage("knowledge")
             }}
           />
         </Suspense>
@@ -2269,7 +2327,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           submit={() => {
             const id = dialog.value.id
             change({
-              ...withoutTarget(project, "character", id),
+              ...removeFactCharacter(withoutTarget(project, "character", id), id),
               characters: project.characters.filter((c) => c.id !== id),
               relationships: project.relationships?.filter((link) => link.from !== id && link.to !== id),
               scenes: scenes.map((s) => ({
@@ -2287,6 +2345,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           }}
         >
           {t("removeCharacter")} {t("removeReference")}
+          {factCharacterUses(project, dialog.value.id) > 0 && (
+            <p>
+              {t("knRemove")} ({factCharacterUses(project, dialog.value.id)})
+            </p>
+          )}
         </Popup>
       )}
       {typeof dialog === "object" && dialog.kind === "character" && (

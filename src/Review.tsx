@@ -2,10 +2,11 @@ import { ObjectiveJournal } from "./ObjectiveJournal"
 import { IssueReport, type CheckActions } from "./IssueReport"
 import type { Reproduction } from "./issueRoutes"
 import { sceneStart } from "./outline"
-import { useState, useEffect, useMemo } from "react"
+import { lazy, Suspense, useState, useEffect, useMemo } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
   BookOpen,
+  Brain,
   ArrowRight,
   ArrowLeft,
   RotateCcw,
@@ -22,6 +23,8 @@ import { PlayState, type Frame } from "./PlayState"
 import type { TestPlay, TestRoute } from "./storyTests"
 import { CaptureTest, type Capture } from "./CaptureTest"
 import "./play-state.css"
+
+const KnowledgeLedger = lazy(() => import("./KnowledgeLedger"))
 
 type Props = { project: Project; close: () => void }
 export function Checks({ project, close, ...actions }: CheckActions & Props) {
@@ -67,6 +70,7 @@ export function Playback({
   fromTests,
   fromMap,
   fromObjectives,
+  fromKnowledge,
   fromContinuity,
   onCaptured,
   go,
@@ -80,11 +84,13 @@ export function Playback({
   fromTests?: boolean
   fromMap?: boolean
   fromObjectives?: boolean
+  fromKnowledge?: boolean
   fromContinuity?: boolean
   onCaptured?: (id: string) => void
   go: (scene: string) => void
 }) {
   const t = useT()
+  const [inspect, setInspect] = useState(false)
   const [route, setRoute] = useState<TestRoute>(
     () => test?.route ?? { start, path: example?.path ?? [], initial: [], initialValues: {} },
   )
@@ -127,7 +133,7 @@ export function Playback({
     path.length === example.path.length &&
     path.every((id, i) => id === example.path[i])
   const available = useMemo(() => new Set(frame?.available), [frame])
-  const inspecting = fromMap || fromObjectives || fromContinuity
+  const inspecting = fromKnowledge || fromMap || fromObjectives || fromContinuity
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
     backToTests
@@ -136,9 +142,11 @@ export function Playback({
         ? "objReturn"
         : fromMap
           ? "relReturn"
-          : fromContinuity
-            ? "ctReturn"
-            : "returnScript",
+          : fromKnowledge
+            ? "knReturn"
+            : fromContinuity
+              ? "ctReturn"
+              : "returnScript",
   )
   const samePrefix =
     test &&
@@ -302,6 +310,12 @@ export function Playback({
                   )}
                 </div>
                 <h1>{scene.title}</h1>
+                {Boolean(project.facts?.length && scene.blocks.length) && (
+                  <Button variant="secondary" size="sm" onPress={() => setInspect(true)}>
+                    <Brain />
+                    {t("knInspect")}
+                  </Button>
+                )}
                 <Reading project={project} scene={scene} />
                 <ObjectiveJournal entries={frame.journal} project={project} />
                 {scene.choices
@@ -342,6 +356,11 @@ export function Playback({
           />
         )}
       </div>
+      {inspect && scene && frame && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <KnowledgeLedger project={project} scene={scene} route={route} close={() => setInspect(false)} />
+        </Suspense>
+      )}
       {capture && flush && onTests && (
         <CaptureTest
           capture={capture}

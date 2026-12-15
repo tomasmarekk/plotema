@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { Button, ComboBox, Input, ListBox } from "@heroui/react"
 import {
   Archive,
+  Brain,
   BookOpen,
   CalendarRange,
   Check,
@@ -46,6 +47,7 @@ const icons = {
   locations: MapPin,
   assets: Images,
   storylines: Layers3,
+  knowledge: Brain,
   relationships: Network,
   objectives: Target,
   chronology: CalendarRange,

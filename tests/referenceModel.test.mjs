@@ -150,8 +150,23 @@ function story() {
   }
 }
 
+function secret() {
+  return {
+    id: "fog",
+    title: "The launch is late",
+    notes: "Keep it quiet.",
+    initial: ["ash"],
+    events: [
+      { id: "handoff", kind: "tell", characterId: "ash", recipientId: "rae", blockId: "call" },
+      { id: "check", kind: "knows", characterId: "rae", blockId: "call" },
+      { id: "offstage", kind: "forget", characterId: "ash" },
+    ],
+  }
+}
+
 test("each reference kind resolves its own heading and becomes unavailable when removed", () => {
   const p = story()
+  p.facts = [secret()]
   const rows = {
     scene: ["pier", "First light"],
     block: ["call", "Wait."],
@@ -163,6 +178,7 @@ test("each reference kind resolves its own heading and becomes unavailable when 
     storyline: ["race", "Race"],
     beat: ["start", "Departure"],
     event: ["fog", "Fog rises"],
+    fact: ["fog", "The launch is late"],
     location: ["pier", "Jetty"],
     entry: ["ship", "Launch"],
     asset: ["study", "Study.png"],
@@ -180,6 +196,55 @@ test("each reference kind resolves its own heading and becomes unavailable when 
     assert.deepEqual(gone.context.labels, [], kind)
     assert.deepEqual(gone.context.assets, [], kind)
   }
+})
+
+test("knowledge references follow stable paragraph links, retain ordered events and omit detached anchors", () => {
+  const p = story()
+  const fact = secret()
+  p.facts = [fact]
+  const data = read(p, "fact", fact.id)
+  assert.deepEqual(data.record, fact)
+  assert.deepEqual(data.context.labels, [
+    { ...target("character", "ash"), title: "Ash" },
+    { ...target("character", "rae"), title: "Rae" },
+    { ...target("block", "call"), title: "Wait." },
+  ])
+  for (const [kind, id] of [
+    ["character", "ash"],
+    ["character", "rae"],
+    ["scene", "pier"],
+    ["block", "call"],
+  ])
+    assert.deepEqual(links(read(p, kind, id), "fact"), ["fog"])
+  assert.deepEqual(links(read(p, "choice", "go"), "fact"), [])
+  const block = p.scenes[0].blocks.pop()
+  p.scenes[1].blocks.push({ ...block, text: "Hold on." })
+  assert.deepEqual(links(read(p, "scene", "pier"), "fact"), [])
+  assert.deepEqual(links(read(p, "scene", "bay"), "fact"), ["fog"])
+  assert.equal(read(p, "fact", "fog").context.labels.at(-1).title, "Hold on.")
+  assert.equal(data.context.labels.at(-1).title, "Wait.")
+  fact.events = [fact.events[0]]
+  assert.deepEqual(links(read(p, "character", "rae"), "fact"), ["fog"])
+  fact.events = []
+  assert.deepEqual(links(read(p, "character", "ash"), "fact"), ["fog"])
+  assert.deepEqual(links(read(p, "character", "rae"), "fact"), [])
+})
+
+test("a long knowledge reference bounds the label projection and preserves the complete event list", () => {
+  const p = story()
+  const fact = secret()
+  p.facts = [fact]
+  for (let i = 0; i < 300; i++) {
+    const blockId = "speech-" + i
+    p.scenes[0].blocks.push({ id: blockId, kind: "action", text: "A cue " + i })
+    fact.events.push({ id: "know-" + i, characterId: "ash", blockId, kind: "knows" })
+  }
+  const data = read(p, "fact", "fog")
+  assert.equal(data.context.labels.length, 256)
+  assert.equal(data.context.truncated, true)
+  assert.equal(data.record.events.length, 303)
+  assert.equal(data.record.events.at(-1).blockId, "speech-299")
+  assert.deepEqual(links(read(p, "block", "speech-299"), "fact"), ["fog"])
 })
 
 test("live tabs coexist with saved revisions and namesakes in other record types", () => {

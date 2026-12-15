@@ -7,6 +7,7 @@ import { valueOfField, lineValueLabel } from "./lineFields"
 import { Portrait } from "./CastPortrait"
 import { patchCharacter, patchProfile } from "./castModel"
 import { formatStoryTime, span } from "./chronologyModel"
+import { knowledgeLabels } from "./knowledgeModel"
 import { toneKeys } from "./relationshipModel"
 import { valueLabel } from "./stateModel"
 import { worldValue } from "./worldModel"
@@ -126,8 +127,8 @@ export function ReferenceDetails(props: Props) {
   const cover = d.kind === "location" ? d.record.mapId : d.kind === "entry" ? d.record.cover : undefined
   const image = cover ? ctx.assets.find((a) => a.id === cover) : undefined
   const fact = (key: Key, value?: string | number) => <Fact label={t(key)}>{value}</Fact>
-  const button = (target: Target, title: string, info?: string) => (
-    <Button size="sm" key={address(target)} variant="ghost" className="ref-link" onPress={() => open(target)}>
+  const button = (target: Target, title: string, info?: string, key = address(target)) => (
+    <Button size="sm" key={key} variant="ghost" className="ref-link" onPress={() => open(target)}>
       <span className="ref-link-name">
         <strong>{title}</strong>
         {info && <small>{info}</small>}
@@ -279,6 +280,63 @@ export function ReferenceDetails(props: Props) {
             {fact("varMinimum", v.min)}
             {fact("varMaximum", v.max)}
             {fact("varOptions", v.options?.join(" · "))}
+          </>
+        )
+      }
+      case "fact": {
+        const { initial, events, notes } = d.record
+        // Use the reference projection, including its historical names. A
+        // current project can have different speakers or deleted lines.
+        const person = (id: string) => name("character", id) || t("character")
+        for (const id of initial) listed.add(address({ kind: "character", targetId: id }))
+        const counts = new Map<string, number>()
+        const positions = events.map(({ blockId }) => {
+          if (!blockId) return 0
+          const position = (counts.get(blockId) ?? 0) + 1
+          counts.set(blockId, position)
+          return position
+        })
+        for (const id of counts.keys()) listed.add(address({ kind: "block", targetId: id }))
+        return (
+          <>
+            {fact("notes", notes)}
+            <section>
+              <h3>{t("knAtStart")}</h3>
+              {!initial.length && <p>{t("knNoOne")}</p>}
+              <Windowed items={initial} size={12} label={t("knAtStart")}>
+                {(id) => button({ kind: "character", targetId: id }, person(id))}
+              </Windowed>
+            </section>
+            <section>
+              <h3>
+                {t("knEvents")} · {events.length}
+              </h3>
+              {!events.length && <p>{t("none")}</p>}
+              <Windowed items={events} size={18} label={t("knEvents")}>
+                {(event, index) => {
+                  const { characterId, recipientId, blockId } = event
+                  const people = [person(characterId), recipientId && person(recipientId)].filter(Boolean)
+                  const title = t(knowledgeLabels[event.kind]) + " · " + people.join(" → ")
+                  if (!blockId)
+                    return (
+                      <div className="ref-fact" key={event.id}>
+                        <strong dir="auto">{title}</strong>
+                        <div>
+                          <small>{t("keUnplaced")}</small>
+                        </div>
+                      </div>
+                    )
+                  const line = name("block", blockId)
+                  const order = counts.get(blockId)! > 1 ? positions[index] + ". " : ""
+                  return button(
+                    { kind: "block", targetId: blockId },
+                    order + title,
+                    line && line !== blockId ? line : t("line"),
+                    event.id,
+                  )
+                }}
+              </Windowed>
+            </section>
           </>
         )
       }

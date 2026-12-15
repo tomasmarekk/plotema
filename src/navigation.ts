@@ -27,7 +27,7 @@ export type BookmarksData = {
 export const sectionNames = ["navWrite", "navDevelop", "navBranch", "navProduce"] as const
 export const sections = {
   navWrite: ["script", "structure", "cards", "storylines"],
-  navDevelop: ["chronology", "world", "characters", "locations", "assets"],
+  navDevelop: ["chronology", "world", "characters", "knowledge", "locations", "assets"],
   navBranch: ["map", "variables", "objectives", "storyTests"],
   navProduce: ["dialogue", "timing", "recordings", "delivery"],
 } as const satisfies Record<(typeof sectionNames)[number], readonly Page[]>
@@ -85,6 +85,7 @@ export function destinations(project: Project, t: Translate) {
   for (const e of project.world?.entries ?? [])
     add("entry", e.id, "world", e.name, templates.get(e.templateId), { aliases: e.aliases })
   for (const e of project.events ?? []) add("event", e.id, "chronology", e.title, e.branch)
+  for (const f of project.facts ?? []) add("fact", f.id, "knowledge", f.title, t("knFact"))
   for (const v of project.variables ?? []) add("variable", v.id, "variables", v.name)
   for (const a of project.assets ?? []) add("asset", a.id, "assets", a.name, a.mime)
   for (const o of project.objectives ?? []) {

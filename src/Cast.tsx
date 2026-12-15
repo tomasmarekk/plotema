@@ -23,6 +23,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
+  Brain,
   ChevronDown,
   Download,
   ListTree,
@@ -82,6 +83,7 @@ interface Props {
   sceneId: string
   launch: (path: string[], name: string) => void
   record: (speaker: string) => void
+  knowledge: (id: string) => void
   project: Project
   change: (project: Project, key?: string) => void
   selected: string
@@ -579,6 +581,7 @@ function Breakdown({
 function CharacterSheet({
   network,
   record,
+  knowledge,
   project,
   change,
   go,
@@ -683,6 +686,9 @@ function CharacterSheet({
         </Button>
         <Icon label={t("recOpen")} run={() => record(c.id)} disabled={!credits.spoken}>
           <Mic />
+        </Icon>
+        <Icon label={t("knView")} run={() => knowledge(c.id)}>
+          <Brain />
         </Icon>
         <Icon label={t("delete") + " · " + c.name} run={() => remove(c)}>
           <Trash2 />

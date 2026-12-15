@@ -1,0 +1,326 @@
+.ke-shell.modal__container {
+  padding: 12px;
+}
+.ke-editor.modal__dialog {
+  width: min(840px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: auto;
+  padding: 0;
+  gap: 0;
+  border: var(--hair);
+  border-radius: 14px;
+  font: 400 13px/1.45 var(--font-sans);
+}
+.ke-head,
+.ke-foot,
+.ke-bar,
+.ke-bar strong,
+.ke-preview strong,
+.ke-sequence-list > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ke-head,
+.ke-foot {
+  padding: 11px 16px;
+  flex: none;
+}
+.ke-head {
+  gap: 16px;
+  border-bottom: var(--hair);
+}
+.ke-head .modal__heading {
+  flex: none;
+  font-size: 15px;
+  font-weight: 630;
+}
+.ke-head > span {
+  color: var(--secondary-text);
+}
+.ke-head .tool {
+  flex: none;
+  margin-left: auto;
+}
+.ke-foot {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: var(--hair);
+}
+.ke-foot .ke-remove {
+  margin-right: auto;
+  color: color-mix(in srgb, var(--danger) 64%, var(--foreground));
+}
+.ke-remove-name {
+  overflow-wrap: anywhere;
+}
+.ke-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  min-height: 0;
+  overflow: auto;
+}
+.ke-body > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+}
+.ke-body > :is(.ke-cast, .ke-place) {
+  padding: 12px 14px;
+  border-left: var(--hair);
+  background: var(--rail);
+  gap: 9px;
+}
+.ke-body :is(.label, .input, .textarea, .select__value, .number-field__input) {
+  font-size: 13px;
+}
+.ke-body .textarea {
+  min-height: 100px;
+  max-height: min(42dvh, 360px);
+  line-height: 1.5;
+  resize: vertical;
+}
+.ke-body p,
+.ke-body small,
+.ke-item small,
+.ke-sequence-list > span {
+  margin: 0;
+  color: var(--secondary-text);
+  font: 400 12px/1.45 var(--font-sans);
+}
+.ke-body [role="alert"] {
+  color: color-mix(in srgb, var(--danger) 64%, var(--foreground));
+}
+.ke-bar {
+  justify-content: space-between;
+}
+.ke-bar strong {
+  font-weight: 600;
+}
+.ke-bar strong svg,
+.ke-bar strong span,
+.ke-preview strong svg,
+.ke-line[aria-pressed="true"] svg {
+  color: var(--accent-line);
+}
+.ke-bar .button {
+  flex: none;
+  font-size: 12px;
+}
+.ke-bar svg,
+.ke-preview svg,
+.ke-line svg,
+.ke-head svg,
+.ke-sequence-list svg,
+.ke-search svg {
+  width: 15px;
+  height: 15px;
+}
+.ke-search {
+  position: relative;
+}
+.ke-search > svg,
+.ke-search .tool {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--secondary-text);
+  z-index: 1;
+}
+.ke-search > svg {
+  left: 10px;
+  pointer-events: none;
+}
+.ke-search .tool {
+  right: 4px;
+}
+.ke-search .input {
+  padding-inline: 33px;
+}
+.ke-list {
+  flex: 1 1 330px;
+  min-height: 155px;
+  max-height: clamp(155px, calc(100dvh - 345px), 445px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.ke-list .play-pages {
+  position: sticky;
+  top: 0;
+  background: var(--rail);
+  z-index: 1;
+  justify-content: space-between;
+  padding: 3px 6px;
+}
+.ke-list:has(.play-pages) :is(.ke-holder, .ke-line) {
+  scroll-margin-top: 40px;
+}
+.ke-list > p {
+  margin: 28px auto;
+  text-align: center;
+}
+.ke-list .ke-holder,
+.ke-holder .checkbox__content,
+.ke-list .ke-line {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.ke-holder .checkbox__content,
+.ke-line.button {
+  padding: 8px 10px;
+  gap: 12px;
+  border-radius: 8px;
+}
+.ke-holder .checkbox__content[data-hovered] {
+  background-color: var(--surface-secondary);
+}
+.ke-holder:has(:checked) .checkbox__content,
+.ke-list .ke-line[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-line) 12%, transparent);
+}
+.ke-holder:has(:focus-visible) .checkbox__content,
+.ke-list .ke-line[data-focus-visible] {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.ke-holder .label {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+}
+.ke-holder .label i {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+}
+.ke-holder .label > span,
+.ke-line > span,
+.ke-item {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 100%;
+  color: var(--foreground);
+  gap: 1px;
+}
+.ke-head > span,
+.ke-holder :is(strong, small),
+.ke-line small,
+.ke-preview strong span,
+.ke-sequence-list strong,
+.ke-sequence-list > span > span,
+.ke-item small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ke-holder strong,
+.ke-preview strong,
+.ke-sequence-list strong {
+  font-weight: 560;
+}
+.ke-list .ke-line {
+  height: auto;
+  justify-content: space-between;
+  text-align: start;
+  font: 450 13px/1.4 var(--font-sans);
+  white-space: normal;
+}
+.ke-line > span > span,
+.ke-item > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ke-popup {
+  max-height: min(340px, 44dvh);
+  overflow-y: auto;
+}
+.ke-item {
+  font: 450 13px/1.45 var(--font-sans);
+}
+.ke-preview,
+.ke-sequence {
+  padding-top: 12px;
+  border-top: var(--hair);
+}
+.ke-preview strong {
+  font-size: 12px;
+}
+.ke-preview strong + p {
+  white-space: pre-wrap;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+  margin-top: 7px;
+  max-height: 82px;
+  overflow-y: auto;
+  color: var(--ink);
+  font: 400 14px/1.35 var(--script);
+}
+.ke-preview .ke-jump {
+  display: none;
+}
+.ke-sequence,
+.ke-sequence-list {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 8px;
+}
+.ke-sequence-list {
+  gap: 5px;
+}
+@media (max-width: 665px) {
+  .ke-shell.modal__container {
+    padding: 6px;
+  }
+  .ke-head,
+  .ke-foot {
+    padding: 8px 10px;
+    gap: 5px;
+  }
+  .ke-head .modal__heading {
+    margin-right: 4px;
+  }
+  .ke-body {
+    grid-template-columns: 100%;
+  }
+  .ke-body > div,
+  .ke-body > :is(.ke-place, .ke-cast) {
+    gap: 8px;
+    padding: 10px 12px;
+    border-left: none;
+  }
+  .ke-body > :is(.ke-place, .ke-cast) {
+    border-top: var(--hair);
+  }
+  .ke-bar .button,
+  .ke-foot .button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .ke-list {
+    max-height: clamp(148px, 100dvh - 500px, 300px);
+    overscroll-behavior: auto;
+  }
+  .ke-body .textarea {
+    min-height: 80px;
+    height: 86px;
+  }
+  .ke-preview .ke-jump {
+    display: inline-flex;
+    margin-top: 6px;
+    font-size: 12px;
+  }
+}

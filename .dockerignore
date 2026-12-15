@@ -209,12 +209,17 @@
 !src/DialogueViews.tsx
 !src/EditionSetup.tsx
 !src/EditionViewer.tsx
+!src/FactEditor.tsx
 !src/Find.tsx
 !src/FindFilters.tsx
 !src/Graph.tsx
 !src/GroupDialogs.tsx
 !src/History.tsx
 !src/IssueReport.tsx
+!src/KnowledgeDesk.tsx
+!src/KnowledgeEditor.tsx
+!src/KnowledgeLedger.tsx
+!src/KnowledgeProof.tsx
 !src/Library.tsx
 !src/LineChange.tsx
 !src/LineFields.tsx
@@ -335,6 +340,10 @@
 !src/impact.ts
 !src/issueRoutes.ts
 !src/journal.css
+!src/knowledge-editor.css
+!src/knowledge.css
+!src/knowledgeModel.ts
+!src/knowledgeTrace.ts
 !src/layout.ts
 !src/lineChanges.ts
 !src/lineFields.css
@@ -406,6 +415,7 @@
 !src/ui.tsx
 !src/useAlternateCounts.ts
 !src/useAlternateLibrary.ts
+!src/useKnowledge.ts
 !src/useNavigation.ts
 !src/useReviews.ts
 !src/useWorkspace.ts
@@ -446,6 +456,10 @@
 !tests/history.test.mjs
 !tests/impact.test.mjs
 !tests/issueRoutes.test.mjs
+!tests/knowledge.spec.ts
+!tests/knowledgeCast.spec.ts
+!tests/knowledgeModel.test.mjs
+!tests/knowledgeTrace.test.mjs
 !tests/languages.test.mjs
 !tests/layout.test.mjs
 !tests/lineFields.test.mjs

@@ -12,6 +12,7 @@ export const areaKeys = {
   locations: "locations",
   assets: "assets",
   storylines: "storylines",
+  knowledge: "knowledge",
   relationships: "castRelationships",
   objectives: "objectives",
   chronology: "chronology",
@@ -92,6 +93,7 @@ export type HitKind =
   | "objective"
   | "stage"
   | "event"
+  | "fact"
   | "group"
   | "entry"
   | "variable"

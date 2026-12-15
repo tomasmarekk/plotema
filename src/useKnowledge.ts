@@ -1,0 +1,79 @@
+import { useState, useEffect, useMemo } from "react"
+import { call } from "./api"
+import { useT, failure } from "./i18n"
+import type { Project } from "./model"
+import type { Reading } from "./continuityModel"
+import type { Report, Snapshot } from "./knowledgeTrace"
+import type { TestRoute } from "./storyTests"
+
+function useResult<T>(action: string, request?: object) {
+  const t = useT()
+  const [answer, set] = useState<{ request: object; data?: T; error?: unknown }>()
+  useEffect(() => {
+    if (!request) return
+    let cancelled = false
+    call<T>(action, request).then(
+      (data) => {
+        if (!cancelled) set({ request, data })
+      },
+      (error) => {
+        if (!cancelled) set({ request, error })
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [request, action])
+  const result = answer?.request === request ? answer : undefined
+  return {
+    data: result?.data,
+    error: result?.error ? failure(t, result.error) : undefined,
+    waiting: !!request && !result,
+  }
+}
+
+export function useChecks(project: Project, mode: Reading) {
+  const [revision, refresh] = useState(0)
+  const request = useMemo(
+    () => (project.facts?.some((f) => f.events.length) ? { project, mode } : undefined),
+    [project, mode, revision],
+  )
+  const [focus, set] = useState<{ request: typeof request; factId: string }>()
+  const single = useMemo(
+    () => (request && focus?.request === request ? { ...request, factId: focus.factId } : undefined),
+    [request, focus],
+  )
+  const all = useResult<Report>("knowledge", request)
+  const one = useResult<Report>("knowledge", single)
+  return {
+    all,
+    one,
+    retry: (factId: string) => set({ request, factId }),
+    refresh: () => refresh((n) => n + 1),
+  }
+}
+
+export function useSnapshot(
+  project: Project,
+  blockId?: string,
+  route?: TestRoute,
+  factId?: string,
+  eventId?: string,
+) {
+  const request = useMemo(
+    () =>
+      blockId
+        ? {
+            project,
+            blockId,
+            mode: route ? "paths" : "outline",
+            ...route,
+            start: route?.start || undefined,
+            factId,
+            eventId,
+          }
+        : undefined,
+    [project, blockId, route, factId, eventId],
+  )
+  return useResult<{ rows: Snapshot[] }>("knowledgeAt", request)
+}

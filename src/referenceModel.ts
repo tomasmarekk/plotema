@@ -4,6 +4,7 @@ import type {
   Block,
   Character,
   Choice,
+  Fact,
   LineField,
   Location,
   Objective,
@@ -59,6 +60,7 @@ export const referenceNames = {
   storyline: "arcOne",
   beat: "arcBeats",
   event: "chronology",
+  fact: "knFact",
   location: "location",
   entry: "worldEntry",
   asset: "assets",
@@ -77,6 +79,7 @@ type Records = {
   storyline: Storyline
   beat: Beat
   event: StoryEvent
+  fact: Fact
   location: Location
   entry: WorldEntry
   asset: Asset
@@ -236,6 +239,22 @@ export function liveReference(p: Project, target: Target): ReferenceData {
       for (const c of scene.choices) choiceLinks(c)
       links("character", scene.castIds)
       links("asset", scene.assetIds)
+      if (p.facts?.length && kind !== "choice") {
+        const ids = new Set(kind === "block" ? [id] : scene.blocks.map(b=>b.id))
+        for (const f of p.facts) if(f.events.some(e=>e.blockId && ids.has(e.blockId))) link("fact",f)
+      }
+      break
+    }
+    case "fact": {
+      const f=p.facts?.find(match)
+      if(!f)break
+      record=f
+      links("character",f.initial)
+      for (const e of f.events) {
+        link("character",e.characterId)
+        link("character",e.recipientId)
+        link("block",e.blockId)
+      }
       break
     }
     case "character": {
@@ -254,6 +273,8 @@ export function liveReference(p: Project, target: Target): ReferenceData {
           link("scene", s)
       for (const e of p.events ?? []) if (e.characterIds.includes(id)) link("event", e)
       for (const o of p.objectives ?? []) if (o.characterId === id) link("objective", o)
+      for (const f of p.facts ?? [])
+        if(f.initial.includes(id)||f.events.some(e=>e.characterId===id||e.recipientId===id))link("fact",f)
       worldLinks()
       break
     }
@@ -394,6 +415,11 @@ export function liveReference(p: Project, target: Target): ReferenceData {
   resolve("variable", p.variables)
   resolve("storyline", p.storylines)
   resolve("event", p.events)
+  if(pending.has("block"))
+    for (const scene of p.scenes) {
+      resolve("block",scene.blocks)
+      if(!pending.has("block"))break
+    }
   resolve("entry", p.world?.entries)
   if (pending.has("choice"))
     for (const scene of p.scenes) {

@@ -11,6 +11,7 @@ import {
   Target,
   CalendarRange,
   ClipboardPaste,
+  Brain,
   SlidersHorizontal,
   FileCog,
   Printer,
@@ -75,6 +76,7 @@ const symbols = {
   transition: AlignRight,
 }
 export type ScriptAction =
+  | "knLine"
   | "pasteScript"
   | "objectives"
   | "chronology"
@@ -144,6 +146,13 @@ export function Script({
 
   const reviews = useContext(ReviewContext)
   const alternates = useAlternateLinks()
+  const [unplace, confirmDetach] = useState("")
+  const knowledge = useMemo(() => {
+    const ids = new Set<string>()
+    for (const fact of project.facts ?? [])
+      for (const event of fact.events) if (event.blockId) ids.add(event.blockId)
+    return ids
+  }, [project.facts])
   const cast = useMemo(() => new Map(project.characters.map((c) => [c.id, c])), [project.characters])
   const [picker, showPicker] = useState<{
     sceneId: string
@@ -228,7 +237,9 @@ export function Script({
     set(b.id)
     focus(b.id, 0)
   }
-  function remove(i: number) {
+  function remove(i: number, confirmed = false) {
+    if (!blocks[i]) return
+    if (!confirmed && knowledge.has(blocks[i].id)) return confirmDetach(blocks[i].id)
     const next = blocks.filter((_, idx) => idx !== i)
     update({ blocks: next })
     if (next.length) {
@@ -321,6 +332,15 @@ export function Script({
         })}
         <span className="spacer" />
         {current && <AlternateButton place="toolbar" id={current.id} />}
+        {current && (
+          <Icon
+            label={t("knLine")}
+            className={knowledge.has(current.id) ? "chosen" : ""}
+            run={() => command("knLine", current.id)}
+          >
+            <Brain />
+          </Icon>
+        )}
         <Icon label={t("read")} run={() => command("read")}>
           <BookOpen />
         </Icon>
@@ -469,6 +489,7 @@ export function Script({
                       style="grip tool"
                       items={[
                         { id: "add", label: t("paragraph"), icon: <Plus /> },
+                        { id: "knLine", label: t("knLine"), icon: <Brain /> },
                         { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
                         ...(alternates?.items ?? []),
                         { id: "history", label: t("revLine"), icon: <History /> },
@@ -496,7 +517,7 @@ export function Script({
                       ]}
                       select={(id) => {
                         if (id === "delete") remove(i)
-                        else if (id === "pasteScript") command("pasteScript", b.id)
+                        else if (id === "knLine" || id === "pasteScript") command(id, b.id)
                         else if (id === "alternates") alternates?.open(b.id)
                         else if (id === "history") lineHistory(b.id)
                         else if (id === "timing") showTiming(b.id)
@@ -590,6 +611,23 @@ export function Script({
                 character(person)
               }}
             />
+          )}
+          {unplace && (
+            <Popup
+              title={t("delete")}
+              close={() => confirmDetach("")}
+              button={t("delete")}
+              danger
+              submit={() => {
+                remove(
+                  blocks.findIndex((b) => b.id === unplace),
+                  true,
+                )
+                confirmDetach("")
+              }}
+            >
+              {t("knDetach")}
+            </Popup>
           )}
           {cut && (
             <Popup

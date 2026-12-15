@@ -1,5 +1,6 @@
 import type { Translate } from "./i18n"
 import { matchesEntry, withoutTarget } from "./worldModel.ts"
+import { detachFactBlocks } from "./knowledgeModel.ts"
 import { choiceLabels, variableIndex } from "./stateModel.ts"
 import {
   canAddScene,
@@ -38,6 +39,20 @@ export type CharacterProfile = {
   portrait?: string
   assetIds?: string[]
   fields?: { name: string; value: string }[]
+}
+export interface KnowledgeEvent {
+  id: string
+  blockId?: string
+  kind: "learn" | "forget" | "tell" | "knows" | "unaware"
+  characterId: string
+  recipientId?: string
+}
+export interface Fact {
+  id: string
+  title: string
+  notes: string
+  initial: string[]
+  events: KnowledgeEvent[]
 }
 export interface StoryEvent {
   id: string
@@ -272,6 +287,7 @@ export type TitlePage = {
   notes?: string
 }
 export interface Project extends Summary {
+  facts?: Fact[]
   objectives?: Objective[]
   events?: StoryEvent[]
   calendarOrigin?: string
@@ -298,6 +314,7 @@ export interface Analysis {
 }
 export type Format = "json" | "csv" | "fountain" | "fdx"
 export type Page =
+  | "knowledge"
   | "cards"
   | "objectives"
   | "storyTests"
@@ -425,6 +442,10 @@ export function addScene(project: Project, scene: Scene, link: boolean) {
 }
 export function removeScene(project: Project, id: string) {
   if (project.scenes.length === 1) return project
+  if (project.facts?.length) {
+    const scene = project.scenes.find((s) => s.id === id)
+    if (scene) project = detachFactBlocks(project, new Set(scene.blocks.map((b) => b.id)))
+  }
   return {
     ...withoutTarget(project, "scene", id),
     startSceneId: project.startSceneId === id ? undefined : project.startSceneId,

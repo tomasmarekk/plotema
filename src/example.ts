@@ -4,6 +4,7 @@ import {
   makeScene,
   palette,
   type Project,
+  type Fact,
   type Objective,
   type ObjectiveStage,
   type Scene,
@@ -529,6 +530,7 @@ export function example(): Project {
     locations,
     relationships,
     objectives: islandObjectives(scenes[0]),
+    facts: signalFacts(scenes),
     id: exampleId,
     title: "The Last Signal",
     scenes,
@@ -536,6 +538,58 @@ export function example(): Project {
     revision: 0,
     updatedAt: 0,
   }
+}
+
+export function signalFacts(scenes: Scene[]): Fact[] {
+  const line = (scene: string, index: number) => scenes.find((s) => s.id === scene)?.blocks[index]?.id
+  return [
+    {
+      id: "signal-proof",
+      title: "The caller remembers the bus fare",
+      notes:
+        "The coins at dawn echo Eli’s answer. Does that payoff still work if Mara checked the logbook instead?",
+      initial: ["eli"],
+      events: [
+        {
+          id: "proof-shared",
+          blockId: line("answer", 1),
+          kind: "tell",
+          characterId: "eli",
+          recipientId: "mara",
+        },
+        { id: "proof-check", blockId: line("dawn", 0), kind: "knows", characterId: "mara" },
+      ],
+    },
+    {
+      id: "signal-name",
+      title: "Mara’s name is on the manifest",
+      notes:
+        "Hold the discovery until the ink moves. Mara should be able to read her name before she says it.",
+      initial: ["ida"],
+      events: [
+        { id: "name-hidden", blockId: line("list", 0), kind: "unaware", characterId: "mara" },
+        { id: "name-seen", blockId: line("list", 1), kind: "learn", characterId: "mara" },
+        { id: "name-spoken", blockId: line("list", 2), kind: "knows", characterId: "mara" },
+      ],
+    },
+    {
+      id: "signal-return",
+      title: "The call comes every year",
+      notes: "Ida knows the pattern. Mara has only heard one call.",
+      initial: ["ida"],
+      events: [
+        { id: "return-unaware", blockId: line("stairs", 1), kind: "unaware", characterId: "mara" },
+        {
+          id: "return-shared",
+          blockId: line("stairs", 3),
+          kind: "tell",
+          characterId: "ida",
+          recipientId: "mara",
+        },
+        { id: "return-known", blockId: line("stairs", 3), kind: "knows", characterId: "mara" },
+      ],
+    },
+  ]
 }
 
 function islandObjectives(watch: Scene): Objective[] {

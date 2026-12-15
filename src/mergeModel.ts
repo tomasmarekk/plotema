@@ -98,6 +98,7 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       blocks: new Map<string, string>(),
       choices: new Map<string, string>(),
       stages: new Map<string, string>(),
+      knowledge: new Map<string, string>(),
     }
     for (const scene of project.scenes) {
       for (const key of ["blocks", "choices"] as const)
@@ -105,6 +106,8 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     }
     for (const goal of project.objectives ?? [])
       for (const row of goal.stages) owners.stages.set(row.id, goal.id)
+    for (const fact of project.facts ?? [])
+      for (const row of fact.events) owners.knowledge.set(row.id, fact.id)
     return owners
   }
   const owners = byParent(after)
@@ -112,6 +115,7 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     blocks: new Map<string, { parent: string; item: unknown }>(),
     choices: new Map<string, { parent: string; item: unknown }>(),
     stages: new Map<string, { parent: string; item: unknown }>(),
+    knowledge: new Map<string, { parent: string; item: unknown }>(),
   }
   for (const scene of before.scenes) {
     for (const key of ["blocks", "choices"] as const)
@@ -119,11 +123,27 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
   }
   for (const goal of before.objectives ?? [])
     for (const item of goal.stages) previous.stages.set(item.id, { parent: goal.id, item })
+  for (const fact of before.facts ?? [])
+    for (const item of fact.events) previous.knowledge.set(item.id, { parent: fact.id, item })
   function add(path: string[], local: unknown, latest: unknown, kind: MergeConflict["kind"]) {
     items.push({ id: String(items.length), path, kind, base: local, local, latest, editable: false })
   }
   function compare(a: unknown, b: unknown, path: string[]) {
     if (a === b) return
+    // Rust treats the assertion and both participants as one decision. Only
+    // the anchor can be changed independently of that decision.
+    if (path.length === 4 && path[0] === "facts" && path[2] === "events" && isObject(a) && isObject(b)) {
+      const { id: _left, blockId: from, ...left } = a
+      const { id: _right, blockId: to, ...right } = b
+      if (
+        left.kind !== right.kind ||
+        left.characterId !== right.characterId ||
+        (left.recipientId || "") !== (right.recipientId || "")
+      )
+        add([...path, "$action"], left, right, "value")
+      if ((from || "") !== (to || "")) add([...path, "blockId"], from, to, "value")
+      return
+    }
     if (path[0] === "storylines" && path[2] === "beats" && path[4] === "payoff") {
       if (
         isObject(a) &&
@@ -147,9 +167,11 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       if (keyed(left) && keyed(right)) {
         const collection = path.at(-1)
         const line =
-          collection === "blocks" || collection === "choices" || collection === "stages"
-            ? collection
-            : undefined
+          path[0] === "facts" && collection === "events"
+            ? "knowledge"
+            : collection === "blocks" || collection === "choices" || collection === "stages"
+              ? collection
+              : undefined
         const byId = new Map(left.map((row) => [row.id, row]))
         const keep = new Set(right.map((row) => row.id))
         const prior = left.filter((row) => keep.has(row.id))
@@ -167,7 +189,7 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
           if (prev) compare(prev, row, [...path, row.id])
           else if (moved) {
             add(
-              [...path, row.id, line === "stages" ? "$objective" : "$scene"],
+              [...path, row.id, line === "stages" ? "$objective" : line === "knowledge" ? "$fact" : "$scene"],
               moved.parent,
               path[1],
               "value",
@@ -182,6 +204,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
             const { stages, ...goal } = row as RecordValue
             add([...path, row.id], null, goal, "add")
             compare([], stages, [...path, row.id, "stages"])
+          } else if (collection === "facts") {
+            const { events, ...fact } = row as RecordValue
+            add([...path, row.id], null, fact, "add")
+            compare([], events, [...path, row.id, "events"])
           } else add([...path, row.id], null, row, "add")
         }
         for (const row of left) {
@@ -195,6 +221,10 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
             const { stages, ...goal } = row as RecordValue
             add([...path, row.id], goal, null, "delete")
             compare(stages, [], [...path, row.id, "stages"])
+          } else if (collection === "facts") {
+            const { events, ...fact } = row as RecordValue
+            add([...path, row.id], fact, null, "delete")
+            compare(events, [], [...path, row.id, "events"])
           } else add([...path, row.id], row, null, "delete")
         }
         return

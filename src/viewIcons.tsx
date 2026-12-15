@@ -1,5 +1,6 @@
 import {
   CalendarRange,
+  Brain,
   Columns3,
   FileText,
   FolderTree,
@@ -31,6 +32,7 @@ export const viewIcons = {
   objectives: <Target />,
   world: <Globe2 />,
   characters: <Users />,
+  knowledge: <Brain />,
   locations: <MapPinned />,
   dialogue: <Table2 />,
   timing: <SlidersHorizontal />,

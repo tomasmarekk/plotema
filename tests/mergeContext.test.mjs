@@ -69,6 +69,142 @@ function project() {
   return p
 }
 
+function knowledgeProject() {
+  const p = project()
+  p.events = [{ id: "disclosure", title: "Wind changes", characterIds: [], storylineIds: [], after: [] }]
+  p.facts = [
+    {
+      id: "fare",
+      title: "The lookout saw the light",
+      initial: ["pilot"],
+      notes: "Private details",
+      events: [
+        { id: "disclosure", kind: "tell", characterId: "pilot", recipientId: "actor", blockId: "reply" },
+        { id: "check", kind: "knows", characterId: "actor", blockId: "reply" },
+        { id: "later", kind: "forget", characterId: "pilot" },
+      ],
+    },
+  ]
+  return p
+}
+
+test("knowledge actions resolve participants and anchor context independently in each revision", () => {
+  const p = knowledgeProject()
+  const local = structuredClone(p)
+  local.characters[1].name = "Jean"
+  local.scenes[1].blocks = local.scenes[0].blocks.splice(1)
+  const event = ["facts", "fare", "events", "disclosure"]
+  const show = mergeContext(p, local, p, t)
+  const result = show(
+    conflict(
+      [...event, "$action"],
+      { kind: "unaware", characterId: "pilot" },
+      { kind: "tell", characterId: "pilot", recipientId: "actor" },
+      { kind: "learn", characterId: "actor" },
+    ),
+  )
+  assert.equal(result.title, "The lookout saw the light")
+  assert.equal(result.field, "storyEvent")
+  assert.equal(result.base, "keUnaware · Jules")
+  assert.equal(result.local, "keTell · Jean → Rae")
+  assert.equal(result.latest, "keLearn · Rae")
+  assert.equal(result.lineId, "reply")
+  assert.equal(result.sceneId, "city")
+  assert.match(result.subtitle, /City.*line 2.*Jean.*Hear that/)
+  assert.match(result.previous, /quietly/)
+  assert.match(result.next, /A horn sounds/)
+  const attach = show(conflict([...event, "blockId"], "call", "reply", null))
+  assert.match(attach.base, /Pier.*line 1.*Rae.*Hello/)
+  assert.match(attach.local, /City.*line 2.*Jean.*Hear that/)
+  assert.equal(attach.latest, "keUnplaced")
+  const initial = show(conflict(["facts", "fare", "initial"], [], ["pilot"], ["pilot", "actor"]))
+  assert.equal(initial.field, "knAtStart")
+  assert.equal(initial.base, "knNoOne")
+  assert.equal(initial.local, "Jean")
+  assert.equal(initial.latest, "Jules · Rae")
+  assert.equal(show(conflict(["variables", "fare", "initial"], 0, 1, 0)).local, "Paid")
+  const notes = "  The caller waits.\n\n"
+  assert.equal(show(conflict(["facts", "fare", "notes"], "", notes, "", "value", true)).local, notes)
+})
+
+test("fact ordering displays nested events, keeps chronology distinct and locates changed rows in a long list", () => {
+  const p = knowledgeProject()
+  const events = p.facts[0].events
+  for (let i = 0; i < 60; i++)
+    events.push({ id: "extra-" + i, kind: "learn", characterId: "actor", blockId: "horn" })
+  const ids = events.map((e) => e.id)
+  const show = mergeContext(p, p, p, t)
+  const path = ["facts", "fare", "events", "$order"]
+  const short = show(
+    conflict(path, ids.slice(0, 3), ["check", "disclosure", "later"], ids.slice(0, 3), "order"),
+  )
+  assert.equal(short.field, "knEvents · position")
+  assert.match(
+    short.local,
+    /^1\. keKnows · Rae.*Hear that.*\n2\. keTell · Jules → Rae.*Hear that.*\n3\. keForget · Jules · keUnplaced/,
+  )
+  assert.doesNotMatch(short.local, /Wind changes|pilot|disclosure|reply/)
+  const long = show(conflict(path, ids, [...ids.slice(0, -2), ids.at(-1), ids.at(-2)], ids, "order"))
+  assert.match(long.local, /… \+43/)
+  assert.match(long.local, /63\. keLearn.*A horn sounds/)
+  assert.equal(long.local.split("\n").length, 21)
+  const global = show(conflict(["events", "$order"], [], ["disclosure"], [], "order"))
+  assert.equal(global.local, "1. Wind changes")
+  const order = show(conflict(["facts", "$order"], [], ["fare"], [], "order"))
+  assert.equal(order.local, "1. The lookout saw the light")
+})
+
+test("knowledge dependencies identify initial holders, transfers and affected lines without IDs", () => {
+  const p = knowledgeProject()
+  const show = mergeContext(p, p, p, t)
+  function dependency(path, row) {
+    const result = show(conflict([...path, "$references"], row, null, row, "dependency"))
+    assert.equal(result.local, "")
+    assert.doesNotMatch(result.latest, /disclosure|reply|pilot|actor|fare|\$fact/)
+    return result.latest
+  }
+  const paragraph = dependency(line, { ...p.scenes[0].blocks[2], $scene: "dock" })
+  assert.match(paragraph, /The lookout saw the light.*keTell · Jules → Rae/)
+  assert.match(paragraph, /keKnows · Rae/)
+  assert.match(dependency(["characters", "pilot"], p.characters[1]), /The lookout saw the light · knAtStart/)
+  assert.match(dependency(["characters", "actor"], p.characters[0]), /keTell · Jules → Rae/)
+  const fact = dependency(["facts", "fare"], { ...p.facts[0], events: [] })
+  assert.match(fact, /knAtStart · Jules/)
+  assert.match(fact, /keTell · Jules → Rae.*Pier/)
+  assert.match(fact, /keForget · Jules · keUnplaced/)
+})
+
+test("result review groups transfers atomically and represents moved events without a spurious deletion", () => {
+  const before = knowledgeProject()
+  const after = structuredClone(before)
+  const moved = after.facts[0].events.shift()
+  after.facts.push({
+    id: "next",
+    title: "A second light",
+    notes: "",
+    initial: [],
+    events: [{ ...moved, characterId: "actor", recipientId: "pilot", blockId: "horn" }],
+  })
+  const rows = resultChanges(before, after)
+  const show = mergeContext(before, before, after, t)
+  assert.deepEqual(rows.map((x) => x.path.at(-1)).sort(), ["$action", "$fact", "blockId", "next"])
+  const byKey = (key) => show(rows.find((c) => c.path.at(-1) === key))
+  assert.equal(byKey("$action").local, "keTell · Jules → Rae")
+  assert.equal(byKey("$action").latest, "keTell · Rae → Jules")
+  assert.equal(byKey("$fact").local, "The lookout saw the light")
+  assert.equal(byKey("$fact").latest, "A second light")
+  assert.match(byKey("blockId").latest, /A horn sounds/)
+  assert.match(byKey("next").latest, /knAtStart · knNoOne/)
+  const deleted = structuredClone(after)
+  deleted.facts.pop()
+  const changes = resultChanges(after, deleted)
+  assert.equal(changes.length, 2)
+  const detail = mergeContext(after, after, deleted, t)(changes.find((c) => c.path.length === 4))
+  assert.equal(detail.title, "A second light")
+  assert.match(detail.local, /keTell · Rae → Jules.*A horn sounds/)
+  assert.equal(detail.latest, "")
+})
+
 test("line review follows a split, keeps cue context and preserves editable text verbatim", () => {
   const base = project(),
     local = structuredClone(base)

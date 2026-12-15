@@ -235,6 +235,7 @@
 !src-tauri/icons/icon.png
 !src-tauri/src/main.rs
 !src-tauri/tauri.conf.json
+!src/ActorSides.tsx
 !src/AlternateLinks.tsx
 !src/AlternateOptions.tsx
 !src/AlternatePreview.tsx
@@ -357,6 +358,8 @@
 !src/SessionBuilder.tsx
 !src/ShotEditor.tsx
 !src/ShotViews.tsx
+!src/SidesBuilder.tsx
+!src/SidesProof.tsx
 !src/SpeakerPicker.tsx
 !src/StoryTestDesk.tsx
 !src/Storyboard.tsx
@@ -528,6 +531,8 @@
 !src/sessionRecovery.ts
 !src/shot-editor.css
 !src/shotModel.ts
+!src/sides.css
+!src/sidesModel.ts
 !src/speaker-picker.css
 !src/speakerModel.ts
 !src/stateModel.ts
@@ -677,6 +682,9 @@
 !tests/sessionRecovery.test.mjs
 !tests/shotEditor.spec.ts
 !tests/shotModel.test.mjs
+!tests/sides.spec.ts
+!tests/sides.test.mjs
+!tests/sidesSync.spec.ts
 !tests/source.test.mjs
 !tests/speakerModel.test.mjs
 !tests/speakerPicker.spec.ts

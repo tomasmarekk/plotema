@@ -722,6 +722,27 @@
 .cast-context-scenes .ordinal {
   font-size: 11px;
 }
+@container cast-sheet (max-width: 920px) {
+  .cast-header .cast-brief-button span {
+    display: none;
+  }
+  .cast-header .cast-brief-button {
+    width: 30px;
+    min-width: 30px;
+    padding: 0;
+  }
+}
+@container cast-sheet (max-width: 470px) {
+  .cast-header .cast-portrait {
+    display: none;
+  }
+  .cast-header.row {
+    flex-wrap: wrap;
+  }
+  .cast-header .cast-title {
+    flex-basis: 100%;
+  }
+}
 @container cast-sheet (max-width: 820px) {
   .cast-columns {
     grid-template-columns: minmax(0, 1fr);

@@ -9,6 +9,7 @@ export type ProofLine = {
   text: string
   kind: string
   bold?: boolean
+  highlight?: boolean
   emphasis?: Emphasis[]
   scene?: number
   block?: number

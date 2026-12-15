@@ -8,6 +8,7 @@ import {
   Columns3,
   Download,
   FileText,
+  Files,
   Filter,
   FlaskConical,
   ListFilter,
@@ -56,6 +57,7 @@ type Props = {
   close: () => void
   open: (id: string) => void
   go: (id: string, block?: string) => void
+  sides: (character: string) => void
   selected: string
   sceneId: string
   launch: (test: TestPlay) => void
@@ -116,6 +118,7 @@ function usePresence(project: Project, flush: Props["flush"]) {
 }
 
 export function PresenceDesk({
+  sides,
   project,
   assets,
   flush,
@@ -196,6 +199,16 @@ export function PresenceDesk({
           <Tooltip.Content>{t("cpHint")}</Tooltip.Content>
         </Tooltip>
         <span className="spacer" />
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={t("sdTitle")}
+          isDisabled={!role}
+          onPress={() => role && sides(role.character.id)}
+        >
+          <Files />
+          <span>{t("sdTitle")}</span>
+        </Button>
         <Icon label={t("cpRecheck")} run={refresh}>
           <RefreshCw />
         </Icon>

@@ -145,6 +145,7 @@ const ScreenplaySetup = lazy(() =>
   import("./ScreenplaySetup.tsx").then((m) => ({ default: m.ScreenplaySetup })),
 )
 const ScriptEditions = lazy(() => import("./ScriptEditions").then((m) => ({ default: m.ScriptEditions })))
+const ActorSides = lazy(() => import("./ActorSides").then((m) => ({ default: m.ActorSides })))
 const PagePreview = lazy(() => import("./PagePreview").then((m) => ({ default: m.PagePreview })))
 const Readthrough = lazy(() => import("./Readthrough").then((m) => ({ default: m.Readthrough })))
 const TranslationImport = lazy(() =>
@@ -166,6 +167,7 @@ type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale
 type Dialog =
   | "vsEdit"
   | NavigationMode
+  | { kind: "sides"; character: string }
   | { kind: "bookmarks"; target?: Target }
   | { kind: "outline"; data: OutlineDialog }
   | { kind: "removeCharacter"; value: Character }
@@ -224,8 +226,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [leaveRecording, confirmLeave] = useState<() => void>()
   const cardGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
+  const sidesGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const pasteGuard = useRef<((finish: () => void) => boolean) | null>(null)
   function protectRecording(next: () => void) {
+    if (sidesGuard.current?.(next)) return true
     if (pasteGuard.current?.(next)) return true
     if (alternateGuard.current?.(next)) return true
     if (cardGuard.current?.(next)) return true
@@ -1729,6 +1733,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       />
                     ) : page === "characters" ? (
                       <Cast
+                        sides={(character) => setDialog({ kind: "sides", character })}
                         applyCast={applyCast}
                         replay={(test) => play({ start: test.route.start, test })}
                         flush={flush}
@@ -2268,6 +2273,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       {dialog === "edArchive" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <ScriptEditions project={project} close={close} />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "sides" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <ActorSides character={dialog.character} guard={sidesGuard} flush={flush} close={close} />
         </Suspense>
       )}
       {dialog === "spPages" && (

@@ -32,6 +32,7 @@ import {
   Brain,
   ChevronDown,
   Download,
+  Files,
   ListTree,
   Mic,
   Network,
@@ -92,6 +93,7 @@ interface Props {
   sceneId: string
   launch: (path: string[], name: string) => void
   replay: (test: TestPlay) => void
+  sides: (character: string) => void
   record: (speaker: string) => void
   knowledge: (id: string) => void
   project: Project
@@ -458,6 +460,10 @@ export function Cast(props: Props) {
           <div className="cast-blank">
             <UserRound size={36} />
             <h2>{t("noCast")}</h2>
+            <Button size="sm" variant="secondary" onPress={() => props.sides("")}>
+              <Files />
+              {t("sdTitle")}
+            </Button>
             <Button size="sm" onPress={add}>
               <Plus />
               {t("newCharacter")}
@@ -691,6 +697,7 @@ function Breakdown({
 }
 
 function CharacterSheet({
+  sides,
   network,
   record,
   knowledge,
@@ -795,6 +802,16 @@ function CharacterSheet({
         >
           <Download />
           <span>{t("castBrief")}</span>
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="cast-brief-button sd-open"
+          aria-label={t("sdTitle")}
+          onPress={() => sides(c.id)}
+        >
+          <Files />
+          <span>{t("sdTitle")}</span>
         </Button>
         <Icon label={t("recOpen")} run={() => record(c.id)} disabled={!credits.spoken}>
           <Mic />

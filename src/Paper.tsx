@@ -1,5 +1,5 @@
 import { Emphasized } from "./Emphasized"
-import { memo, useEffect, useState } from "react"
+import { Fragment, memo, useEffect, useState } from "react"
 import { createPortal, flushSync } from "react-dom"
 import { useT } from "./i18n"
 import { editionColors, type EditionColor } from "./editions"
@@ -22,18 +22,22 @@ export const Sheet = memo(function Sheet({ page, layout }: { page: ProofPage; la
     >
       {fill && <rect x={90} y={26} width={10} height={10} fill={fill} stroke="#666" strokeWidth={0.5} />}
       {page.lines.map((l, i) => (
-        <text
-          key={i}
-          x={l.x}
-          y={l.y}
-          textLength={l.width}
-          lengthAdjust="spacingAndGlyphs"
-          fontWeight={l.bold ? 700 : 400}
-          data-kind={l.kind}
-          xmlSpace="preserve"
-        >
-          <Emphasized text={l.text} emphasis={l.emphasis} svg />
-        </text>
+        <Fragment key={i}>
+          {l.highlight && l.width ? (
+            <rect fill="#FFE082" x={l.x} y={l.y - 9} width={l.width} height={12} />
+          ) : null}
+          <text
+            x={l.x}
+            y={l.y}
+            textLength={l.width}
+            lengthAdjust="spacingAndGlyphs"
+            fontWeight={l.bold ? 700 : 400}
+            data-kind={l.kind}
+            xmlSpace="preserve"
+          >
+            <Emphasized text={l.text} emphasis={l.emphasis} svg />
+          </text>
+        </Fragment>
       ))}
     </svg>
   )

@@ -45,6 +45,8 @@ mod story_tests;
 mod storyboard;
 mod timing;
 mod views;
+mod workload;
+mod workload_xlsx;
 mod world;
 mod writing_terms;
 
@@ -357,6 +359,7 @@ impl Store {
                 world::csv(&project, ids.as_deref()).map(Value::String)
             }
             "lineReport" => report::csv(parse(payload)?).map(Value::String),
+            "dialogueWorkload" | "workloadWorkbook" => self.workload(action, payload),
             "paginate" => Ok(json!(pagination::paginate(parse(payload)?)?)),
             "screenplayPdf" => pdf::export(payload).map(Value::String),
             "sceneTiming" => timing::preview(parse(payload)?),

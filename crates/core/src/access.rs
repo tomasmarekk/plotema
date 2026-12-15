@@ -461,6 +461,8 @@ impl Store {
             | "rangePreview"
             | "rangeApply"
             | "passageExport"
+            | "dialogueWorkload"
+            | "workloadWorkbook"
             | "lineHistory"
             | "projectSearch"
             | "projectReplace"
@@ -574,6 +576,7 @@ impl Store {
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             "castMergePreview" | "castMergeApply" if access != Access::Reviewer => {}
             "rangePreview" | "rangeApply" | "passageExport" if access != Access::Reviewer => {}
+            "dialogueWorkload" | "workloadWorkbook" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action if crate::sides::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}

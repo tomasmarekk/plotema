@@ -134,6 +134,8 @@
 !crates/core/src/storyboard/report.rs
 !crates/core/src/timing.rs
 !crates/core/src/views.rs
+!crates/core/src/workload.rs
+!crates/core/src/workload_xlsx.rs
 !crates/core/src/world.rs
 !crates/core/src/writing_terms.rs
 !crates/core/tests/access.rs
@@ -194,6 +196,7 @@
 !crates/core/tests/translations.rs
 !crates/core/tests/views.rs
 !crates/core/tests/workflows.rs
+!crates/core/tests/workload.rs
 !crates/core/tests/workspace_backup.rs
 !crates/core/tests/world.rs
 !crates/core/tests/writing_terms.rs

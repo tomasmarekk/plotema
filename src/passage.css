@@ -1,0 +1,295 @@
+.passage-tools {
+  flex: none;
+  background: var(--paper);
+  border-bottom: var(--edge);
+}
+.passage-tools .edit-tools {
+  border: none;
+}
+.passage-tools strong {
+  color: var(--foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.passage-move {
+  font-size: 12px;
+  height: 27px;
+  padding-inline: 9px;
+  gap: 6px;
+  border-radius: 6px;
+}
+.passage-actions svg,
+.passage-move svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.passage-help {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  max-width: 760px;
+  margin: auto;
+  padding: 2px 19px 9px;
+  color: var(--secondary-text);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.passage-help span:first-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.passage-row::after {
+  position: absolute;
+  inset: -0.46em -10px;
+  content: "";
+  pointer-events: none;
+  z-index: 0;
+}
+.passage-row[data-included="true"]::after {
+  background: color-mix(in srgb, var(--accent-line) 10%, transparent);
+}
+.passage-row[data-first="true"]::after {
+  border-radius: 7px 7px 0 0;
+}
+.passage-row[data-last="true"]::after {
+  border-bottom-left-radius: 7px;
+  border-bottom-right-radius: 7px;
+}
+.passage-row:not([data-included="true"]):hover::after {
+  background: color-mix(in srgb, var(--muted) 7%, transparent);
+  border-radius: 6px;
+}
+.passage-row button.passage-line {
+  position: static;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 1.46em;
+  text-align: inherit;
+  white-space: pre-wrap;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  border: none;
+  box-shadow: none;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+.passage-row button.passage-line::after {
+  position: absolute;
+  content: "";
+  inset: -0.46em -10px;
+  z-index: 2;
+}
+.passage-row button.passage-line::before {
+  display: none;
+}
+.passage-row:focus-within::before {
+  left: -11px;
+  top: -0.46em;
+  bottom: -0.46em;
+  opacity: 1;
+  z-index: 2;
+}
+.transition .passage-line span:last-child {
+  text-align: right;
+  text-transform: uppercase;
+  display: block;
+}
+.passage-number {
+  position: absolute;
+  left: -42px;
+  top: 3px;
+  width: 28px;
+  text-align: right;
+  color: var(--muted);
+  font: 500 10.5px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.passage-row[data-included="true"] .passage-number {
+  color: var(--accent-line);
+  font-weight: 680;
+}
+.modal__dialog:has(.passage-form) .modal__header {
+  padding-inline-end: 36px;
+  overflow-wrap: anywhere;
+}
+.passage-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.passage-source {
+  display: flex;
+  gap: 4px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.passage-source strong {
+  font-weight: 620;
+}
+.passage-source span,
+.passage-note {
+  font-size: 12.5px;
+  color: var(--secondary-text);
+}
+.passage-note svg {
+  display: inline-block;
+  vertical-align: middle;
+}
+.passage-target {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.passage-target > *,
+.passage-target input {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.passage-place {
+  border: var(--edge);
+  background: var(--paper);
+  border-radius: 9px;
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  font-family: var(--script);
+  font-size: 13px;
+  color: var(--secondary-text);
+}
+.passage-place div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 3px 8px;
+}
+.passage-place small,
+.passage-place div > span:first-child {
+  font: 500 11px/1.55 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  min-width: 2ch;
+}
+.passage-place small {
+  display: block;
+  padding-inline: 8px;
+}
+.passage-place section {
+  border-radius: 5px;
+  border-inline-start: 2px solid var(--accent-line);
+  padding-block: 3px;
+  background: color-mix(in srgb, var(--accent-line) 9%, transparent);
+  color: var(--foreground);
+}
+.passage-place section[data-remove="true"] {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+.passage-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 12px;
+}
+.passage-stats div {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.passage-stats dt {
+  color: var(--secondary-text);
+}
+.passage-stats dd {
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+.passage-warnings {
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+  border-radius: 8px;
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  font-size: 12.5px;
+}
+.passage-warnings p {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.passage-warnings p svg {
+  flex: none;
+  margin-top: 2px;
+}
+.passage-affected {
+  display: grid;
+  gap: 2px;
+  padding-inline-start: 23px;
+}
+.passage-affected strong {
+  font-size: 11.5px;
+  color: var(--secondary-text);
+}
+.passage-copy {
+  width: 100%;
+  font-family: var(--script);
+  font-size: 14px;
+  line-height: 1.45;
+  min-height: 84px;
+  max-height: 36vh;
+  overflow: auto;
+  resize: vertical;
+}
+.passage-actions {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+@container (max-width:570px) {
+  .passage-tools .edit-tools {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+  .passage-move {
+    padding: 0;
+    min-width: 26px;
+    width: 26px;
+  }
+  .passage-move span,
+  .passage-tools .divider {
+    display: none;
+  }
+}
+@container (max-width:420px) {
+  .passage-tools .edit-tools {
+    gap: 1px;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 38px;
+    padding-block: 4px;
+  }
+  .passage-help {
+    padding-inline: 10px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 600px) {
+  .passage-target {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

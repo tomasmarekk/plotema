@@ -283,6 +283,7 @@
 !src/PagePreview.tsx
 !src/Panels.tsx
 !src/Paper.tsx
+!src/Passage.tsx
 !src/PasteCast.tsx
 !src/PastePreview.tsx
 !src/PasteScript.tsx
@@ -434,6 +435,8 @@
 !src/outline.ts
 !src/pageProof.css
 !src/pageProof.ts
+!src/passage.css
+!src/passageModel.ts
 !src/paste.css
 !src/pasteModel.ts
 !src/pathChoices.css
@@ -498,6 +501,7 @@
 !src/useAlternateLibrary.ts
 !src/useKnowledge.ts
 !src/useNavigation.ts
+!src/usePassage.ts
 !src/useReviews.ts
 !src/useWorkspace.ts
 !src/variables.css
@@ -573,6 +577,8 @@
 !tests/objectives.test.mjs
 !tests/outline.test.mjs
 !tests/pageProof.test.mjs
+!tests/passage.spec.ts
+!tests/passageModel.test.mjs
 !tests/paste.spec.ts
 !tests/pasteModel.test.mjs
 !tests/payoffModel.test.mjs

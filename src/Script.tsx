@@ -1,3 +1,6 @@
+import { PassageDialog, PassageRow, PassageTools } from "./Passage"
+import { usePassage, type PassageFocus } from "./usePassage"
+import { selectRange, type ApplyRange } from "./passageModel"
 import { Windowed } from "./Windowed"
 import { ScriptRows } from "./ScriptRows"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
@@ -12,6 +15,7 @@ import {
   Target,
   CalendarRange,
   ClipboardPaste,
+  TextSelect,
   Brain,
   Tags,
   SlidersHorizontal,
@@ -57,7 +61,6 @@ import { Icon, Menu, StatusIcon, WritingArea, Popup, Field } from "./ui"
 import {
   canSplitAfter,
   makeBlock,
-  move,
   number,
   sceneLabel,
   splitScene,
@@ -114,7 +117,7 @@ export type ScriptProps = {
   showTiming: (id: string) => void
   choice: (c?: Choice) => void
   character: (c?: Character, blockId?: string, attach?: boolean, initialName?: string) => void
-  go: (id: string) => void
+  go: (id: string, block?: string) => void
 }
 function useScenePath(project: Project, scene: Scene) {
   const { outline } = project
@@ -141,7 +144,13 @@ export function Script({
   canUndo,
   canRedo,
   focused,
+  flush,
+  applyRange,
+  passageFocus,
 }: ScriptProps & {
+  flush: () => Promise<Project>
+  applyRange: ApplyRange
+  passageFocus: PassageFocus
   command: (action: ScriptAction, blockId?: string) => void
   undo: (redo?: boolean) => void
   canUndo: boolean
@@ -196,6 +205,7 @@ export function Script({
       const pos = offset ?? input.value.length
       input.setSelectionRange(pos, pos)
     })
+  const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus })
   useEffect(() => {
     const el = active ? document.getElementById("b-" + active) : null
     if (el && document.activeElement !== el) {
@@ -262,6 +272,7 @@ export function Script({
   }
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+    if (passage.keys(e, i)) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
     if (
       b.kind === "dialogue" &&
@@ -307,69 +318,79 @@ export function Script({
   }
   return (
     <section className="script-pane">
-      <div className="edit-tools row">
-        <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
-          <Undo2 />
-        </Icon>
-        <Icon label={t("redo")} run={() => undo(true)} disabled={!canRedo}>
-          <Redo2 />
-        </Icon>
-        <i className="divider" />
-        <Menu
-          label={t("block")}
-          style="type-btn"
-          items={kinds.map((id) => {
-            const Glyph = symbols[id]
-            return { id, label: t(id), icon: <Glyph /> }
-          })}
-          select={(k) => (current ? changeKind(current, k as Kind) : insert(-1, k as Kind))}
-        >
-          <Symbol />
-          <span className="ellipsis">{t(kind)}</span>
-          <ChevronDown size={13} />
-        </Menu>
-        <i className="divider" />
-        {kinds.map((id, i) => {
-          const Glyph = symbols[id]
-          return (
-            <Icon
-              key={id}
-              label={t(id) + " · Ctrl " + (i + 1)}
-              className={"tool-kind " + (kind === id ? "chosen" : "")}
-              run={() => (current ? changeKind(current, id) : insert(-1, id))}
-            >
-              <Glyph />
-            </Icon>
-          )
-        })}
-        <span className="spacer" />
-        {current && <AlternateButton place="toolbar" id={current.id} />}
-        <Icon
-          label={t("bdTagLine")}
-          className={current && tagged.has(current.id) ? "chosen" : ""}
-          run={() => command("bdTagLine", current?.id)}
-        >
-          <Tags />
-        </Icon>
-        {current && (
-          <Icon
-            label={t("knLine")}
-            className={knowledge.has(current.id) ? "chosen" : ""}
-            run={() => command("knLine", current.id)}
-          >
-            <Brain />
+      <PassageDialog p={passage} />
+      {passage.range ? (
+        <PassageTools p={passage} blocks={blocks} />
+      ) : (
+        <div className="edit-tools row">
+          <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
+            <Undo2 />
           </Icon>
-        )}
-        <Icon label={t("read")} run={() => command("read")}>
-          <BookOpen />
-        </Icon>
-        <Icon label={t("shortcuts")} run={() => command("shortcuts")}>
-          <Keyboard />
-        </Icon>
-        <Icon label={t(focused ? "leaveFocus" : "focus")} run={() => command("focus")}>
-          <Focus />
-        </Icon>
-      </div>
+          <Icon label={t("redo")} run={() => undo(true)} disabled={!canRedo}>
+            <Redo2 />
+          </Icon>
+          <i className="divider" />
+          <Menu
+            label={t("block")}
+            style="type-btn"
+            items={kinds.map((id) => {
+              const Glyph = symbols[id]
+              return { id, label: t(id), icon: <Glyph /> }
+            })}
+            select={(k) => (current ? changeKind(current, k as Kind) : insert(-1, k as Kind))}
+          >
+            <Symbol />
+            <span className="ellipsis">{t(kind)}</span>
+            <ChevronDown size={13} />
+          </Menu>
+          <i className="divider" />
+          {kinds.map((id, i) => {
+            const Glyph = symbols[id]
+            return (
+              <Icon
+                key={id}
+                label={t(id) + " · Ctrl " + (i + 1)}
+                className={"tool-kind " + (kind === id ? "chosen" : "")}
+                run={() => (current ? changeKind(current, id) : insert(-1, id))}
+              >
+                <Glyph />
+              </Icon>
+            )
+          })}
+          <span className="spacer" />
+          {current && (
+            <Icon label={t("pgSelect")} run={() => passage.begin(blocks.indexOf(current))}>
+              <TextSelect />
+            </Icon>
+          )}
+          {current && <AlternateButton place="toolbar" id={current.id} />}
+          <Icon
+            label={t("bdTagLine")}
+            className={current && tagged.has(current.id) ? "chosen" : ""}
+            run={() => command("bdTagLine", current?.id)}
+          >
+            <Tags />
+          </Icon>
+          {current && (
+            <Icon
+              label={t("knLine")}
+              className={knowledge.has(current.id) ? "chosen" : ""}
+              run={() => command("knLine", current.id)}
+            >
+              <Brain />
+            </Icon>
+          )}
+          <Icon label={t("read")} run={() => command("read")}>
+            <BookOpen />
+          </Icon>
+          <Icon label={t("shortcuts")} run={() => command("shortcuts")}>
+            <Keyboard />
+          </Icon>
+          <Icon label={t(focused ? "leaveFocus" : "focus")} run={() => command("focus")}>
+            <Focus />
+          </Icon>
+        </div>
+      )}
       <div className="page-scroll">
         <article className="manuscript">
           <div className="row scene-no">
@@ -478,6 +499,9 @@ export function Script({
           <div className="screenplay">
             <WritingArea
               style="slug"
+              focus={() => {
+                if (passage.range) passage.finish(false)
+              }}
               label={t("heading")}
               value={scene.heading}
               placeholder={t("heading")}
@@ -493,6 +517,17 @@ export function Script({
             <ScriptRows blocks={blocks} active={active}>
               {(b, i) => {
                 const speaker = cast.get(b.speaker)
+                if (passage.range)
+                  return (
+                    <PassageRow
+                      key={b.id}
+                      p={passage}
+                      b={b}
+                      i={i}
+                      name={speaker?.name}
+                      color={speaker?.color}
+                    />
+                  )
                 return (
                   <div
                     key={b.id}
@@ -512,6 +547,7 @@ export function Script({
                         { id: "add", label: t("paragraph"), icon: <Plus /> },
                         { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
                         { id: "knLine", label: t("knLine"), icon: <Brain /> },
+                        { id: "passage", label: t("pgSelect"), icon: <TextSelect /> },
                         { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
                         ...(alternates?.items ?? []),
                         { id: "history", label: t("revLine"), icon: <History /> },
@@ -540,6 +576,7 @@ export function Script({
                       ]}
                       select={(id) => {
                         if (id === "delete") remove(i)
+                        else if (id === "passage") passage.begin(i)
                         else if (id === "bdTagLine" || id === "knLine" || id === "pasteScript")
                           command(id, b.id)
                         else if (id === "alternates") alternates?.open(b.id)
@@ -553,7 +590,7 @@ export function Script({
                           name("")
                           split(b.id)
                         } else if (id === "add") insert(i, "action")
-                        else update({ blocks: move(blocks, i, id === "up" ? -1 : 1) })
+                        else passage.move(id === "up" ? -1 : 1, selectRange(blocks, i), b.text.length)
                       }}
                     >
                       <GripVertical size={15} />
@@ -601,7 +638,10 @@ export function Script({
             variant="ghost"
             size="sm"
             className="append"
-            onPress={() => insert(blocks.length - 1, "action")}
+            onPress={() => {
+              if (passage.range) passage.finish(false)
+              insert(blocks.length - 1, "action")
+            }}
           >
             <Plus />
             {t("paragraph")}

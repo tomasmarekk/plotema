@@ -80,6 +80,7 @@ import {
   Undo2,
   Redo2,
 } from "lucide-react"
+import type { FocusTarget } from "./usePassage"
 import { useWorkspace } from "./useWorkspace"
 import { call, desktop, download } from "./api"
 import { useT, failure, type Key } from "./i18n"
@@ -264,6 +265,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     restoreText,
     applyRecording,
     applyAudio,
+    applyRange,
     applyCast,
     applyAlternates,
     applyPaste,
@@ -272,6 +274,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     error,
     state,
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
+  const passageFocus = useRef<FocusTarget | null>(null)
   const { scenes, id, title } = project
   const alternates = useAlternateCounts(id)
   const [selection, select] = useState(() => sessionStorage.getItem("scene/" + id))
@@ -1586,7 +1589,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         <Script
                           key={scene.id + settings.prefs.font + settings.prefs.size}
                           {...scriptProps}
-                          {...{ command, undo, canUndo, canRedo, focused }}
+                          {...{ command, undo, canUndo, canRedo, focused, flush, applyRange, passageFocus }}
                         />
                       </ReviewContext.Provider>
                     ) : page === "objectives" ? (
@@ -2341,6 +2344,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("refAlongside"), "Ctrl / ⌘ + G → Ctrl / ⌘ + Enter"],
             [t("altTitle"), "Ctrl / ⌘ + Shift + L"],
             [t("pasteScript"), "Ctrl / ⌘ + Alt + V"],
+            [t("pgSelect"), "Alt + Shift + ↑ / ↓"],
+            [t("pgMove"), "Alt + ↑ / ↓"],
             [t("bdTagLine"), "Ctrl / ⌘ + Alt + T"],
             [t("spkQuick"), "F2"],
             [t("projectSearch"), "Ctrl / ⌘ + K / F"],

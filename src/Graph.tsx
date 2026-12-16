@@ -47,6 +47,7 @@ import { Field, Icon, Menu, Popup, StatusIcon, WritingArea } from "./ui"
 import {
   bounds,
   centerView,
+  choiceWindow,
   directLayout,
   fitView,
   graphLayoutKey,
@@ -101,6 +102,17 @@ function within(area: Box, viewport: Box) {
     area.x <= viewport.x + viewport.width &&
     area.y + area.height >= viewport.y &&
     area.y <= viewport.y + viewport.height
+  )
+}
+
+function choiceRows(tile: SceneNode, visible: Box, render: (choice: Choice) => ReactNode) {
+  const { choices, before, after } = choiceWindow(tile, visible)
+  return (
+    <>
+      {before > 0 && <div aria-hidden style={{ height: before }} />}
+      {choices.map(render)}
+      {after > 0 && <div aria-hidden style={{ height: after }} />}
+    </>
   )
 }
 
@@ -950,7 +962,8 @@ function SceneGraph({
   const area = useMemo(() => bounds(nodes), [nodes])
   const active = byId.get(selected) ?? nodes[0]
   const connecting = source && byId.get(source)
-  const overview = view.zoom < 0.4 && nodes.length > 100 && !moving
+  const overview =
+    view.zoom < 0.4 && !moving && (nodes.length > 100 || nodes.some((n) => n.ports.length > 100))
   const midpoint = { x: size.width / 2, y: size.height / 2 }
   const centerZoom = compact ? Math.min(0.9, Math.max(0.75, size.height / 208)) : 1
   const zoom = (factor: number) => setView((v) => zoomAt(v, midpoint, factor))
@@ -1479,7 +1492,8 @@ function SceneGraph({
                       start={s.id === slice.start}
                       trace={detail?.trace}
                       hidden={hidden}
-                      scene={s}
+                      tile={byId.get(s.id)!}
+                      visible={visible}
                       selected={s.id === selected}
                       choose={() => choose(s.id)}
                       open={() => open(s.id)}
@@ -1564,7 +1578,7 @@ function SceneGraph({
                           toggle={() => showPanel({ ...panel, editing: !panel.editing })}
                         />
                       )}
-                      {s.choices.map((c) => {
+                      {choiceRows(byId.get(s.id)!, visible, (c) => {
                         const { condition, effect } = rules(c)
                         const destination = slice.lookup.get(c.target)
                         const external = destination && !byId.has(c.target)
@@ -1667,7 +1681,8 @@ function GroupTile({
   start,
   toggle,
   trace,
-  scene,
+  tile,
+  visible,
   selected,
   choose,
   open,
@@ -1680,7 +1695,8 @@ function GroupTile({
   toggle: (id: string) => void
   start: boolean
   trace?: string
-  scene: Scene
+  tile: SceneNode
+  visible: Box
   selected: boolean
   choose: () => void
   open: () => void
@@ -1689,6 +1705,7 @@ function GroupTile({
   highlight: (id?: string) => void
 }) {
   const t = useT()
+  const { scene } = tile
   const group = node.item.type === "group" ? node.item : undefined
   const subtitle = group
     ? [t(group.kind), t("scenes") + " " + node.count].join(" · ")
@@ -1757,7 +1774,7 @@ function GroupTile({
           <ArrowUpRight />
         </Button>
       </div>
-      {scene.choices.map((c) => {
+      {choiceRows(tile, visible, (c) => {
         const routes = node.links.get(c.id)!
         const count = routes.length
         const prompt = count === 1 && !group ? routes[0].choice.label : ""

@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 import { example } from "../src/example"
-import type { Project } from "../src/model"
+import { makeChoice, type Project } from "../src/model"
 
 test.use({
   managed: true,
@@ -255,4 +255,49 @@ test("keep an open script in view when isolating a distant scene on the full map
   await button(graph, "Direct connections").click()
   await expect(panel).toBeInViewport({ ratio: 0.98 })
   expect(await head()).toEqual(saved)
+})
+
+test("pan a tall map card and edit a conditional choice at the end of its outgoing links", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const sample = example()
+  const source = sample.scenes.find((s) => s.id === "answer")!
+  source.choices = Array.from({ length: 201 }, (_, i) =>
+    makeChoice("stairs", "Reply " + (i + 1), "", i % 2 === 0 ? "contact" : ""),
+  )
+  const { saved, head, graph, node, dialog, group } = await setup(page, sample)
+  await group.click()
+  const canvas = graph.locator(".graph-canvas")
+  const rows = node("answer").locator(".graph-choice")
+  const last = rows.filter({ hasText: "Reply 201" })
+  await expect(rows.filter({ hasText: "Reply 101" })).toBeInViewport()
+  expect(await rows.count()).toBeLessThan(48)
+  await expect(last).toHaveCount(0)
+  await canvas.press("0")
+  await expect(rows).toHaveCount(0)
+  await canvas.press("Home")
+  for (let i = 0; i < 18; i++) await canvas.press("Shift+ArrowDown")
+  await expect(last).toBeInViewport({ ratio: 0.9 })
+  expect(await rows.count()).toBeLessThan(48)
+  const wire = graph.locator(".graph-hit").filter({ hasText: "Reply 201 →" })
+  const port = await wire.evaluate((el) => {
+    const path = el as SVGPathElement
+    return path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!).y
+  })
+  const center = await last.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    return box.y + box.height / 2
+  })
+  expect(Math.abs(center - port)).toBeLessThan(1.5)
+  await last.click()
+  await expect(dialog.getByLabel("Choice text")).toHaveValue("Reply 201")
+  await dialog.getByLabel("Choice text").fill("Report the call")
+  await button(dialog, "Save").click()
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await head()).revision).toBe(2)
+  const expected = saved.scenes.find((s) => s.id === "answer")!.choices
+  expected[200].label = "Report the call"
+  expect((await head()).scenes.find((s) => s.id === "answer")!.choices).toEqual(expected)
 })

@@ -19,6 +19,32 @@ export const rowHeight = (c: Choice) =>
     ? 44
     : 28
 
+// Ports are ordered in world units and already include the script panel and
+// variable row heights. Keep one neighboring row at either end for partial rows.
+export function choiceWindow({ scene, ports, y }: SceneNode, viewport: Box) {
+  const { choices } = scene
+  if (ports.length <= 64) return { choices, before: 0, after: 0 }
+  function lowerBound(value: number) {
+    let lo = 0,
+      hi = ports.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (ports[mid] < value) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+  const top = viewport.y - y
+  const first = Math.max(0, lowerBound(top) - 1)
+  const end = Math.min(ports.length, lowerBound(top + viewport.height) + 1)
+  const start = (i: number) => ports[i] - rowHeight(choices[i]) / 2
+  return {
+    choices: choices.slice(first, end),
+    before: start(first) - start(0),
+    after: end === ports.length ? 0 : ports.at(-1)! + rowHeight(choices.at(-1)!) / 2 - start(end),
+  }
+}
+
 export type BoundaryLink = {
   direction: "incoming" | "outgoing"
   source: Scene

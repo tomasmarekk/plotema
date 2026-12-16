@@ -3,6 +3,7 @@ import test from "node:test"
 import {
   bounds,
   centerView,
+  choiceWindow,
   fitView,
   graphLayoutKey,
   graphSlice,
@@ -15,6 +16,7 @@ import {
   miniViewport,
   nodeWidth,
   parsePositions,
+  rowHeight,
   scriptWidth,
   zoomAt,
 } from "../src/layout.ts"
@@ -22,6 +24,34 @@ import {
 const scene = (id, ...targets) => ({
   id,
   choices: targets.map((target) => (typeof target === "string" ? { target } : target)),
+})
+
+test("map rows stay aligned to their ports as a tall card crosses the viewport", () => {
+  const prompts = Array.from({ length: 5001 }, (_, i) => ({
+    id: "c" + i,
+    target: "end",
+    condition: i % 2 ? "open" : "",
+  }))
+  const [node] = layoutScenes([scene("start", ...prompts), scene("end")], { id: "start", height: 201 })
+  const viewport = (y, height) => ({ x: 0, width: 600, y: node.y + y, height })
+  for (const i of [0, 1, 1322, 2703, 5000]) {
+    const view = viewport(node.ports[i] - 101, 202)
+    const { choices, before, after } = choiceWindow(node, view)
+    assert.ok(choices.length < 12)
+    assert.ok(choices.includes(prompts[i]))
+    let offset = headerHeight + 201 + before
+    for (const c of choices) {
+      const h = rowHeight(c)
+      assert.equal(offset + h / 2, node.ports[prompts.indexOf(c)])
+      offset += h
+    }
+    assert.equal(offset + after, node.height)
+  }
+  // Only a sliver of a tall conditional row is visible at this boundary.
+  const upper = node.ports[45] - 22
+  assert.ok(choiceWindow(node, viewport(upper - 7, 8)).choices.includes(prompts[45]))
+  assert.ok(choiceWindow(node, viewport(upper + 43, 8)).choices.includes(prompts[45]))
+  assert.deepEqual(choiceWindow(node, viewport(0, node.height)).choices, prompts)
 })
 
 test("a group keeps original scenes, ports, numbering and parallel links across its boundaries", () => {

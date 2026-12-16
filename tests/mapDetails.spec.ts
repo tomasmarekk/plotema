@@ -222,7 +222,7 @@ test("direct connections use a temporary layout and preserve the map viewport on
   await page.mouse.down()
   await page.mouse.move(box.x + 30, box.y + 85, { steps: 10 })
   await page.mouse.up()
-  await expect.poll(async () => (await grip.boundingBox())!.y).toBeGreaterThan(box.y + 30)
+  await expect.poll(async () => (await grip.boundingBox())!.y - box.y).toBeCloseTo(72, 0)
   await toggle.click()
   await expect(graph.locator(".graph-node")).toHaveCount(4)
   await expect.poll(transform).toEqual(initial)

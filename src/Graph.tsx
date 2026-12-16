@@ -96,6 +96,13 @@ type Gesture = {
   moved: boolean
 }
 
+function dragPosition(g: Gesture, node: SceneNode, event: PointerEvent): Point {
+  return {
+    x: Math.round(node.x + (event.clientX - g.start.x) / g.view.zoom),
+    y: Math.round(node.y + (event.clientY - g.start.y) / g.view.zoom),
+  }
+}
+
 function within(area: Box, viewport: Box) {
   return (
     area.x + area.width >= viewport.x &&
@@ -1165,11 +1172,7 @@ function SceneGraph({
       g.moved = true
     }
     if (g.type === "pan") setView({ ...g.view, x: g.view.x + dx, y: g.view.y + dy })
-    if (g.type === "move" && g.node)
-      drag({
-        id: g.node.scene.id,
-        pos: { x: Math.round(g.node.x + dx / g.view.zoom), y: Math.round(g.node.y + dy / g.view.zoom) },
-      })
+    if (g.type === "move" && g.node) drag({ id: g.node.scene.id, pos: dragPosition(g, g.node, event) })
     if (g.type === "connect" && g.node) {
       const rect = event.currentTarget.getBoundingClientRect()
       link(g.node.scene.id)
@@ -1209,8 +1212,9 @@ function SceneGraph({
       if (g.type === "pan") cancel()
       return
     }
-    if (g.type === "move" && moving) {
-      remember(new Map(positions).set(moving.id, moving.pos))
+    if (g.type === "move" && g.node) {
+      // A release can arrive before React commits the last pointermove preview.
+      remember(new Map(positions).set(g.node.scene.id, dragPosition(g, g.node, event)))
       drag(undefined)
     } else if (g.type === "connect" && g.node) {
       const target = document

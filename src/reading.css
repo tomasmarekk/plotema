@@ -215,6 +215,16 @@
   }
 }
 
+@media screen and (max-width: 1120px) {
+  .read-bar > button > span {
+    display: none;
+  }
+}
+@media screen and (max-width: 450px) {
+  .read-bar > .read-steps > span {
+    display: none;
+  }
+}
 @media screen and (max-width: 740px) {
   .read-bar {
     padding-inline: 6px;

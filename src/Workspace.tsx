@@ -2385,10 +2385,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             project={project}
             trail={reading ?? undefined}
             close={() => read(undefined)}
-            jump={(id) => {
+            jump={(id, block) => {
               read(undefined)
               play(undefined)
-              go(id)
+              if (block) showPassage({ kind: "block", sceneId: id, targetId: block }, true)
+              else go(id)
             }}
           />
         )}

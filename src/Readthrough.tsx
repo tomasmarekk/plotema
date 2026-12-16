@@ -3,6 +3,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { Button, ComboBox, Input, Label, ListBox, Modal, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
+  AudioLines,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
   Search,
   X,
 } from "lucide-react"
+import { TableRead } from "./TableReader"
 import { PagePreview } from "./PagePreview"
 import { SubtitleExport } from "./SubtitleExport"
 import { call, download } from "./api"
@@ -30,7 +32,7 @@ interface Props {
   groupId?: string
   trail?: readonly string[]
   close: () => void
-  jump: (sceneId: string) => void
+  jump: (sceneId: string, block?: string) => void
 }
 
 function rangeLabel(start: number, count: number) {
@@ -166,6 +168,7 @@ export function Readthrough(props: Props) {
 function Reader({ project, trail, groupId, close, jump }: Props) {
   const t = useT()
   const mode = t(trail === undefined ? "outline" : "trace")
+  const [rehearsal, rehearse] = useState(false)
   const [preview, show] = useState(false)
   const [subtitles, caption] = useState(false)
   const [sidebar, toggle] = useState(() => innerWidth > 740)
@@ -276,6 +279,18 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
     }
   }
 
+  if (rehearsal && order.length)
+    return (
+      <TableRead
+        {...{ project, order, start, current, jump }}
+        visits={trail !== undefined}
+        back={(index) => {
+          select(index)
+          rehearse(false)
+          requestAnimationFrame(() => navigate(index))
+        }}
+      />
+    )
   if (preview && order.length)
     return (
       <PagePreview
@@ -334,6 +349,12 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                   <Pencil />
                   <span>{t("edit")}</span>
                 </Button>
+                {!busy && (
+                  <Button size="sm" variant="ghost" aria-label={t("trTitle")} onPress={() => rehearse(true)}>
+                    <AudioLines />
+                    <span>{t("trTitle")}</span>
+                  </Button>
+                )}
                 {!busy && (
                   <Button size="sm" variant="ghost" aria-label={t("spPages")} onPress={() => show(true)}>
                     <Printer />

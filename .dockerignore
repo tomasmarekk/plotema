@@ -435,6 +435,7 @@
 !src/Production.tsx
 !src/ProjectAccessDialog.tsx
 !src/ReadAudio.tsx
+!src/ReadSetup.tsx
 !src/Readthrough.tsx
 !src/ReconnectPaths.tsx
 !src/Recordings.tsx
@@ -493,6 +494,7 @@
 !src/SuggestionList.tsx
 !src/SuiteImport.tsx
 !src/TableOptions.tsx
+!src/TableReader.tsx
 !src/TableViews.tsx
 !src/TakeDesk.tsx
 !src/TakePlayer.tsx
@@ -733,6 +735,7 @@
 !src/suggestions.css
 !src/suiteImport.css
 !src/tabPages.ts
+!src/table-read.css
 !src/tableRead.ts
 !src/tableSound.ts
 !src/take-desk.css
@@ -754,6 +757,7 @@
 !src/usePassage.ts
 !src/useReviews.ts
 !src/useScriptPath.ts
+!src/useTableRead.ts
 !src/useTypewriter.ts
 !src/useViewSets.ts
 !src/useWorkspace.ts
@@ -955,6 +959,7 @@
 !tests/suggestionSync.spec.ts
 !tests/suggestions.spec.ts
 !tests/tabPages.test.mjs
+!tests/tableRead.spec.ts
 !tests/tableRead.test.mjs
 !tests/takePlayer.test.mjs
 !tests/team.spec.ts
@@ -971,6 +976,7 @@
 !tests/viewSets.test.mjs
 !tests/wav.spec.ts
 !tests/wav.test.mjs
+!tests/wave.ts
 !tests/wordReview.spec.ts
 !tests/wordReview.test.mjs
 !tests/workbookReview.spec.ts

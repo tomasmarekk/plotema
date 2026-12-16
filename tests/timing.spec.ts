@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page, type Locator } from "@playwright/test"
+import { wave } from "./wave"
 import { example } from "../src/example"
 import type { Asset, Project } from "../src/model"
 import { button, test, users } from "./accountServer"
@@ -41,30 +42,6 @@ async function shot(page: Page, name: string) {
 async function numeric(input: Locator, value: number) {
   await input.fill(String(value))
   await input.press("Tab")
-}
-function wave() {
-  const rate = 8000
-  const wav = Buffer.alloc(44 + rate * 2 * 3)
-  wav.write("RIFF", 0)
-  wav.writeUInt32LE(wav.length - 8, 4)
-  wav.write("WAVEfmt ", 8)
-  wav.writeUInt32LE(16, 16)
-  wav.writeUInt16LE(1, 20)
-  wav.writeUInt16LE(1, 22)
-  wav.writeUInt32LE(rate, 24)
-  wav.writeUInt32LE(rate * 2, 28)
-  wav.writeUInt16LE(2, 32)
-  wav.writeUInt16LE(16, 34)
-  wav.write("data", 36)
-  wav.writeUInt32LE(wav.length - 44, 40)
-  for (let i = 0; i < 3 * rate; i++) {
-    const t = i / rate
-    wav.writeInt16LE(
-      Math.round(600 * Math.sin(440 * Math.PI * t) * Math.sin(4 * Math.PI * t) * Math.exp(-t)),
-      44 + i * 2,
-    )
-  }
-  return wav.toString("base64")
 }
 test("time an interruption, bind a sound, check playback and reopen the saved cues", async ({
   page,

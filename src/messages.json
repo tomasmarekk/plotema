@@ -42460,6 +42460,50 @@
       "ja": "編集を始めると下書きの以降の訪問が置き換わります。保存済みテストは保持されます。",
       "ko": "경로를 편집하면 초안의 이후 방문이 교체됩니다. 저장된 테스트는 유지됩니다."
     },
+    "plCheck": {
+      "en": "Check exclusions",
+      "cs": "Prověřit vynechané položky",
+      "de": "Ausschlüsse prüfen",
+      "es": "Revisar exclusiones",
+      "fr": "Vérifier les exclusions",
+      "pt-BR": "Verificar exclusões",
+      "zh-CN": "检查排除项",
+      "ja": "除外条件を確認",
+      "ko": "제외 조건 확인"
+    },
+    "plStill": {
+      "en": "No path meets the requirements even without exclusions.",
+      "cs": "Ani bez vynechání položek nelze splnit všechny požadavky.",
+      "de": "Auch ohne Ausschlüsse erfüllt kein Pfad die Vorgaben.",
+      "es": "Ninguna ruta cumple los requisitos incluso sin exclusiones.",
+      "fr": "Même sans exclusions, aucun parcours ne remplit les conditions.",
+      "pt-BR": "Nenhum caminho atende aos requisitos mesmo sem exclusões.",
+      "zh-CN": "即使不排除任何项目，也没有满足条件的路径。",
+      "ja": "除外条件をすべて外しても経路が見つかりません。",
+      "ko": "제외 조건을 모두 해제해도 조건에 맞는 경로가 없습니다."
+    },
+    "plSolution": {
+      "en": "One playable path needs these exceptions",
+      "cs": "Pro jednu průchozí cestu stačí povolit tyto výjimky",
+      "de": "Ein spielbarer Pfad erfordert folgende Ausnahmen",
+      "es": "Una ruta jugable requiere estas excepciones",
+      "fr": "Un parcours jouable nécessite ces exceptions",
+      "pt-BR": "Um caminho jogável requer estas exceções",
+      "zh-CN": "有一条可行路径需要以下例外",
+      "ja": "次の例外を認めるとプレイ可能な経路があります",
+      "ko": "다음 예외를 허용하면 플레이 가능한 경로가 있습니다"
+    },
+    "plAllow": {
+      "en": "Allow in this plan",
+      "cs": "Povolit v tomto plánu",
+      "de": "Für diesen Plan zulassen",
+      "es": "Permitir en este plan",
+      "fr": "Autoriser dans ce plan",
+      "pt-BR": "Permitir neste plano",
+      "zh-CN": "在此计划中允许",
+      "ja": "この計画で許可",
+      "ko": "이 계획에서 허용"
+    },
     "plEmpty": {
       "en": "Add a stop or choose to continue to an ending.",
       "cs": "Přidejte zastávku nebo zvolte cestu k libovolnému konci.",

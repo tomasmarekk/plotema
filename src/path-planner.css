@@ -276,11 +276,42 @@
   color: var(--pl-ink);
 }
 .pl-problem {
+  max-height: 60%;
+  overflow: auto;
   display: grid;
   gap: 4px;
   padding: 14px 20px;
   background: color-mix(in srgb, var(--warning) 6%, transparent);
   border-bottom: var(--hair);
+}
+.pl-problem > .button,
+.pl-fix .button {
+  justify-self: start;
+  max-width: 100%;
+  min-height: 30px;
+  height: auto;
+  white-space: normal;
+  margin-top: 6px;
+  padding: 6px 12px;
+}
+.pl-fix {
+  border-top: var(--hair);
+  padding-top: 12px;
+  margin-top: 8px;
+}
+.pl-fix ul {
+  list-style: disc;
+  padding-inline-start: 18px;
+  margin-block: 8px 4px;
+}
+.pl-fix li {
+  margin-top: 5px;
+}
+.pl-fix small {
+  display: block;
+}
+.pl-problem > .pl-fix strong {
+  color: var(--foreground);
 }
 .pl-problem strong {
   color: var(--pl-warn);

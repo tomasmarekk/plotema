@@ -26,6 +26,7 @@ import { Icon, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { Lookup } from "./KnowledgeEditor"
 import {
+  crossedExclusions,
   extendPlan,
   markedVisits,
   moveStop,
@@ -106,6 +107,74 @@ function useAnswer(project: Project, prefix: ScriptPath | undefined, plan: Plan)
       retry((n) => n + 1)
     },
   }
+}
+
+function Exclusions({
+  project,
+  prefix,
+  plan,
+  byId,
+  apply,
+}: Pick<Props, "project" | "prefix"> & {
+  plan: Plan
+  byId: ReturnType<typeof options>["byId"]
+  apply: (plan: Plan) => void
+}) {
+  const t = useT()
+  const [inspect, check] = useState(false)
+  const relaxed = useMemo<Plan>(
+    () => (inspect ? { ...plan, avoid: [] } : { stops: [], avoid: [], ending: false }),
+    [inspect, plan],
+  )
+  const { answer, error, retry } = useAnswer(project, prefix, relaxed)
+  const exceptions = useMemo(
+    () =>
+      answer?.outcome === "found"
+        ? crossedExclusions(plan.avoid, extendPlan(project, prefix, answer, ""), prefix)
+        : [],
+    [project, prefix, answer, plan],
+  )
+  if (!inspect)
+    return (
+      <Button variant="secondary" size="sm" onPress={() => check(true)}>
+        {t("plCheck")}
+      </Button>
+    )
+  if (error)
+    return (
+      <div role="alert">
+        {failure(t, error)}{" "}
+        <Button size="sm" variant="secondary" onPress={retry}>
+          {t("retry")}
+        </Button>
+      </div>
+    )
+  if (!answer) return <Spinner size="sm" aria-label={t("loading")} />
+  if (answer.outcome !== "found")
+    return <p role="status">{t(answer.outcome === "limit" ? "plLimited" : "plStill")}</p>
+  return (
+    <section className="pl-fix" aria-live="polite">
+      <strong>{t("plSolution")}</strong>
+      <ul>
+        {exceptions.map((item) => {
+          const row = byId.get(stopKey(item))!
+          return (
+            <li key={row.id}>
+              <bdi>{row.label}</bdi>
+              {"choice" in item && <small dir="auto">{row.detail}</small>}
+            </li>
+          )
+        })}
+      </ul>
+      <Button
+        size="sm"
+        variant="secondary"
+        onPress={() => apply({ ...plan, avoid: plan.avoid.filter((item) => !exceptions.includes(item)) })}
+      >
+        {t("plAllow")}
+      </Button>
+    </section>
+  )
 }
 
 export default function PathPlanner({ project, target, prefix, replaces, close, preview, write }: Props) {
@@ -307,6 +376,12 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
                     {next < stops.length ? byId.get(stopKey(stops[next]))!.label : t("plEnding")}
                   </strong>
                   {partial && <small>{t("plPartial")}</small>}
+                  {next < stops.length && "choice" in stops[next] && (
+                    <small dir="auto">{byId.get(stopKey(stops[next]))!.detail}</small>
+                  )}
+                  {answer.outcome === "unreachable" && avoid.length > 0 && (
+                    <Exclusions {...{ project, prefix, plan, byId, apply: reset }} />
+                  )}
                 </div>
               )}
               {path && (

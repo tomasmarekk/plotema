@@ -1,6 +1,14 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { startingPlan, stopKey, stopValue, moveStop, extendPlan, markedVisits } from "../src/pathPlan.ts"
+import {
+  crossedExclusions,
+  startingPlan,
+  stopKey,
+  stopValue,
+  moveStop,
+  extendPlan,
+  markedVisits,
+} from "../src/pathPlan.ts"
 
 const project = {
   startSceneId: "square",
@@ -50,4 +58,28 @@ test("extending the draft reuses its overrides, leaves the earlier path alone an
   assert.deepEqual(next.route, { ...prefix.route, path: ["square", "square", "leave"] })
   assert.deepEqual(next.scenes, ["square", "square", "square", "end"])
   assert.deepEqual(extendPlan(project, undefined, answer, "Route").scenes, ["square", "square", "end"])
+})
+
+test("exceptions cover only new decisions and arrivals on the working solution", () => {
+  const prefix = {
+    name: "Start",
+    scenes: ["desk", "square"],
+    route: { path: ["buy"], start: "", initial: [], initialValues: {} },
+  }
+  const path = extendPlan(
+    project,
+    prefix,
+    { outcome: "found", path: ["square", "leave"], steps: [2], states: 3 },
+    "Next",
+  )
+  const avoid = [
+    { scene: "desk" },
+    { choice: "buy" },
+    { scene: "square" },
+    { choice: "leave" },
+    { choice: "other" },
+  ]
+  assert.deepEqual(crossedExclusions(avoid, path, prefix), [avoid[2], avoid[3]])
+  assert.deepEqual(crossedExclusions(avoid, prefix, prefix), [])
+  assert.deepEqual(crossedExclusions(avoid, path), avoid.slice(0, 4))
 })

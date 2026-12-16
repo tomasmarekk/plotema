@@ -479,3 +479,29 @@ test("planning with a single reachable stop lets the author replay it without mo
   await expect(page.locator(".scene-title")).toHaveText("Lobby")
   expect(await current()).toEqual(saved)
 })
+
+test("planning checks the proposed exceptions without silently discarding other exclusions", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, current } = await enter(page)
+  const plan = await planPath(page)
+  await stopAt(page, "Board now")
+  await stopAt(page, "Wait", true)
+  await stopAt(page, "Ticket office", true)
+  await button(plan, "Check exclusions").click()
+  await expect(plan.locator(".pl-fix li")).toHaveText(["03 · Ticket office"])
+  await expect(plan.locator(".pl-requirement")).toHaveCount(3)
+  await expect(button(plan, "Edit path in script")).toBeDisabled()
+  await button(plan, "Allow in this plan").click()
+  await expect(plan).toContainText("Shortest playable path")
+  await expect(plan.locator(".pl-requirement strong")).toHaveText(["Board now", "Wait"])
+  await expect(plan.locator(".pl-node")).toHaveCount(4)
+  await stopAt(page, "Board now")
+  await button(plan, "Check exclusions").click()
+  await expect(plan).toContainText("No path meets the requirements even without exclusions.")
+  await expect(button(plan, "Allow in this plan")).toHaveCount(0)
+  await button(plan, "Cancel").click()
+  expect(await current()).toEqual(saved)
+})

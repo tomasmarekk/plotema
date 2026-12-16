@@ -52,3 +52,12 @@ export function markedVisits(steps: number[]) {
   })
   return map
 }
+
+// Only relax exclusions crossed by one actual solution. A repeated scene
+// counts again, but the history already played before planning never does.
+export function crossedExclusions(avoid: Stop[], path: ScriptPath, prefix?: ScriptPath) {
+  const first = prefix?.scenes.length ?? 0
+  const scenes = new Set(path.scenes.slice(first))
+  const choices = new Set(path.route.path.slice(prefix?.route.path.length ?? 0))
+  return avoid.filter((item) => ("scene" in item ? scenes.has(item.scene) : choices.has(item.choice)))
+}

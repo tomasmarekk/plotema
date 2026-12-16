@@ -162,6 +162,7 @@
 !crates/core/src/spreadsheet.rs
 !crates/core/src/storage.rs
 !crates/core/src/story_tests.rs
+!crates/core/src/story_tests/import.rs
 !crates/core/src/storyboard.rs
 !crates/core/src/storyboard/report.rs
 !crates/core/src/timing.rs

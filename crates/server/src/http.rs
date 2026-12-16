@@ -64,6 +64,10 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
             "/api/call",
             post(call).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
+        .route(
+            "/api/test-import",
+            post(import_suite).layer(DefaultBodyLimit::max(33 * 1024 * 1024)),
+        )
         .route_layer(middleware::from_fn_with_state(
             workspace.clone(),
             authenticate,
@@ -287,6 +291,28 @@ struct Call {
     payload: Value,
     #[serde(default)]
     username: Value,
+}
+
+// The original suite must reach the validator verbatim, including duplicate
+// keys. Escaping 16 MiB of UTF-8 JSON inside a JSON string can double its size.
+async fn import_suite(
+    app: State<App>,
+    headers: HeaderMap,
+    input: Result<Json<Call>, JsonRejection>,
+) -> Response {
+    if let Ok(Json(body)) = &input
+        && !matches!(
+            body.action.as_str(),
+            "storyTestImportPreview" | "storyTestImport"
+        )
+    {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid",
+            "Expected a story test import",
+        );
+    }
+    call(app, headers, input).await
 }
 
 async fn call(

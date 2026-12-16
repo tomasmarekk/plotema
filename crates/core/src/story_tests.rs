@@ -1,5 +1,7 @@
 //! Project-level regression cases. Only explicit captures replace expectations.
 //! Both the project head and each edited case must still match the caller's view.
+mod import;
+
 use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid, NotFound},
@@ -27,6 +29,8 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestDelete"
             | "storyTestRun"
             | "storyTestExport"
+            | "storyTestImportPreview"
+            | "storyTestImport"
             | "storyTestSuggest"
             | "castPresence"
     )
@@ -46,6 +50,13 @@ pub(super) fn init(db: &Connection) -> Result<()> {
             observations INTEGER NOT NULL,
             PRIMARY KEY(project_id,test_id),
             FOREIGN KEY(project_id,revision) REFERENCES revisions(id,revision)
+        );
+        CREATE TABLE IF NOT EXISTS story_test_sources (
+            project_id TEXT NOT NULL,
+            test_id TEXT NOT NULL,
+            source_revision INTEGER NOT NULL CHECK(source_revision > 0),
+            PRIMARY KEY(project_id,test_id),
+            FOREIGN KEY(project_id,test_id) REFERENCES story_tests(project_id,test_id) ON DELETE CASCADE
         );",
     )?;
     Ok(())
@@ -73,6 +84,7 @@ struct Entry {
 
 struct Case {
     entry: Entry,
+    source_revision: Option<i64>,
     version: i64,
     author: String,
     notes: String,
@@ -81,11 +93,15 @@ struct Case {
 impl Case {
     fn summary(&self) -> Value {
         let e = &self.entry;
-        json!({
+        let mut summary = json!({
             "testId":e.test_id, "version":self.version, "name":e.name, "notes":self.notes,
             "author":self.author, "revision":e.revision, "route":e.baseline.route(),
             "scenes":e.baseline.scenes(), "status":e.baseline.status()
-        })
+        });
+        if let Some(revision) = self.source_revision {
+            summary["sourceRevision"] = json!(revision);
+        }
+        summary
     }
 }
 
@@ -199,6 +215,13 @@ fn write(db: &Connection, id: &str, case: Case) -> Result<Value> {
         observed as usize + baseline.observations(),
         bytes as usize + encoded.len(),
     )?;
+    persist(db, id, &case, &encoded)?;
+    Ok(case.summary())
+}
+
+fn persist(db: &Connection, id: &str, case: &Case, encoded: &str) -> Result<()> {
+    let entry = &case.entry;
+    let baseline = &entry.baseline;
     let changed = db.execute(
         "INSERT INTO story_tests(project_id,test_id,revision,version,author,notes,entry,steps,observations)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
@@ -215,7 +238,19 @@ fn write(db: &Connection, id: &str, case: Case) -> Result<Value> {
     if changed != 1 {
         return Err(Conflict);
     }
-    Ok(case.summary())
+    if let Some(source) = case.source_revision {
+        db.execute(
+            "INSERT INTO story_test_sources(project_id,test_id,source_revision) VALUES (?1,?2,?3)
+             ON CONFLICT(project_id,test_id) DO UPDATE SET source_revision=excluded.source_revision",
+            params![id, entry.test_id, source],
+        )?;
+    } else if case.version > 1 {
+        db.execute(
+            "DELETE FROM story_test_sources WHERE project_id=?1 AND test_id=?2",
+            params![id, entry.test_id],
+        )?;
+    }
+    Ok(())
 }
 
 fn row(row: &rusqlite::Row<'_>) -> Result<Case> {
@@ -229,14 +264,16 @@ fn row(row: &rusqlite::Row<'_>) -> Result<Case> {
     entry.baseline.validate().map_err(|_| Corrupt)?;
     Ok(Case {
         entry,
+        source_revision: row.get(6)?,
         version: row.get(2)?,
         author: row.get(3)?,
         notes: row.get(4)?,
     })
 }
 
-const CASES: &str =
-    "SELECT test_id,revision,version,author,notes,entry FROM story_tests WHERE project_id=?1";
+const CASES: &str = "SELECT test_id,revision,version,author,notes,entry,
+    (SELECT source_revision FROM story_test_sources s WHERE s.project_id=t.project_id AND s.test_id=t.test_id)
+    FROM story_tests t WHERE project_id=?1";
 
 fn list(db: &Connection, id: &str) -> Result<Value> {
     let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY rowid DESC"))?;
@@ -321,6 +358,9 @@ impl Store {
                 )
             }
             "storyTestList" if fields.is_empty() => list(db, &id),
+            "storyTestImportPreview" | "storyTestImport" => {
+                import::transfer(db, &snapshot()?, action, payload, caller)
+            }
             "storyTestSave" => {
                 let Save { name, notes, route } = named(payload)?;
                 let (name, notes) = metadata(name, notes)?;
@@ -336,6 +376,7 @@ impl Store {
                     &id,
                     Case {
                         entry,
+                        source_revision: None,
                         version: 1,
                         author: author(caller),
                         notes,
@@ -356,6 +397,7 @@ impl Store {
                     case.entry.baseline =
                         regression::capture(&snapshot()?, case.entry.baseline.route().clone())?;
                     case.entry.revision = revision;
+                    case.source_revision = None;
                     case.author = author(caller);
                 }
                 case.version += 1;
@@ -456,10 +498,15 @@ pub fn run_story_tests(project: Value, suite: Value) -> Result<Value> {
     let project: Project = parse(project)?;
     project.validate()?;
     let suite: Suite = named(suite)?;
-    if suite.format != FORMAT
-        || suite.project_id != project.id
-        || suite.revision < 1
-        || !(1..=MAX_CASES).contains(&suite.tests.len())
+    if suite.project_id != project.id {
+        return Err(Invalid("Expected a story test suite for this project"));
+    }
+    check_suite(&suite)?;
+    run(&project, &suite.tests, true)
+}
+
+fn check_suite(suite: &Suite) -> Result<()> {
+    if suite.format != FORMAT || suite.revision < 1 || !(1..=MAX_CASES).contains(&suite.tests.len())
     {
         return Err(Invalid("Expected a story test suite for this project"));
     }
@@ -477,5 +524,5 @@ pub fn run_story_tests(project: Value, suite: Value) -> Result<Value> {
         bytes += serde_json::to_vec(entry).map_err(|_| Corrupt)?.len();
         check_budget(suite.tests.len(), steps, observed, bytes)?;
     }
-    run(&project, &suite.tests, true)
+    Ok(())
 }

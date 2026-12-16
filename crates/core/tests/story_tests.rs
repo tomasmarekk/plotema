@@ -407,12 +407,14 @@ fn users() -> [Account; 5] {
         display_name: format!("Script {username}"),
     })
 }
-fn operations(case: &Value) -> [(&'static str, Value); 7] {
+fn operations(case: &Value) -> [(&'static str, Value); 9] {
     [
         ("storyTestList", head(1)),
         ("storyTestSave", create()),
         ("storyTestRun", select(1, case)),
         ("storyTestExport", select(1, case)),
+        ("storyTestImportPreview", head(1)),
+        ("storyTestImport", head(1)),
         ("storyTestUpdate", edit(1, case, true)),
         ("storyTestDelete", remove(1, case)),
         (
@@ -805,5 +807,246 @@ fn test_cli_replays_editable_portable_and_stdin_snapshots_and_distinguishes_inva
     assert_eq!(cli().arg(&file).output().unwrap().status.code(), Some(2));
     for arg in ["--version", "--help"] {
         assert!(cli().arg(arg).output().unwrap().status.success());
+    }
+}
+
+fn incoming() -> Value {
+    let mut src = Store::open(":memory:").unwrap();
+    let mut p = setup(&mut src);
+    p["title"] = json!("The passenger");
+    src.call("save", json!({"project":p})).unwrap();
+    let mut input = create();
+    input["revision"] = json!(2);
+    let first = src.call("storyTestSave", input.clone()).unwrap();
+    input["route"]["path"] = json!([]);
+    input["name"] = json!("Wait on the platform");
+    let other = src.call("storyTestSave", input).unwrap();
+    let out = src
+        .call(
+            "storyTestExport",
+            json!({"id":"p","revision":2,"tests":[key(&first),key(&other)]}),
+        )
+        .unwrap();
+    serde_json::from_str(out.as_str().unwrap()).unwrap()
+}
+
+fn preview(db: &mut Store, suite: &Value) -> Value {
+    db.call(
+        "storyTestImportPreview",
+        json!({"id":"p","revision":1,"text":suite.to_string()}),
+    )
+    .unwrap()
+}
+fn import_request(suite: &Value, report: &Value, picks: &[usize]) -> Value {
+    let picks = picks
+        .iter()
+        .map(|&i| suite["tests"][i]["testId"].clone())
+        .collect::<Vec<_>>();
+    json!({"id":"p","revision":1,"text":suite.to_string(),"stamp":report["stamp"],"picks":picks,"allowCopy":false})
+}
+
+#[test]
+fn import_retains_foreign_expectations_across_a_rewrite_until_recapture() {
+    let mut suite = incoming();
+    suite["projectId"] = json!("old");
+    let mut p = project("p");
+    p["scenes"][0]["choices"][0]["effect"] = json!("changed");
+    let mut db = Store::open(":memory:").unwrap();
+    let saved = db.call("save", json!({"project":p})).unwrap();
+    let local = db.call("storyTestSave", create()).unwrap();
+    let report = preview(&mut db, &suite);
+    assert_eq!(report["foreign"], true);
+    assert_eq!(report["rows"][0]["result"]["passed"], false);
+    assert_eq!(report["rows"][1]["result"]["passed"], true);
+    assert_eq!(report["rows"][0]["target"], "Morning departure (2)");
+    assert_eq!(report["remaining"]["count"], 127);
+    assert_eq!(db.call("storyTestList", head(1)).unwrap(), json!([local]));
+    let mut apply = import_request(&suite, &report, &[0]);
+    assert_eq!(
+        db.call("storyTestImport", apply.clone())
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    apply["allowCopy"] = json!(true);
+    let imported = db.call("storyTestImport", apply.clone()).unwrap();
+    assert_eq!(imported["tests"].as_array().unwrap().len(), 2);
+    assert_eq!(imported["tests"][1], local);
+    let added = &imported["tests"][0];
+    assert_ne!(added["testId"], suite["tests"][0]["testId"]);
+    assert_eq!(added["name"], "Morning departure (2)");
+    assert_eq!(added["revision"], 1);
+    assert_eq!(added["sourceRevision"], 2);
+    assert_eq!(added["author"], "Desktop");
+    assert_eq!(added["notes"], "");
+    assert_eq!(imported["run"]["results"][0]["passed"], false);
+    assert_eq!(imported["run"]["results"][0]["testId"], added["testId"]);
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), saved);
+    assert_eq!(
+        db.call("storyTestImport", apply).unwrap_err().code(),
+        "conflict"
+    );
+    let duplicate = preview(&mut db, &suite);
+    assert_eq!(duplicate["rows"][0]["duplicate"], added["name"]);
+    assert!(duplicate["rows"][1]["duplicate"].is_null());
+    let portable = export(&mut db, 1, added);
+    assert_eq!(
+        portable["tests"][0]["baseline"],
+        suite["tests"][0]["baseline"]
+    );
+    assert!(portable["tests"][0].get("sourceRevision").is_none());
+    assert_eq!(run_story_tests(saved, portable).unwrap()["failed"], 1);
+    let renamed = db.call("storyTestUpdate", edit(1, added, false)).unwrap();
+    assert_eq!(renamed["sourceRevision"], 2);
+    assert_eq!(preview(&mut db, &suite)["rows"][0]["duplicate"], "New name");
+    let updated = db.call("storyTestUpdate", edit(1, &renamed, true)).unwrap();
+    assert!(updated.get("sourceRevision").is_none());
+    assert_eq!(
+        db.call("storyTestRun", select(1, &updated)).unwrap()["results"][0]["passed"],
+        true
+    );
+}
+
+#[test]
+fn reject_obsolete_imports_and_duplicate_or_unrelated_rows_before_any_write() {
+    let mut suite = incoming();
+    let mut db = Store::open(":memory:").unwrap();
+    setup(&mut db);
+    let report = preview(&mut db, &suite);
+    let mut apply = import_request(&suite, &report, &[0, 1]);
+    let mut changed = suite.clone();
+    changed["tests"][1]["name"] = json!("Altered");
+    apply["text"] = json!(changed.to_string());
+    assert_eq!(
+        db.call("storyTestImport", apply).unwrap_err().code(),
+        "conflict"
+    );
+    for picks in [&[][..], &[0, 0][..]] {
+        assert_eq!(
+            db.call("storyTestImport", import_request(&suite, &report, picks))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    let mut repeated = suite["tests"][0].clone();
+    repeated["testId"] = json!("another");
+    suite["tests"].as_array_mut().unwrap().push(repeated);
+    let report = preview(&mut db, &suite);
+    assert_eq!(report["rows"][2]["repeat"], "Morning departure");
+    assert_eq!(
+        db.call("storyTestImport", import_request(&suite, &report, &[1, 2]))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    let mut unknown = import_request(&suite, &report, &[0, 1]);
+    unknown["picks"][1] = json!("gone");
+    assert_eq!(
+        db.call("storyTestImport", unknown).unwrap_err().code(),
+        "invalid"
+    );
+    let mut unrelated = suite.clone();
+    unrelated["projectId"] = json!("elsewhere");
+    unrelated["tests"][1]["baseline"]["frames"][0]["sceneId"] = json!("another_scene");
+    let remote = preview(&mut db, &unrelated);
+    assert_eq!(remote["rows"][1]["disconnected"], true);
+    let mut bad = import_request(&unrelated, &remote, &[0, 1]);
+    bad["allowCopy"] = json!(true);
+    assert_eq!(
+        db.call("storyTestImport", bad).unwrap_err().code(),
+        "invalid"
+    );
+    assert_eq!(db.call("storyTestList", head(1)).unwrap(), json!([]));
+    let local = db.call("storyTestSave", create()).unwrap();
+    assert_eq!(
+        db.call("storyTestImport", import_request(&suite, &report, &[1]))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let report = preview(&mut db, &suite);
+    assert_eq!(report["rows"][0]["duplicate"], local["name"]);
+    assert_eq!(
+        db.call("storyTestImport", import_request(&suite, &report, &[1, 0]))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    db.call("storyTestUpdate", edit(1, &local, false)).unwrap();
+    assert_eq!(
+        db.call("storyTestImport", import_request(&suite, &report, &[1]))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn import_preserves_atomicity_when_the_second_insert_fails_and_keeps_source_after_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("import.db");
+    let suite = incoming();
+    let mut db = Store::open(&path).unwrap();
+    setup(&mut db);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    let apply = import_request(&suite, &preview(&mut db, &suite), &[0, 1]);
+    sql.execute_batch("CREATE TRIGGER stop_batch BEFORE INSERT ON story_tests WHEN (SELECT count(*) FROM story_tests)=1 BEGIN SELECT RAISE(ABORT,'interrupted'); END;").unwrap();
+    assert!(db.call("storyTestImport", apply.clone()).is_err());
+    let sources = || {
+        sql.query_row("SELECT count(*) FROM story_test_sources", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(sources(), 0);
+    assert_eq!(db.call("storyTestList", head(1)).unwrap(), json!([]));
+    sql.execute_batch("DROP TRIGGER stop_batch").unwrap();
+    let saved = db.call("storyTestImport", apply).unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    let rows = db.call("storyTestList", head(1)).unwrap();
+    assert_eq!(rows, saved["tests"]);
+    assert_eq!(sources(), 2);
+    for row in rows.as_array().unwrap() {
+        assert_eq!(row["sourceRevision"], 2);
+        db.call("storyTestDelete", remove(1, row)).unwrap();
+    }
+    assert_eq!(sources(), 0);
+}
+
+#[test]
+fn original_suite_bytes_must_be_named_and_unambiguous() {
+    let mut db = Store::open(":memory:").unwrap();
+    setup(&mut db);
+    let suite = incoming().to_string();
+    let check = |db: &mut Store, s: String| {
+        db.call(
+            "storyTestImportPreview",
+            json!({"id":"p","revision":1,"text":s}),
+        )
+    };
+    check(&mut db, format!("\u{feff}{suite}")).unwrap();
+    for invalid in [
+        suite.replacen(
+            r#""projectId":"p""#,
+            r#""projectId":"old","projectId":"p""#,
+            1,
+        ),
+        suite.replacen(
+            r#""initialValues":{}"#,
+            r#""initialValues":{"x":1,"x":1}"#,
+            1,
+        ),
+        suite.replacen(
+            r#""initialValues":{}"#,
+            r#""initialValues":{},"notes":"forged""#,
+            1,
+        ),
+        format!("[{suite}]"),
+        " ".repeat(16 * 1024 * 1024 + 1),
+    ] {
+        assert_ne!(invalid, suite);
+        assert_eq!(check(&mut db, invalid).unwrap_err().code(), "invalid");
     }
 }

@@ -30,6 +30,7 @@ const SUITE_OBSERVATIONS: usize = 1_000_000;
 pub(crate) struct Route {
     pub(crate) start: String,
     pub(crate) initial: Vec<String>,
+    #[serde(deserialize_with = "values")]
     pub(crate) initial_values: BTreeMap<String, i32>,
     pub(crate) path: Vec<String>,
 }
@@ -59,10 +60,43 @@ struct Observed {
 struct Frame {
     scene_id: String,
     menu: usize,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "values",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     values: BTreeMap<String, i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     flag: Option<String>,
+}
+
+// Struct fields already reject duplicate names. Recorded variable maps must
+// also be unambiguous when reading an external suite directly from JSON.
+fn values<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<BTreeMap<String, i32>, D::Error> {
+    struct Variables;
+    impl<'de> serde::de::Visitor<'de> for Variables {
+        type Value = BTreeMap<String, i32>;
+
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str("distinct variable IDs and values")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> std::result::Result<Self::Value, M::Error> {
+            let mut values = BTreeMap::new();
+            while let Some((id, value)) = map.next_entry()? {
+                if values.insert(id, value).is_some() {
+                    return Err(serde::de::Error::custom("Repeated variable ID"));
+                }
+            }
+            Ok(values)
+        }
+    }
+    input.deserialize_map(Variables)
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]

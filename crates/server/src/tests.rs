@@ -362,6 +362,92 @@ async fn sign_in_save_conflict_and_revoke() {
 }
 
 #[tokio::test]
+async fn suite_upload_has_its_own_body_limit_and_rechecks_project_access() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (writer, _) = sign_in(&server, "", "Writer", PASSWORD).await;
+    let (reader, _) = sign_in(&server, "", "reader", OTHER_PASSWORD).await;
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    send(&server, edit("save", script()), StatusCode::OK).await;
+    send(&server,edit("updateProjectAccess",json!({
+        "id":"a","version":1,"owner":"Writer","members":[{"username":"reader","access":"reviewer"}]
+    })), StatusCode::OK).await;
+    let endpoint = "/api/test-import";
+    let preview = "storyTestImportPreview";
+    let apply = "storyTestImport";
+    let request = |cookie: &str, user: &str, action: &str, payload: Value| {
+        post(
+            endpoint,
+            cookie,
+            json!({"action":action,"username":user,"payload":payload}),
+        )
+    };
+    let empty = json!({"id":"a","revision":1});
+    send(
+        &server,
+        request("", "Writer", preview, empty.clone()),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    send(
+        &server,
+        request(&writer, "reader", preview, empty.clone()),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    send(
+        &server,
+        request(&writer, "Writer", "storyTestList", empty.clone()),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    for action in [preview, apply] {
+        send(
+            &server,
+            request(&reader, "reader", action, empty.clone()),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+    let suite = json!({"format":"plotema-tests-1","projectId":"a","revision":1,"tests":[{
+        "testId":"one","name":"Waiting","revision":1,"baseline":{
+            "route":{"start":"","initial":[],"initialValues":{},"path":[]},
+            "frames":[{"sceneId":"s1","menu":0}],"menus":[{"available":[],"blocked":[]}]}
+    }]});
+    let mut payload =
+        json!({"id":"a","revision":1,"text":format!("{}{suite}", "\t".repeat(8*1024*1024))});
+    send(
+        &server,
+        edit(preview, payload.clone()),
+        StatusCode::PAYLOAD_TOO_LARGE,
+    )
+    .await;
+    let plan = read(
+        send(
+            &server,
+            request(&writer, "Writer", preview, payload.clone()),
+            StatusCode::OK,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(plan["rows"][0]["result"]["passed"], true);
+    payload["stamp"] = plan["stamp"].clone();
+    payload["picks"] = json!(["one"]);
+    payload["allowCopy"] = json!(false);
+    let done = read(
+        send(
+            &server,
+            request(&writer, "Writer", apply, payload),
+            StatusCode::OK,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(done["tests"][0]["author"], "Vera");
+}
+
+#[tokio::test]
 async fn paste_rechecks_access_and_head_over_http() {
     let tmp = tempfile::tempdir().unwrap();
     let server = managed(tmp.path());

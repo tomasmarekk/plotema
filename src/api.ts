@@ -31,7 +31,7 @@ async function request<T>(path: string, data?: unknown): Promise<T> {
   )
   const value = await response.json()
   if (!response.ok) {
-    if (response.status === 401 && (path === "call" || path === "logout"))
+    if (response.status === 401 && (path === "call" || path === "test-import" || path === "logout"))
       window.dispatchEvent(new Event("expired"))
     throw value
   }
@@ -43,9 +43,10 @@ export const login = (password: string, username?: string) =>
   request<Session>("login", { password, username })
 export const logout = () => request<Session>("logout", { username: actor })
 export function call<T>(action: string, payload: unknown = {}): Promise<T> {
+  const path = action === "storyTestImportPreview" || action === "storyTestImport" ? "test-import" : "call"
   return desktop
     ? invoke<T>("call", { action, payload })
-    : request<T>("call", { action, payload, username: actor })
+    : request<T>(path, { action, payload, username: actor })
 }
 
 export async function download(

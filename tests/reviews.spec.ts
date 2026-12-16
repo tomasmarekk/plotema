@@ -52,15 +52,19 @@ test("follow a quoted comment through edits, split, deletion, reattachment and r
   await reply.press("Control+Enter")
   await expect(panel.locator(".note-message")).toHaveCount(2)
   await expect(page.locator("footer")).toContainText("Revision 1")
-  await button(panel, "Show in script").click()
-  const selection = () =>
-    line.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))
-  expect(await selection()).toBe("Meridian")
+  const showQuote = async () => {
+    await button(panel, "Show in script").click()
+    // The editor restores the range on the next animation frame.
+    await expect(line).toBeFocused()
+    const selection = () =>
+      line.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))
+    await expect.poll(selection).toBe("Meridian")
+  }
+  await showQuote()
   await shot("comments")
   await line.fill("North Point, Meridian calling. Can you see us now?")
   await expect(panel).toContainText("Text changed")
-  await button(panel, "Show in script").click()
-  expect(await selection()).toBe("Meridian")
+  await showQuote()
   await button(panel, "Back").click()
   await button(panel, "Filter").click()
   await menu("Edited").click()

@@ -1,6 +1,7 @@
 //! Shared command boundary for native and browser clients.
 mod access;
 mod alternates;
+mod asset_links;
 mod assets;
 pub mod backup;
 mod bible;
@@ -461,6 +462,7 @@ impl Store {
             "dialogueWorkload" | "workloadWorkbook" => self.workload(action, payload),
             "paginate" => Ok(json!(pagination::paginate(parse(payload)?)?)),
             "screenplayPdf" => pdf::export(payload).map(Value::String),
+            "assetLinks" => asset_links::apply(parse(payload)?),
             "sceneTiming" => timing::preview(parse(payload)?),
             "chronology" => chronology::analyze(parse(payload)?),
             "arcPaths" => graph::arc_paths::analyze(parse(payload)?),

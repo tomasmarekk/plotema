@@ -215,6 +215,170 @@ fn project() -> Value {
     })
 }
 
+fn library() -> Value {
+    let mut p = project();
+    let assets = p["assets"].as_array_mut().unwrap();
+    for (id, mime) in [
+        ("final", "image/webp"),
+        ("sky", "image/jpeg"),
+        ("sound", "audio/wav"),
+        ("voice", "audio/ogg"),
+    ] {
+        assets.push(json!({"id":id,"mime":mime,"name":id,"hash":format!("{:064x}", assets.len()),"bytes":128,"description":""}));
+    }
+    p["floors"] = json!([{"id":"tower","locationId":"bridge","name":"Roof","assetId":"photo"}]);
+    p["world"] = json!({"templates":[{"id":"prop","name":"Prop","color":"#889977","fields":[]}],
+        "entries":[{"id":"key","name":"Key","templateId":"prop","aliases":"","description":"",
+            "tags":"","values":{},"assetIds":["final","photo"],"links":[],"status":"draft"}]});
+    p["worldTracks"] = json!([{"id":"stage","title":"Custody","entryId":"key","initial":"lost","notes":"",
+        "states":[{"id":"lost","label":"Lost","assetId":"photo"},{"id":"found","label":"Found","assetId":"photo"}],"events":[]}]);
+    p["scenes"][0]["assetIds"] = json!(["photo", "sky", "final"]);
+    p["scenes"][0]["shots"] = json!([{"id":"open","title":"","framing":"","movement":"","lens":"","setup":"","minutes":0,
+        "notes":"","castIds":[],"panels":[{"id":"a","action":"","durationMs":500,"imageId":"photo"}]}]);
+    p["scenes"][0]["blocks"]=json!(["call","reply"].map(|id|
+        json!({"id":id,"kind":"action","text":"The bell rings.","speaker":"","timing":{"audioId":"sound","gapMs":50,"offsetMs":317,"durationMs":1050}})));
+    p
+}
+
+#[test]
+fn relinking_scopes_each_use_preserves_order_and_keeps_all_original_files() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = library();
+    let mut expected = p.clone();
+    expected["characters"][0]["profile"]["portrait"] = json!("final");
+    expected["characters"][0]["profile"]["assetIds"] = json!(["final"]);
+    expected["locations"][0]["mapId"] = json!("final");
+    expected["floors"][0]["assetId"] = json!("final");
+    expected["scenes"][0]["assetIds"] = json!(["final", "sky"]);
+    expected["scenes"][0]["shots"][0]["panels"][0]["imageId"] = json!("final");
+    expected["world"]["entries"][0]["assetIds"] = json!(["final"]);
+    expected["worldTracks"][0]["states"][1]["assetId"] = json!("final");
+    let changed=store.call("assetLinks",json!({"project":p,"source":"photo","target":"final","links":[
+        {"kind":"character","id":"a"},{"kind":"location","id":"bridge"},{"kind":"floor","id":"tower"},
+        {"kind":"scene","id":"s"},{"kind":"panel","owner":"s","id":"a"},{"kind":"entry","id":"key"},
+        {"kind":"state","owner":"stage","id":"found"}]})).unwrap();
+    assert_eq!(changed, expected);
+    expected["scenes"][0]["blocks"][1]["timing"]["audioId"] = json!("voice");
+    assert_eq!(
+        store
+            .call(
+                "assetLinks",
+                json!({"project":changed,"source":"sound","target":"voice","links":[
+        {"kind":"cue","id":"reply","owner":"s"}]})
+            )
+            .unwrap(),
+        expected
+    );
+    assert_eq!(store.call("list", json!({})).unwrap(), json!([]));
+}
+
+#[test]
+fn adding_to_many_galleries_keeps_existing_portraits_maps_and_orders() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = library();
+    p["characters"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("profile");
+    let mut expected = p.clone();
+    expected["characters"][1]["profile"] = json!({"assetIds":["sound"]});
+    expected["characters"][0]["profile"]["assetIds"] = json!(["photo", "sound"]);
+    expected["locations"][0]["assetIds"] = json!(["sound"]);
+    expected["world"]["entries"][0]["assetIds"] = json!(["final", "photo", "sound"]);
+    expected["scenes"][0]["assetIds"] = json!(["photo", "sky", "final", "sound"]);
+    let request = json!({"project":p,"target":"sound","links":[
+        {"kind":"character","id":"a"},{"kind":"character","id":"b"},{"kind":"scene","id":"s"},
+        {"kind":"location","id":"bridge"},{"kind":"entry","id":"key"}]});
+    assert_eq!(store.call("assetLinks", request.clone()).unwrap(), expected);
+    let mut repeated = request;
+    repeated["project"] = expected;
+    assert!(store.call("assetLinks", repeated).is_err());
+}
+
+#[test]
+fn invalid_stale_duplicate_and_wrong_owner_requests_fail_as_a_whole() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = library();
+    let link = json!({"kind":"scene","id":"s"});
+    for last in [
+        link.clone(),
+        json!({"kind":"character","id":"b"}),
+        json!({"kind":"scene","id":"missing"}),
+        json!({"kind":"panel","owner":"other","id":"a"}),
+        json!({"kind":"entry","id":"key","owner":"s"}),
+        json!({"kind":"cue","owner":"s","id":"reply"}),
+        json!({"kind":"floor","id":"tower","extra":true}),
+    ] {
+        let request = json!({"project":p,"source":"photo","target":"final","links":[link,last]});
+        assert_eq!(
+            store.call("assetLinks", request).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    for target in ["missing", "sound", "photo"] {
+        assert!(
+            store
+                .call(
+                    "assetLinks",
+                    json!({"project":p,"source":"photo","target":target,"links":[link]})
+                )
+                .is_err()
+        );
+    }
+    for links in [
+        json!([]),
+        json!([{"kind":"floor","id":"tower"}]),
+        json!([{"kind":"panel","id":"a","owner":"s"}]),
+    ] {
+        assert!(
+            store
+                .call(
+                    "assetLinks",
+                    json!({"project":p,"target":"sky","links":links})
+                )
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn relinking_is_an_editor_draft_operation_and_does_not_commit() {
+    use plotema_core::{Account, Role};
+    let mut store = Store::open(":memory:").unwrap();
+    store.enable_project_access().unwrap();
+    let accounts = [("owner", Role::Admin), ("guest", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [owner, guest] = &accounts;
+    let mut p = project();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        store.managed_call(actor, &accounts, action, payload)
+    };
+    call(
+        owner,
+        "putAsset",
+        json!({"mime":"image/png","base64":PIXEL}),
+    )
+    .unwrap();
+    p = call(owner, "save", json!({"project":p})).unwrap();
+    let request = json!({"project":p,"target":"photo","links":[{"kind":"character","id":"b"}]});
+    let grant = |version, access| json!({"version":version,"id":"p","owner":"owner","members":[{"username":"guest","access":access}]});
+    call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let result = call(guest, "assetLinks", request.clone()).unwrap();
+    assert_eq!(
+        result["characters"][1]["profile"]["assetIds"],
+        json!(["photo"])
+    );
+    assert_eq!(call(owner, "get", json!({"id":"p"})).unwrap(), p);
+    call(owner, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    assert_eq!(
+        call(guest, "assetLinks", request).unwrap_err().code(),
+        "forbidden"
+    );
+}
+
 #[test]
 fn media_deduplicates_between_connections_and_survives_reopen() {
     let temp = tempfile::tempdir().unwrap();

@@ -15,6 +15,7 @@
 !crates/core/src/alternates/apply.rs
 !crates/core/src/alternates/library.rs
 !crates/core/src/alternates/read.rs
+!crates/core/src/asset_links.rs
 !crates/core/src/assets.rs
 !crates/core/src/backup.rs
 !crates/core/src/bible.rs

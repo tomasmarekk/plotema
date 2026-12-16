@@ -119,6 +119,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `localizationCheck` | `project`, `locale`, optional `units`, `maxDialogue`, `maxChoice` and `maxReadingSpeed` | Quality issues, glossary matches, number checked and truncation flag |
 | `xliffExport` | `project`, `source`, `locale`, `context`, `includePrivate`, optional `units` | UTF-8 XLIFF 2.0 text |
 | `xliffPreview` | `project`, `locale`, `text` | Read-only translation preview with source and target languages |
+| `assetLinks` | `project`, `target`, optional `source`, `links` | Draft with the selected media links added or replaced |
 | `putAsset` | `mime`, `base64` | Immutable file metadata with `hash`, `mime` and decoded `bytes` |
 | `getAsset` | `hash` | Verified file content with `mime` and `base64` |
 
@@ -695,6 +696,10 @@ The [story bible types](src/bible.rs) are optional extensions. Existing document
 | Project `assets` | Each entry has its own `id`, `name`, `description` and the file metadata returned by `putAsset`. Multiple entries may reference one file. |
 | Character `profile` | Optional biographical, story and performance notes, ordered custom `fields` with `name` and `value`, image asset ID `portrait` and related `assetIds`. Blank custom fields are valid drafts. |
 | Scene links | Optional `storylineIds`, `castIds`, `assetIds`, `locationId` and map `pin`. Both coordinates `x` and `y` range from 0 to 1 inclusive. |
+
+Use `assetLinks` for a single undoable draft edit. Send the current `project`, a `target` asset ID and a nonempty list of `links`. Each link specifies a `kind` and an `id`. Omit `source` to append the target to the galleries of selected `character`, `scene`, `entry` and `location` records. This preserves existing portraits and maps.
+
+Supply a different `source` asset ID to replace only matching uses with another image or another audio file. The same four record kinds update matching gallery references and matching portrait or map fields together. If both IDs are in a gallery, the earlier slot wins. Additional kinds are `floor`, `state` (include the track ID as `owner`), `panel` and `cue` (include the scene ID as `owner` and use the panel or block ID as `id`). Timing, offsets and map annotations are preserved. Unknown, duplicate or stale uses reject the whole edit. The result is a validated project with the original revision and both asset records. Save it through the normal project workflow.
 
 Optional single references may be empty strings. Arrays of references must contain distinct, known IDs. Names and titles are single lines of 1 to 1,024 UTF-8 bytes containing at least one non-whitespace character. Colors use `#rrggbb`. The 8 MiB project size limit includes metadata and excludes media content.
 

@@ -38049,6 +38049,138 @@
       "ja": "文書内の見出し、話者名、または段落の順序が変更されました。修正を選ぶ前に元のファイルを確認してください。",
       "ko": "문서의 장면 제목, 화자 표기 또는 문단 순서가 바뀌었습니다. 수정 사항을 선택하기 전에 원본 파일을 확인하세요."
     },
+    "rcTitle": {
+      "en": "Dialogue tests",
+      "cs": "Testy dialogů",
+      "de": "Dialogtests",
+      "es": "Pruebas de diálogo",
+      "fr": "Tests de dialogue",
+      "pt-BR": "Testes de diálogo",
+      "zh-CN": "对白测试",
+      "ja": "会話テスト",
+      "ko": "대화 테스트"
+    },
+    "rcEmpty": {
+      "en": "Open Event sequence, play the events you want to check, then choose Save as test.",
+      "cs": "Otevřete sekvenci událostí, přehrajte události, které chcete zkontrolovat, a zvolte Uložit jako test.",
+      "de": "Öffne die Ereignisfolge, spiele die gewünschten Ereignisse ab und wähle Als Test speichern.",
+      "es": "Abre la secuencia de eventos, reproduce los eventos que quieras comprobar y elige Guardar como prueba.",
+      "fr": "Ouvrez la séquence d’événements, jouez les événements à vérifier puis choisissez Enregistrer comme test.",
+      "pt-BR": "Abra a sequência de eventos, reproduza os eventos a verificar e escolha Salvar como teste.",
+      "zh-CN": "打开事件序列，播放要检查的事件，然后选择“保存为测试”。",
+      "ja": "イベントシーケンスで確認するイベントを再生し、テストとして保存してください。",
+      "ko": "이벤트 시퀀스에서 확인할 이벤트를 재생하고 테스트로 저장하세요."
+    },
+    "rcHint": {
+      "en": "Check responses, silence, script lines and variable changes against this recording.",
+      "cs": "Porovnávejte reakce, ticho, repliky a změny proměnných s tímto záznamem.",
+      "de": "Vergleiche Antworten, Stille, Dialogzeilen und Variablenänderungen mit dieser Aufnahme.",
+      "es": "Compara respuestas, silencios, líneas y cambios de variables con esta grabación.",
+      "fr": "Comparez les réponses, silences, répliques et changements de variables à cet enregistrement.",
+      "pt-BR": "Compare respostas, silêncios, falas e alterações de variáveis com esta gravação.",
+      "zh-CN": "对照此记录检查回应、静默、台词和变量变化。",
+      "ja": "この記録と応答、無応答、台詞、変数の変化を比較します。",
+      "ko": "이 기록과 응답, 무응답, 대사, 변수 변경 사항을 비교합니다."
+    },
+    "rcLimit": {
+      "en": "The project can hold up to 100 dialogue tests, 50,000 calls and 16 MiB of test data.",
+      "cs": "Do projektu se vejde nejvýše 100 testů dialogů, 50 000 volání a 16 MiB testovacích dat.",
+      "de": "Ein Projekt fasst bis zu 100 Dialogtests, 50.000 Aufrufe und 16 MiB Testdaten.",
+      "es": "El proyecto admite hasta 100 pruebas de diálogo, 50 000 llamadas y 16 MiB de datos de prueba.",
+      "fr": "Le projet accepte jusqu’à 100 tests de dialogue, 50 000 appels et 16 Mio de données de test.",
+      "pt-BR": "O projeto aceita até 100 testes de diálogo, 50.000 chamadas e 16 MiB de dados de teste.",
+      "zh-CN": "每个项目最多支持 100 个对白测试、50,000 次调用和 16 MiB 测试数据。",
+      "ja": "1 プロジェクトにつき会話テスト 100 件、呼び出し 50,000 回、テストデータ 16 MiB までです。",
+      "ko": "프로젝트당 대화 테스트 100개, 호출 50,000회, 테스트 데이터 16 MiB까지 저장할 수 있습니다."
+    },
+    "rcReplace": {
+      "en": "Replace all expected results for this test with the current run? This updates the test for every editor.",
+      "cs": "Nahradit všechny očekávané výsledky tohoto testu aktuálním během? Změna platí pro všechny editory.",
+      "de": "Alle erwarteten Ergebnisse dieses Tests durch den aktuellen Lauf ersetzen? Die Änderung gilt für alle Bearbeitenden.",
+      "es": "¿Sustituir todos los resultados esperados de esta prueba por los actuales? El cambio afecta a todos los editores.",
+      "fr": "Remplacer tous les résultats attendus de ce test par ceux de cette exécution ? Le changement vaut pour toute l’équipe.",
+      "pt-BR": "Substituir todos os resultados esperados deste teste pela execução atual? A mudança vale para todos os editores.",
+      "zh-CN": "用本次运行结果替换此测试的所有预期结果？此更改会影响所有编辑者。",
+      "ja": "このテストのすべての期待結果を現在の結果で置き換えますか？全編集者に反映されます。",
+      "ko": "이 테스트의 모든 예상 결과를 현재 실행 결과로 바꿀까요? 모든 편집자에게 적용됩니다."
+    },
+    "rcRemove": {
+      "en": "Delete this shared test and its expected results? The script will stay unchanged.",
+      "cs": "Smazat tento sdílený test a jeho očekávané výsledky? Scénář zůstane beze změny.",
+      "de": "Diesen gemeinsamen Test und seine erwarteten Ergebnisse löschen? Das Skript bleibt unverändert.",
+      "es": "¿Eliminar esta prueba compartida y sus resultados esperados? El guion se mantendrá intacto.",
+      "fr": "Supprimer ce test partagé et ses résultats attendus ? Le scénario restera intact.",
+      "pt-BR": "Excluir este teste compartilhado e os resultados esperados? O roteiro continuará intacto.",
+      "zh-CN": "删除此共享测试及其预期结果？剧本将保持不变。",
+      "ja": "この共有テストと期待結果を削除しますか？脚本は変わりません。",
+      "ko": "공유 테스트와 예상 결과를 삭제할까요? 대본은 바뀌지 않습니다."
+    },
+    "rcBlocked": {
+      "en": "Cannot replay",
+      "cs": "Nelze přehrát",
+      "de": "Wiedergabe nicht möglich",
+      "es": "No se puede reproducir",
+      "fr": "Lecture impossible",
+      "pt-BR": "Não foi possível reproduzir",
+      "zh-CN": "无法回放",
+      "ja": "再生できません",
+      "ko": "재생 불가"
+    },
+    "rcInspect": {
+      "en": "Inspect in sequence",
+      "cs": "Zobrazit v sekvenci",
+      "de": "In Folge prüfen",
+      "es": "Ver en la secuencia",
+      "fr": "Voir dans la séquence",
+      "pt-BR": "Ver na sequência",
+      "zh-CN": "在序列中查看",
+      "ja": "シーケンスで確認",
+      "ko": "시퀀스에서 확인"
+    },
+    "rcChanged": {
+      "en": "Changed calls",
+      "cs": "Změněná volání",
+      "de": "Geänderte Aufrufe",
+      "es": "Llamadas modificadas",
+      "fr": "Appels modifiés",
+      "pt-BR": "Chamadas alteradas",
+      "zh-CN": "已更改的调用",
+      "ja": "変化した呼び出し",
+      "ko": "변경된 호출"
+    },
+    "rcCalls": {
+      "en": "Calls",
+      "cs": "Volání",
+      "de": "Aufrufe",
+      "es": "Llamadas",
+      "fr": "Appels",
+      "pt-BR": "Chamadas",
+      "zh-CN": "调用",
+      "ja": "呼び出し",
+      "ko": "호출"
+    },
+    "rcStop": {
+      "en": "Stop after this test",
+      "cs": "Zastavit po tomto testu",
+      "de": "Nach diesem Test anhalten",
+      "es": "Detener tras esta prueba",
+      "fr": "Arrêter après ce test",
+      "pt-BR": "Parar após este teste",
+      "zh-CN": "完成此测试后停止",
+      "ja": "このテストの後に停止",
+      "ko": "이 테스트 후 중지"
+    },
+    "rcExport": {
+      "en": "Export all tests for the source-language response bank. Includes test names, inputs, IDs, values and dialogue checksums.",
+      "cs": "Exportovat všechny testy pro původní jazyk. Obsahují názvy testů, vstupy, ID, hodnoty a kontrolní součty dialogů.",
+      "de": "Alle Tests für die Antwortbank der Ausgangssprache exportieren. Enthält Testnamen, Eingaben, IDs, Werte und Dialogprüfsummen.",
+      "es": "Exportar todas las pruebas para el banco de respuestas en el idioma original. Incluye nombres, entradas, ID, valores y sumas de verificación de diálogos.",
+      "fr": "Exporter tous les tests pour la banque de réponses en langue source. Inclut noms des tests, entrées, identifiants, valeurs et sommes de contrôle des dialogues.",
+      "pt-BR": "Exportar todos os testes para o banco de respostas no idioma original. Inclui nomes, entradas, IDs, valores e somas de verificação dos diálogos.",
+      "zh-CN": "导出源语言回应库的所有测试。包含测试名称、输入、ID、数值和对白校验和。",
+      "ja": "原文の応答バンク用に全テストを書き出します。テスト名、入力、ID、値、台詞のチェックサムが含まれます。",
+      "ko": "원문 응답 뱅크용 테스트를 모두 내보냅니다. 테스트 이름, 입력, ID, 값, 대화 체크섬이 포함됩니다."
+    },
     "rbTitle": {
       "en": "Event sequence",
       "cs": "Sled událostí",

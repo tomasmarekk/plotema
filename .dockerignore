@@ -159,6 +159,7 @@
 !crates/core/src/runtime/catalog.rs
 !crates/core/src/runtime/journal.rs
 !crates/core/src/runtime/responses.rs
+!crates/core/src/runtime/responses/tests.rs
 !crates/core/src/runtime/responses/trace.rs
 !crates/core/src/scene_insert.rs
 !crates/core/src/scene_insert/variant.rs
@@ -289,6 +290,7 @@
 !crates/runtime/src/package.rs
 !crates/runtime/src/player.rs
 !crates/runtime/src/responses.rs
+!crates/runtime/src/responses/regression.rs
 !crates/runtime/src/rules.rs
 !crates/runtime/tests/cli.rs
 !crates/runtime/tests/journal.rs
@@ -478,6 +480,7 @@
 !src/RelationshipMap.tsx
 !src/RelationshipPaths.tsx
 !src/ReplyVariant.tsx
+!src/ResponseChecks.tsx
 !src/ResponseDelivery.tsx
 !src/ResponseDesk.tsx
 !src/ResponseForms.tsx
@@ -747,6 +750,7 @@
 !src/relationshipMap.css
 !src/relationshipModel.ts
 !src/relationships.css
+!src/response-checks.css
 !src/response-delivery.css
 !src/response-desk.css
 !src/response-trace.css

@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Clock3,
   FileUp,
+  ListChecks,
   ListRestart,
   Pencil,
   Play,
@@ -22,6 +23,7 @@ import { Windowed } from "./Windowed"
 import { Lookup } from "./KnowledgeEditor"
 import { VariableValue } from "./RuleEditor"
 import { ResponseDecision } from "./ResponseRehearsal"
+import { CaptureResponseCheck } from "./ResponseChecks"
 import { eventProblems, type Index } from "./responseDeskModel"
 import { validValue, valueLabel } from "./stateModel"
 import type { Project } from "./model"
@@ -62,6 +64,8 @@ export function ResponseTrace({ project, index, eventId, initial, previous, flus
   const pending = useRef(false)
   const [busy, working] = useState(!!initial)
   const [error, warn] = useState("")
+  const [capture, setCapture] = useState(false)
+  const [savedTest, notify] = useState("")
   const [frame, show] = useState<Frame>()
   const [fallback, keep] = useState(initial)
   const [history, remember] = useState<Recording | undefined>(previous)
@@ -182,6 +186,7 @@ export function ResponseTrace({ project, index, eventId, initial, previous, flus
     restrict("all")
   }
   function clear() {
+    notify("")
     remember(snapshot())
     show(undefined)
     keep(undefined)
@@ -223,6 +228,7 @@ export function ResponseTrace({ project, index, eventId, initial, previous, flus
         return
       }
       if (!initializing) remember(snapshot())
+      notify("")
       const changed = compareWinners(reply, prior)
       show({ run: reply, revision: saved.revision, changed, prior })
       keep(undefined)
@@ -358,6 +364,15 @@ export function ResponseTrace({ project, index, eventId, initial, previous, flus
               <ArrowDownToLine />
               {t("rbSave")}
             </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              isDisabled={busy || !frame}
+              onPress={() => setCapture(true)}
+            >
+              <ListChecks />
+              {t("qaCapture")}
+            </Button>
             <Icon label={t("close")} disabled={busy} run={() => close(snapshot())}>
               <X />
             </Icon>
@@ -484,6 +499,11 @@ export function ResponseTrace({ project, index, eventId, initial, previous, flus
                     <Clock3 /> {secondsLabel(steps.at(-1)?.atMs ?? 0)}s
                   </small>
                 </div>
+                {savedTest && (
+                  <small role="status" className="rc-saved">
+                    {t("qaSaved")} · {savedTest}
+                  </small>
+                )}
                 <div className="rs-find">
                   <Search />
                   <Input
@@ -632,6 +652,17 @@ export function ResponseTrace({ project, index, eventId, initial, previous, flus
               )}
             </section>
           </Modal.Body>
+          {capture && frame && (
+            <CaptureResponseCheck
+              id={project.id}
+              revision={frame.revision}
+              trace={frame.run.trace}
+              close={(name) => {
+                setCapture(false)
+                if (name) notify(name)
+              }}
+            />
+          )}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

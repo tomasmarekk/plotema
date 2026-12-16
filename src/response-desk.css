@@ -726,3 +726,24 @@
     width: 100%;
   }
 }
+
+@media (max-width: 560px) {
+  .rs-dialog.rs-workspace .modal__header > .spacer {
+    display: none;
+  }
+  .rs-dialog.rs-workspace .modal__header > .tool {
+    order: -1;
+  }
+  .rs-dialog.rs-workspace .modal__header > .modal__heading {
+    max-width: calc(100% - 110px);
+  }
+  .rs-dialog.rs-workspace .modal__header > .button:not(.tool) {
+    flex: 1 1 calc(50% - 6px);
+    padding: 6px;
+    min-height: 30px;
+    height: auto;
+    font-size: 12px;
+    white-space: normal;
+    line-height: 1.3;
+  }
+}

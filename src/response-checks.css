@@ -1,0 +1,341 @@
+.rc-dialog.rs-dialog.modal__dialog {
+  width: min(1180px, 100%);
+  height: min(790px, 100%);
+  --rc-warn: color-mix(in srgb, var(--warning) 65%, var(--foreground));
+}
+.rc-dialog.rs-dialog .modal__body {
+  display: grid;
+  grid-template-columns: clamp(280px, 25vw, 326px) minmax(0, 1fr);
+  overflow: hidden;
+}
+.rc-dialog :is(.rc-list, .rc-main, .rc-report, .rc-entries, .rc-library) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.rc-list {
+  background: var(--rs-soft);
+  border-right: var(--hair);
+}
+.rc-library,
+.rc-count {
+  padding: 13px;
+  gap: 10px;
+  border-bottom: var(--hair);
+  flex: none;
+}
+.rc-count {
+  border: 0;
+  border-top: var(--hair);
+}
+.rc-entries,
+.rc-report {
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+  padding: 7px;
+}
+.rc-entries > *,
+.rc-report > * {
+  flex: none;
+}
+.rc-tools,
+.rc-filters,
+.rc-values,
+.rc-status,
+.rc-entry > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+.rc-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+.rc-filters .button {
+  justify-content: space-between;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 4px 8px;
+  gap: 6px;
+  height: auto;
+  min-height: 27px;
+  font-size: 12px;
+}
+.rc-filters .button span {
+  color: var(--rs-muted);
+}
+.rc-entries .rc-entry.button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  gap: 5px;
+  width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  min-height: 64px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.rc-entry > span {
+  justify-content: space-between;
+}
+.rc-entry[aria-pressed="true"],
+.rc-steps .button[aria-pressed="true"] {
+  background: var(--rs-active);
+  color: var(--foreground);
+}
+.rc-status {
+  font-size: 12px;
+  font-weight: 540;
+  color: var(--rs-muted);
+  gap: 5px;
+}
+.rc-status[data-state="qaPassed"],
+.rc-ok > svg,
+.rs-dialog .rc-saved {
+  color: var(--rs-good);
+}
+.rc-status[data-state="rbChanged"] {
+  color: var(--rc-warn);
+}
+.rc-status[data-state="rcBlocked"],
+.rc-report [role="alert"] {
+  color: var(--rs-danger);
+}
+.rc-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px 14px;
+  flex: none;
+  border-bottom: var(--hair);
+}
+.rc-by,
+.rc-ids,
+.rc-heading h2,
+.rc-report h3,
+.rc-problem,
+.rc-line,
+.rc-saved {
+  overflow-wrap: anywhere;
+}
+.rc-by {
+  color: var(--rs-muted);
+  font-size: 12px;
+}
+.rc-heading h2 {
+  font-size: 17px;
+  line-height: 1.35;
+  max-width: 100%;
+  margin: 0;
+}
+.rc-dialog .button.rc-return {
+  display: none;
+}
+.rc-report {
+  padding: 0 20px 22px;
+}
+.rc-report .rc-result {
+  min-height: 56px;
+  border-bottom: var(--hair);
+  padding-block: 12px;
+}
+.rc-result .rc-status {
+  font-size: 13px;
+  font-weight: 600;
+}
+.rc-report .rs-placeholder {
+  flex: 1;
+}
+.rc-comparison,
+.rc-initial,
+.rc-problem {
+  padding-block: 18px;
+}
+.rc-steps {
+  max-height: clamp(105px, 19vh, 185px);
+  overflow: auto;
+  padding: 3px;
+  border: var(--hair);
+  border-radius: 10px;
+  overscroll-behavior: contain;
+}
+.rc-steps > .button {
+  display: grid;
+  grid-template-columns: 48px minmax(90px, 1fr) minmax(120px, 1.5fr);
+  gap: 8px;
+  text-align: left;
+  justify-items: start;
+  width: 100%;
+  min-height: 36px;
+  height: auto;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.rc-steps .button > span {
+  white-space: normal;
+  color: var(--rs-muted);
+}
+.rc-steps .ellipsis {
+  max-width: 100%;
+}
+.rc-label {
+  padding-block: 15px 9px;
+}
+.rc-pair {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.rc-pair > div {
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--rs-soft);
+  border: var(--hair);
+  border-radius: 10px;
+}
+.rc-pair .rc-line {
+  margin: 12px 0;
+  border-inline-start: 2px solid var(--rs-active);
+  padding-inline-start: 11px;
+}
+.rc-speaker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  gap: 4px;
+}
+.rc-speaker strong {
+  min-width: 0;
+}
+.rc-line mark {
+  padding: 0;
+  border-radius: 2px;
+  color: inherit;
+  background: color-mix(in srgb, var(--rc-warn) 20%, transparent);
+}
+.rc-pair > div + div mark {
+  background: color-mix(in srgb, var(--rs-good) 20%, transparent);
+}
+.rc-line p {
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.rc-line strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.rc-pair .rc-line[data-different="true"] {
+  border-color: var(--rc-warn);
+}
+.rc-pair > div + div .rc-line[data-different="true"] {
+  border-color: var(--rs-good);
+}
+.rc-ids {
+  display: block;
+  font-family: monospace;
+}
+.rc-quiet {
+  color: var(--rs-muted);
+  font-style: italic;
+  padding-block: 12px;
+}
+.rc-values {
+  gap: 6px;
+  margin-top: 6px;
+}
+.rc-values > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: baseline;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--rs-active);
+  overflow-wrap: anywhere;
+}
+.rc-values > span > span {
+  color: var(--secondary-text);
+}
+.rc-dialog .button:not(.tool, .rc-entry, .rc-steps *) {
+  white-space: normal;
+  height: auto;
+  min-height: 30px;
+  padding-block: 6px;
+}
+@media (max-width: 900px) {
+  .rc-pair {
+    gap: 9px;
+  }
+  .rc-pair > div {
+    padding: 12px;
+  }
+  .rc-report {
+    padding: 0 12px 16px;
+  }
+  .rc-heading {
+    padding: 12px;
+  }
+}
+@media (max-width: 760px), (max-height: 540px) {
+  .rc-dialog.rs-dialog .modal__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .rc-dialog .modal__body[data-mode="list"] > .rc-main,
+  .rc-dialog .modal__body[data-mode="test"] > .rc-list {
+    display: none;
+  }
+  .rc-dialog .button.rc-return {
+    display: flex;
+    align-self: flex-start;
+  }
+  .rc-dialog .rc-main {
+    overflow: auto;
+  }
+  .rc-main .rc-report {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .rc-list {
+    border: 0;
+  }
+}
+@media (max-width: 560px) {
+  .rc-dialog .modal__header > .tool {
+    order: -1;
+  }
+  .rc-dialog .modal__header > small,
+  .rc-dialog .modal__header > .spacer {
+    display: none;
+  }
+  .rc-dialog .modal__header > .button:not(.tool) {
+    flex: 1 1 calc(50% - 6px);
+    order: 1;
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .rc-dialog .modal__header > .modal__heading {
+    max-width: calc(100% - 107px);
+  }
+  .rc-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rc-steps > .button {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .rc-steps .button > span:last-child {
+    grid-column: 2;
+  }
+}

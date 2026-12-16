@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   ListFilter,
+  ListChecks,
   ListRestart,
   MessageSquareText,
   Pencil,
@@ -40,6 +41,7 @@ import {
 import { EventForm, ResponseForm } from "./ResponseForms"
 import { ResponseRehearsal } from "./ResponseRehearsal"
 import { ResponseTrace } from "./ResponseTrace"
+import { ResponseChecks } from "./ResponseChecks"
 import type { Recording } from "./responseTraceModel"
 import { ResponseDelivery } from "./ResponseDelivery"
 import "./response-desk.css"
@@ -55,7 +57,7 @@ type Props = {
   canRedo: boolean
   open: (sceneId: string, blockId: string) => void
 }
-type Form = "new" | "settings" | "delete" | "add" | "edit" | "remove" | "export" | "trace"
+type Form = "new" | "settings" | "delete" | "add" | "edit" | "remove" | "export" | "trace" | "checks"
 
 function revealEntry(row: HTMLElement | null) {
   const area = row?.parentElement
@@ -273,7 +275,7 @@ export default function ResponseDesk({
         }}
       >
         <Modal.Container size="lg" placement="center" scroll="inside" className="rs-shell">
-          <Modal.Dialog aria-label={t("rsTitle")} className="rs-dialog">
+          <Modal.Dialog aria-label={t("rsTitle")} className="rs-dialog rs-workspace">
             <Modal.Header>
               <Radio />
               <Modal.Heading>{t("rsTitle")}</Modal.Heading>
@@ -295,6 +297,10 @@ export default function ResponseDesk({
               >
                 <ListRestart />
                 {t("rbTitle")}
+              </Button>
+              <Button variant="tertiary" size="sm" onPress={() => setForm("checks")}>
+                <ListChecks />
+                {t("rcTitle")}
               </Button>
               <Button variant="secondary" size="sm" isDisabled={!event} onPress={() => setForm("export")}>
                 <Download />
@@ -528,6 +534,21 @@ export default function ResponseDesk({
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
+      {form === "checks" && (
+        <ResponseChecks
+          id={project.id}
+          flush={flush}
+          close={cancel}
+          open={(lineId) => {
+            const line = index.byId.get(lineId)
+            if (line) open(line.scene.id, lineId)
+          }}
+          inspect={(next) => {
+            extend(next)
+            setForm("trace")
+          }}
+        />
+      )}
       {form === "trace" && (
         <ResponseTrace
           project={project}

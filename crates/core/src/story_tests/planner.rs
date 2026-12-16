@@ -95,7 +95,7 @@ pub(super) fn process(
         entry.baseline.validate()?;
         let bytes = serde_json::to_vec(&entry).map_err(|_| Corrupt)?;
         digest.update(&bytes);
-        rows.push(json!({"path":entry.baseline.route().path,"hits":candidate.hits,
+        rows.push(json!({"path":entry.baseline.route().path,"hits":candidate.hits, "visits":candidate.visits,
             "status":entry.baseline.status(),"observations":entry.baseline.observations(),"bytes":bytes.len()}));
         entries.push(entry);
     }

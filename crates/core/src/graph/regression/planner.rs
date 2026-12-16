@@ -78,6 +78,40 @@ impl<'a> Goals<'a> {
         }
         Self { slots, targets }
     }
+    // The same guarded menu may occur on multiple visits with different
+    // outcomes. Point to the first actual visit for each outcome, including
+    // the final menu if the search stopped partway through enumerating it.
+    fn witnesses(&mut self, baseline: &Baseline, focus: Focus) -> (Vec<usize>, Vec<usize>) {
+        let mut first = std::collections::BTreeMap::new();
+        let mut record = |kind, id: &str, at| {
+            if let Some(&slot) = self.slots.get(&(kind, id))
+                && !self.targets[slot].covered
+            {
+                self.targets[slot].found = true;
+                first.entry(slot).or_insert(at);
+            }
+        };
+        for (at, frame) in baseline.frames.iter().enumerate() {
+            match focus {
+                Focus::Guards => {
+                    let menu = &baseline.menus[frame.menu];
+                    for id in &menu.available {
+                        record(Kind::Allowed, id, at)
+                    }
+                    for id in &menu.blocked {
+                        record(Kind::Denied, id, at)
+                    }
+                }
+                Focus::Choices => {
+                    if let Some(id) = baseline.route.path.get(at) {
+                        record(Kind::Taken, id, at)
+                    }
+                }
+                Focus::Scenes | Focus::Endings => record(Kind::Scene, &frame.scene_id, at),
+            }
+        }
+        first.into_iter().unzip()
+    }
     fn observe(&mut self, step: &mut Step<'_>, kind: Kind, id: &str) {
         if let Some(&slot) = self.slots.get(&(kind, id)) {
             let target = &mut self.targets[slot];
@@ -206,6 +240,7 @@ fn best(tree: &[Step<'_>], included: &[bool], pruned: &[bool]) -> Option<usize> 
 pub(crate) struct Candidate {
     pub(crate) baseline: Baseline,
     pub(crate) hits: Vec<usize>,
+    pub(crate) visits: Vec<usize>,
 }
 
 pub(crate) struct Plan<'a> {
@@ -250,18 +285,11 @@ pub(crate) fn plan<'a>(
             };
             let mut at = end;
             let mut path = Vec::with_capacity(tree[at].depth);
-            let mut hits = Vec::new();
-            loop {
-                hits.extend_from_slice(&tree[at].hits);
-                if at == 0 {
-                    break;
-                }
+            while at != 0 {
                 path.push(tree[at].via.to_owned());
                 at = tree[at].parent;
             }
             path.reverse();
-            hits.sort_unstable();
-            hits.dedup();
             // The search projects out irrelevant state. Capture on the full
             // engine, including objective history, exactly like a manual test.
             let route = Route {
@@ -282,31 +310,15 @@ pub(crate) fn plan<'a>(
                 pruned[cut] = true;
                 continue;
             };
-            // A budget stop can interrupt enumeration of the final menu.
-            // Use the captured menu for the exact set of witnessed outcomes.
-            if !complete && focus == Focus::Guards {
-                for menu in &baseline.menus {
-                    for (kind, choices) in [
-                        (Kind::Allowed, &menu.available),
-                        (Kind::Denied, &menu.blocked),
-                    ] {
-                        for id in choices {
-                            if let Some(&slot) = goals.slots.get(&(kind, id.as_str()))
-                                && !goals.targets[slot].covered
-                            {
-                                goals.targets[slot].found = true;
-                                hits.push(slot);
-                            }
-                        }
-                    }
-                }
-                hits.sort_unstable();
-                hits.dedup();
-            }
+            let (hits, visits) = goals.witnesses(&baseline, focus);
             for &slot in &hits {
                 included[slot] = true;
             }
-            candidates.push(Candidate { baseline, hits });
+            candidates.push(Candidate {
+                baseline,
+                hits,
+                visits,
+            });
         }
     }
     Ok(Plan {

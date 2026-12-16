@@ -1521,6 +1521,7 @@ fn planning_covers_join_edges_cycles_and_endings_with_real_replay() {
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0]["path"], json!(["shop", "buy", "go"]));
     assert_eq!(rows[0]["hits"], json!([0, 1, 4]));
+    assert_eq!(rows[0]["visits"], json!([0, 2, 1]));
     assert_eq!(rows[0]["status"], "ending");
     assert_eq!(rows[1]["path"], json!(["miss"]));
     assert_eq!(rows[2]["path"], json!(["shop", "return"]));
@@ -1591,6 +1592,7 @@ fn guards_record_both_results_without_taking_the_choice_or_counting_an_override(
     );
     assert_eq!(before["rows"][0]["path"], json!(["shop", "buy", "shop"]));
     assert_eq!(before["rows"][0]["hits"], json!([0, 1, 3, 4, 5]));
+    assert_eq!(before["rows"][0]["visits"], json!([2, 0, 0, 1, 3]));
     let made = db
         .call("storyTestPlanSave", planned(&before, &[0]))
         .unwrap();

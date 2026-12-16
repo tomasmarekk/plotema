@@ -289,3 +289,132 @@ test("the complete bank keeps exchange order and emits each linked line once", a
   expect(JSON.stringify(bank)).not.toContain("Private")
   await unchanged()
 })
+
+const sequence = (page: Page) => page.getByRole("dialog", { name: "Event sequence", exact: true })
+const recorded = {
+  seed: 0,
+  steps: [
+    { key: "Gallery.Enter", atMs: 0, values: {} },
+    { key: "Gallery.Exit", atMs: 500, values: {} },
+    { key: "gallery.enter", atMs: 800, values: { open: 0 } },
+    { key: "Gallery.Enter", atMs: 2000, values: {} },
+  ],
+}
+async function loadTrace(form: Locator, trace: unknown) {
+  await form.locator('input[type="file"]').setInputFiles({
+    name: "session.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(trace)),
+  })
+}
+async function traceFile(page: Page) {
+  const pending = page.waitForEvent("download")
+  await button(sequence(page), "Save trace").click()
+  const content = await readFile(await (await pending).path(), "utf8")
+  return JSON.parse(content)
+}
+test("replay host calls across events, revise an earlier input and export only the trace", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { unchanged } = await open(page, false)
+  await button(desk(page), "Event sequence").click()
+  const form = sequence(page)
+  const rows = form.locator(".rb-row")
+  const played = form.locator(".rs-played")
+  await loadTrace(form, recorded)
+  await expect(rows).toHaveCount(4)
+  await expect(played).toContainText(fallback)
+  expect(await traceFile(page)).toEqual(recorded)
+  const search = form.getByLabel("Filter events and replies")
+  await search.fill("Welcome to the gallery")
+  // The matching words are the second line in the exit response.
+  await expect(rows).toHaveCount(2)
+  await expect(rows.last()).toContainText("Gallery.Exit")
+  await search.fill("")
+  await expect(rows).toHaveCount(4)
+  await page.setViewportSize({ width: 320, height: 745 })
+  await button(form.locator(".rb-tabs"), "Session history").click()
+  await expect
+    .poll(() =>
+      form
+        .locator(".rb-list")
+        .evaluate((list) =>
+          [...list.querySelectorAll(".rb-row")].every(
+            (row) => Math.abs(row.getBoundingClientRect().width - list.clientWidth) <= 1,
+          ),
+        ),
+    )
+    .toBe(true)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await rows.nth(1).click()
+  await expect(played).toContainText(repeat)
+  await expect(played).toContainText(hello)
+  await rows.nth(2).click()
+  await expect(played).toContainText("No response")
+  await expect(form.locator(".rs-candidates")).toContainText("Event cooling down")
+  await expect(form.locator(".rb-overrides")).toContainText("Gate open")
+  await button(form, "Edit call").click()
+  await expect(form.getByLabel("Wait (seconds)", { exact: true })).toHaveValue("0.3")
+  await button(form, "Clear · Gate open").click()
+  await button(form, "Replay changes").click()
+  await expect(form.locator(".rb-change")).toHaveCount(1)
+  await form
+    .locator(".rb-scopes")
+    .getByRole("button", { name: /Changed/ })
+    .click()
+  await expect(rows).toHaveCount(1)
+  await rows.first().click()
+  await expect(played).toContainText(repeat)
+  await expect(form.locator(".rb-prior")).toContainText(fallback)
+  const edited = structuredClone(recorded)
+  edited.steps[2].values = {}
+  expect(await traceFile(page)).toEqual(edited)
+  await button(form, "Undo").click()
+  await expect(rows).toHaveCount(4)
+  expect(await traceFile(page)).toEqual(recorded)
+  await loadTrace(form, {
+    seed: 0,
+    steps: [recorded.steps[0], { key: "Unknown.Key", atMs: 1000, values: {} }],
+  })
+  await expect(form.getByRole("alert")).toContainText("#2")
+  await expect(rows).toHaveCount(4)
+  expect(await traceFile(page)).toEqual(recorded)
+  await unchanged()
+})
+
+test("extend an isolated rehearsal, change the event and restore the trace after inspecting a reply", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { unchanged } = await open(page, false)
+  await button(desk(page), "Rehearse").click()
+  await fire(desk(page))
+  await button(desk(page), "Continue in sequence").click()
+  const form = sequence(page)
+  const rows = form.locator(".rb-row")
+  await expect(rows).toHaveCount(1)
+  const event = form.getByRole("combobox", { name: "Event key" })
+  await event.fill("Exit")
+  await page.getByRole("option", { name: /Gallery.Exit/ }).click()
+  await form.getByLabel("Wait (seconds)", { exact: true }).fill("0.75")
+  await button(form, "Fire event").click()
+  await expect(rows).toHaveCount(2)
+  await expect(form.locator(".rs-played")).toContainText(repeat)
+  await form.locator(".rs-candidate button").first().click()
+  await expect(form).toHaveCount(0)
+  await expect(desk(page).locator(".rs-focus")).toContainText(repeat)
+  await button(desk(page), "Event sequence").click()
+  await expect(rows).toHaveCount(2)
+  await rows.first().click()
+  await button(form, "Edit call").click()
+  await form.getByLabel("Wait (seconds)", { exact: true }).fill("1.25")
+  await button(form, "Replay changes").click()
+  await expect(rows.last()).toContainText("2s")
+  await button(form, "Remove call").click()
+  await expect(rows).toHaveCount(1)
+  expect((await traceFile(page)).steps).toEqual([{ key: "Gallery.Exit", atMs: 2000, values: {} }])
+  await unchanged()
+})

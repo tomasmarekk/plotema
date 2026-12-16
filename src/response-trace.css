@@ -1,0 +1,314 @@
+.rb-dialog.rs-dialog {
+  width: min(1360px, 100%);
+  height: min(850px, 100%);
+}
+.rb-dialog.rs-dialog .modal__body {
+  display: grid;
+  grid-template-columns: clamp(255px, 22vw, 316px) minmax(310px, 0.97fr) minmax(300px, 1.03fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.rb-dialog .modal__body > section {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+.rb-dialog .modal__body .rb-call {
+  gap: 12px;
+  padding: 17px;
+  background: var(--rs-soft);
+  border-right: var(--hair);
+  overflow: auto;
+}
+.rb-dialog .rb-call > * {
+  flex: none;
+  min-width: 0;
+}
+.rb-dialog .rs-bar {
+  flex-wrap: wrap;
+}
+.rb-dialog .rb-step .rs-bar:first-child {
+  flex-wrap: nowrap;
+}
+.rb-dialog .rb-step h3 {
+  min-width: 0;
+}
+.rb-dialog .rb-call :is(.combo-box, .text-field, .input, .input-group, .rule-select, .rule-value) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.rb-dialog .rb-call :is(.input, .input-group, .select__trigger) {
+  min-height: 32px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.rb-dialog .rb-call .label {
+  font-size: 12px;
+  color: var(--secondary-text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rb-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  align-items: end;
+}
+.rb-dialog .rb-pair > * {
+  min-width: 0;
+}
+.rb-inputs .rs-pair {
+  grid-template-columns: minmax(0, 1fr) minmax(92px, 42%) 22px;
+  overflow-wrap: anywhere;
+  gap: 5px;
+}
+.rb-inputs .rs-pair > div {
+  min-width: 0;
+}
+.rb-inputs .rs-pair[data-override="true"] > span {
+  color: var(--rs-good);
+}
+.rb-call h4 {
+  padding-top: 11px;
+}
+.rb-hint {
+  line-height: 1.5;
+  margin-top: auto;
+  border-top: var(--hair);
+  padding-top: 12px;
+}
+.rb-call .button {
+  white-space: normal;
+  height: auto;
+  min-height: 30px;
+  padding-block: 6px;
+}
+.rb-dialog .rb-fire {
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  margin-block: 2px 6px;
+}
+.rb-history {
+  background: var(--paper);
+  border-right: var(--hair);
+}
+.rb-history-head,
+.rb-step {
+  display: grid;
+  gap: 10px;
+  padding: 15px;
+  border-bottom: var(--hair);
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rb-history-head .rs-bar > small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.rb-history-head .rs-bar svg {
+  width: 13px;
+  height: 13px;
+}
+.rb-scopes,
+.rb-tabs,
+.rb-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.rb-dialog .rb-scopes .button,
+.rb-dialog .rb-tabs .button {
+  padding: 6px 9px;
+  font-size: 12px;
+  min-height: 28px;
+  height: auto;
+  white-space: normal;
+}
+.rb-scopes .button span {
+  opacity: 0.8;
+}
+.rb-dialog .rb-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+.rb-dialog .rb-list .pagination,
+.rb-inputs .pagination {
+  padding: 6px 10px;
+  flex: none;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.rb-dialog .rb-list .button.rb-row {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  border-bottom: var(--hair);
+  flex: none;
+  height: auto;
+  display: flex;
+  gap: 12px;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: start;
+  font-size: 13px;
+  min-width: 0;
+  padding: 12px 14px;
+  white-space: normal;
+}
+.rb-dialog .rb-row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-line) 12%, var(--paper));
+  box-shadow: inset 3px 0 var(--accent-line);
+}
+.rb-dialog .rb-row:focus-visible {
+  outline-offset: -2px;
+}
+.rb-when,
+.rb-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+.rb-when {
+  width: clamp(45px, 4.5vw, 62px);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--rs-muted);
+}
+.rb-what {
+  flex: 1;
+}
+.rb-what > span {
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-weight: 400;
+}
+.rb-what > span b {
+  font-weight: 500;
+}
+.rb-what em {
+  font-style: normal;
+  color: var(--rs-muted);
+}
+.rb-dialog .rb-change,
+.rb-prior strong {
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--warning) 65%, var(--foreground));
+}
+.rb-change {
+  max-width: 27%;
+  overflow-wrap: anywhere;
+}
+.rb-prior {
+  margin-bottom: 14px;
+  color: var(--secondary-text);
+  overflow-wrap: anywhere;
+}
+.rb-dialog .rb-detail .rs-trace {
+  overflow: auto;
+  min-height: 0;
+  padding: 16px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.rb-overrides h4 {
+  margin-bottom: 4px;
+}
+.rb-step .button {
+  font-size: 12px;
+}
+.rb-error {
+  background: color-mix(in srgb, var(--danger) 9%, var(--panel));
+  padding: 6px 15px;
+  color: var(--rs-danger);
+  justify-content: space-between;
+}
+.rb-tabs {
+  display: none;
+}
+@media (max-width: 980px), (max-height: 575px) {
+  .rb-dialog .rb-tabs {
+    display: flex;
+    padding: 6px 10px;
+    border-bottom: var(--hair);
+  }
+  .rb-dialog .modal__body[data-panel] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rb-dialog .modal__body:not([data-panel="history"]) > .rb-history,
+  .rb-dialog .modal__body:not([data-panel="call"]) > .rb-call,
+  .rb-dialog .modal__body:not([data-panel="detail"]) > .rb-detail {
+    display: none;
+  }
+  .rb-dialog .modal__body .rb-call,
+  .rb-dialog .rb-history {
+    border-right: none;
+  }
+  .rb-dialog .modal__header .rs-project {
+    display: none;
+  }
+  .rb-dialog .rs-placeholder {
+    flex: 1;
+    min-height: 90px;
+  }
+  .rb-dialog .modal__header {
+    padding: 9px 12px;
+    gap: 5px;
+  }
+  .rb-dialog .modal__header .button:not(.tool) {
+    font-size: 12px;
+    width: auto;
+    height: auto;
+    min-height: 30px;
+    padding-block: 5px;
+    white-space: normal;
+  }
+}
+@media (max-width: 560px) {
+  .rb-dialog.rs-dialog .modal__header > .spacer {
+    display: none;
+  }
+  .rb-dialog.rs-dialog .modal__header > button.tool {
+    order: -1;
+  }
+  .rb-dialog .modal__header > .modal__heading {
+    font-size: 14px;
+    max-width: calc(100% - 108px);
+  }
+  .rb-dialog .modal__header > .button:not(.tool) {
+    order: 2;
+    flex: 1;
+    min-width: 110px;
+  }
+  .rb-dialog .rb-history-head,
+  .rb-dialog .rb-step {
+    padding: 10px;
+    gap: 6px;
+  }
+  .rb-dialog .rb-detail .rs-trace {
+    padding: 10px;
+  }
+  .rb-dialog .modal__body .rb-call {
+    padding: 12px;
+  }
+  .rb-dialog .rb-tabs .button,
+  .rb-dialog .rb-scopes .button {
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+  .rb-dialog .rb-list .button.rb-row {
+    padding: 10px 11px;
+    gap: 8px;
+  }
+}

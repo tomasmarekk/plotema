@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   ListFilter,
+  ListRestart,
   MessageSquareText,
   Pencil,
   Play,
@@ -38,6 +39,8 @@ import {
 } from "./responseDeskModel"
 import { EventForm, ResponseForm } from "./ResponseForms"
 import { ResponseRehearsal } from "./ResponseRehearsal"
+import { ResponseTrace } from "./ResponseTrace"
+import type { Recording } from "./responseTraceModel"
 import { ResponseDelivery } from "./ResponseDelivery"
 import "./response-desk.css"
 
@@ -52,7 +55,7 @@ type Props = {
   canRedo: boolean
   open: (sceneId: string, blockId: string) => void
 }
-type Form = "new" | "settings" | "delete" | "add" | "edit" | "remove" | "export"
+type Form = "new" | "settings" | "delete" | "add" | "edit" | "remove" | "export" | "trace"
 
 function revealEntry(row: HTMLElement | null) {
   const area = row?.parentElement
@@ -197,6 +200,8 @@ export default function ResponseDesk({
   const [query, search] = useState("")
   const [form, setForm] = useState<Form>()
   const [testing, rehearse] = useState(false)
+  const [recording, remember] = useState<Recording>()
+  const [extension, extend] = useState<Recording>()
   const [seed, pending] = useState(initial.lineIds ?? [])
   const index = useMemo(() => responseIndex(project), [project])
   const events = project.responses ?? []
@@ -282,6 +287,15 @@ export default function ResponseDesk({
               <Icon label={t("redo")} disabled={testing || !canRedo} run={() => undo(true)}>
                 <Redo2 />
               </Icon>
+              <Button
+                variant="tertiary"
+                size="sm"
+                isDisabled={!event && !recording}
+                onPress={() => setForm("trace")}
+              >
+                <ListRestart />
+                {t("rbTitle")}
+              </Button>
               <Button variant="secondary" size="sm" isDisabled={!event} onPress={() => setForm("export")}>
                 <Download />
                 {t("rsRelease")}
@@ -424,6 +438,13 @@ export default function ResponseDesk({
                     {testing ? (
                       <ResponseRehearsal
                         key={event.id}
+                        extend={(seed, steps) => {
+                          extend({
+                            trace: { seed, steps: steps.map((step) => ({ ...step, key: event.key })) },
+                            current: steps.length - 1,
+                          })
+                          setForm("trace")
+                        }}
                         project={project}
                         event={event}
                         index={index}
@@ -507,6 +528,24 @@ export default function ResponseDesk({
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
+      {form === "trace" && (
+        <ResponseTrace
+          project={project}
+          index={index}
+          eventId={event?.id}
+          flush={flush}
+          initial={extension ?? recording}
+          previous={extension ? recording : undefined}
+          close={(next, eventId, variantId) => {
+            remember(next)
+            extend(undefined)
+            if (eventId) {
+              search("")
+              inspect(eventId, variantId)
+            } else cancel()
+          }}
+        />
+      )}
       {(form === "new" || form === "settings") && (
         <EventForm
           events={events}

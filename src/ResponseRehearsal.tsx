@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { type ReactNode, useMemo, useRef, useState } from "react"
 import { Button, Input, Label, TextField } from "@heroui/react"
 import { ArrowUpRight, AudioLines, Play, RotateCcw, Undo2 } from "lucide-react"
 import { call } from "./api"
@@ -27,9 +27,10 @@ type Props = {
   index: Index
   flush: () => Promise<Project>
   inspect: (id: string) => void
+  extend: (seed: number, steps: Step[]) => void
 }
 
-export function ResponseRehearsal({ project, event, index, flush, inspect }: Props) {
+export function ResponseRehearsal({ project, event, index, flush, inspect, extend }: Props) {
   const t = useT()
   const [wait, delay] = useState("0")
   const [seed, setSeed] = useState("1")
@@ -43,8 +44,6 @@ export function ResponseRehearsal({ project, event, index, flush, inspect }: Pro
   const variants = new Map(event.variants.map((v) => [v.id, v]))
   const steps = session?.steps ?? []
   const result = session?.result
-  const chosen = result?.decision.selected ? variants.get(result.decision.selected) : undefined
-  const changes = variables.filter((v) => result && result.before[v.id] !== result.values[v.id])
   const validSeed = /^\d+$/.test(seed) && Number(seed) <= 4294967295
   const elapsed = ms(wait)
   const problem = !event.variants.length
@@ -182,6 +181,12 @@ export function ResponseRehearsal({ project, event, index, flush, inspect }: Pro
             </Windowed>
           </section>
         )}
+        {!!steps.length && (
+          <Button size="sm" variant="tertiary" onPress={() => extend(Number(seed), steps)}>
+            {t("rbExtend")}
+            <ArrowUpRight />
+          </Button>
+        )}
         <section className="rs-history">
           <h4>
             {t("rsHistory")} · {steps.length}
@@ -210,90 +215,127 @@ export function ResponseRehearsal({ project, event, index, flush, inspect }: Pro
             <p>{t("rsTry")}</p>
           </div>
         ) : (
-          <>
-            <section className="rs-played" aria-live="polite">
-              <h4>
-                {t("rsWinner")} · {steps.at(-1)!.atMs / 1000}s
-              </h4>
-              {chosen ? (
-                chosen.lineIds.map((id) => {
-                  const item = index.byId.get(id)!
-                  return (
-                    <div key={id}>
-                      <strong dir="auto">
-                        <i className="rs-speaker" style={{ backgroundColor: item.color }} />
-                        {item.name}
-                      </strong>
-                      <p dir="auto">{item.block.text}</p>
-                    </div>
-                  )
-                })
-              ) : (
-                <p>{t("rsSilent")}</p>
-              )}
-            </section>
-            {changes.length > 0 && (
-              <section className="rs-changes">
-                <h4>{t("rsChangedState")}</h4>
-                {changes.map((v) => (
-                  <div key={v.id}>
-                    {v.name} · {valueLabel(v, result.before[v.id], t)} →{" "}
-                    <strong>{valueLabel(v, result.values[v.id], t)}</strong>
-                  </div>
-                ))}
-              </section>
-            )}
-            <section className="rs-candidates">
-              <h4>{t("rsInspect")}</h4>
-              <Windowed
-                items={result.decision.candidates}
-                size={16}
-                label={t("rsInspect")}
-                initialIndex={result.decision.candidates.findIndex((c) => c.id === chosen?.id)}
-              >
-                {(c) => {
-                  const v = variants.get(c.id)!
-                  return (
-                    <div key={c.id} className="rs-candidate">
-                      <div className="rs-bar">
-                        <strong className={c.reason === "selected" ? "rs-selected" : ""}>
-                          {t(reasons[c.reason])}
-                        </strong>
-                        <small>
-                          {t("rsPriority")} {v.priority}
-                        </small>
-                        <small>
-                          {t("rsCount")} {c.uses}
-                        </small>
-                      </div>
-                      <Button variant="ghost" size="sm" onPress={() => inspect(c.id)}>
-                        <span className="ellipsis">{caption(c.id)}</span>
-                        <ArrowUpRight />
-                      </Button>
-                      {c.remainingMs > 0 && (
-                        <small>
-                          {t("rsUntil")} · {c.remainingMs / 1000}
-                        </small>
-                      )}
-                      {c.reason === "condition" &&
-                        c.failed.map((i) => {
-                          const r = v.logic!.tests[i]
-                          const variable = vars.get(r.variable)!
-                          return (
-                            <small key={i}>
-                              {testLabel(variable, r, t)} · {t("rsBeforeResponse")}{" "}
-                              {valueLabel(variable, result.before[variable.id], t)}
-                            </small>
-                          )
-                        })}
-                    </div>
-                  )
-                }}
-              </Windowed>
-            </section>
-          </>
+          <ResponseDecision
+            event={event}
+            index={index}
+            project={project}
+            atMs={steps.at(-1)!.atMs}
+            result={result}
+            inspect={inspect}
+          />
         )}
       </div>
     </div>
+  )
+}
+
+export function ResponseDecision({
+  project,
+  event,
+  index,
+  atMs,
+  result,
+  inspect,
+  inputs,
+}: Pick<Props, "project" | "event" | "index" | "inspect"> & {
+  atMs: number
+  result: Omit<Rehearsal, "history">
+  inputs?: ReactNode
+}) {
+  const t = useT()
+  const variables = useMemo(() => eventVariables(project, event), [project, event])
+  const vars = variableIndex(variables)
+  const variants = new Map(event.variants.map((v) => [v.id, v]))
+  const chosen = result.decision.selected ? variants.get(result.decision.selected) : undefined
+  const changes = variables.filter((v) => result.before[v.id] !== result.values[v.id])
+  function caption(id: string) {
+    const variant = variants.get(id)
+    const line = variant && index.byId.get(variant.lineIds[0])
+    return line ? line.name + " · " + line.block.text : t("rsSilent")
+  }
+  return (
+    <>
+      <section className="rs-played" aria-live="polite">
+        <h4>
+          {t("rsWinner")} · {atMs / 1000}s
+        </h4>
+        {chosen ? (
+          chosen.lineIds.map((id) => {
+            const item = index.byId.get(id)!
+            return (
+              <div key={id}>
+                <strong dir="auto">
+                  <i className="rs-speaker" style={{ backgroundColor: item.color }} />
+                  {item.name}
+                </strong>
+                <p dir="auto">{item.block.text}</p>
+              </div>
+            )
+          })
+        ) : (
+          <p>{t("rsSilent")}</p>
+        )}
+      </section>
+      {inputs}
+      {changes.length > 0 && (
+        <section className="rs-changes">
+          <h4>{t("rsChangedState")}</h4>
+          {changes.map((v) => (
+            <div key={v.id}>
+              {v.name} · {valueLabel(v, result.before[v.id], t)} →{" "}
+              <strong>{valueLabel(v, result.values[v.id], t)}</strong>
+            </div>
+          ))}
+        </section>
+      )}
+      <section className="rs-candidates">
+        <h4>{t("rsInspect")}</h4>
+        <Windowed
+          items={result.decision.candidates}
+          size={16}
+          label={t("rsInspect")}
+          initialIndex={result.decision.candidates.findIndex((c) => c.id === chosen?.id)}
+        >
+          {(c) => {
+            const v = variants.get(c.id)!
+            return (
+              <div key={c.id} className="rs-candidate">
+                <div className="rs-bar">
+                  <strong className={c.reason === "selected" ? "rs-selected" : ""}>
+                    {t(reasons[c.reason])}
+                  </strong>
+                  <small>
+                    {t("rsPriority")} {v.priority}
+                  </small>
+                  <small>
+                    {t("rsCount")} {c.uses}
+                  </small>
+                </div>
+                <Button variant="ghost" size="sm" onPress={() => inspect(c.id)}>
+                  <span className="ellipsis">{caption(c.id)}</span>
+                  <ArrowUpRight />
+                </Button>
+                {c.remainingMs > 0 && (
+                  <small>
+                    {t("rsUntil")} · {c.remainingMs / 1000}
+                  </small>
+                )}
+                {c.reason === "condition" &&
+                  c.failed.map((i) => {
+                    const r = v.logic!.tests[i]
+                    const variable = vars.get(r.variable)!
+                    return (
+                      <small key={i}>
+                        {testLabel(variable, r, t)} · {t("rsBeforeResponse")}{" "}
+                        {valueLabel(variable, result.before[variable.id], t)}
+                      </small>
+                    )
+                  })}
+              </div>
+            )
+          }}
+        </Windowed>
+      </section>
+    </>
   )
 }

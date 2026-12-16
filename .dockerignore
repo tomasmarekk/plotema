@@ -482,6 +482,7 @@
 !src/ResponseDesk.tsx
 !src/ResponseForms.tsx
 !src/ResponseRehearsal.tsx
+!src/ResponseTrace.tsx
 !src/RestoreImpact.tsx
 !src/Review.tsx
 !src/ReviewMark.tsx
@@ -748,7 +749,9 @@
 !src/relationships.css
 !src/response-delivery.css
 !src/response-desk.css
+!src/response-trace.css
 !src/responseDeskModel.ts
+!src/responseTraceModel.ts
 !src/review-panel.css
 !src/reviewModel.ts
 !src/reviewer.css
@@ -991,6 +994,7 @@
 !tests/responseAuthoring.spec.ts
 !tests/responseDeskModel.test.mjs
 !tests/responseModel.test.mjs
+!tests/responseTrace.test.mjs
 !tests/reviews.spec.ts
 !tests/reviews.test.mjs
 !tests/runtimeText.test.mjs

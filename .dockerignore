@@ -430,6 +430,7 @@
 !src/ProjectAccessDialog.tsx
 !src/ReadAudio.tsx
 !src/Readthrough.tsx
+!src/ReconnectPaths.tsx
 !src/Recordings.tsx
 !src/ReferenceDetails.tsx
 !src/ReferenceScene.tsx
@@ -665,6 +666,8 @@
 !src/projectTemplates.ts
 !src/reading.css
 !src/reading.ts
+!src/reconnect.css
+!src/reconnect.ts
 !src/recording.css
 !src/recordingModel.ts
 !src/reference-scene.css
@@ -884,6 +887,7 @@
 !tests/projectTemplates.test.mjs
 !tests/reactiveDialogue.spec.ts
 !tests/reading.test.mjs
+!tests/reconnect.test.mjs
 !tests/recording.spec.ts
 !tests/recording.test.mjs
 !tests/recordingApply.spec.ts

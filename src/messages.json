@@ -13882,6 +13882,138 @@
       "ja": "この共有テストはプロジェクトの全員から削除されます。",
       "ko": "이 프로젝트의 모든 사용자에게서 공유 테스트가 삭제됩니다."
     },
+    "qrOpen": {
+      "en": "Reconnect paths",
+      "cs": "Znovu propojit trasy",
+      "de": "Pfade neu verbinden",
+      "es": "Reconectar rutas",
+      "fr": "Reconnecter les parcours",
+      "pt-BR": "Reconectar percursos",
+      "zh-CN": "重新连接路径",
+      "ja": "経路を再接続",
+      "ko": "경로 다시 연결"
+    },
+    "qrIntro": {
+      "en": "Review new Continue links on failed paths. Only paths that still match all recorded checks can be updated.",
+      "cs": "Zkontrolujte nové přechody v neúspěšných trasách. Aktualizovat lze jen trasy, které stále splňují všechny zaznamenané kontroly.",
+      "de": "Prüfe neue Übergänge auf fehlgeschlagenen Pfaden. Nur Pfade, die alle gespeicherten Prüfungen erfüllen, lassen sich aktualisieren.",
+      "es": "Revisa los nuevos enlaces de continuación en las rutas fallidas. Solo se pueden actualizar las que cumplen todas las comprobaciones guardadas.",
+      "fr": "Vérifiez les nouvelles transitions des parcours en échec. Seuls ceux qui respectent encore toutes les vérifications enregistrées peuvent être mis à jour.",
+      "pt-BR": "Revise as novas transições nos percursos com falha. Só é possível atualizar os que ainda passam em todas as verificações gravadas.",
+      "zh-CN": "检查失败路径中新增的“继续”链接。只有仍符合全部已记录检查项的路径才能更新。",
+      "ja": "失敗した経路に追加された「続ける」リンクを確認します。記録されたすべての検証に合格する経路だけを更新できます。",
+      "ko": "실패한 경로에 추가된 계속 링크를 확인하세요. 기존 검사를 모두 통과하는 경로만 업데이트할 수 있습니다."
+    },
+    "qrReady": {
+      "en": "Ready to reconnect",
+      "cs": "Připraveno k propojení",
+      "de": "Bereit zum Verbinden",
+      "es": "Listas para reconectar",
+      "fr": "Prêts à reconnecter",
+      "pt-BR": "Prontos para reconectar",
+      "zh-CN": "可重新连接",
+      "ja": "再接続可能",
+      "ko": "다시 연결 가능"
+    },
+    "qrReview": {
+      "en": "Needs review",
+      "cs": "Vyžaduje kontrolu",
+      "de": "Prüfung erforderlich",
+      "es": "Requiere revisión",
+      "fr": "À vérifier",
+      "pt-BR": "Requer revisão",
+      "zh-CN": "需要检查",
+      "ja": "要確認",
+      "ko": "검토 필요"
+    },
+    "qrLinks": {
+      "en": "Inserted links",
+      "cs": "Vložené přechody",
+      "de": "Eingefügte Übergänge",
+      "es": "Enlaces insertados",
+      "fr": "Transitions insérées",
+      "pt-BR": "Transições inseridas",
+      "zh-CN": "插入的链接",
+      "ja": "挿入されたリンク",
+      "ko": "삽입된 링크"
+    },
+    "qrCheck": {
+      "en": "Select matching paths that passed",
+      "cs": "Vybrat odpovídající úspěšné trasy",
+      "de": "Passende bestandene Pfade auswählen",
+      "es": "Seleccionar rutas coincidentes aprobadas",
+      "fr": "Sélectionner les parcours valides du filtre",
+      "pt-BR": "Selecionar percursos correspondentes aprovados",
+      "zh-CN": "选择匹配且通过的路径",
+      "ja": "一致して合格した経路を選択",
+      "ko": "조건에 맞는 통과 경로 선택"
+    },
+    "qrPlay": {
+      "en": "Play proposed path",
+      "cs": "Přehrát navrženou trasu",
+      "de": "Vorgeschlagenen Pfad abspielen",
+      "es": "Reproducir la ruta propuesta",
+      "fr": "Jouer le parcours proposé",
+      "pt-BR": "Reproduzir percurso proposto",
+      "zh-CN": "播放建议路径",
+      "ja": "提案された経路を再生",
+      "ko": "제안 경로 재생"
+    },
+    "qrBackup": {
+      "en": "Export originals",
+      "cs": "Exportovat původní testy",
+      "de": "Originale exportieren",
+      "es": "Exportar originales",
+      "fr": "Exporter les originaux",
+      "pt-BR": "Exportar originais",
+      "zh-CN": "导出原始测试",
+      "ja": "元のテストを書き出す",
+      "ko": "원본 내보내기"
+    },
+    "qrApply": {
+      "en": "Update paths",
+      "cs": "Aktualizovat trasy",
+      "de": "Pfade aktualisieren",
+      "es": "Actualizar rutas",
+      "fr": "Mettre à jour les parcours",
+      "pt-BR": "Atualizar percursos",
+      "zh-CN": "更新路径",
+      "ja": "経路を更新",
+      "ko": "경로 업데이트"
+    },
+    "qrShared": {
+      "en": "Updates selected tests for all editors. The script stays unchanged.",
+      "cs": "Aktualizuje vybrané testy pro všechny editory. Scénář zůstane beze změny.",
+      "de": "Aktualisiert ausgewählte Tests für alle Bearbeiter. Das Skript bleibt unverändert.",
+      "es": "Actualiza las pruebas seleccionadas para todos los editores. El guion no cambia.",
+      "fr": "Les tests sélectionnés seront mis à jour pour toute l’équipe. Le scénario restera inchangé.",
+      "pt-BR": "Atualiza os testes selecionados para todos os editores. O roteiro não muda.",
+      "zh-CN": "为所有编辑者更新所选测试。剧本保持不变。",
+      "ja": "すべての編集者に対して選択したテストを更新します。脚本は変更されません。",
+      "ko": "모든 편집자의 선택한 테스트가 업데이트됩니다. 대본은 변경되지 않습니다."
+    },
+    "qrDetails": {
+      "en": "Proposed path",
+      "cs": "Navržená trasa",
+      "de": "Vorgeschlagener Pfad",
+      "es": "Ruta propuesta",
+      "fr": "Parcours proposé",
+      "pt-BR": "Percurso proposto",
+      "zh-CN": "建议路径",
+      "ja": "提案された経路",
+      "ko": "제안 경로"
+    },
+    "qrLimit": {
+      "en": "The proposed path is inconsistent or exceeds a test limit. Review the saved path.",
+      "cs": "Navržená trasa je nekonzistentní nebo překračuje limit testu. Zkontrolujte uloženou trasu.",
+      "de": "Der vorgeschlagene Pfad ist inkonsistent oder überschreitet ein Testlimit. Prüfe den gespeicherten Pfad.",
+      "es": "La ruta propuesta es incoherente o supera un límite. Revisa la ruta guardada.",
+      "fr": "Le parcours proposé est incohérent ou dépasse une limite de test. Vérifiez le parcours enregistré.",
+      "pt-BR": "O percurso proposto é inconsistente ou excede um limite de teste. Revise o percurso salvo.",
+      "zh-CN": "建议的路径不一致或超出测试限制。请检查保存的路径。",
+      "ja": "提案された経路に矛盾があるかテストの上限を超えています。保存済み経路を確認してください。",
+      "ko": "제안 경로가 일관되지 않거나 테스트 제한을 초과합니다. 저장된 경로를 확인하세요."
+    },
     "qaUpdate": {
       "en": "Accept new result",
       "cs": "Přijmout nový výsledek",

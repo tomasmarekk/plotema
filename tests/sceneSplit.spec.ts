@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises"
+import type { StoryTest } from "../src/storyTests"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
@@ -114,14 +116,14 @@ async function enter(page: Page, omitted = false) {
   await button(page, p.title).click()
   return { p, head: () => invoke(page, "get", { id: p.id }) }
 }
-async function split(page: Page) {
+async function split(page: Page, expectedTest = "Last train to the coast") {
   const row = page.locator(".manuscript .paragraph").nth(1)
   await row.hover()
   await row.locator("button.grip").click()
   await page.getByRole("menuitem", { name: "Split scene after this line" }).click()
   const modal = page.getByRole("dialog", { name: "Split scene after this line" })
   await modal.getByLabel("Title").fill("The envelope")
-  await expect(modal).toContainText("Last train to the coast")
+  await expect(modal).toContainText(expectedTest)
   return modal
 }
 async function shot(page: Page, name: string) {
@@ -260,4 +262,140 @@ test("a second writer saving during preview cannot be overwritten by the split",
   } finally {
     await peer.close()
   }
+})
+
+async function brokenRoutes(page: Page, extra = 0) {
+  const { p, head } = await enter(page)
+  const ref = { id: p.id, revision: p.revision }
+  const record = async (name: string, path: string[], notes = "") =>
+    invoke<StoryTest>(page, "storyTestSave", {
+      ...ref,
+      name,
+      notes,
+      route: { start: "", initial: [], initialValues: {}, path },
+    })
+  const waiting = await record("Wait on the platform", ["wait"])
+  await record("Before the tunnel", [])
+  for (let i = 0; i < extra; i++) await record("Contract " + (i + 1), ["follow"])
+  const row = await record(
+    "Meet Lucy at the crossing",
+    ["follow"],
+    "Keep the handoff before the train reaches the bridge.",
+  )
+  p.scenes[0].choices[1].effect = "missed"
+  const saved = await invoke(page, "save", { project: p })
+  await page.reload()
+  await button(page, saved.title).click()
+  const modal = await split(page, row.name)
+  await expect(modal).toContainText("Story tests · " + (extra + 4))
+  await button(modal, "Create").click()
+  await expect(modal).toHaveCount(0)
+  const changed = await head()
+  const current = { id: p.id, revision: changed.revision }
+  const list = () => invoke<StoryTest[]>(page, "storyTestList", current)
+  await page.getByRole("tab", { name: "Story tests", exact: true }).click()
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-summary")).toContainText("Failed " + (extra + 4))
+  await button(page, "Reconnect paths").click()
+  const dialog = page.getByRole("dialog", { name: "Reconnect paths" })
+  await expect(dialog).toContainText("Ready to reconnect · " + (extra + 3))
+  return { dialog, head, changed, current, list, row, waiting }
+}
+
+test("reconnect only reviewed tests, retain a manual failure, export originals and play before applying", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { dialog, head, changed, list, row, waiting } = await brokenRoutes(page)
+  const before = await list()
+  await expect(button(dialog, "Update paths · 0")).toBeDisabled()
+  await button(dialog, waiting.name).click()
+  await expect(dialog.locator(".qr-diff")).toContainText("Flag changed")
+  await expect(dialog.locator(".qr-diff")).toContainText("missed")
+  await expect(dialog.locator("[data-error=true] .qr-position")).toHaveText("2")
+  await expect(dialog.getByRole("checkbox", { name: "Select test · " + waiting.name })).toHaveCount(0)
+  await shot(page, "-reconnect-manual")
+  await dialog.getByRole("checkbox", { name: "Select test · " + row.name }).press("Space")
+  await expect(dialog.locator(".qr-visit[data-new=true]")).toContainText("The envelope")
+  await shot(page, "-reconnect")
+  const download = page.waitForEvent("download")
+  await button(dialog, "Export originals").click()
+  const file = JSON.parse(await readFile(await (await download).path(), "utf-8"))
+  expect(file.tests).toHaveLength(1)
+  expect(file.tests[0].baseline.route.path).toEqual(["follow"])
+  expect(file.tests[0].notes).toBeUndefined()
+  await button(dialog, "Play proposed path").click()
+  await expect(page.locator(".player h1")).toHaveText("The crossing")
+  await button(page.locator(".player"), "Back to tests").click()
+  await expect(button(dialog, "Update paths · 1")).toBeEnabled()
+  expect(await list()).toEqual(before)
+  await button(dialog, "Update paths · 1").click()
+  await expect(dialog).toHaveCount(0)
+  const after = await list()
+  expect(after.filter((t) => t.testId !== row.testId)).toEqual(before.filter((t) => t.testId !== row.testId))
+  expect(after.find((t) => t.testId === row.testId)).toMatchObject({
+    name: row.name,
+    notes: row.notes,
+    version: 2,
+    revision: 3,
+    route: { path: [changed.scenes[0].choices[0].id, "follow"] },
+    scenes: [changed.scenes[0].id, changed.scenes[1].id, "bridge"],
+  })
+  expect(await head()).toEqual(changed)
+  await expect(page.locator(".qt-summary")).toContainText("Tests run 4 / 4")
+  await expect(page.locator(".qt-summary")).toContainText("Failed 3")
+  await expect(page.locator(".qt-summary")).toContainText("Passed 1")
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-summary")).toContainText("Failed 3")
+})
+
+test("reconnect a filtered group across pages with compact controls", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { dialog, list } = await brokenRoutes(page, 18)
+  const search = dialog.getByRole("textbox", { name: "Search tests" })
+  await search.fill("Contract")
+  await dialog.getByRole("checkbox", { name: "Select matching paths that passed" }).press("Space")
+  await search.fill("")
+  const submit = button(dialog, "Update paths · 18")
+  for (const [width, height] of [
+    [975, 720],
+    [665, 610],
+    [390, 645],
+    [690, 380],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect
+      .poll(() =>
+        dialog.evaluate((el) =>
+          [el, ...el.querySelectorAll(".modal__body,.qr-columns,.qr-picker,.qr-detail,.modal__footer")].every(
+            (x) => x.scrollWidth <= x.clientWidth + 1,
+          ),
+        ),
+      )
+      .toBe(true)
+    await expect(submit).toBeInViewport()
+  }
+  await submit.click()
+  await expect(dialog).toHaveCount(0)
+  expect((await list()).filter((t) => t.version === 2)).toHaveLength(18)
+})
+
+test("a stale reconnect preview leaves every selected route intact", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { dialog, list, row, current } = await brokenRoutes(page)
+  await dialog.getByRole("checkbox", { name: "Select matching paths that passed" }).press("Space")
+  await invoke(page, "storyTestUpdate", {
+    ...current,
+    testId: row.testId,
+    version: row.version,
+    name: "Revised by another writer",
+    notes: row.notes,
+    recapture: false,
+  })
+  const saved = await list()
+  await button(dialog, "Update paths · 3").click()
+  await expect(dialog.getByRole("alert")).toBeVisible()
+  await expect(button(dialog, "Update paths · 3")).toBeDisabled()
+  expect(await list()).toEqual(saved)
 })

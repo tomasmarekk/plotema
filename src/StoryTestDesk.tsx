@@ -12,6 +12,7 @@ import {
   GitBranch,
   GitCompareArrows,
   ListChecks,
+  Milestone,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -29,6 +30,7 @@ import ComparePaths from "./ComparePaths"
 import { TestPath } from "./TestPath"
 import { TestCoverage } from "./TestCoverage"
 import { SuiteImport } from "./SuiteImport"
+import { ReconnectPaths } from "./ReconnectPaths"
 import {
   customStart,
   testFilter,
@@ -43,6 +45,7 @@ import {
 import "./storyTests.css"
 
 type Props = {
+  playing: boolean
   project: Project
   selected: string
   select: (id: string) => void
@@ -132,7 +135,7 @@ function TestBadge({ result }: { result?: RunResult }) {
   )
 }
 
-export function StoryTests({ project, selected, select, launch, go, edit, write }: Props) {
+export function StoryTests({ project, selected, select, launch, go, edit, write, playing }: Props) {
   const t = useT(),
     [view, switchView] = useState("qaCases"),
     [filter, pick] = useState<Key>("all"),
@@ -147,6 +150,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
     [exporting, request] = useState<StoryTest[]>()
   const [comparing, compare] = useState<[StoryTest, StoryTest]>()
   const [importing, receive] = useState(false)
+  const [repair, reconnect] = useState<StoryTest[]>()
   const [detail, show] = useState(!!selected)
   const fallback = t("continue")
   const index = useMemo(() => testIndex(project, fallback), [project, fallback])
@@ -160,6 +164,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
     alive.current = true
     setTests(undefined)
     compare(undefined)
+    reconnect(undefined)
     fail(undefined)
     report(undefined)
     choose(new Set())
@@ -354,6 +359,20 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
                     {run.coverage.taken.length} / {index.choices.size}
                   </b>
                 </span>
+                {!!bad && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="qr-open"
+                    isDisabled={busy}
+                    onPress={() =>
+                      reconnect(tests.filter((test) => results.get(test.testId)?.passed === false))
+                    }
+                  >
+                    <Milestone />
+                    {t("qrOpen")}
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -506,6 +525,32 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
         </>
       )}
       {action && <TestForm {...{ action, reference }} close={() => ask(undefined)} changed={update} />}
+      {repair && (
+        <ReconnectPaths
+          {...{ index, reference, exportSuite, playing }}
+          items={repair}
+          close={() => reconnect(undefined)}
+          inspect={(test) => {
+            reconnect(undefined)
+            reset()
+            reveal(test)
+          }}
+          play={launch}
+          complete={(items, result) => {
+            const changed = new Map(items.map((item) => [item.testId, item]))
+            const updated = tests?.map((test) => changed.get(test.testId) ?? test) ?? items
+            setTests(updated)
+            reconnect(undefined)
+            choose(new Set())
+            reset()
+            report(result)
+            reveal(items[0])
+            // Recompute coverage for the same scope so a selective repair
+            // does not hide unresolved failures or unrelated passing tests.
+            if (results.size > changed.size) void runTests(updated.filter((test) => results.has(test.testId)))
+          }}
+        />
+      )}
       {comparing && (
         <ComparePaths
           project={project}

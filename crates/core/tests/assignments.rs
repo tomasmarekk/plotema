@@ -28,6 +28,150 @@ fn list(db: &mut Store) -> Value {
     db.call("sceneAssignments", request(1)).unwrap()["entries"].clone()
 }
 
+fn brief(revision: i64) -> Value {
+    json!({"id":"p","revision":revision,"sceneId":"one"})
+}
+fn history(version: i64) -> Value {
+    json!({"id":"p","revision":1,"sceneId":"one","version":version})
+}
+
+#[test]
+fn current_brief_tracks_real_edits_and_history_pages_are_bound_to_both_versions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = init(&mut db);
+    assert_eq!(
+        db.call("sceneBrief", brief(1)).unwrap(),
+        json!({"assignment":null})
+    );
+    for i in 0..16 {
+        let edit = change(
+            &[("one", i)],
+            json!({"writer":"Mara","brief":format!("Draft {}",i+1)}),
+        );
+        db.call("assignScenes", edit).unwrap();
+    }
+    db.call(
+        "assignScenes",
+        change(&[("one", 16)], json!({"writer":"Mara"})),
+    )
+    .unwrap();
+    let one = list(&mut db)["one"].clone();
+    assert_eq!(one["version"], 16);
+    assert_eq!(
+        db.call("sceneBrief", brief(1)).unwrap(),
+        json!({"assignment":one})
+    );
+    let mut check = brief(1);
+    check["knownVersion"] = json!(16);
+    assert_eq!(
+        db.call("sceneBrief", check.clone()).unwrap(),
+        json!({"unchanged":true})
+    );
+    let page = db.call("assignmentHistory", history(16)).unwrap();
+    assert_eq!(page["more"], true);
+    assert_eq!(page["entries"].as_array().unwrap().len(), 12);
+    for (index, item) in page["entries"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(item["version"], 15 - index);
+        assert_eq!(item["revision"], 1);
+        assert!(item["changedAt"].as_i64().unwrap() > 0);
+        assert_eq!(item["author"], "Desktop");
+        assert_eq!(item["brief"], format!("Draft {}", 15 - index));
+    }
+    let mut older = history(16);
+    older["before"] = json!(4);
+    let last = db.call("assignmentHistory", older.clone()).unwrap();
+    assert_eq!(last["more"], false);
+    assert_eq!(last["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(last["entries"][2]["version"], 1);
+    for cursor in [-1, 0, 17] {
+        let mut invalid = history(16);
+        invalid["before"] = json!(cursor);
+        assert_eq!(
+            db.call("assignmentHistory", invalid).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    db.call(
+        "assignScenes",
+        change(&[("one", 16)], json!({"writer":"","brief":""})),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("assignmentHistory", older).unwrap_err().code(),
+        "conflict"
+    );
+    let cleared = db.call("sceneBrief", check).unwrap();
+    assert_eq!(cleared["assignment"]["version"], 17);
+    assert_eq!(cleared["assignment"]["brief"], "");
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), p);
+    let mut next = p;
+    next["scenes"][0]["title"] = json!("Station");
+    db.call("save", json!({"project":next})).unwrap();
+    assert_eq!(
+        db.call("sceneBrief", brief(1)).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        db.call("assignmentHistory", history(17))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn a_legacy_assignment_survives_its_first_edit_and_a_round_trip_without_inventing_dates() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("live");
+    let mut db = Store::open(&file).unwrap();
+    init(&mut db);
+    db.call(
+        "assignScenes",
+        change(&[("one", 0)], json!({"brief":"Keep the bell."})),
+    )
+    .unwrap();
+    drop(db);
+    rusqlite::Connection::open(&file)
+        .unwrap()
+        .execute("DROP TABLE assignment_history", [])
+        .unwrap();
+    let old = dir.path().join("old.backup");
+    backup::create(&file, &old).unwrap();
+    let mut db = Store::open(&file).unwrap();
+    db.call(
+        "assignScenes",
+        change(&[("one", 1)], json!({"brief":"Listen."})),
+    )
+    .unwrap();
+    db.call(
+        "assignScenes",
+        change(&[("one", 2)], json!({"writer":"Jay"})),
+    )
+    .unwrap();
+    let saved = db.call("assignmentHistory", history(3)).unwrap();
+    assert_eq!(saved["entries"][1]["brief"], "Keep the bell.");
+    assert_eq!(saved["entries"][1]["changedAt"], Value::Null);
+    assert_eq!(saved["entries"][1]["revision"], Value::Null);
+    assert_eq!(saved["entries"][0]["brief"], "Listen.");
+    drop(db);
+    let archive = dir.path().join("new.backup");
+    let copy = dir.path().join("copy");
+    let meta = backup::create(&file, &archive).unwrap();
+    backup::restore(&archive, &copy, Some(&meta.sha256), false).unwrap();
+    assert_eq!(
+        Store::open(&copy)
+            .unwrap()
+            .call("assignmentHistory", history(3))
+            .unwrap(),
+        saved
+    );
+    rusqlite::Connection::open(&file)
+        .unwrap()
+        .execute("DROP TABLE scene_assignments", [])
+        .unwrap();
+    assert!(backup::create(&file, &dir.path().join("broken.backup")).is_err());
+}
+
 #[test]
 fn independent_changes_and_overlapping_batches_compare_only_selected_versions() {
     let dir = tempfile::tempdir().unwrap();
@@ -94,6 +238,16 @@ fn scene_identity_survives_reordering_omission_and_restoration_without_stale_wri
     assert_eq!(
         db.call("sceneAssignments", request(2)).unwrap()["entries"],
         json!({})
+    );
+    let mut omitted = history(1);
+    omitted["revision"] = json!(2);
+    assert_eq!(
+        db.call("sceneBrief", brief(2)).unwrap_err().code(),
+        "invalid"
+    );
+    assert_eq!(
+        db.call("assignmentHistory", omitted).unwrap_err().code(),
+        "invalid"
     );
     let mut update = change(&[("one", 1)], json!({"urgent":true}));
     update["revision"] = json!(2);
@@ -176,6 +330,8 @@ fn permissions_and_attribution_follow_the_editor_and_never_the_assignment_label(
     assert_eq!(out["entries"]["one"]["author"], "Actor alex");
     let check = |db: &mut Store, i: usize| {
         for (action, payload) in [
+            ("sceneBrief", brief(1)),
+            ("assignmentHistory", history(1)),
             ("assignScenes", cmd.clone()),
             ("sceneAssignments", request(1)),
         ] {
@@ -236,7 +392,7 @@ fn current_and_legacy_backups_restore_but_missing_predecessors_are_rejected() {
     assert_eq!(list(&mut reopen("new")), records);
     rusqlite::Connection::open(path("live"))
         .unwrap()
-        .execute("DROP TABLE scene_assignments", [])
+        .execute_batch("DROP TABLE assignment_history; DROP TABLE scene_assignments")
         .unwrap();
     assert_eq!(list(&mut reopen("old")), json!({}));
     rusqlite::Connection::open(path("old"))

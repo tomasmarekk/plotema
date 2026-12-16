@@ -5,11 +5,11 @@ use crate::{
     Caller,
     Error::{Conflict, Invalid},
     Result, Store,
-    model::{MAX_SCENES, check_id},
+    model::{MAX_SCENES, check_id, valid_id},
     parse,
     writing_targets::date,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -26,6 +26,19 @@ pub(super) fn init(db: &Connection) -> Result<()> {
         brief TEXT NOT NULL,
         author TEXT NOT NULL,
         PRIMARY KEY(project_id, scene_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS assignment_history (
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        scene_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        writer TEXT NOT NULL,
+        deadline TEXT NOT NULL,
+        urgent INTEGER NOT NULL,
+        brief TEXT NOT NULL,
+        author TEXT NOT NULL,
+        changed_at INTEGER,
+        script_revision INTEGER,
+        PRIMARY KEY (project_id, scene_id, version)
     ) WITHOUT ROWID;",
     )?;
     Ok(())
@@ -99,6 +112,143 @@ struct Assignment {
     author: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BriefRequest {
+    id: String,
+    scene_id: String,
+    revision: i64,
+    known_version: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct HistoryRequest {
+    id: String,
+    scene_id: String,
+    revision: i64,
+    version: i64,
+    before: Option<i64>,
+}
+
+impl Assignment {
+    fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            version: row.get("version")?,
+            writer: row.get("writer")?,
+            deadline: row.get("deadline")?,
+            urgent: row.get("urgent")?,
+            brief: row.get("brief")?,
+            author: row.get("author")?,
+        })
+    }
+}
+
+impl Store {
+    fn require_active_scene(&self, id: &str, scene: &str, revision: i64) -> Result<()> {
+        let head = self.active_snapshot(id, false)?;
+        if head.revision != revision {
+            return Err(Conflict);
+        }
+        if !head.scenes.iter().any(|s| s.id == scene && !s.omitted) {
+            return Err(Invalid("Assignment requires an active scene"));
+        }
+        Ok(())
+    }
+
+    // Most checks do not need to decode a manuscript or fetch the other
+    // writers' briefs. Verify membership before returning any scene content.
+    pub(super) fn scene_brief(&self, payload: Value) -> Result<Value> {
+        if !payload.is_object() {
+            return Err(Invalid("Expected scene brief request"));
+        }
+        let BriefRequest {
+            id,
+            scene_id,
+            revision,
+            known_version,
+        } = parse(payload)?;
+        valid_id(&scene_id)?;
+        if known_version.is_some_and(|v| v < 0) {
+            return Err(Invalid("Invalid assignment version"));
+        }
+        let (head, entry) = self
+            .0
+            .query_row(
+                "SELECT p.revision,a.version,a.writer,a.deadline,a.urgent,a.brief,a.author
+             FROM projects p LEFT JOIN scene_assignments a ON a.project_id=p.id AND a.scene_id=?2
+             WHERE p.id=?1 AND p.archived=0",
+                params![id, scene_id],
+                |row| {
+                    let version: Option<i64> = row.get("version")?;
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        version.map(|_| Assignment::read(row)).transpose()?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(crate::Error::NotFound)?;
+        if revision != head {
+            return Err(Conflict);
+        }
+        if known_version == Some(entry.as_ref().map_or(0, |r| r.version)) {
+            return Ok(json!({"unchanged":true}));
+        }
+        if entry.is_some() {
+            self.require_active_scene(&id, &scene_id, revision)?;
+        }
+        Ok(json!({"assignment":entry}))
+    }
+
+    pub(super) fn assignment_history(&self, payload: Value) -> Result<Value> {
+        const PAGE: usize = 12;
+        if !payload.is_object() {
+            return Err(Invalid("Expected assignment history request"));
+        }
+        let HistoryRequest {
+            id,
+            scene_id,
+            revision,
+            version,
+            before,
+        } = parse(payload)?;
+        valid_id(&scene_id)?;
+        let before = before.unwrap_or(version);
+        if version < 1 || before < 1 || before > version {
+            return Err(Invalid("Invalid assignment history cursor"));
+        }
+        self.require_active_scene(&id, &scene_id, revision)?;
+        let current = self
+            .0
+            .query_row(
+                "SELECT version FROM scene_assignments WHERE project_id=?1 AND scene_id=?2",
+                params![id, scene_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        if current != Some(version) {
+            return Err(Conflict);
+        }
+        let mut query = self.0.prepare(
+            "SELECT version,writer,deadline,urgent,brief,author,changed_at,script_revision
+             FROM assignment_history WHERE project_id=?1 AND scene_id=?2 AND version<?3
+             ORDER BY version DESC LIMIT ?4",
+        )?;
+        let mut entries = query
+            .query_map(params![id, scene_id, before, PAGE as i64 + 1], |row| {
+                let mut value = json!(Assignment::read(row)?);
+                value["changedAt"] = json!(row.get::<_, Option<i64>>(6)?);
+                value["revision"] = json!(row.get::<_, Option<i64>>(7)?);
+                Ok(value)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = entries.len() > PAGE;
+        entries.truncate(PAGE);
+        Ok(json!({"entries":entries,"more":more}))
+    }
+}
+
 impl Store {
     pub(super) fn assignments(
         &self,
@@ -138,17 +288,7 @@ impl Store {
             while let Some(row) = rows.next()? {
                 let scene: String = row.get(0)?;
                 if active.contains(scene.as_str()) {
-                    entries.insert(
-                        scene,
-                        Assignment {
-                            version: row.get(1)?,
-                            writer: row.get(2)?,
-                            deadline: row.get(3)?,
-                            urgent: row.get(4)?,
-                            brief: row.get(5)?,
-                            author: row.get(6)?,
-                        },
-                    );
+                    entries.insert(scene, Assignment::read(row)?);
                 }
             }
         }
@@ -170,6 +310,20 @@ impl Store {
                 ON CONFLICT(project_id,scene_id) DO UPDATE SET version=excluded.version,
                 writer=excluded.writer,deadline=excluded.deadline,urgent=excluded.urgent,
                 brief=excluded.brief,author=excluded.author",
+            )?;
+            // Preserve a current row from a pre-history workspace on its
+            // first actual change. Its time and script revision are unknown.
+            let mut preserve = self.0.prepare(
+                "INSERT INTO assignment_history
+                 SELECT project_id,scene_id,version,writer,deadline,urgent,brief,author,NULL,NULL
+                 FROM scene_assignments WHERE project_id=?1 AND scene_id=?2
+                 ON CONFLICT(project_id,scene_id,version) DO NOTHING",
+            )?;
+            let mut record = self.0.prepare(
+                "INSERT INTO assignment_history
+                 SELECT project_id,scene_id,version,writer,deadline,urgent,brief,author,
+                 CAST(unixepoch('subsec')*1000 AS INTEGER),?3
+                 FROM scene_assignments WHERE project_id=?1 AND scene_id=?2",
             )?;
             let (_, author) = caller.principal();
             for target in change.scenes {
@@ -201,6 +355,9 @@ impl Store {
                     brief: brief.to_owned(),
                     author: author.to_owned(),
                 };
+                if entry.version > 0 {
+                    preserve.execute(params![id, target.id])?;
+                }
                 write.execute(params![
                     id,
                     target.id,
@@ -211,6 +368,7 @@ impl Store {
                     next.brief,
                     next.author
                 ])?;
+                record.execute(params![id, target.id, revision])?;
                 *entry = next;
             }
         }

@@ -427,6 +427,8 @@ impl Store {
                 self.views(action, payload, caller)
             }
             "writingStats" => self.writing_stats(payload),
+            "sceneBrief" => self.scene_brief(payload),
+            "assignmentHistory" => self.assignment_history(payload),
             "sceneAssignments" | "assignScenes" => self.assignments(action, payload, caller),
             "collectionPreview" => self.collection_preview(payload),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),

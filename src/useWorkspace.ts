@@ -49,7 +49,10 @@ export async function initialProject(): Promise<Project | null> {
 }
 
 function finishCell() {
-  if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".production-grid"))
+  if (
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.closest(".production-grid, .cw-bar")
+  )
     document.activeElement.blur()
 }
 
@@ -198,6 +201,8 @@ export function useWorkspace(
     return receipt!
   }
   const applyCopy: ApplyCopy = (revision, data) => applyRevision("castCopyApply", revision, data)
+  const applySheet: import("./castSheetModel").ApplySheet = (revision, data) =>
+    applyRevision("castSheetApply", revision, data)
   const applyCast: ApplyCast = (revision, data) => applyRevision("castMergeApply", revision, data)
   const applyOrder = (revision: number, order: Order) => applyRevision("cardApply", revision, { order })
   const applyAlternates = (revision: number, picks: AlternatePick[]) =>
@@ -248,6 +253,7 @@ export function useWorkspace(
       | "rangeApply"
       | "worldCopyApply"
       | "castCopyApply"
+      | "castSheetApply"
       | "castMergeApply"
       | "castNameApply"
       | "dialoguePassApply"
@@ -354,6 +360,7 @@ export function useWorkspace(
     applySplit,
     applyCast,
     applyCopy,
+    applySheet,
     applyWorld,
     applyNames,
     applyPass,

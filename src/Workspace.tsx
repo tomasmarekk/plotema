@@ -292,6 +292,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applySplit,
     applyCast,
     applyCopy,
+    applySheet,
     applyWorld,
     applyNames,
     applyPass,
@@ -1957,6 +1958,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         dialoguePass={(id) => afterSave({ kind: "dialoguePass", id, lineId: "" })}
                         applyCast={applyCast}
                         applyCopy={applyCopy}
+                        applySheet={applySheet}
                         replay={(test) => play({ start: test.route.start, test })}
                         flush={flush}
                         undo={undo}

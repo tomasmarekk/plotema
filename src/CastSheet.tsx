@@ -1,0 +1,646 @@
+import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  Columns3,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardPaste,
+  Download,
+  FileUp,
+  ListFilter,
+  PaintBucket,
+  Plus,
+  Undo2,
+  X,
+} from "lucide-react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useGridLabels, useT } from "./i18n"
+import { Icon, Menu, Popup, SelectionMark } from "./ui"
+import { Portrait } from "./CastPortrait"
+import { WorldSearch } from "./WorldLinks"
+import { Windowed } from "./Windowed"
+import type { Asset, Project } from "./model"
+import type { Credits } from "./castModel"
+import {
+  type Column,
+  type Order,
+  type ApplySheet,
+  fields,
+  cell,
+  customColumns,
+  label,
+  matching,
+  presets,
+  setCell,
+} from "./castSheetModel"
+import { SheetBatch, type Batch } from "./SheetBatch"
+import "./castSheet.css"
+
+type Props = {
+  project: Project
+  selected: string
+  assets: Map<string, Asset>
+  credits: Map<string, Credits>
+  flush: () => Promise<Project>
+  change: (next: Project, key?: string) => void
+  apply: ApplySheet
+  undo: () => void
+  close: () => void
+  open: (id: string) => void
+}
+
+function Columns({
+  project,
+  shown,
+  apply,
+  close,
+}: {
+  project: Project
+  shown: Column[]
+  apply: (v: Column[]) => void
+  close: () => void
+}) {
+  const t = useT()
+  const [chosen, set] = useState(shown)
+  const [extra, add] = useState<Column[]>(shown.filter((c) => c.startsWith("field:")))
+  const [name, type] = useState("")
+  const [q, filter] = useState("")
+  const custom = useMemo(
+    () => [...new Set([...extra, ...customColumns(project.characters)])],
+    [project.characters, extra],
+  )
+  const key = ("field:" + name.trim()) as Column
+  const matches = [...(Object.keys(fields) as Column[]), ...custom].filter((k) =>
+    label(k, t).toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()),
+  )
+  const canAdd =
+    name.trim() &&
+    !custom.includes(key) &&
+    new TextEncoder().encode(name.trim()).length <= 240 &&
+    !/[\p{Cc}]/u.test(name) &&
+    chosen.length < 23
+  return (
+    <Popup
+      wide
+      title={t("dvLayout")}
+      close={close}
+      submit={() => apply(chosen)}
+      disabled={!chosen.length || chosen.length > 23 || !!name.trim()}
+    >
+      <div className="cw-layout">
+        <div>
+          <WorldSearch label={t("filter")} value={q} update={filter} />
+          <div className="cw-options">
+            <Windowed items={matches} size={12} label={t("dvColumn")} key={q}>
+              {(k) => (
+                <div key={k} className="row">
+                  <SelectionMark
+                    caption
+                    checked={chosen.includes(k)}
+                    label={label(k, t)}
+                    set={(v) => set(v ? [...chosen, k] : chosen.filter((c) => c !== k))}
+                  />
+                  {k.startsWith("field:") && <small>{t("castFields")}</small>}
+                </div>
+              )}
+            </Windowed>
+          </div>
+          <div className="row">
+            <Input
+              aria-label={t("castFields")}
+              placeholder={t("castFields")}
+              value={name}
+              onChange={(e) => type(e.target.value)}
+            />
+            <Icon
+              label={t("gpAdd")}
+              disabled={!canAdd}
+              run={() => {
+                add([...extra, key])
+                set([...chosen, key])
+                type("")
+                filter("")
+              }}
+            >
+              <Plus />
+            </Icon>
+          </div>
+        </div>
+        <div className="cw-ordered">
+          <strong>
+            {t("dvLayout")} · {chosen.length} / 23
+          </strong>
+          {chosen.map((k, i) => {
+            const shift = (to: number) => {
+              const copy = [...chosen]
+              copy.splice(i, 1)
+              copy.splice(to, 0, k)
+              set(copy)
+            }
+            const labeled = (action: string) => action + " · " + label(k, t)
+            return (
+              <div key={k} className="row">
+                <small>{String.fromCharCode(i + 65)}</small>
+                <span className="ellipsis">{label(k, t)}</span>
+                <span className="spacer" />
+                <Icon label={labeled("←")} disabled={!i} run={() => shift(i - 1)}>
+                  <ChevronLeft />
+                </Icon>
+                <Icon label={labeled("→")} disabled={i === chosen.length - 1} run={() => shift(i + 1)}>
+                  <ChevronRight />
+                </Icon>
+                <Icon label={labeled(t("gpRemove"))} run={() => set(chosen.filter((c) => c !== k))}>
+                  <X />
+                </Icon>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </Popup>
+  )
+}
+const size = 40
+function width(k: Column) {
+  if (k === "age") return 94
+  if (k === "gender") return 132
+  if (["voice", "description", "notes", "backstory", "personality", "goals", "arc", "conflict"].includes(k))
+    return 350
+  return 200
+}
+
+export function CastSheet({
+  project,
+  selected,
+  assets,
+  credits,
+  flush,
+  change,
+  apply,
+  undo,
+  close,
+  open,
+}: Props) {
+  const t = useT(),
+    l = useGridLabels()
+  const [columns, show] = useState<Column[]>([...presets.castVoice])
+  const [ordering, sort] = useState<Order>()
+  const [layout, arrange] = useState(false)
+  const [query, filter] = useState("")
+  const [missing, requireValue] = useState<Column>()
+  const [story, follow] = useState("")
+  const [marked, choose] = useState(new Set<string>())
+  const [batch, request] = useState<Batch>()
+  const [receipt, report] = useState<{ saved: Project; count: number }>()
+  const [cursor, go] = useState({ id: selected, col: columns[0] })
+  const [page, turn] = useState(() =>
+    Math.max(0, Math.floor(project.characters.findIndex((c) => c.id === selected) / size)),
+  )
+  const view = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const rows = useMemo(
+    () => matching(project.characters, credits, columns, query, story, missing, ordering),
+    [project.characters, credits, columns, query, story, missing, ordering],
+  )
+  const last = Math.max(0, Math.ceil(rows.length / size) - 1)
+  const start = Math.min(last, page) * size
+  const visible = rows.slice(start, start + size)
+  const person = visible.find((c) => c.id === cursor.id) ?? visible[0]
+  const col = columns.includes(cursor.col) ? cursor.col : columns[0]
+  const value = person ? cell(person, col) : null
+  const selectedRows = rows.filter((c) => marked.has(c.id))
+  const scope = selectedRows.length ? selectedRows : rows
+  const index = rows.indexOf(person)
+  const selectedStory = project.storylines?.find((s) => s.id === story)
+  function markRow(id: string, checked: boolean) {
+    const next = new Set(marked)
+    if (checked) next.add(id)
+    else next.delete(id)
+    choose(next)
+  }
+  function reset() {
+    choose(new Set())
+    turn(0)
+  }
+  function configure(shown: Column[]) {
+    show(shown)
+    arrange(false)
+    sort(undefined)
+    requireValue(undefined)
+    reset()
+    if (view.current) view.current.scrollLeft = 0
+  }
+  function paste(id: string, column: Column, text?: string) {
+    const from = Math.max(
+      0,
+      scope.findIndex((c) => c.id === id),
+    )
+    if (scope.length)
+      request({
+        kind: "paste",
+        rows: scope.slice(from),
+        cols: columns.slice(columns.indexOf(column)),
+        active: column,
+        text,
+      })
+  }
+  useLayoutEffect(() => {
+    if (view.current) view.current.scrollTop = 0
+  }, [start, query, story, missing, ordering])
+  const [writing, type] = useState<{ id: string; col: Column; original: string; text: string }>()
+  useLayoutEffect(() => {
+    if (!writing) return
+    const frame = requestAnimationFrame(() => {
+      view.current
+        ?.querySelector('[data-cw][data-active="true"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [writing?.id, writing?.col])
+  function finish() {
+    if (!writing) return
+    if (writing.text !== writing.original) change(setCell(project, writing.id, writing.col, writing.text))
+    type(undefined)
+  }
+  function focus(id: string, k: Column) {
+    go({ id, col: k })
+    requestAnimationFrame(() => {
+      field.current?.focus()
+      field.current?.select()
+    })
+  }
+  function move(step: number) {
+    const i = index * columns.length + columns.indexOf(col) + step
+    if (i < 0 || i >= rows.length * columns.length) return
+    const n = Math.floor(i / columns.length)
+    turn(Math.floor(n / size))
+    focus(rows[n].id, columns[i % columns.length])
+  }
+  return (
+    <section
+      className="cw-desk"
+      aria-label={t("cwTable")}
+      onKeyDownCapture={(e) => {
+        // A grid can move focus from the checkbox to its row between key
+        // down and key up. Treat both as one press on the same record.
+        if (e.key !== " " || e.ctrlKey || e.altKey || e.metaKey) return
+        const target = e.target as HTMLElement
+        const row = target.closest<HTMLElement>("[data-cw-row]")
+        if (!row || (target !== row && !target.closest("td:first-child"))) return
+        e.preventDefault()
+        e.stopPropagation()
+        const id = row.dataset.cwRow!
+        if (!e.repeat) markRow(id, !marked.has(id))
+      }}
+      onFocusCapture={(e) => {
+        const el = e.target.closest<HTMLElement>("[data-cw]")
+        if (el && !writing) go({ id: el.dataset.cw!, col: el.dataset.field as Column })
+      }}
+      onPasteCapture={(e) => {
+        const el = (e.target as HTMLElement).closest<HTMLElement>("[data-cw]")
+        const raw = e.clipboardData.getData("text/plain")
+        if (
+          e.target === field.current &&
+          person &&
+          raw.includes("\t") &&
+          writing?.text === writing?.original
+        ) {
+          e.preventDefault()
+          e.stopPropagation()
+          paste(person.id, col, raw)
+        } else if (el && raw) {
+          e.preventDefault()
+          e.stopPropagation()
+          paste(el.dataset.cw!, el.dataset.field as Column, raw)
+        }
+      }}
+    >
+      <header className="cw-head row wrap">
+        <Icon label={t("back")} run={close}>
+          <ArrowLeft />
+        </Icon>
+        <h2>{t("cwTable")}</h2>
+        <span className="ordinal">
+          {rows.length} / {project.characters.length}
+        </span>
+        <span className="spacer" />
+        <Button
+          size="sm"
+          variant="tertiary"
+          onPress={() => request({ kind: "workbook", rows: [], cols: columns, active: col })}
+        >
+          <FileUp />
+          {t("import")} XLSX
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          isDisabled={!rows.length}
+          onPress={() => request({ kind: "export", rows: scope, cols: columns, active: col })}
+        >
+          <Download />
+          {t("export")} · {scope.length}
+        </Button>
+      </header>
+      <div className="cw-tools row wrap">
+        <WorldSearch
+          label={t("castSearch")}
+          value={query}
+          update={(q) => {
+            filter(q)
+            reset()
+          }}
+        />
+        {!!project.storylines?.length && (
+          <Menu
+            label={t("storylines")}
+            items={[
+              { id: "*", label: t("all") },
+              ...project.storylines.map((s) => ({ id: s.id, label: s.title })),
+            ]}
+            select={(id) => {
+              follow(id === "*" ? "" : id)
+              reset()
+            }}
+          >
+            <span className="ellipsis">{selectedStory?.title ?? t("storylines")}</span>
+            <ChevronDown />
+          </Menu>
+        )}
+        <Menu
+          label={t("cwMissing")}
+          items={[{ id: "*", label: t("all") }, ...columns.map((id) => ({ id, label: label(id, t) }))]}
+          select={(id) => {
+            requireValue(id === "*" ? undefined : (id as Column))
+            reset()
+          }}
+        >
+          <ListFilter />
+          <span className="ellipsis">
+            {missing ? t("cwMissing") + " · " + label(missing, t) : t("cwMissing")}
+          </span>
+          <ChevronDown />
+        </Menu>
+        {(story || missing || query) && (
+          <Icon
+            label={t("ctClear")}
+            run={() => {
+              filter("")
+              follow("")
+              requireValue(undefined)
+              reset()
+            }}
+          >
+            <X />
+          </Icon>
+        )}
+        <span className="spacer" />
+        <Menu
+          label={t("dvViews")}
+          items={Object.keys(presets).map((id) => ({ id, label: t(id as keyof typeof presets) }))}
+          select={(k) => configure([...presets[k as keyof typeof presets]])}
+        >
+          {t("dvViews")}
+          <ChevronDown />
+        </Menu>
+        <Button size="sm" variant="ghost" onPress={() => arrange(true)}>
+          <Columns3 />
+          {t("dvLayout")}
+        </Button>
+      </div>
+      <div className="cw-bar">
+        <div className="cw-cellname">
+          <strong>{person ? String.fromCharCode(columns.indexOf(col) + 65) + (index + 1) : "—"}</strong>
+          <span className="ellipsis">{label(col, t)}</span>
+        </div>
+        <TextArea
+          ref={field}
+          rows={1}
+          aria-label={t("cwEdit")}
+          disabled={value === null}
+          dir="auto"
+          placeholder={value === null ? (person ? t("cwAmbiguous") : "") : t("cwEdit")}
+          value={writing?.text ?? value ?? ""}
+          onFocus={() => {
+            if (person && value !== null) type({ id: person.id, col, original: value, text: value })
+          }}
+          onChange={(e) => {
+            if (person && value !== null) type({ id: person.id, col, original: value, text: e.target.value })
+          }}
+          onBlur={finish}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+              e.preventDefault()
+              e.stopPropagation()
+              e.currentTarget.blur()
+              void flush().catch(() => {})
+              return
+            }
+            if (e.key === "Escape") {
+              e.preventDefault()
+              e.stopPropagation()
+              type(undefined)
+              requestAnimationFrame(() => field.current?.blur())
+            } else if (
+              (e.key === "Enter" && !e.shiftKey) ||
+              (e.key === "Tab" && !!writing && writing.original !== writing.text)
+            ) {
+              e.preventDefault()
+              e.stopPropagation()
+              e.currentTarget.blur()
+              move(e.key === "Tab" ? (e.shiftKey ? -1 : 1) : columns.length)
+            }
+          }}
+        />
+        <Button size="sm" variant="ghost" isDisabled={!person} onPress={() => paste(person.id, col)}>
+          <ClipboardPaste />
+          {t("cwPaste")}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          isDisabled={!rows.length}
+          onPress={() => request({ kind: "fill", rows: scope, cols: columns, active: col })}
+        >
+          <PaintBucket />
+          {t("cwFill")} · {scope.length}
+        </Button>
+      </div>
+      {receipt && receipt.saved === project && (
+        <div role="status" className="cw-saved row">
+          <Check />
+          {t("cwSaved")} · {receipt.count}
+          <Button variant="ghost" size="sm" onPress={() => undo()}>
+            <Undo2 />
+            {t("undo")}
+          </Button>
+          <span className="spacer" />
+          <Icon label={t("close")} run={() => report(undefined)}>
+            <X />
+          </Icon>
+        </div>
+      )}
+      <Table variant="secondary" className="cw-grid">
+        {/* The table's roving focus can redirect Space to its first row on
+            entry. The across-pages control has its own stop before the grid. */}
+        <div className="cw-mark-all">
+          <SelectionMark
+            label={t("cwMarked")}
+            checked={!!rows.length && selectedRows.length === rows.length}
+            partial={!!selectedRows.length && selectedRows.length < rows.length}
+            set={(v) => choose(new Set(v ? rows.map((c) => c.id) : []))}
+          />
+        </div>
+        <Table.ScrollContainer ref={view}>
+          <Table.Content
+            aria-label={t("cwTable")}
+            key={JSON.stringify(columns)}
+            style={{ minWidth: 236 + columns.reduce((n, k) => n + width(k), 0) }}
+            sortDescriptor={ordering}
+            onSortChange={(v) => {
+              sort(v as Order)
+              turn(0)
+            }}
+          >
+            <Table.Header>
+              <Table.Column id="check" textValue={t("cwMarked")} aria-label={t("takeSelected")}>
+                <span aria-hidden="true" />
+              </Table.Column>
+              <Table.Column id="name" isRowHeader allowsSorting>
+                {({ sortDirection }) => (
+                  <Table.SortableColumnHeader sortDirection={sortDirection}>
+                    {t("character")}
+                  </Table.SortableColumnHeader>
+                )}
+              </Table.Column>
+              {columns.map((k, i) => (
+                <Table.Column key={k} id={k} allowsSorting style={{ width: width(k) }}>
+                  {({ sortDirection }) => (
+                    <Table.SortableColumnHeader sortDirection={sortDirection}>
+                      <small>{String.fromCharCode(i + 65)}</small>
+                      <span className="ellipsis" title={label(k, t)}>
+                        {label(k, t)}
+                      </span>
+                    </Table.SortableColumnHeader>
+                  )}
+                </Table.Column>
+              ))}
+            </Table.Header>
+            <Table.Body renderEmptyState={() => <p>{t("noResults")}</p>}>
+              {visible.map((c, r) => (
+                <Table.Row key={c.id} id={c.id} textValue={c.name} data-cw-row={c.id}>
+                  <Table.Cell>
+                    <SelectionMark
+                      label={t("takeSelected") + " · " + c.name}
+                      checked={marked.has(c.id)}
+                      set={(v) => markRow(c.id, v)}
+                    />
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="cw-person"
+                      aria-label={t("castProfile") + " · " + c.name}
+                      onPress={() => open(c.id)}
+                    >
+                      <small>{start + r + 1}</small>
+                      <Portrait character={c} assets={assets} />
+                      <span className="ellipsis" dir="auto">
+                        {c.name}
+                      </span>
+                      <ArrowUpRight />
+                    </Button>
+                  </Table.Cell>
+                  {columns.map((k) => {
+                    const val = cell(c, k)
+                    return (
+                      <Table.Cell
+                        key={k}
+                        data-active={person === c && col === k}
+                        data-cw={c.id}
+                        data-field={k}
+                      >
+                        <Button
+                          className="cw-entry"
+                          size="sm"
+                          variant="ghost"
+                          aria-label={c.name + " · " + label(k, t)}
+                          onPress={() => (val === null ? open(c.id) : focus(c.id, k))}
+                        >
+                          {val === null ? (
+                            <small className="cw-warning">{t("cwAmbiguous")}</small>
+                          ) : val ? (
+                            <span className="ellipsis" dir="auto" title={val}>
+                              {val}
+                            </span>
+                          ) : (
+                            <small>—</small>
+                          )}
+                        </Button>
+                      </Table.Cell>
+                    )
+                  })}
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table.Content>
+        </Table.ScrollContainer>
+        <Table.Footer>
+          <span>
+            {t("takeSelected")} · {selectedRows.length}
+          </span>
+          {!!marked.size && (
+            <Icon label={t("cbClear")} run={() => choose(new Set())}>
+              <X />
+            </Icon>
+          )}
+          <span className="spacer" />
+          <Pagination size="sm" aria-label={t("characters")}>
+            <Pagination.Summary>
+              {rows.length ? start + 1 : 0}–{start + visible.length} / {rows.length}
+            </Pagination.Summary>
+            <Pagination.Content>
+              <Pagination.Item>
+                <Pagination.Previous
+                  isDisabled={!start}
+                  aria-label={l("previous")}
+                  onPress={() => turn(Math.min(page, last) - 1)}
+                >
+                  <Pagination.PreviousIcon />
+                </Pagination.Previous>
+              </Pagination.Item>
+              <Pagination.Item>
+                <Pagination.Next
+                  isDisabled={page >= last}
+                  aria-label={l("next")}
+                  onPress={() => turn(page + 1)}
+                >
+                  <Pagination.NextIcon />
+                </Pagination.Next>
+              </Pagination.Item>
+            </Pagination.Content>
+          </Pagination>
+        </Table.Footer>
+      </Table>
+      {layout && <Columns project={project} shown={columns} close={() => arrange(false)} apply={configure} />}
+      {batch && (
+        <SheetBatch
+          batch={batch}
+          flush={flush}
+          apply={apply}
+          close={() => request(undefined)}
+          saved={(count, saved) => {
+            report({ count, saved })
+            request(undefined)
+            choose(new Set())
+          }}
+        />
+      )}
+    </section>
+  )
+}

@@ -38,6 +38,7 @@ import {
   ChevronDown,
   Download,
   Files,
+  Sheet,
   ListTree,
   Mic,
   Network,
@@ -92,6 +93,7 @@ import { Icon, Menu, Picker, Popup } from "./ui"
 import "./cast.css"
 
 const CastCopy = lazy(() => import("./CastCopy"))
+const CastSheet = lazy(() => import("./CastSheet").then((m) => ({ default: m.CastSheet })))
 
 interface Props {
   flush: () => Promise<Project>
@@ -100,6 +102,7 @@ interface Props {
   collections: (character: string) => void
   applyCast: ApplyCast
   applyCopy: ApplyCopy
+  applySheet: import("./castSheetModel").ApplySheet
   undo: () => void
   panel?: string
   initialArc?: string
@@ -190,6 +193,7 @@ export function Cast(props: Props) {
     props.initialNetwork,
   )
   const [breakdown, compare] = useState(false)
+  const [table, showTable] = useState(false)
   const [presence, trace] = useState(false)
   const [arcs, journey] = useState<string | undefined>(props.initialArc)
   const [merging, merge] = useState(false)
@@ -246,6 +250,25 @@ export function Cast(props: Props) {
     choose(character.id)
   }
 
+  if (active && table)
+    return (
+      <Suspense>
+        <CastSheet
+          {...props}
+          selected={active.id}
+          assets={assets}
+          credits={credits}
+          apply={props.applySheet}
+          close={() => showTable(false)}
+          open={(id) => {
+            search("")
+            page("castProfile")
+            choose(id)
+            showTable(false)
+          }}
+        />
+      </Suspense>
+    )
   if (active && arcs !== undefined)
     return (
       <ArcDesk
@@ -383,6 +406,12 @@ export function Cast(props: Props) {
                 turn(0)
               }}
             />
+            {active && (
+              <Button variant="ghost" size="sm" className="cp-entry" onPress={() => showTable(true)}>
+                <Sheet />
+                <span className="ellipsis">{t("cwTable")}</span>
+              </Button>
+            )}
             {active && (
               <Button variant="ghost" size="sm" className="cp-entry" onPress={() => journey("")}>
                 <ChartSpline />

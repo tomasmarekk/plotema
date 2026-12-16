@@ -128,6 +128,20 @@ You can also open a recorded path with the pencil and page icon in **Story tests
 
 The path is temporary. **Leave path** restores your previous script view. Opening a scene outside the path, opening a scene collection or leaving the project also closes it.
 
+### Planning a route through specific scenes and choices
+
+In **Script view → Plan a path**, start from the story entry and choose **Add a stop**. You can search for either a scene or a decision. If the editor is already on a later scene, that scene is the first requested stop. At the story entry, the default plan looks for any ending.
+
+1. In **The Last Signal**, start on **The Night Watch**. Add the choice **Show Ida the page** and then the scene **First Light**. The shortest route goes through the logbook, where Mara finds the evidence for the conversation. The preview shows each decision, its conditions and its effects. Select a check mark beside a stop to find its visit.
+2. Select the exclusion icon beside **Check the logbook**. The preview reports the first unmet requirement. Choose **Check exclusions** to see whether allowing some excluded items would help. **Allow in this plan** removes just the listed exclusions. The suggestions come from one working route. Other solutions may need fewer exceptions.
+3. Choose **Play** to rehearse the whole sequence, use the play icon on a visit to stop there, or choose **Edit path in script** to open the route at the destination. Use **Save as test** in the player to keep a recording of your decisions.
+
+To extend an existing path, select **Script path**, pick a visit and choose **Plan from this visit**. The earlier decisions and starting conditions are fixed. Only new decisions and arrivals count toward the requirements. Accepting a new route replaces any remaining visits in the temporary path. A saved test stays unchanged.
+
+You can order up to 32 stops and exclude up to 32 scenes or decisions. A stop may recur. Two consecutive stops in the same scene require a return visit. Other scenes can occur between stops. **Continue to any ending** requires a scene with no outgoing choices. A scene where every choice is locked does not qualify.
+
+The planner minimizes the number of decisions across the whole route, breaking ties in choice order. If only some stops can be reached, **Play partial path** previews the matched portion. When the [search limits](crates/core/README.md#planning-a-playable-path) interrupt the search, the result is inconclusive.
+
 ### Checking continuity at a line
 
 In **The Last Signal**, choose **Play → Check the logbook → Continue → Keep the lamp burning**. Open **Edit path in script** and place the cursor on the first paragraph of **First Light**. Mara finds two coins in her coat. This path skipped the conversation about the bus fare.

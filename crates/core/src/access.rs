@@ -443,10 +443,10 @@ impl Store {
             | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
             | "sceneTiming" | "subtitles" | "chronology" | "eventShift" | "eventCsv"
             | "relationshipPaths" | "arcPaths" | "choicePaths" | "scriptPath" | "continuity"
-            | "knowledge" | "knowledgeAt" | "worldContinuity" | "worldContinuityAt"
-            | "runtimeBuild" | "runtimePlay" | "breakdownCheck" | "breakdownSuggest"
-            | "breakdownReport" | "storyboardReport" | "localizationCheck" | "xliffExport"
-            | "xliffPreview" => true,
+            | "storyPacing" | "pacingCsv" | "knowledge" | "knowledgeAt" | "worldContinuity"
+            | "worldContinuityAt" | "runtimeBuild" | "runtimePlay" | "breakdownCheck"
+            | "breakdownSuggest" | "breakdownReport" | "storyboardReport" | "localizationCheck"
+            | "xliffExport" | "xliffPreview" => true,
             "get"
             | "openProject"
             | "history"
@@ -537,6 +537,8 @@ impl Store {
                         | "arcPaths"
                         | "choicePaths"
                         | "scriptPath"
+                        | "storyPacing"
+                        | "pacingCsv"
                         | "continuity"
                         | "knowledge"
                         | "knowledgeAt"

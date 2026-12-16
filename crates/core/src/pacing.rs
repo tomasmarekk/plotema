@@ -1,0 +1,213 @@
+//! Evaluate storyline coverage in outline order or along a recorded path.
+//! Count a linked scene once per visit, even when several beats share it.
+//! Count distinct placed beats only once, including on cyclic routes.
+use crate::{
+    Error::Invalid,
+    Result,
+    graph::{regression::Route, script_path},
+    interchange::csv_row,
+    model::{Project, Scene},
+    timing,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use unicode_segmentation::UnicodeSegmentation;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Path {
+    route: Route,
+    scenes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Request {
+    project: Project,
+    path: Option<Path>,
+    storyline_id: Option<String>,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Measure {
+    visits: usize,
+    words: u64,
+    duration_ms: u64,
+    estimated: bool,
+}
+
+impl Measure {
+    fn scene(scene: &Scene) -> Self {
+        let timeline = timing::timeline(scene, None);
+        Self {
+            visits: 0,
+            words: scene
+                .blocks
+                .iter()
+                .map(|b| b.text.unicode_words().count() as u64)
+                .sum(),
+            duration_ms: timeline.duration_ms as u64,
+            estimated: timeline.cues.iter().any(|cue| cue.estimated),
+        }
+    }
+
+    fn include(&mut self, scene: &Measure) {
+        self.visits += scene.visits;
+        self.words += scene.words * scene.visits as u64;
+        self.duration_ms += scene.duration_ms * scene.visits as u64;
+        self.estimated |= scene.estimated && scene.visits > 0;
+    }
+}
+
+#[derive(Default, Serialize)]
+struct Summary {
+    #[serde(flatten)]
+    measure: Measure,
+    scenes: usize,
+    beats: usize,
+}
+
+// Sparse links keyed by script position. Zero means an explicit scene link
+// without a beat. Never expand a long loop into a visits-by-stories matrix.
+type Links = HashMap<usize, usize>;
+
+fn links(project: &Project) -> Vec<Links> {
+    let stories = project.storylines.as_deref().unwrap_or_default();
+    let mut links = vec![Links::new(); stories.len()];
+    let tracks: HashMap<_, _> = stories
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.id.as_str(), i))
+        .collect();
+    let mut scenes = HashMap::new();
+    for (i, s) in project.scenes.iter().enumerate() {
+        scenes.insert(s.id.as_str(), i);
+        for id in s.storyline_ids.iter().flatten() {
+            links[tracks[id.as_str()]].insert(i, 0);
+        }
+    }
+    for (track, story) in links.iter_mut().zip(stories) {
+        for index in story
+            .beats
+            .iter()
+            .filter_map(|b| scenes.get(b.scene_id.as_deref()?))
+        {
+            *track.entry(*index).or_default() += 1;
+        }
+    }
+    links
+}
+
+fn summary(track: &Links, scenes: &[Measure]) -> Summary {
+    let mut result = Summary::default();
+    for (&index, &beats) in track {
+        let scene = &scenes[index];
+        if scene.visits > 0 {
+            result.scenes += 1;
+            result.beats += beats;
+            result.measure.include(scene);
+        }
+    }
+    result
+}
+
+fn csv(
+    project: &Project,
+    sequence: &[usize],
+    scenes: &[Measure],
+    id: &str,
+    track: &Links,
+) -> Result<Value> {
+    let mut out = String::from(
+        "position,script_position,scene_id,scene,omitted,words,start_ms,duration_ms,estimated,storyline_id,linked,beats\r\n",
+    );
+    let mut elapsed = 0;
+    for (i, &index) in sequence.iter().enumerate() {
+        let scene = &project.scenes[index];
+        let size = &scenes[index];
+        csv_row(
+            &mut out,
+            &[
+                &(i + 1).to_string(),
+                &(index + 1).to_string(),
+                &scene.id,
+                &scene.title,
+                &scene.omitted.to_string(),
+                &size.words.to_string(),
+                &elapsed.to_string(),
+                &size.duration_ms.to_string(),
+                &size.estimated.to_string(),
+                id,
+                &track.contains_key(&index).to_string(),
+                &track.get(&index).copied().unwrap_or_default().to_string(),
+            ],
+        )?;
+        elapsed += size.duration_ms;
+    }
+    Ok(Value::String(out))
+}
+
+pub(super) fn report(action: &str, request: Request) -> Result<Value> {
+    let Request {
+        project,
+        path,
+        storyline_id,
+    } = request;
+    project.validate()?;
+    let (sequence, stop) = match path {
+        Some(path) => {
+            let trace = script_path::trace(&project, &path.route, &path.scenes, None, false)?;
+            (trace.visits, trace.stop)
+        }
+        None => (
+            project
+                .scenes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| (!s.omitted).then_some(i))
+                .collect(),
+            None,
+        ),
+    };
+    let mut scenes = project
+        .scenes
+        .iter()
+        .map(Measure::scene)
+        .collect::<Vec<_>>();
+    for &index in &sequence {
+        scenes[index].visits += 1;
+    }
+    let mut total = Measure::default();
+    for scene in &scenes {
+        total.include(scene);
+    }
+    // A very long repeat of a heavily timed scene can exceed the exact
+    // integer range of the webview even though the draft fits on disk.
+    if total.duration_ms > (1_u64 << 53) - 1 {
+        return Err(Invalid("Pacing duration exceeds the display range"));
+    }
+    let links = links(&project);
+    if action == "pacingCsv" {
+        if stop.is_some() || sequence.is_empty() {
+            return Err(Invalid("Choose a complete nonempty pacing range"));
+        }
+        let id = storyline_id.ok_or(Invalid("Choose a storyline"))?;
+        let i = project
+            .storylines
+            .iter()
+            .flatten()
+            .position(|s| s.id == id)
+            .ok_or(Invalid("Unknown storyline"))?;
+        return csv(&project, &sequence, &scenes, &id, &links[i]);
+    }
+    if storyline_id.is_some() {
+        return Err(Invalid("Unexpected pacing filter"));
+    }
+    let tracks = links
+        .iter()
+        .map(|track| summary(track, &scenes))
+        .collect::<Vec<_>>();
+    Ok(json!({"total":total,"sequence":sequence,"stop":stop,"scenes":scenes,"tracks":tracks}))
+}

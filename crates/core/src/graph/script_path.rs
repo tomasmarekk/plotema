@@ -30,7 +30,28 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
         details,
     } = request;
     project.validate()?;
-    if route.path.len() > MAX_LINES || scenes.len() != route.path.len() + 1 || visit >= scenes.len()
+    let trace = trace(&project, &route, &scenes, Some(visit), details)?;
+    Ok(json!({"through":trace.visits.len() as i64 - 1,"stop":trace.stop,"menu":trace.menu}))
+}
+
+pub(crate) struct Trace {
+    pub(crate) visits: Vec<usize>,
+    pub(crate) stop: Option<&'static str>,
+    menu: Option<Value>,
+}
+
+// All readers must stop at exactly the same decision. Reports only need
+// the verified prefix and can skip building the inspector's state snapshots.
+pub(crate) fn trace(
+    project: &Project,
+    route: &Route,
+    scenes: &[String],
+    visit: Option<usize>,
+    details: bool,
+) -> Result<Trace> {
+    if route.path.len() > MAX_LINES
+        || scenes.len() != route.path.len() + 1
+        || visit.is_some_and(|at| at >= scenes.len())
     {
         return Err(Invalid("Invalid script path"));
     }
@@ -39,10 +60,14 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
         .or(project.start_scene_id.as_deref())
         .unwrap_or(&project.scenes[0].id);
     if origin != scenes[0] || !project.scenes.iter().any(|s| s.id == origin) {
-        return Ok(json!({"through":-1, "stop":"start","menu":null}));
+        return Ok(Trace {
+            visits: vec![],
+            stop: Some("start"),
+            menu: None,
+        });
     }
     let (graph, mut current, mut state) = begin(
-        &project,
+        project,
         start,
         &route.path,
         &route.initial,
@@ -61,9 +86,11 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
     // Inspect only the requested visit (or the first break before it). Doing
     // this at every visit would repeatedly scan every exit in cyclic scenes.
     let mut menu = None;
-    let mut through = 0;
+    let mut visits = Vec::with_capacity(scenes.len());
     let stop;
     loop {
+        let through = visits.len();
+        visits.push(current);
         let scene = &project.scenes[current];
         let (next, reason) = match route.path.get(through) {
             None => (None, None),
@@ -77,7 +104,7 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
                 Some(link) => (Some(link), None),
             },
         };
-        if through == visit || (next.is_none() && menu.is_none()) {
+        if visit.is_some_and(|at| through == at || (next.is_none() && menu.is_none())) {
             let (available, blocked) = choice_menu(&graph, scene, &state);
             let values: BTreeMap<_, _> = graph
                 .variables
@@ -107,7 +134,7 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
             break;
         };
         if let Some(timeline) = &mut progress
-            && through < visit
+            && visit.is_some_and(|at| through < at)
         {
             if let Rule::Flag(id, next) = link.effect
                 && state.flags.contains(&id) != next
@@ -122,7 +149,6 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
             link.apply(&mut state, |_, _, _| {});
         }
         current = link.target;
-        through += 1;
     }
-    Ok(json!({"through":through,"stop":stop,"menu":menu}))
+    Ok(Trace { visits, stop, menu })
 }

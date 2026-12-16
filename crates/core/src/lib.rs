@@ -32,6 +32,7 @@ mod model;
 mod objectives;
 mod office_package;
 mod office_reader;
+mod pacing;
 mod packet;
 mod pagination;
 mod pdf;
@@ -438,6 +439,7 @@ impl Store {
             "arcPaths" => graph::arc_paths::analyze(parse(payload)?),
             "choicePaths" => graph::choice_paths::analyze(parse(payload)?),
             "scriptPath" => graph::script_path::inspect(parse(payload)?),
+            "storyPacing" | "pacingCsv" => pacing::report(action, parse(payload)?),
             "continuity" => graph::continuity::check(parse(payload)?),
             "knowledge" => graph::knowledge::check(parse(payload)?),
             "knowledgeAt" => graph::knowledge::at(parse(payload)?),

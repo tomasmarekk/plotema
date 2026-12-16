@@ -113,6 +113,7 @@
 !crates/core/src/objectives.rs
 !crates/core/src/office_package.rs
 !crates/core/src/office_reader.rs
+!crates/core/src/pacing.rs
 !crates/core/src/packet.rs
 !crates/core/src/pagination.rs
 !crates/core/src/pagination/body.rs
@@ -214,6 +215,7 @@
 !crates/core/tests/merge_approvals.rs
 !crates/core/tests/objectives.rs
 !crates/core/tests/outline.rs
+!crates/core/tests/pacing.rs
 !crates/core/tests/pagination.rs
 !crates/core/tests/passage.rs
 !crates/core/tests/paste.rs

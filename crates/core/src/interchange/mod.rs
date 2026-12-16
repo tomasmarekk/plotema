@@ -525,7 +525,7 @@ pub(super) fn csv_cell(
     Ok(())
 }
 
-fn csv_row(out: &mut String, fields: &[&str]) -> Result<()> {
+pub(super) fn csv_row(out: &mut String, fields: &[&str]) -> Result<()> {
     for (i, field) in fields.iter().enumerate() {
         if i > 0 {
             out.push(',');

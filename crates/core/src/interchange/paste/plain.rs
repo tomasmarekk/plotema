@@ -33,7 +33,7 @@ pub(in crate::interchange) fn cue_parts(name: &str) -> (&str, Option<&str>) {
     )
 }
 
-fn speech(line: &str) -> Option<(&str, &str)> {
+pub(in crate::interchange) fn speech(line: &str) -> Option<(&str, &str)> {
     let (name, speech) = line.split_once([':', '：'])?;
     let name = name.trim();
     let (actor, _) = cue_parts(name);

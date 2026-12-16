@@ -2323,6 +2323,7 @@ dependencies = [
  "aho-corasick",
  "base64 0.23.1",
  "crc32fast",
+ "html5ever",
  "miniz_oxide 0.8.9",
  "plotema-runtime",
  "regex",

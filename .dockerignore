@@ -100,6 +100,10 @@
 !crates/core/src/interchange/sheet/tests.rs
 !crates/core/src/interchange/sheet/xlsx.rs
 !crates/core/src/interchange/translations.rs
+!crates/core/src/interchange/twine/html.rs
+!crates/core/src/interchange/twine/mod.rs
+!crates/core/src/interchange/twine/passage.rs
+!crates/core/src/interchange/twine/twee.rs
 !crates/core/src/lib.rs
 !crates/core/src/line_history.rs
 !crates/core/src/line_history/changes.rs
@@ -270,6 +274,7 @@
 !crates/core/tests/timing.rs
 !crates/core/tests/topics.rs
 !crates/core/tests/translations.rs
+!crates/core/tests/twine.rs
 !crates/core/tests/views.rs
 !crates/core/tests/word_review.rs
 !crates/core/tests/workflows.rs

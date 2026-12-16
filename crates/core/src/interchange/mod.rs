@@ -7,6 +7,7 @@ pub(crate) mod passage;
 mod paste;
 pub(crate) mod sheet;
 pub mod translations;
+pub(crate) mod twine;
 
 use crate::{
     Error::Invalid,

@@ -447,6 +447,8 @@ impl Store {
                 project.revision = revision;
                 self.write(project, mode, caller)
             }
+            "twineRead" => interchange::twine::preview(parse(payload)?),
+            "twineBuild" => interchange::twine::build(parse(payload)?),
             "sheetBuild" => interchange::sheet::build::prepare(parse(payload)?),
             "sheetRead" => interchange::sheet::read(parse(payload)?),
             "import" => {

@@ -15,7 +15,7 @@ use crate::{
     storage::Commit,
 };
 pub(super) use cast::normalize;
-pub(super) use plain::{cue_parts, plain};
+pub(super) use plain::{cue_parts, plain, speech};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;

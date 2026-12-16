@@ -13,6 +13,7 @@ import {
   HardDrive,
   LogOut,
   ChartNoAxesColumn,
+  Target as TargetIcon,
   Table2,
   SlidersHorizontal,
   Workflow,
@@ -72,7 +73,7 @@ import {
   lazy,
   Suspense,
 } from "react"
-import { Button, Spinner } from "@heroui/react"
+import { Button, Spinner, Tooltip } from "@heroui/react"
 import {
   PackageOpen,
   GitMerge,
@@ -131,6 +132,7 @@ import { AssetLibrary } from "./Assets"
 import { Windowed } from "./Windowed"
 const InsertScene = lazy(() => import("./InsertScene"))
 const Collections = lazy(() => import("./Collections"))
+const WritingTargets = lazy(() => import("./TargetDesk"))
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
 const Localization = lazy(() => import("./LocalizationDesk"))
 const ConversationDesk = lazy(() => import("./ConversationDesk"))
@@ -198,6 +200,7 @@ type Dialog =
   | "backupTitle"
   | "wlibOpen"
   | "wlTitle"
+  | "wgtTitle"
   | "swLayout"
   | { kind: "collections"; seed?: CollectionSeed }
   | "projectAccess"
@@ -252,6 +255,21 @@ const History = lazy(() => import("./History").then((m) => ({ default: m.History
 const MergeEditor = lazy(() => import("./MergeEditor").then((m) => ({ default: m.MergeEditor })))
 const WorldLibrary = lazy(() => import("./WorldLibrary"))
 const World = lazy(() => import("./World").then((m) => ({ default: m.World })))
+// Keep typing local. Cache counts for unchanged paragraphs. The saved
+// report uses the same Rust Unicode rules as the pacing and workload views.
+const wordBreaks =
+  typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : undefined
+const counts = new WeakMap<{ text: string }, number>()
+function estimatedWords(block: { text: string }) {
+  const known = counts.get(block)
+  if (known !== undefined) return known
+  let value = 0
+  if (wordBreaks) {
+    for (const segment of wordBreaks.segment(block.text)) if (segment.isWordLike) value++
+  } else value = block.text.match(/\S+/g)?.length ?? 0
+  counts.set(block, value)
+  return value
+}
 export function Workspace({ initial, open, settings, managed }: Props) {
   const t = useT()
   const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
@@ -338,6 +356,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   const [person, setPerson] = useState(""),
     [story, setStory] = useState(""),
+    [writingTarget, setWritingTarget] = useState(""),
     [location, setLocation] = useState("")
   const [boardSeed, seedBoard] = useState<{ sceneId: string; panelId: string }>()
   const [breakdownSeed, seedBreakdown] = useState<{ sceneId: string; blockId?: string }>()
@@ -685,6 +704,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "discard",
         "backupTitle",
         "wlTitle",
+        "wgtTitle",
       ].includes(key) &&
       protectRecording(() => {
         recording(undefined)
@@ -735,6 +755,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         break
       case "xrTitle":
         afterSave({ kind: "workbook" })
+        break
+      case "wgtTitle":
+        afterSave("wgtTitle")
         break
       case "wlTitle":
         if (page !== "dialogue") switchPage("dialogue")
@@ -1438,7 +1461,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     referenceMax,
   )
   const showBottom = bottom && !focused && page === "script" && !(split && stacked)
-  const words = scene.blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0)
+  const words = useMemo(() => scene.blocks.reduce((n, b) => n + estimatedWords(b), 0), [scene.blocks])
   const report = issue || error || (sets.unavailable && { code: "vsLocal" })
   const canMerge = (error as { code?: string })?.code === "conflict" && project.revision > 0
   const item = (id: Key, icon?: React.ReactNode, disabled = false): Item => ({
@@ -1546,6 +1569,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("wlibOpen", <LibraryBig />),
         item("wctTitle", <Waypoints />),
         item("wlTitle", <ChartNoAxesColumn />),
+        item("wgtTitle", <TargetIcon />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
         item("current", <Play />, !canPlaySelection),
@@ -2294,9 +2318,18 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 {t("scene")} {index + 1} / {scenes.length}
               </span>
               <i />
-              <span>
-                {words} {t("words")}
-              </span>
+              <Tooltip delay={400}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t("wgtTitle")}
+                  aria-description={"≈" + words + " " + t("words")}
+                  onPress={() => doAction("wgtTitle")}
+                >
+                  <TargetIcon />≈{words} {t("words")}
+                </Button>
+                <Tooltip.Content>{t("wgtTitle")}</Tooltip.Content>
+              </Tooltip>
             </>
           ) : (
             <>
@@ -2556,6 +2589,18 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           }
         >
           <ViewSetEditor settings={sets} close={close} page={page} />
+        </Suspense>
+      )}
+      {dialog === "wgtTitle" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <WritingTargets
+            project={project}
+            scene={scene.id}
+            initial={writingTarget}
+            select={setWritingTarget}
+            close={close}
+            open={(id) => showPassage({ sceneId: id, kind: "scene", targetId: id }, true)}
+          />
         </Suspense>
       )}
       {typeof dialog === "object" && dialog.kind === "collections" && (

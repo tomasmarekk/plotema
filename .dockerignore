@@ -506,6 +506,8 @@
 !src/TableViews.tsx
 !src/TakeDesk.tsx
 !src/TakePlayer.tsx
+!src/TargetDesk.tsx
+!src/TargetForm.tsx
 !src/TemplateActions.tsx
 !src/TemplatePreview.tsx
 !src/TestCoverage.tsx
@@ -805,6 +807,7 @@
 !src/worldTrackModel.ts
 !src/writing-assist.css
 !src/writing-options.css
+!src/writing-targets.css
 !src/writing-vocabulary.css
 !src/writingSuggestions.ts
 !src/writingTargets.ts
@@ -1020,6 +1023,7 @@
 !tests/writingAssist.spec.ts
 !tests/writingModes.spec.ts
 !tests/writingSuggestions.test.mjs
+!tests/writingTargets.spec.ts
 !tests/writingTargets.test.mjs
 !tests/writingVocabulary.spec.ts
 !tests/writingWords.test.mjs

@@ -59,7 +59,7 @@ const labels = [
   "wlScopeHint",
 ] as const
 
-function Compare({
+export function RevisionComparison({
   project,
   set,
   close,
@@ -468,7 +468,7 @@ export default function WorkloadDesk({
             )}
           </Modal.Body>
           {overlay === "compare" && (
-            <Compare
+            <RevisionComparison
               project={project}
               close={clear}
               set={(rev) => {

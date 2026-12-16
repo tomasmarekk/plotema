@@ -1201,6 +1201,20 @@ Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS
 3. Editors can write, export and restore revisions. Reviewers can navigate the script, propose wording, comment and reply. Review access includes the entire current project, including internal fields, plus discussions and their original quotes. Share only with people who can see that material.
 4. To withdraw access, remove the person and save. An open editor or reader returns to the project list when it detects the loss of access. Writers can download their unsent comments, edited proposal text and replies as plain text. An editor with unconfirmed script changes can also download a local JSON draft without media.
 
+## Reviewing a revised script
+
+When someone returns a new draft, open the existing project and choose **File → Compare draft**. You need editing access. The current project keeps its scenes, line IDs, cast, assets, storylines, timing and choice destinations.
+
+1. Choose the **Starting revision** the writer worked from. If you sent a copy of revision 12 and your team has reached revision 18, select 12. A checkpoint made when sending the script makes this easier.
+2. Load the revised Plotema, JSON, Fountain, FDX, Twee, Twine HTML or spreadsheet file. You can also paste a table or Twee source. Reuse the original speaker and column mappings where possible. On a hosted workspace, preview sends the script to that server. Media files inside a Plotema bundle stay on your device.
+3. Compare **Original**, **Current** and **Incoming**. Search a line ID, wording, character or scene. If a scene was renamed or the script contains similar lines, use **Match scenes** or **Match lines**. Each match is one-to-one. Reassigning a match clears decisions that no longer apply.
+4. Choose **Use incoming**, write **Custom wording** or use **Combine wording** when both writers edited a line. Leaving a line unselected keeps its current text. **Select matching edits** includes eligible edits on all pages of the filtered list. Conflicts, manual line matches and matches inferred from position need individual review.
+5. **Review result** shows each selected change and counts affected lines, pickups and approvals. A change to a parenthetical can affect the following dialogue. **Apply changes** saves one revision. Undo reverses the batch.
+
+Plotema uses stable IDs where available. For scripts without them, it looks for unique production numbers, scene headings or titles, then uses text, speaker and choice destination within matched scenes. Check production numbers before relying on a match. Added or missing lines, changed speakers, changed destinations and unavailable lines are shown for reference. Make structural edits in the project separately.
+
+If another writer saves during review, choose **Check latest revision**. Your manual matches remain and you must select changes again. Open **Earlier wording** on an incoming line to recover its most recent custom text. Leaving the comparison discards these temporary decisions.
+
 ## Combining parallel edits
 
 Each editor works on a local draft. If another writer saves first, Plotema keeps the unsent draft open and offers **Review changes**. The comparison uses the revision you started from, your draft and the latest saved revision. To keep working on a separate project, choose **Save a copy** instead.

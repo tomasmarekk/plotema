@@ -1,4 +1,14 @@
 import test from "node:test"
+import {
+  applyEvents,
+  count,
+  impact,
+  linkIds,
+  requests,
+  reviewRows,
+  selectMember,
+  selectRows,
+} from "../src/eventReview.ts"
 import assert from "node:assert/strict"
 import { makeProject, makeBlock, makeScene, removeScene, search } from "../src/model.ts"
 import { withoutTarget } from "../src/worldModel.ts"
@@ -43,6 +53,73 @@ function story() {
   ]
   return p
 }
+
+test("event review ignores omitted and detached scenes, ordering and independent schedule details", () => {
+  const p = story()
+  const [e] = p.events
+  p.scenes[1].omitted = true
+  e.characterIds.reverse()
+  e.color = "#888888"
+  e.branch = "Night"
+  e.duration = 0
+  const { linked, rows } = reviewRows(chronologyIndex(p), eventSources(p), p.events)
+  assert.equal(linked, 1)
+  assert.equal(rows.length, 1)
+  assert.deepEqual([...rows[0].counts], [["title", 1]])
+  const preview = { events: [{ ...e, title: p.scenes[0].title }] }
+  const updated = applyEvents(p, preview)
+  assert.equal(updated.events[1], p.events[1])
+  assert.equal(updated.scenes, p.scenes)
+  assert.equal(e.title, "Headwind")
+  assert.equal(reviewRows(chronologyIndex(updated), eventSources(updated), updated.events).rows.length, 0)
+})
+test("select a single participant, add a field across matches and keep earlier picks", () => {
+  const p = story()
+  p.events[0].characterIds = ["offstage"]
+  p.scenes[0].castIds.push("witness")
+  p.events.push({ ...p.events[0], id: "again", title: "A second time" })
+  const { rows } = reviewRows(chronologyIndex(p), eventSources(p), p.events)
+  const [first, other, again] = rows
+  assert.equal(first.source, again.source)
+  assert.deepEqual(linkIds(first, "addCast"), ["pilot", "witness", "mate"])
+  assert.deepEqual(linkIds(first, "removeCast"), ["offstage"])
+  let picks = selectRows(new Map(), [first], true, "addCast")
+  const partial = selectMember(picks, first, "addCast", "witness", false)
+  assert.equal(count(first, picks), 3)
+  assert.equal(count(first, partial), 2)
+  picks = selectRows(partial, [first, again], true, "title")
+  assert.equal(count(other, picks), 0)
+  assert.deepEqual(requests(rows, picks), {
+    total: 4,
+    changes: [
+      { id: "cross", fields: ["title"], addCast: ["pilot", "mate"] },
+      { id: "again", fields: ["title"] },
+    ],
+  })
+  picks = selectRows(picks, [first], false)
+  assert.equal(picks.size, 1)
+  assert.equal(count(again, picks), 1)
+})
+test("a truncated comparison cannot claim that any overlaps were introduced or resolved", () => {
+  const a = { kind: "overlap", eventId: "1", otherId: "2", characterId: "pilot" }
+  const b = { ...a, characterId: "mate" }
+  const before = { issues: [a], truncated: false },
+    after = { issues: [b], truncated: false }
+  assert.deepEqual(impact({ before, after }), { added: [b], resolved: [a] })
+  assert.equal(impact({ before: { ...before, truncated: true }, after }), undefined)
+  assert.equal(impact({ before, after: { ...after, truncated: true } }), undefined)
+})
+test("large repeated casts do not expand beyond the event reference limit", () => {
+  const p = story()
+  p.scenes[0].castIds = Array.from({ length: 2000 }, (_, i) => "person" + i)
+  p.events = Array.from({ length: 10000 }, (_, i) => ({ ...p.events[0], id: "e" + i, characterIds: [] }))
+  const { rows } = reviewRows(chronologyIndex(p), eventSources(p), p.events)
+  assert.equal(rows.length, 10000)
+  assert.equal(rows[0].source, rows[9999].source)
+  assert.equal(requests(rows, selectRows(new Map(), rows, true, "addCast")), undefined)
+  assert.equal(requests(rows, selectRows(new Map(), rows, true, "title")).total, 10000)
+})
+
 test("calendar calculations handle the day before day one, leap days and the Gregorian boundaries", () => {
   assert.equal(formatStoryTime(-1, undefined, "Day"), "Day 0 23:59")
   assert.equal(formatStoryTime(-1441, undefined, "Day"), "Day -1 23:59")

@@ -10,6 +10,7 @@ import {
   Copy,
   ChevronDown,
   Download,
+  FileDiff,
   FileText,
   Filter,
   History,
@@ -53,12 +54,15 @@ import {
   type Continuity,
   type Lens,
 } from "./chronologyModel"
+import { EventReview } from "./EventReviewDesk"
+import { applyEvents } from "./eventReview"
 import "./chronology.css"
 
 type Dialog =
   | "import"
   | "filter"
   | "calendar"
+  | "review"
   | { remove: StoryEvent }
   | { edit: StoryEvent; isNew: boolean }
   | { ids: string[]; delta: number }
@@ -203,6 +207,7 @@ export function Chronology({
   }
   const controls = { events, warnings, selected: current?.id ?? "", select, edit, shift }
   const editor = { project, change, close }
+  const comparable = events.some((e) => e.sceneId && !index.scenes.get(e.sceneId)?.omitted)
   return (
     <div className="ce-workspace">
       <header className="ce-row ce-toolbar">
@@ -230,10 +235,17 @@ export function Chronology({
                 disabled: !missing.length,
                 icon: <Layers3 />,
               },
+              { id: "review", label: t("erReview"), disabled: !comparable, icon: <FileDiff /> },
               { id: "unscheduled", label: t("unscheduled"), icon: <CircleDashed /> },
             ]}
             select={(id) =>
-              id === "scene" ? add(sources.fromScene(scene)) : id === "import" ? show("import") : create()
+              id === "scene"
+                ? add(sources.fromScene(scene))
+                : id === "import"
+                  ? show("import")
+                  : id === "review"
+                    ? show("review")
+                    : create()
             }
           >
             <ChevronDown />
@@ -250,6 +262,9 @@ export function Chronology({
           <CalendarDays />
           {project.calendarOrigin || t("eventCalendar")}
         </Button>
+        <Icon label={t("erReview")} disabled={!comparable} run={() => show("review")}>
+          <FileDiff />
+        </Icon>
         <Icon label={t("eventCsv")} run={exportCsv} disabled={exporting || !events.length}>
           <Download />
         </Icon>
@@ -518,6 +533,12 @@ export function Chronology({
                 ) : (
                   <span>{t("outsideScript")}</span>
                 )}
+                {current.sceneId && !index.scenes.get(current.sceneId)?.omitted && (
+                  <Button size="sm" variant="tertiary" onPress={() => show("review")}>
+                    <FileDiff />
+                    {t("erReview")}
+                  </Button>
+                )}
                 {current.locationId && (
                   <Button size="sm" variant="ghost" onPress={() => open("location", current.locationId!)}>
                     <MapPin />
@@ -586,6 +607,26 @@ export function Chronology({
             </aside>
           )}
         </div>
+      )}
+      {dialog === "review" && (
+        <EventReview
+          {...{ project, events, sources, index, close }}
+          selected={current?.id}
+          apply={(preview, id) => {
+            const next = applyEvents(project, preview)
+            change(next)
+            const event = preview.events.find((e) => e.id === id)!
+            if (
+              lens.scope === "continuity" ||
+              !visibleEvents({ ...index, events: new Map([[id, event]]) }, lens, warnings, false).length
+            )
+              set(clearLens)
+            if (event.start === undefined) setList(true)
+            select(id)
+            requestFocus((n) => n + 1)
+            close()
+          }}
+        />
       )}
       {dialog === "calendar" && <CalendarDialog {...editor} />}
       {dialog === "filter" && (

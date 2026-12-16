@@ -127,6 +127,96 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: "target/chronology-" + name + ".png", animations: "disabled" })
 }
 const field = (root: Locator, name: string) => root.getByRole("textbox", { name, exact: true })
+test("compare a linked event with the script, preview hidden overlaps and undo a multi-event edit", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(65000)
+  page.setDefaultTimeout(7500)
+  await signIn(page, "editor")
+  const input = sample()
+  input.scenes[0].castIds = ["ida"]
+  input.events![0].start = 1160
+  input.events![0].duration = 25
+  input.events![2].title = "The keeper takes over"
+  input.events![2].status = "draft"
+  const saved = await enter(page, input)
+  await chronology(page).click()
+  const compare = button(page.locator(".ce-toolbar"), "Compare with script")
+  await compare.click()
+  const root = page.getByRole("dialog", { name: "Compare with script" })
+  await button(root, "The keeper takes over").click()
+  const preview = root.locator(".er-summary")
+  const choose = (s: string) => root.getByText(s, { exact: true }).first().click()
+  const apply = button(root, "Apply changes")
+  await expect(apply).toBeDisabled()
+  await choose("Eli Ward")
+  await expect(preview).toContainText("The last crossing")
+  await expect(preview).toContainText("00:25")
+  await expect(preview).toContainText("The Curlew")
+  await expect(apply).toBeEnabled()
+  await choose("Title")
+  await expect(preview).toContainText("The Night Watch")
+  await button(root, "New overlaps · 1").click()
+  await expect(root.locator("section[tabindex]")).toBeFocused()
+  await expect(root.getByRole("checkbox", { name: "Ida Finch", exact: true })).not.toBeChecked()
+  await expect(root.getByRole("checkbox", { name: "Description", exact: true })).not.toBeChecked()
+  const search = field(root, "Find events")
+  await search.fill("Someone on the stairs")
+  await expect(root.locator(".er-sidebar nav>button")).toHaveCount(1)
+  await button(root, "Select across results").click()
+  await page.getByRole("menuitem", { name: /^Title · 1/ }).click()
+  await expect(apply).toContainText("2")
+  await button(root, "Selected outside results · 1").click()
+  await expect(root.locator(".er-sidebar nav>button")).toHaveCount(2)
+  await expect(preview).toContainText("The last crossing")
+  expect(await invoke(page, "get", { id: saved.id })).toEqual(saved)
+  await apply.click()
+  await expect(root).toHaveCount(0)
+  await expect(page.locator(".ce-inspector")).toContainText("The Night Watch")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const next = await invoke(page, "get", { id: saved.id })
+  const expected = saved.events!.map((event) => {
+    if (event.id === "arrival") return { ...event, title: "The Night Watch", characterIds: ["mara", "eli"] }
+    if (event.id === "stairs") return { ...event, title: "Footsteps Below" }
+    return event
+  })
+  expect(next.events).toEqual(expected)
+  expect(next.scenes).toEqual(saved.scenes)
+  await button(page, "Undo").click()
+  await expect(page.locator(".ce-inspector")).toContainText("The keeper takes over")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  expect((await invoke(page, "get", { id: saved.id })).events).toEqual(saved.events)
+})
+
+test("chronology comparison respects the current filter and never applies an older preview", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(55000)
+  page.setDefaultTimeout(7500)
+  await signIn(page, "editor")
+  const saved = await enter(page, sample())
+  await chronology(page).click()
+  await field(page.locator(".ce-toolbar"), "Find events").fill("The night watch")
+  await button(page.locator(".ce-toolbar"), "Compare with script").click()
+  const root = page.getByRole("dialog", { name: "Compare with script" })
+  await expect(root.locator(".er-sidebar nav>button")).toHaveCount(1)
+  const apply = button(root, "Apply changes")
+  const toggle = root.getByText("All differences in this event", { exact: true })
+  await toggle.click()
+  await expect(apply).toBeEnabled()
+  await toggle.click()
+  await expect(apply).toBeDisabled()
+  await root.getByText("Title", { exact: true }).first().click()
+  await expect(apply).toBeEnabled()
+  await button(root, "Clear selection").click()
+  await expect(apply).toBeDisabled()
+  await page.keyboard.press("Escape")
+  await expect(root).toHaveCount(0)
+  expect(await invoke(page, "get", { id: saved.id })).toEqual(saved)
+})
+
 test("inspect timeline conflicts, move chains, undo and export visible rows", async ({ page, signIn }) => {
   test.setTimeout(50000)
   page.setDefaultTimeout(6500)

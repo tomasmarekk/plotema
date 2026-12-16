@@ -388,6 +388,7 @@
 !src/EditionSetup.tsx
 !src/EditionViewer.tsx
 !src/Emphasized.tsx
+!src/EventReviewDesk.tsx
 !src/FactEditor.tsx
 !src/Find.tsx
 !src/FindFilters.tsx
@@ -624,6 +625,8 @@
 !src/editions.ts
 !src/emphasis.css
 !src/emphasis.ts
+!src/eventReview.css
+!src/eventReview.ts
 !src/example.ts
 !src/find.css
 !src/findModel.ts

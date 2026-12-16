@@ -125,26 +125,29 @@ export function eventSources(project: Project) {
         beats.get(b.sceneId)!.add(a.id)
       }
   const known = new Set(project.events?.map((e) => e.sceneId))
+  function details(s: Scene) {
+    const characterIds = new Set(s.castIds)
+    for (const b of s.blocks) {
+      if (b.speaker) characterIds.add(b.speaker)
+      if (b.meta?.listener) characterIds.add(b.meta.listener)
+    }
+    const storylineIds = Array.from(new Set([...(s.storylineIds ?? []), ...(beats.get(s.id) ?? [])]))
+    return {
+      sceneId: s.id,
+      title: s.title,
+      description: s.synopsis,
+      status: s.status,
+      locationId: s.locationId,
+      characterIds: [...characterIds],
+      storylineIds,
+      color: arcs.get(storylineIds[0])?.color ?? palette[0],
+    }
+  }
   return {
     missing: project.scenes.filter((s) => !known.has(s.id) && !s.omitted),
+    details,
     fromScene(s: Scene): StoryEvent {
-      const characterIds = new Set(s.castIds)
-      for (const b of s.blocks) {
-        if (b.speaker) characterIds.add(b.speaker)
-        if (b.meta?.listener) characterIds.add(b.meta.listener)
-      }
-      const storylineIds = Array.from(new Set([...(s.storylineIds ?? []), ...(beats.get(s.id) ?? [])]))
-      return {
-        ...draftEvent(),
-        sceneId: s.id,
-        title: s.title,
-        description: s.synopsis,
-        status: s.status,
-        locationId: s.locationId,
-        characterIds: [...characterIds],
-        storylineIds,
-        color: arcs.get(storylineIds[0])?.color ?? palette[0],
-      }
+      return { ...draftEvent(), ...details(s) }
     },
   }
 }

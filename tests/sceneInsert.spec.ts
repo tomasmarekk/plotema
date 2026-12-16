@@ -314,3 +314,241 @@ test("recheck a new test without losing the draft, then refuse a changed script"
   await button(form, "Cancel").click()
   expect(await head()).toEqual(saved)
 })
+
+function replyProject(count = 1) {
+  const p = sample(count)
+  const bank = p.scenes[1]
+  bank.heading = "EXT. NORTH BANK – NIGHT"
+  bank.blocks = [
+    {
+      ...makeBlock("dialogue", "The bridge is closed.", "keeper"),
+      id: "reply",
+      meta: {
+        voice: "recorded",
+        status: "final",
+        translations: { fr: { text: "Le pont est fermé.", status: "final" } },
+      },
+    },
+    makeBlock("action", "A bell sounds across the water."),
+    makeBlock("dialogue", "Did you bring the letter?", "keeper"),
+    makeBlock("dialogue", "Keep your voice down.", "keeper"),
+  ]
+  bank.choices = [
+    { ...makeChoice("bank", "Ask about the letter"), id: "ask", once: true },
+    {
+      ...makeChoice("third", "Head inland"),
+      id: "leave",
+      prior: { mode: "all", tests: [{ choice: "ask", taken: true }] },
+    },
+  ]
+  bank.shots = [
+    {
+      id: "shot",
+      title: "The boat",
+      framing: "Wide",
+      movement: "",
+      lens: "",
+      setup: "",
+      minutes: 2,
+      notes: "",
+      castIds: ["keeper"],
+      panels: [{ id: "frame", action: "", durationMs: 800, lineId: "reply" }],
+    },
+  ]
+  p.elements = [{ id: "bell", name: "Bell", owner: "", category: "Props", notes: "", status: "planned" }]
+  p.breakdown = [
+    {
+      id: "ring",
+      anchor: { sceneId: "bank", blockId: bank.blocks[1].id, start: 2, quote: "bell" },
+      elementId: "bell",
+      quantity: 1,
+      notes: "",
+    },
+  ]
+  p.storylines![0].beats[0].sceneId = "bank"
+  p.scenes[2].choices = [
+    {
+      ...makeChoice(p.scenes[0].id, "Return to the pier"),
+      id: "return",
+      prior: { mode: "all", tests: [{ choice: "ask", taken: true }] },
+    },
+  ]
+  return p
+}
+async function shared(page: Page, count = 1) {
+  const p = await invoke(page, "save", { project: replyProject(count) })
+  await route(page, p, "Night ferry", "cross")
+  await route(page, p, "By the harbour lights", "other0")
+  await button(page, "Refresh projects").click()
+  await button(page, p.title).click()
+  return { p, head: () => invoke(page, "get", { id: p.id }) }
+}
+const variant = (page: Page) => page.getByRole("dialog", { name: "Create reply variant", exact: true })
+async function expandReply(page: Page) {
+  await button(page, "Edit branch in place · Take the ferry").click()
+  await button(page.locator(".reply-warning"), "Create reply variant").click()
+  const form = variant(page)
+  await expect(form.locator(".ip-impact")).toContainText("Night ferry")
+  return form
+}
+
+test("separate a shared reply, revise across pages, replay each branch and undo the complete edit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { p, head } = await shared(page)
+  const form = await expandReply(page)
+  const create = button(form, "Create variant")
+  await expect(create).toBeEnabled()
+  await expect(form.locator(".rv-links").last()).toContainText("The sealed letter")
+  await expect(form.locator(".rv-links").last()).toContainText("Return to the pier")
+  await expect(form.locator(".rv-links").first()).toContainText("This variant")
+  await expect(form.locator(".ip-impact")).not.toContainText("By the harbour lights")
+  const other = form.locator(".ip-incoming").getByRole("checkbox", { name: /Follow the lights/ })
+  await other.press("Space")
+  await expect(form.getByRole("alert")).toContainText("Leave at least one path")
+  await expect(create).toBeDisabled()
+  await other.press("Space")
+  const name = form.getByLabel("Title", { exact: true })
+  await name.fill("The ferryman’s warning")
+  const text = "Nobody said the crossing was safe."
+  await form.getByLabel("01 · Nora Dean", { exact: true }).fill(text)
+  const filter = form.locator(".rv-lines .world-search")
+  await filter.locator("svg").first().click()
+  await expect(filter.getByRole("textbox")).toBeFocused()
+  await page.keyboard.type("closed")
+  await expect(form.locator(".rv-line")).toHaveCount(1)
+  await filter.getByRole("textbox").fill("")
+  await button(form, "Reply text · 4–4").click()
+  await form.getByLabel("04 · Nora Dean").fill("Speak softly.")
+  const only = form.getByRole("checkbox", { name: /^Edited/ })
+  await only.press("Space")
+  await expect(form.locator(".rv-line")).toHaveCount(2)
+  await button(form, "Restore · 04 · Nora Dean").click()
+  await expect(form.locator(".rv-line")).toHaveCount(1)
+  await only.press("Space")
+  await form.getByRole("checkbox", { name: /Storyboard/ }).press("Space")
+  await form.getByRole("checkbox", { name: /Breakdown/ }).press("Space")
+  expect(await head()).toEqual(p)
+  await create.click()
+  await expect(form).toBeHidden()
+  const next = await head()
+  const [from, added, bank] = next.scenes
+  expect(next.revision).toBe(2)
+  expect(bank).toEqual(p.scenes[1])
+  expect(added.title).toBe("The ferryman’s warning")
+  expect(from.choices[0].target).toBe(added.id)
+  expect(from.choices[1].target).toBe(bank.id)
+  expect(added.blocks[0]).toMatchObject({
+    text,
+    meta: { voice: "pending", status: "draft", translations: { fr: { status: "draft" } } },
+  })
+  expect(added.blocks[3].text).toBe("Keep your voice down.")
+  expect(added.shots![0].panels[0].lineId).toBe(added.blocks[0].id)
+  expect(next.breakdown?.at(-1)?.anchor.blockId).toBe(added.blocks[1].id)
+  const ask = added.choices[0].id
+  const leave = added.choices[1].id
+  const play = (path: string[]) =>
+    invoke<{ sceneId: string; available: string[] }>(page, "play", { project: next, path })
+  expect(await play(["cross"])).toMatchObject({ sceneId: added.id, available: [ask] })
+  expect(await play(["cross", ask])).toMatchObject({ sceneId: added.id, available: [leave] })
+  expect(await play(["other0"])).toMatchObject({ sceneId: "bank", available: ["ask"] })
+  await expect(page.locator("#b-" + added.blocks[0].id)).toBeVisible()
+  await button(page, "Undo").click()
+  await expect.poll(async () => (await head()).revision).toBe(3)
+  expect((await head()).scenes).toEqual(p.scenes)
+  expect((await head()).breakdown).toEqual(p.breakdown)
+  await button(page, "Redo").click()
+  await expect.poll(async () => (await head()).revision).toBe(4)
+  expect((await head()).scenes).toEqual(next.scenes)
+  expect((await head()).breakdown).toEqual(next.breakdown)
+})
+
+test("review additional arrivals on a narrow screen and preserve edits on a test refresh", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { p, head } = await shared(page, 9)
+  await button(page, "More actions · Take the ferry").click()
+  await page.getByRole("menuitem", { name: "Create reply variant" }).click()
+  const form = variant(page)
+  await expect(form.locator(".ip-impact")).toContainText("Night ferry")
+  await form.getByLabel("01 · Nora Dean", { exact: true }).fill("This way.")
+  for (const width of [1400, 845, 781, 770, 620, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect
+      .poll(() =>
+        form.evaluate((el) => {
+          const fits = [
+            el,
+            ...el.querySelectorAll(
+              ".ip-desk,.ip-form,.ip-check,.rv-heading,.rv-link,.world-search,.ip-filter,.modal__footer",
+            ),
+          ].every((e) => e.scrollWidth <= e.clientWidth + 1)
+          const searches = Array.from(el.querySelectorAll(".world-search")).every((area) => {
+            const icon = area.querySelector("svg")!.getBoundingClientRect(),
+              i = area.querySelector("input")!.getBoundingClientRect()
+            return (
+              icon.width >= 13 &&
+              icon.right <= i.left &&
+              i.width >= 100 &&
+              i.right <= area.getBoundingClientRect().right + 1
+            )
+          })
+          const pages = Array.from(el.querySelectorAll(".play-pages")).every((pg) => {
+            const a = pg.querySelector(".pagination__summary")!.getBoundingClientRect()
+            const b = pg.querySelector(".pagination__content")!.getBoundingClientRect()
+            return a.right <= b.left && Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 1
+          })
+          return fits && searches && pages
+        }),
+      )
+      .toBe(true)
+  }
+  const filter = form.locator(".ip-incoming .world-search input")
+  await filter.fill("Route 8")
+  await form.getByRole("checkbox", { name: /Route 8/ }).press("Space")
+  await route(page, p, "New crossing", "other8")
+  const create = button(form, "Create variant")
+  await create.click()
+  await expect(form.getByRole("alert")).toContainText("Refresh the preview")
+  await button(form, "Recheck").click()
+  await expect(form.locator(".ip-impact")).toContainText("New crossing")
+  await expect(form.getByRole("textbox", { name: "01 · Nora Dean", exact: true })).toHaveValue("This way.")
+  await expect(form.getByRole("checkbox", { name: /Route 8/ })).toBeChecked()
+  await create.click()
+  await expect(form).toBeHidden()
+  const next = await head()
+  expect(next.scenes[0].choices[9].target).toBe(next.scenes[1].id)
+  expect(next.scenes[0].choices[1].target).toBe("bank")
+  expect(next.scenes[1].shots).toBeUndefined()
+  expect(next.breakdown).toEqual(p.breakdown)
+})
+
+test("a map variant opens from an unchanged choice, cancel preserves the original and hides the action on single destinations", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await invoke(page, "save", { project: sample() })
+  const head = () => invoke(page, "get", { id: p.id })
+  await button(page, "Refresh projects").click()
+  await button(page, p.title).click()
+  await button(page, "Edit choice · Turn back").click()
+  const edit = page.getByRole("dialog", { name: "Edit choice", exact: true })
+  await expect(button(edit, "Create reply variant")).toHaveCount(0)
+  await button(edit, "Cancel").click()
+  await page.getByRole("tab", { name: "Story map", exact: true }).first().click()
+  await page.locator(".graph-choice").filter({ hasText: "Take the ferry" }).first().click()
+  await button(edit, "Create reply variant").click()
+  const form = variant(page)
+  await expect(button(form, "Create variant")).toBeEnabled()
+  await form.getByLabel("Title", { exact: true }).fill("Discard this variant")
+  await button(form, "Cancel").click()
+  await edit.getByLabel("Choice text").fill("Take a boat")
+  await expect(button(edit, "Create reply variant")).toBeDisabled()
+  await button(edit, "Cancel").click()
+  expect(await head()).toEqual(p)
+})

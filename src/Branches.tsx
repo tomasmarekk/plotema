@@ -3,7 +3,8 @@ import { anchorKey } from "./beatAnchors"
 import { ReviewMark } from "./ReviewMark"
 import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel"
-import { useState, type CSSProperties } from "react"
+import { useMemo, useState, type CSSProperties } from "react"
+import { sharedReplies } from "./sceneInsert"
 import { Button, Disclosure } from "@heroui/react"
 import {
   ArrowDown,
@@ -13,6 +14,7 @@ import {
   ChevronDown,
   Ellipsis,
   GitMerge,
+  GitFork,
   Layers3,
   BetweenVerticalStart,
   MessageSquare,
@@ -46,6 +48,7 @@ export function Branches({
 }: Props) {
   const t = useT()
   const alternates = useAlternateLinks()
+  const shared = useMemo(() => sharedReplies(project), [project])
   if (!scene.choices.length) return null
   const labels = scene.choices.some((c) => c.prior) ? choiceNames(project, t) : undefined
   const vars = variableIndex(project.variables)
@@ -57,6 +60,7 @@ export function Branches({
         const target = targets.get(c.target)
         if (!target) return null
         const label = c.label || t("continue")
+        const variant = target.id !== scene.id && shared.has(target.id)
         const anchor = { kind: "choice" as const, id: c.id }
         const mark = marks.get(anchorKey(anchor))
         return (
@@ -112,6 +116,7 @@ export function Branches({
                     items={[
                       { id: "beats", label: t("cbBeats"), icon: <Layers3 style={{ color: mark?.color }} /> },
                       { id: "insert", label: t("ipTitle"), icon: <BetweenVerticalStart /> },
+                      ...(variant ? [{ id: "variant", label: t("rvTitle"), icon: <GitFork /> }] : []),
                       ...(alternates?.items ?? []),
                       { id: "history", label: t("revLine"), icon: <History /> },
                       { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
@@ -125,6 +130,7 @@ export function Branches({
                     select={(id) => {
                       if (id === "beats") showBeats(anchor)
                       else if (id === "insert") choice(c, true)
+                      else if (id === "variant") choice(c, "variant")
                       else if (id === "alternates") alternates?.open(c.id)
                       else if (id === "history") lineHistory(c.id)
                       else update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })
@@ -140,6 +146,7 @@ export function Branches({
                         key={target.id}
                         project={project}
                         target={target}
+                        variant={variant ? () => choice(c, "variant") : undefined}
                         change={change}
                         go={go}
                         character={character}
@@ -159,10 +166,11 @@ export function Branches({
 function Reply({
   project,
   target,
+  variant,
   change,
   go,
   character,
-}: { project: Project; target: Scene } & Pick<Props, "change" | "go" | "character">) {
+}: { project: Project; target: Scene; variant?: () => void } & Pick<Props, "change" | "go" | "character">) {
   const t = useT()
   const [limit, more] = useState(6)
   const alternates = useAlternateLinks()
@@ -186,10 +194,16 @@ function Reply({
   }
   return (
     <div className="reply">
-      {incoming > 1 && (
+      {(incoming > 1 || variant) && (
         <div className="row reply-warning">
           <GitMerge size={15} />
-          {t("sharedScene")}
+          <span>{t("sharedScene")}</span>
+          {variant && (
+            <Button size="sm" variant="secondary" onPress={variant}>
+              <GitFork size={14} />
+              {t("rvTitle")}
+            </Button>
+          )}
         </div>
       )}
       <div className="reply-script">

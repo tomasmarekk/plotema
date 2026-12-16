@@ -1,7 +1,8 @@
 import { Button, Checkbox, Label, Spinner } from "@heroui/react"
-import { ArrowRight, GitMerge, Languages, ListChecks, Waypoints } from "lucide-react"
+import { ArrowRight, GitFork, GitMerge, Languages, ListChecks, Waypoints } from "lucide-react"
 import { useContext, useEffect, useMemo, useState } from "react"
 import { call } from "./api"
+import { CopyOption, ReplyDraft, ReplyLinks } from "./ReplyVariant"
 import { CardSelect } from "./CardForms"
 import { failure, Messages, useT } from "./i18n"
 import { sceneLabel, type Choice, type Project, type Scene } from "./model"
@@ -18,6 +19,7 @@ type Props = {
   project: Project
   scene: Scene
   choice: Choice
+  variant?: boolean
   flush: () => Promise<Project>
   apply: ApplyInsert
   close: () => void
@@ -26,10 +28,12 @@ type Props = {
 
 function OtherPaths({
   paths,
+  variant,
   selected,
   change,
 }: {
   paths: ReturnType<typeof insertionPaths>
+  variant: boolean
   selected: Set<string>
   change: (ids: Set<string>) => void
 }) {
@@ -41,7 +45,7 @@ function OtherPaths({
     const q = fold(query)
     return others.filter((r) => (!pickedOnly || selected.has(r.id)) && (!q || r.search.includes(q)))
   }, [others, query, pickedOnly, selected])
-  if (!primary || !others.length) return <p>{t("ipOnly")}</p>
+  if (!primary || !others.length) return variant ? null : <p>{t("ipOnly")}</p>
   const all = rows.length > 0 && rows.every((r) => selected.has(r.id))
   function toggle(ids: string[], on: boolean) {
     const s = new Set(selected)
@@ -54,7 +58,7 @@ function OtherPaths({
     <section className="ip-incoming">
       <h3>
         <GitMerge />
-        {t("ipIncoming")}
+        {t(variant ? "rvIncoming" : "ipIncoming")}
       </h3>
       {others.length > 4 && (
         <div
@@ -153,17 +157,35 @@ function OtherPaths({
   )
 }
 
-export default function InsertScene({ project, scene, choice, flush, apply, close, open }: Props) {
+export default function InsertScene({
+  project,
+  scene,
+  choice,
+  variant = false,
+  flush,
+  apply,
+  close,
+  open,
+}: Props) {
   const t = useT()
   const [preview, show] = useState<{ base: Project; plan: InsertPreview }>()
   const [error, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
-  const [title, name] = useState("")
-  const [heading, head] = useState("")
+  const targetIndex = project.scenes.findIndex((s) => s.id === choice.target)
+  const target = project.scenes[targetIndex]
+  const [title, name] = useState(() => {
+    if (!variant || !target) return ""
+    const label = target.title + " · " + t("rvVariant")
+    return label.length <= 240 && validTitle(label) ? label : ""
+  })
+  const [heading, head] = useState(() => (variant && target ? target.heading : ""))
+  const [edits, rewrite] = useState(() => new Map<string, string>())
+  const [shots, copyShots] = useState(false)
+  const [breakdown, copyTags] = useState(false)
   const [speaker, cast] = useState("")
   const [text, write] = useState("")
   const [beat, link] = useState("")
-  const [before, place] = useState(false)
+  const [before, place] = useState(variant)
   const [number, assign] = useState<string>()
   const [selected, select] = useState(() => new Set([choice.id]))
   const limit = project.scenes.length >= sceneLimit
@@ -178,7 +200,9 @@ export default function InsertScene({ project, scene, choice, flush, apply, clos
         revision: base.revision,
         choiceId: choice.id,
         targetId: choice.target,
+        variant: variant || undefined,
       })
+      if (variant && !plan.variant) throw { code: "invalid" }
       if (!cancelled) show({ base, plan })
     }
     read().catch((e) => {
@@ -187,15 +211,16 @@ export default function InsertScene({ project, scene, choice, flush, apply, clos
     return () => {
       cancelled = true
     }
-  }, [choice.id, choice.target, flush, attempt, limit])
+  }, [choice.id, choice.target, flush, attempt, limit, variant])
   const { ui } = useContext(Messages)
-  const paths = useMemo(() => insertionPaths(project, choice, (key) => ui[key]), [project, choice, ui])
+  const paths = useMemo(
+    () => insertionPaths(project, choice, (key) => ui[key], variant),
+    [project, choice, ui, variant],
+  )
   const { tests, translations } = useMemo(
     () => insertionImpact(paths, selected, preview?.plan),
     [paths, selected, preview],
   )
-  const targetIndex = project.scenes.findIndex((s) => s.id === choice.target)
-  const target = project.scenes[targetIndex]
   const reserved = useMemo(() => reservedNumbers(project), [project])
   const production = useMemo(
     () => number ?? suggestNumber(project, before && target ? target : scene, before),
@@ -217,22 +242,33 @@ export default function InsertScene({ project, scene, choice, flush, apply, clos
   )
   const source = paths.primary
   const stale = !source || !target || !!(preview && project !== preview.base)
-  const tooLong = useMemo(() => new TextEncoder().encode(text).length > 65536, [text])
-  const valid = validTitle(title) && !issue && !!preview && !stale && !limit && !tooLong
+  const tooLong = useMemo(() => {
+    const encoder = new TextEncoder()
+    if (!variant) return encoder.encode(text).length > 65536
+    for (const value of edits.values()) if (encoder.encode(value).length > 65536) return true
+    return false
+  }, [text, edits, variant])
+  const retained = preview?.plan.variant?.retain
+  const disconnect = !!retained?.length && retained.every((id) => selected.has(id))
+  const valid = validTitle(title) && !issue && !!preview && !stale && !limit && !tooLong && !disconnect
   const destination = target ? sceneLabel(target, targetIndex) + " · " + target.title : ""
   return (
     <Popup
       wide
-      title={t("ipTitle")}
+      title={t(variant ? "rvTitle" : "ipTitle")}
       close={close}
-      button={t("ipAction")}
+      button={t(variant ? "rvCreate" : "ipAction")}
       disabled={!valid}
       submit={async () => {
         if (!preview || !valid) return
         const saved = await apply(project.revision, {
           choiceId: choice.id,
           targetId: choice.target,
+          variant: variant || undefined,
           insert: {
+            copy: variant
+              ? { shots, breakdown, edits: Array.from(edits, ([id, text]) => ({ id, text })) }
+              : undefined,
             stamp: preview.plan.stamp,
             choices: [...selected],
             title,
@@ -275,14 +311,14 @@ export default function InsertScene({ project, scene, choice, flush, apply, clos
             <div className="ip-new">
               <small>
                 <Waypoints />
-                {t("newScene")}
+                {t(variant ? "rvVariant" : "newScene")}
                 {production && " · #" + production}
               </small>
               <strong dir="auto">{title.trim() || "…"}</strong>
             </div>
-            <ArrowRight />
+            {variant ? <GitFork /> : <ArrowRight />}
             <div>
-              <small>{t("continue")}</small>
+              <small>{t(variant ? "cxOriginal" : "continue")}</small>
               <strong dir="auto">{destination}</strong>
             </div>
           </div>
@@ -292,7 +328,7 @@ export default function InsertScene({ project, scene, choice, flush, apply, clos
         ) : (
           <div className="ip-columns">
             <section className="ip-form">
-              {!!beats.length && (
+              {!variant && !!beats.length && (
                 <CardSelect
                   label={t("ipBeat")}
                   value={beat}
@@ -320,32 +356,60 @@ export default function InsertScene({ project, scene, choice, flush, apply, clos
                   before: t("spBefore") + " · " + destination,
                 }}
               />
-              {!!characters.length && (
-                <CardSelect
-                  label={t("speakerLabel")}
-                  value={speaker}
-                  rows={characters}
-                  empty={t("action")}
-                  choose={cast}
-                />
+              {variant ? (
+                <>
+                  <ReplyDraft project={project} target={target} edits={edits} change={rewrite} />
+                  {(!!target.shots?.length || !!preview?.plan.variant?.tags) && (
+                    <div className="rv-options">
+                      <h3>{t("rvInclude")}</h3>
+                      <CopyOption
+                        label={t("storyboard")}
+                        count={target.shots?.length ?? 0}
+                        value={shots}
+                        change={copyShots}
+                      />
+                      <CopyOption
+                        label={t("breakdown")}
+                        count={preview?.plan.variant?.tags ?? 0}
+                        value={breakdown}
+                        change={copyTags}
+                      />
+                      {breakdown && !!edits.size && <p>{t("rvQuotes")}</p>}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {!!characters.length && (
+                    <CardSelect
+                      label={t("speakerLabel")}
+                      value={speaker}
+                      rows={characters}
+                      empty={t("action")}
+                      choose={cast}
+                    />
+                  )}
+                  <Field
+                    label={t("ipOpening")}
+                    value={text}
+                    change={write}
+                    multi
+                    hint={t(speaker ? "dialogue" : "action")}
+                  />
+                </>
               )}
-              <Field
-                label={t("ipOpening")}
-                value={text}
-                change={write}
-                multi
-                hint={t(speaker ? "dialogue" : "action")}
-              />
               {tooLong && <p role="alert">{t("takeTooLong")}</p>}
             </section>
             <div className="ip-check">
-              <OtherPaths paths={paths} selected={selected} change={select} />
+              <OtherPaths variant={variant} paths={paths} selected={selected} change={select} />
+              {disconnect && <p role="alert">{t("rvKeep")}</p>}
+              {variant && <ReplyLinks project={project} target={target} />}
               <section className="ip-impact">
                 <h3>
                   <ListChecks />
-                  {t("ipImpact")}
+                  {t(variant ? "rvImpact" : "ipImpact")}
                 </h3>
-                <p>{t("ipRules")}</p>
+                <p>{t(variant ? "rvRules" : "ipRules")}</p>
                 {!!translations && (
                   <div className="ip-review">
                     <Languages />
@@ -386,7 +450,7 @@ export default function InsertScene({ project, scene, choice, flush, apply, clos
                             </div>
                           )}
                         </Windowed>
-                        <p>{t("ipTests")}</p>
+                        <p>{t(variant ? "rvTests" : "ipTests")}</p>
                       </>
                     )}
                   </>

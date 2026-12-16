@@ -474,6 +474,7 @@
 !src/RelationshipHistory.tsx
 !src/RelationshipMap.tsx
 !src/RelationshipPaths.tsx
+!src/ReplyVariant.tsx
 !src/ResponseDelivery.tsx
 !src/ResponseDesk.tsx
 !src/ResponseForms.tsx

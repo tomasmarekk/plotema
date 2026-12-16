@@ -74,9 +74,22 @@
   background: color-mix(in srgb, var(--branch) 3%, var(--paper));
 }
 .reply-warning {
+  flex-wrap: wrap;
+  gap: 8px;
   color: var(--secondary-text);
   font-size: 12px;
   margin: 0 0 15px;
+}
+.reply-warning span {
+  flex: 1 1 180px;
+}
+.reply-warning .button {
+  font-size: 12px;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  padding-block: 6px;
 }
 .reply-script {
   font: 400 calc(var(--size) - 1px)/1.44 var(--script);

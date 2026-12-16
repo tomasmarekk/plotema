@@ -235,7 +235,7 @@ type Dialog =
   | "merge"
   | "shortcuts"
   | "discard"
-  | { kind: "insertScene"; value: Choice; fromEdit?: boolean }
+  | { kind: "insertScene"; value: Choice; fromEdit?: boolean; variant?: boolean }
   | { kind: "choice"; value?: Choice; target?: string }
   | { kind: "character"; attach?: boolean; blockId?: string; initialName?: string }
 type Props = {
@@ -1247,8 +1247,12 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     showStory,
     selected,
     pick,
-    choice: (value?: Choice, insert?: boolean) =>
-      setDialog(value && insert ? { kind: "insertScene", value } : { kind: "choice", value }),
+    choice: (value?: Choice, insert?: boolean | "variant") =>
+      setDialog(
+        value && insert
+          ? { kind: "insertScene", value, variant: insert === "variant" }
+          : { kind: "choice", value },
+      ),
     character: (value?: Character, blockId?: string, attach = false, initialName?: string) =>
       value ? showCast(value.id) : setDialog({ kind: "character", blockId, attach, initialName }),
   }
@@ -3059,6 +3063,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             project={project}
             scene={scene}
             choice={dialog.value}
+            variant={dialog.variant}
             flush={flush}
             apply={applyInsert}
             close={() => (dialog.fromEdit ? setDialog({ kind: "choice", value: dialog.value }) : close())}
@@ -3071,7 +3076,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       )}
       {typeof dialog === "object" && dialog.kind === "choice" && (
         <ChoiceWithVariables
-          insert={(value) => setDialog({ kind: "insertScene", value, fromEdit: true })}
+          insert={(value, variant) => setDialog({ kind: "insertScene", value, variant, fromEdit: true })}
           value={dialog.value}
           target={dialog.target}
           scene={scene}

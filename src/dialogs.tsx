@@ -12,7 +12,8 @@ import {
   Input,
   ListBox,
 } from "@heroui/react"
-import { Trash2, ChevronDown, Route, BetweenVerticalStart } from "lucide-react"
+import { Trash2, ChevronDown, Route, BetweenVerticalStart, GitFork } from "lucide-react"
+import { sharedReplies } from "./sceneInsert"
 import { withChoice } from "./choicePathModel"
 import { call, desktop, download, type TeamUser } from "./api"
 import { languages, useT } from "./i18n"
@@ -173,7 +174,7 @@ export function ChoiceDialog({
   originalProject,
   insert,
 }: {
-  insert?: (choice: Choice) => void
+  insert?: (choice: Choice, variant?: boolean) => void
   originalProject: Project
   target?: string
   createVariable?: (created: (variable: Variable) => void) => void
@@ -185,6 +186,10 @@ export function ChoiceDialog({
   const t = useT()
   const i = project.scenes.indexOf(scene)
   const atLimit = project.scenes.length >= sceneLimit
+  const canVary = useMemo(
+    () => value && value.target !== scene.id && sharedReplies(project).has(value.target),
+    [project, value, scene.id],
+  )
   const [draft, set] = useState(
     () => value ?? makeChoice(target ?? project.scenes[i + 1]?.id ?? (atLimit ? "" : "+")),
   )
@@ -275,6 +280,17 @@ export function ChoiceDialog({
             >
               <BetweenVerticalStart /> {t("ipTitle")}
             </Button>
+            {canVary && (
+              <Button
+                size="sm"
+                type="button"
+                variant="tertiary"
+                isDisabled={draft !== value || originalProject !== project}
+                onPress={() => insert(value, true)}
+              >
+                <GitFork /> {t("rvTitle")}
+              </Button>
+            )}
             {(draft !== value || originalProject !== project) && <small>{t("ipSaveFirst")}</small>}
           </div>
         )}

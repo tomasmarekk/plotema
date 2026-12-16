@@ -11,6 +11,171 @@
     "ko": "한국어"
   },
   "ui": {
+    "rvTitle": {
+      "en": "Create reply variant",
+      "cs": "Vytvořit variantu odpovědi",
+      "de": "Antwortvariante erstellen",
+      "es": "Crear variante de respuesta",
+      "fr": "Créer une variante de réponse",
+      "pt-BR": "Criar variante de resposta",
+      "zh-CN": "创建回复变体",
+      "ja": "応答の別案を作成",
+      "ko": "응답 변형 만들기"
+    },
+    "rvVariant": {
+      "en": "Variant",
+      "cs": "Varianta",
+      "de": "Variante",
+      "es": "Variante",
+      "fr": "Variante",
+      "pt-BR": "Variante",
+      "zh-CN": "变体",
+      "ja": "別案",
+      "ko": "변형"
+    },
+    "rvCreate": {
+      "en": "Create variant",
+      "cs": "Vytvořit variantu",
+      "de": "Variante erstellen",
+      "es": "Crear variante",
+      "fr": "Créer la variante",
+      "pt-BR": "Criar variante",
+      "zh-CN": "创建变体",
+      "ja": "別案を作成",
+      "ko": "변형 만들기"
+    },
+    "rvLines": {
+      "en": "Reply text",
+      "cs": "Text odpovědi",
+      "de": "Antworttext",
+      "es": "Texto de la respuesta",
+      "fr": "Texte de la réponse",
+      "pt-BR": "Texto da resposta",
+      "zh-CN": "回复文本",
+      "ja": "応答文",
+      "ko": "응답 텍스트"
+    },
+    "rvFind": {
+      "en": "Find original text, speaker or ID",
+      "cs": "Hledat původní text, mluvčího nebo ID",
+      "de": "Originaltext, Sprecher oder ID suchen",
+      "es": "Buscar texto original, hablante o ID",
+      "fr": "Rechercher le texte original, le personnage ou l’ID",
+      "pt-BR": "Buscar texto original, falante ou ID",
+      "zh-CN": "搜索原文、说话人或 ID",
+      "ja": "元の文、話者、ID で検索",
+      "ko": "원문, 화자 또는 ID 검색"
+    },
+    "rvIncoming": {
+      "en": "Also send these choices to the variant",
+      "cs": "Přesměrovat na variantu i tyto volby",
+      "de": "Auch diese Optionen zur Variante umleiten",
+      "es": "Dirigir también estas opciones a la variante",
+      "fr": "Diriger aussi ces choix vers la variante",
+      "pt-BR": "Direcionar também estas escolhas para a variante",
+      "zh-CN": "将以下选项也指向变体",
+      "ja": "次の選択肢も別案につなぐ",
+      "ko": "다음 선택지도 변형으로 연결"
+    },
+    "rvExits": {
+      "en": "Choices in the variant",
+      "cs": "Volby ve variantě",
+      "de": "Optionen der Variante",
+      "es": "Opciones de la variante",
+      "fr": "Choix de la variante",
+      "pt-BR": "Escolhas na variante",
+      "zh-CN": "变体中的选项",
+      "ja": "別案の選択肢",
+      "ko": "변형의 선택지"
+    },
+    "rvLoop": {
+      "en": "This variant",
+      "cs": "Tato varianta",
+      "de": "Diese Variante",
+      "es": "Esta variante",
+      "fr": "Cette variante",
+      "pt-BR": "Esta variante",
+      "zh-CN": "此变体",
+      "ja": "この別案",
+      "ko": "이 변형"
+    },
+    "rvOriginal": {
+      "en": "Still linked to the original",
+      "cs": "Zůstane propojeno s originálem",
+      "de": "Weiterhin mit dem Original verknüpft",
+      "es": "Siguen vinculados al original",
+      "fr": "Liens conservés avec l’original",
+      "pt-BR": "Ainda vinculados ao original",
+      "zh-CN": "仍关联到原场景",
+      "ja": "元の場面に残るリンク",
+      "ko": "원본에 유지되는 연결"
+    },
+    "rvInclude": {
+      "en": "Also copy",
+      "cs": "Zkopírovat také",
+      "de": "Auch kopieren",
+      "es": "Copiar también",
+      "fr": "Copier aussi",
+      "pt-BR": "Copiar também",
+      "zh-CN": "同时复制",
+      "ja": "一緒にコピー",
+      "ko": "함께 복사"
+    },
+    "rvImpact": {
+      "en": "What changes",
+      "cs": "Co se změní",
+      "de": "Was sich ändert",
+      "es": "Qué cambia",
+      "fr": "Ce qui change",
+      "pt-BR": "O que muda",
+      "zh-CN": "更改内容",
+      "ja": "変更内容",
+      "ko": "변경 내용"
+    },
+    "rvRules": {
+      "en": "Lines and choices get new IDs. Once-only choices reset. Translations become drafts. Recordings and comments stay with the original.",
+      "cs": "Repliky a volby získají nová ID. Jednorázové volby lze znovu použít. Překlady se vrátí do konceptu. Nahrávky a komentáře zůstanou u originálu.",
+      "de": "Zeilen und Optionen erhalten neue IDs. Einmalige Optionen sind wieder verfügbar. Übersetzungen werden zu Entwürfen. Aufnahmen und Kommentare bleiben beim Original.",
+      "es": "Las líneas y opciones reciben nuevos ID. Las opciones de un solo uso se reinician. Las traducciones pasan a borrador. Las grabaciones y comentarios se quedan en el original.",
+      "fr": "Les lignes et les choix reçoivent de nouveaux ID. Les choix uniques sont réinitialisés. Les traductions redeviennent des brouillons. Les enregistrements et les commentaires restent associés à l’original.",
+      "pt-BR": "Falas e escolhas recebem novos IDs. Escolhas de uso único voltam a ficar disponíveis. Traduções viram rascunhos. Gravações e comentários ficam no original.",
+      "zh-CN": "台词和选项将获得新 ID。一次性选项将重置。译文将变为草稿。录音和评论仍保留在原场景中。",
+      "ja": "台詞と選択肢には新しい ID が付きます。一度限りの選択肢はリセットされ、翻訳は下書きになります。録音とコメントは元の場面に残ります。",
+      "ko": "대사와 선택지에 새 ID가 부여됩니다. 일회성 선택지가 초기화되고 번역은 초안이 됩니다. 녹음과 댓글은 원본에 남습니다."
+    },
+    "rvKeep": {
+      "en": "Leave at least one path to the original reply. An isolated scene or a self-loop cannot keep it reachable.",
+      "cs": "K původní odpovědi ponechte alespoň jednu cestu. Odpojená scéna ani smyčka do téže scény přístup nezajistí.",
+      "de": "Lass mindestens einen Weg zur ursprünglichen Antwort offen. Eine isolierte Szene oder eine Schleife zur selben Szene reicht nicht aus.",
+      "es": "Deja al menos un camino a la respuesta original. Una escena aislada o un bucle a la misma escena no bastan.",
+      "fr": "Gardez au moins un chemin vers la réponse d’origine. Une scène isolée ou une boucle sur elle-même ne suffit pas.",
+      "pt-BR": "Mantenha ao menos um caminho para a resposta original. Uma cena isolada ou um retorno à mesma cena não basta.",
+      "zh-CN": "至少保留一条通往原回复的路径。孤立场景或自循环无法保证可达。",
+      "ja": "元の応答への経路を1つ以上残してください。孤立した場面や自己ループだけでは到達できません。",
+      "ko": "원래 응답에 도달할 경로를 하나 이상 남기세요. 고립된 장면이나 자기 자신으로 돌아가는 경로만으로는 도달할 수 없습니다."
+    },
+    "rvQuotes": {
+      "en": "Check tagged passages after rewriting.",
+      "cs": "Po přepsání zkontrolujte označené pasáže.",
+      "de": "Prüfe nach der Änderung die markierten Passagen.",
+      "es": "Revisa los pasajes etiquetados después de la reescritura.",
+      "fr": "Vérifiez les passages balisés après la réécriture.",
+      "pt-BR": "Confira os trechos marcados após a reescrita.",
+      "zh-CN": "改写后请检查标记的段落。",
+      "ja": "書き換え後にタグ付きの箇所を確認してください。",
+      "ko": "다시 쓴 뒤 태그가 지정된 구절을 확인하세요."
+    },
+    "rvTests": {
+      "en": "These tests still expect the original reply. Replay them before updating the recorded routes.",
+      "cs": "Tyto testy stále očekávají původní odpověď. Před aktualizací uložených cest je znovu přehrajte.",
+      "de": "Diese Tests erwarten noch die ursprüngliche Antwort. Spiele sie erneut, bevor du die gespeicherten Pfade aktualisierst.",
+      "es": "Estas pruebas aún esperan la respuesta original. Repítelas antes de actualizar las rutas guardadas.",
+      "fr": "Ces tests attendent toujours la réponse initiale. Rejouez-les avant de modifier les parcours enregistrés.",
+      "pt-BR": "Estes testes ainda esperam a resposta original. Execute-os antes de atualizar os caminhos salvos.",
+      "zh-CN": "这些测试仍预期原回复。请先重新播放，再更新已记录的路径。",
+      "ja": "これらのテストは元の応答を想定しています。記録した経路を更新する前に再生してください。",
+      "ko": "이 테스트는 여전히 원래 응답을 예상합니다. 기록된 경로를 업데이트하기 전에 다시 실행하세요."
+    },
     "lkExplore": {
       "en": "Explore fixes",
       "cs": "Prozkoumat řešení",

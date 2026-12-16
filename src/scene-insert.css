@@ -262,7 +262,13 @@
 .ip-desk .play-pages {
   min-width: 0;
   justify-content: space-between;
+  flex-direction: row;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 6px;
+}
+.ip-desk .play-pages > * {
+  align-self: center;
 }
 @media (max-width: 780px) {
   .ip-columns {
@@ -311,4 +317,115 @@
   .ip-test {
     flex-wrap: wrap;
   }
+}
+
+.rv-links,
+.rv-options,
+.rv-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: var(--hair);
+}
+.rv-heading,
+.rv-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.rv-heading {
+  min-height: 27px;
+}
+.rv-heading .label,
+.rv-options .label {
+  font-weight: 480;
+  font-size: 12px;
+}
+.rv-links .rv-link {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  padding: 7px 10px;
+  gap: 7px;
+  background: var(--paper);
+  border-radius: 6px;
+}
+.rv-link :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.rv-link :last-child {
+  min-width: 0;
+  flex: 1.2;
+}
+.rv-link :is(svg, span) {
+  color: var(--secondary-text);
+}
+.rv-link svg {
+  align-self: center;
+}
+.rv-line {
+  display: grid;
+  gap: 4px;
+}
+.rv-line .rv-heading {
+  font-weight: 580;
+}
+.rv-line .button {
+  height: auto;
+  min-height: 24px;
+  padding: 3px 6px;
+  font-size: 11px;
+  gap: 4px;
+  white-space: normal;
+}
+.rv-line .button svg {
+  width: 13px;
+  height: 13px;
+}
+.ip-form .rv-line .textarea {
+  width: 100%;
+  min-height: 60px;
+  max-height: 168px;
+  padding: 8px 11px;
+  resize: vertical;
+}
+.rv-line[data-edited="true"] .textarea {
+  box-shadow: inset 3px 0 var(--accent-line);
+}
+.rv-line > small {
+  white-space: pre-wrap;
+  max-height: 5rem;
+  overflow: auto;
+  font-size: 11.5px;
+}
+.rv-options .checkbox,
+.rv-heading .checkbox {
+  max-width: 100%;
+  white-space: normal;
+}
+.rv-heading .checkbox__control,
+.rv-options .checkbox__control {
+  flex: none;
+  border: 1px solid var(--muted);
+  border-radius: 5px;
+}
+.rv-lines .play-pages {
+  width: 100%;
+}
+.modal__dialog:has(.rv-links, .rv-lines) {
+  border-radius: 15px;
+}
+.ip-desk:has(.rv-lines) :is(.input, .textarea, .button, .select__trigger) {
+  border-radius: 7px;
+}
+.ip-desk:has(.rv-lines) .ip-filter .input {
+  border-radius: 0;
+}
+.rv-line > small {
+  color: var(--muted);
 }

@@ -283,10 +283,12 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const [leaveRecording, confirmLeave] = useState<() => void>()
   const cardGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
+  const draftGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const sidesGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const passGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const pasteGuard = useRef<((finish: () => void) => boolean) | null>(null)
   function protectRecording(next: () => void) {
+    if (draftGuard.current?.(next)) return true
     if (sidesGuard.current?.(next)) return true
     if (passGuard.current?.(next)) return true
     if (pasteGuard.current?.(next)) return true
@@ -2829,7 +2831,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       )}
       {dialog === "cdTitle" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
-          <DraftCompare project={project} close={close} apply={applyDraft} reload={loadLatest} />
+          <DraftCompare project={project} close={close} apply={applyDraft} reload={loadLatest} guard={draftGuard} />
         </Suspense>
       )}
       {(dialog === "wrTitle" || (typeof dialog === "object" && dialog.kind === "workbook")) && (

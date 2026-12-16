@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { Button, Disclosure, Input, Modal, Spinner, TextArea } from "@heroui/react"
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject, type ReactNode } from "react"
+import { Button, Disclosure, Input, Modal, Spinner, TextArea, Tooltip } from "@heroui/react"
 import {
   ArrowLeft,
   Check,
@@ -14,6 +14,7 @@ import {
   ListFilter,
   Pencil,
   Search,
+  Save,
   TriangleAlert,
   X,
 } from "lucide-react"
@@ -52,6 +53,10 @@ import {
 
 type Props = {
   title: string
+  saved?: string
+  dirty: boolean
+  save: () => void
+  cursor: RefObject<number | undefined>
   books: Books
   plan: Plan
   links: Links
@@ -69,7 +74,7 @@ type Props = {
   busy: boolean
   disabled: boolean
   modal: boolean
-  notice: ReactNode
+  notice: (reveal: (index: number) => void) => ReactNode
 }
 function name(doc: Book, i: number) {
   const s = doc.p.scenes[i]
@@ -433,6 +438,10 @@ function LineReview({
 
 export function DraftDesk({
   title,
+  saved,
+  dirty,
+  save,
+  cursor,
   books,
   plan,
   links,
@@ -453,10 +462,11 @@ export function DraftDesk({
   notice,
 }: Props) {
   const t = useT()
-  const [mode, filter] = useState<Filter>("changes")
+  const start = cursor.current === undefined ? undefined : plan.rows[cursor.current]
+  const [mode, filter] = useState<Filter>(start?.state === "same" ? "all" : "changes")
   const [query, search] = useState("")
   const [scene, scope] = useState("")
-  const [selected, select] = useState<Row>()
+  const [selected, select] = useState<Row | undefined>(start)
   const [dialog, open] = useState<"scenes" | "lines">()
   const [reading, read] = useState(false)
   const [placing, place] = useState<string>()
@@ -518,10 +528,11 @@ export function DraftDesk({
     read(true)
   }
   useLayoutEffect(() => {
+    if (active) cursor.current = plan.rows.indexOf(active)
     const panel = list.current
     const current = panel?.querySelector("[aria-current]")
     if (panel && panel.clientHeight) current?.scrollIntoView({ block: "nearest" })
-  }, [active, reading, query, mode])
+  }, [active, reading, query, mode, cursor, plan])
   function change(pick?: Pick) {
     const next = new Map(picks)
     if (pick?.text) remember(index, pick.text)
@@ -546,19 +557,49 @@ export function DraftDesk({
                 <ArrowLeft />
               </Icon>
               <FileDiff size={17} />
-              <strong>{t("cdTitle")}</strong>
+              <strong className="ellipsis" title={saved}>
+                {saved ?? t("cdTitle")}
+              </strong>
               <span className="ellipsis">
                 {title} · #{books.base.p.revision} → #{books.current.p.revision} · {books.incoming.p.title}
               </span>
-              <Button size="sm" isDisabled={disabled || !total} onPress={() => void check()}>
+              <Tooltip delay={500}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("dsSave")}
+                  onPress={save}
+                  isDisabled={busy}
+                  className={"ds-save" + (dirty ? " is-dirty" : "")}
+                >
+                  {saved && !dirty ? <Check size={15} /> : <Save size={15} />}
+                  <span>{t(saved && !dirty ? "saved" : "dsSave")}</span>
+                </Button>
+                <Tooltip.Content>{t("dsSave")}</Tooltip.Content>
+              </Tooltip>
+              <Button
+                size="sm"
+                className="ds-check"
+                isDisabled={disabled || !total}
+                onPress={() => void check()}
+              >
                 {busy && <Spinner size="sm" />}
-                {t("mergeCompare")} · {total}
+                <span className="ellipsis">
+                  {t("mergeCompare")} · {total}
+                </span>
               </Button>
               <Icon label={t("close")} run={close} disabled={busy}>
                 <X />
               </Icon>
             </header>
-            {notice}
+            {notice((index) => {
+              const row = plan.rows[index]
+              if (!row) return
+              filter(row.state === "same" ? "all" : "changes")
+              scope("")
+              search("")
+              navigate(row)
+            })}
             <div className="cd-layout" data-reading={reading}>
               <aside>
                 <div className="cd-row cd-matches">

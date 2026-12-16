@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, type RefObject, useMemo, useRef, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
-import { FileDiff, RotateCw } from "lucide-react"
+import { FileDiff, FolderClock, RotateCw } from "lucide-react"
 import { call, desktop, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { operations, type Revision } from "./historyModel"
@@ -20,6 +20,8 @@ import {
   type Pick,
   type Impact,
 } from "./draftModel"
+import { DraftLibrary, SaveReview } from "./DraftLibrary"
+import { recover, reference, type Summary, type Recovery, type Content } from "./draftReview"
 import { DraftDesk } from "./DraftDesk"
 import { additions, additionsRequest, emptyQueue, filteredQueue } from "./draftAdditions"
 import { AdditionReview } from "./DraftPlacement"
@@ -27,11 +29,19 @@ import "./draft-compare.css"
 
 type Props = {
   project: Project
+  guard: RefObject<((finish: () => void) => boolean) | null>
   close: () => void
   apply: (revision: number, data: Request) => Promise<Project>
   reload: () => Promise<number>
 }
-type Session = { base: Project; incoming: Project; links: Links; plan: Plan; head: number }
+type Session = {
+  base: Project
+  incoming: Project
+  links: Links
+  plan: Plan
+  head: number
+  restored?: { summary: Summary; state: Recovery }
+}
 const empty: Links = { scenes: [], lines: [] }
 
 async function compare(
@@ -51,9 +61,10 @@ async function compare(
   return { base, incoming, links, plan, head: revision }
 }
 
-export default function DraftCompare({ project, apply, close, reload }: Props) {
+export default function DraftCompare({ project, apply, close, reload, guard }: Props) {
   const t = useT()
   const { full } = useDates()
+  const [library, browse] = useState(false)
   const [history, load] = useState<Revision[]>()
   const [attempt, retry] = useState(0)
   const [revision, choose] = useState(project.revision === 1 ? "1" : "")
@@ -75,11 +86,37 @@ export default function DraftCompare({ project, apply, close, reload }: Props) {
       active = false
     }
   }, [project.id, project.revision, attempt])
+  async function resume(summary: Summary, content: Content) {
+    const request = content.comparison
+    const links = { scenes: request.scenes, lines: request.lines }
+    const read = (revision: number) =>
+      revision === project.revision ? project : call<Project>("get", { id: project.id, revision })
+    const original = await read(request.fromRevision)
+    const previous = await read(request.revision)
+    async function restore(current: Project) {
+      const next = await compare(current, original, request.draft, links)
+      const books = { base: book(original), incoming: book(request.draft), current: book(current) }
+      const state = recover(content, previous, books, next.plan)
+      open({ ...next, restored: { summary, state } })
+      browse(false)
+    }
+    try {
+      await restore(project)
+    } catch (e) {
+      if ((e as Failure)?.code !== "conflict") throw e
+      await restore(await read(await reload()))
+    }
+  }
+  if (library)
+    return (
+      <DraftLibrary id={project.id} revision={project.revision} resume={resume} close={() => browse(false)} />
+    )
   if (session)
     return (
       <Review
         project={project}
         apply={apply}
+        guard={guard}
         session={session}
         update={open}
         reload={reload}
@@ -140,6 +177,10 @@ export default function DraftCompare({ project, apply, close, reload }: Props) {
         <b className="ellipsis">{project.title}</b>
         <small>#{project.revision}</small>
       </div>
+      <Button type="button" variant="secondary" onPress={() => browse(true)}>
+        <FolderClock size={15} />
+        {t("dsLibrary")}
+      </Button>
       <p>{t("cdIntro")}</p>
       {history ? (
         <Lookup
@@ -180,6 +221,7 @@ export default function DraftCompare({ project, apply, close, reload }: Props) {
 function Review({
   project,
   session,
+  guard,
   apply,
   reload,
   update,
@@ -193,11 +235,28 @@ function Review({
     [base, incoming, project],
   )
   const options = useMemo(() => additions(books, plan), [books, plan])
-  const [queue, updateQueue] = useState(emptyQueue)
-  const [picks, set] = useState(new Map<number, Pick>())
-  const [earlier, remember] = useState(new Map<number, string>())
+  const initial = session.restored
+  const [queue, updateQueue] = useState(() => initial?.state.queue ?? emptyQueue())
+  const [picks, set] = useState(() => initial?.state.picks ?? new Map<number, Pick>())
+  const [earlier, remember] = useState(() => initial?.state.earlier ?? new Map<number, string>())
   const [impact, show] = useState<Impact>()
-  const [discard, leave] = useState<"back" | "close">()
+  const [discard, leave] = useState<() => void>()
+  const [saving, save] = useState(false)
+  const [jump, advance] = useState(0)
+  const [restored, acknowledge] = useState(initial)
+  const [stored, record] = useState(() =>
+    initial
+      ? { summary: initial.summary, links, queue, picks, earlier, head: initial.summary.revision }
+      : undefined,
+  )
+  const dirty = stored
+    ? stored.picks !== picks ||
+      stored.earlier !== earlier ||
+      stored.queue !== queue ||
+      stored.links !== links ||
+      stored.head !== head
+    : !!(queue.items.size || picks.size || earlier.size || links.scenes.length || links.lines.length)
+  const cursor = useRef<number | undefined>(initial?.state.cursor)
   const [refresh, ask] = useState(false)
   const [busy, wait] = useState(false)
   const [error, warn] = useState<unknown>()
@@ -210,12 +269,28 @@ function Review({
     picks: [...picks.values()],
     ...additionsRequest(queue),
   })
-  const exit = (to: "back" | "close") => {
-    if (locked.current) return
-    if (queue.items.size || picks.size || earlier.size || links.scenes.length || links.lines.length) leave(to)
-    else if (to === "back") back()
-    else close()
+  const conflict = (error as Failure)?.code === "draftReviewConflict"
+  const review = stored ? reference(stored.summary) : undefined
+  function exit(next: () => void) {
+    if (locked.current) return true
+    if (!dirty) return false
+    leave(() => next)
+    return true
   }
+  useLayoutEffect(() => {
+    guard.current = exit
+    const protect = (e: BeforeUnloadEvent) => {
+      if (dirty || locked.current || saving) {
+        e.preventDefault()
+        e.returnValue = true
+      }
+    }
+    window.addEventListener("beforeunload", protect)
+    return () => {
+      guard.current = null
+      window.removeEventListener("beforeunload", protect)
+    }
+  })
   async function run(action: () => Promise<void>) {
     if (locked.current) return
     locked.current = true
@@ -246,12 +321,12 @@ function Review({
   }
   async function check() {
     await run(async () => {
-      show(await call<Impact>("draftPreview", { id: project.id, revision: head, ...data() }))
+      show(await call<Impact>("draftPreview", { id: project.id, revision: head, ...data(), review }))
     })
   }
   async function commit() {
     await run(async () => {
-      await apply(head, { ...data(), stamp: impact?.additions?.stamp })
+      await apply(head, { ...data(), review, stamp: impact?.additions?.stamp })
       close()
     })
   }
@@ -270,13 +345,21 @@ function Review({
         earlier={earlier}
         remember={(i, text) => remember((prev) => new Map(prev).set(i, text))}
         assign={reassign}
-        back={() => exit("back")}
-        close={() => exit("close")}
+        back={() => {
+          if (!exit(back)) back()
+        }}
+        close={() => {
+          if (!exit(close)) close()
+        }}
+        cursor={cursor}
+        saved={stored?.summary.name}
+        dirty={dirty}
+        save={() => save(true)}
         check={check}
         disabled={busy || stale}
-        modal={!!impact || !!discard || refresh}
+        modal={!!impact || !!discard || refresh || saving}
         busy={busy}
-        notice={
+        notice={(reveal) =>
           error || stale ? (
             <div className="cd-error" role="alert">
               {failure(t, error ?? { code: "conflict" })}
@@ -287,9 +370,55 @@ function Review({
                 </Button>
               )}
             </div>
+          ) : restored && (restored.summary.revision !== head || !!restored.state.dropped) ? (
+            <div className="cd-error ds-transfer" role="status">
+              <span>
+                #{restored.summary.revision} → #{head} · {t("takeSelected")} {picks.size + queue.items.size} ·{" "}
+                {t("dsSkipped")} {restored.state.dropped}
+              </span>
+              {restored.state.dropped > 0 && <small>{t("dsRevisit")}</small>}
+              {!!restored.state.revisit.length && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    reveal(restored.state.revisit[jump])
+                    advance((jump + 1) % restored.state.revisit.length)
+                  }}
+                >
+                  {t("navGo")} · {jump + 1}/{restored.state.revisit.length}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onPress={() => acknowledge(undefined)}>
+                {t("close")}
+              </Button>
+            </div>
           ) : null
         }
       />
+      {saving && (
+        <SaveReview
+          title={incoming.title}
+          current={stored?.summary}
+          conflict={conflict}
+          content={{
+            comparison: { id: project.id, revision: head, ...data() },
+            earlier: [...earlier],
+            cursor: cursor.current,
+          }}
+          done={(summary) => {
+            record({ summary, links, queue, picks, earlier, head })
+            if (conflict) warn(undefined)
+            acknowledge(undefined)
+            save(false)
+            if (discard) discard()
+          }}
+          busy={(pending) => {
+            locked.current = pending
+          }}
+          close={() => save(false)}
+        />
+      )}
       {impact && (
         <Popup
           title={t("mergeCompare")}
@@ -344,15 +473,20 @@ function Review({
           <small>{t("cdCommit")}</small>
         </Popup>
       )}
-      {discard && (
+      {discard && !saving && (
         <Popup
           title={t("cdDiscard")}
           button={t("continue")}
           close={() => leave(undefined)}
           danger
-          submit={discard === "back" ? back : close}
+          submit={discard}
+          leading={
+            <Button type="button" variant="secondary" onPress={() => save(true)}>
+              {t("save")}
+            </Button>
+          }
         >
-          {t("cdDiscardInfo")}
+          {stored ? t("dsUnsaved") : t("cdDiscardInfo")}
         </Popup>
       )}
       {refresh && (
@@ -365,6 +499,7 @@ function Review({
             const next = await compare(project, base, incoming, links, revision)
             update(next)
             if (revision !== head) {
+              acknowledge(undefined)
               set(new Map())
               updateQueue(emptyQueue())
             }

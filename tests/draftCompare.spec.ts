@@ -575,3 +575,185 @@ test("Compare draft rechecks the test suite before rerouting without losing plac
   expect(saved.scenes[0].choices[0].target).toBe(hall.id)
   expect(saved.scenes[0].blocks).toEqual(head.scenes[0].blocks)
 })
+
+async function library(page: Page) {
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: "Compare draft", exact: true }).click()
+  await button(dialog(page), "Saved comparisons").click()
+  await expect(dialog(page).locator(".ds-reviews")).toBeVisible()
+}
+async function storeReview(page: Page, name: string) {
+  await button(desk(page), "Save comparison").click()
+  await dialog(page).getByLabel("Name", { exact: true }).fill(name)
+  await dialog(page).getByLabel("Notes", { exact: true }).fill("Check the train before recording.")
+  await button(dialog(page), "Save").click()
+  await expect(desk(page).locator(".cd-top strong")).toHaveText(name)
+}
+test("Compare draft hands over cast, route, note and custom wording to another editor", async ({
+  page,
+  signIn,
+  browser,
+}) => {
+  await signIn(page, "editor")
+  const { head, hall, ui } = await reviewAdditions(page)
+  await request(page, "updateProjectAccess", {
+    id: head.id,
+    version: 1,
+    owner: users.editor.username,
+    members: [{ username: users.successor.username, access: "editor" }],
+  })
+  const popup = dialog(page)
+  await ui.locator(".cd-item").filter({ hasText: "Can I get a ticket?" }).click()
+  await button(ui, "Place passage").click()
+  await popup.getByLabel("Name · Visitor", { exact: true }).fill("Passenger")
+  await popup.getByRole("combobox", { name: "Playback route" }).fill("Check the route")
+  await page.getByRole("option", { name: /Check the route/ }).click()
+  await button(popup, "Add to review").click()
+  await ui.locator(".cd-item").filter({ hasText: "We have time." }).click()
+  await button(ui, "Custom wording").click()
+  await popup.getByRole("textbox").fill("We still have a minute.")
+  await button(popup, "Save").click()
+  await storeReview(page, "Terminal changes")
+  await button(ui, "Close").click()
+  await expect(ui).toHaveCount(0)
+  expect(await get(page, head)).toEqual(head)
+  const other = await browser.newPage()
+  try {
+    await signIn(other, "successor")
+    await button(other, head.title).click()
+    await library(other)
+    const list = dialog(other)
+    await expect(list.locator(".ds-review")).toContainText(users.editor.displayName)
+    await expect(list.locator(".ds-review")).toContainText("Check the train before recording.")
+    await list.getByRole("searchbox").fill("nothing here")
+    await expect(list.locator(".ds-review")).toHaveCount(0)
+    await list.getByRole("searchbox").fill("train")
+    await button(list, "Open").click()
+    await expect(desk(other).locator(".cd-item[aria-current]")).toContainText("We still have a minute.")
+    await expect(desk(other).locator(".cd-version.incoming")).toContainText("We have time.")
+    await expect(review(other)).toHaveAccessibleName(/2$/)
+    await review(other).click()
+    await expect(list.locator(".da-route")).toContainText("Ticket hall")
+    await expect(list.locator(".da-test")).toContainText("The night crossing")
+    await expect(list.locator(".cd-final")).toContainText("We still have a minute.")
+    await button(list, "Apply changes").click()
+    await expect(desk(other)).toHaveCount(0)
+    const saved = await get(page, head)
+    expect(saved.revision).toBe(2)
+    expect(saved.characters[2].name).toBe("Passenger")
+    expect(saved.scenes[1].blocks[0].speaker).toEqual(saved.characters[2].id)
+    expect(saved.scenes[0].choices[0].target).toBe(hall.id)
+    expect(saved.scenes[0].blocks[2].text).toBe("We still have a minute.")
+  } finally {
+    await other.close()
+  }
+})
+
+test("Compare draft recovers unchanged decisions and asks again for changed lines and placements", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head, ui } = await reviewAdditions(page)
+  await ui.locator(".cd-item").filter({ hasText: "Can I get a ticket?" }).click()
+  await button(ui, "Place passage").click()
+  await button(dialog(page), "Add to review").click()
+  await selectEdits(page).click()
+  await storeReview(page, "New scene")
+  await button(ui, "Close").click()
+  const next = structuredClone(head)
+  next.scenes[0].blocks[0].text = "A siren sounds."
+  await request(page, "save", { project: next })
+  await library(page)
+  await button(dialog(page), "Open").click()
+  await expect(ui.locator(".ds-transfer")).toContainText("Selections to revisit 1")
+  await ui.locator(".cd-search input").fill("unrelated")
+  await button(ui, "Go to · 1/1").click()
+  await expect(ui.locator(".cd-item[aria-current]")).toContainText("Can I get a ticket?")
+  await expect(review(page)).toHaveAccessibleName(/1$/)
+  await review(page).click()
+  await expect(dialog(page).locator(".cd-final")).toContainText("We have time.")
+  await expect(dialog(page).locator(".da-report")).toHaveCount(0)
+  await button(dialog(page), "Apply changes").click()
+  await expect(ui).toHaveCount(0)
+  const saved = await get(page, head)
+  expect(saved.scenes[0].blocks[0].text).toBe("A siren sounds.")
+  expect(saved.scenes[0].blocks[2].text).toBe("We have time.")
+  expect(saved.scenes).toHaveLength(3)
+})
+
+test("Compare draft preserves both versions after a concurrent edit and supports targeted deletion", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head } = await setup(page)
+  await selectEdits(page).click()
+  await storeReview(page, "First pass")
+  const id = head.id
+  const [row] = await request<{ version: number; key: string }[]>(page, "draftReviewList", { id })
+  const reference = { key: row.key, version: row.version }
+  const content = await request(page, "draftReviewGet", { id, review: reference })
+  await review(page).click()
+  await request(page, "draftReviewSave", {
+    id,
+    review: reference,
+    content,
+    name: "Newer pass",
+    notes: "Keep this.",
+  })
+  await button(dialog(page), "Apply changes").click()
+  await expect(desk(page).getByRole("alert")).toContainText("comparison changed")
+  await button(desk(page), "Save comparison").click()
+  await dialog(page).getByLabel("Name", { exact: true }).fill("Alternate ending")
+  await button(dialog(page), "Save a copy").click()
+  await expect(desk(page).locator(".cd-top strong")).toHaveText("Alternate ending")
+  await button(desk(page), "Close").click()
+  await library(page)
+  await expect(dialog(page).locator(".ds-review")).toHaveCount(2)
+  await button(dialog(page), "Delete · Alternate ending").click()
+  await button(dialog(page), "Delete").click()
+  await expect(dialog(page).locator(".ds-review")).toHaveCount(1)
+  await expect(dialog(page).locator(".ds-review")).toContainText("Newer pass")
+  expect(await get(page, head)).toEqual(head)
+})
+
+test("Compare draft saves on exit and reopens the same page of results at 320 pixels", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = makeProject("Station", "Station")
+  p.scenes[0].blocks = Array.from({ length: 107 }, (_, i) => makeBlock("action", "Draft cue " + i))
+  const head = await request<Project>(page, "save", { project: p })
+  const draft = structuredClone(head)
+  draft.scenes[0].blocks.forEach((b, i) => (b.text = "New cue " + i))
+  await open(page, head)
+  await file(page, "Station.json", JSON.stringify(draft))
+  await button(dialog(page), "Compare").click()
+  const ui = desk(page)
+  await page.setViewportSize({ width: 320, height: 700 })
+  await ui.locator(".cd-search input").fill("New cue 106")
+  await ui.locator(".cd-item").click()
+  await button(ui, "Use incoming").click()
+  await button(ui, "Close").click()
+  await button(dialog(page), "Save").click()
+  await dialog(page).getByLabel("Name", { exact: true }).fill("Morning ".repeat(10).trim())
+  await button(dialog(page), "Save").click()
+  await expect(ui).toHaveCount(0)
+  await page.setViewportSize({ width: 1140, height: 800 })
+  await library(page)
+  await page.setViewportSize({ width: 320, height: 700 })
+  await expect(dialog(page).locator(".ds-review")).toBeVisible()
+  expect(
+    await dialog(page)
+      .locator(".ds-review")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true)
+  await button(dialog(page), "Open").click()
+  await expect(ui.locator(".cd-item[aria-current]")).toContainText("New cue 106")
+  expect(await ui.locator(".cd-top").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect(review(page)).toHaveAccessibleName(/1$/)
+  await button(ui, "Close").click()
+  await expect(ui).toHaveCount(0)
+})

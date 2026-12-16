@@ -6,7 +6,13 @@ import { fold } from "./navigation.ts"
 export type Link = [number, number]
 export type Links = { scenes: Link[]; lines: Link[] }
 export type Pick = { incoming: number; base: number; confirm: boolean; text?: string }
-export type Request = Links & Partial<Changes> & { fromRevision: number; draft: Project; picks?: Pick[] }
+export type Request = Links &
+  Partial<Changes> & {
+    review?: { key: string; version: number }
+    fromRevision: number
+    draft: Project
+    picks?: Pick[]
+  }
 export type State =
   "edit" | "same" | "local" | "conflict" | "check" | "context" | "unavailable" | "added" | "removed"
 export type Method = "id" | "number" | "title" | "heading" | "words" | "cue" | "manual" | "position"

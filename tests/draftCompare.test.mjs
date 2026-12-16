@@ -9,6 +9,7 @@ import {
   queuedLines,
   suggestCast,
 } from "../src/draftAdditions.ts"
+import { recover, reference } from "../src/draftReview.ts"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -216,4 +217,102 @@ test("speaker suggestions consider identity, aliases, accents and ambiguous name
     ["c", { name: "guest" }],
   ])
   assert.deepEqual([...checkCast(["a", "b", "c", "d"], pairs, index)], ["a", "c", "d"])
+})
+
+function recoverySample() {
+  const previous = script()
+  previous.revision = 4
+  const current = structuredClone(previous)
+  current.revision = 5
+  const incoming = script()
+  incoming.scenes[0].blocks[0].text = "Hello again."
+  incoming.scenes[1].blocks[0].text = "More rain."
+  incoming.scenes.push({
+    id: "c",
+    title: "Concourse",
+    blocks: [{ id: "new", kind: "dialogue", speaker: "host", text: "Join me." }],
+    choices: [],
+  })
+  const plan = {
+    scenes: [[0, "id"], [1, "id"], null],
+    rows: [{ ...edit(0), state: "conflict" }, edit(1), edit(2), { incoming: 3, base: null, state: "added" }],
+  }
+  const content = {
+    cursor: 3,
+    earlier: [[1, "Get on board."]],
+    comparison: {
+      picks: [decision(plan.rows[0], "You're back!"), decision(plan.rows[2])],
+      insertions: [{ mode: "scene", source: 2, destination: "b", before: false, number: "15B", path: "out" }],
+      cast: [{ source: "host", existing: "host" }],
+    },
+  }
+  const restore = () =>
+    recover(
+      content,
+      previous,
+      { base: book(script()), incoming: book(incoming), current: book(current) },
+      plan,
+    )
+  return { restore, plan, current, content }
+}
+test("a saved comparison restores custom text, independent earlier wording and a shared speaker on an unchanged path", () => {
+  const { current, restore } = recoverySample()
+  current.title = "Opening credits"
+  const state = restore()
+  assert.equal(state.picks.size, 2)
+  assert.equal(state.queue.items.size, 1)
+  assert.equal(state.cursor, 3)
+  assert.equal(state.earlier.get(0), "You're back!")
+  assert.equal(state.earlier.get(1), "Get on board.")
+  assert.equal(state.queue.cast.get("host").existing, "host")
+  assert.deepEqual(state.revisit, [])
+  assert.equal(state.dropped, 0)
+  assert.deepEqual(reference({ key: "a", version: 3, name: "pass" }), { key: "a", version: 3 })
+})
+test("a second edit to an already confirmed conflict, recast or performance direction needs a new decision", () => {
+  for (const change of [
+    (s) => (s.blocks[0].text = "Hello, traveler."),
+    (s) => (s.blocks[0].speaker = "another"),
+    (s) => s.blocks.unshift({ id: "whisper", kind: "parenthetical", text: "quietly" }),
+    (s) => (s.blocks[0].meta = { voice: "recorded" }),
+    (s) => (s.blocks = []),
+  ]) {
+    const { restore, current } = recoverySample()
+    change(current.scenes[0])
+    const state = restore()
+    assert.deepEqual([...state.picks.keys()], [2])
+    assert.equal(state.earlier.get(0), "You're back!")
+    assert.equal(state.dropped, 1)
+    assert.deepEqual(state.revisit, [0])
+    assert.equal(state.queue.items.size, 1)
+  }
+})
+test("a moved anchor, occupied number or rerouted choice detaches the affected placement before review", () => {
+  for (const change of [
+    (p) => (p.scenes[0].choices[0].target = "a"),
+    (p) => (p.scenes[0].choices[0].effect = "gate=true"),
+    (p) => (p.scenes[0].productionNumber = "15b"),
+    (p) => p.scenes.push({ id: "d", title: "Gate", blocks: [], choices: [] }),
+    (p) => p.scenes[1].blocks.push({ id: "newEnd", kind: "action", text: "Silence." }),
+  ]) {
+    const { restore, current } = recoverySample()
+    change(current)
+    const state = restore()
+    assert.equal(state.queue.items.size, 0)
+    assert.equal(state.queue.cast.size, 0)
+    assert.equal(state.dropped, 1)
+    assert.deepEqual(state.revisit, [3])
+    assert.equal(state.picks.size, 2)
+  }
+})
+test("partial paragraph placement is restored only if the enclosing run and destination still agree", () => {
+  const { content, restore, current } = recoverySample()
+  content.comparison.insertions = [{ mode: "blocks", source: 2, start: 0, end: 1, destination: "b", at: 1 }]
+  const result = restore()
+  assert.deepEqual([...result.queue.items.values()], content.comparison.insertions)
+  current.scenes[1].blocks.unshift({ id: "wind", kind: "action", text: "Wind." })
+  const updated = restore()
+  assert.equal(updated.queue.items.size, 0)
+  assert.equal(updated.picks.size, 2)
+  assert.deepEqual(updated.revisit, [3])
 })

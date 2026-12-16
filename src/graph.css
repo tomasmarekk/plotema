@@ -577,7 +577,7 @@
     display: none;
   }
 }
-@container (max-width: 420px) {
+@container (max-width: 480px) {
   .graph-add span {
     display: none;
   }
@@ -776,5 +776,72 @@
   }
   .graph-trace button:last-child {
     grid-column: 4;
+  }
+}
+.graph-tools button.graph-direct {
+  padding: 0 9px;
+  min-width: 28px;
+  gap: 6px;
+  margin-left: 3px;
+  max-width: 32%;
+}
+.graph-direct span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.graph-direct[aria-pressed="true"] {
+  color: var(--route);
+  background: color-mix(in srgb, var(--route) 14%, var(--surface));
+}
+.graph-direct svg,
+.graph-node button.graph-more svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.graph-node button.graph-more {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  border-top: var(--edge);
+  height: 28px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: 0 0 9px 9px;
+  font-size: 11.5px;
+  color: var(--secondary-text);
+}
+.graph-more small {
+  margin-left: auto;
+  font-size: 11px;
+}
+@container (max-width:980px) {
+  .graph-tools button.graph-direct {
+    width: 28px;
+    margin-left: 0;
+    padding: 0;
+  }
+  .graph-direct span {
+    display: none;
+  }
+}
+@container (max-width:540px) {
+  .graph-tools .graph-drill {
+    min-width: 28px;
+    padding: 0 6px;
+  }
+  .graph-tools .graph-drill span {
+    display: none;
+  }
+}
+@container (max-width:360px) {
+  .graph-tools {
+    gap: 1px;
+  }
+  .graph-tools button.tool {
+    min-width: 23px;
+    width: 23px;
   }
 }

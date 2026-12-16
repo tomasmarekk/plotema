@@ -10,7 +10,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react"
-import { Breadcrumbs, Button } from "@heroui/react"
+import { Breadcrumbs, Button, Tooltip } from "@heroui/react"
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -28,6 +28,7 @@ import {
   FolderTree,
   Folder,
   FileText,
+  Focus,
   Layers3,
   ArrowRight,
   Link2,
@@ -46,6 +47,7 @@ import { Field, Icon, Menu, Popup, StatusIcon, WritingArea } from "./ui"
 import {
   bounds,
   centerView,
+  directLayout,
   fitView,
   graphLayoutKey,
   graphSlice,
@@ -891,14 +893,20 @@ function SceneGraph({
   const shape = detail?.shape
   const placementKey = shape ? "plotema.graph.detail/" + key : key
   const [manual, place] = useState<{ shape?: string; points: Map<string, Point> }>()
+  const [isolated, isolate] = useState(false)
+  const direct = isolated && !compact && slice.contains(selected)
+  const centerId = direct ? selected : undefined
+  const [offsets, adjust] = useState<{ center: string; points: Map<string, Point> }>()
+  const restored = useRef<{ selected: string; shape?: string; view: View; size: Size } | undefined>(undefined)
   const positions = useMemo(() => {
+    if (centerId) return offsets?.center === centerId ? offsets.points : new Map<string, Point>()
     if (manual && manual.shape === shape) return manual.points
     try {
       return readPlacements(localStorage.getItem(placementKey), shape)
     } catch {
       return new Map<string, Point>()
     }
-  }, [placementKey, shape, manual])
+  }, [placementKey, shape, manual, centerId, offsets])
   const [lost, warn] = useState(false)
   const storageError = lost || detail?.warning
   const lastFocus = useRef<MapFocus | undefined>(undefined)
@@ -916,13 +924,20 @@ function SceneGraph({
     : 0
   const canvas = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
-  const previous = useRef<{ size: Size; selected: string; compact?: boolean; expanded?: string } | null>(null)
+  const previous = useRef<{
+    size: Size
+    selected: string
+    compact?: boolean
+    expanded?: string
+    direct: boolean
+  } | null>(null)
   const marker = useId().replace(/[^a-zA-Z0-9_-]/g, "")
-  const auto = useMemo(
-    () =>
-      layoutScenes(slice.scenes, expanded ? { id: expanded, height: scriptHeight } : undefined, slice.entry),
-    [slice.scenes, slice.entry, expanded, scriptHeight],
-  )
+  const auto = useMemo(() => {
+    const editor = expanded ? { id: expanded, height: scriptHeight } : undefined
+    return centerId
+      ? directLayout(slice.scenes, centerId, editor)
+      : layoutScenes(slice.scenes, editor, slice.entry)
+  }, [slice.scenes, slice.entry, expanded, scriptHeight, centerId])
   const nodes = useMemo(
     () =>
       auto.map((n) => {
@@ -963,13 +978,29 @@ function SceneGraph({
   useLayoutEffect(() => {
     if (!size.width || !size.height || !active) return
     const prior = previous.current
-    previous.current = { size, selected, compact, expanded }
+    previous.current = { size, selected, compact, expanded, direct }
     if (focus && lastFocus.current !== focus && detail) {
       lastFocus.current = focus
       const first = byId.get(focus.tile ?? detail.owner.get(focus.first) ?? "") ?? active
       const second = focus.second ? byId.get(detail.owner.get(focus.second) ?? "") : undefined
       setView(detailView(area, size, first, second))
       canvas.current?.focus({ preventScroll: true })
+    } else if (prior && prior.direct && !direct) {
+      const priorView = restored.current
+      if (
+        priorView &&
+        priorView.selected === selected &&
+        priorView.shape === shape &&
+        priorView.size === size
+      )
+        setView(priorView.view)
+      else setView(detailView(area, size, active))
+    } else if (
+      direct &&
+      (!prior?.direct || prior.selected !== selected || prior.size !== size) &&
+      !expanded
+    ) {
+      setView(detailView(area, size, active))
     } else if (!prior || prior.compact !== compact) {
       const all = fitView(area, size)
       if (!compact && all.zoom >= 0.78) setView(all)
@@ -979,7 +1010,10 @@ function SceneGraph({
         if (active.scene.id === slice.entry && size.width > 400) view.x = 40 - active.x * view.zoom
         setView(view)
       }
-    } else if (prior.expanded !== expanded || (expanded && prior.size !== size)) {
+    } else if (
+      prior.expanded !== expanded ||
+      (expanded && (prior.size !== size || prior.direct !== direct))
+    ) {
       const zoom = Math.min(1, (size.width - 16) / active.width)
       const next = centerView(active, size, Math.max(0.35, zoom))
       if (active.scene.id === slice.entry) next.x = Math.min(next.x, 40 - active.x * next.zoom)
@@ -1006,7 +1040,21 @@ function SceneGraph({
         return { ...v, x, y }
       })
     }
-  }, [active, area, size, selected, compact, centerZoom, expanded, slice.entry, focus, byId, detail])
+  }, [
+    active,
+    area,
+    size,
+    selected,
+    compact,
+    centerZoom,
+    expanded,
+    slice.entry,
+    focus,
+    byId,
+    detail,
+    direct,
+    shape,
+  ])
 
   useEffect(() => {
     const el = canvas.current!
@@ -1024,6 +1072,10 @@ function SceneGraph({
   }, [])
 
   function remember(next: Map<string, Point>) {
+    if (direct) {
+      adjust({ center: selected, points: next })
+      return
+    }
     place({ shape, points: next })
     try {
       if (next.size) localStorage.setItem(placementKey, writePlacements(next, shape))
@@ -1219,9 +1271,36 @@ function SceneGraph({
           <Network />
         </Icon>
         {detail?.tools}
+        {!compact && !connecting && !!selected && (
+          <Tooltip delay={400}>
+            <Button
+              className="graph-direct"
+              variant={direct ? "secondary" : "ghost"}
+              size="sm"
+              aria-pressed={direct}
+              aria-label={t("gmDirect")}
+              onPress={() => {
+                cancel()
+                if (!direct) restored.current = { selected, shape, size, view }
+                adjust(undefined)
+                isolate(!direct)
+              }}
+            >
+              <Focus />
+              <span>{t("gmDirect")}</span>
+            </Button>
+            <Tooltip.Content>{t("gmDirect")}</Tooltip.Content>
+          </Tooltip>
+        )}
         <span className="spacer" />
         {folded ? (
-          <Button variant="tertiary" size="sm" className="graph-drill" onPress={() => open(active.scene.id)}>
+          <Button
+            variant="tertiary"
+            size="sm"
+            className="graph-drill"
+            aria-label={t("open") + " · " + active.scene.title}
+            onPress={() => open(active.scene.id)}
+          >
             <ArrowUpRight />
             <span className="ellipsis">
               {t("open")} · {active.scene.title}
@@ -1375,7 +1454,7 @@ function SceneGraph({
             size.height > 0 &&
             nodes
               .filter((n) => within(n, visible))
-              .map(({ scene: s, index, x, y, width, height }) => (
+              .map(({ scene: s, index, x, y, width, height, hidden }) => (
                 <div
                   key={s.id}
                   data-scene={s.id}
@@ -1399,6 +1478,7 @@ function SceneGraph({
                       toggle={detail!.toggle}
                       start={s.id === slice.start}
                       trace={detail?.trace}
+                      hidden={hidden}
                       scene={s}
                       selected={s.id === selected}
                       choose={() => choose(s.id)}
@@ -1476,7 +1556,7 @@ function SceneGraph({
                       {panel && expanded === s.id && (
                         <NodeScript
                           project={project}
-                          scene={s}
+                          scene={slice.scenes[index]}
                           change={change}
                           open={open}
                           height={scriptHeight}
@@ -1544,13 +1624,26 @@ function SceneGraph({
                           choice
                         )
                       })}
-                      {!s.choices.length && (
+                      {!hidden && !s.choices.length && (
                         <span className="graph-end">
                           <Flag size={12} />
                           {t("ending")}
                         </span>
                       )}
                     </>
+                  )}
+                  {!!hidden && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="graph-more"
+                      aria-label={t("gmMore") + " · " + s.title + " · " + hidden}
+                      onPress={() => choose(s.id)}
+                    >
+                      <Focus />
+                      <span className="ellipsis">{t("gmMore")}</span>
+                      <small>{hidden}</small>
+                    </Button>
                   )}
                 </div>
               ))}
@@ -1570,6 +1663,7 @@ function SceneGraph({
 }
 function GroupTile({
   node,
+  hidden,
   start,
   toggle,
   trace,
@@ -1582,6 +1676,7 @@ function GroupTile({
   highlight,
 }: {
   node: GroupNode
+  hidden?: number
   toggle: (id: string) => void
   start: boolean
   trace?: string
@@ -1689,7 +1784,7 @@ function GroupTile({
           </Button>
         )
       })}
-      {!scene.choices.length && <span className="graph-end">{t("mapConnections")} · 0</span>}
+      {!hidden && !scene.choices.length && <span className="graph-end">{t("mapConnections")} · 0</span>}
     </>
   )
 }

@@ -10,7 +10,7 @@ import {
   readPlacements,
   writePlacements,
 } from "../src/groupMap.ts"
-import { layoutScenes } from "../src/layout.ts"
+import { directLayout, layoutScenes } from "../src/layout.ts"
 
 const ref = (id) => ({ type: "scene", id })
 const group = (id, ...children) => ({
@@ -337,4 +337,41 @@ test("expanding near a boundary leaves room for the neighboring scenes and keeps
   const tall = { ...a, height: 6800 }
   const view = detailView(tall, size, tall)
   assert.ok(view.y + tall.y * view.zoom >= 30 && view.y + tall.y * view.zoom < 100)
+})
+
+test("isolate direct connections with parallel ports, one-way and two-way neighbors, loops and a true ending", () => {
+  const scenes = [
+    scene("unrelated", "last"),
+    scene("before", "main", "other", "main"),
+    scene("main", "main", "return", "last", "next", "outside"),
+    scene("last"),
+    scene("return", "main", "other"),
+    scene("next", "other"),
+    scene("other"),
+  ]
+  const before = structuredClone(scenes)
+  const nodes = directLayout(scenes, "main")
+  const [left, main, back, last, next] = nodes
+  assert.deepEqual(
+    nodes.map((n) => n.index),
+    [1, 2, 4, 3, 5],
+  )
+  assert.deepEqual(
+    nodes.map((n) => n.hidden),
+    [1, 0, 1, 0, 1],
+  )
+  assert.equal(main.scene, scenes[2])
+  assert.deepEqual(left.scene.choices, [scenes[1].choices[0], scenes[1].choices[2]])
+  assert.ok(left.x + left.width < main.x)
+  assert.equal(main.ports.length, 5)
+  assert.equal(back.scene.choices[0].target, "main")
+  assert.ok(nodes.slice(2).every((n) => n.x > main.x + main.width))
+  assert.ok(back.y + back.height < last.y && last.y + last.height < next.y)
+  assert.equal(last.ports.length, 0)
+  assert.equal(next.ports.length, 0)
+  const expanded = directLayout(scenes, "main", { id: "main", height: 222 })
+  assert.equal(expanded[1].height, main.height + 222)
+  assert.ok(expanded[2].x > expanded[1].width)
+  assert.deepEqual(directLayout(scenes, "absent"), [])
+  assert.deepEqual(scenes, before)
 })

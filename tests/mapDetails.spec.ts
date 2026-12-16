@@ -171,3 +171,88 @@ test("find by scene number, translated heading and hierarchy, preserve unrelated
   await expect(graph.locator(".graph-trace")).toHaveCount(0)
   expect(await head()).toEqual(saved)
 })
+
+test("isolate one scene without inventing endings or saving cropped choices", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { saved, head, graph, node, dialog, group } = await setup(page)
+  await group.click()
+  const toggle = button(graph, "Direct connections")
+  await toggle.click()
+  await expect(graph.locator(".graph-node")).toHaveCount(3)
+  await expect(graph.locator(".graph-end")).toHaveCount(0)
+  await button(graph, "More connections · The Logbook · 1").click()
+  await expect(node("log")).toHaveClass(/current/)
+  await expect(node("answer")).toHaveCount(0)
+  await expect(node("watch").locator(".graph-choice")).toHaveCount(1)
+  await expect(node("watch").locator(".graph-more")).toContainText("1")
+  await expect(node("stairs").locator(".graph-more")).toBeVisible()
+  expect(await head()).toEqual(saved)
+  await node("watch").locator(".graph-choice").click()
+  await expect(dialog.getByLabel("Choice text")).toHaveValue("Check the logbook")
+  await dialog.getByLabel("Choice text").fill("Consult the register")
+  await button(dialog, "Save").click()
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await head()).revision).toBe(2)
+  const after = await head()
+  expect(after.scenes[0].choices).toEqual([
+    saved.scenes[0].choices[0],
+    { ...saved.scenes[0].choices[1], label: "Consult the register" },
+  ])
+  await toggle.click()
+  await expect(node("watch").locator(".graph-choice")).toHaveCount(2)
+})
+
+test("direct connections use a temporary layout and preserve the map viewport on exit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, head, graph, node } = await setup(page)
+  await button(graph, "Expand here · The Call").click()
+  const world = graph.locator(".graph-world")
+  const transform = () => world.evaluate((el) => el.style.transform)
+  const initial = await transform()
+  const toggle = button(graph, "Direct connections")
+  await toggle.click()
+  await expect(graph.locator(".graph-node")).toHaveCount(2)
+  await expect(node("group/verify").locator(".graph-more")).toHaveText("More connections1")
+  const grip = node("group/verify").locator("[data-grip]")
+  const box = (await grip.boundingBox())!
+  await page.mouse.move(box.x + 25, box.y + 13)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 30, box.y + 85, { steps: 10 })
+  await page.mouse.up()
+  await expect.poll(async () => (await grip.boundingBox())!.y).toBeGreaterThan(box.y + 30)
+  await toggle.click()
+  await expect(graph.locator(".graph-node")).toHaveCount(4)
+  await expect.poll(transform).toEqual(initial)
+  await toggle.click()
+  await expect.poll(async () => (await grip.boundingBox())!.y).toBeCloseTo(box.y, 0)
+  await button(node("group/verify"), "More connections · The lost ferry · 1").click()
+  await expect(node("group/verify")).toHaveClass(/current/)
+  await expect(node("group/crossing")).toBeVisible()
+  await expect(node("group/aftermath")).toHaveCount(0)
+  expect(await head()).toEqual(saved)
+})
+
+test("keep an open script in view when isolating a distant scene on the full map", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, head, graph, group, node } = await setup(page)
+  await button(graph, "Find scene on map").click()
+  const modal = page.getByRole("dialog")
+  await modal.getByRole("textbox").fill("Footsteps Below")
+  await modal.locator(".graph-option").click()
+  await group.click()
+  const panel = node("stairs").locator(".graph-script")
+  await button(graph, "Script · Footsteps Below").click()
+  await expect(panel).toBeInViewport({ ratio: 0.98 })
+  await button(graph, "Direct connections").click()
+  await expect(panel).toBeInViewport({ ratio: 0.98 })
+  await expect(panel).toContainText("A key scrapes")
+  await button(graph, "Direct connections").click()
+  await expect(panel).toBeInViewport({ ratio: 0.98 })
+  expect(await head()).toEqual(saved)
+})

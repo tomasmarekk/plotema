@@ -5060,6 +5060,28 @@
       "ja": "接続の強調表示を解除",
       "ko": "연결 강조 해제"
     },
+    "gmDirect": {
+      "en": "Direct connections",
+      "cs": "Přímá spojení",
+      "de": "Direkte Verbindungen",
+      "es": "Conexiones directas",
+      "fr": "Connexions directes",
+      "pt-BR": "Conexões diretas",
+      "zh-CN": "直接连接",
+      "ja": "直接の接続",
+      "ko": "직접 연결"
+    },
+    "gmMore": {
+      "en": "More connections",
+      "cs": "Další spojení",
+      "de": "Weitere Verbindungen",
+      "es": "Más conexiones",
+      "fr": "Autres connexions",
+      "pt-BR": "Mais conexões",
+      "zh-CN": "更多连接",
+      "ja": "他の接続",
+      "ko": "추가 연결"
+    },
     "mapConnections": {
       "en": "Connections",
       "cs": "Propojení",

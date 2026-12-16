@@ -4,7 +4,7 @@ export type Point = { x: number; y: number }
 export type Size = { width: number; height: number }
 export type View = Point & { zoom: number }
 export type Box = Point & Size
-export type SceneNode = Box & { scene: Scene; index: number; ports: number[] }
+export type SceneNode = Box & { scene: Scene; index: number; ports: number[]; hidden?: number }
 
 export const nodeWidth = 212
 export const headerHeight = 38
@@ -104,28 +104,69 @@ function columns(scenes: Scene[], entry?: string) {
   return depths
 }
 
-export function layoutScenes(scenes: Scene[], expanded?: { id: string; height: number }, entry?: string) {
+type Expanded = { id: string; height: number }
+function measure(scene: Scene, expanded?: Expanded) {
+  const editor = expanded?.id === scene.id
+  let height = headerHeight + (editor ? expanded.height : 0)
+  const ports = scene.choices.map((choice) => {
+    const row = rowHeight(choice)
+    height += row
+    return height - row / 2
+  })
+  if (!ports.length) height += 28
+  return { width: editor ? scriptWidth : nodeWidth, height, ports }
+}
+
+export function layoutScenes(scenes: Scene[], expanded?: Expanded, entry?: string): SceneNode[] {
   const depths = columns(scenes, entry)
   const column = expanded && depths[scenes.findIndex((s) => s.id === expanded.id)]
   const heights = new Map<number, number>()
   const nodes = scenes.map((scene, index) => {
     const depth = depths[index]
-    const editor = expanded?.id === scene.id
-    let height = headerHeight + (editor ? expanded.height : 0)
-    const ports = scene.choices.map((choice) => {
-      const row = rowHeight(choice)
-      height += row
-      return height - row / 2
-    })
-    if (!ports.length) height += 28
+    const tile = measure(scene, expanded)
     const y = heights.get(depth) ?? 0
-    heights.set(depth, y + height + 60)
+    heights.set(depth, y + tile.height + 60)
     const x =
       depth * (nodeWidth + 72) + (column !== undefined && depth > column ? scriptWidth - nodeWidth : 0)
-    return { scene, index, width: editor ? scriptWidth : nodeWidth, height, ports, x, y }
+    return { scene, index, ...tile, x, y }
   })
   for (const node of nodes) node.y -= ((heights.get(depths[node.index]) ?? 0) - 60) / 2
   return nodes
+}
+
+// Only the selected tile and the choices entering or leaving it are visible.
+// Keep manuscript indices for numbering. A two-way neighbor belongs to the
+// right column once, with its return choice still pointing to the center.
+export function directLayout(scenes: Scene[], selected: string, expanded?: Expanded): SceneNode[] {
+  const active = scenes.find((s) => s.id === selected)
+  if (!active) return []
+  const targets = new Map<string, number>()
+  for (const { target } of active.choices) if (!targets.has(target)) targets.set(target, targets.size)
+  const rows: SceneNode[][] = [[], [], []]
+  const next = expanded?.id === selected ? scriptWidth : nodeWidth
+  for (const [index, original] of scenes.entries()) {
+    const main = original === active
+    const dest = targets.has(original.id)
+    const choices = main ? original.choices : original.choices.filter((c) => c.target === selected)
+    if (!main && !dest && !choices.length) continue
+    const hidden = original.choices.length - choices.length
+    const scene = hidden ? { ...original, choices } : original
+    const tile = measure(scene, expanded)
+    if (hidden && choices.length) tile.height += 28
+    const column = main ? 1 : dest ? 2 : 0
+    const x = [-nodeWidth - 72, 0, next + 72][column]
+    rows[column].push({ ...tile, scene, index, hidden, x, y: 0 })
+  }
+  // Match destination order to the outgoing ports, including return jumps.
+  rows[2].sort((a, b) => targets.get(a.scene.id)! - targets.get(b.scene.id)!)
+  for (const column of rows) {
+    let top = -(column.reduce((sum, n) => sum + n.height + 60, 0) - 60) / 2
+    for (const node of column) {
+      node.y = top
+      top += node.height + 60
+    }
+  }
+  return rows.flat()
 }
 
 export function bounds(nodes: Box[]): Box {

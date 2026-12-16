@@ -830,7 +830,7 @@ fn cast_views_migrate_from_the_preceding_schema_and_survive_a_backup() {
     drop(db);
     rusqlite::Connection::open(&path)
         .unwrap()
-        .execute("DROP TABLE cast_views", [])
+        .execute_batch("DROP TABLE writing_targets; DROP TABLE cast_views;")
         .unwrap();
     let old = temp.path().join("old");
     let copy = temp.path().join("copy");
@@ -875,7 +875,9 @@ fn collections_migrate_pre_collection_backups_and_restore_maximum_lists_without_
     drop(db);
     rusqlite::Connection::open(&path)
         .unwrap()
-        .execute_batch("DROP TABLE cast_views; DROP TABLE script_collections;")
+        .execute_batch(
+            "DROP TABLE writing_targets; DROP TABLE cast_views; DROP TABLE script_collections;",
+        )
         .unwrap();
     let old = backup::create(&path, &archive).unwrap();
     backup::restore(&archive, &next, Some(&old.sha256), false).unwrap();
@@ -905,6 +907,249 @@ fn collections_migrate_pre_collection_backups_and_restore_maximum_lists_without_
         .unwrap();
     assert_eq!(
         backup::create(&path, &temp.path().join("bad"))
+            .unwrap_err()
+            .code(),
+        "backupInvalid"
+    );
+}
+
+fn target() -> Value {
+    let mut v = save("chapter", false, 0);
+    v["revision"] = json!(1);
+    v["settings"] = json!({"scope":"project","metric":"words","baseline":1,
+        "min":2500,"max":3000,"deadline":"2028-02-29","days":31});
+    v
+}
+
+#[test]
+fn targets_do_not_expose_private_limits_or_change_script_history() {
+    let mut db = Store::open(":memory:").unwrap();
+    let u = directory();
+    db.enable_project_access().unwrap();
+    let initial = db
+        .managed_call(&u[1], &u, "save", json!({"project":project("p")}))
+        .unwrap();
+    db.managed_call(
+        &u[1],
+        &u,
+        "updateProjectAccess",
+        json!({
+            "id":"p","version":1,"owner":"writer","members":[
+                {"username":"cowriter","access":"editor"},{"username":"viewer","access":"reviewer"}]
+        }),
+    )
+    .unwrap();
+    let run =
+        |db: &mut Store, n: usize, action: &str, v: Value| db.managed_call(&u[n], &u, action, v);
+    let mut t = target();
+    let history = run(&mut db, 1, "history", id()).unwrap();
+    let personal = run(&mut db, 1, "targetSave", t.clone()).unwrap();
+    assert_eq!(
+        run(&mut db, 1, "targetList", id()).unwrap(),
+        json!([personal])
+    );
+    assert_eq!(run(&mut db, 2, "targetList", id()).unwrap(), json!([]));
+    let report = json!({"id":"p","revision":1});
+    for (action, payload) in [
+        ("targetList", id()),
+        ("targetSave", t.clone()),
+        ("targetDelete", remove("chapter", 1)),
+        ("writingStats", report.clone()),
+    ] {
+        assert_eq!(
+            run(&mut db, 3, action, payload).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    assert_eq!(
+        run(&mut db, 2, "writingStats", report).unwrap()["scenes"][0]["spoken"],
+        1
+    );
+    t["version"] = json!(1);
+    t["shared"] = json!(true);
+    let mut shared = run(&mut db, 1, "targetSave", t.clone()).unwrap();
+    shared["canEdit"] = json!(false);
+    assert_eq!(
+        run(&mut db, 2, "targetList", id()).unwrap(),
+        json!([shared])
+    );
+    assert_eq!(
+        run(&mut db, 1, "targetSave", t.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    t["version"] = json!(2);
+    for (action, payload) in [
+        ("targetSave", t.clone()),
+        ("targetDelete", remove("chapter", 2)),
+    ] {
+        assert_eq!(
+            run(&mut db, 2, action, payload).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    assert_eq!(run(&mut db, 1, "history", id()).unwrap(), history);
+    assert_eq!(run(&mut db, 1, "get", id()).unwrap(), initial);
+    let mut next = initial;
+    next["title"] = json!("Tide");
+    run(&mut db, 2, "save", json!({"project":next})).unwrap();
+    assert_eq!(
+        run(&mut db, 1, "targetSave", t).unwrap_err().code(),
+        "conflict"
+    );
+    run(&mut db, 1, "targetDelete", remove("chapter", 2)).unwrap();
+    assert_eq!(run(&mut db, 2, "targetList", id()).unwrap(), json!([]));
+}
+
+#[test]
+fn target_limits_dates_and_units_must_be_unambiguous() {
+    let mut db = Store::open(":memory:").unwrap();
+    setup(&mut db);
+    for (k, v) in [
+        ("days", json!(0)),
+        ("days", json!(128)),
+        ("min", json!(4000)),
+        ("min", json!(-1)),
+        ("max", json!(100_000_001)),
+        ("max", json!(3.4)),
+        ("scope", json!("story:")),
+        ("scope", json!("unknown:scene")),
+        ("scope", json!("scene:../s")),
+        ("metric", json!("pages")),
+        ("baseline", json!(2)),
+        ("baseline", json!(0)),
+        ("deadline", json!("2100-02-29")),
+        ("deadline", json!("2000-13-01")),
+        ("deadline", json!("2026-04-31")),
+        ("deadline", json!("2026-1-01")),
+        ("deadline", json!("2026-11-00")),
+        ("deadline", json!("2026-0é-2")),
+        ("notes", json!("no arbitrary content")),
+    ] {
+        let mut v1 = target();
+        v1["settings"][k] = v;
+        assert_eq!(
+            db.call("targetSave", v1).unwrap_err().code(),
+            "invalid",
+            "{k}"
+        );
+    }
+    let mut none = target();
+    none["settings"]["min"] = json!(0);
+    none["settings"]["max"] = json!(0);
+    assert_eq!(db.call("targetSave", none).unwrap_err().code(), "invalid");
+    assert_eq!(db.call("targetList", id()).unwrap(), json!([]));
+    let mut v = target();
+    v["settings"]["min"] = json!(0);
+    v["settings"]["metric"] = json!("lines");
+    v["settings"]["deadline"] = json!("");
+    db.call("targetSave", v).unwrap();
+    assert_eq!(
+        db.call(
+            "writingStats",
+            json!({"id":"p","revision":1,"owner":"other"})
+        )
+        .unwrap_err()
+        .code(),
+        "invalid"
+    );
+    assert_eq!(
+        db.call("writingStats", json!({"id":"p","revision":2}))
+            .unwrap_err()
+            .code(),
+        "not_found"
+    );
+}
+
+#[test]
+fn measurements_keep_lines_choices_unicode_and_scene_membership_separate() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut draft = project("p");
+    let mut second = draft["scenes"][0].clone();
+    second["id"] = json!("other");
+    second["omitted"] = json!(true);
+    second["productionNumber"] = json!("2");
+    second["blocks"] = json!([{"id":"only","kind":"action","text":"old draft","speaker":""}]);
+    draft["scenes"].as_array_mut().unwrap().push(second);
+    draft["scenes"][0]["blocks"] = json!([
+        {"id":"line","kind":"dialogue","text":"Á B!","speaker":""},
+        {"id":"pause","kind":"action","text":"👩‍🚒","speaker":""},
+        {"id":"line2","kind":"dialogue","text":" ","speaker":""},
+        {"id":"move","kind":"action","text":"They run.","speaker":""}
+    ]);
+    draft["scenes"][0]["choices"] =
+        json!([{"id":"f","label":"Stay here","target":"other","condition":"","effect":""}]);
+    draft["storylines"] = json!([{"id":"t","title":"A call","status":"draft","summary":"","color":"#12abcd",
+        "beats":[{"id":"b1","sceneId":"s","title":"First","description":"","status":"draft"},
+        {"id":"b2","sceneId":"s","title":"Second","description":"","status":"draft"}]}]);
+    draft["scenes"][0]["storylineIds"] = json!(["t"]);
+    draft["outline"] = json!([{"type":"group","id":"a","kind":"act","title":"Act","summary":"","children":[
+        {"type":"group","id":"a1","kind":"chapter","title":"Opening","summary":"","children":[{"type":"scene","id":"s"}]},
+        {"type":"scene","id":"other"}]}]);
+    let mut out = db.call("save", json!({"project":draft})).unwrap();
+    let cmd = json!({"id":"p","revision":1});
+    let v = db.call("writingStats", cmd.clone()).unwrap();
+    assert_eq!(
+        v["scenes"][0],
+        json!({"id":"s","title":"A shift","omitted":false,"status":"draft","words":4,
+        "characters":15,"spoken":2,"choices":2,"lines":1})
+    );
+    assert_eq!(v["scenes"][1]["omitted"], true);
+    assert_eq!(
+        v["groups"],
+        json!([
+            {"key":"group:a","title":"Act","start":0,"end":2,"depth":0},
+            {"key":"group:a1","title":"Opening","start":0,"end":1,"depth":1}
+        ])
+    );
+    assert_eq!(v["stories"][0]["indices"], json!([0]));
+    out["scenes"][0]["blocks"][0]["text"] = json!("New");
+    out["scenes"][0]["storylineIds"] = json!([]);
+    db.call("save", json!({"project":out})).unwrap();
+    let updated = db
+        .call("writingStats", json!({"id":"p","revision":2}))
+        .unwrap();
+    assert_eq!(updated["stories"][0]["indices"], json!([0]));
+    assert_eq!(updated["scenes"][0]["words"], 3);
+    assert_eq!(db.call("writingStats", cmd).unwrap(), v);
+}
+
+#[test]
+fn a_pre_target_backup_migrates_but_a_partial_schema_is_rejected() {
+    use plotema_core::backup;
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let restored = temp.path().join("restored");
+    let mut db = Store::open(&source).unwrap();
+    setup(&mut db);
+    drop(db);
+    rusqlite::Connection::open(&source)
+        .unwrap()
+        .execute("DROP TABLE writing_targets", [])
+        .unwrap();
+    let archive = temp.path().join("old");
+    let report = backup::create(&source, &archive).unwrap();
+    backup::restore(&archive, &restored, Some(&report.sha256), false).unwrap();
+    let mut db = Store::open(&restored).unwrap();
+    assert_eq!(db.call("targetList", id()).unwrap(), json!([]));
+    let saved = db.call("targetSave", target()).unwrap();
+    drop(db);
+    let backup = temp.path().join("new");
+    let next = temp.path().join("next");
+    let report = backup::create(&restored, &backup).unwrap();
+    backup::restore(&backup, &next, Some(&report.sha256), false).unwrap();
+    assert_eq!(
+        Store::open(&next)
+            .unwrap()
+            .call("targetList", id())
+            .unwrap(),
+        json!([saved])
+    );
+    rusqlite::Connection::open(&restored)
+        .unwrap()
+        .execute("DROP TABLE cast_views", [])
+        .unwrap();
+    assert_eq!(
+        backup::create(&restored, &temp.path().join("bad"))
             .unwrap_err()
             .code(),
         "backupInvalid"

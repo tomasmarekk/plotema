@@ -456,6 +456,10 @@ impl Store {
             | "viewList"
             | "viewSave"
             | "viewDelete"
+            | "writingStats"
+            | "targetList"
+            | "targetSave"
+            | "targetDelete"
             | "castViewList"
             | "castViewSave"
             | "castViewDelete"
@@ -626,6 +630,8 @@ impl Store {
             "viewList" | "viewSave" | "viewDelete" | "projectSearch" | "projectReplace"
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
+            "writingStats" | "targetList" | "targetSave" | "targetDelete"
+                if access != Access::Reviewer => {}
             "bookmarkList" | "bookmarkSave" if access != Access::Reviewer => {}
             "templateExtract" | "atlasHandoff" if access != Access::Reviewer => {}
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}

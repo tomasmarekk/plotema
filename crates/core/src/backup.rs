@@ -177,13 +177,17 @@ fn schema(db: &Connection) -> Result<()> {
         }
     }
     let known = Store::open(":memory:").map_err(|_| BackupError::Storage)?;
-    // Workspaces gained templates, then collections, then character views.
+    // Workspaces gained templates, collections, character views and writing targets in order.
     // Accept only whole known generations, including their original indexes.
     let mut present = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name=?1")?;
     let has_templates = present.exists(["project_templates"])?;
     let has_collections = present.exists(["script_collections"])?;
     let has_cast_views = present.exists(["cast_views"])?;
-    if (has_collections && !has_templates) || (has_cast_views && !has_collections) {
+    let has_targets = present.exists(["writing_targets"])?;
+    if (has_collections && !has_templates)
+        || (has_cast_views && !has_collections)
+        || (has_targets && !has_cast_views)
+    {
         return Err(BackupError::Invalid);
     }
     let sql = "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name";
@@ -196,6 +200,7 @@ fn schema(db: &Connection) -> Result<()> {
             Some("project_templates") if !has_templates => continue,
             Some("script_collections") if !has_collections => continue,
             Some("cast_views") if !has_cast_views => continue,
+            Some("writing_targets") if !has_targets => continue,
             _ => {}
         }
         let row = actual.next()?.ok_or(BackupError::Invalid)?;

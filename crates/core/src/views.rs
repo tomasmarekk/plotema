@@ -22,6 +22,7 @@ const MAX_SHARED: i64 = 64;
 enum Library {
     Dialogue,
     Cast,
+    Targets,
     Collections,
 }
 impl Library {
@@ -29,6 +30,7 @@ impl Library {
         match self {
             Self::Dialogue => "dialogue_views",
             Self::Cast => "cast_views",
+            Self::Targets => "writing_targets",
             Self::Collections => "script_collections",
         }
     }
@@ -39,6 +41,7 @@ pub(super) fn init(db: &Connection) -> Result<()> {
         Library::Dialogue.table(),
         Library::Collections.table(),
         Library::Cast.table(),
+        Library::Targets.table(),
     ] {
         db.execute_batch(&format!(
             "CREATE TABLE IF NOT EXISTS {table} (
@@ -371,6 +374,7 @@ fn save(
     match library {
         Library::Dialogue => validate(&settings, head)?,
         Library::Cast => validate_cast(&settings)?,
+        Library::Targets => crate::writing_targets::validate(&settings, head)?,
         Library::Collections => crate::collections::validate(&settings)?,
     }
     if db
@@ -393,6 +397,7 @@ fn save(
         return Err(Invalid(match library {
             Library::Dialogue => "Too many dialogue views",
             Library::Cast => "Too many character views",
+            Library::Targets => "Too many writing targets",
             Library::Collections => "Too many script collections",
         }));
     }
@@ -422,6 +427,7 @@ impl Store {
         let library = match action {
             "viewList" | "viewSave" | "viewDelete" => Library::Dialogue,
             "castViewList" | "castViewSave" | "castViewDelete" => Library::Cast,
+            "targetList" | "targetSave" | "targetDelete" => Library::Targets,
             "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete" => {
                 Library::Collections
             }
@@ -445,7 +451,7 @@ impl Store {
             .optional()?
             .ok_or(NotFound)?;
         match action {
-            "viewList" | "castViewList" | "collectionList" if fields.is_empty() => {
+            "viewList" | "castViewList" | "collectionList" | "targetList" if fields.is_empty() => {
                 list(library, db, &id, &owner, None)
             }
             "collectionRead" if fields.len() == 1 => {
@@ -455,10 +461,19 @@ impl Store {
                     .ok_or(Invalid("Missing collection ID"))?;
                 list(library, db, &id, &owner, Some(key))
             }
-            "viewSave" | "castViewSave" | "collectionSave" => {
+            "viewSave" | "castViewSave" | "collectionSave" | "targetSave" => {
+                if library == Library::Targets {
+                    let revision = fields
+                        .remove("revision")
+                        .and_then(|v| v.as_i64())
+                        .ok_or(Invalid("Missing project revision"))?;
+                    if revision != head {
+                        return Err(Conflict);
+                    }
+                }
                 save(library, db, &id, &owner, author, head, parse(payload)?)
             }
-            "viewDelete" | "castViewDelete" | "collectionDelete" => {
+            "viewDelete" | "castViewDelete" | "collectionDelete" | "targetDelete" => {
                 let Delete { view_id, version } = parse(payload)?;
                 if version <= 0 {
                     return Err(Invalid("Expected a saved view version"));

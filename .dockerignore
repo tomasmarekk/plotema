@@ -185,6 +185,7 @@
 !crates/core/src/world.rs
 !crates/core/src/world_copy.rs
 !crates/core/src/world_tracks.rs
+!crates/core/src/writing_targets.rs
 !crates/core/src/writing_terms.rs
 !crates/core/tests/access.rs
 !crates/core/tests/actor_sides.rs

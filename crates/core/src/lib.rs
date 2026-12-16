@@ -66,6 +66,7 @@ mod workload_xlsx;
 mod world;
 mod world_copy;
 mod world_tracks;
+mod writing_targets;
 mod writing_terms;
 
 pub use access::{Account, Role};
@@ -263,6 +264,8 @@ impl Store {
             | "editionCreate"
             | "viewSave"
             | "viewDelete"
+            | "targetSave"
+            | "targetDelete"
             | "castViewSave"
             | "castViewDelete"
             | "collectionSave"
@@ -394,7 +397,10 @@ impl Store {
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
             "viewList" | "viewSave" | "viewDelete" | "collectionList" | "collectionRead"
             | "castViewList" | "castViewSave" | "castViewDelete" | "collectionSave"
-            | "collectionDelete" => self.views(action, payload, caller),
+            | "collectionDelete" | "targetList" | "targetSave" | "targetDelete" => {
+                self.views(action, payload, caller)
+            }
+            "writingStats" => self.writing_stats(payload),
             "collectionPreview" => self.collection_preview(payload),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),

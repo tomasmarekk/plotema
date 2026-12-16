@@ -71,15 +71,11 @@ impl Menu<String> {
 }
 
 impl Baseline {
-    pub(super) fn check_size(&self) -> Result<()> {
-        if serde_json::to_vec(self)
+    pub(super) fn fits(&self) -> Result<bool> {
+        Ok(serde_json::to_vec(self)
             .map_err(|_| Invalid("Cannot encode story test"))?
             .len()
-            > CASE_BYTES
-        {
-            return Err(Invalid("A story test baseline cannot exceed 1 MiB"));
-        }
-        Ok(())
+            <= CASE_BYTES)
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -121,7 +117,9 @@ impl Baseline {
         if self.observations() > CASE_OBSERVATIONS {
             return Err(Invalid("A story test may observe up to 100,000 choices"));
         }
-        self.check_size()?;
+        if !self.fits()? {
+            return Err(Invalid("A story test baseline cannot exceed 1 MiB"));
+        }
         let initial = &self.frames[0];
         if (!self.route.start.is_empty() && initial.scene_id != self.route.start)
             || initial.flag.is_some()

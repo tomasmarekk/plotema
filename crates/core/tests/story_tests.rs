@@ -801,9 +801,14 @@ fn users() -> [Account; 5] {
         display_name: format!("Script {username}"),
     })
 }
-fn operations(case: &Value) -> [(&'static str, Value); 11] {
+fn operations(case: &Value) -> [(&'static str, Value); 13] {
     [
         ("storyTestList", head(1)),
+        (
+            "storyTestPlan",
+            json!({"id":"p","revision":1,"focus":"choices"}),
+        ),
+        ("storyTestPlanSave", head(1)),
         ("storyTestSave", create()),
         ("storyTestRun", select(1, case)),
         ("storyTestExport", select(1, case)),
@@ -1468,4 +1473,247 @@ fn original_suite_bytes_must_be_named_and_unambiguous() {
         assert_ne!(invalid, suite);
         assert_eq!(check(&mut db, invalid).unwrap_err().code(), "invalid");
     }
+}
+
+fn network() -> Value {
+    let mut p = journal_project();
+    p["scenes"][0]["choices"] = json!([
+        {"id":"shop","label":"At the kiosk","target":"kiosk","condition":"","effect":""},
+        {"id":"go","label":"Board","target":"finish","condition":"ticket","effect":""},
+        {"id":"miss","label":"Miss the train","target":"finish","condition":"","effect":""},
+        {"id":"moon","label":"Fly away","target":"lost","condition":"magic","effect":""}
+    ]);
+    p["scenes"].as_array_mut().unwrap().extend([
+        json!({"id":"kiosk","title":"Kiosk","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],
+            "choices":[{"id":"buy","label":"Buy ticket","target":"start","condition":"","effect":"ticket","once":true},
+                       {"id":"return","label":"Return","target":"start","condition":"","effect":""}]}),
+        json!({"id":"lost","title":"Moon","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]})
+    ]);
+    p
+}
+
+fn plan(db: &mut Store, focus: &str) -> Value {
+    db.call(
+        "storyTestPlan",
+        json!({"id":"p","revision":1,"focus":focus}),
+    )
+    .unwrap()
+}
+
+fn planned(report: &Value, indices: &[usize]) -> Value {
+    let picks = indices
+        .iter()
+        .map(|i| json!({"index":i,"name":format!("Route {i}")}))
+        .collect::<Vec<_>>();
+    json!({"id":"p","revision":1,"focus":report["focus"],"stamp":report["stamp"],"picks":picks})
+}
+
+#[test]
+fn planning_covers_join_edges_cycles_and_endings_with_real_replay() {
+    let mut db = Store::open(":memory:").unwrap();
+    let original = db.call("save", json!({"project":network()})).unwrap();
+    let report = plan(&mut db, "choices");
+    assert_eq!(report, plan(&mut db, "choices"));
+    assert_eq!(report["complete"], true);
+    assert!(!report.to_string().contains("Staff notes"));
+    assert!(!report.to_string().contains("Board"));
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["path"], json!(["shop", "buy", "go"]));
+    assert_eq!(rows[0]["hits"], json!([0, 1, 4]));
+    assert_eq!(rows[0]["status"], "ending");
+    assert_eq!(rows[1]["path"], json!(["miss"]));
+    assert_eq!(rows[2]["path"], json!(["shop", "return"]));
+    assert_eq!(rows[2]["hits"], json!([0, 5]));
+    assert_eq!(
+        report["targets"][3],
+        json!({"kind":"taken","id":"moon","covered":false,"found":false})
+    );
+    let endings = plan(&mut db, "endings");
+    assert_eq!(endings["targets"].as_array().unwrap().len(), 2);
+    assert_eq!(endings["rows"][0]["path"], json!(["miss"]));
+    assert_eq!(endings["targets"][1]["found"], false);
+    assert_eq!(db.call("storyTestList", head(1)).unwrap(), json!([]));
+    let receipt = db
+        .call("storyTestPlanSave", planned(&report, &[0, 2]))
+        .unwrap();
+    assert_eq!(receipt["tests"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        receipt["run"]["coverage"]["taken"],
+        json!(["shop", "go", "buy", "return"])
+    );
+    assert!(
+        receipt["run"]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["passed"] == true)
+    );
+    let board = receipt["tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|test| test["name"] == "Route 0")
+        .unwrap();
+    let suite = export(&mut db, 1, board);
+    assert_eq!(
+        suite["tests"][0]["baseline"]["journal"][2]["stageId"],
+        "board"
+    );
+    assert_eq!(
+        run_story_tests(original.clone(), suite).unwrap()["results"][0]["passed"],
+        true
+    );
+    let update = plan(&mut db, "choices");
+    assert_eq!(update["existing"], 2);
+    assert_eq!(update["remaining"]["count"], 126);
+    assert_eq!(update["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(update["rows"][0]["path"], json!(["miss"]));
+    assert_eq!(plan(&mut db, "scenes")["rows"], json!([]));
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), original);
+}
+
+#[test]
+fn guards_record_both_results_without_taking_the_choice_or_counting_an_override() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("save", json!({"project":network()})).unwrap();
+    let mut manual = create();
+    manual["route"]["initial"] = json!(["magic"]);
+    manual["route"]["path"] = json!(["moon"]);
+    db.call("storyTestSave", manual).unwrap();
+    let before = plan(&mut db, "guards");
+    assert_eq!(before["custom"], 1);
+    assert_eq!(before["existing"], 1);
+    assert_eq!(before["targets"].as_array().unwrap().len(), 6);
+    assert_eq!(
+        before["targets"][2],
+        json!({"kind":"allowed","id":"moon","covered":false,"found":false})
+    );
+    assert_eq!(before["rows"][0]["path"], json!(["shop", "buy", "shop"]));
+    assert_eq!(before["rows"][0]["hits"], json!([0, 1, 3, 4, 5]));
+    let made = db
+        .call("storyTestPlanSave", planned(&before, &[0]))
+        .unwrap();
+    assert_eq!(
+        made["run"]["coverage"]["denied"],
+        json!(["go", "moon", "buy"])
+    );
+    assert_eq!(made["run"]["coverage"]["taken"], json!(["shop", "buy"]));
+    assert_eq!(plan(&mut db, "guards")["rows"], json!([]));
+    assert_eq!(plan(&mut db, "choices")["targets"][3]["covered"], false);
+}
+
+#[test]
+fn a_plan_rechecks_the_revision_and_entire_suite_before_inserting_any_test() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":network()})).unwrap();
+    let report = plan(&mut db, "choices");
+    let save = planned(&report, &[0, 1]);
+    let mut forged = save.clone();
+    forged["picks"][0]["path"] = json!(["moon"]);
+    let mut wrong = save.clone();
+    wrong["focus"] = json!("scenes");
+    for (req, code) in [
+        (forged, "invalid"),
+        (wrong, "conflict"),
+        (planned(&report, &[1, 1]), "invalid"),
+        (planned(&report, &[0, 3]), "invalid"),
+        (planned(&report, &[]), "invalid"),
+    ] {
+        assert_eq!(db.call("storyTestPlanSave", req).unwrap_err().code(), code);
+    }
+    assert_eq!(db.call("storyTestList", head(1)).unwrap(), json!([]));
+    let saved = db
+        .call("storyTestPlanSave", planned(&report, &[2]))
+        .unwrap();
+    assert_eq!(
+        db.call("storyTestPlanSave", save).unwrap_err().code(),
+        "conflict"
+    );
+    let fresh = plan(&mut db, "choices");
+    db.call("storyTestUpdate", edit(1, &saved["tests"][0], false))
+        .unwrap();
+    assert_eq!(
+        db.call("storyTestPlanSave", planned(&fresh, &[0]))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let fresh = plan(&mut db, "choices");
+    p["scenes"][2]["choices"][1]["condition"] = json!("ticket");
+    db.call("save", json!({"project":p})).unwrap();
+    assert_eq!(
+        db.call("storyTestPlanSave", planned(&fresh, &[0]))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let revised = db
+        .call(
+            "storyTestPlan",
+            json!({"id":"p","revision":2,"focus":"choices"}),
+        )
+        .unwrap();
+    assert_eq!(revised["failed"], 1);
+    assert_eq!(revised["targets"][0]["covered"], true);
+    assert_eq!(revised["targets"][5]["covered"], false);
+    assert_eq!(
+        db.call("storyTestList", head(2))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn plan_can_record_the_first_menu_and_distinguish_a_blocked_state_from_an_ending() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project("p");
+    p["scenes"][0]["choices"][0]["condition"] = json!("never");
+    db.call("save", json!({"project":p})).unwrap();
+    let report = plan(&mut db, "guards");
+    assert_eq!(report["rows"][0]["path"], json!([]));
+    assert_eq!(report["rows"][0]["status"], "blocked");
+    assert_eq!(plan(&mut db, "endings")["rows"], json!([]));
+    let made = db
+        .call("storyTestPlanSave", planned(&report, &[0]))
+        .unwrap();
+    assert_eq!(made["run"]["results"][0]["passed"], true);
+    assert_eq!(plan(&mut db, "scenes")["rows"], json!([]));
+}
+
+#[test]
+fn selection_is_bounded_and_a_failed_second_write_preserves_the_suite() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plans.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    let mut p = project("p");
+    p["scenes"][0]["choices"]=Value::Array((0..19).map(|i|json!({"id":format!("go-{i}"),"label":"Travel","target":"finish","condition":"","effect":""})).collect());
+    db.call("save", json!({"project":p})).unwrap();
+    let before = plan(&mut db, "choices");
+    assert_eq!(before["rows"].as_array().unwrap().len(), 16);
+    assert!(
+        before["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["found"] == true)
+    );
+    let db2 = rusqlite::Connection::open(&path).unwrap();
+    db2.execute_batch("CREATE TRIGGER reject_second BEFORE INSERT ON story_tests WHEN (SELECT COUNT(*) FROM story_tests)=1 BEGIN SELECT RAISE(ABORT,'Stop'); END;").unwrap();
+    let request = planned(&before, &[0, 1]);
+    assert_eq!(
+        db.call("storyTestPlanSave", request.clone())
+            .unwrap_err()
+            .code(),
+        "storage"
+    );
+    assert_eq!(plan(&mut db, "choices"), before);
+    db2.execute_batch("DROP TRIGGER reject_second").unwrap();
+    db.call("storyTestPlanSave", request).unwrap();
+    let next = plan(&mut db, "choices");
+    assert_eq!(next["rows"][0]["path"], json!(["go-2"]));
+    assert_eq!(next["rows"][15]["path"], json!(["go-17"]));
 }

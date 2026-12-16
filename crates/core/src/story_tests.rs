@@ -1,6 +1,7 @@
 //! Project-level regression cases. Only explicit captures replace expectations.
 //! Both the project head and each edited case must still match the caller's view.
 mod import;
+mod planner;
 mod reconnect;
 
 use crate::{
@@ -35,6 +36,8 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestReconnectPreview"
             | "storyTestReconnect"
             | "storyTestSuggest"
+            | "storyTestPlan"
+            | "storyTestPlanSave"
             | "castPresence"
     )
 }
@@ -400,6 +403,9 @@ impl Store {
             }
             "storyTestImportPreview" | "storyTestImport" => {
                 import::transfer(db, &snapshot()?, action, payload, caller)
+            }
+            "storyTestPlan" | "storyTestPlanSave" => {
+                planner::process(db, &snapshot()?, action, payload, caller)
             }
             "storyTestSave" => {
                 let Save { name, notes, route } = named(payload)?;

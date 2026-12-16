@@ -1,7 +1,7 @@
 use super::*;
 use crate::graph::{analyze, play};
 
-fn data() -> Value {
+pub(super) fn data() -> Value {
     json!({
         "id":"p","title":"Private writing room","revision":1,"updatedAt":1,"characters":[],
         "variables":[

@@ -116,8 +116,8 @@ fn journal_difference(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Outcome<'a> {
-    passed: bool,
+pub(super) struct Outcome<'a> {
+    pub(super) passed: bool,
     steps: usize,
     scene_id: &'a str,
     status: &'static str,
@@ -126,11 +126,11 @@ struct Outcome<'a> {
 }
 
 #[derive(Default)]
-struct Coverage<'a> {
-    scenes: HashSet<&'a str>,
-    taken: HashSet<&'a str>,
-    allowed: HashSet<&'a str>,
-    denied: HashSet<&'a str>,
+pub(super) struct Coverage<'a> {
+    pub(super) scenes: HashSet<&'a str>,
+    pub(super) taken: HashSet<&'a str>,
+    pub(super) allowed: HashSet<&'a str>,
+    pub(super) denied: HashSet<&'a str>,
 }
 
 impl Coverage<'_> {
@@ -372,7 +372,10 @@ pub(crate) fn trace(project: &Project, baseline: &Baseline) -> Result<(Vec<usize
     Ok((visits, json!(outcome)))
 }
 
-pub(super) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value> {
+pub(super) fn evaluate<'a>(
+    project: &'a Project,
+    baselines: &[&Baseline],
+) -> Result<(Vec<Outcome<'a>>, Coverage<'a>)> {
     if baselines.len() > SUITE_CASES
         || baselines.iter().map(|b| b.route.path.len()).sum::<usize>() > SUITE_STEPS
     {
@@ -396,5 +399,10 @@ pub(super) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value
     for baseline in baselines {
         results.push(engine.run(baseline, &journal, &mut coverage, &mut remaining, |_| {})?);
     }
+    Ok((results, coverage))
+}
+
+pub(super) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value> {
+    let (results, coverage) = evaluate(project, baselines)?;
     Ok(json!({"results":results,"coverage":coverage.ordered(project)}))
 }

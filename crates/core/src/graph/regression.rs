@@ -3,6 +3,7 @@
 //! Only the initial variable snapshot is complete. Subsequent frames carry
 //! changes made by the preceding choice and at most one flag transition.
 mod compare;
+pub(crate) mod planner;
 pub(crate) mod reconnect;
 #[cfg(test)]
 mod tests;
@@ -292,8 +293,18 @@ impl<'a> Engine<'a> {
 }
 
 pub(crate) fn capture(project: &Project, route: Route) -> Result<Baseline> {
+    let journal = draft(project.objectives.iter().flatten())?;
+    try_capture(&Engine::new(project), &journal, route)?
+        .ok_or(Invalid("A story test baseline cannot exceed 1 MiB"))
+}
+
+fn try_capture(
+    engine: &Engine<'_>,
+    journal: &plotema_runtime::journal::Journal,
+    route: Route,
+) -> Result<Option<Baseline>> {
     route.validate()?;
-    let engine = Engine::new(project);
+    let project = engine.project;
     let mut cursor = engine.start(&route).map_err(|d| {
         if d.code == "start" {
             Invalid("Unknown story test start scene")
@@ -302,7 +313,6 @@ pub(crate) fn capture(project: &Project, route: Route) -> Result<Baseline> {
         }
     })?;
     let mut menus = Vec::new();
-    let journal = draft(project.objectives.iter().flatten())?;
     let mut timeline = journal.start(&project.scenes[cursor.scene].id);
     let mut slots = HashMap::new();
     let mut frames = Vec::with_capacity(route.path.len() + 1);
@@ -369,7 +379,7 @@ pub(crate) fn capture(project: &Project, route: Route) -> Result<Baseline> {
             + frame.values.keys().map(String::len).sum::<usize>()
             + frame.flag.as_ref().map_or(0, String::len);
         if bytes > CASE_BYTES {
-            return Err(Invalid("A story test baseline cannot exceed 1 MiB"));
+            return Ok(None);
         }
         frames.push(frame);
         if let Some(id) = next {
@@ -393,8 +403,7 @@ pub(crate) fn capture(project: &Project, route: Route) -> Result<Baseline> {
                 .collect()
         }),
     };
-    baseline.check_size()?;
-    Ok(baseline)
+    Ok(baseline.fits()?.then_some(baseline))
 }
 
 pub(crate) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value> {

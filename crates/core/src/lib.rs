@@ -296,6 +296,7 @@ impl Store {
             | "cardPlanSave"
             | "cardPlanDelete"
             | "storyTestSave"
+            | "storyTestPlanSave"
             | "storyTestImport"
             | "storyTestReconnect"
             | "storyTestUpdate"

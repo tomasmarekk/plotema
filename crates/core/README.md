@@ -85,6 +85,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `storyTestExport` | `id`, `revision`, `tests` | Portable suite as JSON text |
 | `storyTestImportPreview` | `id`, `revision`, `text` | Replay a portable suite, check for duplicates and show available capacity |
 | `storyTestImport` | `id`, `revision`, `text`, `stamp`, `picks`, `allowCopy` | Add selected expectations together and replay the imported tests |
+| `storyTestPlan` | `id`, `revision`, `focus` | Remaining capacity, coverage targets, proposed paths and a plan stamp |
+| `storyTestPlanSave` | Same inputs plus `stamp` and `picks` | Refreshed `tests` and a `run` for the new cases |
 | `storyTestSuggest` | `id`, `revision`, `sceneId`, optional `choiceId` | Shortest path from project start, including the requested choice, or null with a `complete` search flag |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
@@ -1034,6 +1036,13 @@ Both operations validate the supplied draft, require editing access and leave th
 ## Story tests
 
 All story test commands take a project ID in `id` and the current saved project `revision`. The revision pins the operation to the editor's visible snapshot. Tests live in SQLite and are shared by project editors. A reviewer cannot read or modify the test list. A mismatched head or test version returns a conflict. An archived project cannot run or update tests.
+
+Use `storyTestPlan` with a focus of `choices`, `scenes`, `endings` or `guards`. The planner reruns the full suite from the project's default start, excluding cases with explicit starting scenes, flags or variable overrides. The `custom` count identifies these exclusions. The `failed` count covers only normal runs. Their playable prefixes count towards observed coverage, even if the recorded expectations no longer match.
+
+- Each target in `targets` has a `kind` of `scene`, `taken`, `allowed` or `denied` and a scene or choice `id`. A target is `covered` when a current replay demonstrates it. It is `found` when a replay or the bounded search demonstrates it. Only conclude that an unseen target cannot be reached from the normal start when `complete` is true.
+- Each proposal in `rows` includes a default-start `path` of choice IDs and `hits` containing zero-based indices of all previously uncovered targets that this path exercises. Count the union across selected rows. The cost is the path length in steps, `observations`, and `bytes` plus the UTF-8 byte length of the trimmed, JSON-escaped name excluding its enclosing quotes.
+- The search keeps one shortest prefix per guard state and retains edges returning to known states for choice coverage. Greedy selection favors the greatest additional coverage, then fewer steps, then choice order. Each preview offers at most 16 recordable paths. Reachable targets can remain outside the proposals.
+- Save with the same focus, revision, `stamp` and distinct `picks` of `{index,name}`, where index is zero-based in `rows`. The server recomputes the plan, checks all suite versions and captures full expectations in one transaction. A stale plan returns `conflict`. This operation leaves existing cases and the script revision unchanged.
 
 A route contains `start` (an empty string follows the current project start), `initial` (positive flag names), `initialValues` (integer variable overrides by ID) and `path` (ordered choice IDs). Saving computes the expectation from the stored script. An explicit start is preserved even if the project's normal entry changes.
 

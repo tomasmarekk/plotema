@@ -70,21 +70,21 @@ fn fingerprint(entry: &super::Entry) -> Result<[u8; 32]> {
 }
 
 #[derive(Default, Clone, Copy)]
-struct Usage {
+pub(super) struct Usage {
     count: usize,
     steps: usize,
     observations: usize,
     bytes: usize,
 }
 impl Usage {
-    fn include(&mut self, entry: &super::Entry, bytes: usize) -> Result<()> {
+    pub(super) fn include(&mut self, entry: &super::Entry, bytes: usize) -> Result<()> {
         self.count += 1;
         self.steps += entry.baseline.route().path.len();
         self.observations += entry.baseline.observations();
         self.bytes += bytes;
         check_budget(self.count, self.steps, self.observations, self.bytes)
     }
-    fn remaining(self) -> Value {
+    pub(super) fn remaining(self) -> Value {
         json!({"count":MAX_CASES-self.count,"steps":100_000-self.steps,
             "observations":1_000_000-self.observations,"bytes":MAX_SUITE-512-self.bytes})
     }

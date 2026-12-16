@@ -980,6 +980,21 @@ Open **Tools → Reactive dialogue → Event sequence** to run several events wi
 
 **Save trace** exports event keys, absolute times in milliseconds, the shuffle seed and explicit input values. Dialogue, decisions, initial values and rules stay in the project. Share a matching [response bank](#exporting-a-response-bank) separately to reproduce the run outside Plotema. A trace can reveal event names and story state. Review the file before sharing it.
 
+### Reviewing a play session
+
+Use **Tools → Reactive dialogue → Game capture** to compare what a game played with the current script. The [Godot bridge](integrations/godot) and the [runtime protocol](crates/runtime/README.md#streaming-responses) both use the same Rust session. Start the runtime with an exported bank and a new recording path.
+
+```sh
+plotema-runtime responses station.json --stream 42 --capture arrival.plotema-live
+```
+
+1. Send events from the host. The editor can join a session already in progress. On desktop, **Watch file** opens the system picker. In browsers with file handle support it follows the chosen file. **Open recording** in a browser reads a single snapshot. The workspace server receives the selected recording for comparison. Only project editors can run this comparison.
+2. Select an event to keep it in view as more calls arrive. **Follow latest** returns to the end of the current filter. **Pause** suspends reading while the game continues. The editor reads complete records only. A partial snapshot may be from a running or interrupted game.
+3. Review **Changed** or **No response**. The two sides show the recorded and current response IDs and effects. The comparison uses the bank's locale, including current draft translations with source fallback. When an earlier saved revision reproduces the recorded dialogue digest, Plotema highlights changed words side by side. The capture itself contains no dialogue text. Old wording may be unavailable if the revision is missing, fails verification or exceeds the 2 MiB historical text budget.
+4. Use the arrow beside a current line to edit it. **Inspect in sequence** opens the recorded inputs at that call. Sequence rehearsal uses source dialogue. Choose **Save as test** there to keep the current result as a project test. A capture does not update the script or its tests.
+
+Use the project that exported the bank. An unrelated project or a newly imported copy has a different ID. If a renamed event or removed variable prevents replay, the captured calls remain available for inspection. Keep recordings private. They contain event keys, timing and variable values.
+
 ### Checking dialogue after a rewrite
 
 In **Event sequence**, rehearse the run you want to keep and choose **Save as test**. Give it a name that describes the expected behavior, such as *A late arrival gets a greeting only once*. The test captures the entire run, including silent calls, even if you have filtered the history or selected an earlier call.

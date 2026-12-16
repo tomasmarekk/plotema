@@ -196,6 +196,19 @@ The two speeches share a row. A character's cue appears above any opening parent
 - **Read**, the reviewer, page preview and PDF show the paired speeches. On paper, a long speech can carry over to another page even if the other speaker has finished. **Timing** keeps existing audio and cue offsets. Set the actual performance overlap there.
 - In Fountain, put a caret at the end of the second character cue, e.g. `@Cora ^`. FDX uses a `DualDialogue` group. A plain text transcript lists the speakers in order. Keep a project copy to preserve suspended pairings and production data.
 
+## Splitting a scene
+
+Open the paragraph menu on the last line to keep in the current scene and choose **Split scene after this line**. The preview shows the end of one scene and the beginning of the next. A direction stays with its dialogue and both columns of a dual dialogue stay together.
+
+1. Name the new scene. For a numbered scene, check the suggested number. Existing numbers stay in place. If the original is omitted, the second scene also needs a number and stays omitted.
+2. Compare the two durations. An approximation sign means at least one paragraph uses an estimate. A cue that overlapped the preceding line can start no earlier than the beginning of the new scene.
+3. Choose which story beats and unlinked shots to move. Choose whether the new scene should also link to the original cast list and assets. Dialogue retains its speakers, translations and recording links regardless of these choices.
+4. Review the outgoing choices and select **Create**. The original scene keeps its incoming links, synopsis and notes. A new link leads to the second scene, which takes over the outgoing choices. **Undo** reverses the split in one step.
+
+Breakdown tags on text travel with the text. Scene tags stay with the original scene. Storyboard panels follow their linked lines. Within a shot, unlinked frames follow the preceding linked panel, or the first linked panel if they come before it. If a shot spans the cut, the new part keeps the camera settings and the original keeps the setup minutes.
+
+The preview lists saved story tests whose expected routes visit the original scene. Run those tests again to see what the extra link changes. The split leaves saved expectations untouched. Opening the preview saves pending typing. Canceling keeps that typing and leaves the scene intact.
+
 ## Editing a passage
 
 In **Script**, place the caret on the first paragraph. Choose **Select passage** in the toolbar or the paragraph menu, then click the other end. The selection can run in either direction within one scene. Starting on a dialogue line or its preceding parenthetical selects the pair. Use the arrow keys to select just one of them.

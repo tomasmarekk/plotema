@@ -520,6 +520,18 @@ The **Title page** tab holds credits, authors, source, draft date, contact and n
 
 Open **File → Page preview** for the whole script, or **Read → Page preview** for a group, range or playback path. Choose Letter or A4, then check **All pages**, **Title page only** or a **Page range** such as `1–3, 5`. A range uses script pages only and preserves their printed numbers. Select a scene in the preview outline, then use the pencil to open that scene in the editor. Use **Save PDF** for a searchable copy with scene bookmarks. If the embedded fonts cannot represent a character, print from a browser with a compatible local font.
 
+### Updating dialogue from spreadsheet cells
+
+1. In **Dialogue**, filter or check the lines you want to update. With nothing checked, Plotema uses every matching line across all pages. Omitted scenes are excluded. For translated text, first choose the target language in **Translation**.
+2. Choose **Paste rows** and paste the cells from your spreadsheet. Keep IDs as text so leading zeros survive. By default column A holds the exact line ID and B holds the text or translation. If the ID is in another column, choose **Line ID** there to swap the two assignments. Map the other columns to text, direction, translation, assignee, tags or **Excluded**. Mark the first row as headings if needed.
+3. If you have no IDs, check the destination lines first, then choose **Use selected rows in grid order**. This option requires one row per checked line, in the current sort order, with no omitted scenes selected. A blank row occupies one position. Verify the speakers and scenes in the preview because a different sort order can send text to the wrong line.
+4. Choose **Compare changes** or press Ctrl/⌘ + Enter. Blank cells keep existing values. A duplicate or out-of-scope ID stops the comparison. Correct the indicated row and compare again. In the browser, comparison sends all pasted cells to your server, including excluded columns. Remove private columns before pasting.
+5. Review the original and proposed values together. Search by line ID, scene, speaker or wording. **Select all matches** affects every matching page and leaves other selections alone. Each check includes the entire row. **Apply selected edits** saves the checked rows together. Use **Undo** to reverse the batch.
+
+Changed translations become drafts. Editing source text or direction flags approved wording for review and recorded lines for a pickup. If someone saves a newer revision, choose **Back**, copy your input, reopen the latest revision and compare again.
+
+Use up to 20,000 destination lines, 12 columns including the ID and 4 MiB of tab-separated text per batch. The project must still fit within 8 MiB. For a new project use **Import → Paste table**. For edits returned against an earlier revision, use **Excel review** to check changes in context.
+
 ### Reviewing dialogue and direction in Excel
 
 1. Choose **File → Excel review** for the whole script or the current scene. You can narrow either to a speaker. For a recording session, open **Dialogue**, filter or select lines and choose **Excel review** in its toolbar. The export follows the grid order across pages. Check the line and scene counts before sharing the workbook.

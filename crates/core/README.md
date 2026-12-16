@@ -45,6 +45,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `wordExport` | `id`, saved `revision`, inclusive one-based scene positions `first` and `last`, boolean `a4` | Base64 DOCX review copy for the requested scenes |
 | `wordPreview` | `id`, expected head `revision`, base64 DOCX `data` | Source revision and range, linked edits in source order, context changes and counts for unchanged and unlinked paragraphs |
 | `wordApply` | Preview inputs, nonempty `lineIds` and the exact subset `overrideIds` acknowledging context or wording conflicts | Rechecks both snapshots and the document, then saves all selected wording as one revision |
+| `gridPastePreview` | `id`, saved `revision`, ordered `lineIds`, `text`, `columns`, `header`, `ordered`, `locale` | Proposed row changes, unchanged and blank counts or the first input issue |
+| `gridPasteApply` | Same payload and nonempty `picks` of changed line IDs | Rechecks the paste and saves the selected rows as one revision |
 | `workbookExport` | `id`, saved `revision`, ordered unique `lineIds` | Base64 XLSX review copy of the requested active dialogue |
 | `workbookPreview` | `id`, expected head `revision`, base64 XLSX `data` | Original revision, row counts, changed cells, context differences and diagnostics |
 | `workbookApply` | Preview inputs, nonempty `cells` and the exact subset `overrides` acknowledging context or wording conflicts | Rechecks the workbook and both revisions, then saves all selected cells in one revision |
@@ -1135,6 +1137,31 @@ Both table commands are stateless. The desktop app reads the file locally. Brows
 - The result contains `rows`, `skipped`, `regrouped`, `issueCount`, up to 100 `issues` and `project`. Rows with no mapped values are skipped. Interleaved scenes set `regrouped`. Each issue identifies a source `row`, column `index` and `code`. Duplicate line IDs also report the first row in `other`. Any issue makes `project` null. Invalid files, mappings and project limits can fail the command directly.
 
 The reader bounds source data and decoded cell text separately at 8 MiB each, the grid at 128 columns and 750,000 cells, and the serialized grid at 16 MiB. The result must also fit the project limits of 8 MiB, 10,000 scenes and 100,000 blocks and choices combined.
+
+### Pasting a range into existing dialogue
+
+Send a tab-separated range to `gridPastePreview`. This example matches two lines in reverse order and leaves the direction for `l2` intact.
+
+```json
+{
+  "id": "p",
+  "revision": 8,
+  "lineIds": ["l1", "l2"],
+  "columns": ["ignore", "id", "text", "direction"],
+  "header": true,
+  "ordered": false,
+  "locale": "",
+  "text": "Speaker\tID\tLine\tNote\nAsh\tl2\tWait.\t\nJo\tl1\tListen.\tWhisper"
+}
+```
+
+Use up to 20,000 distinct active dialogue IDs and 20,000 data records plus an optional header. The text limit is 4 MiB in UTF-8. Quote cells containing tabs or line breaks and escape a quote inside a quoted cell by doubling it. Empty or whitespace-only cells preserve the current value.
+
+Map up to 12 columns. Use each of `text`, `direction`, `translation`, `assignee` and `tags` at most once and at least one of them overall. Repeat `ignore` as needed. Supply a target `locale` only with `translation`, otherwise use an empty string. With `ordered: false`, map `id` exactly once and use a unique in-scope ID on each nonblank row. With `ordered: true`, omit the ID column and send one row per ID in the order of `lineIds`. A blank record consumes its position.
+
+The report contains `unchanged`, `blanks` and changed `rows`. Each row includes the one-based input record number `row`, `lineId`, `review`, `pickup` and `changes` containing `field`, `before` and `after`. The report limit is 16 MiB. An input issue returns `issue` with `code` and `row` (zero for a request-level problem). The codes are `setup`, `scope`, `limit`, `quotes`, `width`, `count`, `unknown`, `duplicate` and `value`.
+
+To accept the changes for `l1` alone, repeat the preview payload with `"picks": ["l1"]` in `gridPasteApply`. The server recomputes all changes against the same revision. Duplicate, unchanged or unknown picks fail the request. A revision mismatch returns a conflict. Both actions require editing access.
 
 ### Reviewing source dialogue in a workbook
 

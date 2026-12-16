@@ -1,6 +1,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { groupMap } from "../src/groupMap.ts"
+import { groupIndex, outlineTree } from "../src/outline.ts"
+import {
+  groupMap,
+  revealScenes,
+  closeBranch,
+  readExpanded,
+  readPlacements,
+  writePlacements,
+} from "../src/groupMap.ts"
 import { layoutScenes } from "../src/layout.ts"
 
 const ref = (id) => ({ type: "scene", id })
@@ -201,4 +209,102 @@ test("large groups aggregate many incoming routes without losing targets", () =>
   assert.equal(map.scenes.length, 2)
   assert.deepEqual(targets(from), ["scene/end"])
   assert.equal(ports(map, from).get(from.choices[0].id).length, scenes.length)
+})
+
+test("expanding a branch in place separates parallel choices and keeps adjacent chapters folded", () => {
+  const p = project(),
+    before = structuredClone(p)
+  const map = groupMap(p, "", new Set(["port", "empty", "gone"]))
+  assert.deepEqual([...map.opened.keys()], ["port"])
+  assert.deepEqual(
+    [...map.nodes.keys()],
+    [
+      "scene/port",
+      "group/empty",
+      "scene/first",
+      "group/inside",
+      "scene/after",
+      "group/land",
+      "group/future",
+      "scene/last",
+    ],
+  )
+  assert.equal(map.owner.get("hall"), "group/inside")
+  assert.equal(map.nodes.get("scene/first").parent.group.id, "port")
+  assert.equal(map.nodes.get("group/inside").parent.path[0], "Chapter port")
+  assert.equal(map.nodes.get("group/land").parent, undefined)
+  assert.equal(map.start, "group/land")
+  const first = map.scenes.find((n) => n.id === "scene/first")
+  assert.deepEqual(targets(first), ["group/inside", "scene/after", "scene/first", "group/land"])
+  assert.deepEqual(
+    ports(map, first)
+      .get(first.choices[0].id)
+      .map((r) => r.choice.id),
+    ["first-0", "first-1"],
+  )
+  assert.equal(map.nodes.get("group/inside").links.get("link/group/inside/group/land").length, 2)
+  assert.deepEqual(p, before)
+})
+
+test("reveal a connection at both ends in the current scope and close whole subtrees including empty groups", () => {
+  const p = project(),
+    groups = groupIndex(outlineTree(p))
+  const open = revealScenes(groups, "", ["future"], [3, 6])
+  assert.deepEqual([...open], ["future", "port", "inside", "land"])
+  const map = groupMap(p, "", open)
+  assert.equal(map.start, "scene/day")
+  assert.equal(map.nodes.get("scene/loft").parent.group.id, "inside")
+  assert.equal(map.nodes.get("scene/hall").links.get("link/scene/hall/scene/hall").length, 1)
+  assert.equal(map.nodes.get("scene/loft").links.get("link/scene/loft/scene/day")[0].choice.id, "loft-1")
+  assert.deepEqual([...closeBranch(map.opened, "port")], ["land", "future"])
+  assert.deepEqual([...closeBranch(map.opened, "inside")], ["port", "land", "future"])
+  const local = revealScenes(groups, "port", [], [1, 3, 6])
+  assert.deepEqual([...local], ["inside"])
+  const nested = groupMap(p, "port", local)
+  assert.equal(nested.entry, "scene/hall")
+  assert.equal(nested.owner.has("day"), false)
+  assert.deepEqual(targets(nested.scenes.find((s) => s.id === "scene/loft")), ["scene/first"])
+  const empty = group("a", group("b", group("c")), group("d", group("e")))
+  const withNoScenes = groupMap({ scenes: [], outline: [empty] }, "", new Set(["a", "b", "d"]))
+  assert.deepEqual([...closeBranch(withNoScenes.opened, "b")], ["a", "d"])
+  assert.deepEqual([...closeBranch(withNoScenes.opened, "a")], [])
+})
+
+test("view preferences tolerate invalid data and keep mixed placements away from the single level layout", () => {
+  const points = new Map([["scene/lower", { x: 175, y: 601 }]])
+  const legacy = writePlacements(points)
+  const mixed = writePlacements(points, "one")
+  assert.deepEqual(readPlacements(legacy), points)
+  assert.deepEqual(readPlacements(mixed, "one"), points)
+  for (const raw of [null, legacy, "null", "{}", "{", mixed]) assert.equal(readPlacements(raw, "two").size, 0)
+  assert.equal(readPlacements(mixed).size, 0)
+  for (const raw of ["null", "{", null, "5", "{}"]) assert.equal(readExpanded(raw).size, 0)
+  assert.deepEqual([...readExpanded('["land","land",1,{},null,"port"]')], ["land", "port"])
+})
+
+test("ten thousand scenes retain every traversable edge across a mixed outline", () => {
+  const p = { scenes: [], outline: [] }
+  for (let i = 0; i < 10000; i++) {
+    if (i % 100 === 0) p.outline.push(group("chapter-" + i))
+    const here = p.outline.at(-1)
+    if (i % 10 === 0) here.children.push(group("sequence-" + i))
+    here.children.at(-1).children.push(ref("s" + i))
+    p.scenes.push(scene("s" + i, "s" + ((i + 1) % 10000), "s" + ((i + 300) % 10000)))
+  }
+  const paths = revealScenes(groupIndex(p.outline), "", [], [0, 9999])
+  const mixed = groupMap(p, "", paths)
+  assert.equal(mixed.owner.size, 10000)
+  assert.equal(mixed.nodes.size, 136)
+  const routes = new Set()
+  for (const [id, node] of mixed.nodes)
+    for (const link of node.links.values())
+      for (const { source, choice } of link) {
+        assert.equal(mixed.owner.get(source.id), id)
+        assert.ok(!routes.has(choice.id))
+        routes.add(choice.id)
+      }
+  for (const s of p.scenes)
+    for (const c of s.choices)
+      assert.equal(routes.has(c.id), mixed.owner.get(s.id) !== mixed.owner.get(c.target))
+  assert.ok(routes.has("s9999-0"))
 })

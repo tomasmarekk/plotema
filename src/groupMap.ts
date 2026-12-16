@@ -1,17 +1,18 @@
 import type { Choice, OutlineItem, Project, Scene } from "./model.ts"
-import { graphSlice } from "./layout.ts"
-import { groupIndex, identify, outlineTree } from "./outline.ts"
+import { graphSlice, parsePositions, type Point } from "./layout.ts"
+import { groupIndex, identify, outlineTree, type GroupEntry } from "./outline.ts"
 
 export type GroupNode = {
   item: OutlineItem
+  parent?: GroupEntry
   count: number
   start: number
   links: Map<string, { source: Scene; target: Scene; choice: Choice }[]>
 }
 
-// Project one outline level onto the existing scene layout engine. Each
-// visible node owns a contiguous range in the original manuscript.
-export function groupMap(project: Project, scope: string) {
+// Replace only open groups with their children. Every scene in the scope
+// belongs to exactly one visible tile, even when siblings use different depths.
+export function groupMap(project: Project, scope: string, expanded: ReadonlySet<string> = new Set()) {
   const tree = outlineTree(project)
   const groups = new Map(groupIndex(tree).map((entry) => [entry.group.id, entry]))
   const current = groups.get(scope)
@@ -20,29 +21,39 @@ export function groupMap(project: Project, scope: string) {
   const owner = new Map<string, string>()
   const projected = new Map<string, Scene>()
 
-  for (const item of current?.group.children ?? tree) {
-    const id = identify(item)
-    if (item.type === "group") {
-      const { start, count } = groups.get(item.id)!
-      nodes.set(id, { item, start, count, links: new Map() })
-      for (let i = start; i < start + count; i++) owner.set(project.scenes[i].id, id)
-      projected.set(id, {
-        id,
-        title: item.title,
-        synopsis: item.summary,
-        status: "draft",
-        heading: "",
-        notes: "",
-        blocks: [],
-        choices: [],
-      })
-    } else {
-      const { scene, index } = slice.lookup.get(item.id)!
-      nodes.set(id, { item, start: index, count: 1, links: new Map() })
-      owner.set(item.id, id)
-      projected.set(id, { ...scene, id, blocks: [], choices: [] })
+  const opened = new Map<string, GroupEntry>()
+  function projectItems(items: OutlineItem[], parent?: GroupEntry) {
+    for (const item of items) {
+      const id = identify(item)
+      if (item.type === "group") {
+        const entry = groups.get(item.id)!
+        if (expanded.has(item.id) && item.children.length) {
+          opened.set(item.id, entry)
+          projectItems(item.children, entry)
+          continue
+        }
+        const { start, count } = entry
+        nodes.set(id, { item, parent, start, count, links: new Map() })
+        for (let i = start; i < start + count; i++) owner.set(project.scenes[i].id, id)
+        projected.set(id, {
+          id,
+          title: item.title,
+          synopsis: item.summary,
+          status: "draft",
+          heading: "",
+          notes: "",
+          blocks: [],
+          choices: [],
+        })
+      } else {
+        const { scene, index } = slice.lookup.get(item.id)!
+        nodes.set(id, { item, parent, start: index, count: 1, links: new Map() })
+        owner.set(item.id, id)
+        projected.set(id, { ...scene, id, blocks: [], choices: [] })
+      }
     }
   }
+  projectItems(current?.group.children ?? tree)
 
   // Keep the first occurrence of each destination in choice order. The
   // stable port belongs to the pair of nodes, independent of any one route.
@@ -71,9 +82,66 @@ export function groupMap(project: Project, scope: string) {
 
   return {
     nodes,
+    opened,
     scenes: [...projected.values()],
     owner,
     entry: owner.get(slice.entry),
     start: owner.get(slice.start),
   }
+}
+
+// A group can own zero scenes, so scene ranges alone cannot identify
+// descendants when closing a branch. Follow the actual parent chain.
+export function closeBranch(opened: Map<string, GroupEntry>, group: string) {
+  const keep = new Set<string>()
+  for (const [id, entry] of opened) {
+    if (id !== group && (!opened.has(entry.parent) || keep.has(entry.parent))) keep.add(id)
+  }
+  return keep
+}
+
+// groupIndex is in manuscript order. Parents always precede their children.
+export function revealScenes(
+  groups: GroupEntry[],
+  scope: string,
+  opened: Iterable<string>,
+  indices: number[],
+) {
+  const next = new Set(opened)
+  for (const entry of groups) {
+    if (entry.parent !== scope && !next.has(entry.parent)) continue
+    if (indices.some((i) => i >= entry.start && i < entry.start + entry.count)) next.add(entry.group.id)
+  }
+  return next
+}
+
+export function readExpanded(raw: string | null): Set<string> {
+  try {
+    const data: unknown = raw && JSON.parse(raw)
+    if (Array.isArray(data)) return new Set(data.filter((id): id is string => typeof id === "string"))
+  } catch {
+    // Invalid view preferences cannot prevent a project from opening.
+  }
+  return new Set()
+}
+
+// Keep a single custom placement for the mixed view in this scope.
+// A placement belongs to its exact set of open groups. Applying it
+// after another branch opens can put new tiles under a previous one.
+export function readPlacements(raw: string | null, shape?: string) {
+  if (!shape) return parsePositions(raw)
+  if (raw) {
+    try {
+      const data = JSON.parse(raw)
+      if (data?.shape === shape && typeof data.positions === "string") return parsePositions(data.positions)
+    } catch {
+      // The automatic layout is safe when local storage is damaged.
+    }
+  }
+  return new Map<string, Point>()
+}
+
+export function writePlacements(points: Map<string, Point>, shape?: string) {
+  const positions = JSON.stringify([...points])
+  return shape ? JSON.stringify({ shape, positions }) : positions
 }

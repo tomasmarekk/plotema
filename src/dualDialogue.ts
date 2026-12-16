@@ -88,19 +88,47 @@ export function dualLayout(blocks: readonly Block[]) {
   function paused(index: number) {
     return !!blocks[index]?.dualWith && paired[index]?.right !== index
   }
-  return { paired, pairs, available, paused }
+  const cueAt = (index: number) => cueIndexAt(blocks, paired[index], index, cues)
+  return { paired, pairs, available, paused, cueAt }
 }
 
 export type DualLayout = ReturnType<typeof dualLayout>
 
 // Place the speaker above any leading direction. Keep the actual dialogue
 // index for its picker, keyboard shortcuts and accessibility label.
-export function cueIndexAt(blocks: readonly Block[], pair: DualPair | undefined, index: number) {
-  if (!pair) return blocks[index].kind === "dialogue" ? index : -1
+export function cueIndexAt(
+  blocks: readonly Block[],
+  pair: DualPair | undefined,
+  index: number,
+  cues = speechCues(blocks),
+) {
+  if (!pair) {
+    const actor = cues[index]
+    if (actor === undefined) return -1
+    if (blocks[index - 1]?.kind === "parenthetical" && cues[index - 1] === actor) return -1
+    while (blocks[index]?.kind === "parenthetical" && cues[index] === actor) index++
+    return blocks[index]?.kind === "dialogue" && cues[index] === actor ? index : -1
+  }
   if (index === pair.mid) return pair.right
   if (index !== pair.start) return -1
   while (index < pair.left && blocks[index].kind !== "dialogue") index++
   return index
+}
+
+// Imported directions can have an explicit speaker. When the writer
+// reassigns the following words, keep those directions with their cue.
+export function recastLine(blocks: Block[], id: string, speaker: string) {
+  const index = blocks.findIndex((b) => b.id === id)
+  if (index < 0 || blocks[index].speaker === speaker) return blocks
+  const next = blocks.slice()
+  const previous = blocks[index].speaker
+  next[index] = { ...blocks[index], speaker }
+  for (let i = index - 1; i >= 0 && blocks[i].kind === "parenthetical"; i--) {
+    if (!blocks[i].speaker) continue
+    if (blocks[i].speaker !== previous) break
+    next[i] = { ...blocks[i], speaker }
+  }
+  return next
 }
 
 // A dual column has a single visible cue, even with several paragraphs.

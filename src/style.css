@@ -446,6 +446,17 @@ button.speaker,
   font-weight: 700;
   color: var(--foreground);
 }
+.paragraph.parenthetical button.speaker,
+.parenthetical .passage-line b {
+  display: flex;
+  justify-content: center;
+  text-align: center;
+  text-transform: uppercase;
+  font-style: normal;
+}
+.paragraph.parenthetical + .paragraph:is(.dialogue, .parenthetical):not(:has(.speaker, .passage-line b)) {
+  margin-top: 0.23em;
+}
 button.speaker svg {
   position: absolute;
   right: 4px;

@@ -226,3 +226,32 @@ test("voice placement keeps the actor, restores focus and reopens approved work 
   await page.getByRole("option", { name: "No extension" }).click()
   await expect(cue).toHaveText("Milena")
 })
+
+test("a speaker appears above an imported direction and the picker still targets the dialogue", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = dialogue()
+  const blocks = project.scenes[0].blocks
+  blocks[1].cueExtension = "(ON RADIO)"
+  blocks.splice(1, 0, makeBlock("parenthetical", "(through static)", "engineer"))
+  await enter(page, project)
+  const cue = button(page, "Choose speaker 3")
+  await expect(cue).toHaveText("Milena (ON RADIO)")
+  const top = await cue.boundingBox()
+  const direction = await line(page, 2).boundingBox()
+  expect(top!.y + top!.height).toBeLessThanOrEqual(direction!.y + 1)
+  await cue.click()
+  await filter(page).fill("Jordan")
+  await filter(page).press("Enter")
+  await expect(line(page, 3)).toBeFocused()
+  await expect(cue).toHaveText("Jordan (ON RADIO)")
+  await line(page, 3).press("Control+s")
+  await expect.poll(async () => {
+    const saved = await request(page, "get", { id: project.id })
+    return saved.scenes[0].blocks.map((b) => b.speaker)
+  }).toEqual(["pilot", "conductor", "conductor"])
+  await line(page, 3).press("Control+z")
+  await expect(cue).toHaveText("Milena (ON RADIO)")
+})

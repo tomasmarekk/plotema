@@ -10,7 +10,7 @@ import { SceneSplit } from "./SplitDialog"
 import { useScriptEmphasis, EmphasisTools } from "./ScriptEmphasis"
 import { clip } from "./emphasis"
 import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
-import { cueIndexAt, pairChange, withExtension } from "./dualDialogue"
+import { pairChange, recastLine, withExtension } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
 import { useContext, useLayoutEffect, useRef } from "react"
@@ -257,7 +257,6 @@ export function Script({
     sceneId: string
     blockId: string
     anchor: HTMLElement
-    input: HTMLTextAreaElement
     start: number
     end: number
     direction: HTMLTextAreaElement["selectionDirection"]
@@ -310,24 +309,24 @@ export function Script({
   }
   function chooseSpeaker(b: Block, anchor: HTMLElement) {
     const input = document.getElementById("b-" + b.id) as HTMLTextAreaElement | null
-    if (!input) return
     set(b.id)
     showPicker({
       sceneId: scene.id,
       blockId: b.id,
       anchor,
-      input,
-      start: input.selectionStart,
-      end: input.selectionEnd,
-      direction: input.selectionDirection,
+      start: input?.selectionStart ?? 0,
+      end: input?.selectionEnd ?? 0,
+      direction: input?.selectionDirection ?? "none",
     })
   }
   function restoreCue() {
     showPicker(undefined)
     if (!picker) return
-    const { input, start, end, direction } = picker
+    const { blockId, start, end, direction } = picker
     requestAnimationFrame(() => {
-      if (!input.isConnected || document.querySelector('[aria-modal="true"]')) return
+      // The selection may have mounted another window or split a dual row.
+      const input = document.getElementById("b-" + blockId)
+      if (!(input instanceof HTMLTextAreaElement) || document.querySelector('[aria-modal="true"]')) return
       input.focus({ preventScroll: true })
       input.setSelectionRange(start, end, direction)
     })
@@ -601,7 +600,7 @@ export function Script({
         split={passage.range ? undefined : (pair) => dual.toggle(pair.right)}
       >
         {(b, i) => {
-          const cue = cueIndexAt(blocks, dual.layout.paired[i], i)
+          const cue = dual.layout.cueAt(i)
           const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
           const pairing = pairChange(dual.layout, i)
           if (passage.range)
@@ -808,7 +807,10 @@ export function Script({
               restoreCue()
             }}
             choose={(speaker) => {
-              if (speaker !== blocks[cueIndex].speaker) patch(picker.blockId, { speaker })
+              if (speaker !== blocks[cueIndex].speaker) {
+                dual.remember(picker.blockId)
+                update({ blocks: recastLine(blocks, picker.blockId, speaker) })
+              }
               restoreCue()
             }}
             create={(name) => {

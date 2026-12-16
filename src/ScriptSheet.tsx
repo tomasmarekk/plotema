@@ -7,7 +7,7 @@ import { relevantLine, type Recipe } from "./collectionModel"
 import type { Activate } from "./ScriptFlow"
 import { ScriptRows } from "./ScriptRows"
 import { WritingArea } from "./ui"
-import { cueIndexAt, dualLayout } from "./dualDialogue"
+import { dualLayout } from "./dualDialogue"
 
 export function sceneStories(project: Pick<Project, "storylines">, scene: Scene) {
   return (project.storylines ?? []).filter(
@@ -149,7 +149,7 @@ export const ScriptSheet = memo(function ScriptSheet({
         {layout ? (
           <ScriptRows blocks={blocks} layout={layout} active="">
             {(b, i) => {
-              const cue = cueIndexAt(blocks, layout.paired[i], i)
+              const cue = layout.cueAt(i)
               const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
               return (
                 <div
@@ -174,6 +174,9 @@ export const ScriptSheet = memo(function ScriptSheet({
                         }}
                       >
                         {speaker?.name ?? t("speaker")}
+                        {blocks[cue].cueExtension && (
+                          <span className="voice-extension"> {blocks[cue].cueExtension}</span>
+                        )}
                       </span>
                     </Button>
                   )}

@@ -1,3 +1,4 @@
+import { recastLine } from "./dualDialogue"
 import { BackupAccess, BackupIndicator } from "./BackupAccess"
 import type { TagAnchor } from "./model"
 import { setElement, setTag, validTagAnchor } from "./breakdownModel"
@@ -3373,9 +3374,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                       ? s
                       : {
                           ...s,
-                          blocks: s.blocks.map((b) =>
-                            b.id === dialog.blockId ? { ...b, speaker: c.id } : b,
-                          ),
+                          blocks: recastLine(s.blocks, dialog.blockId!, c.id),
                         },
                   )
                 : scenes

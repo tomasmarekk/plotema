@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {
   cueIndexAt,
+  recastLine,
   dualLayout,
   nextPair,
   pairChange,
@@ -149,4 +150,22 @@ test("changing voice placement keeps both columns intact and prints a new cue af
     view.map((b) => b.cueExtension),
     [undefined, "(V.O.)", undefined, undefined],
   )
+})
+
+test("ordinary cues lead their own directions and recasting stops at another speaker", () => {
+  const prior = { ...aside("a"), speaker: "pat" }
+  const direction = { ...aside("b"), speaker: "casey" }
+  const line = { ...left, cueExtension: "(ON RADIO)" }
+  const rows = [prior, direction, aside("c"), line, action, aside("trailing")]
+  const plan = dualLayout(rows)
+  assert.deepEqual(rows.map((_, i) => plan.cueAt(i)), [-1, 3, -1, -1, -1, -1])
+  const changed = recastLine(rows, line.id, "ari")
+  assert.equal(changed[0], prior)
+  assert.equal(changed[1].speaker, "ari")
+  assert.equal(changed[2], rows[2])
+  assert.equal(changed[3].speaker, "ari")
+  assert.equal(changed[3].cueExtension, "(ON RADIO)")
+  assert.equal(dualLayout(changed).cueAt(1), 3)
+  assert.equal(readingBlocks(changed)[1].cue, "ari")
+  assert.equal(direction.speaker, "casey")
 })

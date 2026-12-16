@@ -1,6 +1,10 @@
 //! Read one visible sheet and prepare a new, unsaved project. The table
 //! itself and columns that were not mapped do not enter project history.
 pub(crate) mod build;
+mod cast;
+mod cast_book;
+#[cfg(test)]
+mod cast_tests;
 mod dialogue;
 #[cfg(test)]
 mod dialogue_tests;

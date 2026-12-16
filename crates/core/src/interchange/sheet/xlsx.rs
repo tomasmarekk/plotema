@@ -88,7 +88,7 @@ pub(super) fn read(bytes: &[u8], name: Option<&str>) -> Result<Grid> {
 pub(super) fn review(bytes: &[u8]) -> Result<Grid> {
     load(bytes, Some("Dialogue"), true)
 }
-fn load(bytes: &[u8], name: Option<&str>, text_only: bool) -> Result<Grid> {
+pub(super) fn load(bytes: &[u8], name: Option<&str>, text_only: bool) -> Result<Grid> {
     let mut book = Book {
         parts: office_reader::parts(bytes).map_err(|_| Invalid(BAD))?,
         budget: 48 * 1024 * 1024,

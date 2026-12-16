@@ -64,7 +64,7 @@ fn preview(db: &mut Store, data: &str, rev: u32) -> Value {
     )
     .unwrap()
 }
-fn returned(data: &str, edit: impl FnOnce(String) -> String) -> String {
+pub(super) fn returned(data: &str, edit: impl FnOnce(String) -> String) -> String {
     let mut files = unpack_xml(&STANDARD.decode(data).unwrap());
     let main = edit(files.remove(MAIN).unwrap());
     files.insert(MAIN.into(), main);

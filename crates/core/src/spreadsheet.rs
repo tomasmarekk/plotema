@@ -66,6 +66,7 @@ pub(crate) enum Cell<'a> {
     Flag(bool),
     Blank,
     Entry,
+    Editable(&'a str),
 }
 use Cell::*;
 
@@ -137,7 +138,7 @@ impl<'a, 'b> Sheet<'a, 'b> {
                 Seconds(_) if self.total => 6,
                 Count(_) | Alert(_) if self.total => 5,
                 _ if self.total => 2,
-                Entry => 10,
+                Entry | Editable(_) => 10,
                 Label(_) => 9,
                 Wrap(_) => 7,
                 Alert(count) if *count > 0 => 8,
@@ -147,7 +148,7 @@ impl<'a, 'b> Sheet<'a, 'b> {
             };
             write!(xml, r#"<c r="{col}{n}" s="{style}""#).unwrap();
             match value {
-                Text(s) | Wrap(s) | Label(s) => {
+                Text(s) | Wrap(s) | Label(s) | Editable(s) => {
                     xml.push_str(r#" t="inlineStr"><is><t xml:space="preserve">"#);
                     literal(xml, s)?;
                     xml.push_str("</t></is></c>");

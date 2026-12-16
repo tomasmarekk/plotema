@@ -80,6 +80,9 @@
 !crates/core/src/interchange/paste/mod.rs
 !crates/core/src/interchange/paste/plain.rs
 !crates/core/src/interchange/sheet/build.rs
+!crates/core/src/interchange/sheet/cast.rs
+!crates/core/src/interchange/sheet/cast_book.rs
+!crates/core/src/interchange/sheet/cast_tests.rs
 !crates/core/src/interchange/sheet/dialogue.rs
 !crates/core/src/interchange/sheet/dialogue_tests.rs
 !crates/core/src/interchange/sheet/mod.rs

@@ -270,6 +270,7 @@ impl Store {
             | "alternateApply"
             | "wordApply"
             | "workbookApply"
+            | "castSheetApply"
             | "gridPasteApply"
             | "pasteApply"
             | "castCopyApply"
@@ -345,6 +346,9 @@ impl Store {
             }
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "gridPastePreview" | "gridPasteApply" => self.paste_dialogue(action, payload, caller),
+            "castSheetExport" | "castSheetPreview" | "castSheetApply" => {
+                self.cast_sheet(action, payload, caller)
+            }
             "castCopySource" | "castCopyPreview" | "castCopyApply" => {
                 self.cast_copy(action, payload, caller)
             }

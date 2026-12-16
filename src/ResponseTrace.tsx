@@ -566,11 +566,15 @@ export function ResponseTrace({ project, index, eventId, initial, previous, flus
                         #{position + 1} · {step.key}
                       </h3>
                       <span className="spacer" />
-                      <Icon label={t("previous")} disabled={cursor <= 0} run={() => view(hits[cursor - 1].i)}>
+                      <Icon
+                        label={t("rsPrevious")}
+                        disabled={cursor <= 0}
+                        run={() => view(hits[cursor - 1].i)}
+                      >
                         <ArrowLeft />
                       </Icon>
                       <Icon
-                        label={t("next")}
+                        label={t("rsNext")}
                         disabled={cursor < 0 || cursor >= hits.length - 1}
                         run={() => view(hits[cursor + 1].i)}
                       >

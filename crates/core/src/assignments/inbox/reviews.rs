@@ -118,7 +118,9 @@ impl Store {
              LEFT JOIN scene_assignments a ON a.project_id=e.project_id AND a.scene_id=e.scene_id"
         )?;
         for (idx, book) in books.iter_mut().enumerate() {
-            let in_book = query.is_empty() || fold(&book.title).contains(&query);
+            let in_book = query.is_empty()
+                || fold(&book.title).contains(&query)
+                || fold(&book.id).contains(&query);
             let mut rows = read.query([&book.id])?;
             while let Some(row) = rows.next()? {
                 let reviewer: String = row.get(8)?;

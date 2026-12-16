@@ -517,6 +517,12 @@ fn editorial_paging_disambiguates_projects_and_limits_results() {
     assert_eq!(only["page"], 0);
     assert_eq!(only["counts"]["pending"], 1);
     assert_eq!(only["items"][0]["id"], "book01");
+    let mut search = inbox("all", "active");
+    search["query"] = json!("BOOK41");
+    let matches = db.call("reviewInbox", search).unwrap();
+    assert_eq!(matches["projects"].as_array().unwrap().len(), 1);
+    assert_eq!(matches["projects"][0]["duplicate"], true);
+    assert_eq!(matches["items"][0]["id"], "book41");
     for (k, v) in [
         ("query", json!("q".repeat(161))),
         ("page", json!(-1)),

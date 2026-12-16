@@ -79,6 +79,8 @@ struct Book {
     revision: i64,
     title: String,
     count: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    duplicate: bool,
 }
 
 struct Item {
@@ -172,6 +174,7 @@ impl Store {
                         revision: r.get(1)?,
                         title: r.get(2)?,
                         count: 0,
+                        duplicate: false,
                     },
                     r.get::<_, Option<i64>>(3)?,
                     r.get::<_, Option<bool>>(4)?.unwrap_or(false),
@@ -189,6 +192,15 @@ impl Store {
                 index(&self.0, &self.active_snapshot(&book.id, false)?, agenda)?;
             }
             books.push(book);
+        }
+        // A search or decision can hide all but one of two identical titles.
+        // Disambiguate within the caller's accessible set before any filters.
+        let mut titles = BTreeMap::new();
+        for book in &books {
+            *titles.entry(fold(&book.title)).or_insert(0usize) += 1;
+        }
+        for book in &mut books {
+            book.duplicate = titles[&fold(&book.title)] > 1;
         }
         Ok(books)
     }
@@ -235,7 +247,9 @@ impl Store {
         ))?;
         for (idx, book) in books.iter_mut().enumerate() {
             let mut rows = read.query([&book.id])?;
-            let in_book = query.is_empty() || fold(&book.title).contains(&query);
+            let in_book = query.is_empty()
+                || fold(&book.title).contains(&query)
+                || fold(&book.id).contains(&query);
             while let Some(row) = rows.next()? {
                 let writer: String = row.get(1)?;
                 let key = fold(&writer);

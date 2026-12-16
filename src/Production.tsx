@@ -20,6 +20,7 @@ import {
   Settings2,
   ArrowDownWideNarrow,
   FileSpreadsheet,
+  ClipboardPaste,
   ChartNoAxesColumn,
   Radio,
   Save,
@@ -82,6 +83,7 @@ interface ProductionProps {
   flush: () => Promise<Project>
   workload: boolean
   workbook: (ids: string[], selected: boolean) => void
+  pasteRows: (scope: import("./GridPaste").Scope) => void
   responses: (lineIds: string[]) => void
   toggleWorkload: (visible: boolean) => void
   session?: RefObject<ViewState | undefined>
@@ -186,6 +188,7 @@ function DialogueTable({
   workload,
   toggleWorkload,
   workbook,
+  pasteRows,
   responses,
   session,
   lineHistory,
@@ -378,15 +381,19 @@ function DialogueTable({
     else edit(undefined)
   }
   function shortcuts(e: KeyboardEvent<HTMLDivElement>) {
-    if ((e.target as HTMLElement).closest("textarea,input")) return
-    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-line-id]")?.dataset.lineId
+    const target = e.target as HTMLElement
+    // The grid can restore focus to the row before the checkbox receives
+    // keyup. Handle Space on the row marker in the same step as on a cell.
+    const marker = e.key === " " && target.matches('.pg-mark input[type="checkbox"]')
+    if (!marker && target.closest("textarea,input")) return
+    const id = target.closest<HTMLElement>("[data-line-id]")?.dataset.lineId
     const row = visible.find((r) => r.id === id)
     if (!row) return
     if (e.key === "F2" && fields.includes(locale ? "translation" : "text")) begin(row)
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) open(row.scene.id, row.id)
-    else if (e.key === " " && !(e.target as HTMLElement).closest("button"))
-      toggle([row], !checked.has(row.id))
-    else return
+    else if (e.key === " " && !target.closest("button")) {
+      if (!e.repeat) toggle([row], !checked.has(row.id))
+    } else return
     e.preventDefault()
     e.stopPropagation()
   }
@@ -653,6 +660,21 @@ function DialogueTable({
           >
             <FileSpreadsheet />
             {t("xrTitle")}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            isDisabled={busy || !ready || !rows.length || (!!since && !changed)}
+            onPress={() =>
+              pasteRows({
+                ids: (selection ? selectedRows : rows).map((r) => r.id),
+                selected: !!selection,
+                locale,
+              })
+            }
+          >
+            <ClipboardPaste />
+            {t("gpTitle")}
           </Button>
           <Button
             size="sm"

@@ -173,6 +173,7 @@ const DialoguePass = lazy(() => import("./DialoguePass"))
 const CastNames = lazy(() => import("./CastNames"))
 const WordReview = lazy(() => import("./WordReview").then((m) => ({ default: m.WordReview })))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
+const GridPaste = lazy(() => import("./GridPaste"))
 const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
 const References = lazy(() => import("./References").then((m) => ({ default: m.References })))
 const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
@@ -221,6 +222,7 @@ type Dialog =
   | { kind: "knowledge"; blockId: string }
   | { kind: "wctLine"; blockId: string }
   | { kind: "paste"; sceneId: string; blockId: string }
+  | ({ kind: "gridPaste" } & import("./GridPaste").Scope)
   | "merge"
   | "shortcuts"
   | "discard"
@@ -298,6 +300,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applyWord,
     applyWorkbook,
     applyPaste,
+    applyGridPaste,
     applyOrder,
     applyMerge,
     error,
@@ -1228,6 +1231,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       workload={!compact && dialog === "wlTitle"}
       toggleWorkload={(visible) => setDialog(visible ? "wlTitle" : undefined)}
       workbook={(ids, selected) => afterSave({ kind: "workbook", ids, selected })}
+      pasteRows={(scope) => afterSave({ kind: "gridPaste", ...scope })}
       responses={(lineIds) => afterSave({ kind: "responses", lineIds })}
       lineHistory={lineHistory}
       record={prepare}
@@ -2687,6 +2691,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                 }),
               )
             }}
+          />
+        </Suspense>
+      )}
+      {typeof dialog === "object" && dialog.kind === "gridPaste" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <GridPaste
+            project={project}
+            scope={dialog}
+            close={close}
+            guard={pasteGuard}
+            apply={applyGridPaste}
           />
         </Suspense>
       )}

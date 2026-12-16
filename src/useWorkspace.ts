@@ -204,6 +204,8 @@ export function useWorkspace(
     { data, lineIds, overrideIds }: import("./wordReviewModel").Returned,
   ) => applyRevision("workbookApply", revision, { data, cells: lineIds, overrides: overrideIds })
   const applyPaste = (revision: number, data: PasteInsert) => applyRevision("pasteApply", revision, data)
+  const applyGridPaste: import("./GridPaste").ApplyGridPaste = (revision, data) =>
+    applyRevision("gridPasteApply", revision, data)
   const acceptSuggestion = (revision: number, data: Record<string, unknown>) =>
     applyRevision("reviewUpdate", revision, data)
 
@@ -234,6 +236,7 @@ export function useWorkspace(
       | "wordApply"
       | "workbookApply"
       | "pasteApply"
+      | "gridPasteApply"
       | "cutSave"
       | "cutInsertApply"
       | "rangeApply"
@@ -352,6 +355,7 @@ export function useWorkspace(
     applyWord,
     applyWorkbook,
     applyPaste,
+    applyGridPaste,
     acceptSuggestion,
     loadLatest,
     restoreText,

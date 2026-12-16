@@ -371,6 +371,7 @@
 !src/FindFilters.tsx
 !src/Glossary.tsx
 !src/Graph.tsx
+!src/GridPaste.tsx
 !src/GroupDialogs.tsx
 !src/History.tsx
 !src/IssueReport.tsx
@@ -585,6 +586,7 @@
 !src/floorModel.ts
 !src/graph.css
 !src/grid.ts
+!src/gridPaste.css
 !src/groupMap.ts
 !src/history.css
 !src/historyModel.ts
@@ -811,6 +813,7 @@
 !tests/floorModel.test.mjs
 !tests/fountainOutline.spec.ts
 !tests/grid.test.mjs
+!tests/gridPaste.spec.ts
 !tests/groupMap.test.mjs
 !tests/history.spec.ts
 !tests/history.test.mjs

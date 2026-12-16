@@ -98,6 +98,14 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `runtimePlay` | `project`, `options`, `path`, `locale` | Resolved scene, choices and runtime state |
 | `responseRehearse` | `id`, `revision`, `eventId`, `seed`, `steps` | Single-event history, last decision and variable values, or a blocking report |
 | `responseTrace` | `id`, `revision`, `trace` | Replay a JSON trace across events and return the inputs, per-call decisions and effects, and final values |
+| `responseTestList` | `id`, `revision` | Shared dialogue test summaries for the active project |
+| `responseTestSave` | `id`, `revision`, `name`, `trace` | Capture the saved source script's responses to the trace string |
+| `responseTestRun` | `id`, `revision`, `test`, optional `step` | Changed defaults and calls, or the expected and current readings for one zero-based step |
+| `responseTestRead` | `id`, `revision`, `testId`, `version` | Original trace and selected response IDs, including nulls for silence |
+| `responseTestRename` | `id`, `revision`, `test`, `name` | Update the name without replacing expectations |
+| `responseTestAccept` | `id`, `revision`, `testId`, `version` | Capture all expectations again using the original trace |
+| `responseTestDelete` | `id`, `revision`, `testId`, `version` | Delete one shared test |
+| `responseTestExport` | `id`, `revision`, `tests` | Portable test suite JSON in `content` |
 | `responseBuild` | `id`, `revision`, `options`, boolean `emit` | Response bank report and optional compiled JSON text |
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
@@ -1110,6 +1118,8 @@ Each event holds up to 500 variants, with a project limit of 10,000. A variant r
 
 All three commands require editor access to an active project and its exact saved revision. A stale revision returns `conflict`. These commands leave the project unchanged.
 
+- Dialogue tests use the current saved revision and require project editing access. A `test` is a pair of `testId` and `version` from the list. Export takes a nonempty array of distinct pairs. Operations reject a stale project revision or test version. A rename or acceptance increments the test version without writing a project revision. An unplayable recording returns an `issue` and cannot replace a baseline.
+- The stored source revision supplies the original text for single-step comparisons. The [portable suite](../runtime/README.md#checking-a-response-bank) stores observations and dialogue checksums and excludes source wording and authors. The workspace allows 100 tests and 50,000 calls per project, reserving 512 bytes of the 16 MiB suite limit for wrapping the entries.
 - `responseTrace` accepts the raw JSON string used by [the runtime CLI](../runtime/README.md#reactive-dialogue), up to 2 MiB. Use 1–10,000 calls, at most 100,000 candidate evaluations and nondecreasing timestamps no greater than 9,007,199,254,740,991 ms. Only referenced events must have valid linked dialogue. An override may address any variable used by a response rule in this project. Include the events defining those variables in the bank for standalone replay.
 - A successful run returns the parsed `trace`, `rows` in call order and final `values`. Each row contains the runtime `decision` and an `effects` map of assigned variable IDs to their values after playback. To reconstruct a step, apply the host's `values` first, then its row's `effects`. Malformed traces and invalid calls return an `issue` with a zero-based `step` when known. Structural errors also include a blocking `report`. The 16 MiB output budget applies to the entire response.
 

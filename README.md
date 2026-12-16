@@ -980,6 +980,20 @@ Open **Tools → Reactive dialogue → Event sequence** to run several events wi
 
 **Save trace** exports event keys, absolute times in milliseconds, the shuffle seed and explicit input values. Dialogue, decisions, initial values and rules stay in the project. Share a matching [response bank](#exporting-a-response-bank) separately to reproduce the run outside Plotema. A trace can reveal event names and story state. Review the file before sharing it.
 
+### Checking dialogue after a rewrite
+
+In **Event sequence**, rehearse the run you want to keep and choose **Save as test**. Give it a name that describes the expected behavior, such as *A late arrival gets a greeting only once*. The test captures the entire run, including silent calls, even if you have filtered the history or selected an earlier call.
+
+1. In **Tools → Reactive dialogue → Dialogue tests**, choose **Run test** or **Run all**. Each test starts a new session with its own recorded inputs and seed. **Run all** includes tests outside the current search and status filter. You can stop after the current test.
+2. Select **Changed** to review differences. The report separates changed defaults, event or response identity, the performed lines and variable assignments. A later input can overwrite an earlier effect without hiding its change. A wording edit alone can change a test even when the live **Event sequence → Changed** filter shows no change in selected responses.
+3. Select a changed call. Compare the expected reading with the current draft. The arrow beside a current line opens it in the script. **Inspect in sequence** opens that call with the current rules, candidate responses and rejected conditions. Use **Save as test** to keep an alternative run under a new name.
+4. **Cannot replay** identifies a broken recording, for example after an event key was renamed. **Save trace** still retrieves the original inputs. Repair the event in the project, or revise the input file, load it in **Event sequence** and save a separate test.
+5. Once you have checked every difference in a test, **Accept new result** replaces all its expectations for everyone on the project. It keeps the original inputs. A changed test or project must be refreshed before updating it.
+
+Tests belong to the workspace database, alongside saved story tests. They do not add script revisions or travel in an individual project file. A project can hold up to 100 dialogue tests and 50,000 calls within a 16 MiB suite. Use a workspace backup to carry the test library and the original script revisions together.
+
+For a build check, **Export suite** writes all test names, IDs, inputs, variable values and dialogue checksums. Review these details before sharing. Export a separate source-language bank with **All events**, then [run the suite against the bank](crates/runtime/README.md#checking-a-response-bank). The command reports differences without needing the workspace or its account information.
+
 ### Exporting a response bank
 
 Choose **Export responses**, then **Current event** or **All events** and one language. Fix empty events and any missing, omitted, blank or unassigned dialogue before export. **Require approved dialogue and translations** is on by default. Each source line must be **Final**, using the scene status when the line has no status of its own. **Fall back to source text** allows an absent or unapproved translation to use the source. It never waives source approval. Clearing the approval requirement permits draft wording.

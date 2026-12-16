@@ -172,11 +172,29 @@ The result contains the bank's `sha256`, ordered `decisions` and final `values`.
 
 A bank can contain 1,000 events and 10,000 variants, with up to 500 variants per event and 1–16 distinct line IDs per variant. Priorities range from 0 to 999 and cooldowns from 0 to 86,400,000 ms. The command accepts up to 10,000 calls and 100,000 candidate evaluations. The bank, trace and result each have a separate 16 MiB limit. A failed trace writes a JSON error to stderr and no decisions to stdout.
 
+### Checking a response bank
+
+Export a [dialogue test suite](../../README.md#checking-dialogue-after-a-rewrite) and a source-language response bank for the same project. The bank may come from a later revision. Run the following command in the build that produces the bank.
+
+```sh
+plotema-runtime responses bank.json --tests tests.json
+```
+
+Each test starts with its own seed and a fresh session. The JSON report on stdout includes the bank hash and revision, overall `passed`, and a `tests` array. Each result has its baseline revision and either a `comparison` or a `blocked` object. A missing event or invalid override blocks that recording and the other tests still run. Steps are zero-based. Add one for the call number shown in Plotema.
+
+- `initialChanged` compares defaults of variables referenced by rules on recorded events. Variables exclusive to unrelated events do not affect this comparison.
+- The flags in `changes` cover `selection` (event and response IDs, including silence), `dialogue` (ordered line IDs, speakers, display names and exact text) and `effects` (assigned variable IDs and their resulting values). Multiple flags may apply to the same step. Changes to unused alternatives or candidate rejection reasons alone do not fail a test.
+- Exit status is zero only when all tests pass. A changed or blocked test produces a complete JSON report and a nonzero exit status. A malformed suite, a different project ID or a translated bank results in a JSON error on stderr without a test report.
+
+Rust hosts can load the bytes with `responses::regression::Suite::from_json`, call `suite.run(&bank)` and inspect `report.passed`. The `plotema-response-tests-1` format supports 1–100 tests and at most 50,000 calls across a 16 MiB file. Each run retains the per-trace call and candidate limits. Test files include the recorded inputs and checksums of the performed dialogue. They omit the original dialogue text and author details.
+
 ## Command-line contract
 
 | Command or option | Behavior |
 | --- | --- |
 | `validate FILE` | Check the package and print its SHA-256, entry scene, locale list and counts. |
+| `responses FILE --trace EVENTS.json` | Replay a single sequence and print decisions and ending values. |
+| `responses FILE --tests SUITE.json` | Check a source-language bank and fail the build on changed or blocked tests. |
 | `play FILE` | Print the resulting scene and state as one JSON object. |
 | `--scene ID` | Start at another scene with defaults. Mutually exclusive with `--resume`. |
 | `--resume PATH` | Restore position, variables, flags and language from a save. |

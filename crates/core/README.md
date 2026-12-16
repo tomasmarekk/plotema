@@ -97,6 +97,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `runtimeBuild` | `project`, `options`, boolean `emit` | Delivery report and optional compiled JSON text |
 | `runtimePlay` | `project`, `options`, `path`, `locale` | Resolved scene, choices and runtime state |
 | `responseRehearse` | `id`, `revision`, `eventId`, `seed`, `steps` | Single-event history, last decision and variable values, or a blocking report |
+| `responseTrace` | `id`, `revision`, `trace` | Replay a JSON trace across events and return the inputs, per-call decisions and effects, and final values |
 | `responseBuild` | `id`, `revision`, `options`, boolean `emit` | Response bank report and optional compiled JSON text |
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
@@ -1107,7 +1108,10 @@ The optional project array `responses` holds up to 1,000 events. Each requires `
 
 Each event holds up to 500 variants, with a project limit of 10,000. A variant requires a project-wide unique variant `id`, ordered `lineIds` (1–16 distinct block IDs), integer `priority` (0–999), boolean `once` and `cooldownMs`. Both cooldowns use integer milliseconds from 0 to 86,400,000. Optional `logic` uses the same [typed conditions and effects](#variables-and-choice-rules) as a choice. A draft can retain an empty event or a broken line link for repair. Editable project exports and revisions keep the definitions. Reviewer snapshots and ordinary playable story builds omit them.
 
-Both commands require editor access to an active project and its exact saved revision. A stale revision returns `conflict`. Neither command changes the project.
+All three commands require editor access to an active project and its exact saved revision. A stale revision returns `conflict`. These commands leave the project unchanged.
+
+- `responseTrace` accepts the raw JSON string used by [the runtime CLI](../runtime/README.md#reactive-dialogue), up to 2 MiB. Use 1–10,000 calls, at most 100,000 candidate evaluations and nondecreasing timestamps no greater than 9,007,199,254,740,991 ms. Only referenced events must have valid linked dialogue. An override may address any variable used by a response rule in this project. Include the events defining those variables in the bank for standalone replay.
+- A successful run returns the parsed `trace`, `rows` in call order and final `values`. Each row contains the runtime `decision` and an `effects` map of assigned variable IDs to their values after playback. To reconstruct a step, apply the host's `values` first, then its row's `effects`. Malformed traces and invalid calls return an `issue` with a zero-based `step` when known. Structural errors also include a blocking `report`. The 16 MiB output budget applies to the entire response.
 
 - `responseRehearse` replays 1–200 steps for one event from initial values and a 32-bit unsigned `seed`. Each step supplies an absolute, nondecreasing `atMs` (0–17,280,000,000) and a `values` object mapping referenced variable IDs to integer overrides. Use `{}` to keep previous values. The result includes `history` entries with `atMs` and `selected` (variant ID or `null`), the final `decision` with candidate reasons, and `before` and `values` surrounding that decision's effects. Rehearsal uses source wording and allows drafts. Structural blockers return only `report`.
 - `responseBuild` takes the following complete options object. Select one or more distinct existing IDs. The compiler preserves project order and includes each referenced line once. Set `locale` to `""` for source text or to a language tag for a single localized bank.

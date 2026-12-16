@@ -964,7 +964,21 @@ Use **Tools → Reactive dialogue** for a situation that can happen repeatedly, 
 2. Add a special announcement for a late train. Give it a higher **Priority**, require an integer variable called Delay to be at least 10 and enable **Only once per session**. Keep the ordinary announcement available at priority 0. For a call and reply, arrange up to 16 lines in playback order. **One response per line** makes them independent alternatives.
 3. Choose **Rehearse**, set the delay to ten minutes and press **Fire event**. The late announcement wins. Fire again immediately to see the event cooldown, then set **Wait (seconds)** to 5 and fire again. The ordinary announcement now plays. **Why this response?** explains each decision. **Undo last event** lets you try a different input.
 
-Only the selected response applies its effects. Its own cooldown can leave other responses available. At equal priority, **First in list** follows the order you set, **Least used** favors responses played fewer times and **Shuffle without repeats** randomizes those ties. Rehearsal starts a fresh session for each event. Use one [runtime session](crates/runtime/README.md#reactive-dialogue) to share variables and a clock across events in the same bank. The host passes in any state from the playable story.
+Only the selected response applies its effects. Its own cooldown can leave other responses available. At equal priority, **First in list** follows the order you set, **Least used** favors responses played fewer times and **Shuffle without repeats** randomizes those ties. The quick rehearsal starts a fresh session for each event. The host passes in any state from the playable story.
+
+### Testing events together
+
+Open **Tools → Reactive dialogue → Event sequence** to run several events with one clock, one set of variables and a shared shuffle seed. **Continue in sequence** carries over the calls from a single-event rehearsal. A sequence starts at the initial values of the response bank. It uses the saved project's source dialogue, including drafts.
+
+1. Pick an event, enter a wait in seconds and choose **Fire event**. A zero wait calls the next event at the same instant. If a station announcement has a four-second cooldown, try firing it twice with a two-second wait.
+2. Set a variable before firing to simulate a value supplied by the game. The new value persists even when the call produces silence. The call inspector distinguishes **Incoming values** from the selected response's effects. Clear an override to inherit the previous value.
+3. Select an earlier call in **Session history**. Use **No response** to find silent calls. Search by event key, speaker or words in any line of the selected exchange. **Why this response?** explains how the rules, priority, previous use and remaining cooldown affected the decision. Select a candidate to inspect it in the response editor.
+4. **Edit call** lets you change the event, wait or input values. **Replay changes** reruns the entire sequence. Changing the wait shifts subsequent calls by the same amount. **Remove call** leaves all remaining timestamps unchanged. Changing the shuffle seed can affect every call. **Changed** shows calls that selected a different response ID or switched to or from silence compared with the preceding run. A wording edit alone keeps the same ID.
+5. **Undo** recovers the preceding sequence while the window is open. Return to the response editor to revise the rules, then reopen **Event sequence** to run the same inputs against the saved project. Save a trace before closing **Reactive dialogue**.
+
+**Load trace** accepts the [runtime JSON input format](crates/runtime/README.md#reactive-dialogue). Check the first failing call number if the recording references an unknown event, invalid variable value or unfinished event. A rejected import leaves the previous run available. The editor accepts up to 2 MiB of UTF-8 JSON and 10,000 calls, with a maximum of 100,000 candidate evaluations and a 16 MiB report. Shorten the trace if it exceeds these limits.
+
+**Save trace** exports event keys, absolute times in milliseconds, the shuffle seed and explicit input values. Dialogue, decisions, initial values and rules stay in the project. Share a matching [response bank](#exporting-a-response-bank) separately to reproduce the run outside Plotema. A trace can reveal event names and story state. Review the file before sharing it.
 
 ### Exporting a response bank
 

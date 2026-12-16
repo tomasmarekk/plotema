@@ -29,6 +29,8 @@
 !crates/core/src/bookmarks.rs
 !crates/core/src/breakdown.rs
 !crates/core/src/breakdown/anchors.rs
+!crates/core/src/breakdown/changes.rs
+!crates/core/src/breakdown/changes/export.rs
 !crates/core/src/breakdown/report.rs
 !crates/core/src/breakdown/suggest.rs
 !crates/core/src/calendar.rs

@@ -1,6 +1,7 @@
 //! Production elements are project data. Their occurrences survive rewrites,
 //! deletion and scene moves, so an editor can explicitly review or repair them.
 mod anchors;
+mod changes;
 mod report;
 mod suggest;
 

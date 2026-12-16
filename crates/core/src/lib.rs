@@ -397,6 +397,7 @@ impl Store {
                 Ok(json!(self.read(&request.id, request.revision)?))
             }
             "history" => self.history(&parse::<Reference>(payload)?.id),
+            "breakdownChanges" => self.breakdown_changes(payload),
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
             "viewList" | "viewSave" | "viewDelete" | "collectionList" | "collectionRead"
             | "castViewList" | "castViewSave" | "castViewDelete" | "collectionSave"

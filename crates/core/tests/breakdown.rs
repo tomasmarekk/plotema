@@ -508,6 +508,14 @@ fn actions_require_editor_access_on_an_active_project() {
     });
     let [owner, writer, reader] = &directory;
     let requests = [
+        (
+            "breakdownChanges",
+            json!({"id":"p","fromRevision":1,"toRevision":2}),
+        ),
+        (
+            "breakdownChanges",
+            json!({"id":"p","fromRevision":1,"toRevision":2,"export":{"format":"csv","rows":[0]}}),
+        ),
         ("breakdownCheck", json!({"project":sample()})),
         (
             "breakdownSuggest",
@@ -536,7 +544,9 @@ fn actions_require_editor_access_on_an_active_project() {
             "forbidden"
         );
     }
-    call(owner, "save", json!({"project":sample()})).unwrap();
+    let mut saved = call(owner, "save", json!({"project":sample()})).unwrap();
+    saved["breakdown"][0]["quantity"] = json!(3);
+    call(owner, "save", json!({"project":saved})).unwrap();
     let grant = |version, access| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
     call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
     for (action, body) in &requests {
@@ -549,7 +559,7 @@ fn actions_require_editor_access_on_an_active_project() {
             "forbidden"
         );
     }
-    call(owner, "archive", json!({"id":"p","revision":1})).unwrap();
+    call(owner, "archive", json!({"id":"p","revision":2})).unwrap();
     for (action, body) in &requests {
         assert_eq!(
             call(owner, action, body.clone()).unwrap_err().code(),
@@ -726,4 +736,168 @@ fn large_tag_set_resolves_in_one_pass_and_reference_tags_are_bounded() {
             .code(),
         "invalid"
     );
+}
+
+fn compare(db: &mut Store, from: i64, to: i64) -> Value {
+    db.call(
+        "breakdownChanges",
+        json!({"id":"p","fromRevision":from,"toRevision":to}),
+    )
+    .unwrap()
+}
+
+fn save(db: &mut Store, p: &Value) -> Value {
+    db.call("save", json!({"project":p})).unwrap()
+}
+
+#[test]
+fn production_changes_track_the_actual_scene_across_reorders_moves_omissions_and_deletions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut first = sample();
+    first["scenes"][1]["productionNumber"] = json!("2A");
+    let mut p = save(&mut db, &first);
+    p["scenes"].as_array_mut().unwrap().reverse();
+    p["scenes"][0]["notes"] = json!("Other scene notes");
+    p["breakdown"].as_array_mut().unwrap().reverse();
+    p = save(&mut db, &p);
+    assert_eq!(compare(&mut db, 1, 2)["rows"], json!([]));
+    let line = p["scenes"][1]["blocks"].as_array_mut().unwrap().remove(0);
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().push(line);
+    p = save(&mut db, &p);
+    let moved = compare(&mut db, 1, 3);
+    let rows = moved["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["sceneId"], "cabin");
+    assert_eq!(rows[0]["kind"], "added");
+    assert_eq!(rows[0]["after"]["tags"][0]["paragraph"], 2);
+    assert_eq!(rows[1]["sceneId"], "port");
+    assert_eq!(rows[1]["kind"], "removed");
+    p["scenes"][0]["omitted"] = json!(true);
+    p = save(&mut db, &p);
+    let omitted = compare(&mut db, 3, 4);
+    for r in omitted["rows"].as_array().unwrap() {
+        assert_eq!(r["kind"], "removed");
+        assert_eq!(r["fields"], json!(["omitted"]));
+        assert!(r["after"].is_null());
+    }
+    p["scenes"][0]["omitted"] = json!(false);
+    p = save(&mut db, &p);
+    assert_eq!(
+        compare(&mut db, 4, 5)["rows"][0]["fields"],
+        json!(["resumed"])
+    );
+    assert_eq!(compare(&mut db, 3, 5)["rows"], json!([]));
+    p["scenes"].as_array_mut().unwrap().remove(0);
+    save(&mut db, &p);
+    let deleted = compare(&mut db, 1, 6);
+    assert_eq!(deleted["rows"][0]["after"]["review"], 1);
+    assert_eq!(deleted["rows"][0]["after"]["tags"][0]["state"], "missing");
+    assert_eq!(deleted["rows"][1]["fields"], json!(["deletedScene"]));
+}
+
+#[test]
+fn production_changes_preserve_a_lower_quantity_and_report_assignment_and_passage_details() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    p["breakdown"].as_array_mut().unwrap().push(
+        json!({"id":"room","elementId":"cord","quantity":5,"notes":"","anchor":{"sceneId":"port"}}),
+    );
+    p = save(&mut db, &p);
+    p["breakdown"][0]["quantity"] = json!(4);
+    p = save(&mut db, &p);
+    let delta = compare(&mut db, 1, 2);
+    let row = &delta["rows"][0];
+    assert_eq!(row["fields"], json!(["quantity"]));
+    assert_eq!(row["before"]["peak"], 5);
+    assert_eq!(row["after"]["peak"], 5);
+    assert_eq!(row["after"]["tags"][1]["quantity"], 4);
+    p["world"]["entries"][0]["name"] = json!("Mooring");
+    p["elements"][0]["owner"] = json!("Props crew");
+    p["elements"][0]["status"] = json!("ready");
+    p["elements"][0]["category"] = json!("Deck");
+    p["elements"][0]["name"] = json!("Green rope");
+    p["scenes"][0]["productionNumber"] = json!("12A");
+    p["scenes"][0]["heading"] = json!("EXT. DOCK");
+    p["scenes"][0]["blocks"][0]["text"] = json!("New words");
+    p["breakdown"][0]["notes"] = json!("Changed tag note");
+    p = save(&mut db, &p);
+    let result = compare(&mut db, 2, 3);
+    assert_eq!(result["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        result["rows"][0]["fields"],
+        json!([
+            "number", "scene", "name", "category", "owner", "status", "entry", "passage", "notes"
+        ])
+    );
+    assert_eq!(result["rows"][0]["after"]["review"], 1);
+    assert_eq!(result["before"]["elements"]["cord"]["owner"], "Crew A");
+    assert_eq!(result["after"]["elements"]["cord"]["entry"], "Mooring");
+    assert_eq!(result["after"]["scenes"]["port"]["productionNumber"], "12A");
+    assert!(!result.to_string().contains("New words"));
+    assert!(!result.to_string().contains("Changed tag note"));
+    assert!(!result.to_string().contains("Key light"));
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), p);
+}
+
+#[test]
+fn production_reports_use_only_ordered_rows_from_a_valid_pair_and_exclude_private_fields() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = save(&mut db, &sample());
+    p["elements"][0]["owner"] = json!("=PrivateFormula");
+    p["elements"][0]["name"] = json!("<i>Rope</i>");
+    p["scenes"][0]["blocks"][0]["text"] = json!("Other words");
+    p["breakdown"][1]["quantity"] = json!(6);
+    save(&mut db, &p);
+    let request = json!({"id":"p","fromRevision":1,"toRevision":2});
+    for format in ["csv", "sheets"] {
+        let mut input = request.clone();
+        input["export"] = json!({"format":format,"rows":[0]});
+        let r = db.call("breakdownChanges", input).unwrap();
+        assert_eq!(r["count"], 1);
+        let content = r["content"].as_str().unwrap();
+        for private in [
+            "Hidden scene note",
+            "Production note",
+            "Hand knot",
+            "Other words",
+            "a ROPE",
+            "Private lore",
+            "Key light",
+            "CABIN",
+        ] {
+            assert!(!content.contains(private), "{private}");
+        }
+        if format == "csv" {
+            assert!(content.contains("\t=PrivateFormula"));
+            assert!(content.contains("t1:1:2:changed"));
+            assert_eq!(content.lines().count(), 2);
+        } else {
+            assert!(content.contains("&lt;i&gt;Rope&lt;/i&gt;"));
+            assert!(!content.contains("<i>"));
+            assert!(content.contains("Tags to check · 1"));
+        }
+    }
+    for rows in [
+        json!([]),
+        json!([1, 0]),
+        json!([0, 0]),
+        json!([2]),
+        json!([-1]),
+    ] {
+        let mut input = request.clone();
+        input["export"] = json!({"format":"csv","rows":rows});
+        assert!(db.call("breakdownChanges", input).is_err());
+    }
+    for (from, to) in [(0, 2), (1, 1), (2, 1), (1, 3)] {
+        assert!(
+            db.call(
+                "breakdownChanges",
+                json!({"id":"p","fromRevision":from,"toRevision":to})
+            )
+            .is_err()
+        );
+    }
+    let mut extra = request;
+    extra["project"] = p;
+    assert!(db.call("breakdownChanges", extra).is_err());
 }

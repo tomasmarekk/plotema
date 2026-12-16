@@ -291,6 +291,27 @@ pub(super) fn visiting(db: &Connection, id: &str, scene: &str) -> Result<Vec<Str
     Ok(names)
 }
 
+// Count only recorded decisions, including repeated trips through a loop.
+// Visiting the destination on another branch is unaffected.
+pub(super) fn crossings(db: &Connection, id: &str, incoming: &HashSet<&str>) -> Result<Value> {
+    let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY test_id"))?;
+    let mut cursor = statement.query([id])?;
+    let mut hits = Vec::new();
+    while let Some(record) = cursor.next()? {
+        let case = row(record)?;
+        let mut counts = std::collections::BTreeMap::new();
+        for choice in &case.entry.baseline.route().path {
+            if incoming.contains(choice.as_str()) {
+                *counts.entry(choice).or_insert(0usize) += 1;
+            }
+        }
+        if !counts.is_empty() {
+            hits.push(json!({"id":case.entry.test_id,"name":case.entry.name,"version":case.version,"counts":counts}));
+        }
+    }
+    Ok(Value::Array(hits))
+}
+
 fn list(db: &Connection, id: &str) -> Result<Value> {
     let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY rowid DESC"))?;
     let mut cursor = statement.query([id])?;

@@ -150,6 +150,7 @@
 !crates/core/src/runtime/catalog.rs
 !crates/core/src/runtime/journal.rs
 !crates/core/src/runtime/responses.rs
+!crates/core/src/scene_insert.rs
 !crates/core/src/scene_split.rs
 !crates/core/src/screenplay.rs
 !crates/core/src/script_range.rs
@@ -243,6 +244,7 @@
 !crates/core/tests/review_suggestions.rs
 !crates/core/tests/reviews.rs
 !crates/core/tests/runtime.rs
+!crates/core/tests/scene_insert.rs
 !crates/core/tests/screenplay.rs
 !crates/core/tests/script_range.rs
 !crates/core/tests/search.rs

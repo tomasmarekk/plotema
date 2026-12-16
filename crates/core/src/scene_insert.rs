@@ -1,0 +1,266 @@
+//! Insert one scene on one or more existing paths. Placement in the screenplay
+//! and traversal in the story are independent. Never rebuild a writer's choice.
+use crate::{
+    Caller,
+    Error::{Conflict, Invalid},
+    Result, Store,
+    model::{
+        Block, Choice, Kind, MAX_LINES, MAX_SCENES, OutlineItem, Project, Scene, Status, check_name,
+    },
+    storage::Commit,
+    story_tests,
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Request {
+    id: String,
+    revision: i64,
+    choice_id: String,
+    target_id: String,
+    insert: Option<Draft>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Draft {
+    stamp: String,
+    choices: Vec<String>,
+    before_target: bool,
+    title: String,
+    production_number: Option<String>,
+    heading: String,
+    text: String,
+    speaker: Option<String>,
+    beat_id: Option<String>,
+}
+
+fn place(items: &mut Vec<OutlineItem>, anchor: &str, before: bool, scenes: &[Scene]) -> bool {
+    for (index, item) in items.iter_mut().enumerate() {
+        match item {
+            OutlineItem::Scene { id } if id == anchor => {
+                let at = index + usize::from(!before);
+                items.splice(
+                    at..at,
+                    scenes
+                        .iter()
+                        .map(|s| OutlineItem::Scene { id: s.id.clone() }),
+                );
+                return true;
+            }
+            OutlineItem::Group { children, .. } => {
+                if place(children, anchor, before, scenes) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+impl Project {
+    // Shared with screenplay paste. Keep the outline and flat scene order
+    // in lockstep even when the anchor is the first leaf of a nested group.
+    pub(crate) fn insert_scenes(
+        &mut self,
+        index: usize,
+        before: bool,
+        mut scenes: Vec<Scene>,
+    ) -> Result<()> {
+        let anchor = self.scenes.get(index).ok_or(Invalid("Unknown scene"))?;
+        for scene in &mut scenes {
+            check_name(&scene.title)?;
+            scene.section = anchor.section.clone();
+        }
+        if let Some(tree) = &mut self.outline
+            && !place(tree, &anchor.id, before, &scenes)
+        {
+            return Err(Invalid("Destination missing from outline"));
+        }
+        let at = index + usize::from(!before);
+        if at == 0 && self.start_scene_id.is_none() {
+            self.start_scene_id = Some(anchor.id.clone());
+        }
+        self.scenes.splice(at..at, scenes);
+        Ok(())
+    }
+}
+
+fn new_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
+    let id = new_id();
+    let mut synopsis = String::new();
+    let mut storyline_ids = None;
+    if let Some(beat) = draft.beat_id {
+        let mut found = false;
+        for story in p.storylines.iter_mut().flatten() {
+            if let Some(b) = story
+                .beats
+                .iter_mut()
+                .find(|b| b.id == beat && b.scene_id.is_none())
+            {
+                synopsis = b.description.clone();
+                b.scene_id = Some(id.clone());
+                storyline_ids = Some(vec![story.id.clone()]);
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Err(Invalid("Expected an unplaced beat"));
+        }
+    }
+    let speaker = draft.speaker.unwrap_or_default();
+    if draft.heading.contains(char::is_control)
+        || draft.heading.len() > 1024
+        || draft.text.len() > 65536
+        || draft
+            .text
+            .contains(|c: char| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err(Invalid("Invalid scene heading or opening paragraph"));
+    }
+    let opening = Block {
+        id: new_id(),
+        kind: if speaker.is_empty() {
+            Kind::Action
+        } else {
+            Kind::Dialogue
+        },
+        speaker,
+        text: draft.text,
+        emphasis: Vec::new(),
+        page_break_before: false,
+        dual_with: None,
+        timing: None,
+        meta: None,
+    };
+    let onward = Choice {
+        id: new_id(),
+        target,
+        label: String::new(),
+        effect: String::new(),
+        condition: String::new(),
+        once: false,
+        prior: None,
+        logic: None,
+        translations: None,
+    };
+    Ok(Scene {
+        id,
+        title: draft.title.trim().to_owned(),
+        production_number: draft.production_number,
+        omitted: false,
+        page_break_before: false,
+        section: None,
+        heading: draft.heading.trim().to_owned(),
+        synopsis,
+        notes: String::new(),
+        status: Status::Draft,
+        blocks: vec![opening],
+        choices: vec![onward],
+        storyline_ids,
+        shots: Vec::new(),
+        cast_ids: None,
+        location_id: None,
+        floor_id: None,
+        asset_ids: None,
+        pin: None,
+    })
+}
+
+impl Store {
+    pub(super) fn scene_insert(
+        &self,
+        request: Request,
+        apply: bool,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let Request {
+            id,
+            revision,
+            choice_id,
+            target_id,
+            insert,
+        } = request;
+        if apply != insert.is_some() {
+            return Err(Invalid("Review the insertion before saving"));
+        }
+        let mut project = self.range_head(&id, revision)?;
+        if project.scenes.len() >= MAX_SCENES
+            || project
+                .scenes
+                .iter()
+                .map(|s| s.choices.len() + s.blocks.len())
+                .sum::<usize>()
+                + 2
+                > MAX_LINES
+        {
+            return Err(Invalid("Not enough room for a new scene"));
+        }
+        let mut source = None;
+        let mut incoming = HashSet::new();
+        for (index, scene) in project.scenes.iter().enumerate() {
+            for c in &scene.choices {
+                if c.target == target_id {
+                    incoming.insert(c.id.as_str());
+                    if c.id == choice_id {
+                        source = Some(index)
+                    }
+                }
+            }
+        }
+        let source = source.ok_or(Invalid("Unknown choice or destination"))?;
+        let tests = story_tests::crossings(&self.0, &id, &incoming)?;
+        // Tests can change without incrementing the script revision.
+        let stamp = STANDARD.encode(Sha256::digest(
+            serde_json::to_vec(&(&id, revision, &choice_id, &target_id, &tests))
+                .map_err(|_| Invalid("Cannot encode route changes"))?,
+        ));
+        let Some(mut draft) = insert else {
+            return Ok(json!({"stamp":stamp,"tests":tests}));
+        };
+        if draft.stamp != stamp {
+            return Err(Conflict);
+        }
+        let selected = std::mem::take(&mut draft.choices);
+        let choices = selected.iter().map(String::as_str).collect::<HashSet<_>>();
+        if !choices.contains(choice_id.as_str())
+            || choices.len() != selected.len()
+            || !choices.is_subset(&incoming)
+        {
+            return Err(Invalid(
+                "Select distinct choices leading to this destination",
+            ));
+        }
+        let before = draft.before_target;
+        let anchor = if before {
+            project
+                .scenes
+                .iter()
+                .position(|s| s.id == target_id)
+                .ok_or(Invalid("Unknown destination"))?
+        } else {
+            source
+        };
+        let scene = create(&mut project, target_id, draft)?;
+        for choice in project.scenes.iter_mut().flat_map(|s| &mut s.choices) {
+            if choices.contains(choice.id.as_str()) {
+                choice.target.clone_from(&scene.id);
+            }
+        }
+        project.insert_scenes(anchor, before, vec![scene])?;
+        project.validate()?;
+        self.write(project, Commit::Save, caller)
+    }
+}

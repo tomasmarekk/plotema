@@ -9,7 +9,7 @@ use crate::{
     Error::Invalid,
     Result, Store,
     merge::approvals::invalidate_words,
-    model::{Block, Kind, OutlineItem, Project, Scene, Status, check_name},
+    model::{Block, Kind, Project, Scene, Status},
     parse,
     screenplay::valid_number,
     storage::Commit,
@@ -163,7 +163,7 @@ impl Store {
         let mut affected = Vec::new();
         if !incoming.scenes.is_empty() {
             match mode {
-                Mode::Scenes => add_scenes(&mut project, index, incoming.scenes)?,
+                Mode::Scenes => project.insert_scenes(index, false, incoming.scenes)?,
                 Mode::Blocks if !headed && script.lines > 0 && !project.scenes[index].omitted => {
                     let blocks = incoming.scenes.remove(0).blocks;
                     if let Some(id) = add_blocks(&mut project.scenes[index], blocks, &request)? {
@@ -222,44 +222,6 @@ fn check_numbers(project: &Project, incoming: &mut [Scene], strip: bool, issues:
     if stripped {
         issues.warn("stripped");
     }
-}
-
-fn insert_outline(items: &mut Vec<OutlineItem>, after: &str, scenes: &[Scene]) -> bool {
-    for (index, item) in items.iter_mut().enumerate() {
-        match item {
-            OutlineItem::Scene { id } if id == after => {
-                items.splice(
-                    index + 1..index + 1,
-                    scenes
-                        .iter()
-                        .map(|s| OutlineItem::Scene { id: s.id.clone() }),
-                );
-                return true;
-            }
-            OutlineItem::Group { children, .. } => {
-                if insert_outline(children, after, scenes) {
-                    return true;
-                }
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-fn add_scenes(project: &mut Project, index: usize, mut scenes: Vec<Scene>) -> Result<()> {
-    let after = &project.scenes[index];
-    for scene in &mut scenes {
-        check_name(&scene.title)?;
-        scene.section = after.section.clone();
-    }
-    if let Some(items) = &mut project.outline
-        && !insert_outline(items, &after.id, &scenes)
-    {
-        return Err(Invalid("Destination missing from outline"));
-    }
-    project.scenes.splice(index + 1..index + 1, scenes);
-    Ok(())
 }
 
 fn direction(block: Option<&Block>) -> &str {

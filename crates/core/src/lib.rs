@@ -47,6 +47,7 @@ mod response_model;
 mod review_copy;
 mod reviews;
 mod runtime;
+mod scene_insert;
 mod scene_split;
 mod screenplay;
 mod script_range;
@@ -282,6 +283,7 @@ impl Store {
             | "castMergeApply"
             | "castNameApply"
             | "dialoguePassApply"
+            | "sceneInsertApply"
             | "rangeApply"
             | "cutSave"
             | "cutUpdate"
@@ -368,6 +370,9 @@ impl Store {
             }
             "dialoguePassPreview" | "dialoguePassApply" | "dialoguePatterns" => {
                 self.dialogue_pass(action, payload, caller)
+            }
+            "sceneInsertPreview" | "sceneInsertApply" => {
+                self.scene_insert(parse(payload)?, action == "sceneInsertApply", caller)
             }
             "sceneSplitPreview" => self.scene_split_preview(parse(payload)?),
             "rangePreview" | "rangeApply" => {

@@ -118,6 +118,11 @@
   border-left: 2px solid color-mix(in srgb, var(--accent-line) 50%, transparent);
   color: var(--secondary-text);
 }
+.note-message .note-loc {
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  color: var(--muted);
+}
 .note-loc {
   font-size: 12px;
   line-height: 1.55;

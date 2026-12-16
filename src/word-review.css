@@ -631,3 +631,98 @@
 .wr-dialog .wr-pager .tool {
   flex: none;
 }
+.wn-action > span {
+  flex: 1 1 270px;
+  line-height: 1.55;
+}
+.wr-dialog .wn-action .button {
+  color: var(--foreground);
+}
+.light .wr-dialog.modal__dialog {
+  --wr-ok: color-mix(in srgb, var(--success) 45%, var(--foreground));
+  --wr-warn: color-mix(in srgb, var(--warning) 46%, var(--foreground));
+  --wr-muted: color-mix(in srgb, var(--foreground) 34%, var(--muted));
+}
+.wn-detail .wr-version mark {
+  background: color-mix(in srgb, var(--accent-line) 20%, transparent);
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--accent-line) 70%, transparent);
+}
+.wn-detail .wr-version p {
+  font-family: var(--script);
+  font-size: 16px;
+}
+.wn-detail .wn-messages,
+.wn-detail .wn-quote {
+  color: var(--foreground);
+}
+.wn-messages .wr-bar b {
+  font-weight: 620;
+}
+.wn-detail,
+.wn-quote,
+.wn-confirm,
+.wn-messages .wr-bar b {
+  overflow-wrap: anywhere;
+}
+.wn-messages > div {
+  padding: 2px 4px 16px;
+}
+.wn-messages > div + div {
+  margin-left: 14px;
+  padding-left: 17px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-line) 55%, transparent);
+}
+.wn-messages > div:last-child {
+  padding-bottom: 2px;
+}
+.wn-messages .wr-bar {
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.wn-messages .wr-bar span {
+  color: var(--wr-muted);
+  font-size: 11px;
+}
+.wn-messages p,
+.wn-quote {
+  white-space: pre-wrap;
+  user-select: text;
+  line-height: 1.65;
+  font-size: 14px;
+  margin-top: 5px;
+}
+.wn-quote {
+  border-left: 2px solid var(--wr-warn);
+  padding-left: 12px;
+}
+.wn-confirm > div:first-child {
+  flex: 1 1 min(100%, 320px);
+  line-height: 1.6;
+}
+.wn-confirm .text-field {
+  flex: 1 1 210px;
+  max-width: 320px;
+  min-width: 0;
+}
+.wn-confirm strong {
+  font-weight: 550;
+  color: var(--foreground);
+}
+.wn-confirm .input {
+  height: 32px;
+  font-size: 13px;
+}
+.wn-detail .wr-version .wr-bar span {
+  overflow-wrap: anywhere;
+}
+.wn-detail .wr-toggle {
+  padding-top: 12px;
+  border-top: var(--hair);
+}
+.wn-detail .wr-toggle .pg-clip {
+  text-overflow: clip;
+}
+.wr-list .wr-row small svg {
+  width: 13px;
+  height: 13px;
+}

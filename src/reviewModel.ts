@@ -22,6 +22,7 @@ export type ReviewEvent = {
   action:
     "create" | "reply" | "resolve" | "reopen" | "assign" | "prioritize" | "reattach" | "accept" | "decline"
   author: string
+  wordAuthor?: string
   authorId?: string | null
   createdAt: number
   body: string
@@ -232,6 +233,7 @@ export function reviewIndex(project: Project, threads: Thread[]): ReviewItem[] {
 export const reviewScopes = [
   "all",
   "sgSuggestions",
+  "wnTitle",
   "noteHere",
   "noteMine",
   "notePriority",
@@ -260,6 +262,9 @@ export function matchingNotes(
     const { anchor, priority, assignee, events, resolved } = thread
     if (filter.status !== "all" && resolved !== (filter.status === "noteResolved")) return false
     switch (filter.scope) {
+      case "wnTitle":
+        if (events[0]?.wordAuthor === undefined) return false
+        break
       case "sgSuggestions":
         if (!thread.suggestion) return false
         break
@@ -298,7 +303,9 @@ export function matchingNotes(
         "#" + thread.id,
       ].some((s) => s && lower(s).includes(q)) ||
       events.some((e) =>
-        [e.body, e.author, e.authorId, e.previousAnchor?.text].some((s) => s && lower(s).includes(q)),
+        [e.body, e.author, e.authorId, e.wordAuthor, e.previousAnchor?.text].some(
+          (s) => s && lower(s).includes(q),
+        ),
       )
     )
   })

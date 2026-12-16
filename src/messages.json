@@ -34441,6 +34441,193 @@
       "ja": "カーソルを中央に表示",
       "ko": "커서를 화면 중앙에 표시"
     },
+    "wnTitle": {
+      "en": "Word comments",
+      "cs": "Komentáře z Wordu",
+      "de": "Word-Kommentare",
+      "es": "Comentarios de Word",
+      "fr": "Commentaires Word",
+      "pt-BR": "Comentários do Word",
+      "zh-CN": "Word 批注",
+      "ja": "Word のコメント",
+      "ko": "Word 메모"
+    },
+    "wnImport": {
+      "en": "Import comments",
+      "cs": "Importovat komentáře",
+      "de": "Kommentare importieren",
+      "es": "Importar comentarios",
+      "fr": "Importer les commentaires",
+      "pt-BR": "Importar comentários",
+      "zh-CN": "导入批注",
+      "ja": "コメントを取り込む",
+      "ko": "메모 가져오기"
+    },
+    "wnSelect": {
+      "en": "Select ready comments",
+      "cs": "Vybrat připravené komentáře",
+      "de": "Bereite Kommentare auswählen",
+      "es": "Seleccionar comentarios listos",
+      "fr": "Sélectionner les commentaires prêts",
+      "pt-BR": "Selecionar comentários prontos",
+      "zh-CN": "选择可导入的批注",
+      "ja": "取り込み可能なコメントを選択",
+      "ko": "가져올 수 있는 메모 선택"
+    },
+    "wnSearch": {
+      "en": "Find author, comment or quote",
+      "cs": "Hledat autora, komentář nebo citaci",
+      "de": "Autor, Kommentar oder Zitat suchen",
+      "es": "Buscar autor, comentario o cita",
+      "fr": "Rechercher auteur, commentaire ou citation",
+      "pt-BR": "Buscar autor, comentário ou citação",
+      "zh-CN": "查找作者、批注或引文",
+      "ja": "作成者、コメント、引用を検索",
+      "ko": "작성자, 메모 또는 인용문 검색"
+    },
+    "wnWhole": {
+      "en": "Whole paragraph",
+      "cs": "Celý odstavec",
+      "de": "Ganzer Absatz",
+      "es": "Párrafo completo",
+      "fr": "Paragraphe entier",
+      "pt-BR": "Parágrafo inteiro",
+      "zh-CN": "整段",
+      "ja": "段落全体",
+      "ko": "전체 문단"
+    },
+    "wnInclude": {
+      "en": "Include this discussion",
+      "cs": "Zahrnout tuto diskusi",
+      "de": "Diese Diskussion übernehmen",
+      "es": "Incluir esta conversación",
+      "fr": "Inclure cette discussion",
+      "pt-BR": "Incluir esta conversa",
+      "zh-CN": "包括此讨论",
+      "ja": "このスレッドを含める",
+      "ko": "이 대화 포함"
+    },
+    "wnCheck": {
+      "en": "I checked the passage. Include this discussion.",
+      "cs": "Pasáž jsem zkontroloval(a). Zahrnout diskusi.",
+      "de": "Textstelle geprüft. Diskussion übernehmen.",
+      "es": "He revisado el pasaje. Incluir la conversación.",
+      "fr": "Passage vérifié. Inclure cette discussion.",
+      "pt-BR": "Revisei o trecho. Incluir esta conversa.",
+      "zh-CN": "已核对段落，加入此讨论。",
+      "ja": "該当箇所を確認し、このスレッドを含めます。",
+      "ko": "구절을 확인했습니다. 이 대화를 포함합니다."
+    },
+    "wnHint": {
+      "en": "Choose discussions to add to Comments. The script will stay unchanged.",
+      "cs": "Vyberte diskuse, které chcete přidat do komentářů. Scénář zůstane beze změny.",
+      "de": "Diskussionen für Kommentare auswählen. Das Skript bleibt unverändert.",
+      "es": "Elige las conversaciones que se añadirán a Comentarios. El guion no cambiará.",
+      "fr": "Choisissez les discussions à ajouter aux commentaires. Le scénario restera intact.",
+      "pt-BR": "Escolha conversas para adicionar aos comentários. O roteiro não será alterado.",
+      "zh-CN": "选择要添加到评论的讨论。剧本内容不会更改。",
+      "ja": "コメントに追加するスレッドを選びます。脚本は変更されません。",
+      "ko": "댓글에 추가할 대화를 선택하세요. 대본은 변경되지 않습니다."
+    },
+    "wnShare": {
+      "en": "Everyone with project access can read these messages and the names supplied by Word. Those names are unverified.",
+      "cs": "Zprávy a neověřená jména z Wordu uvidí každý, kdo má přístup k projektu.",
+      "de": "Alle mit Projektzugriff können die Nachrichten und die unbestätigten Namen aus Word lesen.",
+      "es": "Todas las personas con acceso al proyecto podrán leer los mensajes y los nombres sin verificar de Word.",
+      "fr": "Toute personne ayant accès au projet verra les messages et les noms non vérifiés fournis par Word.",
+      "pt-BR": "Todos com acesso ao projeto poderão ler as mensagens e os nomes não verificados do Word.",
+      "zh-CN": "有权访问项目的所有人都能查看这些消息和 Word 提供的未经验证的姓名。",
+      "ja": "プロジェクトにアクセスできる全員がメッセージと Word の未確認の作成者名を閲覧できます。",
+      "ko": "프로젝트에 접근할 수 있는 모든 사람이 메시지와 Word에 기재된 미확인 이름을 볼 수 있습니다."
+    },
+    "wnBy": {
+      "en": "Name in Word",
+      "cs": "Jméno ve Wordu",
+      "de": "Name in Word",
+      "es": "Nombre en Word",
+      "fr": "Nom dans Word",
+      "pt-BR": "Nome no Word",
+      "zh-CN": "Word 中的姓名",
+      "ja": "Word での名前",
+      "ko": "Word에 표시된 이름"
+    },
+    "wnAnonymous": {
+      "en": "Name unavailable",
+      "cs": "Jméno není k dispozici",
+      "de": "Name unbekannt",
+      "es": "Nombre desconocido",
+      "fr": "Nom inconnu",
+      "pt-BR": "Nome indisponível",
+      "zh-CN": "无姓名",
+      "ja": "名前なし",
+      "ko": "이름 없음"
+    },
+    "wnMismatch": {
+      "en": "The quote is missing or appears more than once in the current paragraph.",
+      "cs": "Citace v aktuálním odstavci chybí nebo je v něm vícekrát.",
+      "de": "Das Zitat fehlt im aktuellen Absatz oder kommt mehrfach vor.",
+      "es": "La cita falta o aparece más de una vez en el párrafo actual.",
+      "fr": "La citation est absente ou répétée dans le paragraphe actuel.",
+      "pt-BR": "A citação não aparece ou se repete no parágrafo atual.",
+      "zh-CN": "当前段落中找不到引文，或引文多次出现。",
+      "ja": "現在の段落に引用がないか、複数存在します。",
+      "ko": "현재 문단에 인용문이 없거나 여러 번 나타납니다."
+    },
+    "wnMissing": {
+      "en": "No single active paragraph could be linked. Check the original file.",
+      "cs": "Nelze přiřadit jediný aktivní odstavec. Zkontrolujte původní soubor.",
+      "de": "Keinem eindeutigen aktiven Absatz zuzuordnen. Originaldatei prüfen.",
+      "es": "No se identificó un único párrafo activo. Revisa el archivo original.",
+      "fr": "Aucun paragraphe actif unique n’a pu être identifié. Vérifiez le fichier d’origine.",
+      "pt-BR": "Não foi possível vincular a um único parágrafo ativo. Confira o arquivo original.",
+      "zh-CN": "无法关联到单个有效段落。请检查原文件。",
+      "ja": "有効な段落を特定できません。元のファイルをご確認ください。",
+      "ko": "활성 문단 하나에 연결할 수 없습니다. 원본 파일을 확인하세요."
+    },
+    "wnUnsupported": {
+      "en": "This discussion contains unsupported or empty messages. Review it in Word.",
+      "cs": "Diskuse obsahuje nepodporované nebo prázdné zprávy. Zkontrolujte ji ve Wordu.",
+      "de": "Die Diskussion enthält leere oder nicht unterstützte Nachrichten. In Word prüfen.",
+      "es": "Hay mensajes vacíos o no compatibles. Revisa la conversación en Word.",
+      "fr": "Cette discussion contient des messages vides ou non pris en charge. Consultez-la dans Word.",
+      "pt-BR": "Há mensagens vazias ou incompatíveis. Confira a conversa no Word.",
+      "zh-CN": "讨论含有空白或不支持的消息。请在 Word 中查看。",
+      "ja": "空または未対応のメッセージがあります。Word で確認してください。",
+      "ko": "비어 있거나 지원되지 않는 메시지가 있습니다. Word에서 확인하세요."
+    },
+    "wnClosed": {
+      "en": "Resolved in Word. Imports as resolved.",
+      "cs": "Ve Wordu vyřešeno. Převezme se jako vyřešené.",
+      "de": "In Word erledigt. Wird als erledigt importiert.",
+      "es": "Resuelta en Word. Se importará como resuelta.",
+      "fr": "Résolue dans Word. Sera importée comme résolue.",
+      "pt-BR": "Resolvida no Word. Será importada como resolvida.",
+      "zh-CN": "已在 Word 中解决。将以已解决状态导入。",
+      "ja": "Word で解決済みのため、解決済みとして取り込まれます。",
+      "ko": "Word에서 해결된 대화입니다. 해결된 상태로 가져옵니다."
+    },
+    "wnExisting": {
+      "en": "Already imported. Later replies in this file stay in Word.",
+      "cs": "Již importováno. Pozdější odpovědi v souboru zůstanou ve Wordu.",
+      "de": "Bereits importiert. Spätere Antworten in dieser Datei bleiben in Word.",
+      "es": "Ya se importó. Las respuestas posteriores del archivo quedan en Word.",
+      "fr": "Déjà importée. Les réponses ultérieures du fichier restent dans Word.",
+      "pt-BR": "Já importada. Respostas posteriores no arquivo ficam no Word.",
+      "zh-CN": "已导入。文件中后续的回复将保留在 Word 中。",
+      "ja": "取り込み済みです。ファイル内の新たな返信は Word に残ります。",
+      "ko": "이미 가져왔습니다. 파일에 추가된 답글은 Word에 남습니다."
+    },
+    "wnBad": {
+      "en": "Could not read the comments. Check the Word file or try a smaller review copy.",
+      "cs": "Komentáře nelze načíst. Zkontrolujte dokument nebo zkuste menší kopii.",
+      "de": "Kommentare nicht lesbar. Word-Datei prüfen oder kleinere Kopie verwenden.",
+      "es": "No se pueden leer los comentarios. Comprueba el archivo o prueba con una copia más pequeña.",
+      "fr": "Lecture des commentaires impossible. Vérifiez le fichier Word ou essayez une copie plus petite.",
+      "pt-BR": "Não foi possível ler os comentários. Verifique o arquivo ou use uma cópia menor.",
+      "zh-CN": "无法读取批注。请检查 Word 文件或尝试较小的副本。",
+      "ja": "コメントを読み取れません。Word ファイルを確認するか、小さいコピーをお試しください。",
+      "ko": "메모를 읽을 수 없습니다. Word 파일을 확인하거나 더 작은 사본을 사용하세요."
+    },
     "wrTitle": {
       "en": "Word review",
       "cs": "Revize ve Wordu",
@@ -34574,15 +34761,15 @@
       "ko": "기존 문단 안의 문구를 수정하세요. 제목, 책갈피, 문단 나누기는 그대로 두세요. DOCX로 저장한 뒤 작가에게 돌려보내세요."
     },
     "wrImportHelp": {
-      "en": "Choose a review copy originally exported from this project. The preview uses the final wording of tracked changes. Comments, formatting and structural edits stay in Word.",
-      "cs": "Vyberte kopii k revizi původně exportovanou z tohoto projektu. Náhled zobrazí výsledné znění po zapracování sledovaných změn. Komentáře, formátování a změny struktury zůstanou ve Wordu.",
-      "de": "Wählen Sie eine Prüfkopie aus diesem Projekt. Die Vorschau zeigt den Wortlaut mit allen nachverfolgten Änderungen. Kommentare, Formatierung und Strukturänderungen bleiben in Word.",
-      "es": "Elige una copia para revisión exportada de este proyecto. La vista previa muestra el texto final con los cambios registrados. Los comentarios, el formato y los cambios de estructura se quedan en Word.",
-      "fr": "Choisissez une copie de relecture exportée depuis ce projet. L’aperçu affiche le texte final avec les modifications suivies. Les commentaires, la mise en forme et les changements de structure restent dans Word.",
-      "pt-BR": "Escolha uma cópia para revisão exportada deste projeto. A prévia mostra a redação final com as alterações controladas. Comentários, formatação e mudanças na estrutura ficam no Word.",
-      "zh-CN": "请选择最初从此项目导出的审阅副本。预览显示应用所有修订后的最终文本。批注、格式和结构修改仅保留在 Word 中。",
-      "ja": "このプロジェクトから書き出した校閲用コピーを選択してください。プレビューでは変更履歴を反映した最終の文面を表示します。コメント、書式、構成の変更は Word にのみ残ります。",
-      "ko": "이 프로젝트에서 내보낸 검토용 사본을 선택하세요. 미리보기에는 추적된 변경 사항이 반영된 최종 문구가 표시됩니다. 메모, 서식, 구조 변경은 Word에만 남습니다."
+      "en": "Choose a review copy exported from this project. Compare the final wording of tracked changes and review Word comments separately.",
+      "cs": "Vyberte kopii exportovanou z tohoto projektu. Porovnejte výsledné znění sledovaných změn a samostatně projděte komentáře z Wordu.",
+      "de": "Wählen Sie eine Prüfkopie aus diesem Projekt. Vergleichen Sie den endgültigen Wortlaut der Änderungen und prüfen Sie die Word-Kommentare separat.",
+      "es": "Elige una copia exportada desde este proyecto. Compara el texto final de los cambios registrados y revisa los comentarios de Word por separado.",
+      "fr": "Choisissez une copie exportée depuis ce projet. Comparez le texte après révisions et examinez séparément les commentaires Word.",
+      "pt-BR": "Escolha uma cópia exportada deste projeto. Compare o texto final das alterações controladas e revise os comentários do Word separadamente.",
+      "zh-CN": "选择从此项目导出的审阅副本。比较应用修订后的最终文本，并单独审阅 Word 批注。",
+      "ja": "このプロジェクトから書き出したコピーを選択し、変更履歴を反映した文面と Word のコメントを別々に確認します。",
+      "ko": "이 프로젝트에서 내보낸 검토용 사본을 선택하세요. 변경 내용을 반영한 최종 문구와 Word 메모를 따로 검토할 수 있습니다."
     },
     "wrPick": {
       "en": "Returned Word document",
@@ -34849,15 +35036,15 @@
       "ko": "문서 맥락 변경"
     },
     "wrComment": {
-      "en": "This file contains Word comments. Read them in Word.",
-      "cs": "Soubor obsahuje komentáře. Přečtěte si je ve Wordu.",
-      "de": "Die Datei enthält Word-Kommentare. Lesen Sie diese in Word.",
-      "es": "El archivo contiene comentarios de Word. Léelos en Word.",
-      "fr": "Ce fichier contient des commentaires Word. Consultez-les dans Word.",
-      "pt-BR": "Este arquivo contém comentários do Word. Leia-os no Word.",
-      "zh-CN": "此文件含有 Word 批注。请在 Word 中查看。",
-      "ja": "このファイルには Word のコメントがあります。Word で確認してください。",
-      "ko": "이 파일에 Word 메모가 있습니다. Word에서 확인하세요."
+      "en": "Review Word comments",
+      "cs": "Zkontrolovat komentáře z Wordu",
+      "de": "Word-Kommentare prüfen",
+      "es": "Revisar comentarios de Word",
+      "fr": "Examiner les commentaires Word",
+      "pt-BR": "Revisar comentários do Word",
+      "zh-CN": "审阅 Word 批注",
+      "ja": "Word のコメントを確認",
+      "ko": "Word 메모 검토"
     },
     "wrNoChanges": {
       "en": "No wording differences found.",

@@ -516,6 +516,8 @@
 !src/VoiceUpdates.tsx
 !src/WaveIntake.tsx
 !src/Windowed.tsx
+!src/WordList.tsx
+!src/WordNotes.tsx
 !src/WordReview.tsx
 !src/WorkbookScope.tsx
 !src/WorkloadDesk.tsx

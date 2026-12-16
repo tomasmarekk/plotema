@@ -893,6 +893,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           ""
         node.focus({ preventScroll: true })
         node.setSelectionRange(displayOffset(raw, target.start ?? 0), displayOffset(raw, target.end ?? 0))
+        // Keep the slug intact when centering an early line would cut it in half.
+        const pane = node.closest<HTMLElement>(".page-scroll")
+        const slug = node.closest(".manuscript")?.querySelector(".slug")
+        if (pane && slug) {
+          const heading = slug.getBoundingClientRect()
+          const frame = pane.getBoundingClientRect()
+          if (heading.top < frame.top && heading.bottom > frame.top) {
+            const shift = frame.top - heading.top + 12
+            if (node.getBoundingClientRect().bottom + shift <= frame.bottom - 12) pane.scrollTop -= shift
+          }
+        }
       }
     })
   }
@@ -2686,6 +2697,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       {(dialog === "wrTitle" || (typeof dialog === "object" && dialog.kind === "workbook")) && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <WordReview
+            reviews={reviews}
             project={project}
             index={index}
             workbook={dialog === "wrTitle" ? undefined : dialog}

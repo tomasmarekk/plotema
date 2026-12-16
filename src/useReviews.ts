@@ -202,6 +202,20 @@ export function useReviews({
     const target = items.find((r) => r.thread.id === threadId)?.jump
     if (target) navigate(target)
   }
+  function importedThread(threadId: number) {
+    if (draft) return
+    const thread = threads.find((item) => item.id === threadId)
+    if (!thread || thread.events[0]?.wordAuthor === undefined) return
+    return () => {
+      // Opening the panel from the import preview can precede its index.
+      const target = reviewIndex(project, [thread])[0].jump
+      report(null)
+      search({ status: thread.resolved ? "noteResolved" : "noteOpen", scope: "wnTitle", query: "" })
+      select(threadId)
+      reveal?.()
+      if (target) navigate(target)
+    }
+  }
   async function savedAnchor(anchor: Anchor, proposal = false) {
     const stored = flush ? await flush() : project
     const actual = snapshot(stored, anchorInput(anchor))
@@ -313,6 +327,7 @@ export function useReviews({
     visible,
     selected,
     view,
+    importedThread,
     current,
     results,
     filter,

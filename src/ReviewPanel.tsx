@@ -319,8 +319,16 @@ function Inbox({ reviews: r }: Props) {
                 onPress={() => r.view(thread.id)}
               >
                 <div className="row note-by">
-                  <strong className="ellipsis">{first.author}</strong>
-                  {first.authorId && <small className="ellipsis">@{first.authorId}</small>}
+                  {first.wordAuthor !== undefined ? (
+                    <strong className="ellipsis">
+                      Word · <bdi>{first.wordAuthor || t("wnAnonymous")}</bdi>
+                    </strong>
+                  ) : (
+                    <>
+                      <strong className="ellipsis">{first.author}</strong>
+                      {first.authorId && <small className="ellipsis">@{first.authorId}</small>}
+                    </>
+                  )}
                   <span className="spacer" />
                   <When date={last.createdAt} />
                 </div>
@@ -368,6 +376,11 @@ function EventRow({ event: e }: { event: ReviewEvent }) {
     return (
       <div className="note-message">
         <Byline event={e} />
+        {e.wordAuthor !== undefined && (
+          <div className="note-loc">
+            {t("wnBy")} · <bdi>{e.wordAuthor || t("wnAnonymous")}</bdi>
+          </div>
+        )}
         {e.body && <p>{e.body}</p>}
       </div>
     )

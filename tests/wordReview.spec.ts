@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import { readFile } from "node:fs/promises"
-import { editPart } from "./officeCopy"
+import { addPart, editPart } from "./officeCopy"
 import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
 import { button, test, users } from "./accountServer"
 
@@ -298,4 +298,127 @@ test("changing direction in Plotema shows both values and requires confirmation 
   await expect(detail(form).getByRole("checkbox")).not.toBeChecked()
   await expect(form.getByRole("button", { name: /Review selection/ })).toBeDisabled()
   expect(await current()).toEqual(changed)
+})
+
+function annotated(file: Buffer) {
+  const copy = returned(file, (xml) =>
+    xml
+      .replace(
+        "Our train is late.",
+        'Our </w:t></w:r><w:commentRangeStart w:id="4"/><w:r><w:t>train</w:t></w:r><w:commentRangeEnd w:id="4"/><w:r><w:commentReference w:id="4"/><w:t> is late.',
+      )
+      .replace("The doors close.", 'The doors slam shut.</w:t><w:commentReference w:id="7"/><w:t>')
+      .replace("The guard nods.", 'The guard nods.</w:t><w:commentReference w:id="11"/><w:t>'),
+  )
+  const content =
+    '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">' +
+    '<w:comment w:id="4" w:author="Director"><w:p w14:paraId="00000001"><w:r><w:t>Which departure?</w:t></w:r></w:p></w:comment>' +
+    '<w:comment w:id="5" w:author="Morgan"><w:p w14:paraId="00000002"><w:r><w:t>The overnight express.</w:t></w:r></w:p></w:comment>' +
+    '<w:comment w:id="7" w:author="Producer"><w:p w14:paraId="00000003"><w:r><w:t>Time the sound.</w:t></w:r></w:p></w:comment>' +
+    '<w:comment w:id="11" w:author="Writer"><w:p w14:paraId="00000004"><w:r><w:t>Check the uniform.</w:t></w:r></w:p></w:comment></w:comments>'
+  const replies =
+    '<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"><w15:commentEx w15:paraId="00000002" w15:paraIdParent="00000001"/></w15:commentsEx>'
+  return addPart(addPart(copy, "word/comments.xml", content), "word/commentsExtended.xml", replies)
+}
+
+test("import chosen Word threads with their quotes while keeping pending wording edits separate", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { file, current, saved } = await exportCopy(page)
+  const form = await compare(page, annotated(file))
+  await button(form, "Select ready edits").click()
+  await button(form, "Review Word comments").click()
+  await expect(form.locator(".wr-row")).toHaveCount(3)
+  await expect(detail(form).locator("mark")).toHaveText("train")
+  await expect(detail(form)).toContainText("The overnight express.")
+  const field = form.getByRole("textbox", { name: "Find author, comment or quote" })
+  await field.fill("Morgan")
+  await expect(form.locator(".wr-row")).toHaveCount(1)
+  await button(form, "Select ready comments").click()
+  await field.clear()
+  const question = row(form, "Which departure?")
+  await question.click()
+  await question.press("ArrowDown")
+  const timing = row(form, "Time the sound.")
+  await expect(timing).toBeFocused()
+  await expect(timing).toContainText("Needs review")
+  await expect(detail(form)).toContainText("The doors slam shut.")
+  await expect(detail(form)).toContainText("The doors close.")
+  await expect(detail(form).getByRole("checkbox")).not.toBeChecked()
+  await detail(form).getByRole("checkbox").press("Space")
+  await page.setViewportSize({ width: 390, height: 812 })
+  await form.getByRole("button", { name: /Review selection .*2/ }).click()
+  await expect(form.locator(".wr-row")).toHaveCount(2)
+  await expect(form).not.toContainText("Check the uniform.")
+  await expect(form.locator(".wn-confirm")).toContainText("Alex Martin")
+  expect(await form.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+  await form.getByRole("button", { name: /Import comments .*2/ }).click()
+  await expect(form.locator(".wr-success")).toContainText("Imported")
+  expect(await current()).toEqual(saved)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await button(form, "Compare wording").click()
+  await expect(detail(form).getByRole("checkbox")).toBeChecked()
+  await button(form, "Review Word comments").click()
+  await expect(row(form, "Which departure?")).toContainText("Imported")
+  await expect(row(form, "Time the sound.")).toContainText("Imported")
+  await button(form, "Compare wording").click()
+  await apply(form)
+  expect((await current()).revision).toBe(saved.revision + 1)
+  await button(page, "Comments").click()
+  const panel = page.locator(".review-panel")
+  await button(panel, "Filter").click()
+  await page.getByRole("menuitem", { name: "Word comments" }).click()
+  await expect(panel.locator(".note-card")).toHaveCount(2)
+  await panel.getByLabel("Search comments or authors").fill("Morgan")
+  await expect(panel.locator(".note-card")).toHaveCount(1)
+  await panel.locator(".note-card").click()
+  await expect(panel.locator(".note-message")).toHaveCount(2)
+  await expect(panel.locator(".note-message").last()).toContainText("Name in Word · Morgan")
+  await expect(panel.locator(".note-message").last()).toContainText("@alex")
+  await expect(line(page, "arrival")).toHaveValue("Our train is late.")
+})
+
+test("recheck the saved paragraph before attaching Word notes", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { file, saved, current } = await exportCopy(page)
+  const form = await compare(page, annotated(file))
+  await button(form, "Review Word comments").click()
+  await detail(form).getByRole("checkbox").press("Space")
+  await form.getByRole("button", { name: /Review selection/ }).click()
+  saved.scenes[1].blocks[0].text = "The train? Which train?"
+  const newer = await request(page, "save", { project: saved })
+  await form.getByRole("button", { name: /Import comments/ }).click()
+  await expect(form.getByRole("alert")).toBeVisible()
+  await button(form, "Load latest and compare").click()
+  await button(form, "Review Word comments").click()
+  await expect(detail(form)).toContainText("more than once")
+  await expect(detail(form).getByRole("checkbox")).toHaveCount(0)
+  await button(form, "Close").click()
+  await button(page, "Comments").click()
+  await expect(page.locator(".note-card")).toHaveCount(0)
+  expect(await current()).toEqual(newer)
+})
+
+test("open the imported thread directly on the selected passage", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { file, saved, current } = await exportCopy(page)
+  const form = await compare(page, annotated(file))
+  await button(form, "Review Word comments").click()
+  await detail(form).getByRole("checkbox").press("Space")
+  await form.getByRole("button", { name: /Review selection/ }).click()
+  await form.getByRole("button", { name: /Import comments/ }).click()
+  await button(form, "Comments · #1").click()
+  await expect(form).toHaveCount(0)
+  await expect(page.locator(".note-message")).toHaveCount(2)
+  const speech = line(page, "arrival")
+  await expect(speech).toBeFocused()
+  expect(
+    await speech.evaluate((el) => {
+      const box = el as HTMLTextAreaElement
+      return box.value.slice(box.selectionStart, box.selectionEnd)
+    }),
+  ).toBe("train")
+  expect(await current()).toEqual(saved)
 })

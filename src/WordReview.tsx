@@ -13,6 +13,7 @@ import {
   FilePenLine,
   FileSpreadsheet,
   FileUp,
+  MessageSquare,
   Search,
   X,
 } from "lucide-react"
@@ -21,9 +22,11 @@ import { WorkbookScope } from "./WorkbookScope"
 import { useT, failure, type Key } from "./i18n"
 import { fileBase64 } from "./media"
 import { wordChanges } from "./mergeModel"
-import type { Project, Kind } from "./model"
+import type { Project } from "./model"
+import type { Reviews } from "./useReviews"
+import { WordNotes, type WordNote } from "./WordNotes"
+import { WordContext, WordList } from "./WordList"
 import { Icon, Menu, Picker, Popup, SelectionMark } from "./ui"
-import { Windowed } from "./Windowed"
 import {
   addReady,
   filters,
@@ -44,6 +47,7 @@ import {
 import "./word-review.css"
 
 type Props = {
+  reviews: Reviews
   project: Project
   index: number
   workbook?: WorkbookBatch
@@ -140,20 +144,7 @@ function Detail({
           {t(cell ? "xrConflict" : documentChanged ? "wrDocumentContext" : "wrOriginalHelp")}
         </p>
       )}
-      {!!row.context?.length && (
-        <dl className="wr-context">
-          {row.context.map(([key, before, after]) => (
-            <div key={key}>
-              <dt>{t(key === "kind" ? "type" : key)}</dt>
-              <dd>
-                <span aria-label={t("wrSource")}>{(key === "kind" ? t(before as Kind) : before) || "—"}</span>
-                <ArrowRight />
-                <span aria-label={t("wrCurrent")}>{(key === "kind" ? t(after as Kind) : after) || "—"}</span>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {!!row.context?.length && <WordContext changes={row.context} />}
       <Wording text={row.original} against={row.proposed ?? row.original} label="wrSource" meta={original} />
       {current != null && (current !== row.original || original !== active) && (
         <Wording text={current} against={row.proposed ?? current} label="wrCurrent" meta={active} />
@@ -190,9 +181,10 @@ type CompareProps = {
   chosen: Set<string>
   setChosen: (ids: Set<string>) => void
   back: () => void
+  comments: () => void
   save: (data: Returned) => void
 }
-function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: CompareProps) {
+function Compare({ project, file, busy, stale, chosen, setChosen, back, save, comments }: CompareProps) {
   const t = useT()
   const { preview } = file
   const stats = preview.workbook
@@ -219,27 +211,6 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
     visible.findIndex((r) => r.id === focus),
   )
   const row = visible[at]
-  const list = useRef<HTMLElement>(null)
-  const moveFocus = useRef(false)
-  useLayoutEffect(() => {
-    const pane = list.current
-    const active = pane?.querySelector<HTMLElement>('.wr-row[aria-current="true"]')
-    if (!pane || !active) return
-    if (moveFocus.current) active.focus({ preventScroll: true })
-    moveFocus.current = false
-    active.scrollIntoView({ block: "nearest" })
-    // When the list moves above the detail pane, keep the same edit in view
-    // without pulling the document away from the reader's scroll position.
-    const resize = new ResizeObserver(() => {
-      const bounds = pane.getBoundingClientRect()
-      const item = active.getBoundingClientRect()
-      const top = pane.querySelector(".play-pages")?.getBoundingClientRect().bottom ?? bounds.top
-      if (item.top < top) pane.scrollTop += item.top - top
-      else if (item.bottom > bounds.bottom) pane.scrollTop += item.bottom - bounds.bottom
-    })
-    resize.observe(pane)
-    return () => resize.disconnect()
-  }, [row?.id, confirm])
   const count = selected.lineIds.length
   const toggle = (value: boolean) => {
     const next = new Set(chosen)
@@ -250,8 +221,7 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
     }
     setChosen(next)
   }
-  const warning =
-    preview.unlinked || preview.other || preview.comments || (stats && stats.total > stats.returned)
+  const warning = preview.unlinked || preview.other || (stats && stats.total > stats.returned)
   const labels: Record<Filter, string> = {
     all: t("all"),
     wrReady: t("wrReady"),
@@ -284,6 +254,15 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
               {t(stats ? "csvUnchanged" : "wrUnchanged")} <strong>{preview.unchanged}</strong>
             </span>
           </div>
+          {preview.comments && !confirm && (
+            <div className="wr-bar wn-action">
+              <Button size="sm" variant="secondary" isDisabled={busy || stale} onPress={comments}>
+                <MessageSquare />
+                {t("wrComment")} <ArrowRight />
+              </Button>
+              <span>{t("wnHint")}</span>
+            </div>
+          )}
           {Boolean(warning) && (
             <div className="wr-bar wr-warn" role="status">
               <CircleAlert />
@@ -303,7 +282,6 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
                   {t("wrUnlinked")} · {preview.unlinked}
                 </span>
               )}
-              {preview.comments && <span>{t("wrComment")}</span>}
             </div>
           )}
         </div>
@@ -377,9 +355,10 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
                   size="sm"
                   variant="secondary"
                   isDisabled={!visible.some((r) => r.state === "ready" && !chosen.has(r.id))}
-                  onPress={() => {
+                  onPress={(event) => {
                     // This control becomes disabled immediately after the batch.
-                    list.current
+                    event.target
+                      .closest(".wr-dialog")
                       ?.querySelector<HTMLElement>('.wr-row[aria-current="true"]')
                       ?.focus({ preventScroll: true })
                     setChosen(addReady(chosen, visible))
@@ -394,60 +373,33 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
             )}
             {row ? (
               <div className="wr-work">
-                <section
-                  className="wr-list"
-                  ref={list}
-                  aria-label={t("wrCompare")}
-                  onKeyDown={(event) => {
-                    if (!(event.target instanceof Element) || !event.target.closest(".wr-row")) return
-                    const dir = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0
-                    if (!dir) return
-                    event.preventDefault()
-                    if (visible[at + dir]) {
-                      moveFocus.current = true
-                      show(visible[at + dir].id)
-                    }
-                  }}
-                >
-                  <Windowed
-                    items={visible}
-                    size={32}
-                    label={t("wrCompare")}
-                    cursor={{ index: at, select: (first) => show(first.id) }}
-                  >
-                    {(item) => (
-                      <Button
-                        variant="ghost"
-                        key={item.id}
-                        className="wr-row"
-                        excludeFromTabOrder={row.id !== item.id}
-                        aria-current={row.id === item.id ? "true" : undefined}
-                        onPress={() => show(item.id)}
-                      >
-                        <span className="wr-row-title">
-                          {chosen.has(item.id) && <Check aria-label={t("wrIncluded")} />}
-                          <b>{item.name || t(item.kind)}</b>
-                          <span>
-                            {item.cell ? (
-                              <>
-                                {t(item.cell.invalid === "reference" ? "siRow" : item.cell.field)} ·{" "}
-                                {item.cell.address}
-                              </>
-                            ) : (
-                              <>
-                                {item.title} · {item.position}
-                              </>
-                            )}
-                          </span>
+                <WordList visible={visible} at={at} confirm={confirm} show={show} label={t("wrCompare")}>
+                  {(item) => (
+                    <>
+                      {" "}
+                      <span className="wr-row-title">
+                        {chosen.has(item.id) && <Check aria-label={t("wrIncluded")} />}
+                        <b>{item.name || t(item.kind)}</b>
+                        <span>
+                          {item.cell ? (
+                            <>
+                              {t(item.cell.invalid === "reference" ? "siRow" : item.cell.field)} ·{" "}
+                              {item.cell.address}
+                            </>
+                          ) : (
+                            <>
+                              {item.title} · {item.position}
+                            </>
+                          )}
                         </span>
-                        <span className="wr-excerpt" dir="auto">
-                          {item.proposed || item.original || item.cell?.lineId}
-                        </span>
-                        <small data-state={item.state}>{t(states[item.state])}</small>
-                      </Button>
-                    )}
-                  </Windowed>
-                </section>
+                      </span>
+                      <span className="wr-excerpt" dir="auto">
+                        {item.proposed || item.original || item.cell?.lineId}
+                      </span>
+                      <small data-state={item.state}>{t(states[item.state])}</small>
+                    </>
+                  )}
+                </WordList>
                 <div className="wr-pane">
                   <div className="wr-bar wr-pager">
                     <b>
@@ -519,7 +471,7 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save }: 
   )
 }
 
-export function WordReview({ project, index, close, apply, done, reload, workbook }: Props) {
+export function WordReview({ reviews, project, index, close, apply, done, reload, workbook }: Props) {
   const t = useT()
   const [incoming, tab] = useState(false)
   const [mode, scope] = useState(workbook?.ids ? "batch" : "all")
@@ -536,6 +488,8 @@ export function WordReview({ project, index, close, apply, done, reload, workboo
   const [to, end] = useState(String(project.scenes.length))
   const [busy, work] = useState(false)
   const [chosen, setChosen] = useState(new Set<string>())
+  const [notes, setNotes] = useState<WordNote[]>()
+  const [picks, setPicks] = useState(new Set<number>())
   const [outdated, setOutdated] = useState(false)
   const [leave, ask] = useState<"close" | "back">()
   const pending = useRef(false)
@@ -557,7 +511,7 @@ export function WordReview({ project, index, close, apply, done, reload, workboo
   const stale = outdated || (!!current && current.revision !== revision)
   function leaveReview(reason: "close" | "back", discard = false) {
     if (pending.current) return
-    if (chosen.size && !discard) {
+    if (!discard && (picks.size || (chosen.size && (!notes || reason === "close")))) {
       ask(reason)
       return
     }
@@ -566,6 +520,12 @@ export function WordReview({ project, index, close, apply, done, reload, workboo
       return
     }
     ask(undefined)
+    if (notes) {
+      setNotes(undefined)
+      setPicks(new Set())
+      warn("")
+      return
+    }
     setChosen(new Set())
     compare(undefined)
     pick(undefined)
@@ -582,6 +542,8 @@ export function WordReview({ project, index, close, apply, done, reload, workboo
       async () => {
         const latest = await reload()
         setChosen(new Set())
+        setNotes(undefined)
+        setPicks(new Set())
         setOutdated(false)
         if (current) {
           const preview = await call<Preview>(readAction, { id, revision: latest, data: current.data })
@@ -649,7 +611,7 @@ export function WordReview({ project, index, close, apply, done, reload, workboo
           <Modal.Dialog aria-label={title} className={"wr-dialog" + (current ? " wr-wide" : "")}>
             <Modal.Header>
               {workbook ? <FileSpreadsheet /> : <FilePenLine />}
-              <Modal.Heading>{title}</Modal.Heading>
+              <Modal.Heading>{notes ? t("wnTitle") : title}</Modal.Heading>
               <span className="wr-project" title={project.title}>
                 {project.title}
               </span>
@@ -676,9 +638,58 @@ export function WordReview({ project, index, close, apply, done, reload, workboo
                 {error}
               </p>
             )}
-            {current ? (
+            {current && notes ? (
+              <WordNotes
+                project={project}
+                reviews={reviews}
+                rows={notes}
+                closeToThread={chosen.size ? undefined : close}
+                name={current.name}
+                chosen={picks}
+                setChosen={setPicks}
+                busy={busy}
+                stale={stale}
+                documentChanged={!!(current.preview.unlinked || current.preview.other)}
+                back={() => leaveReview("back")}
+                save={(complete) =>
+                  void run(async () => {
+                    const result = await call<{ threads: [number, number][] }>("wordNotesImport", {
+                      id,
+                      revision: current.revision,
+                      data: current.data,
+                      commentIds: [...picks],
+                      confirmIds: notes
+                        .filter((n) => n.state === "check" && picks.has(n.id))
+                        .map((n) => n.id),
+                      ...(!reviews.user ? { author: reviews.author.trim() } : {}),
+                    })
+                    const imported = new Map(result.threads)
+                    setNotes(
+                      notes.map((n) =>
+                        imported.has(n.id) ? { ...n, state: "imported", threadId: imported.get(n.id)! } : n,
+                      ),
+                    )
+                    setPicks(new Set())
+                    complete(result.threads.length)
+                    await reviews.refresh()
+                  }, "wnBad")
+                }
+              />
+            ) : current ? (
               <Compare
                 key={current.revision}
+                comments={() =>
+                  void run(async () => {
+                    const result = await call<WordNote[]>("wordNotesPreview", {
+                      id,
+                      revision: current.revision,
+                      data: current.data,
+                    })
+                    if (!result.length) throw { code: "invalid" }
+                    setNotes(result)
+                    if (result.some((n) => n.threadId)) await reviews.refresh()
+                  }, "wnBad")
+                }
                 project={project}
                 file={current}
                 stale={stale}

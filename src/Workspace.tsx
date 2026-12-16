@@ -289,6 +289,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     saveCut,
     insertCut,
     applyRange,
+    applySplit,
     applyCast,
     applyCopy,
     applyWorld,
@@ -1783,6 +1784,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                           typewriter={settings.prefs.typewriter}
                           {...scriptProps}
                           cuts={{ named: !!managed, save: saveCut, open: showCuts }}
+                          applySplit={applySplit}
                           {...{ command, undo, canUndo, canRedo, focused, flush, applyRange, passageFocus }}
                         />
                       </ReviewContext.Provider>

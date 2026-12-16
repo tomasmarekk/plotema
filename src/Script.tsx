@@ -4,6 +4,7 @@ import { usePassage, type PassageFocus } from "./usePassage"
 import { selectRange, type ApplyRange } from "./passageModel"
 import { Windowed } from "./Windowed"
 import { ScriptRows } from "./ScriptRows"
+import { SceneSplit } from "./SplitDialog"
 import { useScriptEmphasis, EmphasisTools } from "./ScriptEmphasis"
 import { clip } from "./emphasis"
 import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
@@ -76,14 +77,13 @@ import { speakerAfter } from "./speakerModel"
 import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
 import { AssetPicker } from "./Assets"
 import { useT } from "./i18n"
-import { pathToScene, sceneLimit, sceneStart, validTitle } from "./outline"
-import { Icon, Menu, StatusIcon, WritingArea, Popup, Field } from "./ui"
+import { pathToScene, sceneLimit, sceneStart } from "./outline"
+import { Icon, Menu, StatusIcon, WritingArea, Popup } from "./ui"
 import {
   canSplitAfter,
   makeBlock,
   number,
   sceneLabel,
-  splitScene,
   type Character,
   type Scene,
   type Kind,
@@ -168,6 +168,7 @@ export function Script({
   focused,
   flush,
   applyRange,
+  applySplit,
   passageFocus,
   writing,
   typewriter,
@@ -180,6 +181,7 @@ export function Script({
 }: ScriptProps & {
   flush: () => Promise<Project>
   applyRange: ApplyRange
+  applySplit: (base: Project, draft: Project) => Promise<Project>
   passageFocus: PassageFocus
   writing: string
   typewriter: Preferences["typewriter"]
@@ -255,8 +257,7 @@ export function Script({
     picker?.sceneId === scene.id
       ? blocks.findIndex((b) => b.id === picker.blockId && b.kind === "dialogue")
       : -1
-  const [cut, split] = useState(""),
-    [title, name] = useState("")
+  const [cut, split] = useState("")
   const path = useScenePath(project, scene)
   const sceneNumber = t("scene") + " " + sceneLabel(scene, index)
   const current = blocks.find((b) => b.id === active) ?? blocks[0]
@@ -646,7 +647,7 @@ export function Script({
                     id: "split",
                     label: t("splitScene"),
                     icon: <GitFork />,
-                    disabled: project.scenes.length >= sceneLimit || !canSplitAfter(blocks, i),
+                    disabled: project.scenes.length >= sceneLimit || !canSplitAfter(blocks, i, dual.layout),
                   },
                   { id: "up", label: t("up"), disabled: i === 0, icon: <ArrowUp /> },
                   {
@@ -676,10 +677,8 @@ export function Script({
                   else if (id === "pageBreak")
                     patch(b.id, { pageBreakBefore: b.pageBreakBefore ? undefined : true })
                   else if (id === "comment") reviews?.start(selectedBlock(scene.id, b.id, b.text))
-                  else if (id === "split") {
-                    name("")
-                    split(b.id)
-                  } else if (id === "add") insert(i, "action")
+                  else if (id === "split") split(b.id)
+                  else if (id === "add") insert(i, "action")
                   else passage.move(id === "up" ? -1 : 1, selectRange(blocks, i), b.text.length)
                 }}
               >
@@ -794,19 +793,7 @@ export function Script({
           </Popup>
         )}
         {cut && (
-          <Popup
-            title={t("splitScene")}
-            button={t("create")}
-            close={() => split("")}
-            disabled={!validTitle(title) || project.scenes.length >= sceneLimit}
-            submit={() => {
-              change(splitScene(project, scene.id, cut, title))
-              split("")
-            }}
-          >
-            <p>{t("splitHint")}</p>
-            <Field required focus label={t("title")} value={title} change={name} />
-          </Popup>
+          <SceneSplit {...{ project, scene, flush, applySplit }} after={cut} close={() => split("")} />
         )}
         {!scene.choices.length && <small>{t("end")}</small>}
       </>

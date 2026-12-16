@@ -472,6 +472,7 @@
 !src/SidesBuilder.tsx
 !src/SidesProof.tsx
 !src/SpeakerPicker.tsx
+!src/SplitDialog.tsx
 !src/StoryPacing.tsx
 !src/StoryTestDesk.tsx
 !src/Storyboard.tsx
@@ -683,6 +684,7 @@
 !src/rule-editor.css
 !src/runtimeStrings.css
 !src/runtimeText.ts
+!src/scene-split.css
 !src/sceneSplit.ts
 !src/sceneTiming.css
 !src/screenplaySetup.css
@@ -899,6 +901,7 @@
 !tests/scale.spec.ts
 !tests/sceneCards.spec.ts
 !tests/sceneCards.test.mjs
+!tests/sceneSplit.spec.ts
 !tests/sceneSplit.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs

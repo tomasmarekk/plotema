@@ -3619,6 +3619,116 @@
       "ja": "合計",
       "ko": "합계"
     },
+    "splitMove": {
+      "en": "Move to the new scene",
+      "cs": "Přesunout do nové scény",
+      "de": "In die neue Szene verschieben",
+      "es": "Mover a la nueva escena",
+      "fr": "Déplacer vers la nouvelle scène",
+      "pt-BR": "Mover para a nova cena",
+      "zh-CN": "移至新场景",
+      "ja": "新しいシーンに移動",
+      "ko": "새 장면으로 이동"
+    },
+    "splitCarry": {
+      "en": "Also link to the new scene",
+      "cs": "Propojit i s novou scénou",
+      "de": "Auch mit der neuen Szene verknüpfen",
+      "es": "Vincular también a la nueva escena",
+      "fr": "Lier aussi à la nouvelle scène",
+      "pt-BR": "Vincular também à nova cena",
+      "zh-CN": "同时关联到新场景",
+      "ja": "新しいシーンにもリンク",
+      "ko": "새 장면에도 연결"
+    },
+    "splitTail": {
+      "en": "Moves with the text",
+      "cs": "Přesune se s textem",
+      "de": "Wird mit dem Text verschoben",
+      "es": "Se mueve con el texto",
+      "fr": "Suit le texte",
+      "pt-BR": "Acompanha o texto",
+      "zh-CN": "随文本移动",
+      "ja": "本文と一緒に移動",
+      "ko": "텍스트와 함께 이동"
+    },
+    "splitShared": {
+      "en": "Shots across the cut",
+      "cs": "Záběry přes hranici scén",
+      "de": "Szenenübergreifende Einstellungen",
+      "es": "Planos entre las dos escenas",
+      "fr": "Plans à cheval sur la coupure",
+      "pt-BR": "Planos entre as duas cenas",
+      "zh-CN": "跨越分割点的镜头",
+      "ja": "分割位置をまたぐショット",
+      "ko": "분할 지점에 걸친 숏"
+    },
+    "splitSetup": {
+      "en": "Panels follow their lines. Setup minutes stay with the first part.",
+      "cs": "Panely následují své řádky. Čas na přípravu zůstane u první části.",
+      "de": "Panels folgen ihren Zeilen. Die Rüstzeit bleibt beim ersten Teil.",
+      "es": "Las viñetas siguen sus líneas. El tiempo de preparación queda en la primera parte.",
+      "fr": "Les vignettes suivent leurs lignes. Le temps de préparation reste dans la première partie.",
+      "pt-BR": "Os quadros acompanham as linhas. O tempo de preparação fica na primeira parte.",
+      "zh-CN": "分镜格跟随对应行移动。准备时间保留在第一部分。",
+      "ja": "パネルは対応する行と一緒に移動します。準備時間は前半に残ります。",
+      "ko": "패널은 연결된 줄을 따라갑니다. 준비 시간은 앞부분에 남습니다."
+    },
+    "splitTests": {
+      "en": "These saved routes visit this scene. Run them again after the split.",
+      "cs": "Tyto uložené trasy vedou přes tuto scénu. Po rozdělení je znovu spusťte.",
+      "de": "Diese gespeicherten Pfade führen durch die Szene. Nach dem Teilen erneut testen.",
+      "es": "Estas rutas guardadas pasan por la escena. Vuelve a probarlas tras la división.",
+      "fr": "Ces parcours enregistrés passent par cette scène. Relancez-les après la division.",
+      "pt-BR": "Estes percursos salvos passam pela cena. Teste-os após a divisão.",
+      "zh-CN": "这些已保存的路线经过此场景。请在分割后重新运行。",
+      "ja": "これらの保存済み経路はこのシーンを通ります。分割後に再実行してください。",
+      "ko": "이 장면을 지나는 저장된 경로입니다. 분할 후 다시 실행하세요."
+    },
+    "splitOmitted": {
+      "en": "Both scenes will remain omitted.",
+      "cs": "Obě scény zůstanou vynechané.",
+      "de": "Beide Szenen bleiben ausgelassen.",
+      "es": "Ambas escenas seguirán omitidas.",
+      "fr": "Les deux scènes resteront omises.",
+      "pt-BR": "As duas cenas continuarão omitidas.",
+      "zh-CN": "两个场景都将保持省略状态。",
+      "ja": "どちらのシーンも引き続き省略されます。",
+      "ko": "두 장면 모두 생략된 상태로 유지됩니다."
+    },
+    "splitTiming": {
+      "en": "Overlap changes at the cut",
+      "cs": "Změna překrytí na hranici scén",
+      "de": "Überlappung am Schnitt geändert",
+      "es": "Cambia el solapamiento en el corte",
+      "fr": "Chevauchement modifié à la coupure",
+      "pt-BR": "A sobreposição muda no corte",
+      "zh-CN": "分割处的重叠时长发生变化",
+      "ja": "分割位置で重なりが変わります",
+      "ko": "분할 지점에서 겹침 변경"
+    },
+    "splitFree": {
+      "en": "Unlinked shots",
+      "cs": "Nepřiřazené záběry",
+      "de": "Nicht verknüpfte Einstellungen",
+      "es": "Planos sin vincular",
+      "fr": "Plans sans lien",
+      "pt-BR": "Planos sem vínculo",
+      "zh-CN": "未关联的镜头",
+      "ja": "未リンクのショット",
+      "ko": "연결되지 않은 숏"
+    },
+    "splitJoin": {
+      "en": "A new link connects the scenes. Notes and synopsis stay with the first scene.",
+      "cs": "Scény propojí nový odkaz. Poznámky a synopse zůstanou v první scéně.",
+      "de": "Ein neuer Übergang verbindet die Szenen. Notizen und Kurzfassung bleiben in der ersten Szene.",
+      "es": "Se enlazarán las escenas. Las notas y la sinopsis quedarán en la primera.",
+      "fr": "Un lien reliera les scènes. Les notes et le synopsis resteront dans la première.",
+      "pt-BR": "Um novo link conecta as cenas. As notas e a sinopse ficam na primeira cena.",
+      "zh-CN": "新链接将连接两个场景。备注和梗概保留在第一个场景中。",
+      "ja": "シーン同士がリンクされます。メモとあらすじは最初のシーンに残ります。",
+      "ko": "두 장면이 연결됩니다. 메모와 줄거리는 첫 장면에 남습니다."
+    },
     "splitScene": {
       "en": "Split scene after this line",
       "cs": "Rozdělit scénu za tímto řádkem",

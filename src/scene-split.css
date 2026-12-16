@@ -1,0 +1,229 @@
+.modal__dialog:has(.split-review) {
+  width: min(540px, 100%);
+  max-width: 100%;
+  gap: 16px;
+  padding: 22px;
+}
+.modal__dialog:has(.split-extended) {
+  width: min(832px, 100%);
+}
+.modal__dialog:has(.split-review) .modal__heading {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.split-review {
+  flex: none;
+  min-width: 0;
+  display: grid;
+  gap: 15px;
+  font: 13px/1.45 var(--font-sans);
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.split-review svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.split-review .split-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(148px, 30%);
+  gap: 12px;
+}
+.split-inputs > *,
+.split-inputs input {
+  min-width: 0;
+}
+.split-inputs .label {
+  font-size: 12px;
+}
+.split-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.split-extended .split-columns {
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+}
+.split-columns > div,
+.split-review section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 14px;
+}
+.split-columns > div + div {
+  border-inline-start: var(--hair);
+  padding-inline-start: 20px;
+}
+.split-review section {
+  gap: 8px;
+}
+.split-review section + section {
+  border-block-start: var(--hair);
+  padding-block-start: 13px;
+}
+.split-boundary {
+  border: var(--hair);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--paper);
+}
+.split-boundary article {
+  padding: 13px 15px 15px;
+}
+.split-second {
+  background: color-mix(in srgb, var(--accent-line) 7%, transparent);
+}
+.split-line,
+.split-line span,
+.split-review h4,
+.split-route,
+.split-shot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.split-line b {
+  color: var(--secondary-text);
+  font-size: 12px;
+  max-width: 33%;
+}
+.split-line strong {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.split-line span,
+.split-shot span {
+  margin-inline-start: auto;
+  gap: 5px;
+  flex: none;
+  color: var(--secondary-text);
+  font-size: 11.5px;
+}
+.split-line svg {
+  width: 13px;
+  height: 13px;
+}
+.split-line strong,
+.split-line b,
+.split-route > :is(span, strong) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.split-review strong,
+.split-review h4 {
+  font-weight: 600;
+}
+.split-review h4 svg,
+.split-second .split-line b {
+  color: var(--accent-line);
+}
+.split-review small,
+.split-review p,
+.split-review dt {
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.split-review small {
+  font-size: 11.5px;
+}
+.split-review .split-notice {
+  color: var(--foreground);
+  border-inline-start: 3px solid var(--warning);
+  padding-inline-start: 9px;
+}
+.split-review p[role="alert"] {
+  color: var(--danger);
+}
+.split-tests h4 svg {
+  color: var(--warning);
+}
+.split-text {
+  margin-top: 9px;
+  font: 14px/1.45 var(--script);
+  white-space: pre-line;
+  max-height: 5.8em;
+  overflow: auto;
+}
+.split-text b {
+  font-weight: 600;
+}
+.split-cut {
+  position: relative;
+  height: 1px;
+  border-block-start: 1px dashed var(--accent-line);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.split-cut svg {
+  width: 21px;
+  height: 21px;
+  padding: 3px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-line);
+  color: var(--accent-line);
+  background: var(--paper);
+}
+.split-route {
+  font-size: 12px;
+}
+.split-route span,
+.split-route svg {
+  color: var(--secondary-text);
+}
+.split-review dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 5px 20px;
+}
+.split-review dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 5px;
+}
+.split-review dd {
+  font-size: 12px;
+  font-weight: 600;
+}
+.split-review .cut-toggle {
+  min-width: 0;
+  min-height: 23px;
+}
+.split-review .cut-toggle label {
+  font-size: 12.5px;
+  font-weight: 480;
+}
+.split-shot span {
+  max-width: 55%;
+}
+@media (max-width: 750px) {
+  .split-extended .split-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .split-columns > div + div {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+    border-top: var(--hair);
+    padding-block-start: 14px;
+  }
+}
+@media (max-width: 500px) {
+  .split-review .split-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .modal__dialog:has(.split-review) {
+    padding: 16px;
+  }
+  .split-line {
+    flex-wrap: wrap;
+  }
+  .split-review .split-line strong {
+    min-width: 0;
+    flex: 1 1 36%;
+  }
+}

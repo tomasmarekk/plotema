@@ -183,6 +183,11 @@ export function useWorkspace(
   const insertCut: InsertCut = (revision, data) =>
     applyRevision("cutInsertApply", revision, { ...data, acknowledge: true })
   const applyRange: ApplyRange = (revision, data) => applyRevision("rangeApply", revision, data)
+  async function applySplit(base: Project, draft: Project) {
+    const next = workspaceChange(view, current.current, draft)
+    if (!next || base !== view.project || draft === base) throw { code: "staleEdit" }
+    return applyRevision("save", base.revision, { project: next.project })
+  }
   const applyPass: ApplyPass = (revision, data) => applyRevision("dialoguePassApply", revision, data)
   const applyNames: ApplyNames = (revision, data) => applyRevision("castNameApply", revision, data)
   const applyWorld: ApplyWorld = async (revision, data) => {
@@ -228,6 +233,7 @@ export function useWorkspace(
 
   async function applyRevision(
     action:
+      | "save"
       | "recordingApply"
       | "recordingAudioLink"
       | "restoreText"
@@ -257,7 +263,7 @@ export function useWorkspace(
     setState("saving")
     pending.current = (async () => {
       try {
-        const payload = { id: head.id, revision, ...data }
+        const payload = action === "save" ? data : { id: head.id, revision, ...data }
         const result = action === "worldCopyApply" ? await call<Receipt>(action, payload) : undefined
         const saved = result
           ? result.project
@@ -345,6 +351,7 @@ export function useWorkspace(
     saveCut,
     insertCut,
     applyRange,
+    applySplit,
     applyCast,
     applyCopy,
     applyWorld,

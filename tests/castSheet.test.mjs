@@ -1,6 +1,19 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { cell, customColumns, matching, setCell, reviewSelection } from "../src/castSheetModel.ts"
+import { indexCast } from "../src/castModel.ts"
+import {
+  castCounts,
+  freshCast,
+  validCastView,
+  validCastRule,
+  measures,
+  layoutFits,
+  cell,
+  customColumns,
+  matching,
+  setCell,
+  reviewSelection,
+} from "../src/castSheetModel.ts"
 
 const roles = [
   { id: "a", name: "Role 30", profile: { actor: "", fields: [{ name: "Team", value: "Red" }] } },
@@ -40,13 +53,17 @@ test("storyline scope skips omitted appearances and searches only the displayed 
   const credits = new Map(
     roles.map((c) => [
       c.id,
-      { appearances: [{ scene: { omitted: c.id === "c" }, stories: [{ id: "one" }] }] },
+      { appearances: [{ scene: { omitted: c.id === "c" }, lines: [], stories: [{ id: "one" }] }] },
     ]),
   )
   const find = (text, story = "", missing) =>
-    matching(roles, credits, ["actor", "field:Team"], text, story, missing, {
-      column: "name",
-      direction: "ascending",
+    matching(roles, castCounts(credits, story, false), {
+      ...freshCast(),
+      columns: ["actor", "field:Team"],
+      query: text,
+      story,
+      missing,
+      sorts: [{ column: "name", direction: "ascending" }],
     }).map((c) => c.id)
   assert.deepEqual(find("Red"), ["a"])
   assert.deepEqual(find("Internal"), [])
@@ -61,4 +78,95 @@ test("only deliberate conflict, rename and removal decisions carry overrides", (
   const source = { kind: "workbook", data: "original" }
   const v = reviewSelection({ report: { edits }, source }, new Set([2, 1, 0, 3, 7, 4, 5, 6]))
   assert.deepEqual(v, { source, picks: [2, 0, 3, 4], overrides: [2, 3, 4] })
+})
+test("live counts follow silent roles, listeners and speaking work inside the selected storyline", () => {
+  const line = (speaker, text, voice, listener) => ({
+    kind: "dialogue",
+    speaker,
+    text,
+    meta: { voice, listener },
+  })
+  const scenes = [
+    {
+      id: "main",
+      castIds: ["c"],
+      blocks: [line("a", "One two", "recorded", "b"), line("a", "Three", "pickup"), line("a", "Four")],
+    },
+    { id: "other", blocks: [line("b", "Five", "pickup", "b")] },
+    { id: "cut", omitted: true, storylineIds: ["north"], blocks: [line("c", "Six", "pickup")] },
+  ]
+  const credits = indexCast(scenes, [{ id: "north", beats: [{ sceneId: "main" }, { sceneId: "main" }] }])
+  const counts = castCounts(credits, "north", true)
+  assert.deepEqual(counts.get("a"), { scenes: 1, lines: 3, words: 4, recorded: 1, pending: 1, pickup: 1 })
+  assert.equal(counts.get("b").scenes, 1)
+  assert.equal(counts.get("b").lines, 0)
+  assert.equal(counts.get("c").lines, 0)
+  const q = {
+    ...freshCast(),
+    story: "north",
+    groups: [{ rules: [{ column: "count:pickup", op: "gt", value: "0" }] }],
+  }
+  assert.deepEqual(matching(roles, counts, q), [roles[0]])
+  const all = castCounts(credits, "", false)
+  assert.deepEqual(matching(roles, all, { ...q, story: "" }), [roles[0], roles[1]])
+  assert.equal(all.get("b").lines, 1)
+  assert.equal(all.get("c").pickup, 0)
+  assert.equal(validCastView(q, { storylines: [] }), false)
+  assert.deepEqual(matching(roles, castCounts(credits, "missing", false), { ...q, story: "missing" }), [])
+})
+
+test("apply rule groups, text search and multi-level sorting without changing the source", () => {
+  const actors = [
+    ...roles,
+    { id: "d", name: "Role 3", profile: { actor: "Liz", fields: [{ name: "Team", value: "Blue" }] } },
+    {
+      id: "e",
+      name: "Role 4",
+      profile: {
+        actor: "Liz",
+        fields: [
+          { name: "Team", value: "Blue" },
+          { name: "Team", value: "Blue" },
+        ],
+      },
+    },
+  ]
+  const view = {
+    ...freshCast(),
+    columns: ["actor", "field:Team"],
+    groups: [
+      {
+        rules: [
+          { column: "actor", op: "starts", value: "li" },
+          { column: "field:Team", op: "lacks", value: "red" },
+        ],
+      },
+      {
+        rules: [
+          { column: "actor", op: "empty", value: "" },
+          { column: "count:lines", op: "is", value: "0" },
+        ],
+      },
+    ],
+    sorts: [
+      { column: "count:lines", direction: "descending" },
+      { column: "name", direction: "ascending" },
+    ],
+  }
+  const counts = new Map([["d", { lines: 3 }]])
+  const match = (patch) => matching(actors, counts, { ...view, ...patch }).map((c) => c.id)
+  assert.deepEqual(match({}), ["d", "c", "a"])
+  assert.deepEqual(match({ query: "blue" }), ["d"])
+  assert.deepEqual(match({ missing: "actor" }), ["c", "a"])
+  assert.deepEqual(
+    actors.map((c) => c.id),
+    ["a", "b", "c", "d", "e"],
+  )
+  assert.deepEqual(measures(view), ["count:lines"])
+  assert.equal(layoutFits(view, ["actor"]), false)
+  assert.equal(layoutFits(view, ["field:Team", "actor"]), true)
+  assert.equal(validCastView(view, {}), true)
+  assert.equal(validCastRule({ column: "count:words", op: "lte", value: "1e3" }), false)
+  assert.equal(validCastRule({ column: "actor", op: "contains", value: " " }), false)
+  assert.equal(validCastRule({ column: "actor", op: "filled", value: "" }), true)
 })

@@ -1,6 +1,7 @@
 import type { Character, Project } from "./model"
 import type { Translate, Key } from "./i18n"
-import type { Credits } from "./castModel"
+import { creditCounts, quantities, type Credits } from "./castModel.ts"
+import type { ViewState, Operator } from "./dialogueView"
 
 export const fields = {
   role: "castRole",
@@ -61,36 +62,166 @@ export function setCell(project: Project, id: string, k: Column, value: string) 
   return { ...project, characters: project.characters.map(update) }
 }
 
-export type Order = { column: Column | "name"; direction: "ascending" | "descending" }
-export function matching(
-  cast: Character[],
-  credits: Map<string, Credits>,
-  cols: readonly Column[],
-  query: string,
-  story: string,
-  missing: Column | undefined,
-  sort?: Order,
-) {
-  const needle = query.trim().toLocaleLowerCase()
-  const result = cast.filter((c) => {
-    if (
-      story &&
-      !credits.get(c.id)?.appearances.some((a) => !a.scene.omitted && a.stories.some((s) => s.id === story))
+type Quantity = (typeof quantities)[number]
+type Measure = `count:${Quantity}`
+export type Property = Column | "name" | Measure
+export type Order = { column: Property; direction: "ascending" | "descending" }
+export type CastRule = { column: Property; op: Operator; value: string }
+export type CastSettings = {
+  columns: Column[]
+  query: string
+  story: string
+  missing: Column | ""
+  sorts: Order[]
+  groups: { rules: CastRule[] }[]
+}
+export type CastView = ViewState<CastSettings>
+
+export function freshCast(key: keyof typeof presets = "castVoice"): CastSettings {
+  return { columns: [...presets[key]], query: "", story: "", missing: "", sorts: [], groups: [] }
+}
+export function measures(s: CastSettings) {
+  return [
+    ...new Set([...s.groups.flatMap((g) => g.rules), ...s.sorts].map((x) => x.column).filter(isMeasure)),
+  ]
+}
+export function isMeasure(k: Property): k is Measure {
+  return k.startsWith("count:")
+}
+export function properties(columns: Column[], t: Translate) {
+  const options = new Map<Property, string>([["name", t("character")]])
+  for (const k of columns)
+    options.set(k, k.startsWith("field:") ? t("castFields") + " · " + label(k, t) : label(k, t))
+  for (const key of quantities) options.set(`count:${key}`, t(key))
+  return options
+}
+export function operatorsFor(column: Property): Operator[] {
+  return isMeasure(column)
+    ? ["gte", "gt", "lte", "lt", "is", "not"]
+    : ["contains", "lacks", "starts", "is", "not", "empty", "filled"]
+}
+export function validCastRule({ column, op, value }: CastRule) {
+  if (!operatorsFor(column).includes(op)) return false
+  if (isMeasure(column)) return /^\d{1,9}$/.test(value)
+  if (op === "empty" || op === "filled") return value === ""
+  return (
+    !!value.trim() && Array.from(value).length <= 512 && !/[\p{Cc}]/u.test(value.replace(/[\t\n\r]/g, ""))
+  )
+}
+export function layoutFits(s: CastSettings, columns: Column[]) {
+  const valid = ({ column }: Order | CastRule) =>
+    column === "name" || isMeasure(column) || columns.includes(column)
+  return (
+    (!s.missing || columns.includes(s.missing)) &&
+    s.sorts.every(valid) &&
+    s.groups.every((g) => g.rules.every(valid))
+  )
+}
+export function validCastView(s: CastSettings, project: Project) {
+  return (
+    (!s.story || !!project.storylines?.some((story) => story.id === s.story)) &&
+    layoutFits(s, s.columns) &&
+    s.groups.every((g) => g.rules.every(validCastRule))
+  )
+}
+type Counts = Map<string, ReturnType<typeof creditCounts>>
+export function castCounts(credits: Map<string, Credits>, story: string, words: boolean) {
+  const segmenter = words
+    ? typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "word" })
+      : null
+    : undefined
+  const out: Counts = new Map()
+  for (const [id, role] of credits) {
+    const scenes = role.appearances.filter(
+      (a) => !a.scene.omitted && (!story || a.stories.some((s) => s.id === story)),
     )
-      return false
+    if (scenes.length) out.set(id, creditCounts(scenes, segmenter))
+  }
+  return out
+}
+export function countFor(counts: Counts, id: string, k: Measure) {
+  return counts.get(id)?.[k.slice(6) as Quantity] ?? 0
+}
+
+function property(c: Character, column: Property, counts: Counts) {
+  return column === "name" ? c.name : isMeasure(column) ? countFor(counts, c.id, column) : cell(c, column)
+}
+function testRule({ column, op, value }: CastRule, counts: Counts) {
+  const needle = value.toLowerCase(),
+    n = Number(value)
+  return (c: Character) => {
+    const raw = property(c, column, counts)
+    // Two custom fields with one name do not count as an empty field.
+    if (raw == null) return false
+    if (typeof raw === "number") {
+      switch (op) {
+        case "is":
+          return raw === n
+        case "not":
+          return raw !== n
+        case "gt":
+          return raw > n
+        case "gte":
+          return raw >= n
+        case "lt":
+          return raw < n
+        case "lte":
+          return raw <= n
+        default:
+          return false
+      }
+    }
+    if (op === "empty") return !raw.trim()
+    if (!raw.trim()) return false
+    const text = raw.toLowerCase()
+    switch (op) {
+      case "filled":
+        return true
+      case "is":
+        return text === needle
+      case "not":
+        return text !== needle
+      case "contains":
+        return text.includes(needle)
+      case "lacks":
+        return !text.includes(needle)
+      case "starts":
+        return text.startsWith(needle)
+      default:
+        return false
+    }
+  }
+}
+export function matching(cast: Character[], counts: Counts, s: CastSettings) {
+  const { columns, story, missing, sorts, groups, query } = s
+  const needle = query.trim().toLocaleLowerCase()
+  const tests = groups.map((g) => g.rules.map((r) => testRule(r, counts)))
+  const result = cast.filter((c) => {
+    if (story && !counts.has(c.id)) return false
     if (missing && cell(c, missing)?.trim() !== "") return false
+    if (tests.length && !tests.some((group) => group.every((test) => test(c)))) return false
     return (
       !needle ||
-      [c.id, c.name, ...cols.map((k) => cell(c, k))].some((v) => v?.toLocaleLowerCase().includes(needle))
+      [c.id, c.name, ...columns.map((k) => cell(c, k))].some((v) => v?.toLocaleLowerCase().includes(needle))
     )
   })
-  if (!sort) return result
-  const key = sort.column
-  const values = new Map(result.map((c) => [c, key === "name" ? c.name : (cell(c, key) ?? "")]))
+  if (!sorts.length) return result
+  const keys = sorts.map(({ column, direction }) => ({
+    sign: direction === "ascending" ? 1 : -1,
+    values: new Map(result.map((c) => [c, property(c, column, counts) ?? ""])),
+  }))
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
-  return result.sort(
-    (a, b) => (sort.direction === "ascending" ? 1 : -1) * collator.compare(values.get(a)!, values.get(b)!),
-  )
+  return result.sort((a, b) => {
+    for (const { sign, values } of keys) {
+      const x = values.get(a)!,
+        y = values.get(b)!
+      const diff =
+        typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x), String(y))
+      if (diff) return sign * diff
+    }
+    return 0
+  })
 }
 
 export type Source =

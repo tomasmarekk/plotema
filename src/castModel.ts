@@ -27,6 +27,28 @@ export type BreakdownFilter = {
 }
 type BreakdownRow = { id: string; character: string; castActor: string } & Record<Measure, number>
 
+export function creditCounts(appearances: Appearance[], words?: Intl.Segmenter | null) {
+  const row = {
+    scenes: appearances.length,
+    lines: 0,
+    words: 0,
+    pending: 0,
+    recorded: 0,
+    pickup: 0,
+  }
+  for (const scene of appearances) {
+    for (const { block, spoken } of scene.lines) {
+      if (!spoken) continue
+      row.lines++
+      row[block.meta?.voice ?? "pending"]++
+      if (words) {
+        for (const part of words.segment(block.text)) if (part.isWordLike) row.words++
+      } else if (words === null) row.words += block.text.match(/\S+/g)?.length ?? 0
+    }
+  }
+  return row
+}
+
 // Keep production totals separate from profile data and the script itself.
 export function castBreakdown(cast: Character[], credits: Map<string, Credits>): BreakdownRow[] {
   const words =
@@ -34,27 +56,12 @@ export function castBreakdown(cast: Character[], credits: Map<string, Credits>):
   return cast.map((c) => {
     const role = credits.get(c.id)
     const appearances = role?.appearances ?? []
-    const row = {
+    return {
       id: c.id,
       character: c.name,
       castActor: c.profile?.actor?.trim() ?? "",
-      scenes: appearances.length,
-      lines: role?.spoken ?? 0,
-      words: 0,
-      pending: 0,
-      recorded: 0,
-      pickup: 0,
+      ...creditCounts(appearances, words),
     }
-    for (const scene of appearances) {
-      for (const { block, spoken } of scene.lines) {
-        if (!spoken) continue
-        row[block.meta?.voice ?? "pending"]++
-        if (words) {
-          for (const part of words.segment(block.text)) if (part.isWordLike) row.words++
-        } else row.words += block.text.match(/\S+/g)?.length ?? 0
-      }
-    }
-    return row
   })
 }
 

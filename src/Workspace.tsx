@@ -1226,6 +1226,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     />
   )
   const sheet = useRef<import("./dialogueView").ViewState | undefined>(undefined)
+  const castSheet = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const grid = (compact: boolean) => (
     <Production
       session={compact ? undefined : sheet}
@@ -1950,6 +1951,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       />
                     ) : page === "characters" ? (
                       <Cast
+                        session={castSheet}
                         initialArc={arcSeed}
                         collections={(character) => afterSave({ kind: "collections", seed: { character } })}
                         showStory={showStory}

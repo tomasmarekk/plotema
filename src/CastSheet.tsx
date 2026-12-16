@@ -1,6 +1,9 @@
 import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
 import {
   ArrowLeft,
+  ArrowDownWideNarrow,
+  BookmarkPlus,
+  SlidersHorizontal,
   ArrowUpRight,
   Check,
   Columns3,
@@ -33,14 +36,25 @@ import {
   customColumns,
   label,
   matching,
-  presets,
+  type CastSettings,
+  type CastView,
+  castCounts,
+  countFor,
+  freshCast,
+  layoutFits,
+  measures,
+  properties,
+  validCastView,
   setCell,
 } from "./castSheetModel"
 import { SheetBatch, type Batch } from "./SheetBatch"
+import { CastViews } from "./CastViews"
+import { sameView } from "./dialogueView"
 import "./castSheet.css"
 
 type Props = {
   project: Project
+  session: React.RefObject<CastView | undefined>
   selected: string
   assets: Map<string, Asset>
   credits: Map<string, Credits>
@@ -54,16 +68,17 @@ type Props = {
 
 function Columns({
   project,
-  shown,
+  settings,
   apply,
   close,
 }: {
   project: Project
-  shown: Column[]
+  settings: CastSettings
   apply: (v: Column[]) => void
   close: () => void
 }) {
   const t = useT()
+  const shown = settings.columns
   const [chosen, set] = useState(shown)
   const [extra, add] = useState<Column[]>(shown.filter((c) => c.startsWith("field:")))
   const [name, type] = useState("")
@@ -76,6 +91,7 @@ function Columns({
   const matches = [...(Object.keys(fields) as Column[]), ...custom].filter((k) =>
     label(k, t).toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()),
   )
+  const fits = layoutFits(settings, chosen)
   const canAdd =
     name.trim() &&
     !custom.includes(key) &&
@@ -88,8 +104,9 @@ function Columns({
       title={t("dvLayout")}
       close={close}
       submit={() => apply(chosen)}
-      disabled={!chosen.length || chosen.length > 23 || !!name.trim()}
+      disabled={!fits || !chosen.length || chosen.length > 23 || !!name.trim()}
     >
+      {!fits && <p role="alert">{t("cvKeep")}</p>}
       <div className="cw-layout">
         <div>
           <WorldSearch label={t("filter")} value={q} update={filter} />
@@ -173,6 +190,7 @@ function width(k: Column) {
 }
 
 export function CastSheet({
+  session,
   project,
   selected,
   assets,
@@ -186,24 +204,32 @@ export function CastSheet({
 }: Props) {
   const t = useT(),
     l = useGridLabels()
-  const [columns, show] = useState<Column[]>([...presets.castVoice])
-  const [ordering, sort] = useState<Order>()
-  const [layout, arrange] = useState(false)
-  const [query, filter] = useState("")
-  const [missing, requireValue] = useState<Column>()
-  const [story, follow] = useState("")
+  const [state, setState] = useState<CastView>(() => session.current ?? { settings: freshCast() })
+  const { current, settings } = state
+  const { columns, query, story, missing, sorts, groups } = settings
+  const valid = validCastView(settings, project)
+  const modified = !!current && !sameView(settings, current.settings)
+  const [panel, present] = useState<"layout" | "filters" | "sort" | "views" | "save">()
+  const metrics = measures(settings)
+  const withWords = metrics.includes("count:words")
+  const counts = useMemo(() => castCounts(credits, story, withWords), [credits, story, withWords])
+  const options = properties(columns, t)
+  const rules = groups.reduce((n, g) => n + g.rules.length, 0)
+  useLayoutEffect(() => {
+    session.current = state
+  }, [session, state])
   const [marked, choose] = useState(new Set<string>())
   const [batch, request] = useState<Batch>()
   const [receipt, report] = useState<{ saved: Project; count: number }>()
   const [cursor, go] = useState({ id: selected, col: columns[0] })
-  const [page, turn] = useState(() =>
-    Math.max(0, Math.floor(project.characters.findIndex((c) => c.id === selected) / size)),
-  )
   const view = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const rows = useMemo(
-    () => matching(project.characters, credits, columns, query, story, missing, ordering),
-    [project.characters, credits, columns, query, story, missing, ordering],
+    () => (valid ? matching(project.characters, counts, settings) : []),
+    [project.characters, counts, settings, valid],
+  )
+  const [page, turn] = useState(() =>
+    Math.max(0, Math.floor(rows.findIndex((c) => c.id === selected) / size)),
   )
   const last = Math.max(0, Math.ceil(rows.length / size) - 1)
   const start = Math.min(last, page) * size
@@ -212,7 +238,10 @@ export function CastSheet({
   const col = columns.includes(cursor.col) ? cursor.col : columns[0]
   const value = person ? cell(person, col) : null
   const selectedRows = rows.filter((c) => marked.has(c.id))
-  const scope = selectedRows.length ? selectedRows : rows
+  // Editing a cell can remove the last marked row from a live filter.
+  // Never expand that empty selection to the remaining cast.
+  const scope = marked.size ? selectedRows : rows
+  const hidden = marked.size - selectedRows.length
   const index = rows.indexOf(person)
   const selectedStory = project.storylines?.find((s) => s.id === story)
   function markRow(id: string, checked: boolean) {
@@ -221,17 +250,16 @@ export function CastSheet({
     else next.delete(id)
     choose(next)
   }
-  function reset() {
-    choose(new Set())
+  function update(next: CastView) {
+    setState(next)
+    present(undefined)
+    if (sameView(settings, next.settings)) return
+    if (!sameView({ ...settings, sorts: [] }, { ...next.settings, sorts: [] })) choose(new Set())
     turn(0)
-  }
-  function configure(shown: Column[]) {
-    show(shown)
-    arrange(false)
-    sort(undefined)
-    requireValue(undefined)
-    reset()
     if (view.current) view.current.scrollLeft = 0
+  }
+  function patch(values: Partial<CastSettings>) {
+    update({ current, settings: { ...settings, ...values } })
   }
   function paste(id: string, column: Column, text?: string) {
     const from = Math.max(
@@ -249,7 +277,7 @@ export function CastSheet({
   }
   useLayoutEffect(() => {
     if (view.current) view.current.scrollTop = 0
-  }, [start, query, story, missing, ordering])
+  }, [start, settings])
   const [writing, type] = useState<{ id: string; col: Column; original: string; text: string }>()
   useLayoutEffect(() => {
     if (!writing) return
@@ -265,18 +293,30 @@ export function CastSheet({
     if (writing.text !== writing.original) change(setCell(project, writing.id, writing.col, writing.text))
     type(undefined)
   }
+  // An edit may change the next row's page or filter out a Tab target.
+  // Resolve its identity against the updated rows before accepting input.
+  const [pending, seek] = useState<typeof cursor>()
+  useLayoutEffect(() => {
+    if (!pending) return
+    const position = rows.findIndex((c) => c.id === pending.id)
+    if (position >= 0 && (position < start || position >= start + size)) {
+      turn(Math.floor(position / size))
+      return
+    }
+    seek(undefined)
+    if (pending.id !== person?.id || pending.col !== col || value === null) return
+    field.current?.focus()
+    field.current?.select()
+  }, [pending, rows, start, person, col, value])
   function focus(id: string, k: Column) {
-    go({ id, col: k })
-    requestAnimationFrame(() => {
-      field.current?.focus()
-      field.current?.select()
-    })
+    const next = { id, col: k }
+    go(next)
+    seek(next)
   }
   function move(step: number) {
     const i = index * columns.length + columns.indexOf(col) + step
     if (i < 0 || i >= rows.length * columns.length) return
     const n = Math.floor(i / columns.length)
-    turn(Math.floor(n / size))
     focus(rows[n].id, columns[i % columns.length])
   }
   return (
@@ -326,6 +366,22 @@ export function CastSheet({
         <span className="ordinal">
           {rows.length} / {project.characters.length}
         </span>
+        <Button
+          size="sm"
+          className="dv-current"
+          aria-label={t("dvViews")}
+          variant="ghost"
+          onPress={() => present("views")}
+        >
+          <span className="ellipsis" title={current?.name}>
+            {current?.name ?? t("dvViews")}
+          </span>
+          {modified && <i aria-label={t("dvModified")} title={t("dvModified")} />}
+          <ChevronDown />
+        </Button>
+        <Icon label={t("dvSaveAs")} disabled={!valid} run={() => present("save")}>
+          <BookmarkPlus />
+        </Icon>
         <span className="spacer" />
         <Button
           size="sm"
@@ -338,7 +394,7 @@ export function CastSheet({
         <Button
           size="sm"
           variant="secondary"
-          isDisabled={!rows.length}
+          isDisabled={!scope.length}
           onPress={() => request({ kind: "export", rows: scope, cols: columns, active: col })}
         >
           <Download />
@@ -349,24 +405,20 @@ export function CastSheet({
         <WorldSearch
           label={t("castSearch")}
           value={query}
-          update={(q) => {
-            filter(q)
-            reset()
-          }}
+          update={(q) => patch({ query: Array.from(q).slice(0, 256).join("") })}
         />
-        {!!project.storylines?.length && (
+        {(!!project.storylines?.length || !!story) && (
           <Menu
             label={t("storylines")}
             items={[
               { id: "*", label: t("all") },
-              ...project.storylines.map((s) => ({ id: s.id, label: s.title })),
+              ...(project.storylines ?? []).map((s) => ({ id: s.id, label: s.title })),
             ]}
             select={(id) => {
-              follow(id === "*" ? "" : id)
-              reset()
+              patch({ story: id === "*" ? "" : id })
             }}
           >
-            <span className="ellipsis">{selectedStory?.title ?? t("storylines")}</span>
+            <span className="ellipsis">{selectedStory?.title ?? (story ? story : t("storylines"))}</span>
             <ChevronDown />
           </Menu>
         )}
@@ -374,8 +426,7 @@ export function CastSheet({
           label={t("cwMissing")}
           items={[{ id: "*", label: t("all") }, ...columns.map((id) => ({ id, label: label(id, t) }))]}
           select={(id) => {
-            requireValue(id === "*" ? undefined : (id as Column))
-            reset()
+            patch({ missing: id === "*" ? "" : (id as Column) })
           }}
         >
           <ListFilter />
@@ -384,33 +435,54 @@ export function CastSheet({
           </span>
           <ChevronDown />
         </Menu>
-        {(story || missing || query) && (
+        <Button
+          size="sm"
+          aria-label={t("dvAdvanced")}
+          variant={rules ? "secondary" : "ghost"}
+          onPress={() => present("filters")}
+        >
+          <SlidersHorizontal />
+          {t("filter")}
+          {rules ? " · " + rules : ""}
+        </Button>
+        {(story || missing || query || rules > 0) && (
           <Icon
             label={t("ctClear")}
             run={() => {
-              filter("")
-              follow("")
-              requireValue(undefined)
-              reset()
+              patch({ query: "", story: "", missing: "", groups: [] })
             }}
           >
             <X />
           </Icon>
         )}
         <span className="spacer" />
-        <Menu
-          label={t("dvViews")}
-          items={Object.keys(presets).map((id) => ({ id, label: t(id as keyof typeof presets) }))}
-          select={(k) => configure([...presets[k as keyof typeof presets]])}
+        <Button
+          size="sm"
+          aria-label={t("dvSort")}
+          variant={sorts.length ? "secondary" : "ghost"}
+          onPress={() => present("sort")}
         >
-          {t("dvViews")}
-          <ChevronDown />
-        </Menu>
-        <Button size="sm" variant="ghost" onPress={() => arrange(true)}>
+          <ArrowDownWideNarrow />
+          {t("dvSort")}
+          {sorts.length ? " · " + sorts.length : ""}
+        </Button>
+        <Button size="sm" variant="ghost" onPress={() => present("layout")}>
           <Columns3 />
           {t("dvLayout")}
         </Button>
       </div>
+      {(!valid || hidden > 0) && (
+        <div className="cw-outside row" role="status">
+          {!valid ? t("dvStale") : t("cvHidden") + " · " + hidden}
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => (!valid ? update({ settings: freshCast() }) : choose(new Set()))}
+          >
+            {t(!valid ? "dvReset" : "cbClear")}
+          </Button>
+        </div>
+      )}
       <div className="cw-bar">
         <div className="cw-cellname">
           <strong>{person ? String.fromCharCode(columns.indexOf(col) + 65) + (index + 1) : "—"}</strong>
@@ -456,14 +528,19 @@ export function CastSheet({
             }
           }}
         />
-        <Button size="sm" variant="ghost" isDisabled={!person} onPress={() => paste(person.id, col)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          isDisabled={!person || !scope.length}
+          onPress={() => paste(person.id, col)}
+        >
           <ClipboardPaste />
           {t("cwPaste")}
         </Button>
         <Button
           size="sm"
           variant="ghost"
-          isDisabled={!rows.length}
+          isDisabled={!scope.length}
           onPress={() => request({ kind: "fill", rows: scope, cols: columns, active: col })}
         >
           <PaintBucket />
@@ -498,12 +575,11 @@ export function CastSheet({
         <Table.ScrollContainer ref={view}>
           <Table.Content
             aria-label={t("cwTable")}
-            key={JSON.stringify(columns)}
-            style={{ minWidth: 236 + columns.reduce((n, k) => n + width(k), 0) }}
-            sortDescriptor={ordering}
+            key={JSON.stringify([metrics, columns])}
+            style={{ minWidth: 236 + metrics.length * 116 + columns.reduce((n, k) => n + width(k), 0) }}
+            sortDescriptor={sorts[0]}
             onSortChange={(v) => {
-              sort(v as Order)
-              turn(0)
+              patch({ sorts: [v as Order] })
             }}
           >
             <Table.Header>
@@ -517,6 +593,17 @@ export function CastSheet({
                   </Table.SortableColumnHeader>
                 )}
               </Table.Column>
+              {metrics.map((k) => (
+                <Table.Column key={k} id={k} allowsSorting style={{ width: 116 }} className="cw-metric">
+                  {({ sortDirection }) => (
+                    <Table.SortableColumnHeader sortDirection={sortDirection}>
+                      <span className="ellipsis" title={options.get(k)}>
+                        {options.get(k)}
+                      </span>
+                    </Table.SortableColumnHeader>
+                  )}
+                </Table.Column>
+              ))}
               {columns.map((k, i) => (
                 <Table.Column key={k} id={k} allowsSorting style={{ width: width(k) }}>
                   {({ sortDirection }) => (
@@ -556,6 +643,11 @@ export function CastSheet({
                       <ArrowUpRight />
                     </Button>
                   </Table.Cell>
+                  {metrics.map((k) => (
+                    <Table.Cell key={k} className="cw-metric" data-measure={k}>
+                      {countFor(counts, c.id, k)}
+                    </Table.Cell>
+                  ))}
                   {columns.map((k) => {
                     const val = cell(c, k)
                     return (
@@ -594,7 +686,7 @@ export function CastSheet({
           <span>
             {t("takeSelected")} · {selectedRows.length}
           </span>
-          {!!marked.size && (
+          {!!marked.size && !hidden && (
             <Icon label={t("cbClear")} run={() => choose(new Set())}>
               <X />
             </Icon>
@@ -627,7 +719,26 @@ export function CastSheet({
           </Pagination>
         </Table.Footer>
       </Table>
-      {layout && <Columns project={project} shown={columns} close={() => arrange(false)} apply={configure} />}
+      {panel === "layout" ? (
+        <Columns
+          project={project}
+          settings={settings}
+          close={() => present(undefined)}
+          apply={(columns) => patch({ columns })}
+        />
+      ) : (
+        panel && (
+          <CastViews
+            panel={panel}
+            project={project}
+            credits={credits}
+            valid={valid}
+            state={state}
+            apply={update}
+            close={() => present(undefined)}
+          />
+        )
+      )}
       {batch && (
         <SheetBatch
           batch={batch}

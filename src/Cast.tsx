@@ -103,6 +103,7 @@ interface Props {
   applyCast: ApplyCast
   applyCopy: ApplyCopy
   applySheet: import("./castSheetModel").ApplySheet
+  session: import("react").RefObject<import("./castSheetModel").CastView | undefined>
   undo: () => void
   panel?: string
   initialArc?: string

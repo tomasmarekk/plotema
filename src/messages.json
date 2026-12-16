@@ -3586,6 +3586,83 @@
       "ja": "プロフィールを開く",
       "ko": "프로필 열기"
     },
+    "cvRules": {
+      "en": "Match every condition in one or more groups. Counts exclude omitted scenes and follow the selected storyline.",
+      "cs": "Postava musí splnit všechny podmínky alespoň jedné skupiny. Počty vycházejí z vybrané dějové linky a vynechávají vyřazené scény.",
+      "de": "Alle Bedingungen mindestens einer Gruppe müssen zutreffen. Gezählt werden nur aktive Szenen des gewählten Handlungsstrangs.",
+      "es": "Se deben cumplir todas las condiciones de al menos un grupo. Los recuentos se limitan a la trama elegida y excluyen escenas omitidas.",
+      "fr": "Toutes les conditions d’au moins un groupe doivent être remplies. Les totaux suivent l’intrigue choisie et excluent les scènes omises.",
+      "pt-BR": "Todas as condições de pelo menos um grupo devem ser atendidas. A contagem considera a trama selecionada e exclui cenas omitidas.",
+      "zh-CN": "满足至少一组中的所有条件。仅统计所选故事线中的场景，已省略的场景除外。",
+      "ja": "いずれかのグループの全条件に一致するキャラクターを表示します。集計は選択したストーリーラインに限定し、除外したシーンは含みません。",
+      "ko": "한 그룹 이상의 모든 조건을 충족해야 합니다. 선택한 스토리라인에서 생략한 장면을 제외하고 집계합니다."
+    },
+    "cvKeep": {
+      "en": "Keep columns used in filters or sorting. Remove those conditions first to hide the columns.",
+      "cs": "Sloupce používané ve filtrech či řazení nelze skrýt. Nejdřív odeber jejich podmínky.",
+      "de": "Spalten mit Filtern oder Sortierung bleiben sichtbar. Entferne zuerst die zugehörigen Bedingungen.",
+      "es": "Para ocultar una columna, quítala primero de los filtros y del orden de clasificación.",
+      "fr": "Pour masquer une colonne, retirez-la d’abord des filtres et du tri.",
+      "pt-BR": "Para ocultar uma coluna, remova-a primeiro dos filtros e da ordenação.",
+      "zh-CN": "请先移除列的筛选或排序条件，再隐藏该列。",
+      "ja": "フィルターや並べ替えで使用中の列を非表示にするには、先に条件を解除してください。",
+      "ko": "필터나 정렬에 사용하는 열을 숨기려면 먼저 해당 조건을 제거하세요."
+    },
+    "cvShare": {
+      "en": "Editors can see the search text, column names and filter values in this view.",
+      "cs": "Editoři uvidí hledaný text, názvy sloupců a hodnoty filtrů v tomto pohledu.",
+      "de": "Bearbeiter sehen Suchtext, Spaltennamen und Filterwerte dieser Ansicht.",
+      "es": "Los editores podrán ver el texto de búsqueda, los nombres de las columnas y los valores de los filtros de la vista.",
+      "fr": "Les éditeurs verront la recherche, les noms de colonnes et les valeurs des filtres de cette vue.",
+      "pt-BR": "Os editores poderão ver o texto da busca, os nomes das colunas e os valores dos filtros desta exibição.",
+      "zh-CN": "编辑者可以查看此视图中的搜索文本、列名和筛选值。",
+      "ja": "このビューの検索テキスト、列名、フィルターの値は編集者に表示されます。",
+      "ko": "편집자는 이 보기의 검색어, 열 이름, 필터 값을 볼 수 있습니다."
+    },
+    "cvUncast": {
+      "en": "Uncast speaking roles",
+      "cs": "Neobsazené mluvené role",
+      "de": "Unbesetzte Sprechrollen",
+      "es": "Papeles con diálogo sin asignar",
+      "fr": "Rôles parlants à distribuer",
+      "pt-BR": "Papéis com falas sem elenco",
+      "zh-CN": "未选角的有台词角色",
+      "ja": "配役未定のセリフありの役",
+      "ko": "미배정 대사 배역"
+    },
+    "cvPickups": {
+      "en": "Roles with pickups",
+      "cs": "Role k přetočení",
+      "de": "Rollen mit Nachaufnahmen",
+      "es": "Papeles para regrabar",
+      "fr": "Rôles à réenregistrer",
+      "pt-BR": "Papéis com regravações",
+      "zh-CN": "需要补录的角色",
+      "ja": "再収録が必要な役",
+      "ko": "재녹음이 필요한 배역"
+    },
+    "cvHidden": {
+      "en": "Selected rows outside this view",
+      "cs": "Vybrané řádky mimo tento pohled",
+      "de": "Ausgewählte Zeilen außerhalb dieser Ansicht",
+      "es": "Filas seleccionadas fuera de esta vista",
+      "fr": "Lignes sélectionnées hors de cette vue",
+      "pt-BR": "Linhas selecionadas fora desta exibição",
+      "zh-CN": "此视图之外的选中行",
+      "ja": "ビュー外の選択行",
+      "ko": "이 보기 밖에서 선택된 행"
+    },
+    "cvPreview": {
+      "en": "Matching characters",
+      "cs": "Odpovídající postavy",
+      "de": "Passende Figuren",
+      "es": "Personajes coincidentes",
+      "fr": "Personnages correspondants",
+      "pt-BR": "Personagens correspondentes",
+      "zh-CN": "符合条件的角色",
+      "ja": "該当するキャラクター",
+      "ko": "조건에 맞는 등장인물"
+    },
     "cwTable": {
       "en": "Character table",
       "cs": "Tabulka postav",

@@ -18,11 +18,11 @@ async function request<T = Project>(page: Page, action: string, payload: object)
     headers: { Origin: origin },
     data: { username: users.editor.username, action, payload },
   })
-  expect(response.status(), action).toBe(200)
+  expect(response.status(), response.ok() ? action : action + " " + (await response.text())).toBe(200)
   return response.json()
 }
 
-async function start(page: Page, extra = 0) {
+async function start(page: Page, extra = 0, dialogue = false) {
   const project = makeProject("The Sounding Bell", "Low tide")
   project.characters = [
     [
@@ -61,6 +61,38 @@ async function start(page: Page, extra = 0) {
       ],
     },
   ]
+  if (dialogue) {
+    const line = (id: string, speaker: string, voice: "pending" | "pickup" | "recorded" = "pending") => ({
+      id,
+      speaker,
+      kind: "dialogue" as const,
+      text: "Wait for the bell.",
+      meta: { voice },
+    })
+    project.scenes[0].blocks = [
+      line("m", "cast0", "pickup"),
+      line("e", "cast1"),
+      line("n", "cast3"),
+      line("nn", "cast3", "recorded"),
+      line("nnn", "cast3"),
+    ]
+    project.scenes.push({
+      ...project.scenes[0],
+      id: "second",
+      title: "Tower",
+      castIds: [],
+      blocks: [line("r", "cast4", "pickup"), line("rr", "cast4", "pickup")],
+    })
+    project.scenes.push({
+      ...project.scenes[0],
+      id: "third",
+      title: "Pilot",
+      productionNumber: "03",
+      omitted: true,
+      castIds: [],
+      blocks: [line("z", "cast5", "pickup")],
+    })
+  }
   const saved = await request(page, "save", { project })
   await button(page, "Refresh projects").click()
   await button(page, saved.title).click()
@@ -247,9 +279,230 @@ test("keep the filter and edits accessible on small screens", async ({ page, sig
       .toBe(true)
   }
   await d.locator(".world-search svg").click()
+  await expect(d.getByRole("textbox", { name: "Find a character" })).toBeFocused()
   await d.getByRole("textbox", { name: "Find a character" }).fill("Mara")
   await expect(d.locator(".cw-person")).toHaveCount(2)
   await d.getByRole("textbox", { name: "Find a character" }).fill("Mara Vale")
   await expect(d.locator(".cw-person")).toHaveCount(1)
   await page.screenshot({ path: "target/characters-compact.png", animations: "disabled" })
+})
+
+test("Enter follows the intended character when a filter moves them across a page boundary", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const read = await start(page, 65)
+  const d = table(page)
+  await button(d, "Missing value").click()
+  await page.getByRole("menuitem", { name: "Voice actor", exact: true }).click()
+  const edit = d.getByRole("textbox", { name: "Edit cell" })
+  await button(d, "Crew 37 · Voice actor").click()
+  await expect(edit).toBeFocused()
+  await edit.fill("One")
+  await edit.press("Enter")
+  await expect(edit).toBeFocused()
+  await expect(d.locator("[data-active=true]")).toHaveAttribute("data-cw", "cast45")
+  await edit.fill("Two")
+  await edit.press("Control+s")
+  await expect
+    .poll(async () => (await read()).characters.slice(44, 47).map((c) => c.profile?.actor))
+    .toEqual(["One", "Two", ""])
+  await button(d, "Crew 39 · Voice actor").click()
+  await expect(edit).toBeFocused()
+  await edit.fill("Three")
+  await edit.press("Tab")
+  await expect(button(d, "Crew 39 · Voice actor")).toHaveCount(0)
+  await expect(edit).not.toBeFocused()
+})
+
+async function openView(page: Page, name: string) {
+  await button(table(page), "Views").click()
+  await modal(page).locator(".dv-row").filter({ hasText: name }).click()
+  await expect(modal(page)).toHaveCount(0)
+}
+
+test("a live production view never widens the batch when its last checked role is assigned", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const read = await start(page, 0, true)
+  const d = table(page)
+  await openView(page, "Uncast speaking roles")
+  const rows = d.locator(".cw-person")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText("Nico Alves")
+  await expect(d.locator("[data-measure='count:lines']")).toHaveText(["3", "1"])
+  await d.getByRole("checkbox", { name: "Selected · Nico Alves", exact: true }).press("Space")
+  await button(d, "Nico Alves · Voice actor").click()
+  const edit = d.getByRole("textbox", { name: "Edit cell" })
+  await edit.fill("Avery Reed")
+  await edit.press("Control+s")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("Eli Ward")
+  await expect(d.getByRole("status").filter({ hasText: "Selected rows outside this view" })).toContainText(
+    "1",
+  )
+  for (const name of ["Fill column · 0", "Export · 0", "Paste cells"])
+    await expect(button(d, name)).toBeDisabled()
+  await expect.poll(async () => (await read()).characters[3].profile?.actor).toBe("Avery Reed")
+  expect((await read()).characters[1].profile?.actor).toBe("")
+  await button(d, "Clear selection").click()
+  await expect(button(d, "Fill column · 1")).toBeEnabled()
+  await openView(page, "Roles with pickups")
+  await expect(rows).toHaveCount(2)
+  await expect(d.locator("[data-measure='count:pickup']")).toHaveText(["2", "1"])
+  await button(d, "Storylines").click()
+  await page.getByRole("menuitem", { name: "Lost at sea" }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("Mara Vale")
+})
+
+test("combine live line and casting rules, sort, share and reopen an independent view", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  test.setTimeout(75000)
+  await signIn(page, "editor")
+  const read = await start(page, 0, true)
+  const before = await read()
+  const d = table(page),
+    m = modal(page)
+  const choose = async (index: number, name: string) => {
+    await m.locator(".select__trigger").nth(index).click()
+    await page.getByRole("option", { name, exact: true }).click()
+  }
+  const save = async () => {
+    await button(m, "Save").click()
+    await expect(m).toHaveCount(0)
+  }
+  await button(d, "Advanced filters").click()
+  await button(m, "Add condition").click()
+  await choose(0, "Lines")
+  await choose(1, "At least")
+  const input = m.locator(".dv-rule input.input").first()
+  await input.fill("-1")
+  await expect(button(m, "Save")).toBeDisabled()
+  await input.fill("1")
+  await button(m, "AND · Add condition").click()
+  await choose(2, "Voice actor")
+  await choose(3, "Is empty")
+  await button(m, "Add alternative group").click()
+  await choose(4, "Pickup")
+  await m.locator(".dv-rule input.input").last().fill("1")
+  await expect(m.getByRole("status")).toContainText("4 / 8")
+  await page.screenshot({ path: "target/characters-filters.png", animations: "disabled" })
+  await save()
+  await expect(d.locator(".cw-person")).toHaveCount(4)
+  await button(d, "Sort").click()
+  await button(m, "Add sort").click()
+  await choose(0, "Lines")
+  await choose(1, "Descending")
+  await button(m, "Add sort").click()
+  await save()
+  await expect(d.locator(".cw-person")).toHaveText([/Nico Alves/, /Rosalind Hart/, /Eli Ward/, /Mara Vale/])
+  await expect(d.locator("[data-measure='count:lines']")).toHaveText(["3", "2", "1", "1"])
+  await button(d, "Save as new view").click()
+  await m.getByLabel("Name", { exact: true }).fill("Booth A")
+  await m.getByRole("checkbox", { name: "Share with project editors" }).press("Space")
+  await expect(m).toContainText("Editors can see")
+  await save()
+  await expect(button(d, "Views")).toHaveText("Booth A")
+  await expect(d.locator(".dv-current i")).toHaveCount(0)
+  await button(d, "Arrange columns").click()
+  await m.getByRole("checkbox", { name: "Voice actor", exact: true }).press("Space")
+  await expect(button(m, "Save")).toBeDisabled()
+  await expect(m.getByRole("alert")).toContainText("Keep columns")
+  await button(m, "Cancel").click()
+  await button(d, "Profile · Nico Alves").click()
+  await button(page, "Character table").click()
+  await expect(button(d, "Views")).toHaveText("Booth A")
+  await expect(d.locator(".cw-person")).toHaveCount(4)
+  const field = d.getByRole("textbox", { name: "Find a character" })
+  await field.fill("Mara")
+  await expect(d.locator(".dv-current i")).toHaveCount(1)
+  await button(d, "Save as new view").click()
+  await m.getByLabel("Name", { exact: true }).fill("Only Mara")
+  await save()
+  const other = await browser.newPage({ viewport: { width: 1250, height: 840 } })
+  try {
+    await signIn(other, "admin")
+    await button(other, "Refresh projects").click()
+    await button(other, before.title).click()
+    await other.getByRole("tab", { name: "Characters", exact: true }).click()
+    await button(other, "Character table").click()
+    await button(table(other), "Views").click()
+    const form = modal(other)
+    await expect(form.locator(".dv-row").filter({ hasText: "Booth A" })).toBeVisible()
+    await expect(form).not.toContainText("Only Mara")
+    await form.locator(".dv-row").filter({ hasText: "Booth A" }).click()
+    await expect(table(other).locator(".cw-person")).toHaveCount(4)
+    await button(table(other), "Views").click()
+    await expect(button(form, "Update view")).toHaveCount(0)
+    await expect(button(form, "Delete view")).toHaveCount(0)
+  } finally {
+    await other.close()
+  }
+  await openView(page, "Booth A")
+  await page.mouse.move(1, 1)
+  await page.screenshot({ path: "target/characters-queue.png", animations: "disabled" })
+  await button(d, "Views").click()
+  await expect(m).toContainText("Only Mara")
+  await page.screenshot({ path: "target/characters-views.png", animations: "disabled" })
+  await button(m, "Update view").click()
+  await m.getByLabel("Name", { exact: true }).fill("Director review")
+  await save()
+  await button(d, "Views").click()
+  await button(m, "Delete view").click()
+  await button(m, "Delete").click()
+  await expect(m).toHaveCount(0)
+  const list = await request<{ name: string }[]>(page, "castViewList", { id: before.id })
+  expect(list.map((v) => v.name)).toEqual(["Only Mara"])
+  expect(await read()).toEqual(before)
+})
+
+test("a missing storyline leaves the cast empty and a concurrent view update cannot be overwritten", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const read = await start(page)
+  const project = await read()
+  const seed = {
+    id: project.id,
+    viewId: "pier",
+    name: "Archive",
+    shared: false,
+    version: 0,
+    settings: {
+      columns: ["actor", "field:Recording unit"],
+      missing: "",
+      query: "",
+      story: "absent",
+      sorts: [],
+      groups: [],
+    },
+  }
+  await request(page, "castViewSave", seed)
+  await openView(page, seed.name)
+  const d = table(page),
+    m = modal(page)
+  await expect(d.locator(".cw-person")).toHaveCount(0)
+  await expect(d.locator(".cw-outside")).toContainText("unavailable")
+  await expect(button(d, "Export · 0")).toBeDisabled()
+  await expect(button(d, "Save as new view")).toBeDisabled()
+  await button(d, "Clear filters").click()
+  await expect(button(d, "Eli Ward · Recording unit")).toBeAttached()
+  await request(page, "castViewSave", { ...seed, name: "Renamed", version: 1 })
+  await button(d, "Views").click()
+  await button(m, "Update view").click()
+  await button(m, "Save").click()
+  await expect(m.getByRole("alert")).toContainText("The saved view changed")
+  await button(m, "Cancel").click()
+  await openView(page, "Renamed")
+  await button(d, "Reset view").click()
+  await expect(d.locator(".cw-person")).toHaveCount(8)
+  expect(await read()).toEqual(project)
 })

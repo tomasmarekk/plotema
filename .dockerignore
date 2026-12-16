@@ -354,6 +354,7 @@
 !src/CastNames.tsx
 !src/CastPortrait.tsx
 !src/CastSheet.tsx
+!src/CastViews.tsx
 !src/ChoiceHistory.tsx
 !src/ChoicePaths.tsx
 !src/Chronology.tsx

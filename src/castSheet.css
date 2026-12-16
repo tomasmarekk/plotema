@@ -40,6 +40,32 @@
 .cw-head .ordinal {
   padding: 0 6px;
 }
+.cw-head .dv-current {
+  max-width: min(250px, 100%);
+  gap: 7px;
+}
+.cw-head .dv-current i {
+  flex: none;
+}
+.cw-head .dv-current span {
+  min-width: 0;
+}
+.cw-outside {
+  padding: 6px 12px;
+  border-bottom: var(--hair);
+  gap: 12px;
+  color: var(--cw-warn);
+  flex-wrap: wrap;
+}
+.cw-grid .table__cell.cw-metric {
+  padding-inline: 12px;
+  color: var(--cw-sub);
+  text-align: right;
+  background-color: var(--panel);
+}
+.cw-grid .table__column.cw-metric .table__sortable-column-header {
+  justify-content: flex-end;
+}
 .cw-desk .button,
 .cw-layout .tool,
 .cw-batch .button {

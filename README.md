@@ -451,6 +451,22 @@ For example, a producer has moved the deadline and a co-writer prefers the earli
 
 Clearing an assignment keeps its history. Choose **Assignment cleared** in the inspector to revisit it. A previous assignment needs at least one real edit before history is available. Workspaces created before history tracking retain the latest known values but may lack older versions, timestamps and script revision numbers. Earlier briefs are visible to project editors and included in workspace backups. They stay out of the schedule CSV and portable script.
 
+## Submitting a scene for editorial review
+
+Open **Tools → Scene reviews** or use the checkmark clipboard beside the assignment in the scene inspector. This list covers one project's active scenes. Search by title, heading, scene ID, number such as `#12`, reviewer or author. The status filter counts matching scenes across all pages. An editor can still read a selected scene that falls outside the filter. Clear the filter or select a matching scene to act on it.
+
+1. Read the current scene. Enter a reviewer name or `@username` and a note if needed. Choose **Submit for review**. The scene status becomes **In review**. The submission records the saved revision, date and author.
+2. A named editor can select **For my review** to find pending submissions addressed to their handle. Choose **Refresh** to check for new decisions. If the script has changed, **Load latest** replaces the entire open project and clears local undo history. The review note stays in the form.
+3. For a rewrite, describe the changes in **Review note** and choose **Request changes**. The scene returns to **Draft**. The writer can open it in the script, make the edits and submit it again.
+4. In **Review history**, choose **Compare** on an earlier entry. The earlier submission or decision appears beside the current script. **Changes only** shows added, removed, moved and edited passages. Use the history arrows for older entries. Choose the active comparison again to return to the current text.
+5. Choose **Approve as final** and confirm. The scene becomes **Final**. Dialogue lines without their own status inherit the scene status. This removes the scene from the writing inbox. Separate line statuses, recordings and translation approvals remain independent.
+
+The review covers the scene title, heading, synopsis, source paragraphs, emphasis, paired dialogue, speaker identities and names, choices and their rules, and destination identities and titles. Changing this material or the expected scene status can make a submission or approval outdated. A pending version must still match the current scene before an editor can approve it or request changes. Returned scenes keep the request visible while the author revises. Production notes, assignment edits, recordings, translations and unrelated scene edits do not require another editorial pass.
+
+Reviewers are labels for routing work. They do not grant access, restrict decisions to a particular account or send notifications. Anyone with permission to edit the project can make a decision, including a solo author. Users with the **Reviewer** role can still use **Comments** and suggestions. Manually setting **Final** creates no editorial decision.
+
+Review history stays with the workspace and its database backups. It is separate from portable script files. Undoing a status change leaves the decision in history. Restoring matching writing and status can make that decision current again.
+
 ## Planning writing targets
 
 Open **Tools → Writing targets** or select the approximate word count in the footer. The footer estimates the current scene as you type. Opening the report saves pending edits and counts the saved revision using Unicode word boundaries. These totals can differ from the live estimate, especially in scripts without spaces between words.

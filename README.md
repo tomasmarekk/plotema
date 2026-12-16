@@ -998,6 +998,19 @@ In **Script**, open a choice with the pencil under **Choices** or add a new one.
 
 The counts show different combinations of condition results. Many routes can produce the same combination. Plotema keeps up to 64 shortest examples per outcome, one for each sampled combination. If the search stops early, you can still play the examples it found. A missing result in a partial search is inconclusive.
 
+### Checking saved paths before editing a branch
+
+In *The Last Signal*, [record a test](#testing-a-story-after-a-rewrite) that begins with **Answer the call** and another that begins with **Check the logbook**. Edit **Answer the call** and enter `manifest` in **Requires**. Leave the edit open.
+
+1. Select **Compare tests**. Plotema runs every saved test against both the saved project and the proposed edit. Both tests now fail. The first can no longer answer the call. The second can still check the logbook, but the opening menu has changed.
+2. Select **New failures**. Search by test name, note or ID. **Fixed** lists recordings that fail on the saved project and pass with the edit. **Still failing** can include two different problems. Each column shows its own first difference from the recording.
+3. Check the number of decisions played. A changed flag can show up several steps before the reader reaches a locked choice. Select the last scene in either column to play from the last reachable step, or select a visit under **Recorded path**. On long paths, enter the step number to jump to a particular visit. Step 0 is the starting state.
+4. Choose **Back to comparison** to keep your search and selected test. **Refresh tests** checks the latest recordings. If someone changed the script, reopen the updated project. Choose **Back** and **Cancel** to discard the example edit.
+
+Use **Test removal** to check deletion separately. This compares the saved script with a copy that omits the choice, ignoring other changes in the open form. **Compare tests** is also available when adding a choice, inserting a scene on a path or creating a reply variant. For a new scene, try the new destination during playback before committing it.
+
+Comparisons preserve custom starts, flags and variable overrides. A passing result covers only the behavior checked by the recording. To explore unrecorded alternatives, use **Test choice**. Comparing never changes the script or the recorded expectations.
+
 ### Exploring fixes for a locked choice
 
 In **The Last Signal**, open **Footsteps Below** and edit **Show Ida the page**. Change **Requires** from `manifest` to `!manifest` and leave **Evidence = Logbook** in place. **Test choice** now reports **Always locked**. Reading the logbook sets the flag and supplies the evidence on the same turn. Answering the call leaves the flag off but gives Mara different evidence.

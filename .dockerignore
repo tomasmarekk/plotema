@@ -291,6 +291,7 @@
 !src-tauri/Cargo.toml
 !src-tauri/build.rs
 !src-tauri/capabilities/default.json
+!src-tauri/examples/desktop_check.rs
 !src-tauri/icons/128x128.png
 !src-tauri/icons/128x128@2x.png
 !src-tauri/icons/32x32.png

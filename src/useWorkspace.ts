@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { acknowledgeSave, localEdit, workspaceChange } from "./workspaceChange"
 import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
@@ -16,7 +16,24 @@ import type { PasteInsert } from "./pasteModel"
 import type { RestoreText } from "./historyModel"
 import type { AlternatePick } from "./alternateModel"
 
+// Register once before showing any editable project. A listener installed
+// after render leaves a gap both on cold start and when switching projects.
+let activeClose: (() => Promise<void>) | undefined
+let listening: Promise<() => void> | undefined
+async function listenForClose() {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window")
+  return getCurrentWindow().onCloseRequested(async (event) => {
+    if (!activeClose) return
+    event.preventDefault()
+    await activeClose()
+  })
+}
+
 export async function initialProject(): Promise<Project | null> {
+  if (desktop) {
+    listening ??= listenForClose()
+    await listening
+  }
   const list = await call<Summary[]>("list")
   if (list.length) {
     const id = localStorage.getItem("project")
@@ -284,8 +301,16 @@ export function useWorkspace(
     },
     [flush],
   )
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!desktop) return
     mounted.current = true
+    activeClose = quit
+    return () => {
+      mounted.current = false
+      if (activeClose === quit) activeClose = undefined
+    }
+  }, [quit])
+  useEffect(() => {
     localStorage.setItem("project", initial.id)
     const protect = (e: BeforeUnloadEvent) => {
       finishCell()
@@ -302,23 +327,12 @@ export function useWorkspace(
     }
     window.addEventListener("beforeunload", protect)
     document.addEventListener("visibilitychange", hide)
-    const unlisten = desktop
-      ? import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
-          const w = getCurrentWindow()
-          return w.onCloseRequested(async (e) => {
-            e.preventDefault()
-            await quit()
-          })
-        })
-      : null
     return () => {
-      mounted.current = false
       clearTimeout(timer.current)
       window.removeEventListener("beforeunload", protect)
       document.removeEventListener("visibilitychange", hide)
-      void unlisten?.then((remove) => remove())
     }
-  }, [initial.id, flush, quit])
+  }, [initial.id, flush])
   return {
     project: view.project,
     change,

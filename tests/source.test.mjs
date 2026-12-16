@@ -18,6 +18,7 @@ test("distribution includes build inputs and excludes workspace data", () => {
     "src/main.tsx",
     "src-tauri/src/main.rs",
     "src-tauri/src/lib.rs",
+    "src-tauri/examples/desktop_check.rs",
     "crates/core/src/lib.rs",
     "crates/server/src/main.rs",
   ])

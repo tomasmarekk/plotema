@@ -127,6 +127,7 @@ export type ScriptAction =
   | "inspector"
   | "shortcuts"
 export type ScriptProps = {
+  leadIns: () => void
   selected: string
   pick: (id: string) => void
   scene: Scene
@@ -1023,6 +1024,7 @@ function toggleId(ids: string[] = [], id: string) {
 }
 
 export function Inspector({
+  leadIns,
   scene,
   project,
   update,
@@ -1294,7 +1296,12 @@ export function Inspector({
         {!scene.choices.length && <small>{t("end")}</small>}
       </section>
       <section className="incoming">
-        <h3>{t("incoming")}</h3>
+        <div className="row spread">
+          <h3>{t("incoming")}</h3>
+          <Icon label={t("liTitle")} run={leadIns}>
+            <Waypoints />
+          </Icon>
+        </div>
         <Windowed key={scene.id} items={incoming} size={20} label={t("incoming")}>
           {(s) => (
             <Button variant="ghost" key={s.id} onPress={() => go(s.id)}>

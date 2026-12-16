@@ -443,6 +443,7 @@
 !src/KnowledgeProof.tsx
 !src/LanguageContext.tsx
 !src/LanguageList.tsx
+!src/LeadIns.tsx
 !src/Library.tsx
 !src/LineChange.tsx
 !src/LineFields.tsx
@@ -710,6 +711,8 @@
 !src/language-context.css
 !src/languages.d.ts
 !src/layout.ts
+!src/lead-ins.css
+!src/leadInModel.ts
 !src/line-reading.css
 !src/lineChanges.ts
 !src/lineFields.css
@@ -974,6 +977,8 @@
 !tests/languageLoading.spec.ts
 !tests/languages.test.mjs
 !tests/layout.test.mjs
+!tests/leadIns.spec.ts
+!tests/leadIns.test.mjs
 !tests/lineFields.test.mjs
 !tests/lineReading.spec.ts
 !tests/lineReading.test.mjs

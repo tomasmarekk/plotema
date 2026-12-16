@@ -185,9 +185,11 @@ const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
 const References = lazy(() => import("./References").then((m) => ({ default: m.References })))
 const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
 type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale" | "start" | "end">
+const LeadIns = lazy(() => import("./LeadIns"))
 const PathPlanner = lazy(() => import("./PathPlanner"))
 type Dialog =
   | "plPath"
+  | "liTitle"
   | "vsEdit"
   | NavigationMode
   | { kind: "sides"; character: string }
@@ -705,6 +707,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "clTitle",
         "cnTitle",
         "vpTitle",
+        "liTitle",
         "rsTitle",
         "wlibOpen",
         "wctTitle",
@@ -756,8 +759,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "rsTitle":
         afterSave({ kind: "responses" })
         break
+      case "liTitle":
       case "swLayout":
-        setDialog("swLayout")
+        setDialog(key)
         break
       case "clTitle":
         afterSave({ kind: "collections" })
@@ -1228,6 +1232,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     afterSave({ kind: "alternates", lineId })
   }
   const scriptProps = {
+    leadIns: () => doAction("liTitle"),
     lineHistory,
     showBeats: (anchor?: import("./scriptBeats").Moment, jump = false) => {
       if (anchor && jump)
@@ -1594,6 +1599,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         item("checks", <ShieldCheck />),
         item("storyTests", <ListChecks />),
+        item("liTitle", <GitMerge />),
         item("vpTitle", <MessageSquareQuote />, !project.characters.length),
         item("rsTitle", <Radio />),
         item("wlibOpen", <LibraryBig />),
@@ -1713,6 +1719,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     item("first"),
                     item("current", undefined, !canPlaySelection),
                     item("storyTests", <ListChecks />),
+                    item("liTitle", <GitMerge />),
                   ]}
                 >
                   <ChevronDown />
@@ -2493,6 +2500,25 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               play(undefined)
               if (block) showPassage({ kind: "block", sceneId: id, targetId: block }, true)
               else go(id)
+            }}
+          />
+        )}
+        {dialog === "liTitle" && (
+          <LeadIns
+            project={project}
+            target={scene.id}
+            close={close}
+            go={(sceneId, targetId) =>
+              targetId ? showPassage({ sceneId, targetId, kind: "block" }, true) : go(sceneId)
+            }
+            edit={(id, value, variant) => {
+              go(id)
+              setDialog(variant ? { kind: "insertScene", value, variant } : { kind: "choice", value })
+            }}
+            write={(path) => editPath(path, path.route.path.length)}
+            play={(test) => {
+              close()
+              play({ start: test.route.start, test, fromPath: true })
             }}
           />
         )}

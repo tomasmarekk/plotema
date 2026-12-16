@@ -537,6 +537,7 @@
 !src/SceneAssignments.tsx
 !src/SceneBrief.tsx
 !src/SceneCards.tsx
+!src/SceneReviews.tsx
 !src/SceneTiming.tsx
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
@@ -819,8 +820,10 @@
 !src/runtimeText.ts
 !src/scene-activity.css
 !src/scene-insert.css
+!src/scene-reviews.css
 !src/scene-split.css
 !src/sceneInsert.ts
+!src/sceneReview.ts
 !src/sceneSplit.ts
 !src/sceneTiming.css
 !src/screenplaySetup.css
@@ -1073,6 +1076,8 @@
 !tests/sceneCards.test.mjs
 !tests/sceneInsert.spec.ts
 !tests/sceneInsert.test.mjs
+!tests/sceneReviews.spec.ts
+!tests/sceneReviews.test.mjs
 !tests/sceneSplit.spec.ts
 !tests/sceneSplit.test.mjs
 !tests/screenplay.spec.ts

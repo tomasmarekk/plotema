@@ -54,7 +54,7 @@ import { fromScene, type ScriptPath } from "./scriptPathModel"
 import type { RecordingSeed } from "./recordingModel"
 import type { Access } from "./projectAccess"
 import type { TeamUser } from "./api"
-import { ListChecks, UserRoundCog } from "lucide-react"
+import { ClipboardCheck, ListChecks, UserRoundCog } from "lucide-react"
 import { ReviewContext } from "./ReviewMark"
 import { ReviewPanel } from "./ReviewPanel"
 import { useReviews, unsentText } from "./useReviews"
@@ -137,6 +137,7 @@ import { AssetLibrary } from "./Assets"
 import { Windowed } from "./Windowed"
 const InsertScene = lazy(() => import("./InsertScene"))
 const Collections = lazy(() => import("./Collections"))
+const SceneReviews = lazy(() => import("./SceneReviews"))
 const SceneAssignments = lazy(() => import("./SceneAssignments"))
 const WritingTargets = lazy(() => import("./TargetDesk"))
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
@@ -212,6 +213,7 @@ type Dialog =
   | "backupTitle"
   | "wlibOpen"
   | "wlTitle"
+  | "sroTitle"
   | "ibTitle"
   | "axTitle"
   | { kind: "assignments"; ids: string[] }
@@ -354,6 +356,7 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
     applyPaste,
     applyGridPaste,
     applyDraft,
+    applyReview,
     applyOrder,
     applyMerge,
     error,
@@ -736,6 +739,7 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
         "discard",
         "backupTitle",
         "wlTitle",
+        "sroTitle",
         "ibTitle",
         "axTitle",
         "wgtTitle",
@@ -794,6 +798,7 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
       case "xrTitle":
         afterSave({ kind: "workbook" })
         break
+      case "sroTitle":
       case "ibTitle":
       case "axTitle":
       case "wgtTitle":
@@ -1654,6 +1659,7 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
         item("wlTitle", <ChartNoAxesColumn />),
         item("ibTitle", <Inbox />),
         item("axTitle", <ClipboardList />),
+        item("sroTitle", <ClipboardCheck />),
         item("wgtTitle", <TargetIcon />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
@@ -2418,6 +2424,7 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
                       revision={project.revision}
                       paused={!!dialog || !!playing}
                       final={scene.status === "final"}
+                      reviews={() => doAction("sroTitle")}
                       edit={() => afterSave({ kind: "assignments", ids: [scene.id] })}
                     />
                   )
@@ -2756,6 +2763,26 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
           }
         >
           <ViewSetEditor settings={sets} close={close} page={page} />
+        </Suspense>
+      )}
+      {dialog === "sroTitle" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <SceneReviews
+            project={project}
+            current={scene.id}
+            username={settings.user?.username}
+            apply={applyReview}
+            guard={draftGuard}
+            reload={loadLatest}
+            close={close}
+            write={(sceneId) => {
+              incomingFocus.current = { kind: "scene", sceneId, targetId: sceneId }
+              if (width <= 990) review(false)
+              pathEditor.end()
+              readScenes(undefined)
+              go(sceneId)
+            }}
+          />
         </Suspense>
       )}
       {dialog === "ibTitle" && (

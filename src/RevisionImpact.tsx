@@ -22,7 +22,7 @@ function references(steps: (RuleTest | RuleEffect)[], peers: (RuleTest | RuleEff
   return details.length ? <code dir="ltr"> · {details.join(", ")}</code> : null
 }
 
-function ChangedWords({
+export function ChangedWords({
   text,
   peer,
   emphasis,

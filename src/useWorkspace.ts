@@ -218,6 +218,8 @@ export function useWorkspace(
   const applyPaste = (revision: number, data: PasteInsert) => applyRevision("pasteApply", revision, data)
   const applyGridPaste: import("./GridPaste").ApplyGridPaste = (revision, data) =>
     applyRevision("gridPasteApply", revision, data)
+  const applyReview: import("./sceneReview").ApplyReview = (revision, data) =>
+    applyRevision("sceneReviewApply", revision, data)
   const applyDraft = (revision: number, data: import("./draftModel").Request) =>
     applyRevision("draftApply", revision, data)
   const acceptSuggestion = (revision: number, data: Record<string, unknown>) =>
@@ -254,6 +256,7 @@ export function useWorkspace(
       | "pasteApply"
       | "gridPasteApply"
       | "draftApply"
+      | "sceneReviewApply"
       | "cutSave"
       | "cutInsertApply"
       | "rangeApply"
@@ -283,7 +286,10 @@ export function useWorkspace(
           : action === "reviewUpdate" || action === "castCopyApply"
             ? (await call<{ project: Project }>(action, payload)).project
             : await call<Project>(action, payload)
-        if ((action === "recordingAudioLink" || action === "cutSave") && saved.revision === revision)
+        if (
+          (action === "recordingAudioLink" || action === "cutSave" || action === "sceneReviewApply") &&
+          saved.revision === revision
+        )
           return head
         past.current = [...past.current.slice(-79), head]
         future.current = []
@@ -379,6 +385,7 @@ export function useWorkspace(
     applyWorkbook,
     applyPaste,
     applyGridPaste,
+    applyReview,
     applyDraft,
     acceptSuggestion,
     loadLatest,

@@ -1,5 +1,13 @@
 import { Button } from "@heroui/react"
-import { CalendarClock, ChevronDown, ClipboardList, Flag, Pencil, RefreshCw } from "lucide-react"
+import {
+  CalendarClock,
+  ChevronDown,
+  ClipboardCheck,
+  ClipboardList,
+  Flag,
+  Pencil,
+  RefreshCw,
+} from "lucide-react"
 import { useContext, useEffect, useRef, useState } from "react"
 import { call, type Failure } from "./api"
 import type { Assignment } from "./assignments"
@@ -14,12 +22,13 @@ type Props = {
   paused: boolean
   final: boolean
   edit: () => void
+  reviews: () => void
 }
 type Result = { unchanged: true } | { assignment: Assignment | null }
 
 // The parent keys this component by project and scene, not by revision.
 // Autosave can advance the manuscript while the same brief stays on screen.
-export function SceneBrief({ id, sceneId, revision, paused, final, edit }: Props) {
+export function SceneBrief({ id, sceneId, revision, paused, final, edit, reviews }: Props) {
   const t = useT()
   const language = useContext(Language)
   const [row, set] = useState<Assignment | null>()
@@ -92,10 +101,15 @@ export function SceneBrief({ id, sceneId, revision, paused, final, edit }: Props
     )
   if (!row || !(row.writer || row.deadline || row.brief || row.urgent)) {
     return (
-      <Button size="sm" variant="ghost" className="sb-assign" onPress={edit}>
-        <ClipboardList />
-        {t(row ? "axCleared" : "axAssignOne")}
-      </Button>
+      <div className="row spread">
+        <Button size="sm" variant="ghost" className="sb-assign" onPress={edit}>
+          <ClipboardList />
+          {t(row ? "axCleared" : "axAssignOne")}
+        </Button>
+        <Icon label={t("sroTitle")} run={reviews}>
+          <ClipboardCheck />
+        </Icon>
+      </div>
     )
   }
   const due = !final && row.deadline === today
@@ -106,6 +120,9 @@ export function SceneBrief({ id, sceneId, revision, paused, final, edit }: Props
         <ClipboardList size={14} />
         <b dir="auto">{row.writer || t("noteUnassigned")}</b>
         {row.urgent && <Flag size={13} aria-label={t("notePriority")} className="sb-flag" />}
+        <Icon label={t("sroTitle")} run={reviews}>
+          <ClipboardCheck />
+        </Icon>
         <Icon label={t("axEditOne")} run={edit}>
           <Pencil />
         </Icon>

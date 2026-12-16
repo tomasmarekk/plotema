@@ -70,7 +70,9 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     [error, fail] = useState<unknown>()
   const [key, reset] = useState(0)
   const [recovery, showRecovery] = useState(false)
-  const open = (p: Project | null) => {
+  const [initialScene, seedScene] = useState<string>()
+  const open = (p: Project | null, sceneId?: string) => {
+    seedScene(sceneId)
     load(p)
     reset((k) => k + 1)
   }
@@ -82,7 +84,10 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         s.managed === auth?.managed &&
         s.user?.username === auth?.user?.username &&
         s.user?.role === auth?.user?.role
-      if (!sameUser) load(undefined)
+      if (!sameUser) {
+        seedScene(undefined)
+        load(undefined)
+      }
       bindSession(s)
       authorize(s)
       if (
@@ -138,7 +143,13 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         </div>
       ) : initial ? (
         <div className="studio" inert={!!locked}>
-          <Workspace key={key} initial={initial} open={open} settings={settings} />
+          <Workspace
+            key={key}
+            initial={initial}
+            initialScene={initialScene}
+            open={open}
+            settings={settings}
+          />
         </div>
       ) : (
         !locked &&

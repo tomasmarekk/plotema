@@ -11,6 +11,116 @@
     "ko": "한국어"
   },
   "ui": {
+    "ibTitle": {
+      "en": "Writing inbox",
+      "cs": "Zadání pro psaní",
+      "de": "Schreibaufträge",
+      "es": "Tareas de escritura",
+      "fr": "Travaux d’écriture",
+      "pt-BR": "Tarefas de escrita",
+      "zh-CN": "编剧任务",
+      "ja": "執筆タスク",
+      "ko": "집필 작업"
+    },
+    "ibWeek": {
+      "en": "Next 7 days",
+      "cs": "Příštích 7 dní",
+      "de": "Nächste 7 Tage",
+      "es": "Próximos 7 días",
+      "fr": "7 prochains jours",
+      "pt-BR": "Próximos 7 dias",
+      "zh-CN": "未来 7 天",
+      "ja": "明日から7日間",
+      "ko": "내일부터 7일간"
+    },
+    "ibOpen": {
+      "en": "All open scenes",
+      "cs": "Všechny rozpracované scény",
+      "de": "Alle offenen Szenen",
+      "es": "Escenas pendientes",
+      "fr": "Scènes en cours",
+      "pt-BR": "Cenas pendentes",
+      "zh-CN": "全部未完成场景",
+      "ja": "すべての未完了シーン",
+      "ko": "미완료 장면 전체"
+    },
+    "ibWriters": {
+      "en": "All writers",
+      "cs": "Všichni autoři",
+      "de": "Alle Schreibenden",
+      "es": "Todos los autores",
+      "fr": "Tous les auteurs",
+      "pt-BR": "Todos os autores",
+      "zh-CN": "所有编剧",
+      "ja": "すべての執筆者",
+      "ko": "모든 작가"
+    },
+    "ibProjects": {
+      "en": "All projects",
+      "cs": "Všechny projekty",
+      "de": "Alle Projekte",
+      "es": "Todos los proyectos",
+      "fr": "Tous les projets",
+      "pt-BR": "Todos os projetos",
+      "zh-CN": "所有项目",
+      "ja": "すべてのプロジェクト",
+      "ko": "모든 프로젝트"
+    },
+    "ibFilter": {
+      "en": "Project, scene, writer or brief",
+      "cs": "Projekt, scéna, autor nebo zadání",
+      "de": "Projekt, Szene, Name oder Auftrag",
+      "es": "Proyecto, escena, autor o encargo",
+      "fr": "Projet, scène, auteur ou consigne",
+      "pt-BR": "Projeto, cena, autor ou instruções",
+      "zh-CN": "项目、场景、编剧或任务说明",
+      "ja": "プロジェクト、シーン、執筆者、指示",
+      "ko": "프로젝트, 장면, 작가 또는 지시 사항"
+    },
+    "ibEmpty": {
+      "en": "Give a scene a writer, deadline, priority or brief in Scene assignments to see it here.",
+      "cs": "Zadejte u scény autora, termín, prioritu nebo pokyny a zobrazí se zde.",
+      "de": "Szenen erscheinen hier, sobald ihnen ein Name, ein Termin, eine Priorität oder eine Anweisung zugewiesen wurde.",
+      "es": "Asigna a una escena un autor, fecha límite, prioridad o instrucciones para verla aquí.",
+      "fr": "Ajoutez un auteur, une échéance, une priorité ou des consignes à une scène pour la voir ici.",
+      "pt-BR": "Defina um autor, prazo, prioridade ou instruções para uma cena para vê-la aqui.",
+      "zh-CN": "在场景分配中添加编剧、截止日期、优先级或任务说明，场景就会出现在这里。",
+      "ja": "シーンに執筆者、締切、優先度、執筆指示のいずれかを設定すると、ここに表示されます。",
+      "ko": "장면에 작가, 마감일, 우선순위 또는 지시 사항을 지정하면 여기에 표시됩니다."
+    },
+    "ibStale": {
+      "en": "This scene or its assignment changed. Check the latest details before opening it.",
+      "cs": "Scéna nebo její zadání se změnily. Před otevřením zkontrolujte aktuální údaje.",
+      "de": "Die Szene oder der Auftrag wurde geändert. Prüfe die aktuellen Angaben vor dem Öffnen.",
+      "es": "La escena o la tarea ha cambiado. Revisa los datos antes de abrirla.",
+      "fr": "La scène ou son attribution a changé. Vérifiez les détails avant de l’ouvrir.",
+      "pt-BR": "A cena ou a tarefa mudou. Confira os dados antes de abrir.",
+      "zh-CN": "场景或任务已更改，请先查看最新信息再打开。",
+      "ja": "シーンまたは割り当てが変更されました。最新の内容を確認してから開いてください。",
+      "ko": "장면이나 배정 내용이 변경되었습니다. 열기 전에 최신 정보를 확인하세요."
+    },
+    "ibNoBrief": {
+      "en": "No writing brief yet.",
+      "cs": "Zatím bez pokynů.",
+      "de": "Noch keine Anweisungen.",
+      "es": "Aún no hay instrucciones.",
+      "fr": "Aucune consigne pour le moment.",
+      "pt-BR": "Ainda não há instruções.",
+      "zh-CN": "暂无任务说明。",
+      "ja": "執筆指示はまだありません。",
+      "ko": "아직 지시 사항이 없습니다."
+    },
+    "ibProject": {
+      "en": "Project",
+      "cs": "Projekt",
+      "de": "Projekt",
+      "es": "Proyecto",
+      "fr": "Projet",
+      "pt-BR": "Projeto",
+      "zh-CN": "项目",
+      "ja": "プロジェクト",
+      "ko": "프로젝트"
+    },
     "adlList": {
       "en": "List",
       "cs": "Seznam",

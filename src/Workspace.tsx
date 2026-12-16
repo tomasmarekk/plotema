@@ -31,6 +31,7 @@ import {
   MessageSquareQuote,
   BookMarked,
   LibraryBig,
+  Inbox,
   Waypoints,
   Bookmark,
   BookmarkPlus,
@@ -129,7 +130,7 @@ import {
 import { Icon, Popup, Menu, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
 import { CharacterDialog, ExportDialog, NameDialog, ScriptSettings, Settings } from "./dialogs"
-import { Library, NewProject } from "./Library"
+import { Library, NewProject, WritingInbox } from "./Library"
 import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
@@ -211,6 +212,7 @@ type Dialog =
   | "backupTitle"
   | "wlibOpen"
   | "wlTitle"
+  | "ibTitle"
   | "axTitle"
   | { kind: "assignments"; ids: string[] }
   | "wgtTitle"
@@ -263,7 +265,8 @@ type Props = {
     onAccess: (next: Access | null, local?: Project, comments?: string, wording?: string) => void
   }
   initial: Project
-  open: (p: Project | null) => void
+  initialScene?: string
+  open: (p: Project | null, sceneId?: string, granted?: Access) => void
   settings: Omit<ComponentProps<typeof Settings>, "close">
 }
 const ProjectAccessDialog = lazy(() =>
@@ -290,7 +293,7 @@ function estimatedWords(block: { text: string }) {
   counts.set(block, value)
   return value
 }
-export function Workspace({ initial, open, settings, managed }: Props) {
+export function Workspace({ initial, initialScene, open, settings, managed }: Props) {
   const t = useT()
   const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
@@ -361,7 +364,10 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   const { scenes, id, title } = project
   const alternates = useAlternateCounts(id)
   const resume = settings.prefs.resume === true
-  const [opening] = useState(() => startWriting(initial, settings.user?.username, resume))
+  const [opening] = useState(() => {
+    const start = startWriting(initial, settings.user?.username, resume)
+    return initialScene ? { ...start, sceneId: initialScene, place: undefined } : start
+  })
   const [selection, select] = useState(opening.sceneId)
   const [eventId, selectEvent] = useState("")
   const [deliveryOptions, configureDelivery] = useState<BuildOptions>()
@@ -730,6 +736,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "discard",
         "backupTitle",
         "wlTitle",
+        "ibTitle",
         "axTitle",
         "wgtTitle",
       ].includes(key) &&
@@ -787,6 +794,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "xrTitle":
         afterSave({ kind: "workbook" })
         break
+      case "ibTitle":
       case "axTitle":
       case "wgtTitle":
         afterSave(key)
@@ -965,7 +973,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     if (jump && width <= 990) review(false)
     focusPassage(target, jump)
   }
-  const incomingFocus = useRef<ReviewTarget | null>(null)
+  const incomingFocus = useRef<ReviewTarget | null>(
+    initialScene ? { kind: "scene", sceneId: initialScene, targetId: initialScene } : null,
+  )
   // Wait for the new script tree to commit and the dialog to release focus.
   // A moved paragraph can still be mounted in its previous scene on adoption.
   useEffect(() => {
@@ -1642,6 +1652,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("wlibOpen", <LibraryBig />),
         item("wctTitle", <Waypoints />),
         item("wlTitle", <ChartNoAxesColumn />),
+        item("ibTitle", <Inbox />),
         item("axTitle", <ClipboardList />),
         item("wgtTitle", <TargetIcon />),
         item("noteAdd", <MessageSquarePlus />),
@@ -2694,7 +2705,13 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       )}
       {dialog === "backupTitle" && <BackupAccess close={close} flush={flush} />}
       {dialog === "library" && (
-        <Library shared={!desktop && !settings.user} active={project} open={open} close={close} />
+        <Library
+          shared={!desktop && !settings.user}
+          active={project}
+          open={open}
+          inbox={() => setDialog("ibTitle")}
+          close={close}
+        />
       )}
       {typeof dialog === "object" && dialog.kind === "outline" && (
         <GroupDialog
@@ -2740,6 +2757,24 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         >
           <ViewSetEditor settings={sets} close={close} page={page} />
         </Suspense>
+      )}
+      {dialog === "ibTitle" && (
+        <WritingInbox
+          username={settings.user?.username}
+          close={close}
+          confirmLeave={(item) =>
+            (item.id !== project.id || item.revision !== project.revision) && !!unsentText(reviews, t)
+          }
+          open={(next, sceneId) => {
+            if (next.project.id !== project.id || next.project.revision !== project.revision)
+              return open(next.project, sceneId, next.access)
+            incomingFocus.current = { kind: "scene", sceneId, targetId: sceneId }
+            if (width <= 990) review(false)
+            pathEditor.end()
+            readScenes(undefined)
+            go(sceneId)
+          }}
+        />
       )}
       {(dialog === "axTitle" || (typeof dialog === "object" && dialog.kind === "assignments")) && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>

@@ -644,3 +644,194 @@ test("an undated calendar keeps changes in preview when the start date or projec
     {},
   )
 })
+
+const inbox = (page: Page) => page.getByRole("dialog", { name: "Writing inbox", exact: true })
+async function inboxFromScript(page: Page) {
+  await button(page, "Tools").click()
+  await page.getByRole("menuitem", { name: "Writing inbox", exact: true }).click()
+  await expect(inbox(page)).toBeVisible()
+}
+function assign(
+  page: Page,
+  p: Project,
+  index: number,
+  fields: object,
+  version = 0,
+  actor = users.editor.username,
+) {
+  return request(
+    page,
+    "assignScenes",
+    { id: p.id, revision: 1, edit: { scenes: [{ id: p.scenes[index].id, version }], ...fields } },
+    actor,
+  )
+}
+
+test("writing inbox follows a shared assignment across identical projects without inheriting ownership", async ({
+  page,
+  signIn,
+  browser,
+}) => {
+  await signIn(page, "editor")
+  const original = manuscript()
+  const p = await request<Project>(page, "save", { project: original })
+  await assign(page, p, 0, { writer: "@alex", brief: "Hold the last shot." })
+  await assign(page, p, 2, { writer: "@alex", brief: "Already final." })
+  await assign(page, p, 3, { writer: "Mara", brief: "Keep the old ticket." })
+  const peer = await browser.newPage()
+  const kit = users.admin.username
+  try {
+    await signIn(peer, "admin")
+    const q = await request<Project>(
+      peer,
+      "save",
+      {
+        project: {
+          ...original,
+          id: "second",
+          scenes: original.scenes.map((s, i) => (i === 3 ? { ...s, title: "Water under the bridge" } : s)),
+        },
+      },
+      kit,
+    )
+    await assign(peer, q, 3, { writer: "@alex", brief: "Wait for the tide.", urgent: true }, 0, kit)
+    const grant = (access: string, version: number) =>
+      request(
+        peer,
+        "updateProjectAccess",
+        { id: q.id, version, owner: kit, members: [{ username: "alex", access }] },
+        kit,
+      )
+    await grant("reviewer", 1)
+    await button(page, "Writing inbox").click()
+    const dialog = inbox(page),
+      entries = dialog.locator(".ib-entry")
+    await expect(entries).toHaveCount(1)
+    await expect(entries.first()).toContainText("The last passenger")
+    await grant("editor", 2)
+    await button(dialog, "Refresh").click()
+    await expect(entries).toHaveCount(2)
+    await expect(entries.first()).toContainText("North Pier · second")
+    await entries.first().focus()
+    await page.keyboard.press("ArrowDown")
+    await expect(entries.nth(1)).toBeFocused()
+    await expect(dialog.locator(".ib-scroll")).toContainText("Hold the last shot.")
+    await button(dialog, "Open in script").click()
+    await expect(page.locator(".scene-title")).toHaveText(p.scenes[0].title)
+    await expect(button(page, "Project access")).toBeVisible()
+    await expect(page.locator(".manuscript .slug")).toBeFocused()
+    const text = page.locator("#b-" + p.scenes[0].blocks[0].id)
+    await text.fill("The pier is empty.")
+    await inboxFromScript(page)
+    await expect(entries).toHaveCount(2)
+    expect((await request<Project>(page, "get", { id: p.id })).scenes[0].blocks[0].text).toBe(
+      "The pier is empty.",
+    )
+    await dialog
+      .getByRole("button", { name: /High priority/ })
+      .first()
+      .click()
+    await expect(entries).toHaveCount(1)
+    await expect(dialog.locator(".ib-detail")).toContainText("Wait for the tide.")
+    await assign(peer, q, 3, { brief: "Start at low tide." }, 1, kit)
+    await button(dialog, "Open in script").click()
+    await expect(dialog.getByRole("alert")).toContainText("assignment changed")
+    await expect(dialog.locator(".ib-detail")).toContainText("Start at low tide.")
+    await button(dialog, "Open in script").click()
+    await expect(page.locator(".scene-title")).toHaveText("Water under the bridge")
+    await expect(page.locator(".manuscript .slug")).toBeFocused()
+    await expect(button(page, "Project access")).toHaveCount(0)
+    await expect(page.locator(".properties")).toContainText("Start at low tide.")
+  } finally {
+    await peer.close()
+  }
+})
+
+test("writing inbox filters across pages and keeps the magnifier outside the text at narrow widths", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("North Pier", "Room 1")
+  for (let n = 2; n <= 44; n++) project.scenes.push(makeScene("Room " + n))
+  const p = await request<Project>(page, "save", { project })
+  await request(page, "assignScenes", {
+    id: p.id,
+    revision: 1,
+    edit: { scenes: p.scenes.map((s) => ({ id: s.id, version: 0 })), writer: "Mara" },
+  })
+  await assign(page, p, 43, { writer: "", brief: "Open the green case." }, 1)
+  await button(page, "Writing inbox").click()
+  const dialog = inbox(page),
+    entries = dialog.locator(".ib-entry")
+  await button(dialog, "Clear filters").click()
+  await expect(entries).toHaveCount(40)
+  await button(dialog, "41–44").click()
+  await expect(entries).toHaveCount(4)
+  await expect(entries.last()).toContainText("Room 44")
+  await dialog.getByRole("combobox", { name: "Writer" }).click()
+  await page.getByRole("option", { name: "Unassigned", exact: true }).click()
+  await expect(entries).toHaveCount(1)
+  await expect(dialog.locator(".ib-pages")).toHaveCount(0)
+  const field = dialog.locator(".world-search")
+  for (const width of [1360, 916, 701, 390, 320]) {
+    await page.setViewportSize({ width, height: 710 })
+    await expect
+      .poll(() =>
+        field.evaluate((el) => {
+          const icon = el.querySelector("svg")!.getBoundingClientRect()
+          const input = el.querySelector("input")!.getBoundingClientRect()
+          return (
+            icon.width >= 13 &&
+            icon.right < input.left &&
+            input.width > 115 &&
+            input.right <= el.getBoundingClientRect().right
+          )
+        }),
+      )
+      .toBe(true)
+  }
+  await field.locator("label svg").click()
+  await expect(field.getByRole("textbox")).toBeFocused()
+  await page.keyboard.type("green case")
+  await entries.first().click()
+  await expect(dialog.locator(".ib-scroll")).toContainText("Open the green case.")
+  await button(dialog, "Back").click()
+  await expect(entries.first()).toBeFocused()
+  await expect(field.getByRole("textbox")).toHaveValue("green case")
+  await entries.first().click()
+  await button(dialog, "Open in script").click()
+  await expect(page.locator(".scene-title")).toHaveText("Room 44")
+})
+
+test.describe("workspace without project memberships", () => {
+  test.use({ managed: false })
+  test("writing inbox opens the requested scene from Projects and keeps undo inside the current script", async ({
+    signIn,
+    page,
+  }) => {
+    await signIn(page, "editor")
+    await expect(page.locator(".scene-title")).toBeVisible()
+    const p = await request<Project>(page, "save", { project: manuscript() })
+    await assign(page, p, 3, { writer: "@alex" })
+    await assign(page, p, 5, { writer: "@alex", brief: "Rescue the ferry." })
+    await button(page, "Projects").click()
+    await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
+    await button(page, "Writing inbox").click()
+    const dialog = inbox(page)
+    await dialog.locator(".ib-entry").last().click()
+    await button(dialog, "Open in script").click()
+    await expect(page.locator(".scene-title")).toHaveText(p.scenes[5].title)
+    const text = page.locator("#b-" + p.scenes[5].blocks[0].id)
+    await text.fill("A last call.")
+    await inboxFromScript(page)
+    await expect(dialog.locator(".ib-entry")).toHaveCount(2)
+    await button(dialog, "Open in script").click()
+    await expect(page.locator(".scene-title")).toHaveText(p.scenes[3].title)
+    await expect(page.locator(".manuscript .slug")).toBeFocused()
+    await page.keyboard.press("Control+z")
+    await expect
+      .poll(async () => (await request<Project>(page, "get", { id: p.id })).scenes[5].blocks[0].text)
+      .toBe(p.scenes[5].blocks[0].text)
+  })
+})

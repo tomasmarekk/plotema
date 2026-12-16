@@ -9,6 +9,7 @@ import {
   Copy,
   Folder,
   FolderOpen,
+  Inbox,
   Plus,
   RefreshCw,
   Search,
@@ -21,7 +22,7 @@ import { call, download, type TeamUser } from "./api"
 import { Settings } from "./dialogs"
 import { example } from "./example"
 import { failure, Language, useGridLabels, useT, type Key } from "./i18n"
-import { ImportProject, NewProject } from "./Library"
+import { ImportProject, NewProject, WritingInbox } from "./Library"
 import { asCopy, type Project } from "./model"
 import { roleKey, type Access, type Entry, type Opened } from "./projectAccess"
 import { ProjectAccessDialog } from "./ProjectAccessDialog"
@@ -31,7 +32,7 @@ import { Workspace } from "./Workspace"
 import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
-type View = Opened & { instance: number }
+type View = Opened & { instance: number; sceneId?: string }
 type Board = { view?: View; notice?: Key; recovery?: Project; comments?: string; wording?: string }
 
 export function ManagedStudio({ user, settings }: Props) {
@@ -47,8 +48,8 @@ export function ManagedStudio({ user, settings }: Props) {
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
   }, [recovery, comments, wording])
-  function enter(next: Opened) {
-    set({ view: { ...next, instance: ++counter.current } })
+  function enter(next: Opened, sceneId?: string) {
+    set({ view: { ...next, sceneId, instance: ++counter.current } })
   }
   if (!view)
     return (
@@ -128,13 +129,18 @@ export function ManagedStudio({ user, settings }: Props) {
       key={instance}
       initial={project}
       settings={settings}
-      open={(p) => (p ? enter({ project: p, access: p.id === project.id ? access : "owner" }) : set({}))}
+      initialScene={view.sceneId}
+      open={(p, sceneId, granted) =>
+        p
+          ? enter({ project: p, access: granted ?? (p.id === project.id ? access : "owner") }, sceneId)
+          : set({})
+      }
       managed={{ access, user, onAccess: check }}
     />
   )
 }
 
-type Dialog = "new" | "import" | "settings" | { kind: "share" | "archive"; entry: Entry }
+type Dialog = "inbox" | "new" | "import" | "settings" | { kind: "share" | "archive"; entry: Entry }
 type Filter = "all" | Access
 const filters: Filter[] = ["all", "owner", "editor", "reviewer"]
 const pageSize = 30
@@ -151,7 +157,7 @@ function Projects({
   enter,
   notice,
   dismiss,
-}: Props & { enter: (next: Opened) => void; notice?: Key; dismiss: () => void }) {
+}: Props & { enter: (next: Opened, sceneId?: string) => void; notice?: Key; dismiss: () => void }) {
   const t = useT()
   const locale = useContext(Language)
   const grid = useGridLabels()
@@ -269,6 +275,10 @@ function Projects({
           <span className="spacer" />
           {writing && !archive && (
             <div className="row wrap">
+              <Button size="sm" isDisabled={pending} variant="tertiary" onPress={() => show("inbox")}>
+                <Inbox />
+                {t("ibTitle")}
+              </Button>
               <Button size="sm" isDisabled={pending} variant="ghost" onPress={() => void run(sample)}>
                 <BookOpen />
                 {t("example")}
@@ -511,6 +521,7 @@ function Projects({
           </Pagination>
         )}
       </main>
+      {dialog === "inbox" && <WritingInbox username={user.username} close={close} open={enter} />}
       {dialog === "settings" && <Settings {...settings} close={close} />}
       {dialog === "new" && <NewProject save={save} close={close} />}
       {dialog === "import" && <ImportProject save={save} close={close} />}

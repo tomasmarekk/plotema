@@ -1,6 +1,17 @@
 import { lazy, Suspense, useEffect, useState, type ComponentProps } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
-import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy, Table2, Waypoints } from "lucide-react"
+import {
+  Archive,
+  ArchiveRestore,
+  Inbox,
+  Folder,
+  Plus,
+  Upload,
+  ChevronLeft,
+  Copy,
+  Table2,
+  Waypoints,
+} from "lucide-react"
 import { importBundle } from "./media"
 import { call } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
@@ -11,6 +22,15 @@ import { Icon, Popup } from "./ui"
 
 const TwineImport = lazy(() => import("./TwineImport"))
 const SheetImport = lazy(() => import("./SheetImport"))
+const InboxDialog = lazy(() => import("./WritingInbox"))
+export function WritingInbox(props: ComponentProps<typeof InboxDialog>) {
+  const t = useT()
+  return (
+    <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+      <InboxDialog {...props} />
+    </Suspense>
+  )
+}
 const Creator = lazy(() => import("./NewProject"))
 export function NewProject(props: ComponentProps<typeof Creator>) {
   const t = useT()
@@ -32,7 +52,9 @@ export function Library({
   close,
   active,
   shared,
+  inbox,
 }: {
+  inbox?: () => void
   shared: boolean
   open: (p: Project | null) => void
   close?: () => void
@@ -103,6 +125,12 @@ export function Library({
           <Upload />
           {t("import")}
         </Button>
+        {inbox && !archived && (
+          <Button variant="tertiary" onPress={inbox}>
+            <Inbox />
+            {t("ibTitle")}
+          </Button>
+        )}
         <BackupButton run={() => set("backup")} />
         <span className="spacer" />
         <Button variant="ghost" onPress={() => toggle(!archived)}>

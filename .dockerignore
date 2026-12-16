@@ -615,6 +615,7 @@
 !src/WorldTrackProof.tsx
 !src/WorldTransfer.tsx
 !src/WritingAssist.tsx
+!src/WritingInbox.tsx
 !src/WritingVocabulary.tsx
 !src/Xliff.tsx
 !src/access.css
@@ -912,6 +913,7 @@
 !src/worldReading.ts
 !src/worldTrackModel.ts
 !src/writing-assist.css
+!src/writing-inbox.css
 !src/writing-options.css
 !src/writing-targets.css
 !src/writing-vocabulary.css

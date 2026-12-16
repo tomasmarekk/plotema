@@ -66,7 +66,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
-| `scriptPath` | `project`, `route`, `scenes`, `visit` | Last playable visit, first interruption and the choice menu at a visit |
+| `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` | Last playable visit, first interruption and the choice menu at a visit |
 | `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
 | `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
@@ -958,6 +958,14 @@ Plans allow 2,000 reads. Each plan, performer packet and session log has an inde
 - `through` is the index of the last visit reached through the expected choices. Each step checks the choice ID, source, requirements and destination before applying its effects.
 - `stop` is null on success. A changed or missing starting scene returns `start`, `through: -1` and a null menu. Otherwise the first failed decision at `route.path[through]` yields `missing`, `moved`, `locked` or `redirected`. Invalid initial overrides on a matching start fail validation.
 - `menu.visit` is the requested visit or the last playable one if the interruption comes earlier. The menu exposes `available`, `blocked` and `values` as in `play`. The cost of returning a menu is independent of the number of earlier visits to the same decision. Use `play` with the corresponding prefix to inspect the journal. Use story tests to compare saved outcomes.
+
+Set `details: true` to include state on arrival in `menu.details`. Indexes are zero-based. The member is absent by default. When a path stops early these fields belong to `menu.visit`, never to an unreachable visit.
+
+- `valueSteps` maps each variable changed on the way to this visit to the source visit of the last choice that changed it. A missing key means the current value still comes from the starting state. Resetting to a default counts as a change. A clamped or redundant write that leaves the value unchanged does not.
+- `flags` maps flags currently on or previously changed to `{ on, step }`. An initial flag still on without a change has a null step. A missing flag is off and has never changed.
+- `journal` lists triggered stages as `{ id, step, outcome }` in firing order. The step is the arrival visit, including 0 for stages reached at the start. A choice event and the destination it leads to share an arrival step.
+
+For example, after the first decision sets a flag and advances a stage, requesting visit 1 returns flag step 0 and journal step 1. Compare two paths by inspecting one visit on each. Include only decisions strictly before the returned visit when counting previous selections.
 
 ## Choice conditions
 

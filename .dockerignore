@@ -522,6 +522,7 @@
 !src/TemplatePreview.tsx
 !src/TestCoverage.tsx
 !src/TestPath.tsx
+!src/TestPlanner.tsx
 !src/TimingAudio.tsx
 !src/TimingCues.tsx
 !src/TimingTracks.tsx
@@ -776,6 +777,8 @@
 !src/take-desk.css
 !src/take-player.css
 !src/takePlayerModel.ts
+!src/testPlan.ts
+!src/testPlanner.css
 !src/timing.ts
 !src/timingAudio.css
 !src/timingLanes.ts

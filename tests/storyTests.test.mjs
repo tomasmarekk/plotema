@@ -15,6 +15,8 @@ import {
   versionOf,
 } from "../src/storyTests.ts"
 
+import { projectSelection, proposedRoute, targetsByVisit, testNames, routeScenes } from "../src/testPlan.ts"
+
 const project = example()
 const index = testIndex(project)
 test("the test path names prior prompts and uses the interface fallback for an unlabeled choice", () => {
@@ -164,4 +166,70 @@ test("difference labels distinguish missing IDs, old flags, enums, numbers and t
   assert.equal(lookup("choice", "old", "available", "missing").subject, "old")
   assert.equal(lookup("scene", "", "watch", "dawn").actual, "First Light")
   assert.equal(lookup("initial", "evidence", "2", "invalid").expected, "Logbook (2)")
+})
+
+function samplePlan() {
+  const row = { path: ["a", "b"], hits: [1, 2], visits: [0, 1], observations: 4, bytes: 64 }
+  return {
+    remaining: { count: 2, steps: 4, observations: 8, bytes: 139 },
+    rows: [row, { ...row, hits: [2, 3] }],
+    targets: [
+      { covered: true, found: true },
+      { found: true },
+      { found: true },
+      { found: true },
+      { found: true },
+      { found: false },
+    ],
+  }
+}
+test("the selection counts shared outcomes once and charges only selected paths and escaped names", () => {
+  const plan = samplePlan()
+  const names = ['  A"猫  ', "🌒!"]
+  const both = projectSelection(plan, new Set([1, 0]), names)
+  assert.deepEqual(both.picks, [
+    { index: 0, name: 'A"猫' },
+    { index: 1, name: "🌒!" },
+  ])
+  assert.deepEqual(both.owners[2], [0, 1])
+  assert.deepEqual(both.totals, { covered: 1, added: 3, remaining: 1, missing: 1 })
+  assert.equal(both.full, false)
+  for (const key of Object.keys(plan.remaining)) {
+    const remaining = { ...plan.remaining, [key]: plan.remaining[key] - 1 }
+    assert.equal(projectSelection({ ...plan, remaining }, new Set([0, 1]), names).full, true, key)
+  }
+  const partial = projectSelection(plan, new Set([1]), ["", names[1]])
+  assert.equal(partial.badName, false)
+  assert.deepEqual(partial.states, ["covered", "remaining", "added", "added", "remaining", "missing"])
+  for (const name of [" ", "x\ty", "🌒".repeat(121)])
+    assert.equal(projectSelection(plan, new Set([1]), ["", name]).badName, true)
+})
+test("a returning path keeps each outcome on its first proving visit, including a final locked menu", () => {
+  const targets = ["denied", "allowed", "taken"].map((kind) => ({ id: "retry", kind }))
+  const row = { path: ["loop", "retry"], hits: [0, 1, 2], visits: [2, 1, 1] }
+  const visits = targetsByVisit({ targets }, row)
+  assert.deepEqual(visits.get(1), [targets[1], targets[2]])
+  assert.deepEqual(visits.get(2), [targets[0]])
+  assert.equal(visits.has(0), false)
+  assert.deepEqual(proposedRoute(row, 0), { start: "", initial: [], initialValues: {}, path: [] })
+  assert.deepEqual(proposedRoute(row, 1).path, ["loop"])
+  assert.deepEqual(proposedRoute(row).path, ["loop", "retry"])
+  assert.deepEqual(targetsByVisit({ targets }, { hits: [0], visits: [0] }).get(0), [targets[0]])
+})
+test("suggestions name the opening scene or the last decision and avoid existing names", () => {
+  const first = project.scenes[0]
+  const start = first.id
+  const path = [first.choices[0].id]
+  const plan = { rows: [{ path: [] }, { path }, { path }] }
+  const names = testNames(plan, index, start, [{ name: first.title.toUpperCase() }])
+  assert.equal(names[0], first.title + " (2)")
+  assert.equal(
+    names[1],
+    first.choices[0].label + " → " + index.scenes.get(first.choices[0].target).scene.title,
+  )
+  assert.equal(names[2], names[1] + " (2)")
+  assert.deepEqual(
+    routeScenes(index, start, plan.rows[1]).map((row) => row.scene.id),
+    [start, first.choices[0].target],
+  )
 })

@@ -28,6 +28,7 @@ import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import ComparePaths from "./ComparePaths"
 import { TestPath } from "./TestPath"
+import { TestPlanner } from "./TestPlanner"
 import { TestCoverage } from "./TestCoverage"
 import { SuiteImport } from "./SuiteImport"
 import { ReconnectPaths } from "./ReconnectPaths"
@@ -150,6 +151,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
     [exporting, request] = useState<StoryTest[]>()
   const [comparing, compare] = useState<[StoryTest, StoryTest]>()
   const [importing, receive] = useState(false)
+  const [planning, plan] = useState(false)
   const [repair, reconnect] = useState<StoryTest[]>()
   const [detail, show] = useState(!!selected)
   const fallback = t("continue")
@@ -314,7 +316,11 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
           <FlaskConical />
           <h2>{t("qaEmpty")}</h2>
           <p>{t("qaHow")}</p>
-          <Button size="sm" onPress={() => launch()}>
+          <Button size="sm" onPress={() => plan(true)}>
+            <ListChecks />
+            {t("tcvPlan")}
+          </Button>
+          <Button size="sm" variant="secondary" onPress={() => launch()}>
             <Play />
             {t("first")}
           </Button>
@@ -327,6 +333,10 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
       ) : (
         <>
           <div className="qt-line qt-summary" aria-live="polite">
+            <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => plan(true)}>
+              <ListChecks />
+              {t("tcvPlan")}
+            </Button>
             <span>
               <CopyCheck />
               {t("qaScope")}{" "}
@@ -563,6 +573,24 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
           play={(side, at) => {
             compare(undefined)
             launch(routeTo(comparing[side], at))
+          }}
+        />
+      )}
+      {planning && tests && (
+        <TestPlanner
+          {...{ project, index, tests, playing, launch, reference }}
+          close={() => plan(false)}
+          complete={(items, result) => {
+            plan(false)
+            fail(undefined)
+            reset()
+            setTests(items)
+            report(result)
+            choose(new Set())
+            const first = items.find((item) => item.testId === result.results[0]?.testId)
+            if (first) reveal(first)
+            // Refresh coverage across the complete suite, including earlier failures.
+            if (items.length > result.results.length) void runTests(items)
           }}
         />
       )}

@@ -1,6 +1,6 @@
 //! A proposal stores only the review-visible replacement. Resolve its original
 //! speaker or destination from the saved script when an editor accepts it.
-use super::{Anchor, Kind, MAX_TEXT, quote_range};
+use super::{Anchor, Kind, MAX_TEXT, State, Thread, load_thread, quote_range, state};
 use crate::{
     Caller,
     Error::{CorruptReview, Invalid, ReviewConflict},
@@ -9,7 +9,8 @@ use crate::{
     storage::Commit,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Suggestion {
@@ -27,7 +28,7 @@ pub(super) enum Status {
 }
 
 struct Wording {
-    text: String,
+    bytes: std::ops::Range<usize>,
     start: usize,
     end: usize,
     inserted: usize,
@@ -68,28 +69,54 @@ fn wording(anchor: &Anchor, text: &str) -> Result<Wording> {
         return Err(Invalid("The proposed wording is unchanged"));
     }
     let mut result = source.clone();
-    result.replace_range(bytes, text);
+    result.replace_range(bytes.clone(), text);
     if result.trim().is_empty() || result.len() > MAX_TEXT {
         return Err(Invalid(
             "The resulting line must be nonblank and at most 256 KiB",
         ));
     }
     Ok(Wording {
-        text: result,
+        bytes,
         start,
         end,
         inserted: text.encode_utf16().count(),
     })
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Selection {
+    thread_id: i64,
+    version: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Batch {
+    pub(super) id: String,
+    pub(super) revision: i64,
+    pub(super) items: Vec<Selection>,
+}
+
+pub(super) struct Plan {
+    pub(super) project: Project,
+    pub(super) threads: Vec<(Thread, i64)>,
+    lines: Vec<Value>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Passage {
+    Block(usize),
+    Choice(usize),
+}
+
 // Check the complete wording (including text outside the quote), paragraph
 // type and stable speaker ID or choice destination. Scene moves are safe.
-fn revise(
-    project: &mut Project,
+fn locate(
+    project: &Project,
     source: Option<&Project>,
     anchor: &Anchor,
-    replacement: Wording,
-) -> Result<()> {
+) -> Result<(usize, Passage)> {
     let input = &anchor.input;
     let id = &input.target_id;
     let original = source
@@ -101,17 +128,18 @@ fn revise(
         })
         .transpose()?;
     match input.kind {
-        Kind::Scene => return Err(CorruptReview),
+        Kind::Scene => Err(CorruptReview),
         Kind::Block => {
-            let (scene, index) = project
+            let (si, index) = project
                 .scenes
-                .iter_mut()
-                .find_map(|s| {
+                .iter()
+                .enumerate()
+                .find_map(|(si, s)| {
                     let i = s.blocks.iter().position(|b| b.id == *id)?;
-                    Some((s, i))
+                    Some((si, i))
                 })
                 .ok_or(ReviewConflict)?;
-            let current = &scene.blocks[index];
+            let current = &project.scenes[si].blocks[index];
             if current.text != anchor.text {
                 return Err(ReviewConflict);
             }
@@ -128,27 +156,16 @@ fn revise(
                     return Err(ReviewConflict);
                 }
             }
-            // An explicit selection may refer to a particular repeated word.
-            // With a whole paragraph, keep styling on both unchanged edges.
-            let marks = if input.start.is_none() {
-                emphasis::remap(&current.emphasis, &current.text, &replacement.text)
-            } else {
-                emphasis::replace(
-                    &current.emphasis,
-                    replacement.start,
-                    replacement.end,
-                    replacement.inserted,
-                )
-            };
-            line_history::revise_block(scene, index, replacement.text, marks);
+            Ok((si, Passage::Block(index)))
         }
         Kind::Choice => {
-            let current = project
+            let (si, index) = project
                 .scenes
-                .iter_mut()
-                .flat_map(|s| &mut s.choices)
-                .find(|c| c.id == *id)
+                .iter()
+                .enumerate()
+                .find_map(|(si, s)| Some((si, s.choices.iter().position(|c| c.id == *id)?)))
                 .ok_or(ReviewConflict)?;
+            let current = &project.scenes[si].choices[index];
             if current.label != anchor.text {
                 return Err(ReviewConflict);
             }
@@ -162,13 +179,137 @@ fn revise(
                     return Err(ReviewConflict);
                 }
             }
-            line_history::revise_choice(current, replacement.text);
+            Ok((si, Passage::Choice(index)))
         }
     }
-    project.validate()
 }
 
 impl Store {
+    fn revise_passages(
+        &self,
+        project: &mut Project,
+        mut edits: Vec<(&Anchor, &str)>,
+    ) -> Result<Vec<Value>> {
+        // Load any one historical snapshot at most once and keep only one in memory.
+        edits.sort_by_key(|(anchor, _)| anchor.input.revision);
+        let mut groups = BTreeMap::new();
+        for group in edits.chunk_by(|a, b| a.0.input.revision == b.0.input.revision) {
+            let revision = group[0].0.input.revision;
+            let source = (revision != project.revision)
+                .then(|| self.snapshot(&project.id, Some(revision), true))
+                .transpose()?;
+            for &(anchor, text) in group {
+                let key = locate(project, source.as_ref(), anchor)?;
+                groups.entry(key).or_insert_with(Vec::new).push((
+                    anchor,
+                    wording(anchor, text)?,
+                    text,
+                ));
+            }
+        }
+
+        let mut lines = Vec::new();
+        for ((si, passage), mut changes) in groups {
+            changes.sort_by_key(|(_, w, _)| w.start);
+            let anchor = changes[0].0;
+            if changes.len() > 1
+                && (changes.iter().any(|(a, _, _)| a.input.start.is_none())
+                    || changes.windows(2).any(|p| p[0].1.end > p[1].1.start))
+            {
+                return Err(ReviewConflict);
+            }
+            let mut result = anchor.text.clone();
+            for (_, w, text) in changes.iter().rev() {
+                result.replace_range(w.bytes.clone(), text);
+            }
+            if result == anchor.text || result.trim().is_empty() || result.len() > MAX_TEXT {
+                return Err(Invalid("Invalid combined wording"));
+            }
+            let scene = &mut project.scenes[si];
+            lines.push(json!({"kind":anchor.input.kind,"targetId":anchor.input.target_id,"sceneId":scene.id,"text":result}));
+            match passage {
+                Passage::Block(index) => {
+                    let current = &scene.blocks[index];
+                    // Ranges count UTF-16 units in the same original paragraph.
+                    // Working backwards keeps the offsets of earlier edits intact.
+                    let marks = if anchor.input.start.is_none() {
+                        emphasis::remap(&current.emphasis, &current.text, &result)
+                    } else {
+                        changes
+                            .iter()
+                            .rev()
+                            .fold(current.emphasis.clone(), |marks, (_, w, _)| {
+                                emphasis::replace(&marks, w.start, w.end, w.inserted)
+                            })
+                    };
+                    line_history::revise_block(scene, index, result, marks);
+                }
+                Passage::Choice(index) => {
+                    line_history::revise_choice(&mut scene.choices[index], result)
+                }
+            }
+        }
+        project.validate()?;
+        Ok(lines)
+    }
+
+    pub(super) fn plan_batch(&self, batch: Batch, current: &State) -> Result<Plan> {
+        if current.revision != batch.revision {
+            return Err(crate::Error::Conflict);
+        }
+        if !(1..=128).contains(&batch.items.len()) {
+            return Err(Invalid("Select 1 to 128 suggestions"));
+        }
+        let mut seen = HashSet::new();
+        let mut threads = Vec::new();
+        for item in batch.items {
+            if !seen.insert(item.thread_id) {
+                return Err(Invalid("Repeated suggestion"));
+            }
+            let (thread, bytes) =
+                load_thread(&self.0, &batch.id, item.thread_id, Some(item.version))?;
+            if thread.id != item.thread_id {
+                return Err(CorruptReview);
+            }
+            if thread.resolved
+                || !matches!(
+                    thread.suggestion.as_ref().map(|s| &s.status),
+                    Some(Status::Pending)
+                )
+            {
+                return Err(ReviewConflict);
+            }
+            threads.push((thread, bytes));
+        }
+        let edits = threads
+            .iter()
+            .map(|(thread, _)| {
+                Ok((
+                    &thread.anchor,
+                    thread
+                        .suggestion
+                        .as_ref()
+                        .ok_or(CorruptReview)?
+                        .text
+                        .as_str(),
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut project = self.snapshot(&batch.id, None, true)?;
+        let lines = self.revise_passages(&mut project, edits)?;
+        Ok(Plan {
+            project,
+            threads,
+            lines,
+        })
+    }
+
+    pub(crate) fn review_batch_preview(&self, batch: Batch) -> Result<Value> {
+        let current = state(&self.0, &batch.id)?;
+        let plan = self.plan_batch(batch, &current)?;
+        Ok(json!({"revision":current.revision,"lines":plan.lines}))
+    }
+
     pub(super) fn accept_suggestion(
         &self,
         id: &str,
@@ -178,15 +319,7 @@ impl Store {
     ) -> Result<Value> {
         let revision = anchor.input.revision;
         let mut current = self.snapshot(id, None, true)?;
-        let source = (revision != current.revision)
-            .then(|| self.snapshot(id, Some(revision), true))
-            .transpose()?;
-        revise(
-            &mut current,
-            source.as_ref(),
-            anchor,
-            wording(anchor, &suggestion.text)?,
-        )?;
+        self.revise_passages(&mut current, vec![(anchor, &suggestion.text)])?;
         let saved = self.write(current, Commit::Suggestion(revision), caller)?;
         suggestion.status = Status::Accepted {
             revision: saved["revision"].as_i64().ok_or(CorruptReview)?,

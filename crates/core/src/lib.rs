@@ -383,6 +383,7 @@ impl Store {
             }
             "passageExport" => self.passage_export(parse(payload)?),
             "reviewList" => self.review_list(parse(payload)?),
+            "reviewBatchPreview" => self.review_batch_preview(parse(payload)?),
             "reviewCreate" | "reviewReply" | "reviewUpdate" => {
                 self.review_change(action, payload, caller)
             }

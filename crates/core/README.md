@@ -56,7 +56,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `reviewList` | `id`, optional last seen review version in `since` | `version`, current script `revision` and `threads` when needed |
 | `reviewCreate` | Review identity, `anchor`, `body`, `priority`, optional `assignee` | `threadId` |
 | `reviewReply` | Review identity, `threadId`, `body` | `threadId` |
-| `reviewUpdate` | Review identity, `threadId`, thread `version`, `action` and its arguments | `threadId` |
+| `reviewBatchPreview` | Project `id`, saved `revision`, `items` of `{threadId,version}` | `revision` and proposed `lines` in script order |
+| `reviewUpdate` | Review identity, `action`, thread ID and version or a selection, and action arguments | First `threadId`, plus `project` on acceptance |
 | `recordingDraftList` | `id` | Recording drafts, most recently updated first |
 | `recordingDraftGet` | `id`, `draftId` | Draft `summary`, `speaker` and `plan` |
 | `recordingDraftSave` | `id`, `draftId`, `name`, draft `version`, current `revision`, `speaker`, `plan` | Saved draft |
@@ -666,6 +667,13 @@ The initial note creates thread version 1. Every subsequent event increments bot
 | `assign` | `assignee` | Set a display label or clear with an empty string |
 | `prioritize` | `priority` | Set `normal` or `high` |
 | `reattach` | `anchor` | Move the thread and retain the prior snapshot as `previousAnchor` on the event |
+| `accept` | Current script `revision` | Apply one pending suggestion |
+| `decline` | None | Close a suggestion without changing the script |
+| `acceptBatch` | Current `revision` and `items` in place of a single thread ID and version | Apply a selection in one script revision |
+
+Editors can submit 1–128 distinct pending suggestions to `reviewBatchPreview`. Each result line has `kind`, `sceneId`, `targetId` and the complete proposed `text`. Send the same revision and ordered items with a review identity and `action` of `acceptBatch` to `reviewUpdate`. The server recomputes the result, checks every thread version and writes one acceptance event per thread in the same transaction. A successful retry returns the saved revision even after later edits.
+
+All ranges on a paragraph refer to the unchanged original text and use UTF-16 offsets. Adjacent ranges may touch. Overlapping ranges, multiple edits to a whole paragraph or choice, or a combined result that is blank, unchanged or exceeds 256 KiB are rejected. A scene move is safe if the original paragraph type, speaker ID or choice destination and complete text still match.
 
 Events include `action`, `author`, optional `authorId`, Unix milliseconds in `createdAt` and a `body`. The body records the note or reply, the new assignee or priority, or an empty string for other actions. The event sequence determines order when timestamps coincide.
 

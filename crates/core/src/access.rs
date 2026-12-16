@@ -523,6 +523,7 @@ impl Store {
             | "reviewReply"
             | "reviewUpdate"
             | "reviewList"
+            | "reviewBatchPreview"
             | "projectAccess"
             | "updateProjectAccess" => false,
             action if recording::handles(action) || editions::handles(action) => false,
@@ -608,6 +609,7 @@ impl Store {
             "updateProjectAccess" if access == Access::Owner => {
                 return self.update_permissions(actor, accounts, parse(payload)?);
             }
+            "reviewBatchPreview" if access != Access::Reviewer => {}
             "reviewList" => {
                 let mut result = self.review_list(parse(payload)?)?;
                 result["access"] = json!(access);

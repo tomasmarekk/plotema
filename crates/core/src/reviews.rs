@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, ops::Range};
-use suggestion::{Status, Suggestion};
+use suggestion::{Batch, Selection, Status, Suggestion};
 use uuid::Uuid;
 
 const MAX_THREADS: i64 = 10_000;
@@ -307,6 +307,11 @@ enum Change {
         version: i64,
         revision: i64,
     },
+    #[serde(rename = "acceptBatch")]
+    AcceptBatch {
+        revision: i64,
+        items: Vec<Selection>,
+    },
     Decline {
         thread_id: i64,
         version: i64,
@@ -488,7 +493,7 @@ impl Store {
             if stored != digest[..] {
                 return Err(ReviewConflict);
             }
-            if matches!(change, Change::Accept { .. }) {
+            if matches!(change, Change::Accept { .. } | Change::AcceptBatch { .. }) {
                 // Return the original response even when another edit followed.
                 let (thread, _) = load_thread(tx, &id, thread_id, None)?;
                 let Some(Status::Accepted { revision }) = thread.suggestion.map(|s| s.status)
@@ -501,6 +506,55 @@ impl Store {
                 }));
             }
             return Ok(json!({"threadId": thread_id}));
+        }
+        if let Change::AcceptBatch { revision, items } = change {
+            let plan = self.plan_batch(
+                Batch {
+                    id: id.clone(),
+                    revision,
+                    items,
+                },
+                &current,
+            )?;
+            let first = plan.threads[0].0.id;
+            let saved = self.write(
+                plan.project,
+                crate::storage::Commit::Suggestion(revision),
+                caller,
+            )?;
+            let revision = saved["revision"].as_i64().ok_or(CorruptReview)?;
+            let created_at = event_time(tx)?;
+            for (i, (mut thread, old_bytes)) in plan.threads.into_iter().enumerate() {
+                thread.suggestion.as_mut().ok_or(CorruptReview)?.status =
+                    Status::Accepted { revision };
+                thread.resolved = true;
+                // Only the first receipt can be addressed by a client UUID.
+                let key = if i == 0 {
+                    request_id.clone()
+                } else {
+                    format!("{request_id}:{i}")
+                };
+                current.append(
+                    tx,
+                    &id,
+                    &mut thread,
+                    old_bytes,
+                    Receipt {
+                        request_id: &key,
+                        digest: &digest,
+                    },
+                    Event {
+                        action: "accept",
+                        author: author.clone(),
+                        author_id: author_id.clone(),
+                        body: String::new(),
+                        previous_anchor: None,
+                        word_author: None,
+                        created_at,
+                    },
+                )?;
+            }
+            return Ok(json!({"threadId": first, "project": saved}));
         }
         // Check receipts before validating an anchor. A successful retry
         // must still work when the script has advanced in the meantime.
@@ -534,6 +588,7 @@ impl Store {
                     0,
                 )
             }
+            Change::AcceptBatch { .. } => unreachable!(),
             Change::Reply { thread_id, .. } => load_thread(tx, &id, *thread_id, None)?,
             Change::Resolve { thread_id, version }
             | Change::Reopen { thread_id, version }

@@ -587,6 +587,22 @@ fn project_reviewers_can_propose_but_only_current_editors_can_accept_and_obtain_
     }
     let mut decision = accept(1, 1);
     decision["authorId"] = json!("Admin");
+    let request = batch(1, &[1]);
+    call(1, "reviewBatchPreview", request.clone()).unwrap();
+    for actor in [2, 3] {
+        assert_eq!(
+            call(actor, "reviewBatchPreview", request.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+        assert_eq!(
+            call(actor, "reviewUpdate", decide_batch(request.clone()))
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
     // A reviewer can post replies but cannot smuggle an acceptance into one.
     assert_eq!(
         call(2, "reviewReply", decision.clone()).unwrap_err().code(),
@@ -649,4 +665,201 @@ fn workspace_reviewers_cannot_decide_and_shared_credentials_never_stamp_named_ap
         read(&mut store, "history")[0]["author"],
         json!({"kind":"shared"})
     );
+}
+fn batch(revision: i64, ids: &[i64]) -> Value {
+    let items = ids
+        .iter()
+        .map(|id| json!({"threadId": id, "version":1}))
+        .collect::<Vec<_>>();
+    json!({"id":"p","revision":revision,"items":items})
+}
+
+fn decide_batch(mut request: Value) -> Value {
+    request["action"] = json!("acceptBatch");
+    request["author"] = json!("Editor");
+    request["requestId"] = json!(Uuid::new_v4().to_string());
+    request
+}
+
+fn segment(start: usize, end: usize) -> Value {
+    let mut at = quote();
+    at["start"] = json!(start);
+    at["end"] = json!(end);
+    at
+}
+
+#[test]
+fn preview_and_accept_disjoint_edits_on_a_moved_line_in_one_revision() {
+    let mut store = setup();
+    store
+        .call("reviewCreate", suggest(segment(2, 4), "blue"))
+        .unwrap();
+    store
+        .call("reviewCreate", suggest(anchor("choice", "go"), "Wait here"))
+        .unwrap();
+    let mut p = read(&mut store, "get");
+    let line = p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(1);
+    p["scenes"][1]["blocks"] = json!([line]);
+    let saved = save(&mut store, p);
+    let mut second = segment(5, 11);
+    second["sceneId"] = json!("boat");
+    second["revision"] = json!(2);
+    store.call("reviewCreate", suggest(second, "🌟")).unwrap();
+    let pending = read(&mut store, "reviewList");
+    let request = batch(2, &[3, 1, 2]);
+    let preview = store.call("reviewBatchPreview", request.clone()).unwrap();
+    assert_eq!(
+        preview,
+        json!({"revision":2,"lines":[
+            {"sceneId":"dock","kind":"choice","targetId":"go","text":"Wait here"},
+            {"sceneId":"boat","kind":"block","targetId":"line","text":"A blue 🌟 sky."}
+        ]})
+    );
+    assert_eq!(read(&mut store, "get"), saved);
+    assert_eq!(read(&mut store, "reviewList"), pending);
+    let command = decide_batch(request);
+    let applied = store.call("reviewUpdate", command.clone()).unwrap();
+    assert_eq!(applied["threadId"], 3);
+    assert_eq!(applied["project"]["revision"], 3);
+    let line = &applied["project"]["scenes"][1]["blocks"][0];
+    assert_eq!(line["text"], preview["lines"][1]["text"]);
+    assert_eq!(
+        line["emphasis"],
+        json!([
+            {"start":0,"end":1,"italic":true},{"start":2,"end":7,"bold":true,"italic":true},
+            {"start":7,"end":9,"bold":true,"underline":true},{"start":10,"end":13,"italic":true}
+        ])
+    );
+    assert_eq!(line["meta"]["voice"], "pickup");
+    assert_eq!(line["meta"]["translations"]["fr"]["status"], "review");
+    let choice = &applied["project"]["scenes"][0]["choices"][0];
+    assert_eq!(choice["label"], preview["lines"][0]["text"]);
+    assert_eq!(choice["translations"]["de"]["status"], "review");
+    let after = read(&mut store, "reviewList");
+    assert_eq!(after["version"], 6);
+    for thread in after["threads"].as_array().unwrap() {
+        assert_eq!(thread["version"], 2);
+        assert_eq!(thread["suggestion"]["revision"], 3);
+        assert_eq!(thread["resolved"], true);
+        assert_eq!(thread["events"][1]["action"], "accept");
+        assert_eq!(thread["events"][1]["author"], "Editor");
+    }
+    let mut later = applied["project"].clone();
+    later["title"] = json!("Tomorrow");
+    let latest = save(&mut store, later);
+    assert_eq!(
+        store.call("reviewUpdate", command.clone()).unwrap(),
+        applied
+    );
+    let mut tampered = command;
+    tampered["items"].as_array_mut().unwrap().pop();
+    reject(&mut store, "reviewUpdate", tampered, "conflict");
+    assert_eq!(read(&mut store, "get"), latest);
+    assert_eq!(read(&mut store, "reviewList")["version"], 6);
+}
+
+#[test]
+fn reject_ambiguous_stale_or_invalid_batches_before_any_decision() {
+    let mut store = setup();
+    for at in [
+        segment(0, 1),
+        segment(2, 4),
+        quote(),
+        anchor("block", "line"),
+        anchor("choice", "go"),
+        anchor("choice", "go"),
+    ] {
+        store.call("reviewCreate", suggest(at, "The")).unwrap();
+    }
+    let p = read(&mut store, "get");
+    let pending = read(&mut store, "reviewList");
+    for (items, code) in [
+        (batch(1, &[]), "invalid"),
+        (batch(1, &[1; 129]), "invalid"),
+        (batch(1, &[1, 1]), "invalid"),
+        (batch(1, &[2, 3]), "conflict"),
+        (batch(1, &[4, 1]), "conflict"),
+        (batch(1, &[1, 5, 6]), "conflict"),
+        (batch(2, &[1, 2]), "conflict"),
+        (
+            json!({"id":"p","revision":1,"items":[{"threadId":1,"version":1,"text":"Injected"}]}),
+            "invalid",
+        ),
+    ] {
+        reject(&mut store, "reviewBatchPreview", items.clone(), code);
+        reject(&mut store, "reviewUpdate", decide_batch(items), code);
+    }
+    assert_eq!(read(&mut store, "get"), p);
+    assert_eq!(read(&mut store, "reviewList"), pending);
+    let request = batch(1, &[1, 2]);
+    store.call("reviewBatchPreview", request.clone()).unwrap();
+    store.call("reviewReply",json!({"id":"p","threadId":2,"author":"Writer","requestId":Uuid::new_v4().to_string(),"body":"Please wait."})).unwrap();
+    reject(
+        &mut store,
+        "reviewUpdate",
+        decide_batch(request),
+        "conflict",
+    );
+    let mut changed = p;
+    changed["scenes"][0]["blocks"][1]["speaker"] = json!("b");
+    let latest = save(&mut store, changed);
+    for id in [1, 3, 4] {
+        reject(
+            &mut store,
+            "reviewUpdate",
+            decide_batch(batch(2, &[5, id])),
+            "conflict",
+        );
+    }
+    assert_eq!(read(&mut store, "get"), latest);
+    assert_eq!(read(&mut store, "reviewList")["version"], 7);
+}
+
+#[test]
+fn adjacent_changes_cannot_erase_the_entire_paragraph_or_cancel_out() {
+    for words in [["", ""], ["You ", "think?"]] {
+        let mut store = setup();
+        for (i, (a, b)) in [(0, 3), (3, 10)].into_iter().enumerate() {
+            let mut at = segment(a, b);
+            at["targetId"] = json!("other");
+            store.call("reviewCreate", suggest(at, words[i])).unwrap();
+        }
+        reject(
+            &mut store,
+            "reviewUpdate",
+            decide_batch(batch(1, &[2, 1])),
+            "invalid",
+        );
+        assert_eq!(read(&mut store, "reviewList")["version"], 2);
+    }
+}
+
+#[test]
+fn failing_the_second_event_rolls_back_the_batch_including_the_first_receipt() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.sqlite3");
+    let mut store = Store::open(&path).unwrap();
+    let original = save(&mut store, script());
+    for (at, text) in [(segment(0, 1), "The"), (segment(1, 4), " night")] {
+        store.call("reviewCreate", suggest(at, text)).unwrap();
+    }
+    let before = read(&mut store, "reviewList");
+    let request = decide_batch(batch(1, &[1, 2]));
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_second BEFORE INSERT ON review_events WHEN NEW.version=4
+        BEGIN SELECT RAISE(ABORT, 'Second event failure'); END;",
+    )
+    .unwrap();
+    reject(&mut store, "reviewUpdate", request.clone(), "storage");
+    assert_eq!(read(&mut store, "get"), original);
+    assert_eq!(read(&mut store, "reviewList"), before);
+    assert_eq!(read(&mut store, "history").as_array().unwrap().len(), 1);
+    db.execute_batch("DROP TRIGGER reject_second;").unwrap();
+    let accepted = store.call("reviewUpdate", request).unwrap();
+    assert_eq!(
+        accepted["project"]["scenes"][0]["blocks"][1]["text"],
+        "The night bright sky."
+    );
+    assert_eq!(read(&mut store, "reviewList")["version"], 4);
 }

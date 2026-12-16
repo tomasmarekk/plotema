@@ -39633,6 +39633,116 @@
       "ja": "脚本の順序で元のシーンを編集します。",
       "ko": "대본 순서대로 원본 장면을 편집합니다."
     },
+    "pdPick": {
+      "en": "Select one more to compare",
+      "cs": "Vyberte další test pro porovnání",
+      "de": "Zum Vergleichen weiteren Test wählen",
+      "es": "Elige otra prueba para comparar",
+      "fr": "Sélectionnez un autre test à comparer",
+      "pt-BR": "Selecione outro teste para comparar",
+      "zh-CN": "再选一个测试进行比较",
+      "ja": "比較するテストをもう一つ選択",
+      "ko": "비교할 테스트를 하나 더 선택하세요"
+    },
+    "pdOriginal": {
+      "en": "Original path",
+      "cs": "Původní cesta",
+      "de": "Ursprünglicher Pfad",
+      "es": "Ruta original",
+      "fr": "Parcours initial",
+      "pt-BR": "Caminho original",
+      "zh-CN": "原始路径",
+      "ja": "元のルート",
+      "ko": "원래 경로"
+    },
+    "pdCurrent": {
+      "en": "Current path",
+      "cs": "Aktuální cesta",
+      "de": "Aktueller Pfad",
+      "es": "Ruta actual",
+      "fr": "Parcours actuel",
+      "pt-BR": "Caminho atual",
+      "zh-CN": "当前路径",
+      "ja": "現在のルート",
+      "ko": "현재 경로"
+    },
+    "pdSearch": {
+      "en": "Find a shared scene",
+      "cs": "Najít společnou scénu",
+      "de": "Gemeinsame Szene suchen",
+      "es": "Buscar escena común",
+      "fr": "Chercher une scène commune",
+      "pt-BR": "Buscar cena em comum",
+      "zh-CN": "搜索共有场景",
+      "ja": "共通のシーンを検索",
+      "ko": "공통 장면 찾기"
+    },
+    "pdFork": {
+      "en": "First split",
+      "cs": "První rozvětvení",
+      "de": "Erste Abzweigung",
+      "es": "Primera bifurcación",
+      "fr": "Première bifurcation",
+      "pt-BR": "Primeira bifurcação",
+      "zh-CN": "首个分叉",
+      "ja": "最初の分岐",
+      "ko": "첫 분기"
+    },
+    "pdLast": {
+      "en": "Last visits",
+      "cs": "Poslední návštěvy",
+      "de": "Letzte Besuche",
+      "es": "Últimas visitas",
+      "fr": "Dernières visites",
+      "pt-BR": "Últimas visitas",
+      "zh-CN": "最后到达",
+      "ja": "最後の訪問",
+      "ko": "마지막 방문"
+    },
+    "pdPrev": {
+      "en": "Previous visit",
+      "cs": "Předchozí návštěva",
+      "de": "Vorheriger Besuch",
+      "es": "Visita anterior",
+      "fr": "Visite précédente",
+      "pt-BR": "Visita anterior",
+      "zh-CN": "上次到达",
+      "ja": "前の訪問",
+      "ko": "이전 방문"
+    },
+    "pdNext": {
+      "en": "Next visit",
+      "cs": "Další návštěva",
+      "de": "Nächster Besuch",
+      "es": "Visita siguiente",
+      "fr": "Visite suivante",
+      "pt-BR": "Próxima visita",
+      "zh-CN": "下次到达",
+      "ja": "次の訪問",
+      "ko": "다음 방문"
+    },
+    "pdAll": {
+      "en": "Show all values",
+      "cs": "Zobrazit všechny hodnoty",
+      "de": "Alle Werte anzeigen",
+      "es": "Mostrar todos los valores",
+      "fr": "Afficher toutes les valeurs",
+      "pt-BR": "Mostrar todos os valores",
+      "zh-CN": "显示所有值",
+      "ja": "すべての値を表示",
+      "ko": "모든 값 표시"
+    },
+    "pdFilter": {
+      "en": "Filter choices and values",
+      "cs": "Filtrovat volby a hodnoty",
+      "de": "Optionen und Werte filtern",
+      "es": "Filtrar opciones y valores",
+      "fr": "Filtrer les choix et les valeurs",
+      "pt-BR": "Filtrar escolhas e valores",
+      "zh-CN": "筛选选项和值",
+      "ja": "選択肢と値を絞り込む",
+      "ko": "선택지와 값 필터링"
+    },
     "rpBegin": {
       "en": "Write a path from here",
       "cs": "Psát cestu odsud",

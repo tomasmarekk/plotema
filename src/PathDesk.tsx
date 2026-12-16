@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useMemo, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import {
   ArrowDownRight,
+  GitCompareArrows,
   ArrowRight,
   Check,
   LockKeyhole,
@@ -20,7 +21,8 @@ import type { PathControls } from "./useScriptPath"
 import { pathLimit, type PathReport } from "./scriptPathModel"
 import { stopLabel } from "./ScriptPath"
 import { customStart, testIndex, type TestIndex } from "./storyTests"
-import { testLabel, valueLabel } from "./stateModel"
+import ComparePaths from "./ComparePaths"
+import { unmet } from "./pathComparison"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import { Icon } from "./ui"
@@ -29,38 +31,6 @@ type Props = { controls: PathControls; project: Project; edit: (c?: Choice) => v
 type PageProps = Props & { index: TestIndex; at: number }
 type Menu = NonNullable<PathReport["menu"]>
 const label = (c: Choice, t: Translate) => c.label || t("continue")
-
-function unmet(
-  choice: Choice,
-  reason: Menu["blocked"][number],
-  values: Menu["values"],
-  index: TestIndex,
-  t: Translate,
-) {
-  const hints: string[] = []
-  if (reason.consumed) hints.push(t("hpConsumed"))
-  if (reason.flagBlocked ?? !!reason.condition) hints.push(t("condition") + " " + reason.condition)
-  const missing: string[] = []
-  for (const i of reason.priorFailed ?? []) {
-    const test = choice.prior?.tests[i],
-      item = test && index.choices.get(test.choice)
-    if (test && item)
-      missing.push(label(item.choice, t) + " (" + t(test.taken ? "hcUntaken" : "hcTaken") + ")")
-  }
-  if (missing.length)
-    hints.push(
-      t(missing.length > 1 ? (choice.prior?.mode === "any" ? "hcAny" : "hcAll") : "playActual") +
-        " · " +
-        missing.join(" / "),
-    )
-  for (const i of reason.failed ?? []) {
-    const test = choice.logic?.tests[i],
-      v = test && index.variables.get(test.variable)
-    if (test && v)
-      hints.push(testLabel(v, test, t) + " (" + t("playActual") + " " + valueLabel(v, values[v.id], t) + ")")
-  }
-  return hints.join(" · ")
-}
 
 function Decisions({ controls: c, at, index, edit, project, menu }: PageProps & { menu: Menu }) {
   const t = useT()
@@ -157,7 +127,7 @@ function Decisions({ controls: c, at, index, edit, project, menu }: PageProps & 
   )
 }
 
-function Visits({ controls: c, project, at, index }: PageProps) {
+function Visits({ controls: c, at, index, project, compare }: PageProps & { compare: () => void }) {
   const t = useT()
   const [query, filter] = useState("")
   const q = query.trim().toLocaleLowerCase()
@@ -197,6 +167,11 @@ function Visits({ controls: c, project, at, index }: PageProps) {
         <strong>{t("vpRoute")}</strong>
         <span>{c.visits.length}</span>
         <span className="spacer" />
+        {c.restore && (
+          <Icon label={t("relCompare")} run={compare}>
+            <GitCompareArrows />
+          </Icon>
+        )}
         {c.restore && (
           <Icon label={t("rpRestore")} run={c.restore}>
             <RotateCcw />
@@ -275,6 +250,18 @@ export default function PathDesk(props: Props) {
   const page = { ...props, at, index }
   const menu = c.ready && data?.menu?.visit === at ? data.menu : undefined
   const custom = customStart(c.path)
+  const [comparing, compare] = useState(false)
+  if (comparing)
+    return (
+      <ComparePaths
+        project={project}
+        paths={[c.original, c.path]}
+        names={[t("pdOriginal"), t("pdCurrent")]}
+        close={() => compare(false)}
+        play={(i, pos) => (i ? c.preview(pos) : c.playOriginal(pos))}
+        write={(i, pos) => (i ? c.visit(pos) : c.writeOriginal(pos))}
+      />
+    )
   return (
     <Modal.Backdrop
       isOpen
@@ -298,7 +285,7 @@ export default function PathDesk(props: Props) {
             </span>
           </Modal.Header>
           <Modal.Body>
-            <Visits {...page} />
+            <Visits {...page} compare={() => compare(true)} />
             <section className="rp-detail" key={at}>
               {data?.stop && (
                 <div role="alert" className="rp-notice">

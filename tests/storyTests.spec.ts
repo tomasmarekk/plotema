@@ -207,3 +207,93 @@ test("coverage distinguishes an unreachable choice from an untested branch and k
   await expect(page.locator(".qt-export-list")).toHaveText(a.name + "Revision 1")
   await button(page.getByRole("dialog"), "Cancel").click()
 })
+
+async function compareTests(page: Page) {
+  const form = page.getByRole("dialog", { name: "Compare paths", exact: true })
+  for (const name of ["Radio", "Ledger"]) {
+    await page.getByRole("checkbox", { name: "Select test · " + name, exact: true }).check({ force: true })
+  }
+  await button(page, "Compare paths").click()
+  await expect(form.locator(".pd-heading strong")).toHaveText(["Radio", "Ledger"])
+  return form
+}
+async function twoJourneys(page: Page) {
+  const p = await enter(page, example())
+  const s = p.scenes
+  await record(page, p, "Radio", [
+    s[0].choices[0].id,
+    s[1].choices[0].id,
+    s[3].choices[0].id,
+    s[4].choices[0].id,
+  ])
+  await record(page, p, "Ledger", [
+    s[0].choices[1].id,
+    s[2].choices[0].id,
+    s[3].choices[1].id,
+    s[5].choices[1].id,
+  ])
+  return p
+}
+
+test("compare paths on arrival, trace the decision responsible, preserve filters and enter either script", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = await twoJourneys(page)
+  const saved = await cases(page, story)
+  await tab(page, "Story tests").click()
+  const form = await compareTests(page)
+  const headings = form.locator(".pd-side h2")
+  const table = form.locator(".pd-results")
+  await expect(headings).toHaveText(["Footsteps Below", "Footsteps Below"])
+  const light = table.locator(".pd-row").filter({ hasText: "Ask Eli about the light" }).first()
+  await expect(light.locator(".pd-cell").nth(0)).toContainText("Taken")
+  await expect(light.locator(".pd-cell").nth(1)).toContainText("Requires contact")
+  const filter = form.getByRole("textbox", { name: "Filter choices and values" })
+  await button(form, "Differences only").click()
+  await filter.fill("Trust")
+  await button(form, "A · Trust · Last change · 01 · Answer the call").click()
+  await expect(headings).toHaveText(["The Night Watch", "Footsteps Below"])
+  await expect(filter).toHaveValue("Trust")
+  await expect(button(form, "Differences only")).toHaveAttribute("aria-pressed", "false")
+  await button(form, "Go back").click()
+  await expect(headings).toHaveText(["Footsteps Below", "Footsteps Below"])
+  await filter.fill("")
+  await button(form, "First split").click()
+  await expect(headings).toHaveText(["The Night Watch", "The Night Watch"])
+  await button(form, "Last visits").click()
+  await expect(headings).toHaveText(["Black Water", "First Light"])
+  await button(form, "B · Scene visits").click()
+  await form.getByRole("textbox", { name: "Find a scene or decision" }).fill("Show Ida")
+  await button(form, "B · 03 · Footsteps Below").click()
+  await expect(headings).toHaveText(["Black Water", "Footsteps Below"])
+  await button(form, "B · Edit path in script").click()
+  await expect(page.locator(".flow-index")).toHaveText("3 / 5")
+  await expect(page.locator(".manuscript .scene-title")).toHaveText("Footsteps Below")
+  await button(page.locator(".flow-bar"), "Play to here").click()
+  await expect(button(page.locator(".player"), "Show Ida the page")).toBeVisible()
+  expect(await cases(page, story)).toEqual(saved)
+  expect(await invoke(page, "get", { id: story.id })).toEqual(story)
+})
+
+test("compare paths without showing a stale result after a locked choice", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = await twoJourneys(page)
+  p.scenes[0].choices[0].logic!.effects[0].value = 1
+  const next = await invoke(page, "save", { project: p })
+  await open(page, next)
+  const form = await compareTests(page)
+  await expect(form.getByRole("alert")).toContainText("Choice locked")
+  await button(form, "Last visits").click()
+  await expect(form).toContainText("Outside the playable path")
+  await expect(button(form, "A · Play to here")).toBeDisabled()
+  await expect(button(form, "B · Play to here")).toBeEnabled()
+  await expect(form.locator(".pd-row")).toHaveCount(0)
+  await button(form, "Last playable step").click()
+  await expect(form.locator(".pd-side h2")).toHaveText(["Footsteps Below", "First Light"])
+  await expect(form.locator(".pd-results")).toContainText("Actual value 1")
+  await button(form, "A · Play to here").click()
+  await expect(page.locator(".player h1")).toHaveText("Footsteps Below")
+  await expect(button(page.locator(".player"), "Ask Eli about the light")).toHaveCount(0)
+})

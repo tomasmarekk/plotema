@@ -10,6 +10,7 @@ import {
   Download,
   FlaskConical,
   GitBranch,
+  GitCompareArrows,
   ListChecks,
   Play,
   RefreshCw,
@@ -23,6 +24,7 @@ import { Bar } from "./Panels"
 import { Icon, Menu, SelectionMark, Popup, Field } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
+import ComparePaths from "./ComparePaths"
 import { TestPath } from "./TestPath"
 import { TestCoverage } from "./TestCoverage"
 import {
@@ -43,7 +45,7 @@ type Props = {
   selected: string
   select: (id: string) => void
   launch: (test?: TestPlay) => void
-  write: (test: StoryTest) => void
+  write: (test: StoryTest, at: number) => void
   go: (id: string) => void
   edit: (scene: string, choice: Choice) => void
 }
@@ -139,6 +141,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
   const [busy, wait] = useState(false),
     [action, ask] = useState<Selection>(),
     [exporting, request] = useState<StoryTest[]>()
+  const [comparing, compare] = useState<[StoryTest, StoryTest]>()
   const [detail, show] = useState(!!selected)
   const fallback = t("continue")
   const index = useMemo(() => testIndex(project, fallback), [project, fallback])
@@ -151,6 +154,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
     let current = true
     alive.current = true
     setTests(undefined)
+    compare(undefined)
     fail(undefined)
     report(undefined)
     choose(new Set())
@@ -375,7 +379,25 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
                     {t("qaCases")} · {rows.length}
                   </b>
                   <span className="spacer" />
-                  <small>{t("qaShared")}</small>
+                  {mark.size === 2 && batch.length === 2 ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="pd-compare"
+                      isDisabled={busy}
+                      onPress={() => {
+                        const [first, second] = batch
+                        compare(
+                          mark.values().next().value === first.testId ? [first, second] : [second, first],
+                        )
+                      }}
+                    >
+                      <GitCompareArrows />
+                      {t("relCompare")}
+                    </Button>
+                  ) : (
+                    <small>{t(mark.size === 1 && tests.length > 1 ? "pdPick" : "qaShared")}</small>
+                  )}
                 </div>
                 <div className="qt-scroll" key={query + "/" + filter}>
                   {!rows.length && <p>{t("noResults")}</p>}
@@ -434,7 +456,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
                     </Button>
                   </div>
                   <TestPath
-                    write={() => write(current)}
+                    write={() => write(current, 0)}
                     test={current}
                     result={results.get(current.testId)}
                     index={index}
@@ -470,6 +492,21 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
         </>
       )}
       {action && <TestForm {...{ action, reference }} close={() => ask(undefined)} changed={update} />}
+      {comparing && (
+        <ComparePaths
+          project={project}
+          paths={comparing}
+          close={() => compare(undefined)}
+          write={(side, at) => {
+            compare(undefined)
+            write(comparing[side], at)
+          }}
+          play={(side, at) => {
+            compare(undefined)
+            launch(routeTo(comparing[side], at))
+          }}
+        />
+      )}
       {exporting && (
         <Popup
           title={t("qaSuite")}

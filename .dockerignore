@@ -348,6 +348,7 @@
 !src/ChronologyList.tsx
 !src/ChronologyTools.tsx
 !src/Collections.tsx
+!src/ComparePaths.tsx
 !src/Continuity.tsx
 !src/ConversationDesk.tsx
 !src/CutFields.tsx
@@ -625,6 +626,8 @@
 !src/paste.css
 !src/pasteModel.ts
 !src/pathChoices.css
+!src/pathComparison.css
+!src/pathComparison.ts
 !src/payoff-editor.css
 !src/payoffModel.ts
 !src/picturePool.ts
@@ -841,6 +844,7 @@
 !tests/passageModel.test.mjs
 !tests/paste.spec.ts
 !tests/pasteModel.test.mjs
+!tests/pathComparison.test.mjs
 !tests/payoffModel.test.mjs
 !tests/picturePool.test.mjs
 !tests/pictureTrack.test.mjs

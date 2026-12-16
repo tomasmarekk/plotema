@@ -1784,7 +1784,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     ) : page === "storyTests" ? (
                       state === "saved" ? (
                         <StoryTests
-                          write={(test) => editPath(test, 0)}
+                          write={editPath}
                           key={project.revision + "/" + testFocus.serial}
                           project={project}
                           selected={testFocus.id}

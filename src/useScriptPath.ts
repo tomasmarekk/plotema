@@ -110,6 +110,13 @@ export function useScriptPath(
   const canRestore = usefulOrigin(original, path, project)
   const active = {
     ...map,
+    original,
+    writeOriginal: (index: number) => start(original, index),
+    playOriginal: (index: number) => {
+      inspect(undefined)
+      const { name, route } = throughVisit(original, index)
+      play({ name, route })
+    },
     ...check,
     path,
     position,

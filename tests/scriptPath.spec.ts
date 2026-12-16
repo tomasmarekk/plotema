@@ -250,3 +250,48 @@ test("playback and reading remain distinct and the path action fits beside trans
       .toBeLessThanOrEqual(1)
   }
 })
+
+test("compare paths from a temporary branch with repeated visits and restore the original", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, current } = await enter(page)
+  await loop(page)
+  await button(bar(page), "Script path").click()
+  await button(desk(page), "01 · Lobby").click()
+  await button(desk(page), "Follow · Wait").click()
+  await button(bar(page), "Script path").click()
+  await button(desk(page), "Compare paths").click()
+  const form = page.getByRole("dialog", { name: "Compare paths", exact: true })
+  await expect(form.locator(".pd-side h2")).toHaveText(["Lobby", "Departure"])
+  await expect(form.locator(".pd-results")).toContainText("Already used")
+  await button(form, "First split").click()
+  await expect(form.locator(".pd-side h2")).toHaveText(["Lobby", "Lobby"])
+  await button(form, "A · Scene visits").click()
+  await button(form, "A · 03 · Lobby").click()
+  await expect(form.locator(".pd-results")).toContainText("Requires paid")
+  await expect(form.locator(".pd-side .pd-controls")).toHaveText(["Visit 3 / 3", "Visit 1 / 2"])
+  for (const width of [1440, 970, 751, 580, 390, 320]) {
+    await page.setViewportSize({ width, height: 790 })
+    await expect
+      .poll(() =>
+        form.evaluate((el) =>
+          [
+            el,
+            ...el.querySelectorAll(
+              ".modal__body,.pd-rail,.pd-side,.pd-main,.pd-controls,.pd-row,.pd-cell,.world-search",
+            ),
+          ].every((e) => e.scrollWidth <= e.clientWidth + 1),
+        ),
+      )
+      .toBe(true)
+  }
+  await page.setViewportSize({ width: 1400, height: 940 })
+  await page.keyboard.press("Escape")
+  await expect(desk(page)).toBeVisible()
+  await button(desk(page), "Compare paths").click()
+  await button(form, "A · Edit path in script").click()
+  await expect(bar(page).locator(".flow-index")).toHaveText("3 / 3")
+  expect(await current()).toEqual(saved)
+})

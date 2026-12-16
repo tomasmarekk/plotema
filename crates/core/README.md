@@ -69,6 +69,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` | Last playable visit, first interruption and the choice menu at a visit |
+| `storyPacing` | `project`, optional `path` | Storyline coverage, per-scene measures and verified visit order |
+| `pacingCsv` | `project`, `storylineId`, optional `path` | Timing and coverage of one storyline for each visit, including gaps |
 | `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
 | `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
@@ -968,6 +970,19 @@ Set `details: true` to include state on arrival in `menu.details`. Indexes are z
 - `journal` lists triggered stages as `{ id, step, outcome }` in firing order. The step is the arrival visit, including 0 for stages reached at the start. A choice event and the destination it leads to share an arrival step.
 
 For example, after the first decision sets a flag and advances a stage, requesting visit 1 returns flag step 0 and journal step 1. Compare two paths by inspecting one visit on each. Include only decisions strictly before the returned visit when counting previous selections.
+
+## Storyline pacing
+
+Both operations validate the supplied draft, require editing access and leave the revision unchanged. Without `path`, each non-omitted scene appears once in script order. Pass `path: { route, scenes }` with the same route and expected scene IDs as `scriptPath` to measure a particular sequence. Include the starting scene and repeated visits. An omitted scene still counts when the path visits it.
+
+`storyPacing` returns the following fields.
+
+- `sequence` contains zero-based indices into `project.scenes` in verified visit order. On interruption, `stop` gives the same reason as `scriptPath` and the sequence ends before the failed transition. Otherwise `stop` is null.
+- `scenes` follows project order. Each record contains `visits` across the sequence, `words` and `durationMs` for one visit, and `estimated` if any cue uses an estimate. Words come from Unicode word boundaries in source block text. Duration is the scene timeline length.
+- `total` accumulates visits, words and duration, including repeats. Its `estimated` flag covers visited scenes only.
+- `tracks` follows `project.storylines` order. Each record has the same totals for linked visits plus distinct `scenes` and placed `beats` reached. A direct link and any number of beats in the same scene count as one appearance per visit.
+
+`pacingCsv` requires a known storyline and a complete, nonempty sequence. CSV positions are one-based. `position` follows visit order and `script_position` follows project order. `start_ms` is the sum of earlier visit durations. `linked` reports coverage for this visit and `beats` counts the selected storyline's beats placed in the scene.
 
 ## Choice conditions
 

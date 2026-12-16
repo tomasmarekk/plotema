@@ -322,6 +322,19 @@ Open **Scene cards** for a wall of scenes in script order. Select a card to edit
 - **Printable cards** produces an HTML sheet of cut-apart cards. Long synopses can increase the height of a card. Open the file in a browser to print it or save a PDF.
 - **Scene breakdown** produces a CSV in the selected order, with word counts, dialogue line counts and durations in milliseconds.
 
+## Comparing storyline pacing
+
+Open **Storylines → Pacing** to see how long a thread disappears and what fills the space. Pick a row, then choose a gap to inspect its first scene. For example, a short break in scene count might last several minutes if it includes one long conversation. Switch from **Scenes** to **Duration** to bring that break to the top.
+
+1. **Script order** includes each scene once, skips omitted scenes and may include mutually exclusive branches. Use the same menu to follow the current script path or a [saved story test](#testing-a-story-after-a-rewrite). Refresh the list and reselect a test to pick up a changed route.
+2. Choose **Scenes** or **Visits** for equal widths, **Words** for the source text of script paragraphs, or **Duration** for the scene timelines. A leading ≈ marks estimated timing. Time includes gaps and overlaps within each scene. It excludes time spent choosing or exploring between scenes.
+3. Each bar covers a whole scene linked to the storyline. A vertical mark means the scene contains at least one of its beats. Multiple links within a scene count once. Two storylines can cover the same scene, so their percentages can add up to more than 100%.
+4. Click the chart, step with the left and right arrows or use **Jump to scene**. In the scene details, choose another storyline to see what happens there, **Add beat here** to place a new beat, or **Assign storylines** to link the scene directly. Changes also appear on the board.
+
+A path counts each visit, including returns and visits to omitted scenes. The counts of distinct scenes and beats stay the same on a repeat. **Edit path in script** opens the selected occurrence. Editing that scene changes every occurrence.
+
+If a draft change breaks a recorded path, the chart ends at the last verified visit. **Export storyline pacing as CSV** needs a complete, nonempty sequence. It includes a row for each visit, even during gaps, with scene IDs, titles, start times, durations, word counts and links to the selected storyline.
+
 ## Checking setups and payoffs
 
 In **The Last Signal**, Eli mentions two coins during the radio conversation. In **First Light**, Mara finds them in her coat. A reader who starts with the logbook can reach the same ending without hearing that conversation.

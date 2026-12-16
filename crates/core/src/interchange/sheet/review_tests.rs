@@ -30,7 +30,7 @@ fn script() -> Value {
 fn save(db: &mut Store, p: Value) -> Value {
     db.call("save", json!({"project":p})).unwrap()
 }
-fn setup() -> (Store, Value) {
+pub(super) fn setup() -> (Store, Value) {
     let mut db = Store::open(":memory:").unwrap();
     let p = save(&mut db, script());
     (db, p)

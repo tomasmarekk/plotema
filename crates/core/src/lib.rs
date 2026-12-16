@@ -268,6 +268,7 @@ impl Store {
             | "alternateApply"
             | "wordApply"
             | "workbookApply"
+            | "gridPasteApply"
             | "pasteApply"
             | "castCopyApply"
             | "worldCopyApply"
@@ -339,6 +340,7 @@ impl Store {
                 self.review_workbook(action, payload, caller)
             }
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
+            "gridPastePreview" | "gridPasteApply" => self.paste_dialogue(action, payload, caller),
             "castCopySource" | "castCopyPreview" | "castCopyApply" => {
                 self.cast_copy(action, payload, caller)
             }

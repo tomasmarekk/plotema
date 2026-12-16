@@ -130,7 +130,7 @@ function Values({ values }: { values: Assignment[] }) {
   )
 }
 
-function Reading({ side, other, open }: { side: Side; other: Side; open?: (id: string) => void }) {
+export function Reading({ side, other, open }: { side: Side; other: Side; open?: (id: string) => void }) {
   const t = useT()
   return (
     <>

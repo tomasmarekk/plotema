@@ -334,6 +334,7 @@
 !src-tauri/icons/icon.ico
 !src-tauri/icons/icon.png
 !src-tauri/src/backups.rs
+!src-tauri/src/capture.rs
 !src-tauri/src/lib.rs
 !src-tauri/src/main.rs
 !src-tauri/src/scheduled.rs
@@ -484,6 +485,7 @@
 !src/RelationshipMap.tsx
 !src/RelationshipPaths.tsx
 !src/ReplyVariant.tsx
+!src/ResponseCapture.tsx
 !src/ResponseChecks.tsx
 !src/ResponseDelivery.tsx
 !src/ResponseDesk.tsx
@@ -754,10 +756,12 @@
 !src/relationshipMap.css
 !src/relationshipModel.ts
 !src/relationships.css
+!src/response-capture.css
 !src/response-checks.css
 !src/response-delivery.css
 !src/response-desk.css
 !src/response-trace.css
+!src/responseCaptureFile.ts
 !src/responseDeskModel.ts
 !src/responseTraceModel.ts
 !src/review-panel.css

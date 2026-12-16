@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Input, Modal } from "@heroui/react"
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
@@ -42,6 +43,7 @@ import { EventForm, ResponseForm } from "./ResponseForms"
 import { ResponseRehearsal } from "./ResponseRehearsal"
 import { ResponseTrace } from "./ResponseTrace"
 import { ResponseChecks } from "./ResponseChecks"
+import { ResponseCapture } from "./ResponseCapture"
 import type { Recording } from "./responseTraceModel"
 import { ResponseDelivery } from "./ResponseDelivery"
 import "./response-desk.css"
@@ -57,7 +59,7 @@ type Props = {
   canRedo: boolean
   open: (sceneId: string, blockId: string) => void
 }
-type Form = "new" | "settings" | "delete" | "add" | "edit" | "remove" | "export" | "trace" | "checks"
+type Form = "new" | "settings" | "delete" | "add" | "edit" | "remove" | "export" | "trace" | "checks" | "capture"
 
 function revealEntry(row: HTMLElement | null) {
   const area = row?.parentElement
@@ -302,6 +304,10 @@ export default function ResponseDesk({
                 <ListChecks />
                 {t("rcTitle")}
               </Button>
+              <Button variant="tertiary" size="sm" onPress={() => setForm("capture")}>
+                <Activity />
+                {t("glTitle")}
+              </Button>
               <Button variant="secondary" size="sm" isDisabled={!event} onPress={() => setForm("export")}>
                 <Download />
                 {t("rsRelease")}
@@ -534,6 +540,22 @@ export default function ResponseDesk({
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
+      {form === "capture" && (
+        <ResponseCapture
+          project={project}
+          index={index}
+          flush={flush}
+          close={cancel}
+          open={(lineId) => {
+            const line = index.byId.get(lineId)
+            if (line) open(line.scene.id, lineId)
+          }}
+          inspect={(next) => {
+            extend(next)
+            setForm("trace")
+          }}
+        />
+      )}
       {form === "checks" && (
         <ResponseChecks
           id={project.id}

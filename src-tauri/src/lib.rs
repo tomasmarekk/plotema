@@ -1,4 +1,5 @@
 mod backups;
+mod capture;
 mod scheduled;
 
 use backups::Backups;
@@ -321,12 +322,14 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
                 .ok()
                 .and_then(|_| backups.open());
             app.manage(backups);
+            app.manage(capture::Monitor::default());
             app.manage(Arc::new(Mutex::new(store)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             call,
             download,
+            capture::capture_file,
             backups::workspace_backup
         ])
         .build(context)

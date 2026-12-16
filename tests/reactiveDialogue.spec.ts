@@ -31,7 +31,7 @@ async function request(page: Page, action: "save" | "get", payload: object): Pro
   return response.json()
 }
 
-async function open(page: Page, missing = true) {
+async function open(page: Page, missing = true, earlier = false) {
   const project = makeProject("Gallery", "Private scene title")
   project.characters = [{ id: "host", name: "Lee", description: "Private biography", color: "#84cebe" }]
   project.variables = [
@@ -102,6 +102,11 @@ async function open(page: Page, missing = true) {
       ],
     },
   ]
+  if (earlier) {
+    const draft = structuredClone(project)
+    draft.scenes[0].blocks[0].text = "Earlier wording"
+    project.revision = (await request(page, "save", { project: draft })).revision
+  }
   const saved = await request(page, "save", { project })
   await button(page, "Refresh projects").click()
   await button(page, saved.title).click()
@@ -551,4 +556,119 @@ test("manage shared dialogue tests in a narrow window and keep a blocked recordi
   await expect(dialog.locator(".rc-entry")).toHaveCount(0)
   await dialog.getByRole("button", { name: /^All/ }).click()
   await expect(dialog.locator(".rc-entry")).toContainText("Arrival only")
+})
+
+const captureDialog = (page: Page) => page.getByRole("dialog", { name: "Game capture", exact: true })
+
+function captureLines(projectId: string) {
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex")
+  const dialogue = (id: string, text: string) =>
+    hash(hash(JSON.stringify({ id, speaker: "host", name: "Lee", text })))
+  const row = (step: number, atMs: number, response: string, digest: string, effects: object) => ({
+    step,
+    input: { key: "Gallery.Enter", atMs, values: {} },
+    outcome: { event: "gate", response, dialogue: digest, effects },
+  })
+  return [
+    { format: "plotema-live-1", projectId, revision: 1, locale: "", sha256: hash("bank"), seed: 42 },
+    row(0, 0, "welcome", dialogue("hello", "Earlier wording"), { open: 1 }),
+    row(1, 200, "", "", {}),
+    row(2, 2200, "return", dialogue("repeat", repeat), {}),
+    { end: 3, reason: "finished" },
+  ].map((line) => JSON.stringify(line) + "\n")
+}
+
+test("game capture compares a snapshot, identifies edits and opens the exact event", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, unchanged } = await open(page, false, true)
+  await button(desk(page), "Game capture").click()
+  const form = captureDialog(page)
+  const upload = (text: string) =>
+    form.locator("input[type=file]").setInputFiles({
+      name: "run.plotema-live",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(text),
+    })
+  await upload(captureLines("other").join(""))
+  await expect(form.getByRole("alert")).toContainText("another project")
+  await upload(captureLines(saved.id).join(""))
+  await expect(form.locator(".gl-row")).toHaveCount(3)
+  await expect(form.locator(".gl-status")).toContainText("Finished")
+  await expect(form.locator(".gl-line")).toContainText(repeat)
+  for (const width of [1440, 870, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect
+      .poll(() =>
+        form.evaluate((node) =>
+          [node, ...node.querySelectorAll(".modal__header, .gl-tabs, .gl-list, .gl-detail, .gl-row")].every(
+            (el) => el.scrollWidth <= el.clientWidth + 1,
+          ),
+        ),
+      )
+      .toBe(true)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await form.getByRole("button", { name: /Changed 1/ }).click()
+  await expect(form.locator(".gl-row")).toHaveCount(1)
+  await expect(form.locator(".gl-detail")).toContainText("Line or speaker changed")
+  await expect(form.locator(".rc-pair > div").first()).toContainText("Earlier wording")
+  await expect(form.locator(".rc-pair > div").last()).toContainText(hello)
+  await expect(form.locator(".rc-pair mark").first()).toBeVisible()
+  await form.getByRole("button", { name: /No response 1/ }).click()
+  await expect(form.locator(".gl-compare")).toContainText("No response")
+  await button(form, "Inspect in sequence").click()
+  await expect(sequence(page).locator(".rb-row")).toHaveCount(3)
+  await expect(sequence(page).locator(".rb-row").nth(1)).toHaveAttribute("aria-pressed", "true")
+  await unchanged()
+})
+
+test("game capture follows complete records, pauses, holds selection and rejects replacement", async ({
+  page,
+  signIn,
+}) => {
+  let contents = ""
+  let reads = 0
+  await page.exposeFunction("readRecording", () => {
+    reads++
+    return contents
+  })
+  await page.addInitScript(() => {
+    const name = "run.plotema-live"
+    const host = window as Window & { readRecording?: () => Promise<string> }
+    Object.defineProperty(window, "showOpenFilePicker", {
+      value: async () => [{ name, getFile: async () => new File([await host.readRecording!()], name) }],
+    })
+  })
+  await signIn(page, "editor")
+  const { saved, unchanged } = await open(page, false)
+  const lines = captureLines(saved.id)
+  contents = lines[0] + lines[1] + lines[2].slice(0, 10)
+  await button(desk(page), "Game capture").click()
+  const form = captureDialog(page)
+  await button(form, "Watch file").click()
+  const rows = form.locator(".gl-row")
+  await expect(rows).toHaveCount(1)
+  await button(form, "Pause").click()
+  await expect(form.locator(".gl-status")).toContainText("Paused")
+  contents = lines.slice(0, 3).join("")
+  const before = reads
+  await page.waitForTimeout(1050)
+  expect(reads).toBe(before)
+  await expect(rows).toHaveCount(1)
+  await button(form, "Resume watching").click()
+  await expect(rows).toHaveCount(2)
+  await rows.first().click()
+  contents += lines[3]
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first()).toHaveAttribute("aria-pressed", "true")
+  await button(form, "Follow latest").click()
+  await expect(rows.last()).toHaveAttribute("aria-pressed", "true")
+  contents = contents.replace('"seed":42', '"seed":112') + lines[4]
+  await expect(form.getByRole("alert")).toContainText("changed unexpectedly")
+  await expect(rows).toHaveCount(3)
+  await button(form, "Close").click()
+  await unchanged()
 })

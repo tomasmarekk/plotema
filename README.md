@@ -1141,6 +1141,17 @@ Each editor works on a local draft. If another writer saves first, Plotema keeps
 
 The comparison stays in memory until you save or leave it. Leaving keeps your original unsent project edits. A successful merge resets local undo history to the saved revision it was merged into. One undo removes the merge while preserving that revision's work. Comments, recording sessions and project permissions keep their own history outside the script.
 
+### Combining words in the same line
+
+Suppose the original line is “We leave at noon.” You change “leave” to “sail” and a colleague changes “noon” to “dawn”. Open **Combine wording** to see “We sail at dawn.” If both drafts also change “We” to different names, the preview keeps “We” in place until you choose a name or explicitly keep the original.
+
+1. Select a highlighted passage or use the arrows to move through changes. Plotema includes independent edits and takes identical edits once. You can restore **Original** for any passage.
+2. For each overlap, pick **My draft**, **Latest saved** or **Original**. Use **Next unresolved** to skip ahead. An ellipsis marks competing insertions at the same spot. An empty selection appears as ∅. These markers stay out of the script.
+3. Choose **Use combined text** to put the result in **Custom wording**. Check punctuation, meaning and emphasis, then edit the sentence as needed. Reopening the comparison starts from the three source versions. **Cancel** keeps any custom text you have written. **Replace custom wording** overwrites it.
+4. Choose **Review result** and check any changes to recording or translation approvals. Only **Save merge** creates a revision.
+
+This option appears when both writers changed the wording of an editable text field, including scene notes and character descriptions. Extensive rewrites may appear as one choice. You can always use **Write another version** to compose the text yourself. For a custom screenplay line, emphasis survives only when both drafts agree on how it fits the new text.
+
 ## Tracking versions and recovering a line
 
 Open **Version history** to see who saved a revision, when it was saved and what operation created it. Named accounts retain their display name at save time. Desktop saves, shared accounts and older versions without an author have separate labels. A save identifies the person who submitted it. It does not establish authorship of every word in a merged draft.

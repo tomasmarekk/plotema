@@ -66,9 +66,14 @@ test("a late pack cannot replace the last selection or remount an open editor", 
   const finished = page.waitForEvent("requestfinished", (request) => german.test(request.url()))
   release()
   await finished
-  await page.keyboard.press("Escape")
+  await dialog.getByRole("button", { name: /^Español / }).press("Escape")
+  await expect(dialog).toHaveCount(0)
   await expect(button(page, "Ajustes")).toBeVisible()
   await language(page, "es")
   expect(await original.evaluate((el) => el.isConnected)).toBe(true)
   await expect(paragraph).toHaveValue("The door opens.")
+
+  // HeroUI supplies the trigger's accessible name independently of the field label.
+  await page.getByRole("article").getByRole("button", { name: "Añadir opción", exact: true }).click()
+  await expect(button(page, "Mostrar sugerencias Escena de destino")).toBeVisible()
 })

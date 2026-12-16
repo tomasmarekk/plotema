@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client"
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
-import { Button, Link, Spinner, Input, Label, TextField } from "@heroui/react"
+import { Button, Link, Spinner, Input, Label, TextField, I18nProvider } from "@heroui/react"
 import { bindSession, desktop, login, logout, session, type Session, type Failure } from "./api"
 import { Language, Messages, failure, languages, useLanguage, useT } from "./i18n"
 import { preferences, type Preferences } from "./dialogs"
@@ -193,7 +193,9 @@ function App() {
   return (
     <Language.Provider value={language}>
       <Messages.Provider value={messages}>
-        <Studio prefs={prefs} set={set} />
+        <I18nProvider locale={language}>
+          <Studio prefs={prefs} set={set} />
+        </I18nProvider>
       </Messages.Provider>
     </Language.Provider>
   )

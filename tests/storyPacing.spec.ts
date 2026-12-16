@@ -262,7 +262,7 @@ test("short timelines have distinct ticks and keep their selection on language c
   await modal.getByRole("button", { name: /^English / }).click()
   await page.getByRole("option", { name: "Deutsch" }).click()
   await expect(panel(page)).toHaveAttribute("aria-label", "Erzähltempo")
-  await button(modal, "Schließen").click()
+  await button(modal, "Schließen").and(modal.locator('[slot="close"]')).click()
   await expect(modal).toHaveCount(0)
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(title(page)).toHaveText("The last broadcast")

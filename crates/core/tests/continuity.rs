@@ -390,6 +390,100 @@ fn path(report: &Value, witness: &Value) -> Vec<String> {
     path
 }
 
+fn woven() -> Value {
+    let mut p = sample();
+    let mut other = p["storylines"][0].clone();
+    other["id"] = json!("trail");
+    other["title"] = json!("Trail");
+    other["beats"] = json!([beats(&mut p).remove(1)]);
+    p["storylines"].as_array_mut().unwrap().push(other);
+    beats(&mut p)[1]["payoff"]["origins"] = json!({"hint":"trail"});
+    p
+}
+
+#[test]
+fn external_setups_round_trip_and_follow_each_playable_path() {
+    let mut store = Store::open(":memory:").unwrap();
+    let saved = store.call("save", json!({"project":woven()})).unwrap();
+    let mut p = store.call("get", json!({"id":"p"})).unwrap();
+    assert_eq!(saved, p);
+    assert_eq!(p["storylines"], woven()["storylines"]);
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(issue(row, "early")["missing"], json!(["clue", "hint"]));
+    assert_eq!(
+        path(&report, &row["success"]),
+        ["start-one", "one-two", "two-pay"]
+    );
+    assert_eq!(codes(row), ["early", "skipped"]);
+    assert_eq!(run(&p, "outline")["results"][0]["success"], 0);
+    p["scenes"][2]["productionNumber"] = json!("3");
+    p["scenes"][2]["omitted"] = json!(true);
+    assert_eq!(
+        issue(&run(&p, "outline")["results"][0], "unplaced")["missing"],
+        json!(["hint"])
+    );
+    beats(&mut p)[1]["payoff"]["mode"] = json!("any");
+    let report = run(&p, "paths");
+    assert_eq!(
+        path(&report, &report["results"][0]["success"]),
+        ["start-one", "one-pay"]
+    );
+    p["storylines"].as_array_mut().unwrap().reverse();
+    assert_eq!(run(&p, "paths"), report);
+}
+
+#[test]
+fn different_storylines_have_no_implicit_order_in_a_shared_scene() {
+    let mut p = woven();
+    p["storylines"][1]["beats"][0]["sceneId"] = json!("pay");
+    p["scenes"][3] = scene("pay", &["pay"]);
+    p["scenes"][0] = scene("start", &["one"]);
+    for _ in 0..2 {
+        let report = run(&p, "paths");
+        let row = &report["results"][0];
+        assert_eq!(issue(row, "early")["missing"], json!(["hint"]));
+        assert_eq!(
+            path(&report, &row["success"]),
+            ["start-one", "one-pay", "pay-pay"]
+        );
+        assert_eq!(
+            issue(&run(&p, "outline")["results"][0], "early")["missing"],
+            json!(["hint"])
+        );
+        p["storylines"].as_array_mut().unwrap().reverse();
+    }
+}
+
+#[test]
+fn stale_origins_and_transitive_cycles_between_storylines_are_rejected() {
+    let mut store = Store::open(":memory:").unwrap();
+    for origins in [
+        json!({}),
+        json!({"hint":"arc"}),
+        json!({"hint":"absent"}),
+        json!({"hint":"trail","ghost":"trail"}),
+        json!({"hint":"trail","clue":"arc"}),
+    ] {
+        let mut p = woven();
+        beats(&mut p)[1]["payoff"]["origins"] = origins;
+        assert_eq!(
+            store.call("save", json!({"project":p})).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let mut p = woven();
+    beats(&mut p)[0]["payoff"] =
+        json!({"setups":["hint"],"mode":"any","required":false,"origins":{"hint":"trail"}});
+    beats(&mut p)[1]["payoff"] = rule(&["clue"]);
+    p["storylines"][1]["beats"][0]["payoff"] =
+        json!({"setups":["reveal"],"mode":"all","required":true,"origins":{"reveal":"arc"}});
+    assert_eq!(
+        store.call("save", json!({"project":p})).unwrap_err().code(),
+        "invalid"
+    );
+}
+
 #[test]
 fn shortest_playable_evidence_for_early_success_and_skipped_in_the_same_graph() {
     let p = sample();
@@ -547,7 +641,7 @@ fn scene_ties_use_beat_order_and_omissions_only_change_outline_checks() {
 }
 
 #[test]
-fn cycles_cross_story_dependencies_self_links_and_unknown_filter_are_rejected() {
+fn cycles_implicit_cross_story_dependencies_self_links_and_unknown_filter_are_rejected() {
     let mut store = Store::open(":memory:").unwrap();
     let mut p = sample();
     let mut other = p["storylines"][0].clone();

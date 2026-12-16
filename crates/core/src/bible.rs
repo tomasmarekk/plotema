@@ -11,7 +11,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
 // Keep aliases from a cast merge compatible with the script paste matcher.
@@ -56,36 +56,49 @@ pub(super) struct Beat {
 #[serde(deny_unknown_fields)]
 pub(super) struct Payoff {
     pub(super) setups: Vec<String>,
+    // Only external setups carry the ID of the storyline they came from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) origins: BTreeMap<String, String>,
     pub(super) mode: Mode,
     pub(super) required: bool,
 }
 
 // Setup dependencies describe intended continuity. They must be acyclic,
 // but may disagree with the current scene or beat order during editing.
-fn validate_payoffs(story: &Storyline, count: &mut usize) -> Result<()> {
-    use std::collections::HashMap;
-    let rules = story.beats.iter().filter(|b| b.payoff.is_some()).count();
+fn validate_payoffs(stories: &[Storyline]) -> Result<()> {
+    let beats = stories
+        .iter()
+        .flat_map(|s| s.beats.iter().map(move |b| (&s.id, b)));
+    let rules = beats.clone().filter(|(_, b)| b.payoff.is_some()).count();
     if rules == 0 {
         return Ok(());
     }
-    *count += rules;
-    if *count > 1_000 {
+    if rules > 1_000 {
         return Err(Invalid("A project supports at most 1,000 payoff rules"));
     }
-    let ids: HashSet<_> = story.beats.iter().map(|b| b.id.as_str()).collect();
+    let owners: HashMap<_, _> = beats.clone().map(|(owner, b)| (&b.id, owner)).collect();
     let mut remaining = HashMap::new();
     let mut next = HashMap::<_, Vec<_>>::new();
-    for beat in &story.beats {
+    for (story, beat) in beats {
         let Some(rule) = &beat.payoff else { continue };
         if !(1..=16).contains(&rule.setups.len()) {
             return Err(Invalid("A payoff needs between 1 and 16 setups"));
         }
         let mut seen = HashSet::new();
+        let mut external = 0;
         for id in &rule.setups {
-            if id == &beat.id || !ids.contains(id.as_str()) || !seen.insert(id) {
-                return Err(Invalid("Choose distinct other beats from this storyline"));
+            if id == &beat.id || !seen.insert(id) {
+                return Err(Invalid("Choose distinct other beats as setups"));
             }
+            let owner = rule.origins.get(id);
+            if owners.get(id).copied() != Some(owner.unwrap_or(story)) || owner == Some(story) {
+                return Err(Invalid("Setup does not belong to the specified storyline"));
+            }
+            external += usize::from(owner.is_some());
             next.entry(id).or_default().push(&beat.id);
+        }
+        if rule.origins.len() != external {
+            return Err(Invalid("Unexpected storyline reference for a setup"));
         }
         remaining.insert(&beat.id, rule.setups.len());
     }
@@ -312,7 +325,6 @@ impl Project {
 
         let mut storylines = HashSet::new();
         let mut beats = HashSet::new();
-        let mut payoffs = 0;
         for storyline in self.storylines.as_deref().unwrap_or_default() {
             check_id(&mut storylines, &storyline.id)?;
             check_name(&storyline.title)?;
@@ -322,8 +334,8 @@ impl Project {
                 check_name(&beat.title)?;
                 optional_ref(beat.scene_id.as_deref(), scenes, "Unknown beat scene")?;
             }
-            validate_payoffs(storyline, &mut payoffs)?;
         }
+        validate_payoffs(self.storylines.as_deref().unwrap_or_default())?;
         self.validate_character_arcs(cast, scenes, &storylines)?;
 
         for scene in &self.scenes {

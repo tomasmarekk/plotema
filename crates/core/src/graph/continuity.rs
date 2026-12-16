@@ -190,16 +190,18 @@ pub(crate) fn check(request: Request) -> Result<Value> {
     };
     let mut paths = Paths::new();
     let mut results = Vec::new();
-    for story in project.storylines.iter().flatten() {
-        if !story.beats.iter().any(|b| b.payoff.is_some()) {
-            continue;
-        }
-        let places: HashMap<_, _> = story
-            .beats
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (b.id.as_str(), (i, place(b))))
-            .collect();
+    let stories = project.storylines.iter().flatten();
+    let places: HashMap<_, _> = stories
+        .clone()
+        .flat_map(|story| {
+            story
+                .beats
+                .iter()
+                .enumerate()
+                .map(move |(i, b)| (b.id.as_str(), (&story.id, i, place(b))))
+        })
+        .collect();
+    for story in stories {
         for (index, beat) in story.beats.iter().enumerate() {
             let Some(payoff) = &beat.payoff else { continue };
             if beat_id.as_ref().is_some_and(|id| id != &beat.id) {
@@ -217,10 +219,12 @@ pub(crate) fn check(request: Request) -> Result<Value> {
             let mut before = 0;
             let mut setups = HashMap::new();
             for (i, id) in payoff.setups.iter().enumerate() {
-                let (order, scene) = places[id.as_str()];
+                let (owner, order, scene) = places[id.as_str()];
                 if let Some(scene) = scene {
                     *setups.entry(scene).or_insert(0_u16) |= 1 << i;
-                    if Some(scene) == target && order < index {
+                    // Only one storyline has an explicit order within a scene.
+                    // Another storyline's setup counts on a subsequent visit.
+                    if Some(scene) == target && owner == &story.id && order < index {
                         before |= 1 << i;
                     }
                 } else {

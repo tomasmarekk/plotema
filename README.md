@@ -591,6 +591,16 @@ Open **Tools → Dialogue pass** or choose **Dialogue pass** on a speaking chara
 3. In **Phrases**, start with the default of one word. Try two to five words, line openings, endings or whole lines. Select a phrase to see where it occurs. Counts use saved wording. Open a line in **Exchange** to revise it in context. Use Ctrl+Enter to advance or Ctrl+Shift+Enter to go back in the list. On macOS use Command. If the line has an audio clip, choose **Original recording** to listen from its saved offset. **Download original WAV** saves the entire source file, including any embedded metadata, even if the browser cannot play it. Comparison lines are read-only.
 4. Edits stay in the pass until you save. **Export edits** downloads a text file with scene titles, speaker names, line IDs and both versions of the wording. **Review edits** shows every change, including lines hidden by filters, approvals to revisit and new pickups. Choose **Save dialogue pass** to save up to 1,000 edits in one revision. **Undo** reverses the whole pass.
 
+### Checking what the audience hears twice
+
+Choose **Nearby repeats** in **Dialogue pass**. In the sample *The Last Signal*, pick Eli Ward and look for “the light” in his exchange with Ida Finch across scenes. Select either line to see the surrounding action and dialogue. The highlighted words are a literal match after ignoring case and punctuation. You decide whether the repetition is deliberate.
+
+- **Script order** includes alternate branches. To check one playthrough, open the scene order menu and choose a saved story test. Plotema follows the route as far as the current script allows. A loop can bring the same line back into earshot.
+- **Minimum words** starts at two. Choose **Whole lines** to match complete word sequences. **Max lines between** starts at five. Set it to zero to check consecutive spoken lines. Dialogue outside your filters still counts toward the gap.
+- **Same speaker** pairs two different lines by your character. **Different speakers** pairs your character with another voice in either order. **Same line revisited** shows two visits to one source line. Editing it changes both visits. For each later line, the list shows the nearest previous match in each category.
+
+Click a highlighted line by your character to select the repeated words in **Exchange**. Edit in place and choose **Recheck** to try the new wording without saving. You can page through the old matches while you write. **Edited lines** collects all pending changes, even after a match disappears. Finish with **Review edits** and **Save dialogue pass**.
+
 ## Preparing a dialogue handoff
 
 Open **Dialogue** and use **Production fields** to add up to 32 project columns. Try a list called Studio, an integer called Call day and a switch called Remote. Field and option names can change without rewriting lines. Clear every use before deleting a field or an option. A paragraph keeps its values if you change its type. Open the **Line** inspector to edit them.

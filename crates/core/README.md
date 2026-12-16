@@ -33,6 +33,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `castNameScan` | Active project `id`, `revision`, character and [spelling options](#renaming-a-character) | Original fields with matches, alias and collision information |
 | `castNamePreview` | Scan payload plus `ordinals` | Validated candidate `project`, empty `fields` and the same alias and collision information |
 | `castNameApply` | Same payload as `castNamePreview` | Saved project with one attributed revision |
+| `dialogueEchoes` | Active project `id`, `revision`, `characterId` and [nearby repeat options](#nearby-repeats) | Pairs of nearby lines in script or saved route order |
 | `dialoguePatterns` | Active project `id`, `revision`, `characterId` and [pattern options](#dialogue-patterns) | Speaker totals, ranked phrases and optional occurrence ranges |
 | `dialoguePassPreview` | Active project `id`, `revision`, `characterId` and [line edits](#editing-one-voice) | Validated unsaved project |
 | `dialoguePassApply` | Same payload as `dialoguePassPreview` | Saved project with one attributed revision |
@@ -532,6 +533,34 @@ Ties use ascending normalized phrase order. For example, suppose the main speake
 `main` and `other` cover all scoped lines. `total` counts matching ranked phrases before paging. Each row distinguishes occurrences from distinct lines. Supply `phrase` to locate an exact normalized pattern for either group, independently of row filtering, ranking and paging. Without it, `hits` is empty. Ranges are zero-based UTF-16 offsets `[start, end)` in the original line, including gaps between words.
 
 The query limit is 512 UTF-8 bytes. Individual words and patterns are limited to 256 KiB. The analyzer allows up to 500,000 distinct main patterns using 32 MiB of normalized phrase text, 100,000 occurrence ranges and an 8 MiB serialized report. Narrow the scope if a limit is exceeded. See the [analyzer and examples](src/dialogue_patterns.rs).
+
+### Nearby repeats
+
+`dialogueEchoes` uses the same project revision and editor access as `dialoguePatterns`. This read-only query checks which lines repeat within earshot. Omit `test` for script order. Supply a saved test ID and version to replay its path against the current revision. A changed test version returns `conflict`. Only the part of the route reached by the replay contributes matches.
+
+```json
+{
+  "id": "p",
+  "revision": 1,
+  "test": { "testId": "t", "version": 1 },
+  "characterId": "a",
+  "compareId": "",
+  "listenerId": "",
+  "sceneIds": ["s"],
+  "includeOmitted": false,
+  "width": 2,
+  "between": 5,
+  "category": "all",
+  "offset": 0,
+  "edits": []
+}
+```
+
+- Use the scene, comparison and listener filters from `dialoguePatterns` for both ends of each pair. Every intervening nonblank dialogue block counts toward `between` (0–100), including unassigned speakers and lines outside the filters. Without `includeOmitted`, omitted scenes are skipped in script order. On a replay, omitted scenes visited by the test still contribute to distance, but cannot supply a match.
+- `width` selects the minimum number of consecutive matching words (1–5). Zero requires the same complete word sequence. The analyzer uses the same word normalization as `dialoguePatterns`. Pass up to 1,000 proposed replacements in `edits` using the [single speaker format](#editing-one-voice). It checks the proposed wording in memory for every visit.
+- For each later line the analyzer keeps the nearest eligible earlier line in each category. `same` requires distinct source lines by the selected speaker. `shared` requires the selected speaker and another voice, in either order. `revisit` pairs two visits to one source line by the selected speaker. Request one category or `all`. Ties use the first matching window in the later line and then the first in the earlier one. The highlighted phrase extends forward while the following words match.
+- The response includes `spoken` (all lines counted for distance), `same`, `shared`, `revisit` (counts before category filtering), `total` (filtered count) and `pairs`. Use zero-based `offset` in multiples of 30. Each page has up to 30 pairs with `category`, `between`, `earlier` and `later`. Each end includes `lineId`, `step` (one-based script scene position or replay visit) and `range` (UTF-16 offsets `[start, end)` in the checked text).
+- The [analyzer](src/story_tests/echoes.rs) indexes up to 500,000 distinct main patterns totaling 32 MiB. It limits both the indexed windows and the sum of spoken lines and windows across visits to 3,000,000. Narrow the selection or choose a shorter route on overflow.
 
 ### Editing one voice
 

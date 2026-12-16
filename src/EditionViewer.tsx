@@ -35,10 +35,11 @@ type Props = {
   showIndex: boolean
   hideIndex: () => void
   preview: boolean
+  suspendPrint: boolean
   selection: (v: IssuedPage[]) => void
 }
 
-function OldProof({ projectId, seq, page }: { projectId: string; seq: number; page: IssuedPage }) {
+export function OldProof({ projectId, seq, page }: { projectId: string; seq: number; page: IssuedPage }) {
   const t = useT()
   const [data, set] = useState<Edition>(),
     [error, fail] = useState<unknown>()
@@ -69,7 +70,16 @@ function OldProof({ projectId, seq, page }: { projectId: string; seq: number; pa
   )
 }
 
-export function EditionViewer({ projectId, current, list, showIndex, hideIndex, preview, selection }: Props) {
+export function EditionViewer({
+  projectId,
+  current,
+  list,
+  showIndex,
+  hideIndex,
+  preview,
+  suspendPrint,
+  selection,
+}: Props) {
   const t = useT(),
     grid = useGridLabels()
   const { layout, summary } = current
@@ -375,7 +385,7 @@ export function EditionViewer({ projectId, current, list, showIndex, hideIndex, 
           <small className="ed-rail-note">{t("edContact")}</small>
         </aside>
       )}
-      {!preview && <PrintSheets pages={pages} layout={layout} paper={summary.paper} />}
+      {!preview && !suspendPrint && <PrintSheets pages={pages} layout={layout} paper={summary.paper} />}
     </>
   )
 }

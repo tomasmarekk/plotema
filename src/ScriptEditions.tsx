@@ -5,6 +5,7 @@ import {
   BookCopy,
   BookOpenCheck,
   Download,
+  Files,
   FilePenLine,
   FileSpreadsheet,
   LockKeyhole,
@@ -21,6 +22,7 @@ import { Icon, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import { EditionSetup } from "./EditionSetup"
 import { EditionViewer } from "./EditionViewer"
+import { EditionPacket } from "./EditionPacket"
 import {
   colorKey,
   editionColors,
@@ -87,6 +89,7 @@ export function ScriptEditions({ project, close }: Props) {
   const [reload, retry] = useState(0)
   const [issued, load] = useState<Edition>()
   const [proposed, stage] = useState<Pending>()
+  const [packet, prepare] = useState(false)
   const [setup, configure] = useState(false),
     [confirm, ask] = useState(false),
     [busy, wait] = useState(false)
@@ -236,9 +239,9 @@ export function ScriptEditions({ project, close }: Props) {
     <Modal.Backdrop
       className="proof-layer ed-layer"
       isOpen
-      isKeyboardDismissDisabled={busy || confirm}
+      isKeyboardDismissDisabled={busy || confirm || packet}
       onOpenChange={(v) => {
-        if (!v && !busy && !confirm) back()
+        if (!v && !busy && !confirm && !packet) back()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -283,6 +286,19 @@ export function ScriptEditions({ project, close }: Props) {
                 <Icon label={t("edRefresh")} disabled={busy} run={refresh}>
                   <RefreshCw />
                 </Icon>
+                {current && (
+                  <Button
+                    size="sm"
+                    className="ep-open"
+                    variant="tertiary"
+                    aria-label={t("epTitle")}
+                    isDisabled={busy}
+                    onPress={() => prepare(true)}
+                  >
+                    <Files />
+                    <span>{t("epTitle")}</span>
+                  </Button>
+                )}
                 {current && (
                   <Icon
                     label={t("edCsv")}
@@ -360,6 +376,7 @@ export function ScriptEditions({ project, close }: Props) {
                 showIndex={right}
                 hideIndex={() => showRight(false)}
                 preview={!!proposed}
+                suspendPrint={packet}
                 selection={printable}
               />
             ) : list?.length === 0 ? (
@@ -387,6 +404,15 @@ export function ScriptEditions({ project, close }: Props) {
               </div>
             ) : null}
           </div>
+          {packet && current && !proposed && (
+            <EditionPacket
+              id={id}
+              current={current}
+              list={list ?? []}
+              mayPrint={mayPrint}
+              close={() => prepare(false)}
+            />
+          )}
           {confirm && proposed && summary && (
             <Popup title={t("edIssue")} submit={issue} button={t("edIssue")} close={() => ask(false)}>
               <div className="ed-confirm row">

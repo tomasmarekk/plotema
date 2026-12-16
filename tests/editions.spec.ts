@@ -131,6 +131,114 @@ test("issue a white script, compare a blue revision, print one insert and reprin
   await expect(button(modal(page), "Issue edition")).toBeDisabled()
   await expect(modal(page).getByRole("status")).toContainText("printed script is unchanged")
 })
+test("catch up a speaking role across releases and print only its current replacement sheets", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(80000)
+  page.setDefaultTimeout(9500)
+  await signIn(page, "editor")
+  const script = example()
+  script.scenes.slice(1).forEach((scene) => {
+    scene.pageBreakBefore = true
+  })
+  let saved = await call(page, "save", { project: script })
+  const { id } = saved
+  const issue = (n: number, name: string, color: string) =>
+    call<Edition>(page, "editionCreate", {
+      id,
+      revision: saved.revision,
+      latest: n - 1,
+      base: n === 1 ? null : n - 1,
+      name,
+      color,
+      date: "2026-03-1" + n,
+      paper: "letter",
+      includeTitle: true,
+      showNumbers: true,
+    })
+  await issue(1, "Table read", "white")
+  saved.scenes[0].blocks[4].text = "Did you call from the reef?"
+  saved.scenes[1].blocks[0].speaker = "ida"
+  saved = await call(page, "save", { project: saved })
+  await issue(2, "First revisions", "blue")
+  saved.scenes[3].blocks[2].text = "How many years have you been answering him?"
+  saved = await call(page, "save", { project: saved })
+  await issue(3, "Shooting draft", "pink")
+  await enter(page, saved)
+  await archive(page)
+  const form = modal(page)
+  const pick = async (name: RegExp, option: RegExp) => {
+    await form.getByRole("button", { name }).click()
+    await page.getByRole("option", { name: option }).click()
+  }
+  await pick(/Selected pages/, /By page label/)
+  await form.getByLabel("Page labels", { exact: true }).fill("5")
+  await button(form, "Replacement pages").click()
+  await expect(form.locator(".ep-list nav > button")).toHaveCount(1)
+  await pick(/Recipient.s copy/, /Table read/)
+  await expect(form.locator(".ep-list nav > button")).toHaveCount(3)
+  await pick(/Pages needed/, /Speaking roles/)
+  await expect(button(form, "Save selected PDF")).toBeDisabled()
+  await expect(button(form, "Change list CSV")).toBeDisabled()
+  await form.locator(".world-search label").click()
+  const lookup = form.locator(".world-search input")
+  await expect(lookup).toBeFocused()
+  await lookup.fill("Mara")
+  await expect(form.locator(".ep-choices").getByRole("checkbox")).toHaveCount(1)
+  await form.getByText("Mara Vale", { exact: true }).click()
+  await expect(form.locator(".ep-withdraw-icon")).toBeVisible()
+  await expect(button(form, "Save selected PDF")).toHaveText("Save selected PDF2")
+  await button(form, "Page 1 · Replace").click()
+  if (!(await form.locator(".ed-old").count())) await button(form, "Compare pages").click()
+  await expect(form.locator(".ed-old svg")).toContainText("Eli?")
+  await expect(form.locator(".ed-new svg")).toContainText("Did you call")
+  await button(form, "Page 2 · Withdraw").click()
+  await expect(form.locator(".ed-old svg")).toContainText("What did you leave")
+  await expect(form.locator(".ed-new")).toHaveCount(0)
+  await expect(form.locator(".ep-withdraw")).toContainText("No replacement will print")
+  await form.getByText(/Show retained pages/).click()
+  await expect(button(form, "Page 6 · Keep")).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")))
+  const printed = page.locator(".proof-print svg")
+  await expect(printed).toHaveCount(2)
+  await expect(printed.first()).toHaveAttribute("aria-label", "Page 1")
+  await expect(printed.last()).toHaveAttribute("aria-label", "Page 4")
+  await expect(printed.first()).toContainText("Did you call")
+  await expect(printed.last()).toContainText("How many years")
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")))
+  const pdf = await save(page)
+  expect(pdf).toEqual(
+    Buffer.from(await call<string>(page, "editionPdf", { id, seq: 3, pages: [1, 4] }), "base64"),
+  )
+  const pending = page.waitForEvent("download")
+  await button(form, "Change list CSV").click()
+  const csv = await readFile(await (await pending).path(), "utf8")
+  expect(csv).toContain('"withdraw","2","1","3"')
+  expect(csv).toContain('"keep","6","1","3"')
+  expect(csv).not.toContain("Mara")
+  await lookup.fill("")
+  await form.getByText("Ida Finch", { exact: true }).click()
+  await expect(button(form, "Page 2 · Replace")).toBeVisible()
+  await form.getByText("Mara Vale", { exact: true }).click()
+  await expect(button(form, "Page 2 · Insert")).toBeVisible()
+  await pick(/Pages needed/, /^Scenes$/)
+  await expect(button(form, "Save selected PDF")).toBeDisabled()
+  await form.getByText(/The Night Watch/).click()
+  await expect(button(form, "Page 1 · Replace")).toBeVisible()
+  await pick(/Recipient.s copy/, /^First copy$/)
+  await expect(button(form, "Save selected PDF")).toBeDisabled()
+  await form.getByText(/The Night Watch/).click()
+  await expect(button(form, "Page 1 · Insert")).toBeVisible()
+  await button(form, "Back").click()
+  await expect(form.getByLabel("Page labels", { exact: true })).toHaveValue("5")
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")))
+  await expect(printed).toHaveCount(1)
+  await expect(printed.first()).toHaveAttribute("aria-label", "Page 5")
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")))
+  expect(await call(page, "get", { id })).toEqual(saved)
+})
+
 test("a stale edition preview cannot freeze another writer's work", async ({ page, signIn }) => {
   page.setDefaultTimeout(7500)
   await signIn(page, "editor")

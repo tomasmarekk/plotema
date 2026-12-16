@@ -383,6 +383,7 @@
 !src/DialoguePatterns.tsx
 !src/DialogueViews.tsx
 !src/DualRow.tsx
+!src/EditionPacket.tsx
 !src/EditionSetup.tsx
 !src/EditionViewer.tsx
 !src/Emphasized.tsx
@@ -616,6 +617,7 @@
 !src/dialogueViews.css
 !src/dual-dialogue.css
 !src/dualDialogue.ts
+!src/editionPacket.css
 !src/editionSetup.css
 !src/editions.css
 !src/editions.ts

@@ -16,6 +16,7 @@ const HELP: &str = "\
 plotema-runtime validate FILE
 plotema-runtime play FILE [OPTIONS]
 plotema-runtime responses FILE --trace EVENTS.json
+plotema-runtime responses FILE --tests SUITE.json
 plotema-runtime --version
 
 Play options
@@ -257,16 +258,28 @@ fn run() -> Result<()> {
         }
         "responses" => {
             let bank = args.next().ok_or("Missing response package path")?;
-            if args.next().is_none_or(|arg| arg != "--trace") {
-                return Err("Expected --trace EVENTS.json".into());
+            let mode = args.next().ok_or("Expected --trace or --tests")?;
+            if mode != "--trace" && mode != "--tests" {
+                return Err("Expected --trace or --tests".into());
             }
-            let trace = args.next().ok_or("Missing trace path")?;
+            let trace = args.next().ok_or("Missing response input path")?;
             if args.next().is_some() {
                 return Err("Unexpected option for responses".into());
             }
             let bank = plotema_runtime::responses::Bank::from_json(&read(Path::new(&bank))?)?;
-            let result = bank.trace_json(&read(Path::new(&trace))?)?;
+            let input = read(Path::new(&trace))?;
             let mut out = io::stdout().lock();
+            if mode == "--tests" {
+                let suite = plotema_runtime::responses::regression::Suite::from_json(&input)?;
+                let report = suite.run(&bank)?;
+                serde_json::to_writer(&mut out, &report)?;
+                writeln!(out)?;
+                if !report.passed {
+                    return Err("Response tests changed or blocked".into());
+                }
+                return Ok(());
+            }
+            let result = bank.trace_json(&input)?;
             out.write_all(&result)?;
             return Ok(writeln!(out)?);
         }

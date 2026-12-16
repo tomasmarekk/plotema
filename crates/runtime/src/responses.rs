@@ -11,6 +11,8 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub mod regression;
+
 pub const FORMAT: &str = "plotema-responses-1";
 /// Shared replay limit for the CLI and authoring tools.
 pub const MAX_TRACE_CANDIDATES: usize = 100_000;

@@ -385,3 +385,163 @@ fn cli_replays_library_and_rejects_bad_later_steps_without_partial_output() {
     assert!(bad.stdout.is_empty());
     assert!(serde_json::from_slice::<Value>(&bad.stderr).unwrap()["error"].is_string());
 }
+
+fn checked_scenario() -> (Value, Value) {
+    use plotema_runtime::responses::{
+        Trace,
+        regression::{Case, FORMAT, Suite},
+    };
+    let mut p = data("ordered");
+    p["locale"] = json!("");
+    p["events"][0]["cooldownMs"] = json!(100);
+    p["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"reply","name":"Guest","speaker":"guest","text":"Much obliged."}));
+    let v = &mut p["events"][0]["variants"][0];
+    v["lineIds"] = json!(["line", "reply"]);
+    v["logic"] =
+        json!({"mode":"all","tests":[],"effects":[{"variable":"visits","op":"set","value":2}]});
+    let trace: Trace = serde_json::from_value(json!({"seed":12,"steps":[
+        {"key":"Hall.Open","values":{},"atMs":100},
+        {"key":"hall.open","values":{"visits":0},"atMs":160}
+    ]}))
+    .unwrap();
+    let expected = bank(&p).observe(&trace).unwrap();
+    let suite = Suite {
+        format: FORMAT.to_owned(),
+        project_id: "city".into(),
+        tests: vec![Case {
+            test_id: "arrival".into(),
+            revision: 31,
+            name: "Greeting".into(),
+            trace,
+            expected,
+        }],
+    };
+    (p, serde_json::to_value(suite).unwrap())
+}
+
+#[test]
+fn observe_whole_exchanges_silences_and_effects_overwritten_by_the_host() {
+    use plotema_runtime::responses::regression::Suite;
+    let (mut p, tests) = checked_scenario();
+    let bytes = serde_json::to_vec(&tests).unwrap();
+    let raw = std::str::from_utf8(&bytes).unwrap();
+    for hidden in ["Guest", "Welcome!", "Much obliged.", "Host"] {
+        assert!(!raw.contains(hidden));
+    }
+    let suite = Suite::from_json(&bytes).unwrap();
+    let run = |p: &Value| serde_json::to_value(suite.run(&bank(p)).unwrap()).unwrap();
+    p["revision"] = json!(36);
+    p["variables"][0]["initial"] = json!(1); // unrelated default
+    assert_eq!(run(&p)["passed"], true);
+    p["lines"][1]["text"] = json!("Thank you.");
+    let diff = run(&p);
+    assert_eq!(diff["passed"], false);
+    assert_eq!(
+        diff["tests"][0]["comparison"]["changes"],
+        json!([{"step":0,"selection":false,"dialogue":true,"effects":false}])
+    );
+    p["lines"][1]["text"] = json!("Much obliged.");
+    p["lines"][1]["speaker"] = json!("visitor");
+    assert_eq!(run(&p)["passed"], false);
+    p["lines"][1]["speaker"] = json!("guest");
+    p["events"][0]["variants"][0]["logic"]["effects"][0]["value"] = json!(3);
+    assert_eq!(
+        run(&p)["tests"][0]["comparison"]["changes"],
+        json!([{"step":0,"selection":false,"dialogue":false,"effects":true}])
+    );
+    p["variables"][1]["initial"] = json!(2);
+    p["events"][0]["cooldownMs"] = json!(0);
+    let diff = run(&p);
+    let diff = &diff["tests"][0]["comparison"];
+    assert_eq!(diff["initialChanged"], true);
+    assert_eq!(diff["changes"][1]["selection"], true);
+    assert_eq!(diff["changes"][1]["step"], 1);
+}
+
+#[test]
+fn suite_rejects_ambiguous_or_mismatched_input_and_reports_blocked_cases_independently() {
+    use plotema_runtime::responses::regression::Suite;
+    let (mut p, mut tests) = checked_scenario();
+    let parse = |v: &Value| Suite::from_json(&serde_json::to_vec(v).unwrap());
+    let raw = tests
+        .to_string()
+        .replace("\"visits\":0", "\"visits\":1,\"visits\":0");
+    assert!(Suite::from_json(raw.as_bytes()).is_err());
+    for (field, value) in [
+        ("trace", json!({})),
+        ("expected", json!({})),
+        ("revision", json!(0)),
+    ] {
+        let mut bad = tests.clone();
+        bad["tests"][0][field] = value;
+        assert!(parse(&bad).is_err());
+    }
+    let mut bad = tests.clone();
+    bad["tests"][0]["expected"]["rows"][1]["dialogue"] = json!("bogus");
+    assert!(parse(&bad).is_err());
+    let other = tests["tests"][0].clone();
+    tests["tests"].as_array_mut().unwrap().push(other);
+    assert!(parse(&tests).is_err());
+    tests["tests"][0]["testId"] = json!("missing");
+    tests["tests"][0]["trace"]["steps"][1]["key"] = json!("Hall.Gone");
+    let suite = parse(&tests).unwrap();
+    let b = bank(&p);
+    let report = suite.run(&b).unwrap();
+    assert!(!report.passed && report.tests[1].passed);
+    assert_eq!(report.tests[0].blocked.as_ref().unwrap().step, 1);
+    p["locale"] = json!("en");
+    assert!(suite.run(&bank(&p)).is_err());
+    p["locale"] = json!("");
+    p["projectId"] = json!("other");
+    assert!(suite.run(&bank(&p)).is_err());
+}
+
+#[test]
+fn response_tests_cli_reports_changes_on_stdout_and_returns_failure() {
+    let (mut p, tests) = checked_scenario();
+    let dir = std::env::temp_dir().join(format!(
+        "plotema-check-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let package = dir.join("bank.json");
+    let input = dir.join("suite.json");
+    fs::write(&input, serde_json::to_vec(&tests).unwrap()).unwrap();
+    let run = |p: &Value| {
+        fs::write(&package, serde_json::to_vec(p).unwrap()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_plotema-runtime"))
+            .arg("responses")
+            .arg(&package)
+            .arg("--tests")
+            .arg(&input)
+            .output()
+            .unwrap()
+    };
+    let ok = run(&p);
+    p["lines"][0]["text"] = json!("Hello again");
+    let changed = run(&p);
+    p["events"][0]["key"] = json!("Hall.Exit");
+    let missing = run(&p);
+    fs::remove_file(&input).unwrap();
+    fs::remove_file(&package).unwrap();
+    fs::remove_dir(&dir).unwrap();
+    assert!(ok.status.success());
+    assert!(!changed.status.success() && !missing.status.success());
+    let result: Value = serde_json::from_slice(&changed.stdout).unwrap();
+    assert_eq!(
+        result["tests"][0]["comparison"]["changes"][0]["dialogue"],
+        true
+    );
+    let result: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(
+        result["tests"][0]["blocked"],
+        json!({"step":0,"issue":"rtUnknown"})
+    );
+}

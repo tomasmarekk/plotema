@@ -29,7 +29,7 @@ async function call(page: Page, action: string, payload: object): Promise<Projec
   expect(response.status(), action).toBe(200)
   return response.json()
 }
-async function open(page: Page, count = 3) {
+async function open(page: Page, count = 3, sceneCount = 1) {
   const script = makeProject("Northbound", "Platform nine")
   script.characters = [
     { id: "jo", name: "Jo Reid", description: "", color: "#c8c0ff" },
@@ -50,6 +50,19 @@ async function open(page: Page, count = 3) {
         }
       : {}),
   }))
+  if (sceneCount > 1) {
+    const source = script.scenes[0]
+    script.scenes = Array.from({ length: sceneCount }, (_, i) => ({
+      ...source,
+      id: "scene" + i,
+      title: "Take " + (i + 1),
+      blocks: source.blocks.slice((i * count) / sceneCount, ((i + 1) * count) / sceneCount),
+      choices:
+        i + 1 === sceneCount
+          ? []
+          : [{ id: "choice" + i, label: "", condition: "", effect: "", target: "scene" + (i + 1) }],
+    }))
+  }
   const saved = await call(page, "save", { project: script })
   await button(page, "Refresh projects").click()
   await button(page, script.title).click()
@@ -271,4 +284,55 @@ test("review search keeps independent selections across pages and excludes only 
     const n = i + 1
     expect(b.text).toBe(n === 25 || String(n).startsWith("6") ? saved.scenes[0].blocks[i].text : "New " + n)
   }
+})
+
+test("reverse 20,000 rows and exclude one by searching the proposed text in a narrow light window", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const count = 20000
+  const { head, saved } = await open(page, count, 400)
+  await button(page, "Settings").click()
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Dark / })
+    .click()
+  await page.getByRole("option", { name: "Light", exact: true }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
+  await button(page.getByRole("dialog", { name: "Settings" }), "Close").click()
+  await button(grid(page), "Paste rows").click()
+  const modal = form(page)
+  const data = Array.from(
+    { length: count },
+    (_, i) => "line" + (count - i) + "\tRevised recording cue " + (count - i) + ".",
+  ).join("\n")
+  await field(page).fill(data)
+  await compare(page)
+  await expect(modal.locator(".gp-row")).toHaveCount(24, { timeout: 30000 })
+  await expect(modal.locator("footer")).toContainText("20000")
+  await fits(page, 320, 590)
+  await modal.locator(".gp-search svg").click()
+  await page.keyboard.type("cue 10001.")
+  await expect(modal.locator(".gp-row code")).toHaveText(["line10001"])
+  await modal.getByRole("checkbox", { name: /Select all matches/ }).press("Space")
+  await expect(modal.locator("footer")).toContainText("19999")
+  await shot(page, "20k-light-" + browserName)
+  await fits(page, 1440, 910)
+  await modal.locator(".gp-search input").fill("")
+  await expect(modal.locator(".gp-row")).toHaveCount(24)
+  await apply(page)
+  await expect(modal).toBeHidden({ timeout: 30000 })
+  const current = await head()
+  expect(current.revision).toBe(saved.revision + 1)
+  const blocks = current.scenes.flatMap((s) => s.blocks)
+  expect(blocks.length).toBe(count)
+  const mismatches = blocks.filter(
+    (b, i) =>
+      b.id !== "line" + (i + 1) ||
+      b.text !== (i === 10000 ? "Cue 10001" : "Revised recording cue " + (i + 1) + "."),
+  )
+  expect(mismatches.slice(0, 3)).toEqual([])
 })

@@ -1,4 +1,5 @@
 .gp-dialog.modal__dialog {
+  --gp-warning: var(--warning);
   width: min(940px, 96vw);
   max-width: 96vw;
   height: min(690px, 92dvh);
@@ -12,6 +13,16 @@
   font: 13px/1.5 var(--font-sans);
   font-variant-numeric: tabular-nums;
   container: grid-paste / inline-size;
+}
+[data-theme="light"] .gp-dialog.modal__dialog {
+  --gp-warning: color-mix(in srgb, var(--warning) 52%, var(--foreground));
+}
+.gp-dialog .checkbox__control {
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}
+.gp-dialog .checkbox:is([data-selected="true"], [data-indeterminate="true"]) .checkbox__control {
+  border-color: var(--accent);
 }
 .gp-dialog :is(small, aside p, .gp-input section > p, .gp-stats, .gp-empty, .gp-quote) {
   font-size: 12px;
@@ -81,7 +92,7 @@ footer.gp-bar {
 }
 .gp-dialog :is(.gp-row, .gp-stats, .gp-input) .gp-alert,
 .gp-notice {
-  color: var(--warning);
+  color: var(--gp-warning);
 }
 .gp-notice {
   background: color-mix(in srgb, var(--warning) 8%, transparent);

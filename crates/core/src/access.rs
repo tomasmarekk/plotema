@@ -468,6 +468,7 @@ impl Store {
         match action {
             "list" => return self.managed_list(actor, payload),
             "writingInbox" => return self.writing_inbox(payload, Caller::Managed(actor)),
+            "reviewInbox" => return self.review_inbox(payload, Caller::Managed(actor)),
             "putAsset" => {
                 let result = self.put_asset(parse(payload)?)?;
                 let hash = result["hash"].as_str().ok_or(MissingAsset)?;
@@ -505,6 +506,7 @@ impl Store {
             "get"
             | "openProject"
             | "openAssignment"
+            | "openSceneReview"
             | "history"
             | "checkpointCreate"
             | "templateExtract"
@@ -673,6 +675,9 @@ impl Store {
             return Err(Forbidden);
         }
         match action {
+            "openSceneReview" if access != Access::Reviewer => {
+                return Ok(json!({"project": self.open_scene_review(payload)?, "access":access}));
+            }
             "openAssignment" if access != Access::Reviewer => {
                 return Ok(json!({"project": self.open_assignment(payload)?, "access":access}));
             }

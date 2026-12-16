@@ -1,6 +1,7 @@
 //! A writer's agenda spans active projects, but visibility is decided for
 //! each project in the same transaction as the results. Only page through
-//! live assignments. The connection-local index contains scene metadata.
+//! live assignments or decisions. The connection-local index contains scene metadata.
+mod reviews;
 use crate::{
     Caller, Error, Result, Store, access,
     calendar::Date,
@@ -15,6 +16,12 @@ use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
 
 const PAGE: usize = 40;
+
+#[derive(Clone, Copy)]
+enum Agenda {
+    Assignments,
+    Reviews,
+}
 
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
@@ -88,17 +95,21 @@ fn fold(value: &str) -> String {
 
 const ACTIVE: &str = "(a.writer<>'' OR a.deadline<>'' OR a.urgent<>0 OR a.brief<>'')";
 
-fn index(db: &Connection, project: &Project) -> Result<()> {
+fn index(db: &Connection, project: &Project, agenda: Agenda) -> Result<()> {
+    // A review can arrive without a project revision change. Digest every active
+    // scene once when the editorial view first needs that script revision.
+    let reading =
+        matches!(agenda, Agenda::Reviews).then(|| crate::scene_reviews::Context::new(project));
     db.execute(
         "DELETE FROM temp.inbox_scenes WHERE project_id=?1",
         [&project.id],
     )?;
     let mut write = db.prepare_cached(
-        "INSERT INTO temp.inbox_scenes (project_id,scene_id,position,title,status,words,lines)
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        "INSERT INTO temp.inbox_scenes (project_id,scene_id,position,title,status,words,lines,writing)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
     )?;
     for (i, scene) in project.scenes.iter().enumerate() {
-        if scene.omitted || matches!(scene.status, Status::Final) {
+        if scene.omitted || (reading.is_none() && matches!(scene.status, Status::Final)) {
             continue;
         }
         let size = measure(scene);
@@ -109,38 +120,48 @@ fn index(db: &Connection, project: &Project) -> Result<()> {
             scene.title,
             scene.status.label(),
             size.words as i64,
-            size.lines as i64
+            size.lines as i64,
+            reading
+                .as_ref()
+                .map(|ctx| ctx.digest(scene))
+                .transpose()?
+                .as_ref()
+                .map(|d| d.as_slice())
         ])?;
     }
     db.execute(
-        "INSERT INTO temp.inbox_heads (project_id,revision) VALUES (?1,?2)
-         ON CONFLICT(project_id) DO UPDATE SET revision=excluded.revision",
-        params![project.id, project.revision],
+        "INSERT INTO temp.inbox_heads (project_id,revision,reviewed) VALUES (?1,?2,?3)
+         ON CONFLICT(project_id) DO UPDATE SET revision=excluded.revision,reviewed=excluded.reviewed",
+        params![project.id, project.revision, reading.is_some()],
     )?;
     Ok(())
 }
 
 impl Store {
-    fn inbox_books(&self, caller: Caller<'_>) -> Result<Vec<Book>> {
+    fn inbox_books(&self, caller: Caller<'_>, agenda: Agenda) -> Result<Vec<Book>> {
         // This is a disposable projection of immutable script revisions.
         // Assignment edits, archive state and permissions are always read live.
         self.0.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS inbox_heads (
-                project_id TEXT PRIMARY KEY, revision INTEGER NOT NULL
+                project_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, reviewed INTEGER NOT NULL
              ) WITHOUT ROWID;
              CREATE TEMP TABLE IF NOT EXISTS inbox_scenes (
                 project_id TEXT NOT NULL, scene_id TEXT NOT NULL, position INTEGER NOT NULL,
-                title TEXT NOT NULL, status TEXT NOT NULL, words INTEGER NOT NULL, lines INTEGER NOT NULL,
+                title TEXT NOT NULL, status TEXT NOT NULL, words INTEGER NOT NULL, lines INTEGER NOT NULL, writing BLOB,
                 PRIMARY KEY (project_id,scene_id)
              ) WITHOUT ROWID;"
         )?;
+        let condition = match agenda {
+            Agenda::Assignments => {
+                format!("SELECT 1 FROM scene_assignments a WHERE a.project_id=p.id AND {ACTIVE}")
+            }
+            Agenda::Reviews => "SELECT 1 FROM scene_reviews e WHERE e.project_id=p.id".to_owned(),
+        };
         let mut q = self.0.prepare(&format!(
-            "SELECT p.id,p.revision,r.title,h.revision
+            "SELECT p.id,p.revision,r.title,h.revision,h.reviewed
              FROM projects p JOIN revisions r USING(id,revision)
              LEFT JOIN temp.inbox_heads h ON h.project_id=p.id
-             WHERE p.archived=0 AND EXISTS (
-                SELECT 1 FROM scene_assignments a WHERE a.project_id=p.id AND {ACTIVE}
-             )
+             WHERE p.archived=0 AND EXISTS ({condition})
              ORDER BY r.title COLLATE NOCASE, p.id"
         ))?;
         let heads = q
@@ -153,18 +174,19 @@ impl Store {
                         count: 0,
                     },
                     r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<bool>>(4)?.unwrap_or(false),
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut books = Vec::new();
-        for (book, cached) in heads {
+        for (book, cached, reviewed) in heads {
             if let Caller::Managed(actor) = caller
                 && !access::can_edit_active(&self.0, actor, &book.id)?
             {
                 continue;
             }
-            if cached != Some(book.revision) {
-                index(&self.0, &self.active_snapshot(&book.id, false)?)?;
+            if cached != Some(book.revision) || (matches!(agenda, Agenda::Reviews) && !reviewed) {
+                index(&self.0, &self.active_snapshot(&book.id, false)?, agenda)?;
             }
             books.push(book);
         }
@@ -202,14 +224,14 @@ impl Store {
             week = "9999-12-31".to_string();
         }
         let query = fold(&req.query);
-        let mut books = self.inbox_books(caller)?;
+        let mut books = self.inbox_books(caller, Agenda::Assignments)?;
         let mut writers = BTreeMap::new();
         let mut counts = Counts::default();
         let mut results = Vec::new();
         let mut read = self.0.prepare(&format!(
             "SELECT a.scene_id,a.writer,a.deadline,a.urgent,s.position,s.title,a.brief
              FROM scene_assignments a JOIN temp.inbox_scenes s USING (project_id,scene_id)
-             WHERE a.project_id=?1 AND {ACTIVE}"
+             WHERE a.project_id=?1 AND s.status<>'final' AND {ACTIVE}"
         ))?;
         for (idx, book) in books.iter_mut().enumerate() {
             let mut rows = read.query([&book.id])?;

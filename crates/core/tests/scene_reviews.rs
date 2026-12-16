@@ -299,3 +299,235 @@ fn a_failed_event_rolls_back_the_script_revision() {
     assert_eq!(db.call("get", json!({"id":"sample"})).unwrap(), first);
     assert!(summary(&mut db, 1).is_null());
 }
+
+fn inbox(audience: &str, filter: &str) -> Value {
+    json!({"audience":audience,"filter":filter,"order":"project","query":"","page":0})
+}
+fn preview(revision: i64, version: i64, assignment: i64) -> Value {
+    let mut open = history(revision, version);
+    open["assignmentVersion"] = json!(assignment);
+    open
+}
+
+#[test]
+fn editorial_inbox_is_live_even_without_writing_tasks_and_keeps_stale_finals() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store");
+    let mut read = Store::open(&path).unwrap();
+    let mut db = Store::open(&path).unwrap();
+    let mut original = project();
+    original["scenes"][1]["status"] = json!("review");
+    original["scenes"][2]["status"] = json!("final");
+    save(&mut db, original);
+    let page = |db: &mut Store, filter: &str| db.call("reviewInbox", inbox("all", filter)).unwrap();
+    assert_eq!(page(&mut read, "active")["total"], 0);
+    assert_eq!(page(&mut read, "approved")["total"], 0);
+    apply(&mut db, change(1, 0, "submit", "First"));
+    let first = page(&mut read, "active");
+    assert_eq!(first["items"][0]["phase"], "pending");
+    assert_eq!(first["items"][0]["assignmentVersion"], 0);
+    assert_eq!(
+        read.call("openSceneReview", preview(2, 1, 0)).unwrap()["project"]["revision"],
+        2
+    );
+    let mut second = change(2, 0, "submit", "Second");
+    second["sceneId"] = json!("two");
+    assert_eq!(apply(&mut db, second)["revision"], 2);
+    assert_eq!(page(&mut read, "active")["total"], 2);
+    let approved = apply(&mut db, change(2, 1, "approve", "Clear."));
+    assert_eq!(
+        read.call("openSceneReview", preview(2, 1, 0))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let board = page(&mut read, "approved");
+    assert_eq!(board["total"], 1);
+    assert_eq!(
+        board["counts"],
+        json!({"active":1,"pending":1,"returned":0,"changed":0,"approved":1})
+    );
+    assert_eq!(board["items"][0]["eventRevision"], 3);
+    assert_eq!(board["items"][0]["note"], "Clear.");
+    assert_eq!(
+        read.call("openSceneReview", preview(3, 2, 0)).unwrap()["project"],
+        approved
+    );
+    db.call("assignScenes",json!({"id":"sample","revision":3,"edit":{"scenes":[{"id":"one","version":0}],"writer":"Lee"}})).unwrap();
+    assert_eq!(
+        read.call("openSceneReview", preview(3, 2, 0))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(read.call("writingInbox",json!({"today":"2026-12-16","writer":"all","filter":"all","order":"project","query":"","page":0})).unwrap()["total"],0);
+    let mut p = approved;
+    p["characters"][0]["name"] = json!("A new speaker");
+    let mut updated = save(&mut db, p);
+    let stale = page(&mut read, "changed");
+    assert_eq!(stale["total"], 1);
+    let row = &stale["items"][0];
+    assert_eq!(row["phase"], "changed");
+    assert_eq!(row["status"], "final");
+    assert_eq!(row["writer"], "Lee");
+    assert_eq!(row["assignmentVersion"], 1);
+    assert_eq!(row["version"], 2);
+    assert_eq!(row["revision"], 4);
+    assert_eq!(page(&mut read, "pending")["total"], 1);
+    assert_eq!(
+        read.call("openSceneReview", preview(4, 2, 1)).unwrap()["project"],
+        updated
+    );
+    updated["scenes"][0]["omitted"] = json!(true);
+    updated["scenes"][0]["productionNumber"] = json!("1");
+    save(&mut db, updated);
+    assert_eq!(page(&mut read, "changed")["total"], 0);
+    assert!(read.call("openSceneReview", preview(5, 2, 1)).is_err());
+    db.call("archive", reference(5)).unwrap();
+    assert_eq!(page(&mut read, "active")["total"], 0);
+    assert!(read.call("openSceneReview", preview(6, 2, 1)).is_err());
+}
+
+#[test]
+fn names_and_counts_follow_current_grants_assignments_and_latest_submission() {
+    let users = [
+        ("owner", Role::Editor),
+        ("kit", Role::Editor),
+        ("alex", Role::Editor),
+        ("guest", Role::Reviewer),
+        ("lead", Role::Admin),
+    ]
+    .map(|(u, role)| Account {
+        username: u.into(),
+        display_name: format!("Editor {u}"),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut run = |i: usize, a: &str, p: Value| db.managed_call(&users[i], &users, a, p);
+    run(0, "save", json!({"project":project()})).unwrap();
+    let mut send = change(1, 0, "submit", "Listen.");
+    send["reviewer"] = json!("@KIT");
+    run(0, "sceneReviewApply", send).unwrap();
+    let mine = inbox("mine", "active");
+    assert_eq!(run(4, "reviewInbox", mine.clone()).unwrap()["total"], 0);
+    assert_eq!(
+        run(4, "reviewInbox", inbox("all", "pending")).unwrap()["total"],
+        1
+    );
+    assert_eq!(
+        run(3, "reviewInbox", mine.clone()).unwrap_err().code(),
+        "forbidden"
+    );
+    let limited = run(1, "reviewInbox", mine.clone()).unwrap();
+    for key in ["items", "projects", "reviewers"] {
+        assert_eq!(limited[key], json!([]));
+    }
+    assert_eq!(
+        run(1, "openSceneReview", preview(2, 1, 0))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"sample","owner":"owner","version":1,
+        "members":[{"username":"kit","access":"editor"},{"username":"alex","access":"editor"}]}),
+    )
+    .unwrap();
+    let queue = run(1, "reviewInbox", inbox("reviewing", "pending")).unwrap();
+    assert_eq!(queue["items"][0]["submittedBy"], "owner");
+    assert_eq!(queue["items"][0]["reviewer"], "@KIT");
+    assert_eq!(
+        run(1, "openSceneReview", preview(2, 1, 0)).unwrap()["access"],
+        "editor"
+    );
+    assert_eq!(run(2, "reviewInbox", mine.clone()).unwrap()["total"], 0);
+    run(0,"assignScenes",json!({"id":"sample","revision":2,"edit":{"scenes":[{"id":"one","version":0}],"writer":"@alex"}})).unwrap();
+    assert_eq!(
+        run(2, "reviewInbox", inbox("writing", "active")).unwrap()["total"],
+        1
+    );
+    run(
+        1,
+        "sceneReviewApply",
+        change(2, 1, "return", "Some café noise."),
+    )
+    .unwrap();
+    let result = run(0, "reviewInbox", inbox("submitted", "returned")).unwrap();
+    let item = &result["items"][0];
+    assert_eq!(item["author"], "Editor kit");
+    assert_eq!(item["submitter"], "Editor owner");
+    assert_eq!(item["writer"], "@alex");
+    for q in ["cafe\u{301}", "@KIT", "@alex", "@owner", "#1", "lighthouse"] {
+        let mut filter = inbox("reviewer:@kit", "returned");
+        filter["query"] = json!(q);
+        assert_eq!(run(2, "reviewInbox", filter).unwrap()["total"], 1);
+    }
+    run(2, "sceneReviewApply", change(3, 2, "submit", "New take.")).unwrap();
+    assert_eq!(run(0, "reviewInbox", mine.clone()).unwrap()["total"], 0);
+    assert_eq!(run(1, "reviewInbox", mine.clone()).unwrap()["total"], 0);
+    let result = run(2, "reviewInbox", inbox("unassigned", "active")).unwrap();
+    assert_eq!(result["items"][0]["submittedBy"], "alex");
+    assert_eq!(result["reviewers"], json!([]));
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"sample","owner":"owner","version":2,
+        "members":[{"username":"alex","access":"reviewer"}]}),
+    )
+    .unwrap();
+    for i in [1, 2] {
+        let result = run(i, "reviewInbox", inbox("all", "active")).unwrap();
+        assert_eq!(result["total"], 0);
+        assert_eq!(result["projects"], json!([]));
+        assert_eq!(
+            run(i, "openSceneReview", preview(4, 3, 1))
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}
+
+#[test]
+fn editorial_paging_disambiguates_projects_and_limits_results() {
+    let mut db = Store::open(":memory:").unwrap();
+    for i in 0..42 {
+        let mut p = project();
+        let id = format!("book{i:02}");
+        p["id"] = json!(id);
+        save(&mut db, p);
+        let mut send = change(1, 0, "submit", "Ready");
+        send["id"] = json!(id);
+        apply(&mut db, send);
+    }
+    let mut request = inbox("unassigned", "active");
+    request["page"] = json!(900);
+    let end = db.call("reviewInbox", request.clone()).unwrap();
+    assert_eq!(end["projects"].as_array().unwrap().len(), 42);
+    assert_eq!(end["items"].as_array().unwrap().len(), 2);
+    assert_eq!(end["items"][1]["id"], "book41");
+    assert_eq!(end["items"][1]["sceneId"], "one");
+    assert_eq!(end["items"][1]["title"], "one");
+    assert_eq!(end["page"], 1);
+    request["projectId"] = json!("book01");
+    let only = db.call("reviewInbox", request.clone()).unwrap();
+    assert_eq!(only["page"], 0);
+    assert_eq!(only["counts"]["pending"], 1);
+    assert_eq!(only["items"][0]["id"], "book01");
+    for (k, v) in [
+        ("query", json!("q".repeat(161))),
+        ("page", json!(-1)),
+        ("username", json!("kit")),
+        ("order", json!("bad")),
+        ("filter", json!("bad")),
+        ("audience", json!("reviewer: ")),
+        ("audience", json!("mine")),
+    ] {
+        let mut invalid = request.clone();
+        invalid[k] = v;
+        assert!(db.call("reviewInbox", invalid).is_err());
+    }
+}

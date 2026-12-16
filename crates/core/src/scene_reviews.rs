@@ -107,24 +107,38 @@ impl Event {
         })
     }
     fn matches(&self, scene: &Scene, context: &Context<'_>) -> Result<bool> {
-        let expected = match self.action.as_str() {
-            "submit" => Status::Review,
-            "approve" => Status::Final,
-            "return" => Status::Draft,
-            _ => return Err(Error::Corrupt),
-        };
-        Ok(scene.status.label() == expected.label() && self.writing == context.digest(scene)?)
+        matches_review(
+            &self.action,
+            scene.status.label(),
+            &self.writing,
+            &context.digest(scene)?,
+        )
     }
+}
+
+pub(crate) fn matches_review(
+    action: &str,
+    status: &str,
+    submitted: &[u8],
+    current: &[u8],
+) -> Result<bool> {
+    let expected = match action {
+        "submit" => Status::Review,
+        "approve" => Status::Final,
+        "return" => Status::Draft,
+        _ => return Err(Error::Corrupt),
+    };
+    Ok(status == expected.label() && submitted == current)
 }
 
 // A speaker rename or a change to the named destination affects the reading.
 // Prehash shared labels so many lines referencing one long name stay linear.
-struct Context<'a> {
+pub(crate) struct Context<'a> {
     speakers: HashMap<&'a str, [u8; 32]>,
     targets: HashMap<&'a str, [u8; 32]>,
 }
 impl<'a> Context<'a> {
-    fn new(project: &'a Project) -> Self {
+    pub(crate) fn new(project: &'a Project) -> Self {
         Self {
             speakers: project
                 .characters
@@ -139,7 +153,7 @@ impl<'a> Context<'a> {
                 .collect(),
         }
     }
-    fn digest(&self, s: &Scene) -> Result<[u8; 32]> {
+    pub(crate) fn digest(&self, s: &Scene) -> Result<[u8; 32]> {
         let mut h = Sha256::new();
         // Keep the source pass independent of translations, recordings,
         // production metadata, private notes, assignments and script order.

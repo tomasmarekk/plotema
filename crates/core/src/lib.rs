@@ -19,6 +19,7 @@ mod collections;
 mod cuts;
 mod dialogue_pass;
 mod dialogue_patterns;
+mod draft;
 mod editions;
 mod emphasis;
 mod facts;
@@ -282,6 +283,7 @@ impl Store {
             | "workbookApply"
             | "castSheetApply"
             | "gridPasteApply"
+            | "draftApply"
             | "pasteApply"
             | "castCopyApply"
             | "worldCopyApply"
@@ -367,6 +369,7 @@ impl Store {
             }
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "gridPastePreview" | "gridPasteApply" => self.paste_dialogue(action, payload, caller),
+            "draftPreview" | "draftApply" => self.compare_draft(action, payload, caller),
             "castSheetExport" | "castSheetPreview" | "castSheetApply" => {
                 self.cast_sheet(action, payload, caller)
             }

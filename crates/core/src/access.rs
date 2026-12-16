@@ -490,6 +490,8 @@ impl Store {
             | "workbookApply"
             | "gridPastePreview"
             | "gridPasteApply"
+            | "draftPreview"
+            | "draftApply"
             | "pastePreview"
             | "pasteApply"
             | "castCopySource"
@@ -655,6 +657,7 @@ impl Store {
                 if access != Access::Reviewer => {}
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             "gridPastePreview" | "gridPasteApply" if access != Access::Reviewer => {}
+            "draftPreview" | "draftApply" if access != Access::Reviewer => {}
             "castSheetExport" | "castSheetPreview" | "castSheetApply"
                 if access != Access::Reviewer => {}
             "castCopySource" | "worldCopySource" if access != Access::Reviewer => {}

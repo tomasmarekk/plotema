@@ -830,7 +830,9 @@ fn cast_views_migrate_from_the_preceding_schema_and_survive_a_backup() {
     drop(db);
     rusqlite::Connection::open(&path)
         .unwrap()
-        .execute_batch("DROP TABLE writing_targets; DROP TABLE cast_views;")
+        .execute_batch(
+            "DROP TABLE response_tests; DROP TABLE writing_targets; DROP TABLE cast_views;",
+        )
         .unwrap();
     let old = temp.path().join("old");
     let copy = temp.path().join("copy");
@@ -876,7 +878,7 @@ fn collections_migrate_pre_collection_backups_and_restore_maximum_lists_without_
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "DROP TABLE writing_targets; DROP TABLE cast_views; DROP TABLE script_collections;",
+            "DROP TABLE response_tests; DROP TABLE writing_targets; DROP TABLE cast_views; DROP TABLE script_collections;",
         )
         .unwrap();
     let old = backup::create(&path, &archive).unwrap();
@@ -1124,7 +1126,7 @@ fn a_pre_target_backup_migrates_but_a_partial_schema_is_rejected() {
     drop(db);
     rusqlite::Connection::open(&source)
         .unwrap()
-        .execute("DROP TABLE writing_targets", [])
+        .execute_batch("DROP TABLE response_tests; DROP TABLE writing_targets;")
         .unwrap();
     let archive = temp.path().join("old");
     let report = backup::create(&source, &archive).unwrap();

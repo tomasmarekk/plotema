@@ -553,3 +553,59 @@ fn invalid_or_blocked_dialogue_tests_never_replace_saved_expectations() {
         json!([test])
     );
 }
+
+#[test]
+fn migrate_pre_dialogue_backups_and_preserve_captured_expectations_on_restore() {
+    use plotema_core::backup;
+    let dir = tempfile::tempdir().unwrap();
+    let path = |file: &str| dir.path().join(file);
+    let mut db = Store::open(path("workspace")).unwrap();
+    let saved = db.call("save", json!({"project":project()})).unwrap();
+    drop(db);
+    rusqlite::Connection::open(path("workspace"))
+        .unwrap()
+        .execute("DROP TABLE response_tests", [])
+        .unwrap();
+    let snapshot = |source, archive, destination| {
+        let report = backup::create(&path(source), &path(archive)).unwrap();
+        assert_eq!(backup::verify(&path(archive)).unwrap(), report);
+        backup::restore(
+            &path(archive),
+            &path(destination),
+            Some(&report.sha256),
+            false,
+        )
+        .unwrap();
+        Store::open(path(destination)).unwrap()
+    };
+    let mut migrated = snapshot("workspace", "old.backup", "migrated");
+    let reference = json!({"id":"p","revision":1});
+    assert_eq!(
+        migrated
+            .call("responseTestList", reference.clone())
+            .unwrap(),
+        json!([])
+    );
+    let test = migrated.call("responseTestSave", response_check()).unwrap();
+    let suite = json!({"id":"p","revision":1,"tests":[{"testId":test["testId"],"version":1}]});
+    let expected = migrated.call("responseTestExport", suite.clone()).unwrap();
+    drop(migrated);
+    let mut copy = snapshot("migrated", "current.backup", "current");
+    assert_eq!(copy.call("get", json!({"id":"p"})).unwrap(), saved);
+    assert_eq!(
+        copy.call("responseTestList", reference).unwrap(),
+        json!([test])
+    );
+    assert_eq!(copy.call("responseTestExport", suite).unwrap(), expected);
+    drop(copy);
+    rusqlite::Connection::open(path("current"))
+        .unwrap()
+        .execute("DROP TABLE writing_targets", [])
+        .unwrap();
+    assert_eq!(
+        backup::create(&path("current"), &path("incomplete.backup"))
+            .unwrap_err()
+            .code(),
+        "backupInvalid"
+    );
+}

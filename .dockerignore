@@ -807,6 +807,7 @@
 !src/writing-options.css
 !src/writing-vocabulary.css
 !src/writingSuggestions.ts
+!src/writingTargets.ts
 !src/writingWords.ts
 !src/xliff.css
 !tests/accountServer.ts
@@ -1019,6 +1020,7 @@
 !tests/writingAssist.spec.ts
 !tests/writingModes.spec.ts
 !tests/writingSuggestions.test.mjs
+!tests/writingTargets.test.mjs
 !tests/writingVocabulary.spec.ts
 !tests/writingWords.test.mjs
 !tests/xliff.spec.ts

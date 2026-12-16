@@ -171,6 +171,7 @@
 !crates/core/src/story_tests/reconnect.rs
 !crates/core/src/storyboard.rs
 !crates/core/src/storyboard/report.rs
+!crates/core/src/table_read.rs
 !crates/core/src/timing.rs
 !crates/core/src/views.rs
 !crates/core/src/word_review.rs

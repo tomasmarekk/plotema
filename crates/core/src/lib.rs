@@ -56,6 +56,7 @@ mod spreadsheet;
 mod storage;
 mod story_tests;
 mod storyboard;
+mod table_read;
 mod timing;
 mod views;
 mod word_review;
@@ -467,6 +468,7 @@ impl Store {
             "runtimeBuild" => build_runtime(payload),
             "runtimePlay" => runtime::play(parse(payload)?),
             "subtitles" => timing::subtitles(parse(payload)?).map(Value::String),
+            "tableRead" => table_read::prepare(parse(payload)?),
             "save" | "validate" | "analyze" | "play" | "export" => {
                 let Work {
                     project,

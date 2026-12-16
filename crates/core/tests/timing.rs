@@ -323,8 +323,107 @@ fn rejected_requests_are_bounded_and_do_not_create_empty_downloads() {
     assert!(err.to_string().contains("16 MiB"));
 }
 
+fn rehearsal(script: &Value, scenes: Value) -> Value {
+    json!({"project":script,"sceneIds":scenes,"locale":"pt-br","headings":false,
+        "action":false,"directions":false,"transitions":false})
+}
+
 #[test]
-fn only_project_editors_can_calculate_a_timeline_or_export_subtitles() {
+fn table_read_retains_visits_and_source_clocks_without_duplicating_text() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut script = project();
+    script["scenes"][2]["productionNumber"] = json!("2A");
+    script["scenes"][2]["omitted"] = json!(true);
+    script["scenes"][2]["blocks"] =
+        json!([{"id":"out","speaker":"a","kind":"dialogue","text":"Never say this."}]);
+    let p = call(
+        &mut db,
+        "tableRead",
+        rehearsal(&script, json!(["t", "empty", "s", "t"])),
+    );
+    assert_eq!(
+        p["visits"],
+        json!([
+            {"index":0,"page":0,"first":0},{"index":2,"page":1,"first":1},{"index":3,"page":0,"first":3}
+        ])
+    );
+    assert_eq!(
+        p["pages"][0]["cues"][0],
+        json!({"block":2,"text":"Again!","ms":1000,"missing":true})
+    );
+    assert_eq!(
+        p["pages"][1]["cues"],
+        json!([
+            {"block":1,"text":"Abrir","ms":1000,"missing":false},
+            {"block":2,"text":"Dois","ms":400,"missing":false}
+        ])
+    );
+    assert_eq!(p["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(p["total"], 4);
+    assert_eq!(p["durationMs"], 3400);
+    assert_eq!(p["missing"], 2);
+    for private in [
+        "Unspoken",
+        "Secret direction",
+        "Private",
+        "Never say this.",
+        "Stage business",
+    ] {
+        assert!(!p.to_string().contains(private));
+    }
+}
+
+#[test]
+fn table_read_narration_preserves_indices_and_handles_an_empty_selection() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut script = project();
+    script["scenes"][1]["heading"] = json!("INT. STATION");
+    let mut req = rehearsal(&script, json!(["empty", "t", "s"]));
+    req["locale"] = json!("");
+    let plan = call(&mut db, "tableRead", req.clone());
+    assert_eq!(plan["visits"][0]["index"], 1);
+    assert_eq!(plan["pages"][2]["cues"][0]["text"], "Open <door>");
+    assert_eq!(plan["missing"], 0);
+    for key in ["headings", "action", "directions", "transitions"] {
+        req[key] = json!(true);
+    }
+    let plan = call(&mut db, "tableRead", req);
+    let text: Vec<_> = plan["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["cues"].as_array().unwrap())
+        .map(|b| b["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        text,
+        [
+            "Empty",
+            "INT. STATION",
+            "(quietly)",
+            "CUT TO:",
+            "Again!",
+            "Departure",
+            "Stage business",
+            "Open <door>",
+            "Two"
+        ]
+    );
+    assert_eq!(plan["pages"][1]["cues"][0]["block"], Value::Null);
+    assert_eq!(
+        call(&mut db, "tableRead", rehearsal(&script, json!(["empty"])))["total"],
+        0
+    );
+    for ids in [json!([]), json!(["s", "gone"]), json!(vec!["s"; 10001])] {
+        invalid(&mut db, "tableRead", rehearsal(&script, ids));
+    }
+    let mut req = rehearsal(&script, json!(["s"]));
+    req["locale"] = json!("not a language");
+    invalid(&mut db, "tableRead", req);
+}
+
+#[test]
+fn only_project_editors_can_prepare_timing_subtitles_and_table_reads() {
     let users = [
         ("admin", Role::Admin),
         ("writer", Role::Editor),
@@ -340,6 +439,7 @@ fn only_project_editors_can_calculate_a_timeline_or_export_subtitles() {
     let requests = [
         ("sceneTiming", json!({"project":script,"sceneId":"s"})),
         ("subtitles", export(&script, json!(["t"]), "srt")),
+        ("tableRead", rehearsal(&script, json!(["t"]))),
     ];
     for (action, req) in &requests {
         assert_eq!(

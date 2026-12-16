@@ -441,12 +441,12 @@ impl Store {
         let work = match action {
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
             | "mergePreview" | "mergeApply" | "lineReport" | "paginate" | "screenplayPdf"
-            | "sceneTiming" | "subtitles" | "chronology" | "eventShift" | "eventCsv"
-            | "relationshipPaths" | "arcPaths" | "choicePaths" | "scriptPath" | "continuity"
-            | "storyPacing" | "pacingCsv" | "knowledge" | "knowledgeAt" | "worldContinuity"
-            | "worldContinuityAt" | "runtimeBuild" | "runtimePlay" | "breakdownCheck"
-            | "breakdownSuggest" | "breakdownReport" | "storyboardReport" | "localizationCheck"
-            | "xliffExport" | "xliffPreview" => true,
+            | "sceneTiming" | "subtitles" | "tableRead" | "chronology" | "eventShift"
+            | "eventCsv" | "relationshipPaths" | "arcPaths" | "choicePaths" | "scriptPath"
+            | "continuity" | "storyPacing" | "pacingCsv" | "knowledge" | "knowledgeAt"
+            | "worldContinuity" | "worldContinuityAt" | "runtimeBuild" | "runtimePlay"
+            | "breakdownCheck" | "breakdownSuggest" | "breakdownReport" | "storyboardReport"
+            | "localizationCheck" | "xliffExport" | "xliffPreview" => true,
             "get"
             | "openProject"
             | "history"
@@ -539,6 +539,7 @@ impl Store {
                         | "screenplayPdf"
                         | "sceneTiming"
                         | "subtitles"
+                        | "tableRead"
                         | "chronology"
                         | "relationshipPaths"
                         | "arcPaths"

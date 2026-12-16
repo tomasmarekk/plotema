@@ -88,8 +88,8 @@ pub(super) struct Cue<'a> {
     pub(super) end_ms: i64,
     pub(super) estimated: bool,
     clamped: bool,
-    text: &'a str,
-    missing: bool,
+    pub(super) text: &'a str,
+    pub(super) missing: bool,
     #[serde(skip)]
     subtitle: bool,
 }
@@ -101,7 +101,7 @@ pub(super) struct Timeline<'a> {
     pub(super) cues: Vec<Cue<'a>>,
 }
 
-fn locale(tag: Option<&str>) -> Result<Option<&str>> {
+pub(super) fn locale(tag: Option<&str>) -> Result<Option<&str>> {
     let tag = tag.filter(|tag| !tag.is_empty());
     if let Some(tag) = tag {
         check_locale(tag)?;
@@ -112,7 +112,7 @@ fn locale(tag: Option<&str>) -> Result<Option<&str>> {
 // A reading-time estimate, not the length of any attached audio. Words
 // model speech with spaces. Graphemes cover unspaced and mixed scripts
 // without charging separate time for accents or joined emoji components.
-fn estimate(source: &str) -> i64 {
+pub(super) fn estimate(source: &str) -> i64 {
     let mut narrow = 0;
     let mut wide = 0;
     for cluster in source.graphemes(true) {

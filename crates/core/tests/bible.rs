@@ -229,7 +229,7 @@ fn library() -> Value {
     p["floors"] = json!([{"id":"tower","locationId":"bridge","name":"Roof","assetId":"photo"}]);
     p["world"] = json!({"templates":[{"id":"prop","name":"Prop","color":"#889977","fields":[]}],
         "entries":[{"id":"key","name":"Key","templateId":"prop","aliases":"","description":"",
-            "tags":"","values":{},"assetIds":["final","photo"],"links":[],"status":"draft"}]});
+            "tags":"","values":{},"assetIds":["final","photo"],"cover":"photo","links":[],"status":"draft"}]});
     p["worldTracks"] = json!([{"id":"stage","title":"Custody","entryId":"key","initial":"lost","notes":"",
         "states":[{"id":"lost","label":"Lost","assetId":"photo"},{"id":"found","label":"Found","assetId":"photo"}],"events":[]}]);
     p["scenes"][0]["assetIds"] = json!(["photo", "sky", "final"]);
@@ -251,6 +251,7 @@ fn relinking_scopes_each_use_preserves_order_and_keeps_all_original_files() {
     expected["floors"][0]["assetId"] = json!("final");
     expected["scenes"][0]["assetIds"] = json!(["final", "sky"]);
     expected["scenes"][0]["shots"][0]["panels"][0]["imageId"] = json!("final");
+    expected["world"]["entries"][0]["cover"] = json!("final");
     expected["world"]["entries"][0]["assetIds"] = json!(["final"]);
     expected["worldTracks"][0]["states"][1]["assetId"] = json!("final");
     let changed=store.call("assetLinks",json!({"project":p,"source":"photo","target":"final","links":[

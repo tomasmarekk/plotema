@@ -154,6 +154,9 @@ pub(super) fn apply(request: Request) -> Result<Value> {
         for e in &mut world.entries {
             if pending.remove(&(Kind::Entry, e.id.as_str(), None)) {
                 edit.gallery(&mut e.asset_ids)?;
+                if e.cover.is_some() && e.cover.as_deref() == edit.source {
+                    e.cover = Some(target.clone());
+                }
             }
         }
     }

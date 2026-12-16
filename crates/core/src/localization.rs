@@ -69,7 +69,7 @@ impl<'a> Unit<'a> {
 
     // Repeated lines in different scenes can share a delivery context.
     // Identifiers remain part of the interchange digest below.
-    fn context(&self) -> [&'a str; 8] {
+    fn context(&self) -> [&'a str; 9] {
         [
             match self.kind {
                 Kind::Block => match self.block.map(|b| b.kind) {
@@ -90,6 +90,9 @@ impl<'a> Unit<'a> {
             self.cue,
             self.destination,
             self.stage.and(self.objective).map_or("", |o| o.id.as_str()),
+            self.block
+                .and_then(|b| b.cue_extension.as_deref())
+                .unwrap_or_default(),
         ]
     }
 
@@ -103,8 +106,14 @@ impl<'a> Unit<'a> {
             self.scene.map_or("", |s| s.id.as_str()),
         ]
         .into_iter()
-        .chain(self.context())
-        {
+        // Preserve outstanding jobs issued before inline extensions were added.
+        .chain(self.context().into_iter().take(
+            if self.block.is_some_and(|b| b.cue_extension.is_some()) {
+                9
+            } else {
+                8
+            },
+        )) {
             digest.update((value.len() as u64).to_be_bytes());
             digest.update(value.as_bytes());
         }

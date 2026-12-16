@@ -290,6 +290,8 @@ pub struct Block {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page_break_before: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue_extension: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dual_with: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
@@ -501,6 +503,11 @@ impl Project {
             for block in &scene.blocks {
                 check_id(&mut lines, &block.id)?;
                 crate::emphasis::validate(&block.text, &block.emphasis)?;
+                if let Some(suffix) = &block.cue_extension
+                    && (block.kind != Kind::Dialogue || !crate::screenplay::valid_extension(suffix))
+                {
+                    return Err(Invalid("Invalid dialogue cue extension"));
+                }
                 if let Some(left) = &block.dual_with {
                     valid_id(left)?;
                     if left == &block.id {

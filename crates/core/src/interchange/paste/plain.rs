@@ -1,37 +1,7 @@
 use super::super::{Script, fountain};
 use crate::{Result, model::Kind};
 
-/// These extensions describe the delivery, not a second cast member.
-pub(in crate::interchange) fn cue_parts(name: &str) -> (&str, Option<&str>) {
-    let name = name.trim();
-    let mut actor = name;
-    while let Some((prefix, suffix)) = actor.rsplit_once('(') {
-        let extension = suffix
-            .replace([' ', '.', '\'', '’'], "")
-            .to_ascii_uppercase();
-        if prefix.trim().is_empty()
-            || !matches!(
-                extension.as_str(),
-                "VO)"
-                    | "OS)"
-                    | "OC)"
-                    | "OFF)"
-                    | "CONT)"
-                    | "CONTD)"
-                    | "CONTINUED)"
-                    | "ONPHONE)"
-                    | "FILTERED)"
-            )
-        {
-            break;
-        }
-        actor = prefix.trim_end();
-    }
-    (
-        actor,
-        (actor != name).then(|| name[actor.len()..].trim_start()),
-    )
-}
+use crate::screenplay::cue_parts;
 
 pub(in crate::interchange) fn speech(line: &str) -> Option<(&str, &str)> {
     let (name, speech) = line.split_once([':', '：'])?;

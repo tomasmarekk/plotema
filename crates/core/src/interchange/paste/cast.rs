@@ -108,6 +108,9 @@ fn apply_edits(incoming: &mut Project, edits: &[Edit], known: &HashSet<&str>) ->
             _ => return Err(Invalid("Invalid speaker on corrected paragraph")),
         };
         block.kind = edit.kind;
+        if edit.kind != Kind::Dialogue {
+            block.cue_extension = None;
+        }
         block.emphasis = crate::emphasis::remap(&block.emphasis, &block.text, &edit.text);
         block.text.clone_from(&edit.text);
     }
@@ -218,6 +221,9 @@ pub(super) fn reconcile(
             if !applying {
                 let mut row =
                     json!({"kind":b.kind,"text":b.text,"pageBreakBefore":b.page_break_before});
+                if let Some(extension) = &b.cue_extension {
+                    row["cueExtension"] = json!(extension);
+                }
                 if !b.emphasis.is_empty() {
                     row["emphasis"] = json!(b.emphasis);
                 }

@@ -131,6 +131,66 @@ pub(crate) fn parenthetical(text: &str) -> String {
     }
 }
 
+/// These extensions describe the delivery, not a second cast member.
+pub(crate) fn cue_parts(name: &str) -> (&str, Option<&str>) {
+    let name = name.trim();
+    let mut actor = name;
+    while let Some((prefix, suffix)) = actor.rsplit_once('(') {
+        if name.len() - prefix.len() > 128 {
+            break;
+        }
+        let extension = suffix
+            .replace([' ', '.', '\'', '’'], "")
+            .to_ascii_uppercase();
+        if prefix.is_empty()
+            || suffix.chars().any(char::is_control)
+            || !matches!(
+                extension.as_str(),
+                "VO)"
+                    | "OS)"
+                    | "OC)"
+                    | "OFF)"
+                    | "CONT)"
+                    | "CONTD)"
+                    | "CONTINUED)"
+                    | "ONPHONE)"
+                    | "ONRADIO)"
+                    | "PRE-LAP)"
+                    | "PRELAP)"
+                    | "VOICE-OVER)"
+                    | "VOICEOVER)"
+                    | "OFF-SCREEN)"
+                    | "OFFSCREEN)"
+                    | "OFF-CAMERA)"
+                    | "OFFCAMERA)"
+                    | "FILTERED)"
+            )
+        {
+            break;
+        }
+        let prefix = prefix.trim_end();
+        if prefix.is_empty() || name[prefix.len()..].chars().any(char::is_control) {
+            break;
+        }
+        actor = prefix;
+    }
+    (
+        actor,
+        (actor != name).then(|| name[actor.len()..].trim_start()),
+    )
+}
+
+pub(crate) fn valid_extension(value: &str) -> bool {
+    value.len() <= 128 && cue_parts(&format!("A {value}")).1 == Some(value)
+}
+
+pub(crate) fn cue_label<'a>(name: &'a str, extension: Option<&str>) -> std::borrow::Cow<'a, str> {
+    match extension {
+        Some(suffix) if !name.is_empty() => format!("{name} {suffix}").into(),
+        _ => name.into(),
+    }
+}
+
 /// One speaker's uninterrupted paragraphs, or a single non-speech block.
 /// The first dialogue on the right remembers the last dialogue on the left.
 /// Cutting one side makes the reference dormant until those same lines meet
@@ -138,6 +198,7 @@ pub(crate) fn parenthetical(text: &str) -> String {
 pub(crate) struct Speech<'a> {
     pub(crate) range: std::ops::Range<usize>,
     pub(crate) speaker: &'a str,
+    pub(crate) extension: Option<&'a str>,
     pub(crate) first: Option<usize>,
     pub(crate) last: Option<usize>,
     pub(crate) right: bool,
@@ -157,12 +218,35 @@ pub(crate) fn cues(blocks: &[Block]) -> Vec<Option<&str>> {
     ids
 }
 
+/// Directions follow the next dialogue within the same speaker's turn.
+/// A trailing direction stays with the last words in that turn.
+pub(crate) fn cue_extensions<'a>(
+    blocks: &'a [Block],
+    ids: &[Option<&str>],
+) -> Vec<Option<&'a str>> {
+    let mut extensions = vec![None; blocks.len()];
+    let mut start = 0;
+    for (i, block) in blocks.iter().enumerate() {
+        if i == 0 || ids[i] != ids[i - 1] {
+            start = i;
+        }
+        if block.kind == Kind::Dialogue {
+            extensions[start..=i].fill(block.cue_extension.as_deref());
+            start = i + 1;
+        } else if i > 0 && ids[i] == ids[i - 1] {
+            extensions[i] = extensions[i - 1];
+        }
+    }
+    extensions
+}
+
 pub(crate) fn runs(scene: &Scene) -> Vec<Speech<'_>> {
     runs_in(&scene.blocks)
 }
 
 pub(crate) fn runs_in(blocks: &[Block]) -> Vec<Speech<'_>> {
     let ids = cues(blocks);
+    let extensions = cue_extensions(blocks, &ids);
     let mut result: Vec<Speech<'_>> = Vec::new();
     let mut i = 0;
     let mut can_start = false;
@@ -170,7 +254,7 @@ pub(crate) fn runs_in(blocks: &[Block]) -> Vec<Speech<'_>> {
         let start = i;
         i += 1;
         if ids[start].is_some() {
-            while i < blocks.len() && ids[i] == ids[start] {
+            while i < blocks.len() && ids[i] == ids[start] && extensions[i] == extensions[start] {
                 i += 1;
             }
         }
@@ -186,13 +270,18 @@ pub(crate) fn runs_in(blocks: &[Block]) -> Vec<Speech<'_>> {
         let right = can_start
             && eligible
             && !blocks[start].page_break_before
-            && result.last().and_then(|r| r.last).is_some_and(|left| {
-                first.and_then(|j| blocks[j].dual_with.as_ref()) == Some(&blocks[left].id)
-            });
+            && result
+                .last()
+                .filter(|r| r.speaker != speaker)
+                .and_then(|r| r.last)
+                .is_some_and(|left| {
+                    first.and_then(|j| blocks[j].dual_with.as_ref()) == Some(&blocks[left].id)
+                });
         can_start = eligible && !right;
         result.push(Speech {
             range: start..i,
             speaker,
+            extension: extensions[start],
             first,
             last,
             right,

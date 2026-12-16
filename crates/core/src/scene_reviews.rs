@@ -181,6 +181,10 @@ impl<'a> Context<'a> {
                 &b.emphasis,
                 &b.dual_with,
             )))?;
+            // Leave existing scene fingerprints intact for projects without cues.
+            if let Some(extension) = &b.cue_extension {
+                field(serde_json::to_vec(&("cue-extension", extension)))?;
+            }
         }
         for c in &s.choices {
             field(serde_json::to_vec(&(

@@ -491,6 +491,7 @@ pub(crate) fn prepare(req: Request) -> Result<Value> {
             meta: v.meta(listener),
             emphasis: vec![],
             timing: None,
+            cue_extension: None,
             dual_with: None,
             page_break_before: false,
         });

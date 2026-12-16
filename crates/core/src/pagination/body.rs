@@ -255,7 +255,17 @@ impl Run {
                 cells(width - RIGHT - CHARACTER)
             };
             run.cue = wrap(&name, columns)?;
-            run.continued = wrap(&format!("{name} (CONT'D)"), columns)?;
+            let continued = name.split('(').skip(1).any(|part| {
+                matches!(
+                    part.replace([' ', '.', '\'', '’'], "").as_str(),
+                    "CONT)" | "CONTD)" | "CONTINUED)"
+                )
+            });
+            run.continued = if continued {
+                run.cue.clone()
+            } else {
+                wrap(&format!("{name} (CONT'D)"), columns)?
+            };
         }
         Ok(run)
     }
@@ -427,7 +437,7 @@ impl<'a> Writer<'a> {
                     Run::build(
                         scene,
                         speech.range,
-                        name,
+                        &screenplay::cue_label(name, speech.extension),
                         width,
                         self.locks,
                         self.scene,

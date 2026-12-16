@@ -66,6 +66,10 @@ fn notes(out: &mut String, unit: &Unit<'_>, cast: &Names<'_>, scenes: &Names<'_>
     let labels = [
         ("Scene", unit.scene.map(|s| s.title.as_str())),
         ("Speaker", cast.get(unit.speaker).copied()),
+        (
+            "Cue extension",
+            unit.block.and_then(|b| b.cue_extension.as_deref()),
+        ),
         ("Listener", cast.get(unit.listener).copied()),
         ("Cue", Some(unit.cue)),
         ("Direction", Some(unit.direction)),

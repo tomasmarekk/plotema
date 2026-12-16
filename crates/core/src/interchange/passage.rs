@@ -44,7 +44,8 @@ fn transcript(out: &mut String, scene: &Scene, names: &Names, range: Range<usize
     let blocks = &scene.blocks[range];
     for (b, speaker) in blocks.iter().zip(super::cues(blocks)) {
         if let Some(name) = speaker.and_then(|id| names.get(id)) {
-            write!(out, "{name}: ").unwrap();
+            let label = crate::screenplay::cue_label(name, b.cue_extension.as_deref());
+            write!(out, "{label}: ").unwrap();
         }
         if b.kind == Kind::Parenthetical {
             writeln!(out, "{}", parenthetical(&b.text)).unwrap();
@@ -74,7 +75,7 @@ fn round_trips(
         .trim_start_matches('\u{feff}')
         .replace("\r\n", "\n")
         .replace('\r', "\n");
-    let Ok(parsed) = screenplay(&input, format, String::new(), true) else {
+    let Ok(parsed) = screenplay(&input, format, String::new(), Some(true)) else {
         return false;
     };
     let [incoming] = parsed.project.scenes.as_slice() else {
@@ -93,7 +94,10 @@ fn round_trips(
     let speakers = super::cues(&scene.blocks[range.clone()]);
     for ((index, result), speaker) in range.zip(&incoming.blocks).zip(speakers) {
         let original = &scene.blocks[index];
-        if original.kind != result.kind || original.page_break_before != result.page_break_before {
+        if original.kind != result.kind
+            || original.cue_extension != result.cue_extension
+            || original.page_break_before != result.page_break_before
+        {
             return false;
         }
         let (text, marks) = super::written_block(original);

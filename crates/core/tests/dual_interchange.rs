@@ -305,3 +305,99 @@ fn corrections_and_recasting_cannot_leave_invisible_pair_references() {
         assert!(anchors(&next["scenes"][0]["blocks"]).is_empty());
     }
 }
+
+#[test]
+fn voice_changes_split_speeches_without_splitting_the_cast_or_spoken_text() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = import(
+        &mut store,
+        "fountain",
+        "INT. STUDIO\n\nMARA\nHello.\n\nMARA (V.O.)\n(quietly)\nOne.\nTwo.\n\n@Ren (on radio) (CONT'D) ^\nNow.\n\n@MARA (O.S.)\nThree.\n\nMARA\nFour.\n\n@MARA (YOUNG)\nFive.",
+    );
+    for format in ["fdx", "fountain", "fdx", "fountain"] {
+        let b = &p["scenes"][0]["blocks"];
+        assert_eq!(p["characters"].as_array().unwrap().len(), 3);
+        assert_eq!(p["characters"][0]["name"], "MARA");
+        assert_eq!(p["characters"][1]["name"], "Ren");
+        assert_eq!(p["characters"][2]["name"], "MARA (YOUNG)");
+        assert_eq!(b.as_array().unwrap().len(), 8);
+        assert_eq!(anchors(b), [(4, 3)]);
+        for i in [1, 2, 3, 5, 6] {
+            assert_eq!(b[i]["speaker"], b[0]["speaker"]);
+        }
+        for i in [0, 1, 6, 7] {
+            assert!(b[i].get("cueExtension").is_none());
+        }
+        assert_eq!(b[1]["text"], "(quietly)");
+        assert_eq!(b[1]["kind"], "parenthetical");
+        assert_eq!(b[2]["text"], "One.");
+        for i in [2, 3] {
+            assert_eq!(b[i]["cueExtension"], "(V.O.)");
+        }
+        assert_eq!(b[4]["cueExtension"], "(on radio) (CONT'D)");
+        assert_eq!(b[5]["cueExtension"], "(O.S.)");
+        let text = export(&mut store, format, &p);
+        assert_eq!(text.matches("MARA (V.O.)").count(), 1);
+        if format == "fountain" {
+            assert!(
+                text.contains("@MARA (V.O.)\n(quietly)\nOne.\nTwo.\n\n@Ren (on radio) (CONT'D) ^")
+            );
+            assert!(text.contains("@MARA (O.S.)\nThree.\n\n@MARA\nFour."));
+        }
+        p = import(&mut store, format, &text);
+    }
+    let csv = export(&mut store, "csv", &p);
+    assert!(csv.contains("(V.O.) · (quietly)"));
+}
+
+#[test]
+fn an_actor_cannot_be_paired_with_their_own_voice_and_unknown_roles_stay_distinct() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = import(
+        &mut store,
+        "fountain",
+        "MARA\nHere.\n\nMARA (V.O.) ^\nAgain.\n\n!Lights.",
+    );
+    let b = &p["scenes"][0]["blocks"];
+    assert_eq!(p["characters"].as_array().unwrap().len(), 1);
+    assert!(anchors(b).is_empty());
+    assert!(!export(&mut store, "fdx", &p).contains("DualDialogue"));
+    for (index, bad) in [
+        (1, ""),
+        (1, "(YOUNG)"),
+        (1, "(V.O.)\n(O.S.)"),
+        (1, "(O.S.) bystander"),
+        (2, "(O.S.)"),
+    ] {
+        p["scenes"][0]["blocks"][index]["cueExtension"] = json!(bad);
+        assert!(store.call("save", json!({"project":p})).is_err());
+        p["scenes"][0]["blocks"][index]
+            .as_object_mut()
+            .unwrap()
+            .remove("cueExtension");
+    }
+}
+
+#[test]
+fn inline_paste_preserves_cues_when_recasting_and_drops_them_on_conversion() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = saved(&mut store, "@One\nHello.\n\n@Two\nWhy?");
+    let mut req = paste_request(
+        &p,
+        "plain",
+        "Ren (O.S.): (whisper) Talk.\nZoe (ON PHONE): Now.",
+    );
+    req["keepCueExtensions"] = json!(true);
+    let preview = store.call("pastePreview", req.clone()).unwrap();
+    let b = &preview["scenes"][0]["blocks"];
+    assert_eq!(b.as_array().unwrap().len(), 3);
+    assert_eq!(b[0]["text"], "(whisper)");
+    assert_eq!(b[1]["cueExtension"], "(O.S.)");
+    assert_eq!(b[2]["cueExtension"], "(ON PHONE)");
+    req["edits"] = json!([{"scene":0,"block":1,"kind":"action","text":"Footsteps."}]);
+    let applied = store.call("pasteApply", req).unwrap();
+    let b = &applied["scenes"][0]["blocks"];
+    assert!(b[3].get("cueExtension").is_none());
+    assert_eq!(b[4]["cueExtension"], "(ON PHONE)");
+    assert_eq!(b[4]["speaker"], p["characters"][1]["id"]);
+}

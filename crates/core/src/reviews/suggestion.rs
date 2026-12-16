@@ -152,6 +152,7 @@ fn locate(
                 if old.text != current.text
                     || old.kind != current.kind
                     || old.speaker != current.speaker
+                    || old.cue_extension != current.cue_extension
                 {
                     return Err(ReviewConflict);
                 }

@@ -300,7 +300,10 @@ pub(super) fn delta<'a>(
     if a.scene.id != b.scene.id || moved {
         flags |= 8;
     }
-    if a.context() != b.context() {
+    if a.context() != b.context()
+        || a.block().and_then(|b| b.cue_extension.as_ref())
+            != b.block().and_then(|b| b.cue_extension.as_ref())
+    {
         flags |= 16;
     }
     let cells = |line: &Line<'a>| {

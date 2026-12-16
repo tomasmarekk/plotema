@@ -279,6 +279,7 @@ pub(super) fn insert(
                 text: b.text.clone(),
                 emphasis: b.emphasis.clone(),
                 page_break_before: b.page_break_before,
+                cue_extension: b.cue_extension.clone(),
                 dual_with: b.dual_with.clone(),
                 timing: None,
                 meta: (!matches!(status, Status::Draft)).then(|| LineMeta {

@@ -78,7 +78,7 @@ struct Group<'a> {
     different: Option<&'a str>,
 }
 
-fn approved<'a>(list: &[Unit<'a>], locale: &str) -> HashMap<[&'a str; 8], Group<'a>> {
+fn approved<'a>(list: &[Unit<'a>], locale: &str) -> HashMap<[&'a str; 9], Group<'a>> {
     let mut groups = HashMap::new();
     for unit in list {
         if let Some(t) = unit.target(locale)

@@ -107,7 +107,8 @@ pub(crate) fn sides_text(project: &Project, plan: &Plan) -> Result<String> {
                     .iter()
                     .any(|b| b.kind == Kind::Dialogue && !b.text.trim().is_empty())
             });
-            let mut cue = cue.map(|s| s.trim().to_uppercase());
+            let mut cue =
+                cue.map(|s| screenplay::cue_label(s.trim(), part.extension).to_uppercase());
             for block in blocks {
                 let value = block.text.trim();
                 if value.is_empty() {
@@ -345,6 +346,24 @@ mod tests {
             .filter(|l| l.kind == kind)
             .map(|l| l.text.as_str())
             .collect()
+    }
+
+    #[test]
+    fn voice_extensions_follow_masked_names_in_both_columns() {
+        let mut script = project();
+        script.scenes[0].blocks[2].cue_extension = Some("(V.O.)".into());
+        for i in [3, 4] {
+            script.scenes[0].blocks[i].cue_extension = Some("(O.S.)".into());
+        }
+        let layout = sides(&script, &plan()).unwrap();
+        assert_eq!(
+            text(&layout.pages[0], "character"),
+            ["GUEST (V.O.)", "READER 1 (O.S.)"]
+        );
+        let plain = sides_text(&script, &plan()).unwrap();
+        assert!(plain.contains("GUEST (V.O.)\n(quiet)"));
+        assert!(plain.contains("READER 1 (O.S.)\nWait."));
+        assert!(!plain.to_lowercase().contains("secret"));
     }
 
     #[test]

@@ -147,6 +147,7 @@ fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
         text: draft.text,
         emphasis: Vec::new(),
         page_break_before: false,
+        cue_extension: None,
         dual_with: None,
         timing: None,
         meta: None,

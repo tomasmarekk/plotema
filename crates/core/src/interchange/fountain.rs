@@ -261,6 +261,7 @@ pub(super) fn write_blocks(
     let passage = selection.is_some();
     let range = selection.unwrap_or(0..scene.blocks.len());
     let speakers = cues(&scene.blocks[range.clone()]);
+    let extensions = crate::screenplay::cue_extensions(&scene.blocks[range.clone()], &speakers);
     let mut pairs = pair_starts(scene, &range).into_iter().peekable();
     let mut current = None;
     for (index, block) in scene.blocks[range].iter().enumerate() {
@@ -271,11 +272,11 @@ pub(super) fn write_blocks(
             out.push_str("===\n");
             current = None;
         }
-        let speaker = speakers[index];
+        let speaker = speakers[index].map(|id| (id, extensions[index]));
         if (speaker.is_none() || speaker != current) && !out.is_empty() {
             out.push('\n');
         }
-        if let Some(id) = speaker
+        if let Some((id, extension)) = speaker
             && current != speaker
         {
             // An empty forced cue preserves unassigned dialogue during paste.
@@ -288,6 +289,7 @@ pub(super) fn write_blocks(
             } else {
                 ""
             };
+            let name = crate::screenplay::cue_label(name, extension);
             writeln!(out, "@{name}{dual}").unwrap();
         }
         current = speaker;

@@ -40,7 +40,7 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
         project.revision = 0;
         return Ok(project);
     }
-    let mut script = screenplay(text, format, title, false)?;
+    let mut script = screenplay(text, format, title, None)?;
     if script.project.title.trim().is_empty() {
         script.project.title = "Untitled".into();
     }
@@ -85,12 +85,23 @@ fn blank_script(title: String, pasting: bool) -> Script {
         marks: 0,
         page_break: false,
         pasting,
+        keep_cue_extensions: true,
+        cue_extension: None,
         has_heading: false,
     }
 }
 
-fn screenplay(text: &str, format: &str, title: String, pasting: bool) -> Result<Script> {
+// Paste clients using paragraph indices from older previews must explicitly
+// opt into inline cues. Full imports always preserve them on the dialogue.
+fn screenplay(
+    text: &str,
+    format: &str,
+    title: String,
+    paste_inline: Option<bool>,
+) -> Result<Script> {
+    let pasting = paste_inline.is_some();
     let mut script = blank_script(title, pasting);
+    script.keep_cue_extensions = paste_inline.unwrap_or(true);
     match format {
         "fountain" => fountain::read(text, &mut script)?,
         "fdx" => fdx::read(text, &mut script)?,
@@ -181,6 +192,8 @@ struct Script {
     marks: usize,
     page_break: bool,
     pasting: bool,
+    keep_cue_extensions: bool,
+    cue_extension: Option<String>,
     has_heading: bool,
 }
 
@@ -306,16 +319,18 @@ impl Script {
     }
 
     fn speaker(&mut self, name: &str) -> Result<String> {
-        if self.pasting {
-            let (name, extension) = paste::cue_parts(name);
-            let speaker =
-                self.speaker_id(&name.split_whitespace().collect::<Vec<_>>().join(" "))?;
-            if let Some(text) = extension {
-                self.block(Kind::Parenthetical, &speaker, text)?;
-            }
-            return Ok(speaker);
+        let (name, extension) = crate::screenplay::cue_parts(name);
+        let speaker = if self.pasting {
+            self.speaker_id(&name.split_whitespace().collect::<Vec<_>>().join(" "))?
+        } else {
+            self.speaker_id(name)?
+        };
+        if self.keep_cue_extensions {
+            self.cue_extension = extension.map(str::to_owned);
+        } else if let Some(text) = extension {
+            self.block(Kind::Parenthetical, &speaker, text)?;
         }
-        self.speaker_id(name)
+        Ok(speaker)
     }
 
     fn speaker_id(&mut self, name: &str) -> Result<String> {
@@ -375,7 +390,13 @@ impl Script {
             return Err(Invalid("Too many emphasis spans"));
         }
         self.lines += 1;
+        let cue_extension = if kind == Kind::Dialogue && !speaker.is_empty() {
+            self.cue_extension.clone()
+        } else {
+            None
+        };
         self.scene()?.blocks.push(Block {
+            cue_extension,
             dual_with: None,
             emphasis,
             id: id(),
@@ -542,11 +563,18 @@ fn direction(scene: &Scene, index: usize, meta: &LineMeta) -> String {
         .last()
         .filter(|b| b.kind == Kind::Parenthetical)
         .map_or("", |b| b.text.trim());
-    [parenthetical, meta.direction.as_deref().unwrap_or_default()]
-        .into_iter()
-        .filter(|v| !v.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ")
+    [
+        scene.blocks[index]
+            .cue_extension
+            .as_deref()
+            .unwrap_or_default(),
+        parenthetical,
+        meta.direction.as_deref().unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|v| !v.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 fn translation<'a>(meta: &'a LineMeta, locale: &str) -> Option<&'a Translation> {

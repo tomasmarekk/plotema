@@ -144,8 +144,19 @@ pub(crate) fn changes(
     if a != b || from != to {
         add("listener", from, to)?;
     }
-    if old_direction != new_direction {
-        add("direction", old_direction, new_direction)?;
+    if old_direction != new_direction || before.cue_extension != after.cue_extension {
+        let delivery = |b: &Block, direction: &str| {
+            [b.cue_extension.as_deref().unwrap_or_default(), direction]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        add(
+            "direction",
+            &delivery(before, old_direction),
+            &delivery(after, new_direction),
+        )?;
     }
     let (from, to) = person(old.speaker, new.speaker);
     if old.speaker != new.speaker || before.speaker != after.speaker || from != to {

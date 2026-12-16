@@ -211,7 +211,7 @@ fn walk(
                         .iter()
                         .any(|b| b.kind == Kind::Dialogue && !b.text.trim().is_empty())
                 })
-                .map(|name| name.trim().to_uppercase());
+                .map(|name| screenplay::cue_label(name.trim(), speech.extension).to_uppercase());
             // A requested page break on speech brings the cue and preceding
             // parentheticals along, as in the screenplay compositor.
             for (index, group) in blocks

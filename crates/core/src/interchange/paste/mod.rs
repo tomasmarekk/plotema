@@ -15,7 +15,7 @@ use crate::{
     storage::Commit,
 };
 pub(super) use cast::normalize;
-pub(super) use plain::{cue_parts, plain, speech};
+pub(super) use plain::{plain, speech};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -53,6 +53,8 @@ struct Request {
     text: String,
     #[serde(default)]
     strip_numbers: bool,
+    #[serde(default)]
+    keep_cue_extensions: bool,
     #[serde(default)]
     cast: Vec<cast::Binding>,
     #[serde(default)]
@@ -117,7 +119,12 @@ impl Store {
             .trim_start_matches('\u{feff}')
             .replace("\r\n", "\n")
             .replace('\r', "\n");
-        let script = screenplay(&input, &request.format, String::new(), true)?;
+        let script = screenplay(
+            &input,
+            &request.format,
+            String::new(),
+            Some(request.keep_cue_extensions),
+        )?;
         let mut incoming = script.project;
         let headed = script.has_heading || incoming.scenes.len() > 1;
         let mode = request

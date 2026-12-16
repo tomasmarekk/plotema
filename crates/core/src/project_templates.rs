@@ -232,6 +232,7 @@ fn materialize(
                         text: String::new(),
                         emphasis: vec![],
                         page_break_before: false,
+                        cue_extension: None,
                         dual_with: None,
                         timing: None,
                         meta: None,

@@ -433,13 +433,16 @@ pub(super) fn write(
                 let block = &scene.blocks[index];
                 let mut page_break = block.page_break_before && !left;
                 if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
-                    if (page_break || current != Some(run.speaker))
+                    if (page_break || index == run.range.start)
                         && (!run.speaker.is_empty() || current.is_some())
                     {
                         paragraph(
                             &mut out,
                             "Character",
-                            names.get(run.speaker).copied().unwrap_or_default(),
+                            &crate::screenplay::cue_label(
+                                names.get(run.speaker).copied().unwrap_or_default(),
+                                run.extension,
+                            ),
                             std::mem::take(&mut page_break),
                         );
                     }

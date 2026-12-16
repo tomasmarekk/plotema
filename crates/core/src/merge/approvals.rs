@@ -84,6 +84,7 @@ impl<'a> Line<'a> {
         let b = other.block.meta.as_ref();
         self.block.kind == other.block.kind
             && self.block.speaker == other.block.speaker
+            && self.block.cue_extension == other.block.cue_extension
             && self.block.text == other.block.text
             && (self.block.kind != Kind::Dialogue || self.cue == other.cue)
             && a.and_then(|m| m.listener.as_deref()).unwrap_or_default()

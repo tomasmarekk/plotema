@@ -336,7 +336,11 @@ pub(crate) fn project(project: &Project, plan: &Plan) -> Result<Packet> {
                 .filter(|_| plan.locale.is_empty())
                 .map(|b| b.emphasis.clone())
                 .unwrap_or_default(),
-            direction: read.direction.clone(),
+            direction: match line.block.cue_extension.as_deref() {
+                Some(cue) if read.direction.is_empty() => cue.to_owned(),
+                Some(cue) => format!("{cue} · {}", read.direction),
+                None => read.direction.clone(),
+            },
             listener: read.listener.clone(),
             variant: read.variant.clone(),
             sync: read.sync.clone(),
@@ -401,7 +405,9 @@ pub(crate) fn changes(
             // A long private parenthetical can precede a short line with
             // many variants. Compare that shared text only once per line.
             if *directions.entry(&read.line_id).or_insert_with(|| {
-                direction(a) != direction(b) || before.parenthetical != after.parenthetical
+                direction(a) != direction(b)
+                    || a.cue_extension != b.cue_extension
+                    || before.parenthetical != after.parenthetical
             }) {
                 reasons.push("direction".into());
             }
@@ -419,6 +425,7 @@ pub(crate) fn changes(
             if new.cue(read).ok().flatten().is_none_or(|b| {
                 a.kind != b.kind
                     || a.text != b.text
+                    || a.cue_extension != b.cue_extension
                     || renamed(&a.speaker, &b.speaker)
                     || words(b, &plan.locale).ok() != Some(prior)
             }) {
@@ -1022,6 +1029,28 @@ mod tests {
             ..template
         });
         assert!(validate_draft(&source, &plan).is_err());
+    }
+
+    #[test]
+    fn voice_extension_changes_the_read_but_never_the_words_or_role() {
+        let a = script();
+        let mut b = script();
+        b.scenes[1].blocks[1].cue_extension = Some("(O.S.)".into());
+        let plan = plan();
+        let first = &plan.reads[0];
+        let issue = project(&b, &plan).unwrap();
+        assert_eq!(
+            issue.reads[0].direction,
+            format!("(O.S.) · {}", first.direction)
+        );
+        assert_eq!(
+            issue.reads[0].text,
+            project(&a, &plan).unwrap().reads[0].text
+        );
+        assert_eq!(
+            changes(&a, &b, &plan).unwrap()[&first.read_id],
+            ["direction"]
+        );
     }
 
     #[test]

@@ -897,6 +897,17 @@ Filter by name, owner, category, status, scene or outline group. Omitted scenes 
 
 A project supports 5,000 elements and 30,000 tags. Keep a passage within 4,096 UTF-8 bytes. Narrow the search when **Find mentions** reaches 1,000 matches.
 
+### Sending changes to a production department
+
+1. Name a saved revision in **Version history** before handing off the breakdown. After a rewrite, wait for **Saved**, then open **Breakdown → Changes**. The comparison starts with the latest earlier checkpoint and the open revision. Without a checkpoint it uses the preceding save. You can choose any two saved revisions in the project.
+2. Search by element, scene, location or owner. **Category** and **Owner** match either side of a handoff. When using both filters, the two values must occur together in at least one version. In a narrow window use **Show filters** beside the search field.
+3. Open a row to compare the two scene requirements. **Needs review** lists changed requirements with unresolved tags in the later revision. When that revision is open, **Show passage** takes you to a surviving paragraph and **Show in scene sheet** opens the current scene. Use **Check tags** to find all unresolved tags, including ones unaffected by this rewrite.
+4. Choose **Export changes** to create a printable HTML brief or a CSV. By default the export includes every match across all pages. Mark individual rows to narrow the handoff. Changing the filters or revisions clears the marks. Check both sides before sharing. The report includes owners, scene headings, locations, linked record names and status. Changes to notes are flagged without including the notes or script excerpts.
+
+Each row represents one element in one scene. Moving the last tag from one scene to another can remove one requirement and add a second. Omitting a scene releases its requirements. Reinstating it brings them back. Renumbering a scene keeps the two sides together. An element without a tag in either version stays out of the report.
+
+Compare individual tags when the peak stays the same. If one tag changes from two coats to four and another still requests five, the scene still needs five. The CSV records each tag as `tag ID:paragraph:quantity:state` with `|` between tags. The paragraph is blank for a whole-scene tag or a missing paragraph. The comparison leaves both revisions untouched.
+
 ## Writing and testing a branch
 
 1. Open **Variables** and add an integer named Trust with a minimum of 0, maximum of 5 and initial value of 0. Use a switch for facts such as whether a door is open. Use a list for named alternatives such as the source of a clue.

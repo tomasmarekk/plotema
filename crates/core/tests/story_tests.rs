@@ -47,6 +47,89 @@ fn export(db: &mut Store, revision: i64, case: &Value) -> Value {
     serde_json::from_str(out.as_str().unwrap()).unwrap()
 }
 
+fn impact(draft: &Value) -> Value {
+    json!({"id":"p","revision":draft["revision"],"draft":draft})
+}
+
+#[test]
+fn impact_replays_the_same_recordings_against_the_head_and_the_draft_without_writes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut draft = setup(&mut db);
+    assert_eq!(
+        db.call("storyTestImpact", impact(&draft)).unwrap(),
+        json!([])
+    );
+    let take = db.call("storyTestSave", create()).unwrap();
+    let mut visit = create();
+    visit["name"] = json!("Observe the menu");
+    visit["route"]["path"] = json!([]);
+    db.call("storyTestSave", visit).unwrap();
+    let mut custom = create();
+    custom["name"] = json!("Already paid");
+    custom["route"]["initial"] = json!(["paid"]);
+    db.call("storyTestSave", custom).unwrap();
+    let before = db.call("storyTestList", head(1)).unwrap();
+    draft["scenes"][0]["choices"][0]["condition"] = json!("paid");
+    let report = db.call("storyTestImpact", impact(&draft)).unwrap();
+    assert_eq!(report.as_array().unwrap().len(), 3);
+    for (row, case) in report
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(before.as_array().unwrap())
+    {
+        assert_eq!(row["testId"], case["testId"]);
+        assert_eq!(row["original"]["passed"], true);
+    }
+    assert_eq!(report[0]["draft"]["passed"], true);
+    assert_eq!(report[0]["draft"]["visits"], json!([0, 1]));
+    assert_eq!(report[1]["draft"]["first"]["code"], "status");
+    assert_eq!(report[2]["draft"]["first"]["code"], "locked");
+    assert_eq!(report[2]["draft"]["visits"], json!([0]));
+    assert_eq!(report[2]["testId"], take["testId"]);
+    assert_eq!(db.call("storyTestList", head(1)).unwrap(), before);
+    let mut fix = db.call("get", json!({"id":"p"})).unwrap();
+    assert_eq!(fix["revision"], 1);
+    let saved = db.call("save", json!({"project":draft})).unwrap();
+    assert_eq!(
+        db.call("storyTestImpact", impact(&draft))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    fix["revision"] = json!(2);
+    let repaired = db.call("storyTestImpact", impact(&fix)).unwrap();
+    assert_eq!(repaired[2]["original"], report[2]["draft"]);
+    assert_eq!(repaired[2]["draft"], report[2]["original"]);
+    assert_eq!(db.call("storyTestList", head(2)).unwrap(), before);
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), saved);
+}
+
+#[test]
+fn impact_checks_ids_revisions_and_draft_graph_before_reading_tests() {
+    let mut db = Store::open(":memory:").unwrap();
+    let saved = setup(&mut db);
+    db.call("storyTestSave", create()).unwrap();
+    let mut req = impact(&saved);
+    req["draft"]["id"] = json!("elsewhere");
+    assert_eq!(
+        db.call("storyTestImpact", req.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    req["draft"]["id"] = json!("p");
+    req["draft"]["revision"] = json!(2);
+    assert_eq!(
+        db.call("storyTestImpact", req).unwrap_err().code(),
+        "conflict"
+    );
+    let mut req = impact(&saved);
+    req["draft"]["scenes"][0]["choices"][0]["target"] = json!("unknown");
+    assert!(db.call("storyTestImpact", req).is_err());
+    let mut req = impact(&saved);
+    req["tests"] = json!([]);
+    assert!(db.call("storyTestImpact", req).is_err());
+}
+
 fn journal_project() -> Value {
     let mut p = project("p");
     p["objectives"] = json!([{"id":"train","title":"Catch the train","published":false,"notes":"Confidential notes","stages":[
@@ -801,9 +884,10 @@ fn users() -> [Account; 5] {
         display_name: format!("Script {username}"),
     })
 }
-fn operations(case: &Value) -> [(&'static str, Value); 13] {
+fn operations(case: &Value) -> [(&'static str, Value); 14] {
     [
         ("storyTestList", head(1)),
+        ("storyTestImpact", head(1)),
         (
             "storyTestPlan",
             json!({"id":"p","revision":1,"focus":"choices"}),

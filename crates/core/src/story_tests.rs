@@ -30,6 +30,7 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestUpdate"
             | "storyTestDelete"
             | "storyTestRun"
+            | "storyTestImpact"
             | "storyTestExport"
             | "storyTestImportPreview"
             | "storyTestImport"
@@ -325,6 +326,39 @@ fn list(db: &Connection, id: &str) -> Result<Value> {
     Ok(Value::Array(out))
 }
 
+// Read the suite once for both replays. A test can observe a changed menu
+// without ever taking the edited choice, even on a custom starting state.
+pub(super) fn impact(db: &Connection, original: &Project, draft: &Project) -> Result<Value> {
+    if draft.id != original.id || draft.revision != original.revision {
+        return Err(Conflict);
+    }
+    let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY rowid DESC"))?;
+    let mut cursor = statement.query([&original.id])?;
+    let mut cases = Vec::new();
+    while let Some(record) = cursor.next()? {
+        cases.push(row(record)?);
+    }
+    if cases.is_empty() {
+        return Ok(json!([]));
+    }
+    let baselines = cases.iter().map(|c| &c.entry.baseline).collect::<Vec<_>>();
+    let before = regression::journeys(original, &baselines)?;
+    let after = regression::journeys(draft, &baselines)?;
+    Ok(Value::Array(
+        cases
+            .iter()
+            .zip(before)
+            .zip(after)
+            .map(|((case, original), draft)| {
+                let mut result = case.summary();
+                result["original"] = original;
+                result["draft"] = draft;
+                result
+            })
+            .collect(),
+    ))
+}
+
 fn checked_key(key: &Key) -> Result<()> {
     check_id(&mut HashSet::new(), &key.test_id)?;
     if !(1..i64::MAX).contains(&key.version) {
@@ -398,6 +432,16 @@ impl Store {
                 )
             }
             "storyTestList" if fields.is_empty() => list(db, &id),
+            "storyTestImpact" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Preview {
+                    draft: Project,
+                }
+                let Preview { draft } = parse(payload)?;
+                draft.validate()?;
+                impact(db, &snapshot()?, &draft)
+            }
             "storyTestReconnectPreview" | "storyTestReconnect" => {
                 reconnect::process(self, &snapshot()?, action, payload, caller)
             }

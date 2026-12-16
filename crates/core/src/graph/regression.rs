@@ -9,7 +9,7 @@ pub(crate) mod reconnect;
 mod tests;
 mod validate;
 
-pub(crate) use compare::trace;
+pub(crate) use compare::{journeys, trace};
 
 use super::{Graph, Invalid, Project, Result, Rule, SearchBudget, State};
 use crate::model::MAX_ID_BYTES;

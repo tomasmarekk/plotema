@@ -376,8 +376,8 @@ impl Store {
             "dialoguePassPreview" | "dialoguePassApply" | "dialoguePatterns" => {
                 self.dialogue_pass(action, payload, caller)
             }
-            "sceneInsertPreview" | "sceneInsertApply" => {
-                self.scene_insert(parse(payload)?, action == "sceneInsertApply", caller)
+            "sceneInsertPreview" | "sceneInsertImpact" | "sceneInsertApply" => {
+                self.scene_insert(parse(payload)?, action, caller)
             }
             "sceneSplitPreview" => self.scene_split_preview(parse(payload)?),
             "rangePreview" | "rangeApply" => {

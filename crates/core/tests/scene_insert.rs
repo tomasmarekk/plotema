@@ -172,7 +172,11 @@ fn previews_and_changes_respect_project_permissions() {
         display_name: name.into(),
         role,
     });
-    for (action, payload) in [(PREVIEW, request()), (APPLY, req.clone())] {
+    for (action, payload) in [
+        (PREVIEW, request()),
+        ("sceneInsertImpact", req.clone()),
+        (APPLY, req.clone()),
+    ] {
         assert_eq!(
             db.workspace_call(Some(&a[2]), action, payload)
                 .unwrap_err()
@@ -189,7 +193,11 @@ fn previews_and_changes_respect_project_permissions() {
         {"username":"writer","access":"editor"},{"username":"reader","access":"reviewer"}]}),
     )
     .unwrap();
-    for (action, payload) in [(PREVIEW, request()), (APPLY, req)] {
+    for (action, payload) in [
+        (PREVIEW, request()),
+        ("sceneInsertImpact", req.clone()),
+        (APPLY, req),
+    ] {
         for member in &a[2..] {
             assert_eq!(
                 db.managed_call(member, &a, action, payload.clone())
@@ -214,6 +222,47 @@ fn prepare_variant(db: &mut Store, req: Value, chosen: Value, extras: bool) -> V
     req["insert"] = json!({"stamp":plan["stamp"],"choices":chosen,"beforeTarget":true,"title":"Ferry arrival",
         "heading":"EXT. SHORE","text":"","productionNumber":"1A","copy":{"shots":extras,"breakdown":extras}});
     req
+}
+
+#[test]
+fn impact_follows_the_temporary_insert_or_fork_and_never_saves_it() {
+    let (mut db, p) = setup();
+    case(&mut db, "Loop", json!(["ferry", "back", "road"]));
+    case(&mut db, "Direct", json!(["road"]));
+    let before = db
+        .call("storyTestList", json!({"id":"p","revision":1}))
+        .unwrap();
+    let insert = inspect(&mut db, request());
+    let fork = prepare_variant(&mut db, variant_request(), json!(["ferry"]), false);
+    for req in [&insert, &fork] {
+        let plan = db.call("sceneInsertImpact", req.clone()).unwrap();
+        let tests = &plan["tests"];
+        assert_eq!(tests[1]["original"]["visits"], json!([0, 1, 0, 1]));
+        assert_eq!(tests[0]["draft"]["visits"], json!([0, 2]));
+        assert_eq!(tests[0]["draft"]["passed"], true);
+        assert_eq!(tests[1]["draft"]["visits"], json!([0, 1]));
+        assert_eq!(tests[1]["draft"]["steps"], 1);
+        assert_eq!(
+            tests[1]["draft"]["first"]["actual"],
+            plan["draft"]["scenes"][1]["id"]
+        );
+        assert_eq!(
+            plan["draft"]["scenes"][0]["choices"][0]["target"],
+            plan["draft"]["scenes"][1]["id"]
+        );
+        assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), p);
+        assert_eq!(
+            db.call("storyTestList", json!({"id":"p","revision":1}))
+                .unwrap(),
+            before
+        );
+    }
+    case(&mut db, "Later", json!(["ferry"]));
+    assert_eq!(
+        db.call("sceneInsertImpact", fork).unwrap_err().code(),
+        "conflict"
+    );
+    assert!(db.call("sceneInsertImpact", request()).is_err());
 }
 
 fn shared() -> Value {

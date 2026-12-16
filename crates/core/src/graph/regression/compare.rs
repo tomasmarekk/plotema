@@ -376,6 +376,30 @@ pub(super) fn evaluate<'a>(
     project: &'a Project,
     baselines: &[&Baseline],
 ) -> Result<(Vec<Outcome<'a>>, Coverage<'a>)> {
+    evaluate_with(project, baselines, |_, _| {})
+}
+
+// Indices refer to the supplied edition of the script. Keep every visit,
+// including returns to the same scene after a different decision.
+pub(crate) fn journeys(project: &Project, baselines: &[&Baseline]) -> Result<Vec<Value>> {
+    let mut visits = vec![Vec::new(); baselines.len()];
+    let (results, _) = evaluate_with(project, baselines, |test, scene| visits[test].push(scene))?;
+    Ok(results
+        .iter()
+        .zip(visits)
+        .map(|(outcome, path)| {
+            let mut result = json!(outcome);
+            result["visits"] = json!(path);
+            result
+        })
+        .collect())
+}
+
+fn evaluate_with<'a>(
+    project: &'a Project,
+    baselines: &[&Baseline],
+    mut visit: impl FnMut(usize, usize),
+) -> Result<(Vec<Outcome<'a>>, Coverage<'a>)> {
     if baselines.len() > SUITE_CASES
         || baselines.iter().map(|b| b.route.path.len()).sum::<usize>() > SUITE_STEPS
     {
@@ -396,8 +420,12 @@ pub(super) fn evaluate<'a>(
     let mut coverage = Coverage::default();
     let mut remaining = SUITE_OBSERVATIONS;
     let mut results = Vec::with_capacity(baselines.len());
-    for baseline in baselines {
-        results.push(engine.run(baseline, &journal, &mut coverage, &mut remaining, |_| {})?);
+    for (index, baseline) in baselines.iter().enumerate() {
+        results.push(
+            engine.run(baseline, &journal, &mut coverage, &mut remaining, |scene| {
+                visit(index, scene)
+            })?,
+        );
     }
     Ok((results, coverage))
 }

@@ -187,7 +187,7 @@ impl Store {
     pub(super) fn scene_insert(
         &self,
         request: Request,
-        apply: bool,
+        action: &str,
         caller: Caller<'_>,
     ) -> Result<Value> {
         let Request {
@@ -198,7 +198,7 @@ impl Store {
             variant,
             insert,
         } = request;
-        if apply != insert.is_some() {
+        if (action == "sceneInsertPreview") != insert.is_none() {
             return Err(Invalid("Review the insertion before saving"));
         }
         let mut project = self.range_head(&id, revision)?;
@@ -289,6 +289,12 @@ impl Store {
         }
         project.insert_scenes(anchor, before, vec![scene])?;
         project.validate()?;
+        if action == "sceneInsertImpact" {
+            let original = self.range_head(&id, revision)?;
+            let tests = story_tests::impact(&self.0, &original, &project)?;
+            // Use the exact temporary IDs from this simulation for playback.
+            return Ok(json!({"tests":tests, "draft":project}));
+        }
         self.write(project, Commit::Save, caller)
     }
 }

@@ -408,6 +408,23 @@ Open **Tools → Scene assignments**. To work from the wall, select cards in **S
 
 Assignments stay in the workspace database and its backups. They follow scene IDs through reordering and return when an omitted scene is restored. Saving an assignment creates no script revision. Script undo, portable project files and screenplay exports leave the schedule separate.
 
+### Schedule a day or a month
+
+Choose **Calendar** in **Scene assignments**. The calendar opens on the month of the next deadline or, if all deadlines are past, the most recent one. With no dated results it opens **No deadline**. The number below each date counts matching scenes. Amber marks days with overdue work. The sidebar counts the full scope, including dates outside that month.
+
+- Select a day to see the scenes due then. Choose **Entire month** to return to the full month. The arrows above the grid move between months. The arrows beside **Today** skip directly between dates with matching scenes.
+- **No deadline** lists undated scenes across all months. You can keep a selection while switching dates, filters and views. Check the footer for selected scenes outside the current results.
+- To move a selection to a particular day, select that date and choose **Set deadline**. This works on weekends too. To remove dates, choose **No deadline** and then **Clear deadline**. Review the changes and save.
+- With no selection, **Write these scenes** and the schedule CSV use just the displayed day, month or undated list, including all pages.
+
+### Spread work across writing days
+
+Select scenes and choose **Plan deadlines** in the calendar. With no selection, the plan uses all unfinished scenes in the current results. Final scenes are excluded. Set a start date, choose writing days and set the maximum number of scenes due per writer per day. These settings apply to this plan only.
+
+Each writer gets a separate queue in script order. All unassigned scenes share one queue. Other unfinished scenes due in the same project use up slots, even when hidden by a filter. For example, with a limit of one scene per weekday, if a writer already has a Friday deadline, their next two scenes can fall on Monday and Tuesday. Another writer can still take Friday. The limit counts deliveries and makes no estimate of hours.
+
+Read the preview in delivery order. **Save changes** applies just the changed dates and preserves writers, priorities and briefs. If another editor changes a selected assignment or takes a slot that would change the proposed dates, nothing is saved. Choose **Refresh** and review the recalculated dates. A newer script revision requires reopening it first.
+
 ### Read a brief while writing
 
 Open the **Scene** tab in the right inspector. **Assign scene** opens a new assignment. An existing assignment shows the writer, any deadline, a flag for high priority and the writing brief. Expand a long brief with the chevron. The pencil opens that scene in **Scene assignments**. Omitted scenes have no assignment controls.

@@ -546,10 +546,27 @@ In **Structure**, choose **New group** to create an act, chapter, episode, seque
 Drag a row onto a group to put it inside, or to the upper or lower edge to place it beside that group. **Move to** lets you search for a parent and set the exact position. The synopsis, character list, incoming and outgoing scenes, dialogue count and word count in the details panel refer to the current selection. The fraction in the status column counts final scenes in each group.
 
 - **Read** opens the selected part. Select a different group or a custom range to print or export it to Fountain or FDX with the original scene numbers.
-- **Story map** opens only the selected scenes. Follow a link across the boundary or use the path above the graph to go up a level. Use **Group view** to see a single level of the outline. Open a group to step into it. Each connection shows the number of choices that lead to the next group. Click its row to find the original choices, see their conditions and edit one of them. The full graph, group views and individual scopes keep separate layouts.
+- **Story map** opens only the selected scenes. Follow a link across the boundary or use the path above the graph to go up a level. Use **Group view** to see the outline and [expand selected branches](#following-a-choice-across-chapters). Each connection shows the number of choices that lead to the next group. Click its row to find the original choices, see their conditions and edit one of them. The full graph, group views and individual scopes keep separate layouts.
 - **Set as start** changes where **Play** begins. Moving a chapter preserves the entry scene and all choice destinations. Deleting the entry scene makes the first remaining scene the new starting point.
 
 Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline.
+
+### Following a choice across chapters
+
+In **Story map**, turn on **Group view**. In the example project, two choices run from **The Call** to **The Crossing**. To see which one comes from the logbook, follow these steps.
+
+1. Click the row leading to **The Crossing**. In **Connections**, find **The Logbook** and choose **Show both ends** on that row. The map opens just the groups needed to reveal the two scenes. A highlighted line shows the connection.
+2. Select either scene name above the map to jump to that end. The pencil beside the prompt edits the selected choice, including when several choices share a name or destination. **Clear connection highlight** closes this bar.
+3. Use **Expand here** on a group to replace that tile with its immediate children. Other branches stay in place in the outline. Click the parent label above any child to collapse that branch, or choose **Collapse all**. **Open** on a group takes you inside it.
+4. To jump to a scene without following a choice, use **Find scene on map**. Search by heading, title, scene number, ID or parent group. The result includes the path through the outline. Picking a scene opens its ancestors within the current scope.
+
+When you have opened a single chapter, **Cross-group links** lists choices crossing its boundary. **Show both ends** on one of these choices returns to the entire project. Each scope remembers its expanded groups on this device. The single-level view keeps its manual layout. A mixed view remembers the last arrangement you moved by hand and restores it when the same set of groups is open.
+
+### Seeing only direct connections
+
+Select a scene or group on the map and turn on **Direct connections**. Incoming paths appear on the left and destinations appear on the right in choice order. A neighbor that leads back to the selection appears once, with its return path. **More connections** shows how many other routes were hidden on that tile. Choose it to make that neighbor the center of the view.
+
+Dragging tiles in this view affects only the temporary arrangement. Turn off **Direct connections** to return to the larger map. If the selection, group layout and window size stayed the same, the previous zoom and position return. Navigating and arranging the map leave the screenplay revision unchanged.
 
 ### Importing a Fountain outline
 

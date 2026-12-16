@@ -46,6 +46,7 @@ import {
 } from "./reviewModel"
 import type { Reviews } from "./useReviews"
 import "./review-panel.css"
+import { SuggestionBatch } from "./SuggestionBatch"
 import { LatestScript, SuggestionActions, SuggestionContext, SuggestionDraft } from "./Suggestion"
 
 type Props = { reviews: Reviews }
@@ -292,6 +293,7 @@ function Inbox({ reviews: r }: Props) {
           </Icon>
         )}
       </div>
+      {!r.readOnly && <SuggestionBatch reviews={r} />}
       <div className="note-inbox" key={JSON.stringify(filter)}>
         {!r.results.length && (
           <div className="note-empty">

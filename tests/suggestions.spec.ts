@@ -193,3 +193,128 @@ test("a choice can be proposed without a comment and a partial deletion remains 
   })
   await expect(button(notes, "Reopen")).toHaveCount(0)
 })
+
+async function propose(page: Page, project: Project, word: string, suggestion: string, body = "") {
+  const scene = project.scenes[0]
+  const block = scene.blocks[2]
+  const start = block.text.indexOf(word)
+  expect(start).toBeGreaterThanOrEqual(0)
+  return read<{ threadId: number }>(page, "reviewCreate", {
+    id: project.id,
+    requestId: randomUUID(),
+    priority: "normal",
+    body,
+    suggestion,
+    anchor: {
+      sceneId: scene.id,
+      kind: "block",
+      targetId: block.id,
+      revision: project.revision,
+      start,
+      end: start + word.length,
+    },
+  })
+}
+
+test("suggestion selection compares alternatives, saves one revision and undoes all wording together", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await expect(script(page)).toHaveValue(/Meridian/)
+  const p = await read<Project>(page)
+  const text = p.scenes[0].blocks[2].text
+  const next = text
+    .replace("the Meridian", "Meridian calling")
+    .replace("lost the coast", "lost sight of shore")
+  await propose(page, p, "the Meridian", "Meridian calling", "Keep the call short")
+  await propose(page, p, "lost the coast", "lost sight of shore", "Keep the coast in the line")
+  await propose(page, p, "lost", "passed", "Keep a different reading")
+  await propose(page, p, "see us", "hear us", "Sound only")
+  await button(page, "Comments").click()
+  const inbox = panel(page)
+  await button(inbox, "Refresh comments").click()
+  await inbox.getByLabel("Search comments or authors").fill("Keep")
+  await expect(inbox.locator(".note-card")).toHaveCount(3)
+  await button(inbox, "Review suggestions").click()
+  const desk = modal(page)
+  const check = (index: number) =>
+    desk.locator(".sgb-proposal").nth(index).locator(".checkbox__control").click()
+  const preview = button(desk, "Preview selection")
+  await expect(desk.locator(".sgb-proposal")).toHaveCount(3)
+  await expect(preview).toBeDisabled()
+  const query = desk.getByLabel("Search comments or authors")
+  await query.fill("different reading")
+  await expect(desk.locator(".sgb-proposal")).toHaveCount(1)
+  await expect(desk.getByRole("button", { name: /^Select non-overlapping edits/ })).toBeDisabled()
+  await query.fill("")
+  await desk.getByRole("button", { name: /^Select non-overlapping edits/ }).click()
+  await expect(desk.locator('.sgb-proposal[data-selected="true"]')).toHaveCount(1)
+  await query.fill("Keep the coast")
+  await expect(desk.getByRole("status")).toContainText("Selected outside results")
+  await query.fill("")
+  await check(1)
+  await check(2)
+  await expect(preview).toBeDisabled()
+  await expect(desk.locator(".sgb-notice")).toContainText("overlap")
+  await check(2)
+  await expect(desk.locator(".sg-diff ins")).toHaveText(["Meridian calling", "lost sight of shore"])
+  await preview.click()
+  await expect(desk.locator(".sgb-report")).toHaveCount(1)
+  await expect(desk.locator(".sgb-report .sg-diff p").last()).toHaveText(next)
+  await expect(desk.locator(".rev-approvals")).toContainText("Recorded → Pickup")
+  expect(await read(page)).toEqual(p)
+  await button(desk, "Back").click()
+  await expect(desk.locator('.sgb-proposal[data-selected="true"]')).toHaveCount(2)
+  await preview.click()
+  await button(desk, "Accept selection").click()
+  await expect(desk).toHaveCount(0)
+  await expect(script(page)).toHaveValue(next)
+  const stored = await read<Project>(page)
+  expect(stored.revision).toBe(p.revision + 1)
+  const threads = (await read<ReviewList>(page, "reviewList")).threads!
+  const accepted = threads.filter((t) => t.resolved)
+  expect(accepted).toHaveLength(2)
+  for (const thread of accepted) {
+    expect(thread.suggestion).toMatchObject({ status: "accepted", revision: stored.revision })
+    expect(thread.events.at(-1)).toMatchObject({ action: "accept", authorId: users.editor.username })
+  }
+  expect(threads.filter((t) => !t.resolved)).toHaveLength(2)
+  await inbox.getByRole("tab", { name: "Resolved", exact: true }).click()
+  await inbox.locator(".note-card").filter({ hasText: "Keep the coast" }).click()
+  await expect(inbox.locator(".sg-context .note-excerpt p")).toHaveText(next)
+  await expect(inbox.locator(".note-warn")).toHaveCount(0)
+  await button(inbox, "Show in script").click()
+  expect(
+    await script(page).evaluate((el: HTMLTextAreaElement) =>
+      el.value.slice(el.selectionStart, el.selectionEnd),
+    ),
+  ).toBe("lost sight of shore")
+  await button(page, "Undo").click()
+  await expect(script(page)).toHaveValue(text)
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  expect((await read<Project>(page)).scenes[0].blocks[2]).toEqual(p.scenes[0].blocks[2])
+  expect((await read<ReviewList>(page, "reviewList")).threads).toEqual(threads)
+})
+
+test("a reply after the suggestion selection preview blocks all decisions", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await expect(script(page)).toHaveValue(/Meridian/)
+  const p = await read<Project>(page)
+  await propose(page, p, "lost", "passed")
+  const { threadId } = await propose(page, p, "see us", "hear us")
+  await button(page, "Comments").click()
+  await button(panel(page), "Refresh comments").click()
+  await button(panel(page), "Review suggestions").click()
+  const desk = modal(page)
+  await desk.getByRole("button", { name: /^Select non-overlapping edits/ }).click()
+  await button(desk, "Preview selection").click()
+  await expect(desk.locator(".sgb-report")).toHaveCount(1)
+  await read(page, "reviewReply", { id: p.id, threadId, requestId: randomUUID(), body: "One moment" })
+  const apply = button(desk, "Accept selection")
+  if (await apply.isEnabled()) await apply.click()
+  await expect(desk.locator(".sgb-notice")).toContainText("no longer matches")
+  await expect(apply).toBeDisabled()
+  expect(await read(page)).toEqual(p)
+  expect((await read<ReviewList>(page, "reviewList")).threads!.every((t) => !t.resolved)).toBe(true)
+})

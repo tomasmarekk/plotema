@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { Button, Label, TextArea, TextField } from "@heroui/react"
 import { ArrowRight, Check, ChevronRight, Minus, PenLine, Plus, RefreshCw, Trash2, X } from "lucide-react"
 import { useT } from "./i18n"
@@ -19,7 +19,7 @@ import {
 import type { Reviews } from "./useReviews"
 import "./suggestions.css"
 
-function marks(project: Project, current?: Anchor) {
+export function marks(project: Project, current?: Anchor) {
   if (current?.kind === "block") {
     return project.scenes.find((s) => s.id === current.sceneId)?.blocks.find((b) => b.id === current.targetId)
       ?.emphasis
@@ -27,19 +27,18 @@ function marks(project: Project, current?: Anchor) {
 }
 
 // Only scroll the comparison, never the surrounding conversation or dialog.
-function Passage({
+export function Passage({
   text,
   emphasis,
-  start,
-  end,
+  ranges,
   after,
 }: {
   text: string
   emphasis?: Emphasis[]
-  start: number
-  end: number
+  ranges: { start: number; end: number }[]
   after: boolean
 }) {
+  const start = ranges[0].start
   const change = useRef<HTMLModElement>(null)
   useLayoutEffect(() => {
     const node = change.current
@@ -53,11 +52,15 @@ function Passage({
   )
   return (
     <p dir="auto">
-      {span(0, start)}
-      <Change ref={change} data-caret={start === end}>
-        {span(start, end)}
-      </Change>
-      {span(end, text.length)}
+      {ranges.map(({ start, end }, i) => (
+        <Fragment key={i}>
+          {span(i ? ranges[i - 1].end : 0, start)}
+          <Change ref={i === 0 ? change : undefined} data-caret={start === end}>
+            {span(start, end)}
+          </Change>
+        </Fragment>
+      ))}
+      {span(ranges[ranges.length - 1].end, text.length)}
     </p>
   )
 }
@@ -86,14 +89,14 @@ export function SuggestionDiff({
           <Minus size={13} />
           {t("sgBefore")}
         </strong>
-        <Passage text={anchor.text} emphasis={emphasis} start={start} end={end} after={false} />
+        <Passage text={anchor.text} emphasis={emphasis} ranges={[{ start, end }]} after={false} />
       </section>
       <section>
         <strong>
           <Plus size={13} />
           {t("sgAfter")}
         </strong>
-        <Passage text={after} emphasis={next} start={start} end={start + length} after />
+        <Passage text={after} emphasis={next} ranges={[{ start, end: start + length }]} after />
       </section>
     </div>
   )
@@ -185,7 +188,8 @@ export function SuggestionContext({ reviews: r, item }: { reviews: Reviews; item
   if (!suggestion) return null
   const pending = suggestion.status === "pending"
   const newAnchor = changed && pending && r.latest <= r.project.revision ? revisedAnchor(item) : undefined
-  const same = changed && current?.text === proposedText(anchor, suggestion.text)
+  const same = current?.text === proposedText(anchor, suggestion.text)
+  const showCurrent = changed || (suggestion.status === "accepted" && !same)
   const original = sourceDetail(r.project, anchor)
   const present = current && sourceDetail(r.project, current)
   return (
@@ -202,7 +206,7 @@ export function SuggestionContext({ reviews: r, item }: { reviews: Reviews; item
         text={suggestion.text}
         emphasis={pending && !changed ? marks(r.project, current) : undefined}
       />
-      {changed && current && (
+      {showCurrent && current && (
         <>
           {pending && <small className="note-warn">{t(same ? "sgSame" : "sgChanged")}</small>}
           <div className="note-excerpt" data-full="true">

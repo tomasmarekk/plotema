@@ -183,6 +183,105 @@ function jumpTarget(before: Anchor, now: Anchor): ReviewTarget {
   return { ...target, start: i, end: i + fragment.length }
 }
 
+// A revision may accept several independent quotes in one paragraph.
+// Keep the original anchors immutable and reconstruct their new offsets
+// from the decisions, even if the inbox currently shows only one author.
+export function combineSuggestions(threads: Thread[]) {
+  const ranges = threads.slice().sort((a, b) => (a.anchor.start ?? 0) - (b.anchor.start ?? 0))
+  const original = ranges[0]?.anchor.text ?? ""
+  const parts: string[] = []
+  const offsets = new Map<number, { start: number; end: number }>()
+  let cursor = 0,
+    delta = 0
+  for (const { id, anchor, suggestion } of ranges) {
+    if (!suggestion || anchor.text !== original || (ranges.length > 1 && anchor.start == null)) return
+    const start = anchor.start ?? 0
+    const end = anchor.end ?? original.length
+    if (start < cursor || end < start || end > original.length) return
+    parts.push(original.slice(cursor, start), suggestion.text)
+    offsets.set(id, { start: start + delta, end: start + delta + suggestion.text.length })
+    delta += suggestion.text.length - (end - start)
+    cursor = end
+  }
+  parts.push(original.slice(cursor))
+  return { text: parts.join(""), offsets, ranges }
+}
+
+function acceptedAnchors(threads: Thread[]) {
+  const batches = new Map<string, Thread[]>()
+  const result = new Map<number, Anchor>()
+  for (const thread of threads) {
+    const { anchor, suggestion } = thread
+    if (suggestion?.status !== "accepted") continue
+    const key = suggestion.revision + ":" + reviewKey(anchor.kind, anchor.targetId)
+    const group = batches.get(key)
+    if (group) group.push(thread)
+    else batches.set(key, [thread])
+  }
+  for (const group of batches.values()) {
+    const combined = combineSuggestions(group)
+    if (!combined) continue
+    for (const { id, anchor } of group) {
+      result.set(id, {
+        ...anchor,
+        text: combined.text,
+        ...(anchor.start != null ? combined.offsets.get(id) : {}),
+      })
+    }
+  }
+  return result
+}
+
+export const batchLimit = 128
+export function pendingPassages(project: Project, items: ReviewItem[]) {
+  const byKey = new Map<string, ReviewItem[]>()
+  for (const item of items) {
+    const { anchor, suggestion } = item.thread
+    if (suggestion?.status !== "pending") continue
+    const key = reviewKey(anchor.kind, anchor.targetId)
+    const group = byKey.get(key)
+    if (group) group.push(item)
+    else byKey.set(key, [item])
+  }
+  const ordered: string[] = []
+  for (const scene of project.scenes) {
+    if (ordered.length === byKey.size) break
+    sceneTargets(scene, (kind, id) => {
+      const key = reviewKey(kind, id)
+      if (byKey.has(key)) ordered.push(key)
+    })
+  }
+  if (ordered.length !== byKey.size) {
+    const found = new Set(ordered)
+    for (const key of byKey.keys()) if (!found.has(key)) ordered.push(key)
+  }
+  return ordered.map((key) => {
+    const rows = byKey.get(key)!
+    rows.sort(
+      (a, b) => (a.thread.anchor.start ?? 0) - (b.thread.anchor.start ?? 0) || a.thread.id - b.thread.id,
+    )
+    // An unopposed suggestion must have no overlap with any other
+    // eligible proposal, including a longer range enclosing several words.
+    const alternatives = new Set<number>()
+    let furthest: Thread | undefined
+    for (const item of rows) {
+      if (!item.current || item.changed) continue
+      const { thread } = item
+      if (
+        furthest &&
+        (furthest.anchor.end == null ||
+          thread.anchor.start == null ||
+          thread.anchor.start < furthest.anchor.end)
+      ) {
+        alternatives.add(thread.id)
+        alternatives.add(furthest.id)
+      }
+      if (!furthest || (thread.anchor.end ?? Infinity) > (furthest.anchor.end ?? Infinity)) furthest = thread
+    }
+    return { key, rows, alternatives }
+  })
+}
+
 export function reviewIndex(project: Project, threads: Thread[]): ReviewItem[] {
   if (!threads.length) return []
   const targets = new Set(threads.map((t) => reviewKey(t.anchor.kind, t.anchor.targetId)))
@@ -207,19 +306,12 @@ export function reviewIndex(project: Project, threads: Thread[]): ReviewItem[] {
     })
     if (map.size === targets.size) break
   }
+  const accepted = acceptedAnchors(threads)
   return threads.map((thread) => {
     const original = thread.anchor
     const current = map.get(reviewKey(original.kind, original.targetId))
     const edit = thread.suggestion
-    const accepted = edit?.status === "accepted"
-    const expected =
-      accepted && current
-        ? {
-            ...original,
-            text: proposedText(original, edit.text),
-            ...(original.start != null ? { end: original.start + edit.text.length } : {}),
-          }
-        : original
+    const expected = accepted.get(thread.id) ?? original
     return {
       thread,
       current,

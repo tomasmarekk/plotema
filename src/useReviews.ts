@@ -41,6 +41,11 @@ export type NoteDraft = {
   body: string
   suggestion?: string
 }
+export type BatchItem = { threadId: number; version: number }
+export type BatchPreview = {
+  revision: number
+  lines: { sceneId: string; kind: "block" | "choice"; targetId: string; text: string }[]
+}
 type Update =
   | { action: "resolve" | "reopen" }
   | { action: "assign"; assignee: string }
@@ -301,6 +306,26 @@ export function useReviews({
       )
     }, true)
   }
+  async function previewBatch(items: BatchItem[]) {
+    if (readOnly || !acceptSuggestion) throw { code: "forbidden" }
+    const saved = flush ? await flush() : project
+    try {
+      return await call<BatchPreview>("reviewBatchPreview", { id, revision: saved.revision, items })
+    } catch (e) {
+      if ((e as Failure)?.code === "conflict") {
+        await refresh()
+        throw { code: "sgUnavailable" }
+      }
+      throw e
+    }
+  }
+  async function acceptBatch(items: BatchItem[], revision: number) {
+    if (mutating.current || !items.length || items.some((item) => replies[item.threadId]?.trim()))
+      throw { code: "sgUnavailable" }
+    await perform(async () => {
+      await send("reviewUpdate", { action: "acceptBatch", items }, { revision, threadId: items[0].threadId })
+    }, true)
+  }
   async function loadScript() {
     await perform(async () => {
       await loadLatest?.()
@@ -330,6 +355,9 @@ export function useReviews({
     importedThread,
     current,
     results,
+    items,
+    previewBatch,
+    acceptBatch,
     filter,
     search,
     refresh,

@@ -32802,6 +32802,116 @@
       "ja": "コメント（任意）",
       "ko": "댓글(선택 사항)"
     },
+    "sgBatchPassages": {
+      "en": "Passages",
+      "cs": "Pasáže",
+      "de": "Textstellen",
+      "es": "Pasajes",
+      "fr": "Passages",
+      "pt-BR": "Trechos",
+      "zh-CN": "段落",
+      "ja": "該当箇所",
+      "ko": "구절"
+    },
+    "sgBatchTitle": {
+      "en": "Review suggestions",
+      "cs": "Projít návrhy",
+      "de": "Vorschläge prüfen",
+      "es": "Revisar sugerencias",
+      "fr": "Examiner les suggestions",
+      "pt-BR": "Revisar sugestões",
+      "zh-CN": "审阅建议",
+      "ja": "提案を確認",
+      "ko": "제안 검토"
+    },
+    "sgBatchPreview": {
+      "en": "Preview selection",
+      "cs": "Náhled výběru",
+      "de": "Auswahl ansehen",
+      "es": "Vista previa",
+      "fr": "Aperçu de la sélection",
+      "pt-BR": "Prévia da seleção",
+      "zh-CN": "预览所选建议",
+      "ja": "選択内容をプレビュー",
+      "ko": "선택 항목 미리 보기"
+    },
+    "sgBatchAccept": {
+      "en": "Accept selection",
+      "cs": "Přijmout výběr",
+      "de": "Auswahl annehmen",
+      "es": "Aceptar selección",
+      "fr": "Accepter la sélection",
+      "pt-BR": "Aceitar seleção",
+      "zh-CN": "接受所选建议",
+      "ja": "選択した提案を承認",
+      "ko": "선택 항목 수락"
+    },
+    "sgBatchSafe": {
+      "en": "Select non-overlapping edits",
+      "cs": "Vybrat úpravy bez překryvu",
+      "de": "Überschneidungsfreie auswählen",
+      "es": "Elegir cambios sin solapamiento",
+      "fr": "Sélectionner les modifications sans conflit",
+      "pt-BR": "Selecionar edições sem sobreposição",
+      "zh-CN": "选择无重叠的修改",
+      "ja": "重複しない変更を選択",
+      "ko": "겹치지 않는 수정 선택"
+    },
+    "sgBatchAlternative": {
+      "en": "Overlapping edits",
+      "cs": "Překrývající se úpravy",
+      "de": "Überlappende Änderungen",
+      "es": "Cambios superpuestos",
+      "fr": "Modifications concurrentes",
+      "pt-BR": "Edições sobrepostas",
+      "zh-CN": "修改范围重叠",
+      "ja": "変更範囲が重複",
+      "ko": "겹치는 수정"
+    },
+    "sgBatchOverlap": {
+      "en": "These edits overlap. Choose one version of the same words.",
+      "cs": "Úpravy se překrývají. Vyberte jednu verzi stejné pasáže.",
+      "de": "Diese Änderungen überschneiden sich. Wählen Sie eine Fassung der Passage.",
+      "es": "Los cambios se superponen. Elige una versión del pasaje.",
+      "fr": "Ces modifications se chevauchent. Choisissez une seule version du passage.",
+      "pt-BR": "As edições se sobrepõem. Escolha uma versão do trecho.",
+      "zh-CN": "修改范围重叠。请为同一段文字选择一个版本。",
+      "ja": "変更範囲が重複しています。同じ箇所には一つの案を選んでください。",
+      "ko": "수정 범위가 겹칩니다. 같은 구절에는 한 가지 제안만 선택하세요."
+    },
+    "sgBatchDraft": {
+      "en": "Unsent reply",
+      "cs": "Neodeslaná odpověď",
+      "de": "Nicht gesendete Antwort",
+      "es": "Respuesta sin enviar",
+      "fr": "Réponse non envoyée",
+      "pt-BR": "Resposta não enviada",
+      "zh-CN": "回复尚未发送",
+      "ja": "未送信の返信",
+      "ko": "보내지 않은 답글"
+    },
+    "sgBatchLimit": {
+      "en": "Select up to 128 suggestions per revision.",
+      "cs": "Do jedné revize lze vybrat až 128 návrhů.",
+      "de": "Wählen Sie bis zu 128 Vorschläge pro Revision aus.",
+      "es": "Selecciona hasta 128 sugerencias por revisión.",
+      "fr": "Sélectionnez jusqu’à 128 suggestions par révision.",
+      "pt-BR": "Selecione até 128 sugestões por revisão.",
+      "zh-CN": "每个修订版本最多可选 128 条建议。",
+      "ja": "一度に選択できる提案は128件までです。",
+      "ko": "리비전당 제안 128개까지 선택할 수 있습니다."
+    },
+    "sgBatchHint": {
+      "en": "Accepting saves these edits in one revision. Undo restores the script and keeps the decisions on record.",
+      "cs": "Přijaté úpravy se uloží do jedné revize. Zpět obnoví scénář a ponechá záznam o rozhodnutích.",
+      "de": "Die Änderungen werden in einer Revision gespeichert. Rückgängig stellt das Skript wieder her und behält die Entscheidungen im Verlauf.",
+      "es": "Al aceptar se guardan todos los cambios en una revisión. Deshacer restaura el guion y conserva las decisiones.",
+      "fr": "Les modifications acceptées forment une seule révision. Annuler rétablit le scénario et conserve les décisions dans l’historique.",
+      "pt-BR": "Aceitar salva as edições em uma revisão. Desfazer restaura o roteiro e mantém as decisões registradas.",
+      "zh-CN": "接受后，所有修改将保存为一个修订版本。撤销可还原剧本，保留处理记录。",
+      "ja": "承認した変更は一つの改訂版に保存されます。元に戻しても承認の記録は残ります。",
+      "ko": "수락한 수정은 하나의 리비전에 저장됩니다. 실행을 취소하면 대본이 복원되고 결정 기록은 유지됩니다."
+    },
     "sgSend": {
       "en": "Send suggestion",
       "cs": "Odeslat návrh",

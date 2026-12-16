@@ -506,6 +506,7 @@
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
 !src/Suggestion.tsx
+!src/SuggestionBatch.tsx
 !src/SuggestionList.tsx
 !src/SuiteImport.tsx
 !src/TableOptions.tsx
@@ -763,6 +764,7 @@
 !src/storylineBoard.ts
 !src/storylines.css
 !src/style.css
+!src/suggestionBatch.css
 !src/suggestions.css
 !src/suiteImport.css
 !src/tabPages.ts

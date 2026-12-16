@@ -8,6 +8,8 @@ import {
   matchingNotes,
   defaultReviewFilter,
   reviewIndex,
+  combineSuggestions,
+  pendingPassages,
   anchorInput,
   quote,
   proposedText,
@@ -295,4 +297,75 @@ test("proposal search includes replacement text and combines suggestion scope wi
   assert.deepEqual(find("noteResolved", "tELEpHoTo", "all"), [4])
   assert.deepEqual(find("all", "fish", "edited"), [5])
   assert.deepEqual(find("all", "", "edited"), [5])
+})
+test("combined decisions keep individual selection offsets and carets through later moves", () => {
+  const { p, anchor, discussion } = fixture()
+  const edit = (id, start, end, text, revision = 8) => ({
+    ...discussion,
+    id,
+    resolved: true,
+    anchor: { ...anchor, start, end },
+    suggestion: { status: "accepted", revision, text },
+  })
+  const changes = [
+    edit(3, 10, 13, "two"),
+    edit(1, 0, 3, ""),
+    edit(2, 3, 9, "Take 🎬"),
+    edit(4, 3, 9, "Look", 10),
+  ]
+  p.scenes[1].blocks = [p.scenes[0].blocks.pop()]
+  p.scenes[1].blocks[0].text = "Take 🎬 two"
+  const rows = reviewIndex(p, changes)
+  assert.deepEqual(
+    rows.map(({ changed }) => changed),
+    [false, false, false, true],
+  )
+  assert.deepEqual(
+    rows.slice(0, 3).map(({ jump }) => [jump.sceneId, jump.start, jump.end]),
+    [
+      ["next", 8, 11],
+      ["next", 0, 0],
+      ["next", 0, 7],
+    ],
+  )
+  assert.equal(quote(changes[2].anchor), "Camera")
+  assert.equal(combineSuggestions(changes), undefined)
+  p.scenes[1].blocks[0].text = "Now take two"
+  assert.equal(reviewIndex(p, changes)[0].jump.start, 9)
+})
+
+test("selection distinguishes alternatives, adjacent ranges, stale proposals and choice IDs", () => {
+  const { p, anchor, discussion } = fixture()
+  const edit = (id, start, end, text) => ({
+    ...discussion,
+    id,
+    anchor: { ...anchor, start, end },
+    suggestion: { status: "pending", text },
+  })
+  const choice = {
+    ...edit(8, undefined, undefined, "Leave"),
+    anchor: snapshot(p, { kind: "choice", sceneId: "first", targetId: "b" }),
+  }
+  const missing = { ...edit(9, 0, 2, "Photo"), anchor: { ...anchor, targetId: "gone" } }
+  const stale = edit(7, 10, 13, "third")
+  stale.anchor.text = "Other"
+  const changes = [
+    choice,
+    missing,
+    edit(4, 10, 13, "two"),
+    edit(1, 0, 9, "Take"),
+    edit(3, 3, 9, "Scene"),
+    edit(2, 0, 2, "📸"),
+    stale,
+    discussion,
+  ]
+  const groups = pendingPassages(p, reviewIndex(p, changes))
+  assert.deepEqual(
+    groups.map((g) => g.key),
+    ["block:b", "choice:b", "block:gone"],
+  )
+  assert.deepEqual([...groups[0].alternatives].sort(), [1, 2, 3])
+  assert.equal(groups[0].rows.length, 5)
+  assert.equal(combineSuggestions([changes[2], changes[3]]).text, "Take two")
+  assert.equal(combineSuggestions([changes[4], changes[3]]), undefined)
 })

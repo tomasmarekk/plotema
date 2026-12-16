@@ -68,6 +68,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
+| `planPath` | `project`, `stops`, optional `avoid`, `ending` and `prefix` | Shortest playable continuation through ordered scenes and choices |
 | `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` | Last playable visit, first interruption and the choice menu at a visit |
 | `storyPacing` | `project`, optional `path` | Storyline coverage, per-scene measures and verified visit order |
 | `pacingCsv` | `project`, `storylineId`, optional `path` | Timing and coverage of one storyline for each visit, including gaps |
@@ -956,6 +957,28 @@ Every selected line must still match its original words and speaker, with no cha
 A successful batch creates one script revision. It preserves all other metadata, source and translated words, recorded wording, notes and session versions. The script contains only the resulting voice statuses. No private session or take IDs are attached.
 
 Plans allow 2,000 reads. Each plan, performer packet and session log has an independent 8 MiB compact JSON limit. Each read permits up to 128 takes. Actual wording allows 16,384 UTF-8 bytes. Notes and pickup reasons each allow 4,096 bytes. These fields allow tabs and line breaks. A project can hold 2,000 drafts and 2,000 issued sessions, each collection limited to 512 MiB of compact data before compression. See the [recording integration tests](tests/recording.rs) and [packet projection](src/packet.rs).
+
+## Planning a playable path
+
+`planPath` searches a validated working draft. It requires editing access and writes nothing. Supply up to 32 ordered `stops` and up to 32 exclusions in `avoid`. Each item identifies one existing scene or choice. Include at least one stop or set `ending` to true to require a scene with no outgoing choices. Locked choices alone do not make an ending.
+
+```json
+{
+  "stops": [{"scene":"gate"}, {"choice":"depart"}, {"scene":"train"}],
+  "avoid": [{"choice":"express"}],
+  "ending": true
+}
+```
+
+Include the project alongside those fields. By default, the first scene counts as an arrival. For a continuation pass `prefix: { route, scenes }` using the exact history through the selected visit as described under `scriptPath`. The prefix must still play. Its starting overrides, decisions and effects carry forward. Only new departures and arrivals count toward the stops and exclusions. A choice followed by its destination can satisfy two successive stops. Two consecutive occurrences of the same scene require two visits.
+
+The reply contains `outcome`, the number of discovered `states`, new choice IDs in `path` and zero-based visits in `steps` for the matched stops. Each step locates the arrival for a scene or the departure for a choice, counting the prefix. Append the new IDs to the original decisions for playback.
+
+- `found` gives a shortest solution by decision count. Ties follow choice order.
+- `unreachable` means no complete path meets these requirements.
+- `limit` is inconclusive. The search caps work at 50,000 states, 250,000 transitions, two million copied state entries and 100,000 decisions including the prefix.
+
+For either unsuccessful outcome, the reply includes a shortest example for the most leading stops matched before the search ended. An empty path can be a success at the entry point. Check the outcome before using it.
 
 ## Checking a script path
 

@@ -201,6 +201,11 @@ fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
     p["storylines"] = json!([{"id":"plot","title":"Plot","color":"#abcd12","summary":"","status":"draft","beats":[]}]);
     check_access("storyPacing", &p, json!({"project":p}));
     check_access("pacingCsv", &p, json!({"project":p,"storylineId":"plot"}));
+    check_access(
+        "planPath",
+        &p,
+        json!({"project":p, "stops":[{"choice":"retry"}]}),
+    );
     check_access("choicePaths", &p, json!({"project":p, "choiceId":"retry"}));
     check_access(
         "scriptPath",
@@ -437,4 +442,175 @@ fn path_details_do_not_grow_with_repeated_writes() {
     let out = db.call("scriptPath", req).unwrap();
     assert_eq!(out["menu"]["details"]["valueSteps"]["time"], 4);
     assert!(out.to_string().len() < 400);
+}
+
+fn plan(db: &mut Store, p: &Value, options: Value) -> Value {
+    let mut req = options;
+    req["project"] = p.clone();
+    let result = db.call("planPath", req.clone()).unwrap();
+    // Independently replay the suggestion using the writing inspector.
+    if result["states"] != 0 {
+        let mut replay = match req.get("prefix") {
+            Some(prefix) => prefix.clone(),
+            None => {
+                json!({"scenes":[p.get("startSceneId").unwrap_or(&p["scenes"][0]["id"])],"route":{"start":"","initial":[],"initialValues":{},"path":[]}})
+            }
+        };
+        let mut at = replay["scenes"].as_array().unwrap().last().unwrap().clone();
+        for choice in result["path"].as_array().unwrap() {
+            let src = p["scenes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["id"] == at)
+                .unwrap();
+            let c = src["choices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == *choice)
+                .unwrap();
+            at = c["target"].clone();
+            replay["scenes"].as_array_mut().unwrap().push(at.clone());
+            replay["route"]["path"]
+                .as_array_mut()
+                .unwrap()
+                .push(choice.clone());
+        }
+        replay["visit"] = json!(replay["route"]["path"].as_array().unwrap().len());
+        replay["project"] = p.clone();
+        let actual = db.call("scriptPath", replay.clone()).unwrap();
+        assert_eq!(actual["through"], replay["visit"]);
+        assert!(actual["stop"].is_null());
+    }
+    result
+}
+
+#[test]
+fn the_shortest_complete_plan_can_need_a_longer_first_leg() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project(vec![
+        scene("start", &[("express", "gate"), ("walk", "desk")]),
+        scene("desk", &[("buy", "gate")]),
+        scene("gate", &[("depart", "train")]),
+        scene("train", &[]),
+    ]);
+    p["scenes"][1]["choices"][0]["effect"] = json!("paid");
+    p["scenes"][2]["choices"][0]["condition"] = json!("paid");
+    let mut req = json!({"stops":[{"scene":"start"},{"scene":"gate"},{"choice":"depart"},{"scene":"train"}],"ending":true});
+    let r = plan(&mut db, &p, req.clone());
+    assert_eq!(r["outcome"], "found");
+    assert_eq!(r["path"], json!(["walk", "buy", "depart"]));
+    assert_eq!(r["steps"], json!([0, 2, 2, 3]));
+    for avoid in [json!({"scene":"desk"}), json!({"choice":"buy"})] {
+        req["avoid"] = json!([avoid]);
+        let partial = plan(&mut db, &p, req.clone());
+        assert_eq!(partial["outcome"], "unreachable");
+        assert_eq!(partial["path"], json!(["express"]));
+        assert_eq!(partial["steps"], json!([0, 1]));
+    }
+    assert_eq!(
+        plan(
+            &mut db,
+            &p,
+            json!({"stops":[],"avoid":[{"scene":"start"}],"ending":true})
+        )["states"],
+        0
+    );
+    assert_eq!(db.call("list", json!({})).unwrap(), json!([]));
+}
+
+#[test]
+fn separate_arrivals_and_departures_survive_loops_and_identical_destinations() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project(vec![
+        scene("hub", &[("wait", "hub"), ("ask", "hub"), ("leave", "end")]),
+        scene("end", &[]),
+    ]);
+    p["scenes"][0]["choices"][1]["once"] = json!(true);
+    p["scenes"][0]["choices"][2]["prior"] =
+        json!({"mode":"all","tests":[{"choice":"ask","taken":true}]});
+    let r = plan(
+        &mut db,
+        &p,
+        json!({"stops":[{"scene":"hub"},{"scene":"hub"},{"choice":"ask"},{"scene":"hub"}],"ending":true}),
+    );
+    assert_eq!(r["path"], json!(["wait", "ask", "leave"]));
+    assert_eq!(r["steps"], json!([0, 1, 1, 2]));
+    let r = plan(
+        &mut db,
+        &p,
+        json!({"stops":[{"choice":"ask"},{"choice":"ask"}]}),
+    );
+    assert_eq!(r["outcome"], "unreachable");
+    assert_eq!(r["steps"], json!([0]));
+    let r = plan(
+        &mut db,
+        &p,
+        json!({"stops":[],"ending":true,"avoid":[{"choice":"ask"}]}),
+    );
+    assert_eq!(r["outcome"], "unreachable");
+    let prefix = json!({"route":{"start":"","path":["ask"],"initial":[],"initialValues":{}},"scenes":["hub","hub"]});
+    let r = plan(
+        &mut db,
+        &p,
+        json!({"prefix":prefix,"stops":[{"scene":"hub"}],"avoid":[{"choice":"ask"}],"ending":true}),
+    );
+    assert_eq!(r["path"], json!(["wait", "leave"]));
+    assert_eq!(r["steps"], json!([2]));
+    assert_eq!(
+        plan(
+            &mut db,
+            &p,
+            json!({"prefix":prefix,"stops":[{"choice":"ask"}]})
+        )["outcome"],
+        "unreachable"
+    );
+}
+
+#[test]
+fn extending_a_custom_start_retains_overrides_and_rejects_stale_destinations() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(5);
+    p["startSceneId"] = json!("end");
+    p["scenes"][0]["choices"][1]["condition"] = json!("ticket");
+    let prefix = json!({"route":{"start":"hall","path":["tick"],"initial":["ticket"],"initialValues":{"time":2}},"scenes":["hall","hall"]});
+    let mut req = json!({"prefix":prefix,"stops":[{"choice":"board"}],"ending":true});
+    let r = plan(&mut db, &p, req.clone());
+    assert_eq!(r["path"], json!(["tick", "tick", "board"]));
+    assert_eq!(r["steps"], json!([3]));
+    req["prefix"]["scenes"][1] = json!("end");
+    for mut bad in [
+        req,
+        json!({"stops":[]}),
+        json!({"stops":[{"scene":"missing"}]}),
+        json!({"stops":[],"ending":true,"avoid":[{"choice":"missing"}]}),
+        json!({"stops":vec![json!({"scene":"end"});33]}),
+        json!({"stops":[{"choice":"board","scene":"end"}]}),
+    ] {
+        bad["project"] = p.clone();
+        assert_eq!(db.call("planPath", bad).unwrap_err().code(), "invalid");
+    }
+    assert_eq!(
+        plan(&mut db, &p, json!({"stops":[],"ending":true})),
+        json!({"outcome":"found","path":[],"states":1,"steps":[]})
+    );
+}
+
+#[test]
+fn a_budget_cutoff_is_not_proof_of_unreachability() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(60_000);
+    p["scenes"][0]["choices"][1]["logic"]["tests"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    let r = plan(
+        &mut db,
+        &p,
+        json!({"stops":[{"choice":"tick"},{"scene":"end"}]}),
+    );
+    assert_eq!(r["outcome"], "limit");
+    assert_eq!(r["steps"], json!([0]));
+    assert_eq!(r["path"], json!(["tick"]));
 }

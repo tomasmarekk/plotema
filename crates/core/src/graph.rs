@@ -3,6 +3,7 @@ pub(crate) mod choice_paths;
 pub(crate) mod continuity;
 mod guarded;
 pub(crate) mod knowledge;
+pub(crate) mod path_plan;
 pub(crate) mod regression;
 pub(crate) mod script_path;
 mod topics;
@@ -263,24 +264,35 @@ fn begin<'a>(
             .ok_or(Invalid("Unknown start"))?,
         None => graph.entry,
     };
-    let mut state = State::default();
-    for name in initial {
-        let Rule::Flag(id, true) = Rule::parse(name, &mut graph.names) else {
-            return Err(Invalid("Expected a positive initial flag name"));
-        };
-        state.flags.insert(id);
-    }
-    for (id, &value) in initial_values {
-        let variable = graph
-            .variables
-            .get(id.as_str())
-            .ok_or(Invalid("Unknown initial variable"))?;
-        if !variable.contains(value) {
-            return Err(Invalid("Invalid initial variable override"));
-        }
-        state.set(variable, value);
-    }
+    let state = graph.initial_state(initial, initial_values)?;
     Ok((graph, scene, state))
+}
+
+impl<'a> Graph<'a> {
+    fn initial_state(
+        &mut self,
+        initial: &'a [String],
+        initial_values: &BTreeMap<String, i32>,
+    ) -> Result<State<'a>> {
+        let mut state = State::default();
+        for name in initial {
+            let Rule::Flag(id, true) = Rule::parse(name, &mut self.names) else {
+                return Err(Invalid("Expected a positive initial flag name"));
+            };
+            state.flags.insert(id);
+        }
+        for (id, &value) in initial_values {
+            let variable = self
+                .variables
+                .get(id.as_str())
+                .ok_or(Invalid("Unknown initial variable"))?;
+            if !variable.contains(value) {
+                return Err(Invalid("Invalid initial variable override"));
+            }
+            state.set(variable, value);
+        }
+        Ok(state)
+    }
 }
 
 pub fn play(

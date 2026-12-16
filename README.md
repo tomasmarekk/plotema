@@ -335,6 +335,19 @@ Open **Scene cards** for a wall of scenes in script order. Select a card to edit
 - **Printable cards** produces an HTML sheet of cut-apart cards. Long synopses can increase the height of a card. Open the file in a browser to print it or save a PDF.
 - **Scene breakdown** produces a CSV in the selected order, with word counts, dialogue line counts and durations in milliseconds.
 
+## Planning writing targets
+
+Open **Tools → Writing targets** or select the approximate word count in the footer. The footer estimates the current scene as you type. Opening the report saves pending edits and counts the saved revision using Unicode word boundaries. These totals can differ from the live estimate, especially in scripts without spaces between words.
+
+For example, to keep a recording session under a word limit, choose **Spoken words**, select **New target**, enter a name and a maximum, then save. After rewriting a line, reopen the report. The marker on each bar shows the earlier count. Choose **Changes only** and **Largest increases** to find dialogue that grew. Select a scene to open it in the script.
+
+- **Part of script** can cover the entire draft, an outline group, a storyline or a single scene. The report skips omitted scenes. Each scene counts once, including mutually exclusive branches. A storyline includes whole scenes linked directly or through beats. A missing scope must be reassigned before editing the target.
+- **Words** and **Text characters** count script paragraphs, including action. Characters include spaces and count a combined character as one. **Dialogue lines** counts nonempty dialogue paragraphs. **Spoken words** measures those paragraphs, while **Choice words** measures the labels on outgoing choices separately.
+- Set a minimum, a maximum or both. Equal limits set an exact length. A deadline is optional. Select the days you write to see the amount to add or cut per remaining writing day, rounded up. Today and the deadline count when selected. The calendar uses your local date.
+- **Compare** lets you choose an earlier revision. A new target remembers that revision or starts from the current save. Changes include work by all contributors and scenes entering or leaving the selected scope. **Export matching scenes as CSV** includes all matching pages, with scene IDs, titles, counts and any comparison. It excludes paragraph text and personal schedules.
+
+Targets are personal to the workspace login by default. People using one desktop workspace or a shared password share that identity. **Share with project editors** lets collaborators open and copy a target. Only its author can change or delete it. Workspace backups include targets. They stay outside script history and portable project files.
+
 ## Comparing storyline pacing
 
 Open **Storylines → Pacing** to see how long a thread disappears and what fills the space. Pick a row, then choose a gap to inspect its first scene. For example, a short break in scene count might last several minutes if it includes one long conversation. Switch from **Scenes** to **Duration** to bring that break to the top.

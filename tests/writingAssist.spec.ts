@@ -63,6 +63,29 @@ async function caret(input: Locator, offset: number) {
     .toEqual([offset, offset])
 }
 
+test("continuing to type through automatic suggestions preserves every letter in the saved dialogue", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { save } = await prepare(page)
+  const input = line(page, 4)
+  await input.selectText()
+  await page.keyboard.type("Ma")
+  const option = popup(page).getByRole("option").filter({ hasText: "Mara Vale" })
+  await expect(option.first()).toBeVisible()
+  await input.press("r")
+  await expect(input).toHaveValue("Mar")
+  await expect(option.first()).toBeVisible()
+  await input.press("a")
+  await expect(input).toHaveValue("Mara")
+  await input.pressSequentially(", are you still there?", { delay: 150 })
+  const expected = "Mara, are you still there?"
+  await expect(input).toHaveValue(expected)
+  await caret(input, expected.length)
+  expect((await save()).blocks[4].text).toBe(expected)
+})
+
 test("complete a marked name before punctuation and undo only the insertion", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const { scene, save } = await prepare(page)

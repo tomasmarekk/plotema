@@ -273,7 +273,10 @@ export function useWritingAssist({
       },
       onPointerDownCapture: close,
       onKeyDownCapture: keys,
-      onInputCapture: typed,
+      // Batch suggestion changes with the field's onChange. Closing the
+      // list during capture can restore the old controlled value before
+      // the new text reaches the editor.
+      onInput: typed,
     },
     menu: (
       <Menu

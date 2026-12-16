@@ -128,6 +128,18 @@ You can also open a recorded path with the pencil and page icon in **Story tests
 
 The path is temporary. **Leave path** restores your previous script view. Opening a scene outside the path, opening a scene collection or leaving the project also closes it.
 
+### Checking continuity at a line
+
+In **The Last Signal**, choose **Play → Check the logbook → Continue → Keep the lamp burning**. Open **Edit path in script** and place the cursor on the first paragraph of **First Light**. Mara finds two coins in her coat. This path skipped the conversation about the bus fare.
+
+1. Choose **Knowledge at this line**. Select **Mara Vale** under **Whose knowledge**. **Known** and **Not known** filter facts by what she knows just before this paragraph. On dialogue, the speaker and listener shortcuts select those characters directly.
+2. Select **Compare → Differences only**. Mara has heard about the fare in **Script order**. On the **Current path** she has not, so the knowledge check fails. The two columns show why. Checking what one person knows still takes into account everyone involved in an exchange.
+3. Select the quotation from **A Familiar Voice** in the script order column to open it alongside the draft. The editor stays on visit four. Selecting a source on the current path instead takes you to the visit where that change happened.
+
+For a tracked object, choose **World at this line** to compare its state and checks in the same way. A different last change counts as a difference even when the resulting states agree. A different visit number for the same change alone does not.
+
+When a scene occurs more than once, use the arrows beside the visit number to inspect its other appearances. **Show in script** moves the editor to the selected visit. If an earlier decision breaks, the inspector explains where the path stops. You can still select **Script order** explicitly. Both columns read the same draft, so editing an event affects every visit to that paragraph.
+
 ### Comparing two paths
 
 In **Story tests**, check two test cases and select **Compare paths**. The first test you checked becomes A. In **The Last Signal**, record a path through **Answer the call → Continue → Ask Eli about the light**. For B, take **Check the logbook → Continue → Show Ida the page**. At **Footsteps Below**, one path has a radio call as evidence and the other has a logbook. The rows for those two choices explain why each is locked on the other path.
@@ -417,7 +429,7 @@ Open **Knowledge** or use **Ctrl+G** to find a fact. In a fresh copy of *The Las
 
 1. Choose **Playable paths** and select the check at **First Light**. **Conflicting path** shows a visit where Mara checked the logbook and missed the conversation.
 2. Choose **Supporting path**. The source of Mara's knowledge is the second line of **A Familiar Voice**. Select the quotation to edit the line, or choose **Replay this path** to visit the ending.
-3. In playback, **Inspect knowledge** shows who knows each fact before and after a selected paragraph on the current visit. Rewind or take another choice to compare routes. The same tool in the script toolbar uses script order.
+3. In playback, **Inspect knowledge** shows who knows each fact before and after a selected paragraph on the current visit. Select a character to see the last change that explains their knowledge. In the script toolbar the default is the active path when writing along one, or script order otherwise. [Compare the two readings](#checking-continuity-at-a-line) to catch a missed disclosure.
 4. Choose **Script order** in Knowledge to read all included scenes in order. This reading skips omitted scenes and ignores choices.
 
 ### Adding a disclosure
@@ -757,7 +769,7 @@ Before saving or printing, Plotema checks your access and the project revision a
 A passenger can board a train by two routes. At the gate the conductor takes a pass. Only the longer route visits the ticket office. To check this handoff, create a **Boarding pass** entry in **World**, then open **Tools → World continuity**.
 
 1. Choose **New track**. Name it **Custody**, add **At the office**, **With the passenger** and **Collected**, then set the initial state to **At the office**. A state can link to a character, location or another world entry and carry a reference image. Use a second track for an independent property such as wear.
-2. In the script, select the pickup paragraph and choose **World at this line**. Add an event that changes the state to **With the passenger**. At the gate, set **Expected state** to **With the passenger** and **Next state** to **Collected**. Events on the same paragraph run in the displayed order. A check alone leaves the state untouched. An explicit next state applies even when the check fails.
+2. In the script, select the pickup paragraph and choose **World at this line**. When writing along a path, the inspector opens on the active visit. Choose **Compare** to check how the object arrived here in script order. Add an event that changes the state to **With the passenger**. At the gate, set **Expected state** to **With the passenger** and **Next state** to **Collected**. Events on the same paragraph run in the displayed order. A check alone leaves the state untouched. An explicit next state applies even when the check fails.
 3. Compare **Script order** with **Playable paths**. Script order visits each included scene once. Playable paths start at the story entry, follow available choices and account for repeat visits. Select the gate event to compare a **Conflicting path** with a **Supporting path**. Open the last change to check the pickup in context, or use **Replay this path → Inspect world** to inspect states on that visit.
 4. To fix the story, add a pickup to the shortcut or change the scene so the pass is optional. Review **Needs attention** again. If a check stopped early, retry that track before drawing conclusions. A missing example on an incomplete check leaves that outcome unknown.
 

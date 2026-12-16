@@ -19,6 +19,7 @@ import {
 import type { Project } from "./model"
 import { SheetGrid } from "./SheetGrid"
 import { SheetResult } from "./SheetResult"
+import { useLargePaste } from "./useLargePaste"
 import "./sheetImport.css"
 
 type Props = { file?: File; close: () => void; save: (project: Project) => Promise<void> }
@@ -37,6 +38,11 @@ export default function SheetImport({ file, close, save }: Props) {
   const [review, check] = useState<Review>()
   const [busy, wait] = useState(false)
   const [error, warn] = useState("")
+  const writeTable = (value: string) => {
+    write(value)
+    warn("")
+  }
+  const pasteInput = useLargePaste(writeTable, limit, () => warn(t("siLimit")))
   const [discard, confirm] = useState<{ run: () => void }>()
   const lock = useRef(false)
   const valid = !!title.trim() && draft && legal(draft)
@@ -148,12 +154,13 @@ export default function SheetImport({ file, close, save }: Props) {
         ) : (
           <>
             <TextArea
+              ref={pasteInput}
               rows={8}
               spellCheck={false}
               aria-label={t("siPaste")}
               placeholder={"Scene\tSpeaker\tText"}
               value={paste}
-              onChange={(e) => write(e.target.value)}
+              onChange={(e) => writeTable(e.target.value)}
             />
             <Button
               type="button"

@@ -193,6 +193,47 @@ test("a bad text file has a recovery path without creating a project", async ({ 
   await expect(button(desk(page), "B2 · Text")).toHaveText("Repaired")
   expect(await api(page, "list")).toEqual([])
 })
+test("a large paste replaces the selection once and keeps the last row searchable", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "Import").click()
+  await button(modal(page), "Paste table").click()
+  const field = modal(page).getByRole("textbox")
+  await field.fill("Speaker\tText\nReplace\nBo\tLast line")
+  const data = Array.from({ length: 10000 }, (_, i) => "Jo\tLine " + i).join("\r\n")
+  const handled = await field.evaluate((el: HTMLTextAreaElement, data) => {
+    const start = el.value.indexOf("Replace")
+    el.focus()
+    el.setSelectionRange(start, start + 7)
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? data : "") },
+    })
+    return !el.dispatchEvent(event)
+  }, data)
+  expect(handled).toBe(true)
+  const result = "Speaker\tText\n" + data.replaceAll("\r\n", "\n") + "\nBo\tLast line"
+  expect(await field.inputValue()).toBe(result)
+  await field.press("Control+z")
+  await expect(field).toHaveValue("Speaker\tText\nReplace\nBo\tLast line")
+  expect(
+    await field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd)),
+  ).toBe("Replace")
+  await field.press("Control+Shift+z")
+  expect(await field.inputValue()).toBe(result)
+  await button(modal(page), "Map columns").click()
+  await page.setViewportSize({ width: 320, height: 780 })
+  const form = desk(page)
+  await form.locator(".si-search svg").click()
+  await page.keyboard.type("Line 9999")
+  await expect(button(form, "B10001 · Text")).toHaveText("Line 9999")
+  await form.getByLabel("Filter", { exact: true }).fill("Last line")
+  await expect(button(form, "B10002 · Text")).toHaveText("Last line")
+  expect(await api(page, "list")).toEqual([])
+})
+
 test("the filter keeps a usable input beside the magnifier and pagination across window sizes", async ({
   page,
   signIn,

@@ -51,6 +51,32 @@ async function insert(page: Page, p: Project) {
   return saved
 }
 
+test("a long insertion remains reversible and a rejected paste preserves the draft", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page)
+  const input = field(page)
+  await input.fill("Keep me.")
+  const paste = (text: string) =>
+    input.evaluate((el: HTMLTextAreaElement, data) => {
+      el.select()
+      return !el.dispatchEvent(
+        new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true }),
+      )
+    }, text)
+  const body = "Keeper: Can you hear me?\n".repeat(300)
+  expect(await paste(body)).toBe(true)
+  await expect(input).toHaveValue(body)
+  await input.press("Control+z")
+  await expect(input).toHaveValue("Keep me.")
+  expect(await paste("🌙".repeat(262145))).toBe(true)
+  await expect(editor(page).getByRole("alert")).toBeVisible()
+  await expect(input).toHaveValue("Keep me.")
+  expect(await get(page, p)).toEqual(p)
+})
+
 test("plain text matches aliases and applies corrected paragraphs without replacing the selected line", async ({
   page,
   signIn,

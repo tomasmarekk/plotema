@@ -6,6 +6,7 @@ import { failure, useT } from "./i18n"
 import { Icon, Picker, Popup } from "./ui"
 import { number, type Project } from "./model"
 import { Emphasized } from "./Emphasized"
+import { useLargePaste } from "./useLargePaste"
 import { MatchSpeaker, MatchList, CorrectParagraph, type EditTarget } from "./PasteCast"
 import { PlacementPanel, ScriptPreview } from "./PastePreview"
 import {
@@ -50,6 +51,11 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
   const [reading, review] = useState(false)
   const [busy, wait] = useState(false)
   const [error, warn] = useState<unknown>()
+  const writeSource = (text: string) => {
+    set((s) => ({ ...s, text }))
+    warn(undefined)
+  }
+  const pasteInput = useLargePaste(writeSource, sourceLimit, () => warn({ code: "psEncoding" }))
   const [match, editMatch] = useState<Speaker>()
   const [target, edit] = useState<EditTarget>()
   const [leave, confirm] = useState<() => void>()
@@ -219,13 +225,11 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
                   fullWidth
                   aria-label={t("psInput")}
                   value={source.text}
-                  onChange={(text) => {
-                    set((s) => ({ ...s, text }))
-                    warn(undefined)
-                  }}
+                  onChange={writeSource}
                   isReadOnly={busy}
                 >
                   <TextArea
+                    ref={pasteInput}
                     autoFocus
                     rows={12}
                     spellCheck={false}

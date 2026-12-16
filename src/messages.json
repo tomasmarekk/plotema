@@ -39743,6 +39743,17 @@
       "ja": "選択肢と値を絞り込む",
       "ko": "선택지와 값 필터링"
     },
+    "quitApp": {
+      "en": "Quit Plotema",
+      "cs": "Ukončit Plotemu",
+      "de": "Plotema beenden",
+      "es": "Salir de Plotema",
+      "fr": "Quitter Plotema",
+      "pt-BR": "Sair do Plotema",
+      "zh-CN": "退出 Plotema",
+      "ja": "Plotemaを終了",
+      "ko": "Plotema 종료"
+    },
     "rpBegin": {
       "en": "Write a path from here",
       "cs": "Psát cestu odsud",

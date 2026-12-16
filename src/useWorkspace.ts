@@ -31,6 +31,11 @@ export async function initialProject(): Promise<Project | null> {
   }
 }
 
+function finishCell() {
+  if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".production-grid"))
+    document.activeElement.blur()
+}
+
 // Only a single write may be outstanding. Edits made while waiting are rebased
 // on the acknowledged revision, never replaced with the older response body.
 export function useWorkspace(
@@ -257,12 +262,31 @@ export function useWorkspace(
     })()
     return pending.current
   }
+  const mounted = useRef(false)
+  const closing = useRef(false)
+  const quit = useCallback(
+    async function requestClose(confirmed = false) {
+      if (!desktop || !mounted.current || closing.current) return
+      closing.current = true
+      try {
+        finishCell()
+        const { getCurrentWindow } = await import("@tauri-apps/api/window")
+        // Recheck the latest revision after a confirmation dialog as well.
+        await flush()
+        if (!mounted.current) return
+        if (!confirmed && closeGate.current?.(() => void requestClose(true))) return
+        await getCurrentWindow().destroy()
+      } catch (e) {
+        setError(e)
+      } finally {
+        closing.current = false
+      }
+    },
+    [flush],
+  )
   useEffect(() => {
+    mounted.current = true
     localStorage.setItem("project", initial.id)
-    const finishCell = () => {
-      if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".production-grid"))
-        document.activeElement.blur()
-    }
     const protect = (e: BeforeUnloadEvent) => {
       finishCell()
       if (dirty.current) {
@@ -283,23 +307,18 @@ export function useWorkspace(
           const w = getCurrentWindow()
           return w.onCloseRequested(async (e) => {
             e.preventDefault()
-            finishCell()
-            try {
-              await flush()
-              if (!closeGate.current?.(() => void w.destroy())) await w.destroy()
-            } catch {
-              /* Leave unsaved work open. */
-            }
+            await quit()
           })
         })
       : null
     return () => {
+      mounted.current = false
       clearTimeout(timer.current)
       window.removeEventListener("beforeunload", protect)
       document.removeEventListener("visibilitychange", hide)
       void unlisten?.then((remove) => remove())
     }
-  }, [initial.id, flush])
+  }, [initial.id, flush, quit])
   return {
     project: view.project,
     change,
@@ -327,6 +346,7 @@ export function useWorkspace(
     canRedo: !!future.current.length,
     state,
     error,
+    quit,
     flush,
   }
 }

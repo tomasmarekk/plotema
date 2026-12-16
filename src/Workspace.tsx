@@ -10,6 +10,7 @@ import { useAlternateCounts } from "./useAlternateCounts"
 import { closeReference, emptyReferences, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import {
   HardDrive,
+  LogOut,
   ChartNoAxesColumn,
   Table2,
   SlidersHorizontal,
@@ -301,6 +302,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applyMerge,
     error,
     state,
+    quit,
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
   const passageFocus = useRef<FocusTarget | null>(null)
   const { scenes, id, title } = project
@@ -742,6 +744,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "edArchive":
       case "ptSave":
         afterSave(key)
+        break
+      case "quitApp":
+        void quit()
         break
       case "save":
         void flush().catch(() => {})
@@ -1264,6 +1269,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       if (!(e.ctrlKey || e.metaKey) || playing) return
       const k = e.key.toLowerCase()
       if (e.defaultPrevented) return
+      if (desktop && k === "q" && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        if (!e.repeat) void quit()
+        return
+      }
       if (page === "script" && k === "x" && e.altKey && !e.shiftKey && !e.getModifierState("AltGraph")) {
         e.preventDefault()
         doAction("cutTitle")
@@ -1435,6 +1445,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("export", <Download />),
         item("delivery", <PackageOpen />),
         item("settings", <Cog />),
+        ...(desktop ? [item("quitApp", <LogOut />)] : []),
       ],
     ],
     [
@@ -2752,6 +2763,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("replace"), "Ctrl / ⌘ + H"],
             [t("dock"), "Ctrl / ⌘ + J"],
             [t("save"), "Ctrl / ⌘ + S"],
+            ...(desktop ? [[t("quitApp"), "Ctrl / ⌘ + Q"]] : []),
             [t("current"), "Ctrl / ⌘ + Enter"],
             [t("undo"), "Ctrl / ⌘ + Z"],
             [t("redo"), "Ctrl / ⌘ + Shift + Z"],

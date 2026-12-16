@@ -58,6 +58,10 @@ async function desktop(page: Page, mode: "ready" | "damaged" | "copy" = "ready")
           unregisterCallback: () => {},
           async invoke(command: string, args: Record<string, unknown>) {
             if (command.startsWith("plugin:event|")) return 1
+            if (command === "plugin:window|destroy") {
+              sessionStorage.setItem("closed", String(Number(sessionStorage.getItem("closed")) + 1))
+              return
+            }
             if (command === "call") {
               if (mode === "damaged") throw { code: "storage" }
               const res = await fetch("/api/call", {
@@ -126,6 +130,7 @@ test("browser sessions cannot request a workspace snapshot", async ({ page, sign
   await button(page, "File").click()
   await expect(page.getByRole("menuitem", { name: "Projects", exact: true })).toBeVisible()
   await expect(menu(page)).toHaveCount(0)
+  await expect(page.getByRole("menuitem", { name: "Quit Plotema" })).toHaveCount(0)
   const response = await page.evaluate(async (username) => {
     const r = await fetch("/api/call", {
       method: "POST",
@@ -136,6 +141,54 @@ test("browser sessions cannot request a workspace snapshot", async ({ page, sign
   }, users.editor.username)
   expect([400, 403, 422]).toContain(response.status)
   expect(response.text).not.toContain("workspace.sqlite3")
+})
+
+test("desktop quit keeps a failed draft open and waits for the retry before closing once", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const line = page.locator(".manuscript .paragraph textarea").first()
+  await line.waitFor()
+  const shortcut = () =>
+    page.evaluate(() => {
+      const event = new KeyboardEvent("keydown", { key: "q", ctrlKey: true, cancelable: true, bubbles: true })
+      return !window.dispatchEvent(event)
+    })
+  expect(await shortcut()).toBe(false)
+  await desktop(page)
+  await line.waitFor()
+  const closed = () => page.evaluate(() => Number(sessionStorage.getItem("closed")))
+  const saving = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  let failing = true
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "save") return route.continue()
+    if (failing) return route.fulfill({ status: 500, json: { code: "storage" } })
+    saving.resolve()
+    await resume.promise
+    await route.continue()
+  })
+  const draft = "Three turns before the final bell."
+  await line.fill(draft)
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: "Quit Plotema" }).click()
+  await expect(page.locator(".problem[role=alert]")).toBeVisible()
+  expect(await closed()).toBe(0)
+  await expect(line).toHaveValue(draft)
+  failing = false
+  try {
+    expect(await shortcut()).toBe(true)
+    await saving.promise
+    await line.fill(draft + " One more turn.")
+    expect(await shortcut()).toBe(true)
+    expect(await closed()).toBe(0)
+  } finally {
+    resume.resolve()
+  }
+  await expect.poll(closed).toBe(1)
+  await page.reload()
+  await expect(line).toHaveValue(draft + " One more turn.")
 })
 
 test("manual backup honours cancellation and pins restoration to the last verified digest", async ({

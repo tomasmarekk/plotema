@@ -36,7 +36,7 @@ function wave() {
   wav.writeUInt32LE(16000, 40)
   return wav
 }
-async function fixture(page: Page, many = false, audio = false) {
+async function fixture(page: Page, many: boolean | "echoes" = false, audio = false) {
   page.setDefaultTimeout(7500)
   page.on("pageerror", (err) => {
     throw err
@@ -83,7 +83,7 @@ async function fixture(page: Page, many = false, audio = false) {
         id: "row" + i,
         kind: "dialogue",
         speaker: "l",
-        text: "Carriage" + i + " carriage" + i,
+        text: many === "echoes" ? "Carriage on track " + i : "Carriage" + i + " carriage" + i,
       })
   if (audio) {
     const wav = wave()
@@ -371,4 +371,151 @@ test("returning from the exchange reveals the active line in a compact pane", as
   await root.getByLabel("Revised line").fill("Change at platform four.")
   await button(root, "Review edits").click()
   await expect(root.locator(".vp-summary h3")).toBeInViewport()
+})
+
+test("nearby repeats link both voices and recheck drafts before a single save", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { before, read } = await fixture(page)
+  const root = await tools(page)
+  await button(root, "Nearby repeats").click()
+  const pairs = root.locator(".eh-results article")
+  await expect(pairs).toHaveCount(6)
+  const first = pairs.first()
+  await expect(first.locator("mark")).toHaveText(["Wait here", "Wait here"])
+  await first.locator(".eh-side").last().click()
+  await expect(root.locator(".vp-near")).toContainText("Lines by other speakers are read-only")
+  const edit = root.getByLabel("Revised line")
+  await expect(edit).toHaveCount(0)
+  const same = root.locator(".eh-kinds").getByRole("button", { name: /Same speaker/ })
+  await same.click()
+  await expect(pairs).toHaveCount(2)
+  await expect(first).toContainText("Lines between · 1")
+  await first.locator(".eh-side").first().click()
+  await expect(edit).toBeFocused()
+  await expect
+    .poll(() => edit.evaluate((e: HTMLTextAreaElement) => e.value.slice(e.selectionStart, e.selectionEnd)))
+    .toBe("Wait here")
+  await edit.fill("Stand by.")
+  await expect(root).toContainText("Recheck to include your latest edits")
+  await expect(first.locator("mark")).toHaveText(["Wait here", "Wait here"])
+  await expect(edit).toHaveValue("Stand by.")
+  await button(root, "Recheck").click()
+  await expect(pairs).toHaveCount(1)
+  await expect(first.locator("mark")).toHaveText(["the bell", "The bell"])
+  await expect(await read()).toEqual(before)
+  await choose(page, "Max lines between", "0")
+  await expect(root).toContainText("No nearby repeats")
+  await same.click()
+  await expect(pairs).toHaveCount(3)
+  await button(root, "Review edits").click()
+  await expect(root.locator(".vp-summary span b")).toHaveText(["1", "2", "1"])
+  await button(root, "Save dialogue pass").click()
+  await expect(root).toContainText("Dialogue pass saved")
+  const after = await read()
+  expect(after.revision).toBe(before.revision + 1)
+  expect(after.scenes[0].blocks[1]).toMatchObject({
+    text: "Stand by.",
+    meta: { voice: "pickup", translations: { fr: { status: "review" } } },
+  })
+  expect(after.scenes[0].blocks[2]).toEqual(before.scenes[0].blocks[2])
+})
+
+test("the return visit points to one editable source on a narrow screen", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { before, read } = await fixture(page)
+  const root = await tools(page)
+  await choose(page, "Scene order", "Two visits")
+  await page.setViewportSize({ width: 320, height: 742 })
+  await button(root, "Nearby repeats").click()
+  await choose(page, "Repeat type", "Same line revisited")
+  const pairs = root.locator(".eh-results article")
+  await expect(pairs).toHaveCount(2)
+  const first = pairs.first()
+  await expect(first).toContainText("Lines between · 3")
+  const versions = first.locator(".eh-side")
+  await expect(versions.first()).toContainText("Visit 1")
+  await expect(versions.last()).toContainText("Visit 2")
+  await expect(first.locator("mark")).toHaveText(["Wait here. Wait, here", "Wait here. Wait, here"])
+  await expect.poll(() => root.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  await versions.last().click()
+  await expect(root.locator(".eh-context")).toContainText("Both visits use one source line.")
+  const input = root.getByLabel("Revised line")
+  await input.fill("Hold the door.")
+  await button(root, "Recheck").click()
+  await expect(first.locator("mark")).toHaveText(["Hold the door", "Hold the door"])
+  await versions.first().click()
+  await expect(input).toHaveValue("Hold the door.")
+  await button(root, "Edited lines · 1").click()
+  await expect(root.locator(".vp-row")).toHaveCount(1)
+  await expect(root.locator(".vp-row")).toContainText("Hold the door.")
+  expect(await read()).toEqual(before)
+})
+
+test("a changed story test invalidates nearby matches and keeps the editor's drafts", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { before, read } = await fixture(page)
+  const root = await tools(page)
+  await choose(page, "Scene order", "Two visits")
+  await button(root, "Nearby repeats").click()
+  const row = root.locator(".eh-side").first()
+  await row.click()
+  await root.getByLabel("Revised line").fill("Can you hear that?")
+  const ref = { id: before.id, revision: before.revision }
+  const [test] = await request<{ testId: string; version: number }[]>(page, "storyTestList", ref)
+  await request(page, "storyTestUpdate", {
+    ...ref,
+    testId: test.testId,
+    version: test.version,
+    name: "Second pass",
+    notes: "",
+    recapture: false,
+  })
+  await button(root, "Recheck").click()
+  await expect(root.getByRole("alert")).toContainText(/newer revision/i)
+  await expect(row).toHaveCount(0)
+  await button(root, "Refresh presence").click()
+  await expect(root.locator(".vp-order")).toContainText("Second pass")
+  await expect(row).toBeVisible()
+  await button(root, "Edited lines · 1").click()
+  await expect(root.getByLabel("Revised line")).toHaveValue("Can you hear that?")
+  expect(await read()).toEqual(before)
+})
+
+test("paging through nearby repeats preserves both the checked phrases and the current edits", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { before, read } = await fixture(page, "echoes")
+  const root = await tools(page)
+  await button(root, "Nearby repeats").click()
+  await choose(page, "Minimum words", "3")
+  await root
+    .locator(".eh-kinds")
+    .getByRole("button", { name: /Same speaker/ })
+    .click()
+  const pairs = root.locator(".eh-results article")
+  await expect(pairs).toHaveCount(30)
+  await expect(root.locator(".eh-list .vp-bottom")).toContainText("1–30 / 59")
+  await button(root, "Next page of matches").click()
+  await expect(pairs).toHaveCount(29)
+  await expect(pairs.first().locator("mark")).toHaveText(["Carriage on track", "Carriage on track"])
+  const input = root.getByLabel("Revised line")
+  await expect(input).toHaveValue("Carriage on track 31")
+  await input.fill("Platform change.")
+  await button(root, "Previous page of matches").click()
+  await expect(input).toHaveValue("Carriage on track 1")
+  await button(root, "Next page of matches").click()
+  await expect(input).toHaveValue("Platform change.")
+  await expect(pairs.first()).toContainText("Carriage on track 31")
+  await button(root, "Recheck").click()
+  await expect(root.locator(".eh-list .vp-bottom")).toContainText("1–30 / 58")
+  await choose(page, "Minimum words", "Whole lines")
+  await expect(root).toContainText("No nearby repeats")
+  await button(root, "Edited lines · 1").click()
+  await expect(input).toHaveValue("Platform change.")
+  expect(await read()).toEqual(before)
 })

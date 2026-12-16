@@ -10,6 +10,8 @@ import {
 import { Button, Modal, Spinner, Tabs } from "@heroui/react"
 import {
   ArrowRight,
+  ArrowLeft,
+  Repeat2,
   Check,
   ChevronDown,
   CircleAlert,
@@ -32,6 +34,7 @@ import { CardSelect } from "./CardForms"
 import { Portrait } from "./CastPortrait"
 import { reasons } from "./storyTests"
 import { Icon, Menu, Popup } from "./ui"
+import { DialogueEchoes, initialEchoes } from "./DialogueEchoes"
 import { Phrases, usePatterns } from "./DialoguePatterns"
 import { PassLines, Exchange } from "./PassLines"
 import { PassReview } from "./PassReview"
@@ -139,6 +142,8 @@ export default function DialoguePass({
   const peer = cast.get(choice.peer)
   const [dialog, open] = useState<"scope" | "roles" | "voice">()
   const [range, limit] = useState(initialRange)
+  const [nearby, repeats] = useState(false)
+  const [options, configure] = useState(initialEchoes)
   const [pattern, setPattern] = useState(initialPattern)
   const [query, search] = useState("")
   const [selected, focus] = useState(lineId)
@@ -182,7 +187,7 @@ export default function DialoguePass({
         : undefined,
     [choice, source, person, scope, pattern],
   )
-  const { data: result, counts, hits, error: patternError } = usePatterns(request)
+  const { data: result, counts, hits, error: patternError } = usePatterns(nearby ? undefined : request)
   const matching = useMemo(() => visibleLines(lines, query, hits), [lines, query, hits])
   const rows = useMemo(
     () => (edited ? Array.from(drafts.values(), (d) => d.line) : matching),
@@ -387,6 +392,15 @@ export default function DialoguePass({
                       {t("vpVoice")}
                     </Button>
                   )}
+                  <Button
+                    className="eh-toggle"
+                    size="sm"
+                    variant={nearby ? "secondary" : "tertiary"}
+                    onPress={() => repeats(!nearby)}
+                  >
+                    {nearby ? <ArrowLeft /> : <Repeat2 />}
+                    <span className="ellipsis">{t(nearby ? "ehBack" : "ehTitle")}</span>
+                  </Button>
                   <span className="spacer" />
                   {controls}
                 </div>
@@ -419,81 +433,114 @@ export default function DialoguePass({
                     )}
                   </div>
                 )}
-                <Tabs
-                  className="vp-tabs"
-                  selectedKey={panel}
-                  onSelectionChange={(key) => switchTo(key as Panel)}
-                >
-                  <Tabs.ListContainer>
-                    <Tabs.List aria-label={t("vpTitle")}>
-                      {panels.map((id) => (
-                        <Tabs.Tab id={id} key={id}>
-                          <span className="ellipsis">{t(id)}</span>
-                          <Tabs.Indicator />
-                        </Tabs.Tab>
-                      ))}
-                    </Tabs.List>
-                  </Tabs.ListContainer>
-                </Tabs>
-                <div className="vp-work" data-panel={panel} inert={busy}>
-                  <Phrases
-                    pattern={pattern}
-                    change={changePattern}
-                    result={counts}
-                    error={patternError || error}
-                    speaker={person.name}
-                    peer={peer?.name ?? t("vpOthers")}
-                    select={(phrase) => {
-                      changePattern({ phrase, offset: pattern.offset })
-                      focus("")
-                      search("")
-                      switchTo("lines")
-                    }}
-                  />
-                  <PassLines
-                    rows={rows}
-                    mine={person.id}
-                    drafts={drafts}
-                    hits={hits}
-                    loading={
-                      !edited &&
-                      ((!data && !error) || (!!pattern.phrase && !result && !patternError && !error))
-                    }
-                    phrase={pattern.phrase}
-                    position={position}
-                    query={query}
-                    search={search}
-                    select={select}
-                    clear={() => changePattern({ offset: pattern.offset })}
-                    edited={edited}
-                    edits={() => only(!edited)}
-                  />
-                  {row ? (
-                    <Exchange
-                      row={row}
-                      mine={person.id === row.block.speaker}
+                {nearby ? (
+                  request ? (
+                    <DialogueEchoes
+                      key={JSON.stringify([choice, range, test?.testId, test?.version])}
+                      source={source}
+                      lines={lines.all}
+                      sceneIds={request.sceneIds}
+                      includeOmitted={range.omitted}
+                      mine={person.id}
+                      peer={choice.peer}
+                      listener={choice.listener}
+                      test={test}
+                      options={options}
+                      configure={configure}
                       cast={cast}
                       assets={assets}
                       drafts={drafts}
                       update={update}
-                      position={position}
-                      total={rows.length}
-                      next={(i) => select(rows[i], true)}
-                      go={() => exit(() => go(row.scene.id, row.block.id))}
+                      refresh={refresh}
+                      go={(line) => exit(() => go(line.scene.id, line.block.id))}
                     />
                   ) : (
-                    <section className="vp-exchange vp-pane">
-                      <p className="vp-message">{t("noResults")}</p>
-                    </section>
-                  )}
-                </div>
-                <div className="vp-footer">
+                    !error && (
+                      <div className="eh-empty">
+                        <Spinner size="sm" aria-label={t("loading")} />
+                      </div>
+                    )
+                  )
+                ) : (
+                  <>
+                    <Tabs
+                      className="vp-tabs"
+                      selectedKey={panel}
+                      onSelectionChange={(key) => switchTo(key as Panel)}
+                    >
+                      <Tabs.ListContainer>
+                        <Tabs.List aria-label={t("vpTitle")}>
+                          {panels.map((id) => (
+                            <Tabs.Tab id={id} key={id}>
+                              <span className="ellipsis">{t(id)}</span>
+                              <Tabs.Indicator />
+                            </Tabs.Tab>
+                          ))}
+                        </Tabs.List>
+                      </Tabs.ListContainer>
+                    </Tabs>
+                    <div className="vp-work" data-panel={panel} inert={busy}>
+                      <Phrases
+                        pattern={pattern}
+                        change={changePattern}
+                        result={counts}
+                        error={patternError || error}
+                        speaker={person.name}
+                        peer={peer?.name ?? t("vpOthers")}
+                        select={(phrase) => {
+                          changePattern({ phrase, offset: pattern.offset })
+                          focus("")
+                          search("")
+                          switchTo("lines")
+                        }}
+                      />
+                      <PassLines
+                        rows={rows}
+                        mine={person.id}
+                        drafts={drafts}
+                        hits={hits}
+                        loading={
+                          !edited &&
+                          ((!data && !error) || (!!pattern.phrase && !result && !patternError && !error))
+                        }
+                        phrase={pattern.phrase}
+                        position={position}
+                        query={query}
+                        search={search}
+                        select={select}
+                        clear={() => changePattern({ offset: pattern.offset })}
+                        edited={edited}
+                        edits={() => only(!edited)}
+                      />
+                      {row ? (
+                        <Exchange
+                          row={row}
+                          mine={person.id === row.block.speaker}
+                          cast={cast}
+                          assets={assets}
+                          drafts={drafts}
+                          update={update}
+                          position={position}
+                          total={rows.length}
+                          next={(i) => select(rows[i], true)}
+                          go={() => exit(() => go(row.scene.id, row.block.id))}
+                        />
+                      ) : (
+                        <section className="vp-exchange vp-pane">
+                          <p className="vp-message">{t("noResults")}</p>
+                        </section>
+                      )}
+                    </div>
+                  </>
+                )}
+                <div className={nearby && !dirty ? "vp-footer eh-inactive" : "vp-footer"}>
                   {dirty ? (
                     <>
                       <Button
                         variant="secondary"
                         size="sm"
                         onPress={() => {
+                          repeats(false)
                           only(true)
                           switchTo("lines")
                         }}
@@ -501,7 +548,7 @@ export default function DialoguePass({
                         <Check />
                         {t("vpChanges")} · {drafts.size}
                       </Button>
-                      {!allVisible && <small className="vp-hidden">{t("vpAttention")}</small>}
+                      {!nearby && !allVisible && <small className="vp-hidden">{t("vpAttention")}</small>}
                       <Icon
                         label={t("vpDrafts")}
                         disabled={busy}
@@ -533,7 +580,7 @@ export default function DialoguePass({
                       </Icon>
                     </>
                   ) : (
-                    <small>{t("vpHint")}</small>
+                    <small>{t(nearby ? (test ? "ehHelp" : "ehRoute") : "vpHint")}</small>
                   )}
                   {busy && <Spinner size="sm" aria-label={t("loading")} />}
                   <Button

@@ -52,7 +52,7 @@ export function LineHeading({ row }: { row: PassLine }) {
     </div>
   )
 }
-function Snippet({ text, ranges }: { text: string; ranges: RangePair[] }) {
+export function Snippet({ text, ranges }: { text: string; ranges: RangePair[] }) {
   const { leading, parts, trailing } = excerpt(text, ranges)
   return (
     <span className="vp-snippet" dir="auto">
@@ -220,6 +220,8 @@ function OriginalWave({ clip }: { clip: Asset }) {
 }
 
 type ContextProps = {
+  pairs?: boolean
+  selection?: { id: string; text: string; range: RangePair }
   row: PassLine
   position: number
   total: number
@@ -233,6 +235,8 @@ type ContextProps = {
 }
 
 export function Exchange({
+  pairs,
+  selection,
   row,
   position,
   total,
@@ -268,6 +272,17 @@ export function Exchange({
     observer.observe(view)
     return () => observer.disconnect()
   }, [block.id, radius])
+  useLayoutEffect(() => {
+    const input = element.current
+    if (!input || !selection || selection.id !== block.id) return
+    input.focus()
+    // Textareas collapse CRLF to one code unit. Never apply old offsets to
+    // a line the writer has changed since the last check.
+    const normal = (text: string) => text.replace(/\r\n?/g, "\n")
+    if (normal(selection.text) !== input.value) return
+    const offset = (n: number) => normal(selection.text.slice(0, n)).length
+    input.setSelectionRange(offset(selection.range[0]), offset(selection.range[1]))
+  }, [selection, block.id])
   const meta = block.meta
   const recipient = meta?.listener && cast.get(meta.listener)?.name
   const changed = drafts.get(block.id)
@@ -287,10 +302,18 @@ export function Exchange({
         <small>
           {position + 1} / {total}
         </small>
-        <Icon label={t("vpPrevious")} disabled={position < 1} run={() => next(position - 1)}>
+        <Icon
+          label={t(pairs ? "findPrev" : "vpPrevious")}
+          disabled={position < 1}
+          run={() => next(position - 1)}
+        >
           <ArrowUp />
         </Icon>
-        <Icon label={t("vpNext")} disabled={position + 1 >= total} run={() => next(position + 1)}>
+        <Icon
+          label={t(pairs ? "findNext" : "vpNext")}
+          disabled={position + 1 >= total}
+          run={() => next(position + 1)}
+        >
           <ArrowDown />
         </Icon>
         <Icon label={t("noteGo")} run={go}>

@@ -412,6 +412,7 @@
 !src/CutInsert.tsx
 !src/Cuts.tsx
 !src/Delivery.tsx
+!src/DialogueEchoes.tsx
 !src/DialoguePass.tsx
 !src/DialoguePatterns.tsx
 !src/DialogueViews.tsx
@@ -666,6 +667,7 @@
 !src/delivery.css
 !src/deliveryModel.ts
 !src/dialogs.tsx
+!src/dialogue-echoes.css
 !src/dialogue-pass.css
 !src/dialoguePassModel.ts
 !src/dialogueView.ts

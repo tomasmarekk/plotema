@@ -856,6 +856,110 @@ fn origin_distinguishes_loop_visits_and_skips_omitted_scenes_in_script_order() {
 }
 
 #[test]
+fn character_snapshot_projects_holders_but_evaluates_every_participant() {
+    let mut p = sample();
+    p["facts"].as_array_mut().unwrap().extend([
+        json!({"id":"news","title":"News","notes":"","initial":["b","c"],"events":[
+            {"id":"lost","kind":"forget","characterId":"b","blockId":"read"},
+            {"id":"lost-again","kind":"forget","characterId":"b","blockId":"talk"},
+            {"id":"heard","kind":"tell","characterId":"c","recipientId":"b","blockId":"end"}
+        ]}),
+        json!({"id":"other","title":"Other","notes":"","initial":["a"],"events":[]}),
+    ]);
+    let mut db = Store::open(":memory:").unwrap();
+    let input = |line: &str, path: &[&str]| {
+        json!({
+            "project": p, "mode":"paths","path":path,"blockId":line,"characterId":"b"
+        })
+    };
+    let through = ["look", "out"];
+    let result = db.call("knowledgeAt", input("talk", &through)).unwrap();
+    let lock = &result["rows"][0];
+    assert_eq!(lock["before"], json!([]));
+    assert_eq!(lock["after"], json!(["b"]));
+    assert!(lock.get("origin").is_none());
+    assert_eq!(lock["events"][0]["passed"], true);
+    let at_end = db.call("knowledgeAt", input("end", &through)).unwrap();
+    let rows = at_end["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["origin"], json!({"eventId":"tell","step":2}));
+    assert_eq!(rows[0]["before"], json!(["b"]));
+    assert_eq!(rows[0]["events"][0]["passed"], false);
+    assert_eq!(rows[1]["origin"], json!({"eventId":"lost","step":1}));
+    assert_eq!(rows[1]["before"], json!([]));
+    assert_eq!(rows[1]["after"], json!(["b"]));
+    assert_eq!(rows[2]["after"], json!([]));
+    assert!(rows[2].get("origin").is_none());
+    let skip = db.call("knowledgeAt", input("end", &["direct"])).unwrap();
+    assert!(skip["rows"][0].get("origin").is_none());
+    assert_eq!(skip["rows"][0]["before"], json!([]));
+    assert_eq!(
+        skip["rows"][1]["origin"],
+        json!({"eventId":"lost-again","step":1})
+    );
+}
+
+#[test]
+fn a_persons_source_stops_before_this_visit_and_tracks_real_changes_only() {
+    let mut p = sample();
+    p["scenes"][2] = scene("exit", &["talk", "end"], &[("again", "exit")]);
+    let mut db = Store::open(":memory:").unwrap();
+    let read = |p: &Value| {
+        json!({
+            "project":p, "mode":"paths","path":["look","out","again","again"],
+            "factId":"lock","characterId":"b","blockId":"talk"
+        })
+    };
+    let result = db.call("knowledgeAt", read(&p)).unwrap();
+    assert_eq!(
+        result["rows"][0]["origin"],
+        json!({"eventId":"tell","step":2})
+    );
+    p["facts"][0]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"lose","kind":"forget","blockId":"end","characterId":"b"}));
+    let result = db.call("knowledgeAt", read(&p)).unwrap();
+    assert_eq!(
+        result["rows"][0]["origin"],
+        json!({"eventId":"lose","step":3})
+    );
+    assert_eq!(result["rows"][0]["before"], json!([]));
+    assert_eq!(result["rows"][0]["after"], json!(["b"]));
+    p["scenes"][1]["productionNumber"] = json!("2");
+    p["scenes"][1]["omitted"] = json!(true);
+    let outline = db
+        .call(
+            "knowledgeAt",
+            json!({
+                "project":p, "mode":"outline","blockId":"end","characterId":"b"
+            }),
+        )
+        .unwrap();
+    assert_eq!(outline["rows"][0]["before"], json!([]));
+    assert!(outline["rows"][0].get("origin").is_none());
+    assert_eq!(db.call("knowledgeAt", read(&p)).unwrap(), result);
+}
+
+#[test]
+fn reject_unknown_people_and_ambiguous_provenance_requests() {
+    for person in ["", "missing"] {
+        invalid(
+            "knowledgeAt",
+            json!({
+                "project":sample(),"blockId":"talk","mode":"outline","characterId":person
+            }),
+        );
+    }
+    invalid(
+        "knowledgeAt",
+        json!({
+            "project":sample(),"blockId":"talk","mode":"outline","characterId":"b","factId":"lock","eventId":"tell"
+        }),
+    );
+}
+
+#[test]
 fn origin_requires_a_specific_fact_and_an_event_on_the_selected_paragraph() {
     let mut p = sample();
     p["facts"].as_array_mut().unwrap().push(json!({

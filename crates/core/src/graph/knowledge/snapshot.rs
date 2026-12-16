@@ -19,6 +19,7 @@ pub(crate) struct Request {
     block_id: String,
     fact_id: Option<String>,
     event_id: Option<String>,
+    character_id: Option<String>,
     #[serde(default)]
     path: Vec<String>,
     start: Option<String>,
@@ -38,23 +39,23 @@ impl<'a> Plan<'a> {
     }
 }
 
-// Only the selected subject needs provenance. Watch earlier visits in full,
-// then stop tracking immediately before this event on the final visit.
+// A character can have a different bit position in every fact. Track only
+// the last real transition for that person, including losing the fact.
+#[derive(Clone, Default)]
 struct Trace {
     subject: u128,
-    target: usize,
     last: Option<(usize, usize)>,
 }
 
-fn apply(action: &Action, mask: &mut u128, step: usize, trace: &mut Option<Trace>) -> bool {
-    let before = *mask;
-    let passed = action.apply(mask);
-    if let Some(trace) = trace
-        && (before ^ *mask) & trace.subject != 0
-    {
-        trace.last = Some((action.index, step));
+impl Trace {
+    fn apply(&mut self, action: &Action, mask: &mut u128, step: usize) -> bool {
+        let before = *mask;
+        let passed = action.apply(mask);
+        if (before ^ *mask) & self.subject != 0 {
+            self.last = Some((action.index, step));
+        }
+        passed
     }
-    passed
 }
 
 pub(crate) fn at(request: Request) -> Result<Value> {
@@ -78,7 +79,23 @@ pub(crate) fn at(request: Request) -> Result<Value> {
         .iter()
         .map(|f| Plan::new(f, &places, project, request.mode))
         .collect();
-    let mut trace = if let Some(id) = &request.event_id {
+    let mut traces = vec![Trace::default(); plans.len()];
+    let stop = if let Some(person) = request.character_id.as_deref() {
+        if request.event_id.is_some() {
+            return Err(Invalid(
+                "Select a character or an event for knowledge tracing",
+            ));
+        }
+        if !project.characters.iter().any(|c| c.id == person) {
+            return Err(Invalid("Unknown character for knowledge tracing"));
+        }
+        for (plan, trace) in plans.iter().zip(&mut traces) {
+            if let Ok(bit) = plan.cast.binary_search(&person) {
+                trace.subject = 1u128 << bit;
+            }
+        }
+        None
+    } else if let Some(id) = &request.event_id {
         if request.fact_id.is_none() {
             return Err(Invalid("A knowledge event requires a selected fact"));
         }
@@ -87,11 +104,8 @@ pub(crate) fn at(request: Request) -> Result<Value> {
             .iter()
             .find(|a| a.scene == scene && a.block == block && facts[0].events[a.index].id == *id)
             .ok_or(Invalid("Unknown event for this fact and paragraph"))?;
-        Some(Trace {
-            subject: target.actor,
-            target: target.index,
-            last: None,
-        })
+        traces[0].subject = target.actor;
+        Some(target.index)
     } else {
         None
     };
@@ -113,30 +127,38 @@ pub(crate) fn at(request: Request) -> Result<Value> {
             .checked_sub(actions.len())
             .ok_or(Invalid("Knowledge replay exceeds the event limit"))?;
         for &(i, action) in actions {
-            apply(action, &mut masks[i], visit, &mut trace);
+            traces[i].apply(action, &mut masks[i], visit);
         }
     }
     let mut rows = Vec::new();
     let mut bytes = 16;
     for (i, plan) in plans.iter().enumerate() {
+        let trace = &mut traces[i];
         let mut current = plan.actions.iter().filter(|a| a.scene == scene).peekable();
         while let Some(action) = current.next_if(|a| a.block < block) {
-            apply(action, &mut masks[i], step, &mut trace);
+            trace.apply(action, &mut masks[i], step);
         }
-        let before = plan.holders(masks[i]);
+        // A character view projects the holders onto one person, but the
+        // full cast still participates in every disclosure and assertion.
+        let visible = if request.character_id.is_some() {
+            trace.subject
+        } else {
+            u128::MAX
+        };
+        let before = plan.holders(masks[i] & visible);
         let mut events = Vec::new();
         for action in current.take_while(|a| a.block == block) {
-            if let Some(trace) = &mut trace
-                && action.index == trace.target
-            {
+            // A character's source is read before this paragraph. An
+            // event's source includes earlier operations on this line.
+            if stop.is_none() || stop == Some(action.index) {
                 trace.subject = 0;
             }
-            let passed = apply(action, &mut masks[i], step, &mut trace);
+            let passed = trace.apply(action, &mut masks[i], step);
             events.push(json!({"eventId":facts[i].events[action.index].id,"passed":passed}));
         }
-        let after = plan.holders(masks[i]);
+        let after = plan.holders(masks[i] & visible);
         let mut row = json!({"factId":facts[i].id,"before":before,"after":after,"events":events});
-        if let Some((index, visit)) = trace.as_ref().and_then(|t| t.last) {
+        if let Some((index, visit)) = trace.last {
             row["origin"] = json!({"eventId":facts[i].events[index].id,"step":visit});
         }
         bytes += 1 + serde_json::to_vec(&row)

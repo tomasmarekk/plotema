@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ComponentProps } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
-import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy, Table2 } from "lucide-react"
+import { Archive, ArchiveRestore, Folder, Plus, Upload, ChevronLeft, Copy, Table2, Waypoints } from "lucide-react"
 import { importBundle } from "./media"
 import { call } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
@@ -9,6 +9,7 @@ import { failure, useT } from "./i18n"
 import { asCopy, type Project, type Summary } from "./model"
 import { Icon, Popup } from "./ui"
 
+const TwineImport = lazy(() => import("./TwineImport"))
 const SheetImport = lazy(() => import("./SheetImport"))
 const Creator = lazy(() => import("./NewProject"))
 export function NewProject(props: ComponentProps<typeof Creator>) {
@@ -189,8 +190,11 @@ export function ImportProject({
   const [file, setFile] = useState<File>()
   const [sheet, show] = useState(false)
   const [paste, setPaste] = useState(false)
+  const [twine, openTwine] = useState(false)
+  const story = !!file && /\.(tw|twee|html|htm)$/i.test(file.name)
   const table = !!file && /\.(xlsx|csv|tsv)$/i.test(file.name)
-  if (sheet || paste)
+  if (sheet || paste || twine) {
+    const Wizard = twine ? TwineImport : SheetImport
     return (
       <Suspense
         fallback={
@@ -199,10 +203,11 @@ export function ImportProject({
           </div>
         }
       >
-        <SheetImport
+        <Wizard
           file={paste ? undefined : file}
           save={save}
           close={() => {
+            openTwine(false)
             show(false)
             setFile(undefined)
             setPaste(false)
@@ -210,14 +215,16 @@ export function ImportProject({
         />
       </Suspense>
     )
+  }
   return (
     <Popup
       title={t("import")}
-      button={t(table ? "continue" : "import")}
+      button={t(table || story ? "continue" : "import")}
       disabled={!file}
       close={close}
       submit={async () => {
         if (!file) return
+        if (story) return openTwine(true)
         if (table) return show(true)
         const format = file.name.split(".").pop()?.toLowerCase()
         if (format === "plotema") return save(await importBundle(file))
@@ -235,15 +242,27 @@ export function ImportProject({
       <p>{t("importHint")}</p>
       <small>.plotema · {t("projectBundle")}</small>
       <small>.xlsx · .csv · .tsv — {t("siImport")}</small>
+      <small>.twee · .tw · .html · .htm — {t("twImport")}</small>
       <Input
         type="file"
-        accept=".plotema,.json,.fountain,.fdx,.xlsx,.csv,.tsv"
+        accept=".plotema,.json,.fountain,.fdx,.xlsx,.csv,.tsv,.twee,.tw,.html,.htm"
         aria-label={t("chooseFile")}
         onChange={(e) => setFile(e.target.files?.[0])}
       />
       <Button type="button" variant="secondary" onPress={() => setPaste(true)}>
         <Table2 />
         {t("siPaste")}
+      </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        onPress={() => {
+          setPaste(true)
+          openTwine(true)
+        }}
+      >
+        <Waypoints />
+        {t("twPaste")}
       </Button>
     </Popup>
   )

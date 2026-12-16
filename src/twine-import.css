@@ -1,0 +1,418 @@
+.tw-desk.modal__dialog {
+  --tw-ink: color-mix(in srgb, var(--accent-line) 78%, var(--foreground));
+  --tw-tint: color-mix(in srgb, var(--accent-line) 12%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  background: var(--background);
+  color: var(--foreground);
+  overflow: hidden;
+  font: 400 13px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.tw-desk small,
+.tw-top span,
+.tw-metrics,
+.tw-pair small {
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.tw-desk strong,
+.tw-desk b {
+  font-weight: 630;
+}
+.tw-desk .tw-amber {
+  color: color-mix(in srgb, #cf851f 75%, var(--foreground));
+}
+.tw-desk .button,
+.tw-desk .label,
+.tw-desk .input {
+  font-size: 12.5px;
+}
+.tw-desk .button {
+  min-width: 0;
+  gap: 7px;
+}
+.tw-desk svg {
+  flex: none;
+}
+.tw-top,
+.tw-nav,
+.tw-section,
+.tw-link,
+.tw-bulk,
+.tw-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tw-top {
+  padding: 10px 15px;
+  flex: none;
+  border-bottom: var(--hair);
+  background: var(--rail);
+}
+.tw-top strong {
+  font-size: 14px;
+}
+.tw-top .button,
+.tw-link .tool {
+  flex: none;
+}
+.tw-top > .button:last-child {
+  margin-left: auto;
+}
+.tw-top > span {
+  margin-inline-start: 6px;
+}
+.tw-top > svg,
+.tw-index .tw-item[aria-current] small {
+  color: var(--tw-ink);
+}
+.tw-nav {
+  display: none;
+}
+.tw-columns {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: clamp(236px, 21vw, 330px) minmax(0, 1fr) clamp(268px, 23vw, 360px);
+  grid-template-rows: minmax(0, 1fr);
+}
+.tw-columns > aside {
+  background: var(--rail);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tw-index {
+  border-right: var(--hair);
+  padding: 20px 12px 0;
+  gap: 11px;
+}
+.tw-index > .tw-section {
+  padding: 0 6px;
+}
+.tw-index > .tw-issue {
+  width: 100%;
+  flex: none;
+  justify-content: flex-start;
+}
+.tw-issue small {
+  margin-left: auto;
+}
+.tw-filter {
+  height: 33px;
+  min-width: 0;
+  cursor: text;
+  background: var(--default);
+  border-radius: var(--radius);
+  padding: 0 10px;
+  flex: none;
+  gap: 7px;
+  color: var(--secondary-text);
+}
+.tw-filter svg {
+  flex: none;
+}
+.tw-filter .input {
+  min-width: 0;
+  width: 100%;
+  flex: 1;
+  height: 100%;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 1px;
+  font-size: 13px;
+  color: var(--foreground);
+}
+.tw-filter:focus-within {
+  outline: 2px solid var(--accent-line);
+}
+.tw-pages {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  padding: 5px 1px 20px;
+  border-top: var(--hair);
+}
+.tw-index .tw-item {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0 10px;
+  height: 36px;
+  gap: 9px;
+}
+.tw-item small:first-child {
+  width: 22px;
+  text-align: center;
+  display: grid;
+  place-items: center;
+}
+.tw-item span {
+  flex: 1;
+  text-align: start;
+}
+.tw-item[aria-current] {
+  background: var(--tw-tint);
+  color: var(--tw-ink);
+}
+.tw-pages .play-pages,
+.tw-missing .play-pages {
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  font-size: 11px;
+}
+.tw-preview {
+  overflow: auto;
+  min-width: 0;
+}
+.tw-page {
+  max-width: 760px;
+  margin: auto;
+  padding: clamp(20px, 4.8vw, 86px);
+  padding-top: clamp(20px, 3vw, 54px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.tw-section {
+  justify-content: space-between;
+}
+.tw-page > .tw-section small {
+  font-weight: 600;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.tw-page h2 {
+  font-size: clamp(23px, 2vw, 30px);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.18;
+}
+.tw-desk .tw-page,
+.tw-break,
+.tw-pair .label,
+.tw-summary {
+  overflow-wrap: anywhere;
+}
+.tw-tags,
+.tw-incoming {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tw-tags {
+  margin-top: -5px;
+}
+.tw-tags span {
+  padding: 2px 8px;
+  background: var(--tw-tint);
+  color: var(--tw-ink);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.tw-script,
+.tw-page pre {
+  white-space: pre-wrap;
+  font:
+    16px/1.6 "Courier Prime",
+    monospace;
+}
+.tw-script {
+  padding: 20px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border-top: var(--hair);
+}
+.tw-script:empty {
+  display: none;
+}
+.tw-speech {
+  width: min(100%, 370px);
+  margin: 8px auto;
+}
+.tw-speech b {
+  display: block;
+  text-align: center;
+  text-transform: uppercase;
+}
+.tw-links {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.tw-links strong {
+  margin-bottom: 4px;
+}
+.tw-link {
+  gap: 5px;
+}
+.tw-link .tw-choice {
+  border-radius: var(--radius);
+  height: auto;
+  min-height: 44px;
+  justify-content: space-between;
+  flex: 1;
+  white-space: normal;
+  gap: 10px;
+  text-align: start;
+  padding: 10px 14px;
+}
+.tw-choice > span {
+  flex: 1;
+  font-size: 13px;
+}
+.tw-choice > small {
+  max-width: 43%;
+}
+.tw-incoming {
+  border-top: var(--hair);
+  padding-top: 14px;
+  margin-top: 8px;
+}
+.tw-incoming .button {
+  max-width: 100%;
+  color: var(--tw-ink);
+}
+.tw-settings {
+  padding: 20px;
+  border-left: var(--hair);
+  gap: 15px;
+  overflow: auto;
+}
+.tw-settings > * {
+  flex: none;
+  min-width: 0;
+}
+.tw-settings .checkbox,
+.tw-pair .checkbox {
+  min-width: 0;
+  max-width: 100%;
+}
+.tw-settings .label,
+.tw-pair .label {
+  white-space: normal;
+}
+.tw-maps,
+.tw-missing,
+.tw-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: var(--hair);
+  padding-top: 17px;
+}
+.tw-maps .button,
+.tw-missing .button {
+  border-radius: var(--radius);
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 10px;
+}
+.tw-missing .button:last-child:not(:has(small)) {
+  justify-content: center;
+}
+.tw-maps .button small,
+.tw-missing .button small {
+  margin-left: auto;
+}
+.tw-metrics b {
+  color: var(--foreground);
+}
+.tw-bulk {
+  flex-wrap: wrap;
+}
+.tw-bulk .tw-filter {
+  flex: 1 1 150px;
+}
+.tw-names {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.tw-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.tw-pair .input {
+  font-size: 13px;
+  min-width: 0;
+}
+.tw-source.textarea,
+.tw-source.text-area {
+  font:
+    14px/1.5 "Courier Prime",
+    monospace;
+}
+.tw-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 8px;
+}
+.tw-summary > div {
+  background: var(--default);
+  border-radius: var(--radius);
+  padding: 9px;
+}
+.tw-summary b {
+  display: block;
+  font-size: 20px;
+}
+@media (max-width: 940px) {
+  .tw-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tw-columns[data-pane]:not([data-pane="twPassages"]) > .tw-index,
+  .tw-columns[data-pane]:not([data-pane="twPreview"]) > .tw-preview,
+  .tw-columns[data-pane]:not([data-pane="settings"]) > .tw-settings {
+    display: none;
+  }
+  .tw-nav {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px;
+    border-bottom: var(--hair);
+  }
+  .tw-page {
+    padding: 20px;
+  }
+  .tw-settings {
+    border: none;
+  }
+}
+@media (max-width: 590px) {
+  .tw-top {
+    padding: 9px;
+    gap: 5px;
+  }
+  .tw-top > span,
+  .tw-top > svg {
+    display: none;
+  }
+  .tw-top strong {
+    font-size: 12px;
+  }
+  .tw-nav .button {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+  .tw-page {
+    padding: 15px;
+    gap: 13px;
+  }
+  .tw-page .tw-section {
+    flex-wrap: wrap;
+  }
+}

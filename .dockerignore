@@ -557,6 +557,8 @@
 !src/TimingTracks.tsx
 !src/TopicDraft.tsx
 !src/TranslationImport.tsx
+!src/TwineDialogs.tsx
+!src/TwineImport.tsx
 !src/Variables.tsx
 !src/ViewBar.tsx
 !src/ViewOptions.tsx
@@ -828,6 +830,8 @@
 !src/timingSound.ts
 !src/timingTracks.css
 !src/translationMemory.ts
+!src/twine-import.css
+!src/twineModel.ts
 !src/typewriter.css
 !src/ui.tsx
 !src/useAlternateCounts.ts
@@ -1066,6 +1070,8 @@
 !tests/timingAudio.test.mjs
 !tests/timingTracks.test.mjs
 !tests/translationMemory.test.mjs
+!tests/twine.spec.ts
+!tests/twine.test.mjs
 !tests/typewriter.spec.ts
 !tests/variables.spec.ts
 !tests/viewSetNavigation.spec.ts

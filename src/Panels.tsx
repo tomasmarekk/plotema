@@ -117,6 +117,7 @@ export function Properties({
   setMode,
   ...props
 }: ScriptProps & {
+  brief?: ReactNode
   lineMode: boolean
   setMode: (v: boolean) => void
   showArc: (id: string, arc: string) => void

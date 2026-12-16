@@ -369,6 +369,7 @@
 !src/AssetBrowser.tsx
 !src/AssetLinks.tsx
 !src/Assets.tsx
+!src/AssignmentHistory.tsx
 !src/AtlasCanvas.tsx
 !src/AtlasForms.tsx
 !src/AtlasList.tsx
@@ -528,6 +529,7 @@
 !src/RuntimeTest.tsx
 !src/SceneActivity.tsx
 !src/SceneAssignments.tsx
+!src/SceneBrief.tsx
 !src/SceneCards.tsx
 !src/SceneTiming.tsx
 !src/ScreenplaySetup.tsx

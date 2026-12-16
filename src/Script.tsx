@@ -1024,6 +1024,7 @@ function toggleId(ids: string[] = [], id: string) {
 }
 
 export function Inspector({
+  brief,
   leadIns,
   scene,
   project,
@@ -1036,7 +1037,7 @@ export function Inspector({
   showStory,
   showBeats,
   moveScene,
-}: ScriptProps) {
+}: ScriptProps & { brief?: React.ReactNode }) {
   const t = useT()
   const path = useScenePath(project, scene)
   const incoming = useMemo(
@@ -1084,6 +1085,7 @@ export function Inspector({
             <ChevronDown size={14} />
           </Menu>
         </div>
+        {brief}
         {project.outline ? (
           <>
             <h3>{t("outline")}</h3>

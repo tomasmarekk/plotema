@@ -108,6 +108,7 @@ import {
 } from "lucide-react"
 import type { FocusTarget } from "./usePassage"
 import { SceneActivity } from "./SceneActivity"
+import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
 import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { call, desktop, download } from "./api"
@@ -2397,6 +2398,19 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               />
               <Properties
                 {...scriptProps}
+                brief={
+                  !scene.omitted && (
+                    <SceneBrief
+                      key={JSON.stringify([project.id, scene.id])}
+                      id={project.id}
+                      sceneId={scene.id}
+                      revision={project.revision}
+                      paused={!!dialog || !!playing}
+                      final={scene.status === "final"}
+                      edit={() => afterSave({ kind: "assignments", ids: [scene.id] })}
+                    />
+                  )
+                }
                 lineMode={lineMode}
                 setMode={setMode}
                 showArc={(id, arc) => {

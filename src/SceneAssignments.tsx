@@ -3,6 +3,7 @@ import { Button, Label, Modal, Spinner, TextArea, TextField, Input } from "@hero
 import {
   ArrowDownWideNarrow,
   ArrowLeft,
+  History,
   ArrowUpRight,
   BookOpen,
   CalendarClock,
@@ -21,6 +22,7 @@ import {
 import { call, download, type Failure } from "./api"
 import { failure, Language, useT } from "./i18n"
 import { Icon, Menu, Picker, SelectionMark, StatusIcon } from "./ui"
+import { AssignmentHistory } from "./AssignmentHistory"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import { Lookup } from "./KnowledgeEditor"
@@ -334,7 +336,15 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
             </div>
           )}
           {edit ? (
-            <EditForm busy={busy} edit={edit} rows={pending} change={change} account={account} date={date} />
+            <EditForm
+              project={project}
+              busy={busy}
+              edit={edit}
+              rows={pending}
+              change={change}
+              account={account}
+              date={date}
+            />
           ) : (
             <div className="ax-layout" data-rail={rail}>
               <aside className="ax-rail">
@@ -629,6 +639,7 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
   )
 }
 function EditForm({
+  project,
   edit,
   rows,
   change,
@@ -636,6 +647,7 @@ function EditForm({
   date,
   busy,
 }: {
+  project: Project
   edit: Edit
   rows: Task[]
   change: (next: Edit) => void
@@ -645,6 +657,7 @@ function EditForm({
 }) {
   const t = useT()
   const { patch, changed } = edit
+  const [history, showHistory] = useState(false)
   const writer = patch.writer ?? common(rows, "writer")
   const brief = patch.brief ?? common(rows, "brief")
   const urgent = patch.urgent ?? common(rows, "urgent")
@@ -753,9 +766,31 @@ function EditForm({
             {t("axRetry")}
           </div>
         )}
-        <h3>
-          {t("scenes")} · {rows.length}
-        </h3>
+        <div className="ah-title">
+          <h3>
+            {t("scenes")} · {rows.length}
+          </h3>
+          {rows.length === 1 && rows[0].version > 1 && (
+            <Button size="sm" variant="tertiary" onPress={() => showHistory(true)}>
+              <History />
+              {t("axHistory")}
+            </Button>
+          )}
+        </div>
+        {history && (
+          <AssignmentHistory
+            id={project.id}
+            revision={project.revision}
+            row={rows[0]}
+            patch={patch}
+            date={date}
+            close={() => showHistory(false)}
+            take={(updates) => {
+              set(updates)
+              showHistory(false)
+            }}
+          />
+        )}
         <Windowed key={changed ? "updated" : "initial"} items={rows} label={t("scenes")} size={24}>
           {(row) => {
             const values: Fields = {

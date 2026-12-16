@@ -11,6 +11,116 @@
     "ko": "한국어"
   },
   "ui": {
+    "axAssignOne": {
+      "en": "Assign scene",
+      "cs": "Přiřadit scénu",
+      "de": "Szene zuweisen",
+      "es": "Asignar escena",
+      "fr": "Attribuer la scène",
+      "pt-BR": "Atribuir cena",
+      "zh-CN": "分配场景",
+      "ja": "シーンを割り当てる",
+      "ko": "장면 배정"
+    },
+    "axEditOne": {
+      "en": "Edit assignment",
+      "cs": "Upravit zadání",
+      "de": "Zuweisung bearbeiten",
+      "es": "Editar asignación",
+      "fr": "Modifier l’attribution",
+      "pt-BR": "Editar atribuição",
+      "zh-CN": "编辑分配",
+      "ja": "割り当てを編集",
+      "ko": "배정 편집"
+    },
+    "axCleared": {
+      "en": "Assignment cleared",
+      "cs": "Zadání odebráno",
+      "de": "Zuweisung entfernt",
+      "es": "Asignación eliminada",
+      "fr": "Attribution supprimée",
+      "pt-BR": "Atribuição removida",
+      "zh-CN": "已清除分配",
+      "ja": "割り当て解除済み",
+      "ko": "배정 해제됨"
+    },
+    "axUnavailable": {
+      "en": "Assignment unavailable",
+      "cs": "Zadání není dostupné",
+      "de": "Zuweisung nicht verfügbar",
+      "es": "Asignación no disponible",
+      "fr": "Attribution indisponible",
+      "pt-BR": "Atribuição indisponível",
+      "zh-CN": "分配信息不可用",
+      "ja": "割り当てを取得できません",
+      "ko": "배정 정보를 불러올 수 없음"
+    },
+    "axHistory": {
+      "en": "Assignment history",
+      "cs": "Historie zadání",
+      "de": "Zuweisungsverlauf",
+      "es": "Historial de asignaciones",
+      "fr": "Historique des attributions",
+      "pt-BR": "Histórico de atribuições",
+      "zh-CN": "分配历史",
+      "ja": "割り当て履歴",
+      "ko": "배정 기록"
+    },
+    "axChooseFields": {
+      "en": "Choose fields to copy into the form. Review the changes before saving.",
+      "cs": "Vyberte pole pro přenos do formuláře. Před uložením změny zkontrolujte.",
+      "de": "Wählen Sie die Felder für das Formular aus. Prüfen Sie die Änderungen vor dem Speichern.",
+      "es": "Elige los campos que quieres copiar al formulario. Revisa los cambios antes de guardar.",
+      "fr": "Choisissez les champs à copier dans le formulaire. Vérifiez les modifications avant d’enregistrer.",
+      "pt-BR": "Selecione os campos que deseja copiar para o formulário. Revise as alterações antes de salvar.",
+      "zh-CN": "选择要复制到表单的字段。保存前请检查更改。",
+      "ja": "フォームにコピーする項目を選び、保存前に変更内容を確認してください。",
+      "ko": "양식에 복사할 항목을 선택하세요. 저장하기 전에 변경 사항을 검토하세요."
+    },
+    "axDraft": {
+      "en": "In the form",
+      "cs": "Ve formuláři",
+      "de": "Im Formular",
+      "es": "En el formulario",
+      "fr": "Dans le formulaire",
+      "pt-BR": "No formulário",
+      "zh-CN": "表单中的值",
+      "ja": "フォームの内容",
+      "ko": "현재 양식"
+    },
+    "axUseFields": {
+      "en": "Use selected fields",
+      "cs": "Použít vybraná pole",
+      "de": "Auswahl übernehmen",
+      "es": "Usar los campos elegidos",
+      "fr": "Utiliser la sélection",
+      "pt-BR": "Usar campos selecionados",
+      "zh-CN": "使用所选字段",
+      "ja": "選択した項目を使用",
+      "ko": "선택한 항목 사용"
+    },
+    "axNoHistory": {
+      "en": "No earlier assignments were recorded.",
+      "cs": "Starší zadání nebyla zaznamenána.",
+      "de": "Keine früheren Zuweisungen erfasst.",
+      "es": "No hay asignaciones anteriores registradas.",
+      "fr": "Aucune attribution antérieure enregistrée.",
+      "pt-BR": "Nenhuma atribuição anterior registrada.",
+      "zh-CN": "没有更早的分配记录。",
+      "ja": "以前の割り当て記録がありません。",
+      "ko": "이전 배정 기록이 없습니다."
+    },
+    "axOldHistory": {
+      "en": "The script or assignment changed. Reopen the assignment to see its latest history.",
+      "cs": "Scénář nebo zadání se změnilo. Aktuální historii zobrazíte po opětovném otevření zadání.",
+      "de": "Skript oder Zuweisung geändert. Öffnen Sie die Zuweisung erneut, um den aktuellen Verlauf zu sehen.",
+      "es": "El guion o la asignación ha cambiado. Vuelve a abrir la asignación para ver el historial actualizado.",
+      "fr": "Le scénario ou l’attribution a changé. Rouvrez l’attribution pour afficher l’historique à jour.",
+      "pt-BR": "O roteiro ou a atribuição mudou. Reabra a atribuição para ver o histórico atualizado.",
+      "zh-CN": "剧本或分配已更改。请重新打开分配以查看最新历史记录。",
+      "ja": "脚本または割り当てが変更されました。割り当てを開き直して最新の履歴を確認してください。",
+      "ko": "대본 또는 배정이 변경되었습니다. 배정을 다시 열어 최신 기록을 확인하세요."
+    },
     "axTitle": {
       "en": "Scene assignments",
       "cs": "Rozdělení scén",

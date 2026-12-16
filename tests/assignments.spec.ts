@@ -266,3 +266,160 @@ test("a card selection starts a single edit and leaves the board and the script 
   )
   expect(await request(page, "get", { id: script.id })).toEqual(script)
 })
+
+test("the scene inspector follows a new brief without moving the caret and reflects a cleared assignment", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, ref } = await load(page)
+  const peer = await browser.newPage()
+  try {
+    await signIn(peer, "admin")
+    const scene = script.scenes[0]
+    const panel = page.locator(".properties")
+    const current = panel.getByRole("group", { name: "Writing brief" })
+    await expect(button(panel, "Assign scene")).toBeVisible()
+    const edit = (version: number, fields: object) =>
+      request(
+        peer,
+        "assignScenes",
+        { ...ref, edit: { scenes: [{ id: scene.id, version }], ...fields } },
+        users.admin.username,
+      )
+    await edit(0, { writer: "@alex", brief: "Keep the final pause.", urgent: true, deadline: "2020-01-01" })
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+    await expect(current).toContainText("Keep the final pause.")
+    await expect(current).toContainText("Overdue")
+    const line = page.locator(".manuscript .paragraph textarea").first()
+    await line.focus()
+    await line.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(4, 9))
+    await edit(1, { writer: "Kit Allen", brief: "Hold on the water.\n".repeat(22) })
+    await page.evaluate(() => window.dispatchEvent(new Event("online")))
+    await expect(current).toContainText("Kit Allen")
+    await expect(current.locator("p")).toContainText("Hold on the water.")
+    await expect(line).toBeFocused()
+    expect(await line.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([
+      4, 9,
+    ])
+    await button(current, "Show details").click()
+    await expect(current.locator("p")).toHaveAttribute("data-open", "true")
+    await button(current, "Hide details").click()
+    await edit(2, { writer: "", brief: "", urgent: false, deadline: "" })
+    await page.evaluate(() => window.dispatchEvent(new Event("online")))
+    await expect(button(panel, "Assignment cleared")).toBeVisible()
+    await expect(current).toHaveCount(0)
+    await button(panel, "Assignment cleared").click()
+    await expect(button(desk(page), "Assignment history")).toBeVisible()
+    await button(desk(page), "Cancel").click()
+    await button(desk(page), "Close").click()
+    expect(await request<Project>(page, "get", { id: ref.id })).toEqual(script)
+  } finally {
+    await peer.close()
+  }
+})
+
+test("reuse only selected historical fields, keeping the current deadline and unsaved writer", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, ref, read } = await load(page)
+  const id = script.scenes[0].id
+  for (let n = 0; n < 15; n++)
+    await request(page, "assignScenes", {
+      ...ref,
+      edit: {
+        scenes: [{ id, version: n }],
+        writer: "Kit Allen",
+        brief: "Version " + (n + 1),
+        deadline: n ? "2029-08-23" : "2027-05-07",
+        urgent: n === 0,
+      },
+    })
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+  await button(page.locator(".properties"), "Edit assignment").click()
+  const ui = desk(page)
+  const history = page.getByRole("dialog", { name: "Assignment history", exact: true })
+  const writer = ui.getByRole("textbox", { name: "Writer", exact: true })
+  const brief = ui.getByRole("textbox", { name: "Writing brief" })
+  await writer.fill("June Hart")
+  await button(ui, "Assignment history").click()
+  await expect(history.locator(".ah-item")).toHaveCount(12)
+  await expect(history.locator(".ah-compare")).toContainText("June Hart")
+  await button(history, "Older").click()
+  await expect(history.locator(".ah-item")).toHaveCount(2)
+  await history.locator(".ah-item").last().click()
+  await expect(history.locator(".ah-compare")).toContainText("Version 1")
+  await history.getByRole("checkbox", { name: "Writing brief", exact: true }).press("Space")
+  await button(history, "Use selected fields · 1").click()
+  await expect(brief).toHaveValue("Version 1")
+  await expect(writer).toHaveValue("June Hart")
+  expect((await read()).entries[id].version).toBe(15)
+  await button(ui, "Save changes").click()
+  await expect(ui.locator(".ax-saved")).toBeVisible()
+  await button(ui, "Close").click()
+  const row = (await read()).entries[id]
+  expect(row).toEqual({
+    writer: "June Hart",
+    brief: "Version 1",
+    deadline: "2029-08-23",
+    urgent: false,
+    author: "Alex Martin",
+    version: 16,
+  })
+  await expect(page.locator(".sb-brief")).toContainText("June Hart")
+  await expect(page.locator(".sb-brief p")).toHaveText("Version 1")
+  expect(await request<Project>(page, "get", { id: ref.id })).toEqual(script)
+})
+
+test("a changed assignment cannot mix history versions or replace a pending handoff", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { ref, script, read } = await load(page)
+  const id = script.scenes[0].id
+  const edit = (version: number, brief: string) =>
+    request(page, "assignScenes", { ...ref, edit: { scenes: [{ id, version }], brief } })
+  await edit(0, "Keep the rain.")
+  await edit(1, "Leave the platform empty.")
+  await open(page)
+  const ui = desk(page)
+  await button(ui, "The last passenger").click()
+  const field = ui.getByRole("textbox", { name: "Writer", exact: true })
+  await field.fill("Jay")
+  await edit(2, "Let the train arrive early.")
+  await button(ui, "Assignment history").click()
+  const history = page.getByRole("dialog", { name: "Assignment history", exact: true })
+  await expect(history.getByRole("alert")).toContainText("The script or assignment changed")
+  await expect(history.locator(".ah-field")).toHaveCount(0)
+  await button(history, "Cancel").click()
+  await expect(field).toHaveValue("Jay")
+  await button(ui, "Save changes").click()
+  await expect(ui.getByRole("alert")).toContainText("Another editor")
+  expect((await read()).entries[id]).toMatchObject({
+    version: 3,
+    writer: "",
+    brief: "Let the train arrive early.",
+  })
+  await button(ui, "Assignment history").click()
+  await expect(history.locator(".ah-item")).toHaveCount(2)
+  await expect(history.locator(".ah-compare")).toContainText("Let the train arrive early.")
+  await history.getByRole("checkbox", { name: "Writing brief", exact: true }).press("Space")
+  await history.locator(".ah-item").first().click()
+  await expect(button(history, "Use selected fields · 1")).toBeEnabled()
+  await history.locator(".ah-item").last().click()
+  await expect(button(history, "Use selected fields · 0")).toBeDisabled()
+  await page.keyboard.press("Escape")
+  await expect(history).toHaveCount(0)
+  await expect(field).toHaveValue("Jay")
+  await button(ui, "Save changes").click()
+  await expect(ui.locator(".ax-saved")).toBeVisible()
+  expect((await read()).entries[id]).toMatchObject({
+    version: 4,
+    writer: "Jay",
+    brief: "Let the train arrive early.",
+  })
+})

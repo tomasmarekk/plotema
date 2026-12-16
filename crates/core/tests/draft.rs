@@ -456,3 +456,230 @@ fn new_scene_chains_preserve_source_order_even_for_reversed_selections() {
         assert_eq!(scenes[i + 1]["id"], target);
     }
 }
+
+fn handoff(head: &Value) -> Value {
+    let mut incoming = head.clone();
+    incoming["scenes"][0]["blocks"][0]["text"] = json!("We should go.");
+    incoming["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"rain","kind":"action","speaker":"","text":"It starts to rain."
+        }));
+    let mut request = req(head, &incoming);
+    request["picks"] = json!([{"incoming":0,"base":0,"text":"Time to leave."}]);
+    request["insertions"] = json!([{"mode":"blocks","source":0,"destination":head["scenes"][0]["id"],"at":2,"start":2,"end":3}]);
+    json!({"id":head["id"],"name":"Night pass","notes":"Check the new direction.",
+        "content":{"comparison":request,"earlier":[[0,"Time to leave."]],"cursor":2}})
+}
+fn version(row: &Value) -> Value {
+    json!({"key":row["key"],"version":row["version"]})
+}
+
+#[test]
+fn editorial_handoff_survives_restart_and_only_the_latest_saved_review_can_be_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace");
+    let mut db = Store::open(&path).unwrap();
+    let a = draft(&mut db, START);
+    let original = save(&mut db, &a);
+    let mut input = handoff(&original);
+    let id = json!({"id":original["id"]});
+    let saved = db.call("draftReviewSave", input.clone()).unwrap();
+    assert_eq!(saved["selected"], 2);
+    assert_eq!(saved["author"], "Desktop");
+    assert_eq!(saved["version"], 1);
+    assert_eq!(db.call("get", id.clone()).unwrap(), original);
+    assert_eq!(
+        db.call("history", id.clone())
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(
+        db.call("draftReviewList", id.clone()).unwrap(),
+        json!([saved])
+    );
+    let mut other = Store::open(&path).unwrap();
+    let mut lookup = json!({"id":original["id"],"review":version(&saved)});
+    let content = other.call("draftReviewGet", lookup.clone()).unwrap();
+    assert_eq!(content["cursor"], 2);
+    assert_eq!(content["earlier"], input["content"]["earlier"]);
+    let mut plan = content["comparison"].clone();
+    plan["review"] = version(&saved);
+    let preview = report(&mut other, &plan);
+    plan["stamp"] = preview["additions"]["stamp"].clone();
+    input["review"] = version(&saved);
+    input["name"] = json!("Morning pass");
+    let next = db.call("draftReviewSave", input.clone()).unwrap();
+    assert_eq!(next["version"], 2);
+    assert_eq!(next["key"], saved["key"]);
+    for (action, data) in [
+        ("draftReviewGet", lookup.clone()),
+        ("draftReviewDelete", lookup.clone()),
+        ("draftReviewSave", input.clone()),
+        ("draftPreview", plan.clone()),
+        ("draftApply", plan.clone()),
+    ] {
+        assert_eq!(
+            other.call(action, data).unwrap_err().code(),
+            "draftReviewConflict"
+        );
+    }
+    assert_eq!(other.call("get", id.clone()).unwrap(), original);
+    // A copy is independent of the version another editor just saved.
+    input.as_object_mut().unwrap().remove("review");
+    let copy = other.call("draftReviewSave", input.clone()).unwrap();
+    assert_ne!(copy["key"], saved["key"]);
+    plan["review"] = version(&next);
+    denied(&mut db, &plan);
+    plan["stamp"] = report(&mut db, &plan)["additions"]["stamp"].clone();
+    let result = db.call("draftApply", plan).unwrap();
+    assert_eq!(result["revision"], 2);
+    assert_eq!(result["scenes"][0]["blocks"][0]["text"], "Time to leave.");
+    assert_eq!(result["scenes"][0]["blocks"][2]["id"], "rain");
+    lookup["review"] = version(&next);
+    other.call("draftReviewDelete", lookup.clone()).unwrap();
+    input["review"] = version(&next);
+    assert_eq!(
+        db.call("draftReviewSave", input).unwrap_err().code(),
+        "draftReviewConflict"
+    );
+    assert_eq!(db.call("draftReviewList", id).unwrap(), json!([copy]));
+}
+
+#[test]
+fn handoff_validates_against_the_reviewed_revision_without_changing_the_newer_script() {
+    let mut db = Store::open(":memory:").unwrap();
+    let a = draft(&mut db, START);
+    let head = save(&mut db, &a);
+    let input = handoff(&head);
+    let mut other = head.clone();
+    other["scenes"][0]["blocks"][0]["text"] = json!("Leave tomorrow.");
+    let latest = save(&mut db, &other);
+    let summary = db.call("draftReviewSave", input.clone()).unwrap();
+    assert_eq!(summary["revision"], 1);
+    let id = json!({"id":head["id"]});
+    denied(&mut db, &input["content"]["comparison"]);
+    for (key, value) in [
+        ("/content/comparison/id", json!("unrelated")),
+        ("/content/comparison/fromRevision", json!(2)),
+        ("/content/comparison/insertions/0/at", json!(21)),
+        ("/content/comparison/picks/0/base", json!(1)),
+        ("/content/cursor", json!(1000)),
+        ("/content/earlier", json!([[0, "a"], [0, "b"]])),
+        ("/content/earlier", json!([[87, "a"]])),
+        ("/name", json!("  ")),
+        ("/notes", json!("a".repeat(8193))),
+    ] {
+        let mut bad = input.clone();
+        *bad.pointer_mut(key).unwrap() = value;
+        assert!(db.call("draftReviewSave", bad).is_err(), "{key}");
+    }
+    assert_eq!(
+        db.call("draftReviewList", id.clone()).unwrap(),
+        json!([summary])
+    );
+    assert_eq!(db.call("get", id).unwrap(), latest);
+}
+
+#[test]
+fn only_project_editors_can_share_comparisons_and_attribution_comes_from_the_workspace() {
+    let mut db = Store::open(":memory:").unwrap();
+    let project = draft(&mut db, START);
+    let users = [
+        ("owner", Role::Editor),
+        ("writer", Role::Editor),
+        ("reader", Role::Editor),
+        ("unrelated", Role::Editor),
+        ("guest", Role::Reviewer),
+        ("admin", Role::Admin),
+    ]
+    .map(|(username, role)| Account {
+        username: username.into(),
+        display_name: username.into(),
+        role,
+    });
+    db.enable_project_access().unwrap();
+    let mut managed =
+        |i: usize, action: &str, data: Value| db.managed_call(&users[i], &users, action, data);
+    let head = managed(0, "save", json!({"project":project})).unwrap();
+    let id = json!({"id":head["id"]});
+    let mut acl = json!({"id":head["id"],"version":1,"owner":"owner","members":[
+        {"username":"reader","access":"reviewer"},{"username":"writer","access":"editor"}
+    ]});
+    managed(0, "updateProjectAccess", acl.clone()).unwrap();
+    let input = handoff(&head);
+    let saved = managed(1, "draftReviewSave", input.clone()).unwrap();
+    assert_eq!(saved["author"], "writer");
+    let lookup = json!({"id":head["id"],"review":version(&saved)});
+    for i in 2..5 {
+        for (action, payload) in [
+            ("draftReviewList", &id),
+            ("draftReviewGet", &lookup),
+            ("draftReviewSave", &input),
+            ("draftReviewDelete", &lookup),
+        ] {
+            assert_eq!(
+                managed(i, action, payload.clone()).unwrap_err().code(),
+                "forbidden"
+            );
+        }
+    }
+    assert_eq!(
+        managed(0, "draftReviewGet", lookup.clone()).unwrap()["cursor"],
+        2
+    );
+    acl["members"] = json!([]);
+    acl["version"] = json!(2);
+    managed(0, "updateProjectAccess", acl).unwrap();
+    assert_eq!(
+        managed(1, "draftReviewGet", lookup).unwrap_err().code(),
+        "forbidden"
+    );
+}
+
+#[test]
+fn backup_restores_comparison_content_and_upgrades_workspaces_that_predate_it() {
+    use plotema_core::backup;
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| dir.path().join(name);
+    let mut db = Store::open(file("workspace")).unwrap();
+    let project = draft(&mut db, START);
+    let head = save(&mut db, &project);
+    let saved = db.call("draftReviewSave", handoff(&head)).unwrap();
+    let lookup = json!({"id":head["id"],"review":version(&saved)});
+    let expected = db.call("draftReviewGet", lookup.clone()).unwrap();
+    drop(db);
+    let recover = |name: &str| {
+        let pack = file(&format!("{name}.backup"));
+        let meta = backup::create(&file("workspace"), &pack).unwrap();
+        backup::restore(&pack, &file(name), Some(&meta.sha256), false).unwrap();
+        Store::open(file(name)).unwrap()
+    };
+    assert_eq!(
+        recover("current").call("draftReviewGet", lookup).unwrap(),
+        expected
+    );
+    rusqlite::Connection::open(file("workspace"))
+        .unwrap()
+        .execute("DROP TABLE draft_reviews", [])
+        .unwrap();
+    let mut legacy = recover("legacy");
+    assert_eq!(
+        legacy
+            .call("draftReviewList", json!({"id":head["id"]}))
+            .unwrap(),
+        json!([])
+    );
+    legacy.call("draftReviewSave", handoff(&head)).unwrap();
+    rusqlite::Connection::open(file("legacy"))
+        .unwrap()
+        .execute("DROP TABLE response_tests", [])
+        .unwrap();
+    assert!(backup::create(&file("legacy"), &file("broken.backup")).is_err());
+}

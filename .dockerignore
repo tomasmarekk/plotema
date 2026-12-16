@@ -55,6 +55,7 @@
 !crates/core/src/draft/additions.rs
 !crates/core/src/draft/matching.rs
 !crates/core/src/draft/mod.rs
+!crates/core/src/draft/reviews.rs
 !crates/core/src/editions.rs
 !crates/core/src/editions/packet.rs
 !crates/core/src/editions/presentation.rs

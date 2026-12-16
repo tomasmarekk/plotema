@@ -519,7 +519,7 @@ fn backups_round_trip_templates_and_migrate_only_the_known_pre_library_schema() 
     Connection::open(&file)
         .unwrap()
         .execute_batch(
-            "DROP TABLE response_tests; DROP TABLE writing_targets; DROP TABLE cast_views; DROP TABLE script_collections; DROP TABLE project_templates;",
+            "DROP TABLE draft_reviews; DROP TABLE response_tests; DROP TABLE writing_targets; DROP TABLE cast_views; DROP TABLE script_collections; DROP TABLE project_templates;",
         )
         .unwrap();
     let old = backup::create(&file, &old_archive).unwrap();

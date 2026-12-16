@@ -111,6 +111,8 @@ pub enum Error {
     Conflict,
     #[error("These bookmarks changed since they were opened")]
     BookmarkConflict,
+    #[error("The saved comparison changed or was removed")]
+    DraftReviewConflict,
     #[error("These alternatives changed since they were opened")]
     AlternateConflict,
     #[error("The wording or the collection of alternatives exceeds its limit")]
@@ -146,6 +148,7 @@ impl Error {
             Self::PdfSize => "spTooLarge",
             Self::NotFound | Self::MissingAsset => "not_found",
             Self::Conflict | Self::ReviewConflict | Self::RecordingConflict => "conflict",
+            Self::DraftReviewConflict => "draftReviewConflict",
             Self::BookmarkConflict => "bookmarkConflict",
             Self::AlternateConflict => "alternateConflict",
             Self::AlternateLimit => "alternateLimit",
@@ -284,6 +287,8 @@ impl Store {
             | "castSheetApply"
             | "gridPasteApply"
             | "draftApply"
+            | "draftReviewSave"
+            | "draftReviewDelete"
             | "pasteApply"
             | "castCopyApply"
             | "worldCopyApply"
@@ -369,6 +374,9 @@ impl Store {
             }
             "pastePreview" | "pasteApply" => self.paste(action, payload, caller),
             "gridPastePreview" | "gridPasteApply" => self.paste_dialogue(action, payload, caller),
+            "draftReviewList" | "draftReviewGet" | "draftReviewSave" | "draftReviewDelete" => {
+                self.draft_review(action, payload, caller)
+            }
             "draftPreview" | "draftApply" => self.compare_draft(action, payload, caller),
             "castSheetExport" | "castSheetPreview" | "castSheetApply" => {
                 self.cast_sheet(action, payload, caller)

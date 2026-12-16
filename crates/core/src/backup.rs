@@ -186,10 +186,12 @@ fn schema(db: &Connection) -> Result<()> {
     let has_cast_views = present.exists(["cast_views"])?;
     let has_targets = present.exists(["writing_targets"])?;
     let has_dialogue_tests = present.exists(["response_tests"])?;
+    let has_comparisons = present.exists(["draft_reviews"])?;
     if (has_collections && !has_templates)
         || (has_cast_views && !has_collections)
         || (has_targets && !has_cast_views)
         || (has_dialogue_tests && !has_targets)
+        || (has_comparisons && !has_dialogue_tests)
     {
         return Err(BackupError::Invalid);
     }
@@ -205,6 +207,7 @@ fn schema(db: &Connection) -> Result<()> {
             Some("cast_views") if !has_cast_views => continue,
             Some("writing_targets") if !has_targets => continue,
             Some("response_tests") if !has_dialogue_tests => continue,
+            Some("draft_reviews") if !has_comparisons => continue,
             _ => {}
         }
         let row = actual.next()?.ok_or(BackupError::Invalid)?;

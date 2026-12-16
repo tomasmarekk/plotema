@@ -2,6 +2,8 @@
 //! production revision. Always recompute pairings from the original sources.
 mod additions;
 mod matching;
+mod reviews;
+pub(crate) use reviews::init;
 
 use crate::{
     Budget, Caller, Commit,
@@ -40,6 +42,8 @@ struct Request {
     cast: Vec<additions::Binding>,
     #[serde(skip_serializing)]
     stamp: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review: Option<reviews::Reference>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +52,7 @@ struct Pick {
     base: usize,
     #[serde(default)]
     confirm: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
 }
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -385,14 +390,11 @@ fn apply(
 }
 
 impl Store {
-    pub(crate) fn compare_draft(
+    fn prepare_comparison(
         &self,
-        action: &str,
-        payload: Value,
-        caller: Caller<'_>,
-    ) -> Result<Value> {
-        let req: Request = parse(payload)?;
-        let preview = action == "draftPreview";
+        req: &Request,
+        historical: bool,
+    ) -> Result<(Project, Project, Plan)> {
         if req.from_revision < 1
             || req.from_revision > req.revision
             || req.scenes.len() > MAX_SCENES
@@ -401,17 +403,34 @@ impl Store {
             || req.insertions.len() > MAX_LINES + MAX_SCENES
             || req.cast.len() > req.draft.characters.len()
             || (req.insertions.is_empty() && (req.stamp.is_some() || !req.cast.is_empty()))
-            || (!preview && req.picks.is_empty() && req.insertions.is_empty())
         {
             return Err(Invalid(BAD));
         }
-        let mut head = self.snapshot(&req.id, None, true)?;
+        let head = self.snapshot(&req.id, historical.then_some(req.revision), true)?;
         if head.revision != req.revision {
             return Err(Conflict);
         }
         let base = self.snapshot(&req.id, Some(req.from_revision), true)?;
         req.draft.validate()?;
-        let plan = compare(&base, &head, &req)?;
+        let plan = compare(&base, &head, req)?;
+        Ok((head, base, plan))
+    }
+
+    pub(crate) fn compare_draft(
+        &self,
+        action: &str,
+        payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let req: Request = parse(payload)?;
+        let preview = action == "draftPreview";
+        if !preview && req.picks.is_empty() && req.insertions.is_empty() {
+            return Err(Invalid(BAD));
+        }
+        if let Some(saved) = &req.review {
+            reviews::check(&self.0, &req.id, saved)?;
+        }
+        let (mut head, base, plan) = self.prepare_comparison(&req, false)?;
         if preview && req.picks.is_empty() && req.insertions.is_empty() {
             serde_json::to_writer(Budget(24 * 1024 * 1024), &plan.rows)
                 .map_err(|_| Invalid(LIMIT))?;

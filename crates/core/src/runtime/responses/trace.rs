@@ -2,8 +2,8 @@
 //! data or saved decisions. Resolve it anew against one saved revision.
 use super::{Bank, Budget, Conflict, Options, Project, Result, Store, Variable, compile, project};
 use plotema_runtime::responses::{
-    live::{CAPTURE_LIMIT, Capture},
-    regression::{Observations, Outcome},
+    live::{CAPTURE_LIMIT, Capture, Header},
+    regression::{Change, Observations, Outcome},
 };
 use plotema_runtime::{
     MAX_BYTES,
@@ -159,7 +159,7 @@ pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
     Ok(output)
 }
 
-// Do not send digests, script text or unused variables back with every refresh.
+// The normal event stream needs only identities and sparse effects.
 #[derive(Serialize)]
 struct Selection<'a> {
     response: &'a str,
@@ -212,10 +212,83 @@ pub(super) fn capture(store: &Store, q: Request) -> Result<Value> {
             let comparison = baseline
                 .compare(&current)
                 .map_err(|_| super::Invalid("Invalid capture length"))?;
+            if comparison.changes.iter().any(|c| c.dialogue) {
+                result["previous"] = previous_lines(
+                    store,
+                    &p,
+                    &capture.header,
+                    &capture.trace,
+                    &baseline.rows,
+                    &comparison.changes,
+                )?;
+            }
             result["changes"] = json!(comparison.changes);
             result["current"] = json!(selections(&current.rows));
         }
         Err(issue) => result["blocked"] = json!(issue),
     }
     Ok(result)
+}
+
+// Recover old wording only when the project's historical replay agrees with
+// the actual event, speaker, line order and wording recorded by the host.
+// Deduplicate repeated dialogue and bound the optional text independently.
+fn previous_lines(
+    store: &Store,
+    current: &Project,
+    header: &Header,
+    trace: &Trace,
+    recorded: &[Outcome],
+    changes: &[Change],
+) -> Result<Value> {
+    if header.revision < 1 || header.revision >= current.revision {
+        return Ok(Value::Null);
+    }
+    let earlier = match store.snapshot(&current.id, Some(header.revision), true) {
+        Ok(p) => p,
+        Err(crate::Error::NotFound) => return Ok(Value::Null),
+        Err(e) => return Err(e),
+    };
+    let Ok(Prepared::Ready(bank)) = prepare_locale(&earlier, trace, &header.locale) else {
+        return Ok(Value::Null);
+    };
+    let Ok(history) = bank.observe(trace) else {
+        return Ok(Value::Null);
+    };
+    let mut lines = Vec::new();
+    let mut by_response = HashMap::new();
+    let mut steps = BTreeMap::new();
+    let mut budget = Budget(INPUT_LIMIT);
+    for change in changes.iter().filter(|c| c.dialogue) {
+        let row = &recorded[change.step];
+        let past = &history.rows[change.step];
+        if row.response.is_empty()
+            || row.event != past.event
+            || row.response != past.response
+            || row.dialogue != past.dialogue
+        {
+            continue;
+        }
+        let index = if let Some(index) = by_response.get(&row.response) {
+            *index
+        } else {
+            let Some(variant) = bank.variant(&row.response) else {
+                continue;
+            };
+            let reading: Vec<_> = variant
+                .line_ids
+                .iter()
+                .filter_map(|id| bank.line(id))
+                .collect();
+            if serde_json::to_writer(&mut budget, &reading).is_err() {
+                break;
+            }
+            let index = lines.len();
+            lines.push(reading);
+            by_response.insert(&row.response, index);
+            index
+        };
+        steps.insert(change.step, index);
+    }
+    Ok(json!({"steps":steps,"lines":lines}))
 }

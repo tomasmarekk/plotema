@@ -692,6 +692,12 @@ fn capture_compares_live_prefixes_and_revised_scripts_without_writing() {
         ])
     );
     assert_eq!(out["current"][0]["effects"]["wait"], 2);
+    assert_eq!(out["previous"]["steps"], json!({"0":0}));
+    assert_eq!(out["previous"]["lines"][0][0]["text"], "All aboard.");
+    let mut altered: Value = serde_json::from_str(log.lines().nth(1).unwrap()).unwrap();
+    let digest = altered["outcome"]["dialogue"].take();
+    let mismatch = log.replace(digest.as_str().unwrap(), &"0".repeat(64));
+    assert_eq!(run(&mut db, 2, &mismatch)["previous"]["lines"], json!([]));
     assert!(!out.to_string().contains("Final call."));
     assert_eq!(run(&mut db, 2, &localized)["changes"][0]["dialogue"], false);
     saved["responses"][0]["key"] = json!("Train.Stop");

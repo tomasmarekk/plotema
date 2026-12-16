@@ -121,6 +121,7 @@
 !crates/core/src/merge/fields/turns.rs
 !crates/core/src/merge/mod.rs
 !crates/core/src/merge/order.rs
+!crates/core/src/merge/wording.rs
 !crates/core/src/model.rs
 !crates/core/src/objectives.rs
 !crates/core/src/office_package.rs

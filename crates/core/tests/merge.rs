@@ -573,6 +573,25 @@ fn reviewer_downgrade_and_revocation_between_preview_and_apply_are_authoritative
             json!({"id":"p","version":version,"owner":"Admin","members":members}),
         )
         .unwrap();
+        let wording = json!({"id":"p", "base":"Wait.", "local":"Wait!", "latest":"Stay."});
+        let compare = b.managed_call(&accounts[1], &accounts, "mergeWording", wording.clone());
+        if level == "editor" {
+            assert_eq!(
+                compare.unwrap()["parts"],
+                json!([
+                    {"base":"Wait","local":"Wait","latest":"Stay"},
+                    {"base":".","local":"!","latest":"."}
+                ])
+            );
+        } else {
+            assert_eq!(compare.unwrap_err().code(), "forbidden");
+        }
+        assert_eq!(
+            b.managed_call(&accounts[2], &accounts, "mergeWording", wording)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
         for action in ["mergePreview", "mergeApply"] {
             assert_eq!(
                 b.managed_call(&accounts[2], &accounts, action, payload.clone())

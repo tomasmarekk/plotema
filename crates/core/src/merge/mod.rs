@@ -6,6 +6,7 @@ mod dependencies;
 mod document;
 mod fields;
 mod order;
+pub(super) mod wording;
 
 use crate::{
     Caller,

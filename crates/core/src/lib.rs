@@ -339,6 +339,7 @@ impl Store {
     fn dispatch(&self, action: &str, payload: Value, caller: Caller<'_>) -> Result<Value> {
         match action {
             "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
+            "mergeWording" => merge::wording::preview(parse(payload)?),
             action if recording::handles(action) => self.recording(action, payload, caller),
             action if editions::handles(action) => self.editions(action, payload, caller),
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),

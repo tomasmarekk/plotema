@@ -516,6 +516,7 @@ impl Store {
             | "lineHistory"
             | "breakdownChanges"
             | "projectSearch"
+            | "mergeWording"
             | "projectReplace"
             | "restoreText"
             | "restore"
@@ -638,6 +639,7 @@ impl Store {
             "viewList" | "viewSave" | "viewDelete" | "projectSearch" | "projectReplace"
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
+            "mergeWording" if access != Access::Reviewer => {}
             "writingStats" | "targetList" | "targetSave" | "targetDelete"
                 if access != Access::Reviewer => {}
             "bookmarkList" | "bookmarkSave" if access != Access::Reviewer => {}

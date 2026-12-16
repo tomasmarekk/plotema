@@ -1,3 +1,14 @@
+import {
+  additions,
+  additionsRequest,
+  castIndex,
+  checkCast,
+  emptyQueue,
+  filteredQueue,
+  placement,
+  queuedLines,
+  suggestCast,
+} from "../src/draftAdditions.ts"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -140,4 +151,69 @@ test("incoming wording follows the service byte and control character limits", (
   }
   for (const valid of ["First\nSecond\tEnd", "a".repeat(65536), "🌊".repeat(16384)])
     assert.equal(validWording(valid), true)
+})
+
+test("passage boundaries use the entire source and follow an anchor through a scene split", () => {
+  const original = script()
+  const incoming = script()
+  incoming.scenes[0].blocks.unshift({ id: "enter", kind: "action", speaker: "", text: "Doors open." })
+  incoming.scenes.push({ id: "empty", title: "Interlude", blocks: [], choices: [] })
+  const current = script()
+  current.scenes[1].blocks.push(current.scenes[0].blocks.pop())
+  const books = { base: book(original), incoming: book(incoming), current: book(current) }
+  const plan = {
+    scenes: [[0, "id"], [1, "id"], null],
+    rows: [
+      { incoming: 0, base: null, state: "added" },
+      { incoming: 1, base: 0, state: "same" },
+      { incoming: 2, base: 1, state: "same" },
+      { incoming: 3, base: 2, state: "same" },
+    ],
+  }
+  const groups = additions(books, plan)
+  assert.equal(groups.groups.length, 2)
+  assert.equal(groups.byLine.get(0).end, 1)
+  assert.equal(groups.byLine.has(2), false)
+  assert.deepEqual(placement(books, plan, groups.groups[0]).blocks, { destination: "b", at: 1 })
+  const blank = groups.groups[1]
+  assert.equal(blank.whole, true)
+  assert.deepEqual(placement(books, plan, blank).scene, { destination: "b", before: false })
+  current.scenes[1].blocks.push(incoming.scenes[0].blocks[0])
+  assert.equal(additions({ ...books, current: book(current) }, plan).byLine.has(0), false)
+})
+
+test("passage selection retains only cast assignments still used by another queued run", () => {
+  const p = script()
+  p.scenes[1].blocks[0].speaker = "visitor"
+  const books = { incoming: book(p) }
+  const a = { mode: "blocks", source: 0, start: 0, end: 1, at: 0, destination: "a" }
+  const b = { mode: "scene", source: 1, destination: "a", before: false }
+  const q = emptyQueue()
+  q.items.set("two", b)
+  q.items.set("one", a)
+  q.cast.set("visitor", { source: "visitor", name: "New" })
+  q.cast.set("host", { source: "host", existing: "host" })
+  assert.deepEqual(additionsRequest(q).insertions, [a, b])
+  assert.deepEqual([...queuedLines(q, books)].sort(), [0, 2])
+  const left = filteredQueue(q, p, (id) => id === "two")
+  assert.deepEqual([...left.cast.keys()], ["visitor"])
+  assert.equal(q.items.size, 2)
+})
+
+test("speaker suggestions consider identity, aliases, accents and ambiguous names", () => {
+  const p = script()
+  p.characters[0].profile = { aliases: "Station master; May" }
+  p.characters.push({ id: "porter", name: "Lee", profile: { aliases: "May、Helper" } })
+  const index = castIndex(p)
+  assert.equal(suggestCast({ id: "role", name: "May" }, index), undefined)
+  assert.deepEqual(suggestCast({ id: "host", name: "May" }, index), { source: "host", existing: "host" })
+  assert.equal(suggestCast({ id: "r", name: " RENÉE " }, index).existing, "host")
+  assert.equal(suggestCast({ id: "r", name: "station   master" }, index).existing, "host")
+  assert.equal(suggestCast({ id: "r", name: "Helper" }, index).existing, "porter")
+  const pairs = new Map([
+    ["a", { name: "May" }],
+    ["b", { name: "Guest" }],
+    ["c", { name: "guest" }],
+  ])
+  assert.deepEqual([...checkCast(["a", "b", "c", "d"], pairs, index)], ["a", "c", "d"])
 })

@@ -21,6 +21,8 @@ import {
   type Impact,
 } from "./draftModel"
 import { DraftDesk } from "./DraftDesk"
+import { additions, additionsRequest, emptyQueue, filteredQueue } from "./draftAdditions"
+import { AdditionReview } from "./DraftPlacement"
 import "./draft-compare.css"
 
 type Props = {
@@ -190,6 +192,8 @@ function Review({
     () => ({ base: book(base), incoming: book(incoming), current: book(project) }),
     [base, incoming, project],
   )
+  const options = useMemo(() => additions(books, plan), [books, plan])
+  const [queue, updateQueue] = useState(emptyQueue)
   const [picks, set] = useState(new Map<number, Pick>())
   const [earlier, remember] = useState(new Map<number, string>())
   const [impact, show] = useState<Impact>()
@@ -204,10 +208,11 @@ function Review({
     fromRevision: base.revision,
     draft: incoming,
     picks: [...picks.values()],
+    ...additionsRequest(queue),
   })
   const exit = (to: "back" | "close") => {
     if (locked.current) return
-    if (picks.size || earlier.size || links.scenes.length || links.lines.length) leave(to)
+    if (queue.items.size || picks.size || earlier.size || links.scenes.length || links.lines.length) leave(to)
     else if (to === "back") back()
     else close()
   }
@@ -229,6 +234,8 @@ function Review({
   async function reassign(next: Links) {
     try {
       const changed = await compare(project, base, incoming, next, head)
+      const valid = additions(books, changed.plan)
+      updateQueue(filteredQueue(queue, incoming, (id) => valid.byId.has(id)))
       update(changed)
       set(keepDecisions(changed.plan, picks))
       warn(undefined)
@@ -244,7 +251,7 @@ function Review({
   }
   async function commit() {
     await run(async () => {
-      await apply(head, data())
+      await apply(head, { ...data(), stamp: impact?.additions?.stamp })
       close()
     })
   }
@@ -256,6 +263,9 @@ function Review({
         plan={plan}
         links={links}
         picks={picks}
+        options={options}
+        queue={queue}
+        updateQueue={updateQueue}
         set={set}
         earlier={earlier}
         remember={(i, text) => remember((prev) => new Map(prev).set(i, text))}
@@ -293,7 +303,7 @@ function Review({
           <div className="cd-totals">
             {(
               [
-                [t("takeSelected"), picks.size],
+                [t("takeSelected"), picks.size + queue.items.size],
                 [t("cdAffected"), impact.affected],
                 [t("cmCountReviews"), impact.reviews],
                 [t("cmCountPickups"), impact.pickups],
@@ -306,6 +316,7 @@ function Review({
               </div>
             ))}
           </div>
+          {impact.additions && <AdditionReview report={impact.additions} queue={queue} books={books} />}
           <Windowed items={[...picks.values()].sort((a, b) => a.base - b.base)} size={8} label={t("lines")}>
             {(pick) => {
               const line = books.current.byId.get(books.base.lines[pick.base].id)
@@ -353,12 +364,16 @@ function Review({
             const revision = await reload()
             const next = await compare(project, base, incoming, links, revision)
             update(next)
-            set(new Map())
+            if (revision !== head) {
+              set(new Map())
+              updateQueue(emptyQueue())
+            }
             warn(undefined)
             ask(false)
           }}
         >
           {t("cdRefresh")}
+          {!!queue.items.size && <small>{t("daChange")}</small>}
         </Popup>
       )}
     </>

@@ -361,3 +361,217 @@ test("Compare draft accepts a pasted table with partial updates without deleting
   expected[0].blocks[1].text = "The last bus is late."
   expect((await get(page, head)).scenes).toEqual(expected)
 })
+
+async function reviewAdditions(page: Page) {
+  const original = fixture()
+  const first = original.scenes[0]
+  first.productionNumber = "4"
+  original.scenes[1].productionNumber = "5"
+  first.blocks[1].meta = {
+    status: "final",
+    voice: "recorded",
+    translations: { fr: { status: "final", text: "Le dernier bus arrive à deux heures." } },
+  }
+  first.choices[0].once = true
+  first.choices[0].translations = { fr: { status: "final", text: "Vérifier le trajet" } }
+  const head = await request<Project>(page, "save", { project: original })
+  await request(page, "storyTestSave", {
+    id: head.id,
+    revision: head.revision,
+    name: "The night crossing",
+    notes: "",
+    route: {
+      start: "",
+      initial: [],
+      initialValues: {},
+      path: [first.choices[0].id, original.scenes[1].choices[0].id],
+    },
+  })
+  const draft = structuredClone(head)
+  draft.characters.push({ id: "guest", name: "Visitor", description: "Production notes", color: "#568cea" })
+  draft.scenes[0].blocks.splice(
+    1,
+    0,
+    makeBlock("action", "The clock stops."),
+    makeBlock("dialogue", "Is the station closed?", "guest"),
+    makeBlock("parenthetical", "quietly", "mira"),
+  )
+  const hall = makeScene("Ticket hall")
+  hall.heading = "INT. TICKET HALL - NIGHT"
+  hall.productionNumber = "4A"
+  hall.blocks = [
+    makeBlock("dialogue", "Can I get a ticket?", "guest"),
+    makeBlock("dialogue", "The counter is open.", "sol"),
+  ]
+  hall.choices = [makeChoice(first.id, "Return to the platform")]
+  draft.scenes.splice(1, 0, hall)
+  draft.scenes[0].blocks.at(-1)!.text = "We have time."
+  await open(page, head)
+  await file(page, "Return.plotema", JSON.stringify({ format: "plotema-1", project: draft, media: {} }))
+  await button(dialog(page), "Compare").click()
+  const ui = desk(page)
+  await expect(ui).toBeVisible()
+  return { head, hall, ui }
+}
+test("Compare draft places new dialogue and a scene on one path with an explicit cast and one undo", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head, hall, ui } = await reviewAdditions(page)
+  const popup = dialog(page)
+  await ui.locator(".cd-item").filter({ hasText: "Is the station closed?" }).click()
+  await button(ui, "Place passage").click()
+  await expect(popup.locator(".da-line")).toHaveCount(3)
+  await expect(popup.locator(".da-excerpt>small")).toHaveText([
+    "Rain drums against the windows.",
+    "The last bus is due at two.",
+  ])
+  await popup.getByLabel("Name · Visitor", { exact: true }).fill("Passenger")
+  await button(popup, "Add to review").click()
+  await ui.locator(".cd-item").filter({ hasText: "Can I get a ticket?" }).click()
+  await button(ui, "Place passage").click()
+  await expect(popup.getByLabel("Name · Visitor", { exact: true })).toHaveValue("Passenger")
+  const route = popup.getByRole("combobox", { name: "Playback route" })
+  await route.fill("Check the route")
+  await page.getByRole("option", { name: /Check the route/ }).click()
+  await button(popup, "Add to review").click()
+  await selectEdits(page).click()
+  await review(page).click()
+  await expect(popup.locator(".da-report .cd-totals b")).toHaveText(["5", "1", "1", "1"])
+  await expect(popup.locator(".da-route")).toContainText("Ticket hall")
+  await expect(popup.locator(".da-test")).toContainText("The night crossing")
+  await expect(popup.locator(".cd-totals").first().locator("b")).toHaveText(["3", "3", "1", "1", "2"])
+  expect(await get(page, head)).toEqual(head)
+  await button(popup, "Apply changes").click()
+  await expect(ui).toHaveCount(0)
+  const saved = await get(page, head)
+  expect(saved.revision).toBe(2)
+  expect(saved.characters).toHaveLength(3)
+  const added = saved.characters[2]
+  expect(added.name).toBe("Passenger")
+  expect(added.description).toBe("")
+  expect(saved.scenes.map((s) => s.id)).toEqual([
+    head.scenes[0].id,
+    hall.id,
+    head.scenes[1].id,
+    head.scenes[2].id,
+  ])
+  expect(saved.scenes[0].blocks[2].speaker).toBe(added.id)
+  expect(saved.scenes[1].blocks[0].speaker).toBe(added.id)
+  expect(saved.scenes[1].blocks[1].speaker).toBe("sol")
+  expect(saved.scenes[0].blocks[4].meta?.voice).toBe("pickup")
+  expect(saved.scenes[0].blocks[5].text).toBe("We have time.")
+  expect(saved.scenes[0].choices[0]).toMatchObject({
+    once: true,
+    target: hall.id,
+    translations: { fr: { status: "review" } },
+  })
+  expect(saved.scenes[0].choices[1]).toEqual(head.scenes[0].choices[1])
+  expect(saved.scenes[1].choices).toHaveLength(1)
+  expect(saved.scenes[1].choices[0].target).toBe(head.scenes[1].id)
+  await page.keyboard.press("Control+z")
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await get(page, head)).scenes).toEqual(head.scenes)
+  expect((await get(page, head)).characters).toEqual(head.characters)
+})
+
+test("Compare draft lets a writer extract a partial passage and reuse a cast member without importing a new scene", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head, ui } = await reviewAdditions(page)
+  const popup = dialog(page)
+  await ui.locator(".cd-item").filter({ hasText: "The clock stops." }).click()
+  await button(ui, "Place passage").click()
+  const choose = async (label: string, text: string) => {
+    await popup.getByRole("combobox", { name: label, exact: true }).fill(text)
+    await page.getByRole("option").filter({ hasText: text }).first().click()
+  }
+  await choose("First line", "Is the station closed?")
+  await choose("Last line", "Is the station closed?")
+  await choose("Destination scene", "Bridge")
+  await choose("Speaker · Visitor", "Sol")
+  await expect(popup.locator(".da-line")).toHaveCount(1)
+  await expect(popup.locator(".da-line span")).toHaveText("Sol")
+  await expect(popup.locator(".da-excerpt>small")).toHaveText(["Midnight."])
+  await button(popup, "Add to review").click()
+  await expect(ui.locator(".cd-item-meta svg")).toHaveCount(1)
+  await review(page).click()
+  await expect(popup.locator(".da-report .cd-totals b")).toHaveText(["1", "0", "0", "0"])
+  await button(popup, "Apply changes").click()
+  await expect(ui).toHaveCount(0)
+  const saved = await get(page, head)
+  expect(saved.characters).toEqual(head.characters)
+  expect(saved.scenes.slice(0, 2)).toEqual(head.scenes.slice(0, 2))
+  expect(saved.scenes[2].blocks[1]).toMatchObject({ speaker: "sol", text: "Is the station closed?" })
+  expect(saved.scenes[2].blocks).toHaveLength(2)
+})
+
+test("Compare draft keeps scene numbers unique and can remove a queued scene on a narrow screen", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head, ui } = await reviewAdditions(page)
+  await page.setViewportSize({ width: 320, height: 744 })
+  await ui.locator(".cd-item").filter({ hasText: "Can I get a ticket?" }).click()
+  await button(ui, "Place passage").click()
+  const popup = dialog(page)
+  const number = popup.getByLabel("Scene number", { exact: true })
+  await number.fill("5")
+  await expect(button(popup, "Add to review")).toBeDisabled()
+  await number.fill("4B")
+  await popup.getByLabel("Name · Visitor", { exact: true }).fill("MIRA")
+  await expect(button(popup, "Add to review")).toBeDisabled()
+  await popup.getByLabel("Name · Visitor", { exact: true }).fill("Passenger")
+  await button(popup, "Add to review").click()
+  await expect(ui.locator(".da-context")).toContainText("#4B")
+  await expect(ui.locator(".da-context")).toContainText("Leave unconnected")
+  await button(ui, "Review placement").click()
+  await expect(popup.getByLabel("Scene number", { exact: true })).toHaveValue("4B")
+  await button(popup, "Remove").click()
+  await expect(review(page)).toBeDisabled()
+  await button(ui, "Close").click()
+  expect(await get(page, head)).toEqual(head)
+})
+
+test("Compare draft rechecks the test suite before rerouting without losing placement decisions", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head, hall, ui } = await reviewAdditions(page)
+  await ui.locator(".cd-item").filter({ hasText: "Can I get a ticket?" }).click()
+  await button(ui, "Place passage").click()
+  const popup = dialog(page)
+  await popup.getByRole("combobox", { name: "Playback route" }).fill("Check the route")
+  await page.getByRole("option", { name: /Check the route/ }).click()
+  await button(popup, "Add to review").click()
+  await review(page).click()
+  await expect(popup.locator(".da-test")).toHaveCount(1)
+  await request(page, "storyTestSave", {
+    id: head.id,
+    revision: head.revision,
+    name: "Return at dawn",
+    notes: "",
+    route: {
+      start: "",
+      initial: [],
+      initialValues: {},
+      path: [head.scenes[0].choices[0].id, head.scenes[1].choices[1].id, head.scenes[0].choices[1].id],
+    },
+  })
+  await button(popup, "Apply changes").click()
+  await button(ui, "Check latest revision").click()
+  await button(popup, "Continue").click()
+  await review(page).click()
+  await expect(popup.locator(".da-test")).toHaveCount(2)
+  expect(await get(page, head)).toEqual(head)
+  await button(popup, "Apply changes").click()
+  await expect(ui).toHaveCount(0)
+  const saved = await get(page, head)
+  expect(saved.scenes[0].choices[0].target).toBe(hall.id)
+  expect(saved.scenes[0].blocks).toEqual(head.scenes[0].blocks)
+})

@@ -1,3 +1,4 @@
+import type { Changes, Report } from "./draftAdditions.ts"
 import type { Project, Kind } from "./model"
 import type { Key } from "./i18n"
 import { fold } from "./navigation.ts"
@@ -5,13 +6,19 @@ import { fold } from "./navigation.ts"
 export type Link = [number, number]
 export type Links = { scenes: Link[]; lines: Link[] }
 export type Pick = { incoming: number; base: number; confirm: boolean; text?: string }
-export type Request = Links & { fromRevision: number; draft: Project; picks?: Pick[] }
+export type Request = Links & Partial<Changes> & { fromRevision: number; draft: Project; picks?: Pick[] }
 export type State =
   "edit" | "same" | "local" | "conflict" | "check" | "context" | "unavailable" | "added" | "removed"
 export type Method = "id" | "number" | "title" | "heading" | "words" | "cue" | "manual" | "position"
 export type Row = { base: number | null; incoming: number | null; method: Method | null; state: State }
 export type Plan = { scenes: ([number, Method] | null)[]; rows: Row[] }
-export type Impact = { reviews: number; pickups: number; translations: number; affected: number }
+export type Impact = {
+  additions?: Report
+  reviews: number
+  pickups: number
+  translations: number
+  affected: number
+}
 export type Line = {
   id: string
   scene: number
@@ -46,6 +53,7 @@ export const filters = {
   ready: "wrReady",
   conflict: "mergeConflicts",
   check: "twAttention",
+  added: "added",
   structure: "cdStructure",
   local: "cdLocal",
   selected: "takeSelected",

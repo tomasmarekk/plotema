@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileDiff,
+  ListPlus,
   GitMerge,
   Link2,
   ListFilter,
@@ -19,6 +20,8 @@ import {
 import { useT, type Translate } from "./i18n"
 import { Lookup } from "./KnowledgeEditor"
 import { Icon, Menu, Popup } from "./ui"
+import { PlacePassage, PassagePreview } from "./DraftPlacement"
+import { emptyQueue, queuedLines, type Queue, type Additions } from "./draftAdditions"
 import { Windowed } from "./Windowed"
 import { CombineWording } from "./CombineWording"
 import { wordChanges } from "./mergeModel"
@@ -54,6 +57,9 @@ type Props = {
   links: Links
   earlier: Map<number, string>
   remember: (i: number, text: string) => void
+  options: Additions
+  queue: Queue
+  updateQueue: (q: Queue) => void
   picks: Map<number, Pick>
   set: (next: Map<number, Pick>) => void
   assign: (next: Links) => Promise<void>
@@ -158,6 +164,7 @@ function Match({
       />
       {!dest.length && <small>{t("noResults")}</small>}
       <small>{t("cdPairHint")}</small>
+      <small>{t("daChange")}</small>
     </Popup>
   )
 }
@@ -189,7 +196,9 @@ function Version({
       <p dir="auto">
         {chunks.length
           ? chunks.map((chunk, i) => (chunk.changed ? <mark key={i}>{chunk.text}</mark> : chunk.text))
-          : "—"}
+          : line?.kind === "choice"
+            ? t("continue") + " → " + line.cue
+            : "—"}
       </p>
     </section>
   )
@@ -203,6 +212,10 @@ function LineReview({
   set,
   disabled,
   align,
+  add,
+  queued,
+  context,
+  mappedName,
 }: {
   books: Books
   plan: Plan
@@ -212,6 +225,10 @@ function LineReview({
   set: (choice?: Pick) => void
   disabled: boolean
   align: () => void
+  add?: () => void
+  queued: boolean
+  context?: ReactNode
+  mappedName?: string
 }) {
   const t = useT()
   const [dialog, open] = useState<"custom" | "combine">()
@@ -228,7 +245,10 @@ function LineReview({
   return (
     <div className="cd-detail">
       <div className="cd-line-head">
-        <b>{caption(t, l)}</b>
+        <b>
+          {caption(t, l)}
+          {mappedName && mappedName !== l.cue ? " → " + mappedName : ""}
+        </b>
         <span>{t(states[row.state])}</span>
       </div>
       {row.state === "conflict" && (
@@ -249,28 +269,44 @@ function LineReview({
           {t("cdContext")}
         </p>
       )}
-      <div className="cd-versions">
-        <Version
-          tone="original"
-          label={t("mergeBase") + " #" + books.base.p.revision}
-          doc={books.base}
-          line={base}
-        />
-        <Version
-          tone="current"
-          label={t("currentVersion") + " #" + books.current.p.revision}
-          doc={books.current}
-          line={current}
-          from={base?.text}
-        />
-        <Version
-          tone="incoming"
-          label={t("incoming")}
-          doc={books.incoming}
-          line={incoming}
-          from={base?.text}
-        />
-      </div>
+      {add && (
+        <div className="cd-decisions">
+          <Button size="sm" variant={queued ? "secondary" : "primary"} onPress={add} isDisabled={disabled}>
+            <ListPlus size={15} />
+            {t(queued ? "daView" : "daPlace")}
+          </Button>
+        </div>
+      )}
+      {context ?? (
+        <div className="cd-versions">
+          {base && (
+            <Version
+              tone="original"
+              label={t("mergeBase") + " #" + books.base.p.revision}
+              doc={books.base}
+              line={base}
+            />
+          )}
+          {current && (
+            <Version
+              tone="current"
+              label={t("currentVersion") + " #" + books.current.p.revision}
+              doc={books.current}
+              line={current}
+              from={base?.text}
+            />
+          )}
+          {incoming && (
+            <Version
+              tone="incoming"
+              label={t("incoming")}
+              doc={books.incoming}
+              line={incoming}
+              from={base?.text}
+            />
+          )}
+        </div>
+      )}
       {pick?.text !== undefined && (
         <div className="cd-custom">
           <small>{t("mergeCustom")}</small>
@@ -333,26 +369,28 @@ function LineReview({
           </Disclosure.Content>
         </Disclosure>
       )}
-      <div className="cd-pair-info">
-        <div>
+      {(route || row.method) && (
+        <div className="cd-pair-info">
+          <div>
+            {route && (
+              <small>
+                {t("scene")} · {route[1] === "id" ? "ID" : t(methods[route[1]])}
+              </small>
+            )}
+            {row.method && (
+              <small>
+                {t("line")} · {row.method === "id" ? "ID" : t(methods[row.method])}
+              </small>
+            )}
+          </div>
           {route && (
-            <small>
-              {t("scene")} · {route[1] === "id" ? "ID" : t(methods[route[1]])}
-            </small>
-          )}
-          {row.method && (
-            <small>
-              {t("line")} · {row.method === "id" ? "ID" : t(methods[row.method])}
-            </small>
+            <Button variant="ghost" size="sm" isDisabled={disabled} onPress={align}>
+              <Link2 size={14} />
+              {t("cdLines")}
+            </Button>
           )}
         </div>
-        {route && (
-          <Button variant="ghost" size="sm" isDisabled={disabled} onPress={align}>
-            <Link2 size={14} />
-            {t("cdLines")}
-          </Button>
-        )}
-      </div>
+      )}
       {base && <code className="cd-id">{base.id}</code>}
       {!canTake && row.state !== "same" && <small>{t(row.state === "local" ? "cdKeep" : "cdHint")}</small>}
       {dialog === "custom" && (
@@ -399,6 +437,9 @@ export function DraftDesk({
   plan,
   links,
   picks,
+  queue,
+  updateQueue,
+  options: passages,
   earlier,
   remember,
   set,
@@ -418,6 +459,9 @@ export function DraftDesk({
   const [selected, select] = useState<Row>()
   const [dialog, open] = useState<"scenes" | "lines">()
   const [reading, read] = useState(false)
+  const [placing, place] = useState<string>()
+  const queued = useMemo(() => queuedLines(queue, books), [queue, books])
+  const total = picks.size + queue.items.size
   const list = useRef<HTMLDivElement>(null)
   const scenes = useMemo(() => {
     const used = new Set(plan.scenes.flatMap((p) => (p ? [p[0]] : [])))
@@ -440,13 +484,17 @@ export function DraftDesk({
       (Object.keys(filters) as Filter[]).map((id) => ({
         id,
         label:
-          t(filters[id]) + " · " + matching.filter((r) => visible(r, id, picks.has(r.incoming ?? -1))).length,
+          t(filters[id]) +
+          " · " +
+          matching.filter((r) => visible(r, id, picks.has(r.incoming ?? -1) || queued.has(r.incoming ?? -1)))
+            .length,
       })),
-    [matching, picks, t],
+    [matching, picks, t, queued],
   )
   const rows = useMemo(
-    () => matching.filter((r) => visible(r, mode, picks.has(r.incoming ?? -1))),
-    [matching, picks, mode],
+    () =>
+      matching.filter((r) => visible(r, mode, picks.has(r.incoming ?? -1) || queued.has(r.incoming ?? -1))),
+    [matching, picks, mode, queued],
   )
   const active = selected && rows.includes(selected) ? selected : rows[0]
   const at = rows.indexOf(active)
@@ -455,6 +503,14 @@ export function DraftDesk({
     () => readyRows(rows, books.incoming, picks, earlier),
     [rows, books.incoming, picks, earlier],
   )
+  const addition = passages.byLine.get(index)
+  const incoming = books.incoming.lines[index]
+  const binding = addition
+    ? queue.cast.get(books.incoming.p.scenes[addition.source].blocks[incoming.index].speaker)
+    : undefined
+  const mappedName = binding?.existing
+    ? books.current.p.characters.find((c) => c.id === binding.existing)?.name
+    : binding?.name
   const available = ready.length
   const matched = plan.scenes.filter(Boolean).length
   const navigate = (row: Row) => {
@@ -478,9 +534,9 @@ export function DraftDesk({
       <Modal.Backdrop
         isOpen
         isDismissable={false}
-        isKeyboardDismissDisabled={busy || modal || !!dialog}
+        isKeyboardDismissDisabled={busy || modal || !!dialog || !!placing}
         onOpenChange={(v) => {
-          if (!v && !busy && !modal && !dialog) close()
+          if (!v && !busy && !modal && !dialog && !placing) close()
         }}
       >
         <Modal.Container placement="center" size="full">
@@ -494,9 +550,9 @@ export function DraftDesk({
               <span className="ellipsis">
                 {title} · #{books.base.p.revision} → #{books.current.p.revision} · {books.incoming.p.title}
               </span>
-              <Button size="sm" isDisabled={disabled || !picks.size} onPress={() => void check()}>
+              <Button size="sm" isDisabled={disabled || !total} onPress={() => void check()}>
                 {busy && <Spinner size="sm" />}
-                {t("mergeCompare")} · {picks.size}
+                {t("mergeCompare")} · {total}
               </Button>
               <Icon label={t("close")} run={close} disabled={busy}>
                 <X />
@@ -520,6 +576,21 @@ export function DraftDesk({
                   choose={(v) => scope(v === "all" ? "" : v)}
                   rows={scenes}
                 />
+                {passages.groups.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="cd-add"
+                    isDisabled={disabled}
+                    onPress={() => place(addition?.id ?? passages.groups[0].id)}
+                  >
+                    <ListPlus size={15} />
+                    <span className="ellipsis">{t("daTitle")}</span>
+                    <span>
+                      {queue.items.size} / {passages.groups.length}
+                    </span>
+                  </Button>
+                )}
                 <label className="cd-search">
                   <Search size={15} aria-hidden="true" />
                   <Input
@@ -545,7 +616,14 @@ export function DraftDesk({
                   >
                     <CheckCheck />
                   </Icon>
-                  <Icon label={t("lkReset")} disabled={disabled || !picks.size} run={() => set(new Map())}>
+                  <Icon
+                    label={t("lkReset")}
+                    disabled={disabled || !total}
+                    run={() => {
+                      set(new Map())
+                      updateQueue(emptyQueue())
+                    }}
+                  >
                     <X />
                   </Icon>
                 </div>
@@ -572,14 +650,14 @@ export function DraftDesk({
                               {name(incoming ? books.incoming : books.base, l.scene)}
                             </small>
                             <small>
-                              {picked ? <Check size={14} /> : null}
+                              {picked || queued.has(row.incoming ?? -1) ? <Check size={14} /> : null}
                               {!picked && earlier.has(row.incoming ?? -1)
                                 ? t("mergeDrafts")
                                 : t(states[row.state])}
                             </small>
                           </span>
                           <span className="ellipsis" dir="auto">
-                            {wording || "—"}
+                            {wording || (l.kind === "choice" ? t("continue") + " → " + l.cue : "—")}
                           </span>
                         </Button>
                       )
@@ -617,6 +695,20 @@ export function DraftDesk({
                     earlier={earlier.get(index)}
                     set={change}
                     disabled={disabled}
+                    add={addition ? () => place(addition.id) : undefined}
+                    mappedName={mappedName}
+                    queued={!!addition && queue.items.has(addition.id)}
+                    context={
+                      addition ? (
+                        <PassagePreview
+                          books={books}
+                          plan={plan}
+                          queue={queue}
+                          group={addition}
+                          index={books.incoming.lines[index].index}
+                        />
+                      ) : undefined
+                    }
                     align={() => open("lines")}
                   />
                 ) : (
@@ -631,6 +723,17 @@ export function DraftDesk({
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
+      {placing && (
+        <PlacePassage
+          options={passages}
+          queue={queue}
+          update={updateQueue}
+          books={books}
+          plan={plan}
+          active={placing}
+          close={() => place(undefined)}
+        />
+      )}
       {dialog && (
         <Match
           mode={dialog}

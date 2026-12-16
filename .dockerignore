@@ -415,6 +415,7 @@
 !src/DialogueViews.tsx
 !src/DraftCompare.tsx
 !src/DraftDesk.tsx
+!src/DraftPlacement.tsx
 !src/DualRow.tsx
 !src/EditionPacket.tsx
 !src/EditionSetup.tsx
@@ -666,6 +667,8 @@
 !src/dialogueView.ts
 !src/dialogueViews.css
 !src/draft-compare.css
+!src/draft-placement.css
+!src/draftAdditions.ts
 !src/draftModel.ts
 !src/dual-dialogue.css
 !src/dualDialogue.ts

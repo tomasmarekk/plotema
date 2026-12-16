@@ -560,6 +560,68 @@ fn line_order_overrides_story_order_and_disambiguates_cross_story_ties() {
 }
 
 #[test]
+fn moving_a_paragraph_while_anchoring_it_follows_the_paragraph_after_merge() {
+    for reverse in [true, false] {
+        let (_, mut merged) = merge_from(
+            anchored(),
+            |p| {
+                let line = p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(0);
+                p["scenes"][1]["blocks"] = json!([line]);
+                beats(p)[0]["title"] = json!("Earlier");
+            },
+            |p| beats(p)[0]["anchor"] = json!({"kind":"line","id":"left"}),
+            reverse,
+            None,
+        );
+        assert_eq!(beats(&mut merged)[0]["sceneId"], "pay");
+        assert_eq!(beats(&mut merged)[0]["title"], "Earlier");
+        assert_eq!(beats(&mut merged)[0]["anchor"]["id"], "left");
+    }
+}
+
+#[test]
+fn merging_an_anchor_against_target_deletion_or_another_anchor_keeps_the_chosen_pair() {
+    for side in ["latest", "local"] {
+        let anchor = |p: &mut Value| beats(p)[0]["anchor"] = json!({"kind":"line","id":"left"});
+        let (_, mut merged) = merge_from(
+            anchored(),
+            anchor,
+            |p| {
+                p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(0);
+            },
+            false,
+            Some(side),
+        );
+        assert_eq!(
+            beats(&mut merged)[0].get("anchor").is_some(),
+            side == "local"
+        );
+        assert_eq!(
+            merged["scenes"][0]["blocks"].as_array().unwrap().len(),
+            if side == "local" { 2 } else { 1 }
+        );
+        let (preview, mut merged) = merge_from(
+            anchored(),
+            anchor,
+            |p| {
+                beats(p)[0]["anchor"] = json!({"kind":"choice","id":"start-skip"});
+            },
+            false,
+            Some(side),
+        );
+        assert_eq!(preview["conflicts"][0]["path"][4], "$placement");
+        assert_eq!(
+            beats(&mut merged)[0]["anchor"]["id"],
+            if side == "local" {
+                "left"
+            } else {
+                "start-skip"
+            }
+        );
+    }
+}
+
+#[test]
 fn anchors_must_belong_to_the_right_scene_and_record_type() {
     let mut store = Store::open(":memory:").unwrap();
     let mut p = anchored();

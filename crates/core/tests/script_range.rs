@@ -224,6 +224,39 @@ fn duplicates_are_independent_drafts_without_takes_assignments_or_external_ancho
 }
 
 #[test]
+fn anchored_beats_follow_moved_passages_and_detach_on_delete_without_following_copies() {
+    for action in ["move", "duplicate", "delete"] {
+        let mut db = setup();
+        let mut p = head(&mut db);
+        p["storylines"] = json!([{"id":"arc","title":"Departure","summary":"","status":"draft","color":"#ccaa11","beats":[
+            {"id":"gift","title":"Farewell","description":"","status":"draft","sceneId":"s","anchor":{"kind":"line","id":"line"}}
+        ]}]);
+        let before = call(&mut db, "save", json!({"project":p}));
+        let mut req = edit(
+            action,
+            &["first", "line"],
+            (action != "delete").then_some("t"),
+            None,
+        );
+        req["revision"] = before["revision"].clone();
+        let preview = call(&mut db, PREVIEW, req.clone());
+        assert_eq!(
+            preview["impact"]["beats"].as_u64().unwrap_or_default(),
+            u64::from(action != "duplicate")
+        );
+        req["acknowledge"] = json!(true);
+        let after = call(&mut db, APPLY, req);
+        let beat = &after["storylines"][0]["beats"][0];
+        if action == "delete" {
+            assert!(beat.get("sceneId").is_none() && beat.get("anchor").is_none());
+        } else {
+            assert_eq!(beat["sceneId"], if action == "move" { "t" } else { "s" });
+            assert_eq!(beat["anchor"]["id"], "line");
+        }
+    }
+}
+
+#[test]
 fn deletion_detaches_knowledge_and_keeps_repairable_anchors() {
     let mut db = setup();
     let before = head(&mut db);
@@ -499,6 +532,11 @@ fn split_previews_production_links_and_saved_routes_without_rewriting_them() {
     free["id"] = json!("free");
     free["panels"] = json!([{"id":"f1","action":"","durationMs":10}]);
     s["shots"].as_array_mut().unwrap().extend([mixed, free]);
+    p["storylines"] = json!([{"id":"arc","title":"Departure","summary":"","status":"draft","color":"#ccaa11","beats":[
+         {"id":"opening","title":"Dawn","description":"","status":"draft","sceneId":"s","anchor":{"kind":"line","id":"open"}},
+         {"id":"arrival","title":"Line","description":"","status":"draft","sceneId":"s","anchor":{"kind":"line","id":"line"}},
+         {"id":"leave","title":"Leave","description":"","status":"draft","sceneId":"s","anchor":{"kind":"choice","id":"go"}}
+    ]}]);
     let saved = call(&mut db, "save", json!({"project":p}));
     for (name, start, path) in [("Departure", "", vec!["go"]), ("Other", "t", vec![])] {
         call(
@@ -510,6 +548,7 @@ fn split_previews_production_links_and_saved_routes_without_rewriting_them() {
     }
     let report = call(&mut db, SPLIT, boundary("open"));
     assert_eq!(report["tests"], json!(["Departure"]));
+    assert_eq!(report["impact"]["beats"], 2);
     assert_eq!(
         report["first"],
         json!({"durationMs":1000,"estimated":false})

@@ -126,11 +126,16 @@ fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
                 let Some(source) = selected.get(&id) else {
                     // A scene can disappear before a new turn or arc point
                     // has ever been saved on the other side. Keep its draft.
-                    if matches!(field, "turns" | "points")
+                    if (matches!(field, "turns" | "points")
+                        || (field == "beats"
+                            && item.as_ref().is_some_and(|b| b.get("anchor").is_some())))
                         && !original.contains(&id)
                         && let Some(mut draft) = item
                     {
                         assign(&mut draft, &Value::Null, "sceneId");
+                        if field == "beats" {
+                            assign(&mut draft, &Value::Null, "anchor");
+                        }
                         out.push(draft);
                     }
                     continue;
@@ -139,6 +144,9 @@ fn assign_members(values: &mut [Option<Value>; 3], field: &str, picks: &Picks) {
                     && matches!(field, "beats" | "turns" | "points")
                 {
                     assign(v, source, "sceneId");
+                    if field == "beats" {
+                        assign(v, source, "anchor");
+                    }
                 } else if let Some(v) = &mut item
                     && field == "fields"
                 {
@@ -424,7 +432,16 @@ fn collect<'a>(doc: &'a Doc, watch: &BTreeSet<Key>) -> Edges<'a> {
             }
             "storylines" => {
                 for beat in row["beats"].as_array().into_iter().flatten() {
-                    reference("scenes", &beat["sceneId"], "beats", Some(beat));
+                    if let Some(anchor) = beat.get("anchor") {
+                        let area = if anchor["kind"] == "line" {
+                            "blocks"
+                        } else {
+                            "choices"
+                        };
+                        reference(area, &anchor["id"], "beats", Some(beat));
+                    } else {
+                        reference("scenes", &beat["sceneId"], "beats", Some(beat));
+                    }
                 }
             }
             "entries" => {
@@ -693,7 +710,16 @@ pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> 
     let mut watch = BTreeSet::new();
     let has_anchors = docs.iter().any(|doc| {
         let root = &doc.rows[&Key::project()];
-        root.get("facts").is_some() || root.get("worldTracks").is_some()
+        root.get("facts").is_some()
+            || root.get("worldTracks").is_some()
+            || doc.rows.iter().any(|(key, row)| {
+                key.area == "storylines"
+                    && row["beats"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|b| b.get("anchor").is_some())
+            })
     });
     for key in docs[0].rows.keys() {
         match (docs[1].rows.get(key), docs[2].rows.get(key)) {

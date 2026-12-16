@@ -109,6 +109,20 @@ impl Store {
             .flatten()
             .filter(|t| linked(&t.anchor.block_id))
             .count();
+        use crate::bible::AnchorKind;
+        impact.beats = project
+            .storylines
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.beats)
+            .filter(|beat| {
+                beat.scene_id.as_deref() == Some(&req.scene_id)
+                    && (beat.anchored(AnchorKind::Choice).is_some()
+                        || beat
+                            .anchored(AnchorKind::Line)
+                            .is_some_and(|id| moving.contains(id)))
+            })
+            .count();
         impact.knowledge = project
             .facts
             .iter()

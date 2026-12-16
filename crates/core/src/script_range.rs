@@ -119,6 +119,8 @@ pub(crate) struct Impact {
     pub(crate) knowledge: usize,
     #[serde(skip_serializing_if = "crate::world_tracks::is_zero")]
     pub(crate) world_events: usize,
+    #[serde(skip_serializing_if = "crate::world_tracks::is_zero")]
+    pub(crate) beats: usize,
     reviews: usize,
     pub(crate) pickups: usize,
     translation_reviews: usize,
@@ -225,7 +227,9 @@ impl Request {
         }
         let requires_confirmation = self.action == Action::Delete
             || project.scenes[source].omitted != project.scenes[target].omitted
-            || (self.action == Action::Move && source != target && impact.panels != 0)
+            || (self.action == Action::Move
+                && source != target
+                && (impact.panels != 0 || impact.beats != 0))
             || impact.reviews + impact.pickups + impact.translation_reviews != 0;
         Ok(Preview {
             index,
@@ -323,6 +327,26 @@ impl Impact {
                 self.breakdown += 1;
                 if action == Action::Move && source != target {
                     tag.anchor.scene_id.clone_from(&project.scenes[target].id);
+                }
+            }
+        }
+        for beat in project
+            .storylines
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| &mut s.beats)
+        {
+            if beat
+                .anchored(crate::bible::AnchorKind::Line)
+                .is_some_and(|id| selected.contains(id))
+            {
+                if action == Action::Delete {
+                    beat.anchor = None;
+                    beat.scene_id = None;
+                    self.beats += 1;
+                } else if action == Action::Move {
+                    beat.scene_id = Some(project.scenes[target].id.clone());
+                    self.beats += 1;
                 }
             }
         }

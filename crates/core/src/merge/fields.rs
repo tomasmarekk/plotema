@@ -251,8 +251,17 @@ fn leaf(ctx: &mut Context, path: &mut Vec<String>, sides: Sides) -> Result<Optio
         let mut object = Map::new();
         // Never combine points from one plan with a floor or shape from
         // another. Text, links and colors are still independent edits.
-        let placement = if path.len() == 2 {
+        let placement: &[&str] = if path.len() == 2 {
             super::dependencies::maps::placement(&path[0])
+        } else if path.len() == 4
+            && path[0] == "storylines"
+            && path[2] == "beats"
+            && sides
+                .iter()
+                .flatten()
+                .any(|side| side.get("anchor").is_some())
+        {
+            &["sceneId", "anchor"]
         } else {
             &[]
         };

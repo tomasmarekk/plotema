@@ -166,6 +166,15 @@ impl Doc {
                         doc.insert("variants", &event, variant)?;
                     }
                 }
+                // An anchored beat follows its target. A move of the target
+                // can merge independently of edits to the beat itself.
+                if area == "storylines" {
+                    for beat in row["beats"].as_array_mut().into_iter().flatten() {
+                        if beat.get("anchor").is_some() {
+                            beat.as_object_mut().unwrap().remove("sceneId");
+                        }
+                    }
+                }
                 if area == "facts" {
                     let fact = row["id"].as_str().unwrap().to_owned();
                     for mut event in take_list(&mut row, "events") {
@@ -360,6 +369,41 @@ impl Doc {
             project["outline"] = Value::Array(outline);
         }
         project["scenes"] = Value::Array(scenes);
-        serde_json::from_value(project).map_err(|_| Invalid("Incompatible project fields"))
+        let mut project: Project =
+            serde_json::from_value(project).map_err(|_| Invalid("Incompatible project fields"))?;
+        if project
+            .storylines
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.beats)
+            .any(|b| b.anchor.is_some())
+        {
+            use crate::bible::AnchorKind;
+            let mut owners = HashMap::new();
+            for scene in &project.scenes {
+                for b in &scene.blocks {
+                    owners.insert((AnchorKind::Line, b.id.as_str()), &scene.id);
+                }
+                for c in &scene.choices {
+                    owners.insert((AnchorKind::Choice, c.id.as_str()), &scene.id);
+                }
+            }
+            for beat in project
+                .storylines
+                .iter_mut()
+                .flatten()
+                .flat_map(|s| &mut s.beats)
+            {
+                if let Some(anchor) = &beat.anchor {
+                    beat.scene_id = Some(
+                        (*owners
+                            .get(&(anchor.kind, anchor.id.as_str()))
+                            .ok_or(Invalid("Missing beat anchor"))?)
+                        .clone(),
+                    );
+                }
+            }
+        }
+        Ok(project)
     }
 }

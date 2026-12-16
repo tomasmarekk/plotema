@@ -433,7 +433,191 @@ fn independent_project_sequences_do_not_leak_and_archive_suspends_all_access() {
     assert_eq!(read(&mut db, 1), first);
 }
 
-fn commands() -> [(&'static str, Value); 6] {
+fn packet(seq: i64, base: Option<i64>, focus: &str, ids: &[&str]) -> Value {
+    json!({"id":"p","seq":seq,"base":base,"focus":focus,"ids":ids})
+}
+
+fn voices() -> Value {
+    let mut p = project();
+    p["characters"] = json!([
+        {"id":"ari","name":"Ari","color":"#b9cfdf","description":"Personal details"},
+        {"id":"lea","name":"Lea","color":"#b0a090","description":""}
+    ]);
+    p["scenes"][0]["blocks"] = json!([
+        {"id":"l1","kind":"dialogue","speaker":"ari","text":"We're late."},
+        {"id":"l3","kind":"dialogue","speaker":"lea","dualWith":"l1","text":"Don't wait."}
+    ]);
+    p["scenes"][1]["blocks"] =
+        json!([{"id":"l2","kind":"dialogue","speaker":"ari","text":"Listen."}]);
+    p["scenes"].as_array_mut().unwrap().pop();
+    p
+}
+
+#[test]
+fn skipped_issues_use_the_old_stamp_and_print_only_changed_sheets_in_locked_order() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut script = save(&mut db, voices());
+    call(&mut db, "editionCreate", proposal(1, 0));
+    script["scenes"][1]["blocks"][0]["text"] = json!("Listen!\n".repeat(75));
+    script = save(&mut db, script);
+    call(&mut db, "editionCreate", proposal(2, 1));
+    script["scenes"][0]["blocks"][0]["text"] = json!("Hurry!");
+    script = save(&mut db, script);
+    let mut last = proposal(3, 2);
+    last["name"] = json!("=Pink");
+    call(&mut db, "editionCreate", last);
+    let q = packet(3, Some(1), "all", &[]);
+    let result = call(&mut db, "editionPacket", q.clone());
+    assert_eq!(
+        result["rows"],
+        json!([
+            {"label":"Title","action":"keep","number":null,"before":1,"issued":1},
+            {"label":"1","action":"replace","number":1,"before":1,"issued":3},
+            {"label":"2","action":"replace","number":2,"before":1,"issued":2},
+            {"label":"2A","action":"insert","number":3,"before":null,"issued":2}
+        ])
+    );
+    let actors = packet(3, Some(1), "roles", &["lea", "ari"]);
+    assert_eq!(
+        call(&mut db, "editionPacket", actors.clone())["rows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let scenes = packet(3, Some(1), "scenes", &["b"]);
+    let scene_rows = call(&mut db, "editionPacket", scenes.clone());
+    assert_eq!(
+        scene_rows["rows"].as_array().unwrap(),
+        &result["rows"].as_array().unwrap()[2..]
+    );
+    assert!(
+        scene_rows["choices"][1]["current"]
+            .as_str()
+            .unwrap()
+            .contains("02B")
+    );
+    let pdf = call(
+        &mut db,
+        "editionPdf",
+        json!({"id":"p","seq":3,"pages":[1,2,3]}),
+    );
+    assert_eq!(call(&mut db, "editionPacketPdf", actors), pdf);
+    let csv = call(&mut db, "editionPacketCsv", q.clone());
+    let csv = csv.as_str().unwrap();
+    assert!(
+        csv.contains("\"insert\",\"2A\",\"1\",\"3\",\"\t=Pink\",\"2024-02-29\",\"\",\"2\"\r\n")
+    );
+    assert_eq!(csv.lines().count(), 5);
+    for confidential in [
+        "Personal details",
+        "Hidden office",
+        "Private note",
+        "Hurry",
+        "Listen",
+        "Lea",
+        "Ari",
+    ] {
+        assert!(!csv.contains(confidential));
+    }
+    script["characters"][0]["name"] = json!("Edited later");
+    save(&mut db, script);
+    assert_eq!(call(&mut db, "editionPacketPdf", q), pdf);
+    let recent = packet(3, Some(2), "scenes", &["b"]);
+    invalid(&mut db, "editionPacketPdf", recent.clone());
+    assert_eq!(
+        call(&mut db, "editionPacket", recent)["rows"][0]["action"],
+        "keep"
+    );
+    let first = packet(3, None, "roles", &["lea"]);
+    assert_eq!(
+        call(&mut db, "editionPacket", first)["rows"],
+        json!([
+            {"label":"1","action":"insert","number":1,"before":null,"issued":3}
+        ])
+    );
+}
+
+#[test]
+fn role_and_scene_changes_do_not_distribute_unrelated_replacement_text() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut script = save(&mut db, voices());
+    call(&mut db, "editionCreate", proposal(1, 0));
+    script["characters"].as_array_mut().unwrap().pop();
+    script["characters"][0]["name"] = json!("Ariel");
+    script["scenes"][0]["blocks"].as_array_mut().unwrap().pop();
+    script["scenes"][1]["omitted"] = json!(true);
+    save(&mut db, script);
+    call(&mut db, "editionCreate", proposal(2, 1));
+    let q = packet(2, Some(1), "roles", &["lea"]);
+    let result = call(&mut db, "editionPacket", q.clone());
+    assert_eq!(
+        result["choices"],
+        json!([
+            {"id":"ari","previous":"Ari","current":"Ariel"},
+            {"id":"lea","previous":"Lea"}
+        ])
+    );
+    assert_eq!(
+        result["rows"],
+        json!([
+            {"label":"1","action":"withdraw","number":null,"before":1,"issued":null}
+        ])
+    );
+    invalid(&mut db, "editionPacketPdf", q.clone());
+    assert!(
+        call(&mut db, "editionPacketCsv", q)
+            .as_str()
+            .unwrap()
+            .contains("\"withdraw\",\"1\"")
+    );
+    let scenes = packet(2, Some(1), "scenes", &["b"]);
+    assert_eq!(
+        call(&mut db, "editionPacket", scenes.clone())["rows"][0]["action"],
+        "withdraw"
+    );
+    invalid(&mut db, "editionPacketPdf", scenes);
+    let ari = packet(2, Some(1), "roles", &["ari"]);
+    let pdf = call(&mut db, "editionPdf", json!({"id":"p","seq":2,"pages":[1]}));
+    assert_eq!(call(&mut db, "editionPacketPdf", ari), pdf);
+}
+
+#[test]
+fn packets_fail_closed_for_ambiguous_selections_and_incompatible_series() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = save(&mut db, project());
+    call(&mut db, "editionCreate", proposal(1, 0));
+    let mut reset = proposal(1, 1);
+    reset["base"] = Value::Null;
+    call(&mut db, "editionCreate", reset);
+    p["scenes"][0]["blocks"][0]["text"] = json!("Night falls.");
+    save(&mut db, p);
+    call(&mut db, "editionCreate", proposal(2, 2));
+    let empty = packet(3, Some(2), "scenes", &[]);
+    let plan = call(&mut db, "editionPacket", empty.clone());
+    assert_eq!(plan["rows"], json!([]));
+    assert!(!plan.to_string().contains("Secret"));
+    for action in ["editionPacketCsv", "editionPacketPdf"] {
+        invalid(&mut db, action, empty.clone());
+    }
+    for bad in [
+        json!({"id":"p","seq":3,"focus":"all","ids":[]}),
+        packet(3, Some(1), "all", &[]),
+        packet(3, Some(3), "all", &[]),
+        packet(2, Some(3), "all", &[]),
+        packet(3, Some(2), "scenes", &["a", "a"]),
+        packet(3, Some(2), "scenes", &["a", "unknown"]),
+        packet(3, None, "all", &["a"]),
+        packet(3, None, "roles", &["a"]),
+        packet(3, None, "other", &[]),
+    ] {
+        for action in ["editionPacket", "editionPacketCsv", "editionPacketPdf"] {
+            invalid(&mut db, action, bad.clone());
+        }
+    }
+}
+
+fn commands() -> [(&'static str, Value); 9] {
     [
         ("editionList", json!({"id":"p"})),
         ("editionPlan", proposal(1, 0)),
@@ -441,6 +625,9 @@ fn commands() -> [(&'static str, Value); 6] {
         ("editionRead", json!({"id":"p","seq":1})),
         ("editionPdf", json!({"id":"p","seq":1})),
         ("editionCsv", json!({"id":"p","seq":1})),
+        ("editionPacket", packet(1, None, "all", &[])),
+        ("editionPacketCsv", packet(1, None, "all", &[])),
+        ("editionPacketPdf", packet(1, None, "all", &[])),
     ]
 }
 

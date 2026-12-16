@@ -49,6 +49,7 @@
 !crates/core/src/dialogue_pass.rs
 !crates/core/src/dialogue_patterns.rs
 !crates/core/src/editions.rs
+!crates/core/src/editions/packet.rs
 !crates/core/src/editions/presentation.rs
 !crates/core/src/editions/sheet.rs
 !crates/core/src/emphasis.rs

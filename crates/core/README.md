@@ -104,6 +104,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `editionRead` | `id`, `seq` | Archived proof |
 | `editionPdf` | `id`, `seq`, optional `pages` array | Base64 PDF of issued pages |
 | `editionCsv` | Same as `editionPdf` | Page list as UTF-8 CSV |
+| `editionPacket` | `id`, `seq`, `base` (earlier issue in series or explicit null for a first copy), `focus` (all, roles or scenes), `ids` (distinct stable IDs, empty for all) | Archived choices and sheet actions in print order. Only inserts and replacements have printable page numbers. An empty role or scene selection matches nothing. |
+| `editionPacketCsv` | Same as `editionPacket` | UTF-8 change list including retained and withdrawn sheets |
+| `editionPacketPdf` | Same as `editionPacket` | Base64 PDF of inserts and replacements only. Rejects an empty print run. |
 | `export` | `project`, `format`, optional `lineIds` and `locale` for CSV or `firstSceneNumber` for Fountain and FDX | UTF-8 text |
 | `sheetRead` | `data`, `format`, optional `sheet` | One visible worksheet or delimited grid |
 | `sheetBuild` | `source`, `title`, `header`, `columns`, `edits`, `fillDown`, `linear` | Unsaved project preview and cell issues |

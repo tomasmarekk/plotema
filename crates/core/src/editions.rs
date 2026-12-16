@@ -1,4 +1,5 @@
 //! Issued layouts are private workspace records tied to immutable project snapshots.
+mod packet;
 mod presentation;
 mod sheet;
 
@@ -112,6 +113,9 @@ pub(super) fn handles(action: &str) -> bool {
             | "editionRead"
             | "editionPdf"
             | "editionCsv"
+            | "editionPacket"
+            | "editionPacketPdf"
+            | "editionPacketCsv"
     )
 }
 
@@ -303,6 +307,9 @@ impl Store {
                 let Read { id, seq } = parse(payload)?;
                 let (summary, proof, project) = self.issued(&id, seq)?;
                 Ok(response(&project, &summary, &proof))
+            }
+            "editionPacket" | "editionPacketCsv" | "editionPacketPdf" => {
+                self.edition_packet(action, parse(payload)?)
             }
             "editionPdf" | "editionCsv" => {
                 let Print { id, seq, pages } = parse(payload)?;

@@ -392,6 +392,16 @@ Open **Scene cards** for a wall of scenes in script order. Select a card to edit
 - **Printable cards** produces an HTML sheet of cut-apart cards. Long synopses can increase the height of a card. Open the file in a browser to print it or save a PDF.
 - **Scene breakdown** produces a CSV in the selected order, with word counts, dialogue line counts and durations in milliseconds.
 
+## Finding your next scene
+
+Open **Writing inbox** from **Projects** or **Tools**. It lists unfinished scenes with a writer, deadline, high priority or brief across the active projects you can edit. A named account starts on **Assigned to me**, which matches your `@username`. On desktop or in a shared workspace without named accounts, the inbox starts on **All writers**. Choose **Unassigned** to find scenes that still need a writer.
+
+Use **Project** to narrow the list. Search by project title, scene title, scene ID, script position such as `#12`, writer, deadline or a word in the brief. The counts reflect the writer, project and search text across all pages. **Next 7 days** starts tomorrow in your local calendar. **High priority** can overlap any of the date filters. Sort by deadline, priority or project. Project order follows the script within each project.
+
+Select a row to read the brief, word count and dialogue line count. With focus in the list, use the arrow keys, Home or End to move between rows. In a narrow window, press Enter to see the detail and **Back** to return. Choose **Open in script** to start writing at the scene heading.
+
+While visible, the inbox checks for updates every 30 seconds and when the window regains focus. Use **Refresh** to check immediately. Opening a scene checks access and both the project and assignment versions again. If the brief changed, read the new details before opening it. Switching projects or loading a newer revision starts a new undo history.
+
 ## Assigning scenes to writers
 
 Open **Tools → Scene assignments**. To work from the wall, select cards in **Scene cards** and use the clipboard icon. Without a selection the icon opens the current scene. Omitted scenes stay off the schedule.

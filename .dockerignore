@@ -18,6 +18,7 @@
 !crates/core/src/asset_links.rs
 !crates/core/src/assets.rs
 !crates/core/src/assignments.rs
+!crates/core/src/assignments/deadlines.rs
 !crates/core/src/backup.rs
 !crates/core/src/bible.rs
 !crates/core/src/bible/maps.rs

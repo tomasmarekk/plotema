@@ -334,6 +334,7 @@ fn permissions_and_attribution_follow_the_editor_and_never_the_assignment_label(
             ("assignmentHistory", history(1)),
             ("assignScenes", cmd.clone()),
             ("sceneAssignments", request(1)),
+            ("planDeadlines", plan(&[("one", 1)])),
         ] {
             assert_eq!(
                 db.managed_call(&users[i], &users, action, payload)
@@ -400,4 +401,179 @@ fn current_and_legacy_backups_restore_but_missing_predecessors_are_rejected() {
         .execute("DROP TABLE draft_reviews", [])
         .unwrap();
     assert!(backup::create(&path("old"), &path("bad.backup")).is_err());
+}
+
+fn plan(scenes: &[(&str, i64)]) -> Value {
+    change(
+        scenes,
+        json!({"plan":{"start":"2028-02-25","days":31,"limit":1}}),
+    )
+}
+
+#[test]
+fn preview_observes_each_writers_calendar_in_script_order_and_keeps_briefs() {
+    let mut db = Store::open(":memory:").unwrap();
+    let original = init(&mut db);
+    db.call(
+        "assignScenes",
+        change(
+            &[("one", 0)],
+            json!({"writer":"Zoë","deadline":"2028-02-26","urgent":true,"brief":"Rain."}),
+        ),
+    )
+    .unwrap();
+    db.call(
+        "assignScenes",
+        change(
+            &[("two", 0)],
+            json!({"writer":"ZOE\u{308}","deadline":"2028-02-25"}),
+        ),
+    )
+    .unwrap();
+    db.call(
+        "assignScenes",
+        change(
+            &[("three", 0)],
+            json!({"writer":"Mara","deadline":"2028-02-25"}),
+        ),
+    )
+    .unwrap();
+    let before = list(&mut db);
+    let mut cmd = plan(&[("two", 1), ("three", 1), ("one", 1)]);
+    let proposal = db.call("planDeadlines", cmd.clone()).unwrap();
+    assert_eq!(
+        proposal["deadlines"],
+        json!({"one":"2028-02-25","two":"2028-02-28","three":"2028-02-25"})
+    );
+    assert_eq!(list(&mut db), before);
+    cmd["edit"]["plan"]["deadlines"] = proposal["deadlines"].clone();
+    let saved = db.call("assignScenes", cmd).unwrap();
+    let entries = &saved["entries"];
+    assert_eq!(
+        entries["one"],
+        json!({"writer":"Zoë","version":2,"urgent":true,"deadline":"2028-02-25","brief":"Rain.","author":"Desktop"})
+    );
+    assert_eq!(entries["two"]["deadline"], "2028-02-28");
+    assert_eq!(entries["three"], before["three"]);
+    let old = db.call("assignmentHistory", history(2)).unwrap();
+    assert_eq!(old["entries"][0]["deadline"], "2028-02-26");
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), original);
+}
+
+#[test]
+fn another_editors_reservation_can_invalidate_the_whole_preview_without_touching_selected_scenes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("project");
+    let mut a = Store::open(&file).unwrap();
+    let mut b = Store::open(&file).unwrap();
+    init(&mut a);
+    let mut cmd = plan(&[("one", 0), ("two", 0)]);
+    let proposal = a.call("planDeadlines", cmd.clone()).unwrap();
+    assert_eq!(
+        proposal["deadlines"],
+        json!({"one":"2028-02-25","two":"2028-02-28"})
+    );
+    b.call(
+        "assignScenes",
+        change(&[("three", 0)], json!({"deadline":"2028-02-28"})),
+    )
+    .unwrap();
+    let before = list(&mut a);
+    cmd["edit"]["plan"]["deadlines"] = proposal["deadlines"].clone();
+    assert_eq!(
+        a.call("assignScenes", cmd.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(list(&mut b), before);
+    let next = a
+        .call("planDeadlines", plan(&[("one", 0), ("two", 0)]))
+        .unwrap();
+    assert_eq!(next["deadlines"]["two"], "2028-02-29");
+    cmd["edit"]["plan"]["deadlines"] = next["deadlines"].clone();
+    b.call(
+        "assignScenes",
+        change(&[("three", 1)], json!({"brief":"Only a note"})),
+    )
+    .unwrap();
+    let applied = a.call("assignScenes", cmd).unwrap();
+    assert_eq!(applied["entries"]["two"]["deadline"], "2028-02-29");
+    assert_eq!(applied["entries"]["three"]["brief"], "Only a note");
+    assert_eq!(
+        a.call("planDeadlines", plan(&[("one", 0)]))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn work_days_limits_and_final_scenes_are_independent_of_time_zones() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][2]["status"] = json!("final");
+    db.call("save", json!({"project":p})).unwrap();
+    db.call(
+        "assignScenes",
+        change(&[("three", 0)], json!({"deadline":"2028-02-27"})),
+    )
+    .unwrap();
+    let mut cmd = plan(&[("one", 0), ("two", 0)]);
+    cmd["edit"]["plan"]["days"] = json!(64);
+    let preview =
+        |db: &mut Store, cmd: Value| db.call("planDeadlines", cmd).unwrap()["deadlines"].clone();
+    assert_eq!(
+        preview(&mut db, cmd.clone()),
+        json!({"one":"2028-02-27","two":"2028-03-05"})
+    );
+    cmd["edit"]["plan"]["limit"] = json!(2);
+    assert_eq!(
+        preview(&mut db, cmd.clone()),
+        json!({"one":"2028-02-27","two":"2028-02-27"})
+    );
+    assert!(db.call("planDeadlines", plan(&[("three", 1)])).is_err());
+    cmd["edit"]["plan"] = json!({"days":1,"start":"2028-12-31","limit":1});
+    assert_eq!(
+        preview(&mut db, cmd),
+        json!({"one":"2029-01-01","two":"2029-01-08"})
+    );
+}
+
+#[test]
+fn malformed_unreviewed_and_out_of_range_plans_write_nothing() {
+    let mut db = Store::open(":memory:").unwrap();
+    init(&mut db);
+    let valid = plan(&[("one", 0), ("two", 0)]);
+    assert!(db.call("assignScenes", valid.clone()).is_err());
+    for (field, value) in [
+        ("start", json!("2027-02-29")),
+        ("start", json!("9999-12-31")),
+        ("start", json!("0999-01-01")),
+        ("days", json!(0)),
+        ("days", json!(128)),
+        ("limit", json!(0)),
+        ("limit", json!(101)),
+        ("deadlines", json!({"one":"2028-02-25"})),
+        ("unknown", json!(1)),
+    ] {
+        let mut v = valid.clone();
+        v["edit"]["plan"][field] = value;
+        assert!(db.call("planDeadlines", v.clone()).is_err());
+        assert!(db.call("assignScenes", v).is_err());
+    }
+    let mut mixed = valid;
+    mixed["edit"]["writer"] = json!("Sam");
+    assert!(db.call("planDeadlines", mixed.clone()).is_err());
+    mixed["edit"]["plan"]["deadlines"] = json!({"one":"2028-02-25","two":"2028-02-28"});
+    assert!(db.call("assignScenes", mixed).is_err());
+    for targets in [vec![], vec![("one", 0), ("one", 0)], vec![("absent", 0)]] {
+        assert!(db.call("planDeadlines", plan(&targets)).is_err());
+    }
+    assert!(
+        db.call(
+            "planDeadlines",
+            change(&[("one", 0)], json!({"writer":"Sam"}))
+        )
+        .is_err()
+    );
+    assert_eq!(list(&mut db), json!({}));
 }

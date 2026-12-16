@@ -1,6 +1,7 @@
 //! The production schedule lives alongside the script. Scene status and size
 //! always come from the manuscript. Clearing a brief retains its version so a
 //! second editor with an older copy cannot accidentally restore it.
+mod deadlines;
 use crate::{
     Caller,
     Error::{Conflict, Invalid},
@@ -61,6 +62,7 @@ struct Target {
 #[serde(deny_unknown_fields)]
 struct Edit {
     scenes: Vec<Target>,
+    plan: Option<deadlines::Plan>,
     writer: Option<String>,
     deadline: Option<String>,
     urgent: Option<bool>,
@@ -68,13 +70,19 @@ struct Edit {
 }
 
 impl Edit {
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, preview: bool) -> Result<()> {
+        let has_fields = self.writer.is_some()
+            || self.deadline.is_some()
+            || self.urgent.is_some()
+            || self.brief.is_some();
+        if let Some(plan) = &self.plan {
+            plan.validate(preview)?;
+        } else if preview {
+            return Err(Invalid("Expected a deadline plan"));
+        }
         if self.scenes.is_empty()
             || self.scenes.len() > MAX_SCENES
-            || (self.writer.is_none()
-                && self.deadline.is_none()
-                && self.urgent.is_none()
-                && self.brief.is_none())
+            || has_fields == self.plan.is_some()
             || self
                 .writer
                 .as_ref()
@@ -260,11 +268,12 @@ impl Store {
             return Err(Invalid("Expected assignment request"));
         }
         let Request { id, revision, edit } = parse(payload)?;
-        if (action == "assignScenes") != edit.is_some() {
+        let preview = action == "planDeadlines";
+        if (action == "sceneAssignments") != edit.is_none() {
             return Err(Invalid("Expected scene assignments"));
         }
         if let Some(change) = &edit {
-            change.validate()?;
+            change.validate(preview)?;
         }
         let project = self.active_snapshot(&id, false)?;
         if project.revision != revision {
@@ -303,6 +312,15 @@ impl Store {
                     return Err(Conflict);
                 }
             }
+            let deadlines = if let Some(plan) = &change.plan {
+                let proposed = plan.schedule(&project, &entries, &change.scenes)?;
+                if preview {
+                    return Ok(json!({"deadlines":proposed}));
+                }
+                proposed
+            } else {
+                HashMap::new()
+            };
             let mut write = self.0.prepare(
                 "INSERT INTO scene_assignments
                 (project_id,scene_id,version,writer,deadline,urgent,brief,author)
@@ -333,7 +351,11 @@ impl Store {
                     .as_deref()
                     .map(str::trim)
                     .unwrap_or(&entry.writer);
-                let deadline = change.deadline.as_deref().unwrap_or(&entry.deadline);
+                let deadline = deadlines
+                    .get(&target.id)
+                    .or(change.deadline.as_ref())
+                    .unwrap_or(&entry.deadline)
+                    .as_str();
                 let urgent = change.urgent.unwrap_or(entry.urgent);
                 let brief = change
                     .brief

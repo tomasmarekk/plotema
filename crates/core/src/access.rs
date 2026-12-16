@@ -503,6 +503,7 @@ impl Store {
             | "sceneBrief"
             | "assignmentHistory"
             | "sceneAssignments"
+            | "planDeadlines"
             | "assignScenes"
             | "writingStats"
             | "targetList"
@@ -697,7 +698,8 @@ impl Store {
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
             "mergeWording" if access != Access::Reviewer => {}
-            "sceneBrief" | "assignmentHistory" | "sceneAssignments" | "assignScenes"
+            "sceneBrief" | "assignmentHistory" | "sceneAssignments" | "planDeadlines"
+            | "assignScenes"
                 if access != Access::Reviewer => {}
             "writingStats" | "targetList" | "targetSave" | "targetDelete"
                 if access != Access::Reviewer => {}

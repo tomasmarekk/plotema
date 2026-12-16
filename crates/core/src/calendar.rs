@@ -38,6 +38,11 @@ impl Date {
         Some(Self(before_year(year) + prior + day - 1))
     }
 
+    // Day zero is Monday, 0001-01-01.
+    pub fn weekday(self) -> i64 {
+        self.0.rem_euclid(7)
+    }
+
     pub fn offset(self, days: i64) -> String {
         let serial = self.0 + days;
         // Bound the search even for offsets millions of days before Day 1.

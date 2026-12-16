@@ -531,6 +531,7 @@
 !src/TemplateActions.tsx
 !src/TemplatePreview.tsx
 !src/TestCoverage.tsx
+!src/TestImpact.tsx
 !src/TestPath.tsx
 !src/TestPlanner.tsx
 !src/TimingAudio.tsx
@@ -792,6 +793,8 @@
 !src/take-desk.css
 !src/take-player.css
 !src/takePlayerModel.ts
+!src/testImpact.css
+!src/testImpactModel.ts
 !src/testPlan.ts
 !src/testPlanner.css
 !src/timing.ts
@@ -1030,6 +1033,7 @@
 !tests/takePlayer.test.mjs
 !tests/team.spec.ts
 !tests/templateCollaboration.spec.ts
+!tests/testImpact.test.mjs
 !tests/timing.spec.ts
 !tests/timing.test.mjs
 !tests/timingAudio.test.mjs

@@ -552,3 +552,239 @@ test("a map variant opens from an unchanged choice, cancel preserves the origina
   await button(edit, "Cancel").click()
   expect(await head()).toEqual(p)
 })
+
+const comparison = (page: Page) => page.getByRole("dialog", { name: "Compare tests", exact: true })
+const choiceForm = (page: Page) => page.getByRole("dialog", { name: "Edit choice", exact: true })
+
+test("compare the saved script and an edited rule, replay either visit with overrides and return to the draft", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { p, head } = await shared(page)
+  const ref = { id: p.id, revision: p.revision }
+  await invoke(page, "storyTestSave", {
+    ...ref,
+    name: "Pass holder",
+    notes: "Confirmed booking",
+    route: { start: "", initial: ["pass"], initialValues: {}, path: ["cross", "ask", "leave"] },
+  })
+  const list = () => invoke<StoryTest[]>(page, "storyTestList", ref)
+  const suite = await list()
+  await button(page.locator(".branch-list"), "Edit choice · Take the ferry").click()
+  const edit = choiceForm(page)
+  await edit.getByLabel("Requires", { exact: true }).fill("pass")
+  await button(edit, "Compare tests").click()
+  const form = comparison(page)
+  await expect(button(form, "2 New failures")).toBeVisible()
+  await expect(button(form, "1 Still passing")).toBeVisible()
+  const getCase = (name: string) => form.locator(".ix-case").filter({ hasText: name })
+  await getCase("By the harbour lights").click()
+  await expect(form.locator(".ix-diff").last()).toContainText("Available choices changed")
+  await getCase("Night ferry").click()
+  await expect(form.locator(".ix-diff").last()).toContainText("Choice locked")
+  const player = form.locator(".player")
+  const visit = form.getByRole("button", { name: /^Draft · Step 0/ })
+  await visit.click()
+  await expect(player.locator("h1")).toHaveText("The lower pier")
+  await expect(button(player, "Take the ferry")).toHaveCount(0)
+  await expect(button(player, "Save as test")).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(visit).toBeFocused()
+  await form.getByRole("button", { name: /^Original · Step 0/ }).click()
+  await button(player, "Take the ferry").click()
+  await expect(player.locator("h1")).toHaveText("North bank")
+  await button(player, "Back to comparison").click()
+  await button(form, "1 Still passing").click()
+  await form.locator(".world-search svg").first().click()
+  const filter = form.getByRole("textbox", { name: "Search tests" })
+  await expect(filter).toBeFocused()
+  await filter.fill("booking")
+  await expect(form.locator(".ix-caption")).toContainText("Overrides · pass")
+  await form.getByRole("button", { name: /^Draft · Step 1/ }).click()
+  await button(player, "Ask about the letter").click()
+  await button(player, "Head inland").click()
+  await expect(player.locator("h1")).toHaveText("The road inland")
+  await button(player, "Back to comparison").click()
+  await expect(filter).toHaveValue("booking")
+  await expect(getCase("Pass holder")).toHaveAttribute("aria-pressed", "true")
+  await button(form, "Back").click()
+  await expect(edit.getByLabel("Requires", { exact: true })).toHaveValue("pass")
+  await button(edit, "Test removal").click()
+  const removal = page.getByRole("dialog", { name: "Test removal", exact: true })
+  await expect(button(removal, "3 New failures")).toBeVisible()
+  await expect(removal.locator(".ix-diff").last()).toContainText("Take the ferry")
+  await button(removal, "Back").click()
+  await button(edit, "Cancel").click()
+  expect(await head()).toEqual(p)
+  expect(await list()).toEqual(suite)
+})
+
+test("a new arrival can be played before inserting it, including an independent reply", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { p, head } = await shared(page)
+  const insert = await start(page)
+  await insert.getByLabel("Title", { exact: true }).fill("Wheelhouse")
+  const form = comparison(page)
+  await button(insert, "Compare tests").click()
+  await expect(button(form, "1 New failures")).toBeVisible()
+  await expect(form.locator(".ix-diff").last()).toContainText("Wheelhouse")
+  await form.getByRole("button", { name: /^Draft · Step 1/ }).click()
+  await expect(form.locator(".player h1")).toHaveText("Wheelhouse")
+  await button(form.locator(".player"), "Continue").click()
+  await expect(form.locator(".player h1")).toHaveText("North bank")
+  await button(form, "Back to comparison").click()
+  await button(form, "Back").click()
+  await button(insert, "Cancel").click()
+  const reply = await expandReply(page)
+  await reply.getByLabel("Title", { exact: true }).fill("Across the bay")
+  await reply.getByLabel("01 · Nora Dean", { exact: true }).fill("We made it through.")
+  await button(reply, "Compare tests").click()
+  await expect(form.locator(".ix-diff").last()).toContainText("Across the bay")
+  await form.getByRole("button", { name: /^Draft · Step 1/ }).click()
+  await expect(form.locator(".player")).toContainText("We made it through.")
+  await button(form.locator(".player"), "Ask about the letter").click()
+  await button(form.locator(".player"), "Head inland").click()
+  await expect(form.locator(".player h1")).toHaveText("The road inland")
+  await button(form, "Back to comparison").click()
+  await button(form, "Back").click()
+  await expect(reply.getByRole("textbox", { name: "01 · Nora Dean", exact: true })).toHaveValue(
+    "We made it through.",
+  )
+  expect(await head()).toEqual(p)
+  await button(reply, "Create variant").click()
+  await expect(reply).toHaveCount(0)
+  expect((await head()).revision).toBe(2)
+})
+
+test("refresh the suite in a narrow choice editor and separate fixes from outstanding failures", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await invoke(page, "save", { project: sample() })
+  await button(page, "Refresh projects").click()
+  await button(page, p.title).click()
+  await button(page.locator(".branch-list"), "Edit choice · Take the ferry").click()
+  const edit = choiceForm(page)
+  await button(edit, "Compare tests").click()
+  const form = comparison(page)
+  await expect(form).toContainText("No saved tests")
+  for (let i = 0; i < 7; i++) await route(page, p, "Crossing " + i, "cross")
+  await route(page, p, "Harbour", "other0")
+  await button(form, "Refresh tests").click()
+  await expect(button(form, "8 Still passing")).toBeVisible()
+  await button(form, "Back").click()
+  await edit.getByLabel("Requires", { exact: true }).fill("pass")
+  await button(edit, "Save").click()
+  const head = () => invoke(page, "get", { id: p.id })
+  await expect.poll(async () => (await head()).revision).toBe(2)
+  await button(page.locator(".branch-list"), "Edit choice · Take the ferry").click()
+  await edit.getByLabel("Requires", { exact: true }).fill("!closed")
+  await button(edit, "Compare tests").click()
+  await expect(button(form, "8 Fixed")).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 740 })
+  await button(form, "8 Fixed").click()
+  await form.locator(".ix-list .play-pages button").last().click()
+  await expect(form.locator(".ix-caption")).toContainText("Crossing 1")
+  expect(
+    await form.evaluate((el) =>
+      [
+        el,
+        ...el.querySelectorAll(
+          ".modal__body,.ix-desk,.ix-reading,.ix-case,.ix-step,.ix-list,.ix-visit,.world-search",
+        ),
+      ].every((e) => e.scrollWidth <= e.clientWidth + 1),
+    ),
+  ).toBe(true)
+  await button(form, "Back").click()
+  await edit.getByLabel("Requires", { exact: true }).fill("permit")
+  await button(edit, "Compare tests").click()
+  await expect(button(form, "8 Still failing")).toBeVisible()
+  await expect(form.locator(".ix-reading[data-passed=false]")).toHaveCount(2)
+  await button(form, "Back").click()
+  await button(edit, "Cancel").click()
+  expect((await head()).revision).toBe(2)
+})
+
+test("seek to an exact return in a loop and preserve a variant draft when an editor updates tests", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p0 = replyProject(1)
+  p0.scenes[1].choices.push({ ...makeChoice("bank", "Wait another minute"), id: "wait" })
+  const p = await invoke(page, "save", { project: p0 })
+  await invoke(page, "storyTestSave", {
+    id: p.id,
+    revision: p.revision,
+    name: "Night ferry",
+    notes: "",
+    route: {
+      start: "",
+      initial: [],
+      initialValues: {},
+      path: ["cross", ...Array(18).fill("wait"), "ask", "leave"],
+    },
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, p.title).click()
+  const reply = await expandReply(page)
+  await reply.getByLabel("Title", { exact: true }).fill("Wait for daylight")
+  await button(reply, "Compare tests").click()
+  const form = comparison(page)
+  await expect(form.locator(".ix-step[aria-current] .ix-decision span")).toHaveText("1")
+  await page.setViewportSize({ width: 390, height: 820 })
+  const number = form.locator(".ix-path-controls input:visible")
+  await number.fill("19")
+  await number.press("Enter")
+  await expect(form.locator(".ix-step[aria-current] .ix-decision span")).toHaveText("19")
+  await form.getByRole("button", { name: /^Original · Step 19 / }).click()
+  await expect(form.locator(".player h1")).toHaveText("North bank")
+  await expect(button(form.locator(".player"), "Ask about the letter")).toBeVisible()
+  await button(form, "Back to comparison").click()
+  await expect(number).toHaveValue("19")
+  await route(page, p, "Late ferry", "cross")
+  await button(form, "Refresh tests").click()
+  await expect(form).toHaveCount(0)
+  await expect(reply.getByRole("alert")).toContainText("Refresh the preview")
+  await expect(button(reply, "Create variant")).toBeDisabled()
+  await button(reply, "Recheck").click()
+  await expect(reply.locator(".ip-impact")).toContainText("Late ferry")
+  await expect(reply.getByLabel("Title", { exact: true })).toHaveValue("Wait for daylight")
+  await button(reply, "Compare tests").click()
+  await expect(button(form, "2 New failures")).toBeVisible()
+  expect(await invoke(page, "get", { id: p.id })).toEqual(p)
+})
+
+test("a new menu entry affects existing routes and refresh rejects a newer project revision", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { p, head } = await shared(page)
+  await button(page, "Add choice").first().click()
+  const edit = page.getByRole("dialog", { name: "Add choice", exact: true })
+  await edit.getByLabel("Choice text").fill("Wait at the quay")
+  await button(edit, "+ New scene").click()
+  await edit.getByLabel("Title", { exact: true }).fill("Before sunrise")
+  await button(edit, "Compare tests").click()
+  const report = comparison(page)
+  await expect(button(report, "2 New failures")).toBeVisible()
+  await expect(report.locator(".ix-diff").last()).toContainText("Wait at the quay")
+  await report.getByRole("button", { name: /^Draft · Step 0/ }).click()
+  await button(report.locator(".player"), "Wait at the quay").click()
+  await expect(report.locator(".player h1")).toHaveText("Before sunrise")
+  await button(report, "Back to comparison").click()
+  const after = await invoke(page, "save", { project: { ...p, title: "River crossing" } })
+  await button(report, "Refresh tests").click()
+  await expect(report.getByRole("alert")).toContainText("A newer revision exists")
+  await expect(report.locator(".ix-visit")).toHaveCount(0)
+  await button(report, "Back").click()
+  await expect(edit.getByLabel("Title", { exact: true })).toHaveValue("Before sunrise")
+  await button(edit, "Cancel").click()
+  expect(await head()).toEqual(after)
+})

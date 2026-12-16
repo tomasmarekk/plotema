@@ -15895,6 +15895,116 @@
       "ja": "ストーリーテスト",
       "ko": "스토리 테스트"
     },
+    "ixTitle": {
+      "en": "Compare tests",
+      "cs": "Porovnat testy",
+      "de": "Tests vergleichen",
+      "es": "Comparar pruebas",
+      "fr": "Comparer les tests",
+      "pt-BR": "Comparar testes",
+      "zh-CN": "对比测试",
+      "ja": "テストを比較",
+      "ko": "테스트 비교"
+    },
+    "ixRemove": {
+      "en": "Test removal",
+      "cs": "Otestovat odstranění",
+      "de": "Entfernen testen",
+      "es": "Probar eliminación",
+      "fr": "Tester la suppression",
+      "pt-BR": "Testar remoção",
+      "zh-CN": "测试移除",
+      "ja": "削除をテスト",
+      "ko": "삭제 테스트"
+    },
+    "ixNew": {
+      "en": "New failures",
+      "cs": "Nová selhání",
+      "de": "Neue Fehler",
+      "es": "Fallos nuevos",
+      "fr": "Nouveaux échecs",
+      "pt-BR": "Novas falhas",
+      "zh-CN": "新增失败",
+      "ja": "新たに失敗",
+      "ko": "새 실패"
+    },
+    "ixFixed": {
+      "en": "Fixed",
+      "cs": "Opravené",
+      "de": "Behoben",
+      "es": "Corregidas",
+      "fr": "Corrigés",
+      "pt-BR": "Corrigidos",
+      "zh-CN": "已修复",
+      "ja": "修正済み",
+      "ko": "수정됨"
+    },
+    "ixPass": {
+      "en": "Still passing",
+      "cs": "Stále procházejí",
+      "de": "Weiter bestanden",
+      "es": "Siguen pasando",
+      "fr": "Toujours réussis",
+      "pt-BR": "Seguem passando",
+      "zh-CN": "仍然通过",
+      "ja": "引き続き成功",
+      "ko": "계속 통과"
+    },
+    "ixFail": {
+      "en": "Still failing",
+      "cs": "Stále selhávají",
+      "de": "Weiter fehlerhaft",
+      "es": "Siguen fallando",
+      "fr": "Toujours en échec",
+      "pt-BR": "Seguem falhando",
+      "zh-CN": "仍然失败",
+      "ja": "引き続き失敗",
+      "ko": "계속 실패"
+    },
+    "ixHint": {
+      "en": "Each version is checked against the same saved tests. No changes are saved here.",
+      "cs": "Obě verze se porovnávají se stejnými uloženými testy. Tady se nic neukládá.",
+      "de": "Beide Versionen werden mit denselben gespeicherten Tests geprüft. Hier wird nichts gespeichert.",
+      "es": "Las dos versiones se comparan con las mismas pruebas guardadas. Aquí no se guardan cambios.",
+      "fr": "Les deux versions sont comparées aux mêmes tests enregistrés. Aucune modification n’est enregistrée ici.",
+      "pt-BR": "As duas versões usam os mesmos testes salvos. Nenhuma alteração é salva aqui.",
+      "zh-CN": "两版均使用相同的已保存测试进行检查。此处不会保存任何更改。",
+      "ja": "両方の版を同じ保存済みテストで確認します。ここでの変更は保存されません。",
+      "ko": "두 버전을 같은 저장된 테스트로 확인합니다. 여기서는 변경 사항이 저장되지 않습니다."
+    },
+    "ixMiss": {
+      "en": "Not reached",
+      "cs": "Nedosaženo",
+      "de": "Nicht erreicht",
+      "es": "Sin alcanzar",
+      "fr": "Non atteint",
+      "pt-BR": "Não alcançado",
+      "zh-CN": "未到达",
+      "ja": "未到達",
+      "ko": "도달하지 못함"
+    },
+    "ixTip": {
+      "en": "Select a scene to play from that visit.",
+      "cs": "Výběrem scény spustíte přehrávání od této návštěvy.",
+      "de": "Szene auswählen und ab diesem Besuch spielen.",
+      "es": "Elige una escena para jugar desde esa visita.",
+      "fr": "Sélectionnez une scène pour reprendre à cette visite.",
+      "pt-BR": "Escolha uma cena para jogar a partir dessa visita.",
+      "zh-CN": "选择场景，从该次访问开始播放。",
+      "ja": "シーンを選ぶと、その訪問時点から再生できます。",
+      "ko": "장면을 선택하면 해당 방문부터 재생합니다."
+    },
+    "ixDeleted": {
+      "en": "Without this choice",
+      "cs": "Bez této volby",
+      "de": "Ohne diese Wahl",
+      "es": "Sin esta opción",
+      "fr": "Sans ce choix",
+      "pt-BR": "Sem esta escolha",
+      "zh-CN": "移除此选项后",
+      "ja": "この選択肢を削除した場合",
+      "ko": "이 선택지 제외"
+    },
     "qaCases": {
       "en": "Test cases",
       "cs": "Testovací případy",

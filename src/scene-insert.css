@@ -252,7 +252,26 @@
 .ip-test small {
   flex: none;
 }
-.ip-impact > strong {
+.ip-compare {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ip-compare .button {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 30px;
+  padding-block: 5px;
+}
+.ip-compare .button svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.ip-compare > strong {
   font-size: 12px;
 }
 .ip-list .play-pages {

@@ -1,6 +1,6 @@
 import { Button, Checkbox, Label, Spinner } from "@heroui/react"
 import { ArrowRight, GitFork, GitMerge, Languages, ListChecks, Waypoints } from "lucide-react"
-import { useContext, useEffect, useMemo, useState } from "react"
+import { lazy, Suspense, useContext, useEffect, useMemo, useState } from "react"
 import { call } from "./api"
 import { CopyOption, ReplyDraft, ReplyLinks } from "./ReplyVariant"
 import { CardSelect } from "./CardForms"
@@ -13,7 +13,10 @@ import { reservedNumbers, numberIssue, suggestNumber } from "./sceneSplit"
 import { Field, Picker, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
+import type { CheckDraft } from "./TestImpact"
 import "./scene-insert.css"
+
+const TestImpact = lazy(() => import("./TestImpact"))
 
 type Props = {
   project: Project
@@ -252,7 +255,32 @@ export default function InsertScene({
   const disconnect = !!retained?.length && retained.every((id) => selected.has(id))
   const valid = validTitle(title) && !issue && !!preview && !stale && !limit && !tooLong && !disconnect
   const destination = target ? sceneLabel(target, targetIndex) + " · " + target.title : ""
-  return (
+  const [check, compare] = useState<CheckDraft>()
+  const prepare = (stamp: string): Parameters<ApplyInsert>[1] => ({
+    choiceId: choice.id,
+    targetId: choice.target,
+    variant: variant || undefined,
+    insert: {
+      copy: variant
+        ? { shots, breakdown, edits: Array.from(edits, ([id, text]) => ({ id, text })) }
+        : undefined,
+      stamp,
+      choices: [...selected],
+      title,
+      heading,
+      text,
+      speaker: speaker || undefined,
+      productionNumber: production || undefined,
+      beatId: beat || undefined,
+      beforeTarget: before,
+    },
+  })
+  const staleTests = () => {
+    compare(undefined)
+    show(undefined)
+    fail({ code: "qsStale" })
+  }
+  const form = (
     <Popup
       wide
       title={t(variant ? "rvTitle" : "ipTitle")}
@@ -261,28 +289,9 @@ export default function InsertScene({
       disabled={!valid}
       submit={async () => {
         if (!preview || !valid) return
-        const saved = await apply(project.revision, {
-          choiceId: choice.id,
-          targetId: choice.target,
-          variant: variant || undefined,
-          insert: {
-            copy: variant
-              ? { shots, breakdown, edits: Array.from(edits, ([id, text]) => ({ id, text })) }
-              : undefined,
-            stamp: preview.plan.stamp,
-            choices: [...selected],
-            title,
-            heading,
-            text,
-            speaker: speaker || undefined,
-            productionNumber: production || undefined,
-            beatId: beat || undefined,
-            beforeTarget: before,
-          },
-        }).catch((e) => {
+        const saved = await apply(project.revision, prepare(preview.plan.stamp)).catch((e) => {
           if (e?.code !== "conflict") throw e
-          show(undefined)
-          fail({ code: "qsStale" })
+          staleTests()
           return undefined
         })
         if (!saved) return
@@ -435,9 +444,28 @@ export default function InsertScene({
                   <Spinner size="sm" aria-label={t("loading")} />
                 ) : (
                   <>
-                    <strong>
-                      {t("storyTests")} · {tests.length}
-                    </strong>
+                    <div className="ip-compare">
+                      <strong>
+                        {t("storyTests")} · {tests.length}
+                      </strong>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        isDisabled={!valid}
+                        onPress={() =>
+                          compare({
+                            original: project,
+                            choiceId: choice.id,
+                            insertion: prepare(preview.plan.stamp),
+                            staleTests,
+                          })
+                        }
+                      >
+                        <ListChecks />
+                        {t("ixTitle")}
+                      </Button>
+                    </div>
                     {!!tests.length && (
                       <>
                         <Windowed items={tests} size={4} label={t("storyTests")}>
@@ -461,5 +489,15 @@ export default function InsertScene({
         )}
       </div>
     </Popup>
+  )
+  return (
+    <>
+      {form}
+      {check && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <TestImpact check={check} close={() => compare(undefined)} />
+        </Suspense>
+      )}
+    </>
   )
 }

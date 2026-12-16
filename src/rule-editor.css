@@ -3,16 +3,25 @@
     padding-block: 16px;
   }
 }
-.dialog-form .button.choice-test {
+.choice-checks {
+  display: flex;
+  gap: 6px;
   margin-inline-end: auto;
+}
+.dialog-form .button.choice-test {
   min-width: 38px;
+  font-size: 13px;
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
+  padding-block: 6px;
 }
 .dialog-form .button.choice-test svg {
   flex: none;
   width: 16px;
   height: 16px;
 }
-@media (max-width: 530px) {
+@media (max-width: 650px) {
   .dialog-form .button.choice-test span {
     display: none;
   }
@@ -23,6 +32,13 @@
   }
   .dialog-form .modal__footer:has(.choice-test) .button {
     padding-inline: 10px;
+  }
+}
+@media (max-width: 390px) {
+  .dialog-form .modal__footer:has(.choice-test) .button {
+    padding-inline: 7px;
+    min-width: 32px;
+    font-size: 12px;
   }
 }
 .dialog-form .fields:has(.choice-flags) {

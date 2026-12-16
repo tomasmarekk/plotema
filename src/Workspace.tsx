@@ -3076,6 +3076,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       )}
       {typeof dialog === "object" && dialog.kind === "choice" && (
         <ChoiceWithVariables
+          saved={state === "saved"}
           insert={(value, variant) => setDialog({ kind: "insertScene", value, variant, fromEdit: true })}
           value={dialog.value}
           target={dialog.target}

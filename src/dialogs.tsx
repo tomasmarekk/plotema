@@ -12,7 +12,8 @@ import {
   Input,
   ListBox,
 } from "@heroui/react"
-import { Trash2, ChevronDown, Route, BetweenVerticalStart, GitFork } from "lucide-react"
+import { Trash2, ChevronDown, Route, BetweenVerticalStart, GitFork, ListChecks } from "lucide-react"
+import type { CheckDraft } from "./TestImpact"
 import { sharedReplies } from "./sceneInsert"
 import { withChoice } from "./choicePathModel"
 import { call, desktop, download, type TeamUser } from "./api"
@@ -162,6 +163,7 @@ function ChoiceDestination({
 }
 
 const ChoicePaths = lazy(() => import("./ChoicePaths"))
+const TestImpact = lazy(() => import("./TestImpact"))
 
 export function ChoiceDialog({
   value,
@@ -173,7 +175,9 @@ export function ChoiceDialog({
   createVariable,
   originalProject,
   insert,
+  saved,
 }: {
+  saved: boolean
   insert?: (choice: Choice, variant?: boolean) => void
   originalProject: Project
   target?: string
@@ -215,7 +219,8 @@ export function ChoiceDialog({
     validLogic(variables, draft.logic) &&
     validPrior(draft, index)
   const [preview, inspect] = useState<{ project: Project; choice: Choice }>()
-  function prepare(test: boolean) {
+  const [check, compare] = useState<CheckDraft>()
+  function prepare(action: "save" | "test" | "compare") {
     if (!canSave) return
     const created = creating ? { ...makeScene(title.trim()), section: scene.section } : undefined
     if (created && !canAddScene(project, created)) return
@@ -226,8 +231,10 @@ export function ChoiceDialog({
       effect: draft.effect.trim(),
       condition: draft.condition.trim(),
     }
-    if (test) inspect({ project: withChoice(project, scene, value, choice, created), choice })
-    else save(choice, created)
+    if (action === "save") return save(choice, created)
+    const next = withChoice(project, scene, value, choice, created)
+    if (action === "test") inspect({ project: next, choice })
+    else compare({ original: originalProject, draft: next, choiceId: choice.id })
   }
   return (
     <>
@@ -235,19 +242,32 @@ export function ChoiceDialog({
         wide
         title={t(value ? "editChoice" : "newChoice")}
         close={close}
-        submit={() => prepare(false)}
+        submit={() => prepare("save")}
         leading={
-          <Button
-            type="button"
-            aria-label={t("cxTest")}
-            className="choice-test"
-            variant="secondary"
-            isDisabled={!canSave}
-            onPress={() => prepare(true)}
-          >
-            <Route />
-            <span>{t("cxTest")}</span>
-          </Button>
+          <div className="choice-checks">
+            <Button
+              type="button"
+              aria-label={t("cxTest")}
+              className="choice-test"
+              variant="secondary"
+              isDisabled={!canSave}
+              onPress={() => prepare("test")}
+            >
+              <Route />
+              <span>{t("cxTest")}</span>
+            </Button>
+            <Button
+              type="button"
+              aria-label={t("ixTitle")}
+              className="choice-test"
+              variant="secondary"
+              isDisabled={!saved || !canSave}
+              onPress={() => prepare("compare")}
+            >
+              <ListChecks />
+              <span>{t("ixTitle")}</span>
+            </Button>
+          </div>
         }
         disabled={!canSave}
       >
@@ -318,20 +338,45 @@ export function ChoiceDialog({
         )}
         {!!dependents.length && <ChoiceDependencies index={index} rows={dependents} />}
         {value && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="danger"
-            isDisabled={!!dependents.length}
-            onPress={() => {
-              if (!dependents.length) save(null)
-            }}
-          >
-            <Trash2 />
-            {t("delete")}
-          </Button>
+          <div className="choice-insert">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="danger"
+              isDisabled={!!dependents.length}
+              onPress={() => {
+                if (!dependents.length) save(null)
+              }}
+            >
+              <Trash2 />
+              {t("delete")}
+            </Button>
+            {!dependents.length && (
+              <Button
+                size="sm"
+                type="button"
+                variant="ghost"
+                isDisabled={!saved}
+                onPress={() =>
+                  compare({
+                    original: originalProject,
+                    draft: withChoice(originalProject, scene, value, null),
+                    remove: true,
+                    choiceId: value.id,
+                  })
+                }
+              >
+                <ListChecks /> {t("ixRemove")}
+              </Button>
+            )}
+          </div>
         )}
       </Popup>
+      {check && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <TestImpact check={check} close={() => compare(undefined)} />
+        </Suspense>
+      )}
       {preview && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <ChoicePaths

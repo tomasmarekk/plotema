@@ -8,9 +8,10 @@ use super::{
 use crate::{
     Error::Invalid,
     Result,
-    bible::{Beat, Payoff},
+    bible::{AnchorKind, Beat, Payoff},
     logic::Mode,
     model::Project,
+    screenplay,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -29,6 +30,8 @@ struct Rule<'a> {
     scene: usize,
     before: u16,
     setups: HashMap<usize, u16>,
+    choices: HashMap<&'a str, u16>,
+    trigger: Option<&'a str>,
     all: u16,
 }
 
@@ -54,7 +57,9 @@ impl Rule<'_> {
 impl<'a> Paths<'a> {
     fn check(&mut self, project: &'a Project, rule: &Rule<'_>, report: &mut Report) {
         let mut steps = vec![Step::first(0u16)];
-        let mut visited = HashSet::from([(0usize, 0u16)]);
+        // A selected payoff must remain distinguishable from a different
+        // choice reaching the same scene with exactly the same state.
+        let mut visited = HashSet::from([(0usize, 0u16, false)]);
         let mut cursor = 0;
         let mut early = false;
         let mut skipped = false;
@@ -68,7 +73,8 @@ impl<'a> Paths<'a> {
             let scene = self.nodes[source].scene;
             let mut mask = steps[cursor].mask;
             let id = &project.scenes[scene].id;
-            if scene == rule.scene {
+            let chosen = rule.trigger == Some(steps[cursor].choice);
+            if chosen || (rule.trigger.is_none() && scene == rule.scene) {
                 mask |= rule.before;
                 if rule.ready(mask) {
                     if report.success.is_none() {
@@ -88,6 +94,13 @@ impl<'a> Paths<'a> {
                     report.issues.push(json!({"code":"early","sceneId":id,"missing":rule.missing(mask),"witness":witness}));
                     early = true;
                 }
+            }
+            if chosen {
+                mask |= rule
+                    .choices
+                    .get(steps[cursor].choice)
+                    .copied()
+                    .unwrap_or_default();
             }
             mask |= rule.setups.get(&scene).copied().unwrap_or_default();
             if rule.ready(mask) {
@@ -110,11 +123,19 @@ impl<'a> Paths<'a> {
                     break 'search;
                 };
                 self.remaining = left;
-                if visited.insert((target, mask)) {
+                // Delay setups on the payoff choice until after checking
+                // the payoff. The witness includes the actual selected edge.
+                let trigger = rule.trigger == Some(choice);
+                let next = if trigger {
+                    mask
+                } else {
+                    mask | rule.choices.get(choice).copied().unwrap_or_default()
+                };
+                if visited.insert((target, next, trigger)) {
                     if steps.len() >= MAX_STATES {
                         break 'search;
                     }
-                    steps.push(Step::next(target, mask, cursor, choice));
+                    steps.push(Step::next(target, next, cursor, choice));
                 }
             }
             cursor += 1;
@@ -163,6 +184,81 @@ fn outline(project: &Project, rule: &Rule<'_>, last: &str, report: &mut Report) 
     }
 }
 
+// Treat the two sides of parallel dialogue as simultaneous. Within a
+// single side, the paragraphs still have a definite reading order.
+#[derive(Clone, Copy)]
+struct Position {
+    index: usize,
+    parallel: Option<(usize, bool)>,
+}
+fn line_positions(project: &Project) -> HashMap<&str, Position> {
+    let ids: HashSet<_> = project
+        .storylines
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.beats)
+        .filter_map(|b| b.anchored(AnchorKind::Line))
+        .collect();
+    let mut positions = HashMap::new();
+    if ids.is_empty() {
+        return positions;
+    }
+    for scene in &project.scenes {
+        let start = positions.len();
+        for (index, b) in scene.blocks.iter().enumerate() {
+            if ids.contains(b.id.as_str()) {
+                positions.insert(
+                    b.id.as_str(),
+                    Position {
+                        index,
+                        parallel: None,
+                    },
+                );
+            }
+        }
+        if positions.len() - start < 2 || !scene.blocks.iter().any(|b| b.dual_with.is_some()) {
+            continue;
+        }
+        for pair in screenplay::runs(scene).windows(2).filter(|p| p[1].right) {
+            for side in pair {
+                for b in &scene.blocks[side.range.clone()] {
+                    if let Some(position) = positions.get_mut(b.id.as_str()) {
+                        position.parallel = Some((pair[0].range.start, side.right));
+                    }
+                }
+            }
+        }
+    }
+    positions
+}
+
+fn earlier(
+    positions: &HashMap<&str, Position>,
+    setup: &Beat,
+    payoff: &Beat,
+    ordered: bool,
+) -> bool {
+    match (
+        setup.anchored(AnchorKind::Choice),
+        payoff.anchored(AnchorKind::Choice),
+    ) {
+        (Some(a), Some(b)) => return a == b && ordered,
+        (Some(_), None) => return false,
+        (None, Some(_)) => return true,
+        _ => {}
+    }
+    if let (Some(a), Some(b)) = (
+        setup.anchored(AnchorKind::Line),
+        payoff.anchored(AnchorKind::Line),
+    ) && a != b
+    {
+        let (a, b) = (positions[a], positions[b]);
+        let parallel = matches!((a.parallel,b.parallel),(Some((left,false)),Some((right,true))) if left==right);
+        return a.index < b.index && !parallel;
+    }
+    ordered
+}
+
 pub(crate) fn check(request: Request) -> Result<Value> {
     let Request {
         project,
@@ -188,6 +284,7 @@ pub(crate) fn check(request: Request) -> Result<Value> {
             .as_deref()
             .and_then(|id| scenes.get(id).copied())
     };
+    let positions = line_positions(&project);
     let mut paths = Paths::new();
     let mut results = Vec::new();
     let stories = project.storylines.iter().flatten();
@@ -198,7 +295,7 @@ pub(crate) fn check(request: Request) -> Result<Value> {
                 .beats
                 .iter()
                 .enumerate()
-                .map(move |(i, b)| (b.id.as_str(), (&story.id, i, place(b))))
+                .map(move |(i, b)| (b.id.as_str(), (&story.id, i, place(b), b)))
         })
         .collect();
     for story in stories {
@@ -218,13 +315,19 @@ pub(crate) fn check(request: Request) -> Result<Value> {
             let mut missing = Vec::new();
             let mut before = 0;
             let mut setups = HashMap::new();
+            let mut choices = HashMap::new();
+            let trigger = beat.anchored(AnchorKind::Choice);
             for (i, id) in payoff.setups.iter().enumerate() {
-                let (owner, order, scene) = places[id.as_str()];
+                let (owner, order, scene, setup) = places[id.as_str()];
                 if let Some(scene) = scene {
-                    *setups.entry(scene).or_insert(0_u16) |= 1 << i;
-                    // Only one storyline has an explicit order within a scene.
-                    // Another storyline's setup counts on a subsequent visit.
-                    if Some(scene) == target && owner == &story.id && order < index {
+                    if let Some(id) = setup.anchored(AnchorKind::Choice) {
+                        *choices.entry(id).or_insert(0u16) |= 1 << i;
+                    } else {
+                        *setups.entry(scene).or_insert(0_u16) |= 1 << i;
+                    }
+                    if Some(scene) == target
+                        && earlier(&positions, setup, beat, owner == &story.id && order < index)
+                    {
                         before |= 1 << i;
                     }
                 } else {
@@ -242,9 +345,16 @@ pub(crate) fn check(request: Request) -> Result<Value> {
                     payoff,
                     before,
                     setups,
+                    choices,
+                    trigger,
                     all: u16::MAX >> (16 - payoff.setups.len()),
                 };
                 match mode {
+                    Reading::Outline if trigger.is_some() || !rule.choices.is_empty() => {
+                        report
+                            .issues
+                            .push(json!({"code":"needsPath","sceneId":project.scenes[scene].id}));
+                    }
                     Reading::Outline => outline(&project, &rule, last, &mut report),
                     Reading::Paths => {
                         paths.prepare(&project);

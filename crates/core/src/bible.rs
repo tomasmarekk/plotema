@@ -47,9 +47,34 @@ pub(super) struct Beat {
     pub(super) description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) scene_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) anchor: Option<BeatAnchor>,
     pub(super) status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) payoff: Option<Payoff>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum AnchorKind {
+    Line,
+    Choice,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BeatAnchor {
+    pub(super) kind: AnchorKind,
+    pub(super) id: String,
+}
+
+impl Beat {
+    pub(super) fn anchored(&self, kind: AnchorKind) -> Option<&str> {
+        self.anchor
+            .as_ref()
+            .filter(|a| a.kind == kind)
+            .map(|a| a.id.as_str())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -325,6 +350,7 @@ impl Project {
 
         let mut storylines = HashSet::new();
         let mut beats = HashSet::new();
+        let mut anchored = HashSet::new();
         for storyline in self.storylines.as_deref().unwrap_or_default() {
             check_id(&mut storylines, &storyline.id)?;
             check_name(&storyline.title)?;
@@ -333,6 +359,26 @@ impl Project {
                 check_id(&mut beats, &beat.id)?;
                 check_name(&beat.title)?;
                 optional_ref(beat.scene_id.as_deref(), scenes, "Unknown beat scene")?;
+                if let Some(anchor) = &beat.anchor {
+                    let scene = beat
+                        .scene_id
+                        .as_deref()
+                        .ok_or(Invalid("A beat anchor needs a scene"))?;
+                    anchored.insert((scene, anchor.kind, anchor.id.as_str()));
+                }
+            }
+        }
+        if !anchored.is_empty() {
+            for scene in &self.scenes {
+                for b in &scene.blocks {
+                    anchored.remove(&(scene.id.as_str(), AnchorKind::Line, b.id.as_str()));
+                }
+                for c in &scene.choices {
+                    anchored.remove(&(scene.id.as_str(), AnchorKind::Choice, c.id.as_str()));
+                }
+            }
+            if !anchored.is_empty() {
+                return Err(Invalid("Choose a line or choice in the beat's scene"));
             }
         }
         validate_payoffs(self.storylines.as_deref().unwrap_or_default())?;

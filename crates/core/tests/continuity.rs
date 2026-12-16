@@ -471,6 +471,123 @@ fn woven() -> Value {
     p
 }
 
+fn anchored() -> Value {
+    let mut p = sample();
+    let mut start = scene("start", &["pay", "skip"]);
+    start["choices"][1]["target"] = json!("pay");
+    start["blocks"] = json!([
+        {"id":"left","kind":"action","speaker":"","text":"First"},
+        {"id":"right","kind":"action","speaker":"","text":"Second"}
+    ]);
+    p["scenes"] = json!([start, scene("pay", &[])]);
+    p["storylines"][0]["beats"] = json!([beat("hint", "start"), beat("gift", "pay")]);
+    beats(&mut p)[1]["payoff"] = rule(&["hint"]);
+    p
+}
+
+#[test]
+fn different_choices_with_the_same_destination_give_distinct_setup_histories() {
+    let mut p = anchored();
+    beats(&mut p)[0]["anchor"] = json!({"kind":"choice","id":"start-skip"});
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(path(&report, &row["success"]), ["start-skip"]);
+    assert_eq!(
+        path(&report, &issue(row, "early")["witness"]),
+        ["start-pay"]
+    );
+    assert_eq!(codes(&run(&p, "outline")["results"][0]), ["needsPath"]);
+    p["scenes"][0]["choices"][1]["condition"] = json!("locked");
+    let report = run(&p, "paths");
+    assert_eq!(codes(&report["results"][0]), ["early", "neverReady"]);
+    assert!(report["results"][0]["success"].is_null());
+}
+
+#[test]
+fn choosing_the_payoff_includes_the_edge_in_evidence_and_other_exits_can_skip_it() {
+    let mut p = anchored();
+    beats(&mut p)[1]["sceneId"] = json!("start");
+    beats(&mut p)[1]["anchor"] = json!({"kind":"choice","id":"start-skip"});
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(path(&report, &row["success"]), ["start-skip"]);
+    assert_eq!(
+        path(&report, &issue(row, "skipped")["witness"]),
+        ["start-pay"]
+    );
+    beats(&mut p)[0]["anchor"] = json!({"kind":"choice","id":"start-pay"});
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(issue(row, "early")["sceneId"], "pay");
+    assert_eq!(
+        path(&report, &issue(row, "early")["witness"]),
+        ["start-skip"]
+    );
+    assert_eq!(codes(row), ["skipped", "early", "neverReady"]);
+    p["scenes"][0]["choices"][0]["target"] = json!("start");
+    let report = run(&p, "paths");
+    let row = &report["results"][0];
+    assert_eq!(path(&report, &row["success"]), ["start-pay", "start-skip"]);
+    assert_eq!(codes(row), ["early"]);
+}
+
+#[test]
+fn line_order_overrides_story_order_and_disambiguates_cross_story_ties() {
+    let mut p = anchored();
+    beats(&mut p)[1]["sceneId"] = json!("start");
+    beats(&mut p)[0]["anchor"] = json!({"kind":"line","id":"right"});
+    beats(&mut p)[1]["anchor"] = json!({"kind":"line","id":"left"});
+    for mode in ["outline", "paths"] {
+        let report = run(&p, mode);
+        assert!(codes(&report["results"][0]).contains(&"early"));
+    }
+    let mut other = p["storylines"][0].clone();
+    other["id"] = json!("second");
+    other["beats"] = json!([beats(&mut p).remove(0)]);
+    p["storylines"].as_array_mut().unwrap().push(other);
+    beats(&mut p)[0]["payoff"]["origins"] = json!({"hint":"second"});
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().reverse();
+    for mode in ["outline", "paths"] {
+        assert_eq!(run(&p, mode)["results"][0]["success"], 0);
+    }
+    p["characters"] = json!([{"id":"a","name":"A","description":"","color":"#aaccee"},{"id":"b","name":"B","description":"","color":"#bbccdd"}]);
+    for (i, speaker) in ["a", "b"].iter().enumerate() {
+        p["scenes"][0]["blocks"][i]["kind"] = json!("dialogue");
+        p["scenes"][0]["blocks"][i]["speaker"] = json!(speaker);
+    }
+    p["scenes"][0]["blocks"][1]["dualWith"] = json!("right");
+    assert!(codes(&run(&p, "paths")["results"][0]).contains(&"early"));
+}
+
+#[test]
+fn anchors_must_belong_to_the_right_scene_and_record_type() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = anchored();
+    for bad in [
+        json!({"kind":"choice","id":"left"}),
+        json!({"kind":"line","id":"start-pay"}),
+        json!({"kind":"other","id":"right"}),
+        json!({"kind":"line","id":"unknown"}),
+    ] {
+        beats(&mut p)[0]["anchor"] = bad;
+        assert_eq!(
+            store.call("save", json!({"project":p})).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    beats(&mut p)[0]["anchor"] = json!({"kind":"line","id":"left"});
+    for invalid in [json!("pay"), Value::Null] {
+        beats(&mut p)[0]["sceneId"] = invalid;
+        assert_eq!(
+            store.call("save", json!({"project":p})).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    beats(&mut p)[0]["sceneId"] = json!("start");
+    let saved = store.call("save", json!({"project":p})).unwrap();
+    assert_eq!(saved["storylines"], p["storylines"]);
+}
+
 #[test]
 fn external_setups_round_trip_and_follow_each_playable_path() {
     let mut store = Store::open(":memory:").unwrap();

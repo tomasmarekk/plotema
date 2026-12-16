@@ -16,7 +16,7 @@ const MAX_EDITS: usize = 1_000;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Edit {
+pub(super) struct Edit {
     line_id: String,
     text: String,
 }
@@ -30,7 +30,7 @@ struct Pass {
     edits: Vec<Edit>,
 }
 
-fn revise(project: &mut Project, speaker: &str, edits: Vec<Edit>) -> Result<()> {
+pub(super) fn revise(project: &mut Project, speaker: &str, edits: Vec<Edit>) -> Result<()> {
     let mut pending = HashMap::with_capacity(edits.len());
     let mut remaining = MAX_BYTES;
     for edit in edits {

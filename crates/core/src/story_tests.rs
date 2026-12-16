@@ -1,5 +1,6 @@
 //! Project-level regression cases. Only explicit captures replace expectations.
 //! Both the project head and each edited case must still match the caller's view.
+mod echoes;
 mod import;
 mod planner;
 mod reconnect;
@@ -40,6 +41,7 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestPlan"
             | "storyTestPlanSave"
             | "castPresence"
+            | "dialogueEchoes"
     )
 }
 
@@ -421,6 +423,7 @@ impl Store {
         }
         let snapshot = || self.snapshot(&id, None, true);
         match action {
+            "dialogueEchoes" => echoes::report(db, snapshot()?, payload),
             "castPresence" => {
                 // Read the active draft and the selected case in the same
                 // transaction. Never accept caller-supplied visits or routes.

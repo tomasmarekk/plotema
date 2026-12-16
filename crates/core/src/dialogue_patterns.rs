@@ -170,7 +170,9 @@ fn normalized(s: &str) -> Result<String> {
 // UTF-16 offsets advance together, including for overlapping phrase matches.
 fn visit(
     text: &str,
-    req: &Request,
+    mode: Mode,
+    width: usize,
+    spans: bool,
     mut emit: impl FnMut(&str, [usize; 2]) -> Result<()>,
 ) -> Result<usize> {
     let mut words = text.unicode_word_indices().peekable();
@@ -178,27 +180,27 @@ fn visit(
     let mut line = String::new();
     let (mut bytes, mut units, mut count) = (0, 0, 0);
     while let Some((at, word)) = words.next() {
-        if req.mode == Mode::Start && count == req.width {
+        if mode == Mode::Start && count == width {
             return Ok(count + 1 + words.count());
         }
-        if req.phrase.is_some() {
+        if spans {
             units += text[bytes..at].encode_utf16().count();
             bytes = at + word.len();
         }
-        if count == 0 || req.mode != Mode::Line {
-            starts[count % req.width] = (line.len() + usize::from(!line.is_empty()), units);
+        if count == 0 || mode != Mode::Line {
+            starts[count % width] = (line.len() + usize::from(!line.is_empty()), units);
         }
-        if req.phrase.is_some() {
+        if spans {
             units += word.encode_utf16().count();
         }
         count += 1;
         append(&mut line, word)?;
-        let start = match req.mode {
+        let start = match mode {
             Mode::Line if words.peek().is_none() => starts[0],
             Mode::Line => continue,
-            _ if count < req.width => continue,
+            _ if count < width => continue,
             Mode::End if words.peek().is_some() => continue,
-            _ => starts[count % req.width],
+            _ => starts[count % width],
         };
         let phrase = &line[start.0..];
         if phrase.len() > MAX_PHRASE {
@@ -207,6 +209,15 @@ fn visit(
         emit(phrase, [start.1, units])?;
     }
     Ok(count)
+}
+
+pub(super) fn phrases(
+    text: &str,
+    width: usize,
+    emit: impl FnMut(&str, [usize; 2]) -> Result<()>,
+) -> Result<usize> {
+    let mode = if width == 0 { Mode::Line } else { Mode::Phrase };
+    visit(text, mode, width.max(1), true, emit)
 }
 
 pub(crate) fn analyze(project: &Project, payload: Value) -> Result<Value> {
@@ -253,36 +264,42 @@ pub(crate) fn analyze(project: &Project, payload: Value) -> Result<Value> {
             }
             totals.lines += 1;
             let mut ranges = Vec::new();
-            totals.words += visit(&block.text, &req, |phrase, span| {
-                if exact.as_deref() == Some(phrase) {
-                    remaining = remaining.checked_sub(1).ok_or(LIMIT)?;
-                    ranges.push(span);
-                }
-                if !query.is_empty() && !phrase.contains(&query) {
-                    return Ok(());
-                }
-                let entry = if let Some(entry) = patterns.get_mut(phrase) {
-                    entry
-                } else if primary {
-                    if patterns.len() >= MAX_PATTERNS {
-                        return Err(LIMIT);
+            totals.words += visit(
+                &block.text,
+                req.mode,
+                req.width,
+                req.phrase.is_some(),
+                |phrase, span| {
+                    if exact.as_deref() == Some(phrase) {
+                        remaining = remaining.checked_sub(1).ok_or(LIMIT)?;
+                        ranges.push(span);
                     }
-                    budget = budget.checked_sub(phrase.len()).ok_or(LIMIT)?;
-                    patterns.entry(phrase.into()).or_default()
-                } else {
-                    return Ok(());
-                };
-                let fresh = u32::from(entry.last_line != index + 1);
-                entry.last_line = index + 1;
-                if primary {
-                    entry.count += 1;
-                    entry.lines += fresh;
-                } else {
-                    entry.other_count += 1;
-                    entry.other_lines += fresh;
-                }
-                Ok(())
-            })?;
+                    if !query.is_empty() && !phrase.contains(&query) {
+                        return Ok(());
+                    }
+                    let entry = if let Some(entry) = patterns.get_mut(phrase) {
+                        entry
+                    } else if primary {
+                        if patterns.len() >= MAX_PATTERNS {
+                            return Err(LIMIT);
+                        }
+                        budget = budget.checked_sub(phrase.len()).ok_or(LIMIT)?;
+                        patterns.entry(phrase.into()).or_default()
+                    } else {
+                        return Ok(());
+                    };
+                    let fresh = u32::from(entry.last_line != index + 1);
+                    entry.last_line = index + 1;
+                    if primary {
+                        entry.count += 1;
+                        entry.lines += fresh;
+                    } else {
+                        entry.other_count += 1;
+                        entry.other_lines += fresh;
+                    }
+                    Ok(())
+                },
+            )?;
             if !ranges.is_empty() {
                 hits.push(Hit {
                     position: index,

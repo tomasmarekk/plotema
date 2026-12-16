@@ -287,6 +287,7 @@ fn editor_rights_and_attribution_are_checked_at_execution_time() {
         role,
     });
     let requests = [
+        (ECHOES, echoes()),
         (PATTERNS, patterns()),
         (PREVIEW, changes()),
         (APPLY, changes()),
@@ -320,4 +321,192 @@ fn editor_rights_and_attribution_are_checked_at_execution_time() {
     assert_eq!(history.as_array().unwrap().len(), 2);
     assert_eq!(history[0]["author"]["username"], "writer");
     assert_eq!(history[0]["operation"], "save");
+}
+
+const ECHOES: &str = "dialogueEchoes";
+
+fn echoes() -> Value {
+    json!({"id":"p","revision":1,"characterId":"a","compareId":"","listenerId":"",
+        "sceneIds":["s","end"],"includeOmitted":false,"width":2,"between":4,
+        "category":"all","offset":0,"edits":[]})
+}
+
+fn echo_source() -> Value {
+    let mut p = project();
+    p["scenes"][0]["blocks"] = json!([
+        {"id":"first","kind":"dialogue","speaker":"b","text":"STAY, café.","meta":{"listener":"a"}},
+        {"id":"next","kind":"dialogue","speaker":"a","text":"🎭 Stay cafe\u{301}. Stay café!","meta":{"listener":"a"}},
+        {"id":"action","kind":"action","speaker":"","text":"Stay café."},
+        {"id":"extra","kind":"dialogue","speaker":"","text":"Wait!"},
+        {"id":"blank","kind":"dialogue","speaker":"b","text":" "},
+        {"id":"last","kind":"dialogue","speaker":"a","text":"Please stay café."}
+    ]);
+    p["scenes"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"return","target":"s","label":"Again","condition":"","effect":""}));
+    p["scenes"][1]["blocks"][0]["text"] = json!("Stay café");
+    p
+}
+
+fn echo_store() -> Store {
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "save", json!({"project":echo_source()}));
+    db
+}
+
+#[test]
+fn proximity_counts_unfiltered_spoken_lines_and_keeps_exact_source_ranges() {
+    let mut db = echo_store();
+    let mut req = echoes();
+    let a = call(&mut db, ECHOES, req.clone());
+    assert_eq!(a["spoken"], 4);
+    assert_eq!(a["same"], 1);
+    assert_eq!(a["shared"], 2);
+    assert_eq!(a["total"], 3);
+    assert_eq!(
+        a["pairs"][0],
+        json!({"category":"shared","between":0,
+        "earlier":{"lineId":"first","step":1,"range":[0,10]},
+        "later":{"lineId":"next","step":1,"range":[3,13]}})
+    );
+    assert_eq!(a["pairs"][1]["between"], 1);
+    assert_eq!(a["pairs"][1]["earlier"]["lineId"], "next");
+    assert_eq!(a["pairs"][1]["later"]["lineId"], "last");
+    assert_eq!(a["pairs"][2]["between"], 2);
+    req["between"] = json!(0);
+    assert_eq!(call(&mut db, ECHOES, req.clone())["total"], 1);
+    req["listenerId"] = json!("a");
+    req["between"] = json!(100);
+    assert_eq!(call(&mut db, ECHOES, req.clone())["total"], 1);
+    req["listenerId"] = json!("");
+    req["width"] = json!(0);
+    assert_eq!(call(&mut db, ECHOES, req.clone())["total"], 0);
+    req["includeOmitted"] = json!(true);
+    let report = call(&mut db, ECHOES, req.clone());
+    assert_eq!(report["total"], 1);
+    assert_eq!(report["pairs"][0]["later"]["lineId"], "bye");
+    req["edits"] = json!([edit("bye", "A new greeting.")]);
+    let before = head(&mut db);
+    assert_eq!(call(&mut db, ECHOES, req)["total"], 0);
+    assert_eq!(head(&mut db), before);
+}
+
+#[test]
+fn revisits_keep_distinct_sources_and_test_version_changes_are_detected() {
+    let mut db = echo_store();
+    let case = call(
+        &mut db,
+        "storyTestSave",
+        json!({"id":"p","revision":1,"notes":"","name":"Loop",
+            "route":{"start":"s","initial":[],"initialValues":{},"path":["return","go"]}}),
+    );
+    let mut req = echoes();
+    req["test"] = json!({"testId":case["testId"],"version":case["version"]});
+    req["category"] = json!("revisit");
+    let a = call(&mut db, ECHOES, req.clone());
+    assert_eq!(a["spoken"], 9);
+    assert_eq!(a["total"], 2);
+    assert_eq!(a["same"], 3);
+    assert_eq!(a["pairs"][0]["earlier"]["step"], 1);
+    assert_eq!(a["pairs"][0]["later"]["step"], 2);
+    assert_eq!(a["pairs"][0]["between"], 3);
+    assert_eq!(a["pairs"][1]["earlier"]["lineId"], "last");
+    assert_eq!(a["pairs"][1]["later"]["lineId"], "last");
+    req["edits"] = json!([edit("last", "Wait for me.")]);
+    req["category"] = json!("same");
+    let b = call(&mut db, ECHOES, req.clone());
+    assert_eq!(b["same"], 0);
+    assert_eq!(b["revisit"], 2);
+    req["width"] = json!(5);
+    assert_eq!(call(&mut db, ECHOES, req.clone())["revisit"], 0);
+    req["test"]["version"] = json!(2);
+    assert_eq!(db.call(ECHOES, req).unwrap_err().code(), "conflict");
+}
+
+#[test]
+fn long_runs_have_one_nearest_match_per_category_and_stable_pages() {
+    let mut p = echo_source();
+    p["scenes"][0]["blocks"]=json!((0..95).map(|i| json!({
+        "kind":"dialogue","speaker":"a","id":format!("cue{i}"),"text":"This is the final call. This is the final call."
+    })).collect::<Vec<_>>());
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "save", json!({"project":p}));
+    let mut req = echoes();
+    for offset in [0, 30, 60, 90] {
+        req["offset"] = json!(offset);
+        let r = call(&mut db, ECHOES, req.clone());
+        assert_eq!(r["total"], 94);
+        assert_eq!(r["pairs"].as_array().unwrap().len(), (94 - offset).min(30));
+        assert_eq!(r["pairs"][0]["earlier"]["lineId"], format!("cue{offset}"));
+        assert_eq!(
+            r["pairs"][0]["later"]["lineId"],
+            format!("cue{}", offset + 1)
+        );
+    }
+}
+
+#[test]
+fn reject_untrusted_routes_bad_limits_and_edits_to_a_comparison_role() {
+    let mut db = echo_store();
+    let before = head(&mut db);
+    for (key, value) in [
+        ("width", json!(6)),
+        ("offset", json!(2)),
+        ("between", json!(101)),
+        ("sceneIds", json!(["s", "s"])),
+        ("sceneIds", json!(["bad"])),
+        ("visits", json!(["s", "s"])),
+        ("category", json!("oops")),
+        ("listenerId", json!("nobody")),
+        ("compareId", json!("a")),
+        ("characterId", json!("unknown")),
+        ("test", Value::Null),
+        ("edits", json!([edit("first", "Different")])),
+        (
+            "edits",
+            json!([edit("last", "Changed"), edit("last", "Again")]),
+        ),
+        ("edits", json!([edit("last", " ")])),
+    ] {
+        let mut req = echoes();
+        req[key] = value;
+        assert_eq!(db.call(ECHOES, req).unwrap_err().code(), "invalid", "{key}");
+    }
+    let mut req = echoes();
+    req["revision"] = json!(2);
+    assert_eq!(db.call(ECHOES, req).unwrap_err().code(), "conflict");
+    assert_eq!(head(&mut db), before);
+}
+
+#[test]
+fn hidden_scenes_still_separate_visible_lines_but_an_unplayed_branch_does_not() {
+    let mut project = echo_source();
+    let middle = json!({"id":"middle","title":"Station","notes":"","heading":"","synopsis":"","status":"draft",
+        "blocks":[{"id":"aside","kind":"dialogue","speaker":"b","text":"This way."}],"choices":[]});
+    project["scenes"].as_array_mut().unwrap().insert(1, middle);
+    project["scenes"][2]["omitted"] = json!(false);
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "save", json!({"project":project}));
+    let mut req = echoes();
+    req["category"] = json!("same");
+    req["between"] = json!(0);
+    assert_eq!(call(&mut db, ECHOES, req.clone())["total"], 0);
+    req["between"] = json!(1);
+    let script = call(&mut db, ECHOES, req.clone());
+    assert_eq!(script["total"], 2);
+    assert_eq!(script["pairs"][1]["between"], 1);
+    assert_eq!(script["pairs"][1]["later"]["step"], 3);
+    let case = call(
+        &mut db,
+        "storyTestSave",
+        json!({"id":"p","revision":1,"notes":"","name":"Skip the station",
+        "route":{"start":"s","initial":[],"initialValues":{},"path":["go"]}}),
+    );
+    req["test"] = json!({"testId":case["testId"],"version":case["version"]});
+    req["between"] = json!(0);
+    let route = call(&mut db, ECHOES, req);
+    assert_eq!(route["total"], 1);
+    assert_eq!(route["pairs"][0]["earlier"]["lineId"], "last");
+    assert_eq!(route["pairs"][0]["later"]["step"], 2);
 }

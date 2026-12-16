@@ -532,6 +532,7 @@ impl Store {
             | "updateProjectAccess" => false,
             action if recording::handles(action) || editions::handles(action) => false,
             action if story_tests::handles(action) => false,
+            action if crate::runtime::responses::tests::handles(action) => false,
             action if crate::sides::handles(action) => false,
             action if card_order::handles(action) => false,
             action if alternates::handles(action) => false,
@@ -682,6 +683,9 @@ impl Store {
                 if access != Access::Reviewer => {}
             "dialogueWorkload" | "workloadWorkbook" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
+            action
+                if crate::runtime::responses::tests::handles(action)
+                    && access != Access::Reviewer => {}
             action if crate::sides::handles(action) && access != Access::Reviewer => {}
             action if card_order::handles(action) && access != Access::Reviewer => {}
             action if alternates::handles(action) && access != Access::Reviewer => {}

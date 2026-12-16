@@ -289,6 +289,8 @@ fn access_control_revision_and_clock_checked_before_export_and_simulation() {
     for (action, mut payload) in [
         ("responseBuild", request()),
         ("responseRehearse", rehearsal()),
+        ("responseTestList", json!({"id":"p","revision":1})),
+        ("responseTestSave", response_check()),
         (
             "responseTrace",
             trace_request(json!([{"key":"train.arrival","atMs":0,"values":{}}])),
@@ -370,4 +372,184 @@ fn blockers_are_visible_after_hundreds_of_allowed_translation_fallbacks() {
     assert_eq!(result["report"]["issues"][0]["code"], "rsUnapproved");
     assert_eq!(result["report"]["issues"][0]["lineId"], "b250");
     assert!(result.get("content").is_none());
+}
+
+fn response_check() -> Value {
+    let mut q = trace_request(json!([
+        {"key":"train.arrival","atMs":0,"values":{"wait":12}},
+        {"key":"train.arrival","atMs":999,"values":{}},
+        {"key":"train.arrival","atMs":1000,"values":{}}
+    ]));
+    q["name"] = json!("  Last train  ");
+    q
+}
+
+#[test]
+fn dialogue_tests_reopen_compare_prior_text_and_effects_and_require_explicit_acceptance() {
+    use plotema_runtime::responses::regression::Suite;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("studio.db");
+    let mut db = Store::open(&path).unwrap();
+    let mut draft = db.call("save", json!({"project":project()})).unwrap();
+    let test = db.call("responseTestSave", response_check()).unwrap();
+    assert_eq!(test["name"], "Last train");
+    assert_eq!(test["calls"], 3);
+    assert_eq!(test["revision"], 1);
+    let key = json!({"testId":test["testId"],"version":1});
+    let run = |revision| json!({"id":"p","revision":revision,"test":key});
+    let export = |revision| json!({"id":"p","revision":revision,"tests":[key]});
+    let original = db.call("responseTestExport", export(1)).unwrap();
+    assert!(!original.to_string().contains("Desktop"));
+    assert!(!original.to_string().contains("Hidden"));
+    assert!(!original.to_string().contains("I hear it."));
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(
+        db.call("responseTestList", json!({"id":"p","revision":1}))
+            .unwrap(),
+        json!([test])
+    );
+    assert_eq!(
+        db.call("responseTestRun", run(1)).unwrap(),
+        json!({"changes":[],"initial":null})
+    );
+    draft["scenes"][0]["blocks"][0]["text"] = json!("I can hear the train.");
+    draft["responses"][0]["cooldownMs"] = json!(800);
+    draft["responses"][0]["variants"][0]["logic"]["effects"][0]["value"] = json!(3);
+    draft["variables"][0]["initial"] = json!(2);
+    let updated = db.call("save", json!({"project":draft})).unwrap();
+    assert_eq!(
+        db.call("responseTestRun", run(1)).unwrap_err().code(),
+        "conflict"
+    );
+    let result = db.call("responseTestRun", run(2)).unwrap();
+    assert_eq!(result["initial"]["before"][0]["value"], 0);
+    assert_eq!(result["initial"]["after"][0]["value"], 2);
+    assert_eq!(
+        result["changes"][0],
+        json!({"key":"train.arrival","step":0,"atMs":0,"selection":false,"dialogue":true,"effects":true})
+    );
+    assert_eq!(result["changes"][1]["selection"], true);
+    assert_eq!(result["changes"][2]["selection"], true);
+    let mut detail = run(2);
+    detail["step"] = json!(0);
+    let comparison = db.call("responseTestRun", detail.clone()).unwrap();
+    assert_eq!(comparison["before"]["lines"][1]["text"], "I hear it.");
+    assert_eq!(
+        comparison["after"]["lines"][1]["text"],
+        "I can hear the train."
+    );
+    assert_eq!(comparison["before"]["effects"][0]["value"], 0);
+    assert_eq!(comparison["after"]["effects"][0]["value"], 3);
+    assert!(!comparison.to_string().contains("Hidden"));
+    detail["step"] = json!(1);
+    let comparison = db.call("responseTestRun", detail).unwrap();
+    assert_eq!(comparison["before"]["lines"], json!([]));
+    assert_eq!(comparison["after"]["response"], "plain");
+    let mut cmd = json!({"id":"p","revision":2,"testId":test["testId"],"version":1});
+    let recording = db.call("responseTestRead", cmd.clone()).unwrap();
+    assert_eq!(recording["winners"], json!(["double", null, "plain"]));
+    assert_eq!(db.call("responseTestExport", export(2)).unwrap(), original);
+    let suite = Suite::from_json(original["content"].as_str().unwrap().as_bytes()).unwrap();
+    let built = build(&updated, &options());
+    let bank = Bank::from_json(built["content"].as_str().unwrap().as_bytes()).unwrap();
+    let report = suite.run(&bank).unwrap();
+    assert!(!report.passed);
+    let diff = report.tests[0].comparison.as_ref().unwrap();
+    assert_eq!(diff.changes.len(), 3);
+    assert!(diff.initial_changed && diff.changes[0].dialogue && diff.changes[0].effects);
+    let accepted = db.call("responseTestAccept", cmd.clone()).unwrap();
+    assert_eq!(accepted["version"], 2);
+    assert_eq!(accepted["revision"], 2);
+    for action in [
+        "responseTestAccept",
+        "responseTestRead",
+        "responseTestDelete",
+    ] {
+        assert_eq!(db.call(action, cmd.clone()).unwrap_err().code(), "conflict");
+    }
+    assert_eq!(
+        db.call("responseTestExport", export(2)).unwrap_err().code(),
+        "conflict"
+    );
+    let mut check = run(2);
+    check["test"]["version"] = json!(2);
+    assert_eq!(
+        db.call("responseTestRun", check.clone()).unwrap(),
+        json!({"changes":[],"initial":null})
+    );
+    check["name"] = json!("Updated train");
+    let renamed = db.call("responseTestRename", check).unwrap();
+    assert_eq!(renamed["revision"], 2);
+    assert_eq!(renamed["version"], 3);
+    cmd["version"] = json!(3);
+    db.call("responseTestDelete", cmd).unwrap();
+    assert_eq!(
+        db.call("responseTestList", json!({"id":"p","revision":2}))
+            .unwrap(),
+        json!([])
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), updated);
+}
+
+#[test]
+fn invalid_or_blocked_dialogue_tests_never_replace_saved_expectations() {
+    let (mut db, mut p) = save();
+    let mut request = response_check();
+    request["expected"] = json!({});
+    assert!(db.call("responseTestSave", request).is_err());
+    for name in [" ", "two\nlines", &"n".repeat(121)] {
+        let mut q = response_check();
+        q["name"] = json!(name);
+        assert!(db.call("responseTestSave", q).is_err());
+    }
+    let mut q = response_check();
+    q["trace"] = json!(
+        r#"{"seed":1,"steps":[{"key":"train.arrival","atMs":0,"values":{"wait":4,"wait":1}}]}"#
+    );
+    assert!(db.call("responseTestSave", q).is_err());
+    let mut invalid =
+        trace_request(json!([{"key":"train.arrival","atMs":0,"values":{"wait":101}}]));
+    invalid["name"] = json!("Invalid");
+    assert_eq!(
+        db.call("responseTestSave", invalid).unwrap()["issue"],
+        "rtValues"
+    );
+    assert_eq!(
+        db.call("responseTestList", json!({"id":"p","revision":1}))
+            .unwrap(),
+        json!([])
+    );
+    let test = db.call("responseTestSave", response_check()).unwrap();
+    p["responses"][0]["key"] = json!("renamed");
+    db.call("save", json!({"project":p})).unwrap();
+    let key = json!({"testId":test["testId"],"version":1});
+    let cmd = json!({"id":"p","revision":2,"testId":test["testId"],"version":1});
+    let blocked = db
+        .call("responseTestRun", json!({"id":"p","revision":2,"test":key}))
+        .unwrap();
+    assert_eq!(
+        blocked,
+        json!({"issue":"rtUnknown","step":0,"key":"train.arrival"})
+    );
+    assert_eq!(
+        db.call("responseTestAccept", cmd.clone()).unwrap()["issue"],
+        "rtUnknown"
+    );
+    assert_eq!(
+        db.call("responseTestRead", cmd).unwrap()["trace"]["steps"][0]["key"],
+        "train.arrival"
+    );
+    assert!(
+        db.call(
+            "responseTestExport",
+            json!({"id":"p","revision":2,"tests":[key,key]})
+        )
+        .is_err()
+    );
+    assert_eq!(
+        db.call("responseTestList", json!({"id":"p","revision":2}))
+            .unwrap(),
+        json!([test])
+    );
 }

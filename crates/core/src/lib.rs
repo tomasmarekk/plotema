@@ -302,6 +302,10 @@ impl Store {
             | "storyTestReconnect"
             | "storyTestUpdate"
             | "storyTestDelete"
+            | "responseTestSave"
+            | "responseTestAccept"
+            | "responseTestRename"
+            | "responseTestDelete"
             | "sidesSave"
             | "sidesDelete"
             | "templateSave"
@@ -343,6 +347,9 @@ impl Store {
             action if recording::handles(action) => self.recording(action, payload, caller),
             action if editions::handles(action) => self.editions(action, payload, caller),
             action if story_tests::handles(action) => self.story_tests(action, payload, caller),
+            action if runtime::responses::tests::handles(action) => {
+                self.response_tests(action, payload, caller)
+            }
             action if sides::handles(action) => self.sides(action, payload),
             "templateExtract" => self.project_template(action, payload, caller),
             action if project_templates::library::personal(action) => {

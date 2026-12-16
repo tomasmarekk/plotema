@@ -1,6 +1,6 @@
 //! Reconstruct one session from host inputs. A trace contains no script
 //! data or saved decisions. Resolve it anew against one saved revision.
-use super::{Budget, Conflict, Options, Result, Store, Variable, compile, project};
+use super::{Bank, Budget, Conflict, Options, Project, Result, Store, Variable, compile, project};
 use plotema_runtime::{
     MAX_BYTES,
     responses::{Decision, MAX_TRACE_CANDIDATES, Trace},
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const INPUT_LIMIT: usize = 2 * 1024 * 1024;
+pub(super) const INPUT_LIMIT: usize = 2 * 1024 * 1024;
 // The editor round-trips millisecond timestamps through JavaScript numbers.
 const MAX_TIME: u64 = (1u64 << 53) - 1;
 
@@ -27,19 +27,15 @@ struct Row<'a> {
     effects: BTreeMap<&'a str, i32>,
 }
 
-pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
-    let p = store.snapshot(&q.id, None, true)?;
-    if p.revision != q.revision {
-        return Err(Conflict);
-    }
-    if q.trace.len() > INPUT_LIMIT {
-        return Ok(json!({"issue":"rtLimit"}));
-    }
-    let Ok(trace) = Trace::from_json(q.trace.as_bytes()) else {
-        return Ok(json!({"issue":"rtFormat"}));
-    };
+pub(super) enum Prepared {
+    Ready(Box<Bank>),
+    Blocked(Value),
+}
+
+pub(super) fn prepare(p: &Project, trace: &Trace) -> Result<Prepared> {
+    use Prepared::Blocked;
     if trace.steps.is_empty() {
-        return Ok(json!({"issue":"rtFormat"}));
+        return Ok(Blocked(json!({"issue":"rtFormat"})));
     }
 
     let events: HashMap<_, _> = p
@@ -54,15 +50,15 @@ pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
     let mut clock = 0;
     for (index, step) in trace.steps.iter().enumerate() {
         let Some(event) = events.get(&step.key.to_ascii_lowercase()) else {
-            return Ok(json!({"issue":"rtUnknown","step":index}));
+            return Ok(Blocked(json!({"issue":"rtUnknown","step":index})));
         };
         if step.at_ms < clock || step.at_ms > MAX_TIME {
-            return Ok(json!({"issue":"rtTime","step":index}));
+            return Ok(Blocked(json!({"issue":"rtTime","step":index})));
         }
         clock = step.at_ms;
         count += event.variants.len();
         if count > MAX_TRACE_CANDIDATES {
-            return Ok(json!({"issue":"rtLimit","step":index}));
+            return Ok(Blocked(json!({"issue":"rtLimit","step":index})));
         }
         requested.insert(event.id.as_str());
         keys.push(event.id.as_str());
@@ -77,13 +73,15 @@ pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
         require_final: false,
         allow_fallback: false,
     };
-    let (report, mut package) = project(&p, &options)?;
+    let (report, mut package) = project(p, &options)?;
     if report.blocked {
         let step = report
             .issues
             .first()
             .and_then(|issue| keys.iter().position(|id| *id == issue.event_id));
-        return Ok(json!({"issue":"rsMissing","step":step,"report":report}));
+        return Ok(Blocked(
+            json!({"issue":"rsMissing","step":step,"report":report}),
+        ));
     }
     let mut used = HashSet::new();
     for logic in events
@@ -102,6 +100,24 @@ pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
         .map(Variable::from)
         .collect();
     let (_, bank) = compile(&package)?;
+    Ok(Prepared::Ready(Box::new(bank)))
+}
+
+pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
+    let p = store.snapshot(&q.id, None, true)?;
+    if p.revision != q.revision {
+        return Err(Conflict);
+    }
+    if q.trace.len() > INPUT_LIMIT {
+        return Ok(json!({"issue":"rtLimit"}));
+    }
+    let Ok(trace) = Trace::from_json(q.trace.as_bytes()) else {
+        return Ok(json!({"issue":"rtFormat"}));
+    };
+    let bank = match prepare(&p, &trace)? {
+        Prepared::Ready(bank) => bank,
+        Prepared::Blocked(issue) => return Ok(issue),
+    };
     let mut session = bank.start(trace.seed);
     let mut budget = Budget(MAX_BYTES);
     let mut rows = Vec::with_capacity(trace.steps.len());

@@ -573,6 +573,18 @@ Open **Structure** to rename the folders or change their type. In **Script**, se
 
 **Insert script** places incoming scenes in the destination group and skips source folders and their summaries. Screenplay exports omit the outline and summaries. The dialogue CSV includes each scene’s innermost section name. To keep the complete structure, export a portable project or JSON.
 
+## Rehearsing a script or a played path
+
+Choose **View → Read**, select a group or scene range, then open **Table read**. To hear a branch, use **Read** in the player after taking the decisions you want to test. Each visit keeps its place in the path. Blank paragraphs and omitted scenes are skipped.
+
+In **The Last Signal**, turn off **Action**, open **Voices** and select the microphone beside Mara Vale. Go back to **Playback**, choose a local voice if available and press **Play**. After Eli calls North Point, playback waits for you. Try Mara's reply, then choose **Show my line** to check it. **Continue** takes you to the next cue. Turn off **Hide my lines** to keep your part visible. The cross beside the role returns you to listening to everyone.
+
+- **Playback** lets you choose which elements the narrator reads and whether to loop a scene or pause at the next scene. **Silent timing** advances using the durations from **Timing**, including any estimates. The displayed total is the sum of cue durations at the selected speed. A table read goes through one paragraph at a time, including dual dialogue. Use **Timing** for gaps, overlaps and precise synchronization.
+- Choose **Default voice** to hear speech. **Voices** assigns a different voice to a character or narrator. Use the speaker icon to hear a character's name or the project title for the narrator. Plotema offers only voices the browser or desktop webview identifies as local. Availability depends on your device. A missing voice stops playback so you can select another voice or use silent timing. The selections last until you leave the table read.
+- **Play linked audio first** uses the source recording from its assigned start offset for up to the cue duration. Turn this off to hear a rewrite with the selected voice. **Text language** uses available dialogue translations, including drafts, and marks missing lines with **Source text**. A translated read disables source recordings throughout. The narrator still reads the original stage directions.
+- Click a paragraph to start there. With the script area focused, press **Space** to play, pause or continue, **Left / Right** to step between cues, **Shift+Left / Right** for your previous or next line and **Enter** to reveal it. Resuming a paused cue starts that cue again. Use the slider to jump through the reading or **Scenes** to find a visit by name or number.
+- **Back** returns to the current visit in Read. **Show in script** opens the original paragraph for editing. A rehearsal leaves the script, recordings and history unchanged.
+
 ## Preparing a screenplay
 
 Choose **File → Screenplay setup**. Give a scene a production number such as `010A`. **Fill gaps** keeps existing numbers and assigns the rest. The editor marks assigned numbers with `#` so they remain distinct from row positions as scenes move. **Renumber all** changes labels across the entire script, including rows hidden by a search. Review the changes, then save them together. A scene marked **Omitted** keeps its number and original text in the project. Its screenplay heading becomes `OMITTED` and its contents stay out of the screenplay. Playback, discussion, recording, CSV and project backups still use the original scene.

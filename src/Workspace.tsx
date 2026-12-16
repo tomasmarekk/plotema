@@ -106,6 +106,7 @@ import {
   Redo2,
 } from "lucide-react"
 import type { FocusTarget } from "./usePassage"
+import { SceneActivity } from "./SceneActivity"
 import { useWorkspace } from "./useWorkspace"
 import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { call, desktop, download } from "./api"
@@ -188,6 +189,7 @@ type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale
 const LeadIns = lazy(() => import("./LeadIns"))
 const PathPlanner = lazy(() => import("./PathPlanner"))
 type Dialog =
+  | "saTitle"
   | "plPath"
   | "liTitle"
   | "vsEdit"
@@ -706,6 +708,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       [
         "library",
         "history",
+        "saTitle",
         "edArchive",
         "wrTitle",
         "cdTitle",
@@ -740,6 +743,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       return
     }
     switch (key) {
+      case "saTitle":
+        setDialog(key)
+        break
       case "vpTitle": {
         const speaker = page === "script" ? scene.blocks.find((b) => b.id === selected)?.speaker : undefined
         if (project.characters.length)
@@ -950,6 +956,18 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       active.visit(visit, block)
     } else go(target.sceneId, block)
     if (jump && width <= 990) review(false)
+    focusPassage(target, jump)
+  }
+  const incomingFocus = useRef<ReviewTarget | null>(null)
+  // Wait for the new script tree to commit and the dialog to release focus.
+  // A moved paragraph can still be mounted in its previous scene on adoption.
+  useEffect(() => {
+    const target = incomingFocus.current
+    if (!target || dialog) return
+    incomingFocus.current = null
+    if (page === "script" && target.sceneId === scene.id) focusPassage(target, true)
+  }, [dialog, page, scene.id])
+  function focusPassage(target: ReviewTarget, jump: boolean) {
     requestAnimationFrame(() => {
       const node =
         target.kind === "scene"
@@ -1822,6 +1840,35 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               <ChevronDown />
             </Menu>
 
+            <SceneActivity
+              key={id}
+              project={project}
+              sceneId={scene.id}
+              named={!!settings.user}
+              known={reviews.latest}
+              saved={state === "saved"}
+              visible={dialog === "saTitle"}
+              open={() => doAction("saTitle")}
+              close={close}
+              go={(sceneId, targetId, choice) => {
+                if (targetId) {
+                  incomingFocus.current = { sceneId, targetId, kind: choice ? "choice" : "block" }
+                  if (width <= 990) review(false)
+                }
+                go(sceneId, choice ? undefined : targetId)
+              }}
+              load={loadLatest}
+              merge={
+                canMerge
+                  ? () => {
+                      fail(null)
+                      unsentMerge.current.clear()
+                      setDialog("merge")
+                    }
+                  : undefined
+              }
+              refresh={reviews.refresh}
+            />
             <ViewBar
               page={page}
               select={switchPage}

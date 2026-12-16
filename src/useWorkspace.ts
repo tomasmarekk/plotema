@@ -225,11 +225,12 @@ export function useWorkspace(
 
   // A review can outlive the revision on screen. Reload only an unchanged
   // workspace, even if an autosave or a keystroke arrives during the fetch.
-  async function loadLatest() {
+  async function loadLatest(expected?: number) {
     const start = current.current
     if (pending.current || dirty.current) throw { code: "staleEdit" }
     const next = await call<Project>("get", { id: start.project.id })
     if (pending.current || dirty.current || start !== current.current) throw { code: "staleEdit" }
+    if (expected !== undefined && next.revision !== expected) throw { code: "conflict" }
     if (next.revision <= start.project.revision) return start.project.revision
     past.current = []
     future.current = []

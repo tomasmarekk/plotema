@@ -353,6 +353,7 @@
 !src-tauri/src/main.rs
 !src-tauri/src/scheduled.rs
 !src-tauri/tauri.conf.json
+!src/ActivityPanel.tsx
 !src/ActorSides.tsx
 !src/AlternateLinks.tsx
 !src/AlternateOptions.tsx
@@ -523,6 +524,7 @@
 !src/RuleEditor.tsx
 !src/RuntimeStrings.tsx
 !src/RuntimeTest.tsx
+!src/SceneActivity.tsx
 !src/SceneCards.tsx
 !src/SceneTiming.tsx
 !src/ScreenplaySetup.tsx
@@ -801,6 +803,7 @@
 !src/rule-editor.css
 !src/runtimeStrings.css
 !src/runtimeText.ts
+!src/scene-activity.css
 !src/scene-insert.css
 !src/scene-split.css
 !src/sceneInsert.ts
@@ -1048,6 +1051,7 @@
 !tests/reviews.test.mjs
 !tests/runtimeText.test.mjs
 !tests/scale.spec.ts
+!tests/sceneActivity.spec.ts
 !tests/sceneCards.spec.ts
 !tests/sceneCards.test.mjs
 !tests/sceneInsert.spec.ts

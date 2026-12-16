@@ -1,11 +1,11 @@
-import { useContext, useMemo, useState } from "react"
+import { useContext, useMemo, useState, type ReactNode } from "react"
 import { Button, Chip, Pagination } from "@heroui/react"
 import { History, Languages, Mic, Minus, Plus } from "lucide-react"
 import { Language, useT } from "./i18n"
 import { Emphasized } from "./Emphasized"
 import { clip, sameEmphasis } from "./emphasis"
 import { wordChanges } from "./mergeModel"
-import { revisionImpact, type RevisionLine, type TranslationChange } from "./impact"
+import { revisionImpact, type LineChange, type RevisionLine, type TranslationChange } from "./impact"
 import type { Project, RuleEffect, RuleTest } from "./model"
 import "./impact.css"
 
@@ -181,14 +181,23 @@ export function RevisionImpact({
   before,
   after,
   inspect,
+  sceneId,
+  action,
 }: {
   before: Project
   after: Project
-  inspect: (id: string) => void
+  inspect?: (id: string) => void
+  sceneId?: string
+  action?: (change: LineChange) => ReactNode
 }) {
   const t = useT()
   const language = useContext(Language)
-  const changes = useMemo(() => revisionImpact(before, after, t), [before, after, language])
+  const changes = useMemo(() => {
+    const changes = revisionImpact(before, after, t)
+    return sceneId
+      ? changes.filter((c) => c.before?.sceneId === sceneId || c.after?.sceneId === sceneId)
+      : changes
+  }, [before, after, language, sceneId])
   const voices = useMemo(() => changes.filter((c) => c.voice), [changes])
   const translations = useMemo(() => changes.filter((c) => c.translations.length), [changes])
   const [filter, setFilter] = useState<"all" | "voice" | "translation">("all")
@@ -202,7 +211,7 @@ export function RevisionImpact({
     <section className="impact" aria-label={t("changes")}>
       <div className="impact-row">
         <strong>
-          {t("changes")} · #{before.revision} → #{after.revision}
+          {t("changes")} · {inspect ? "#" + before.revision + " → #" + after.revision : changes.length}
         </strong>
         <Button
           type="button"
@@ -287,11 +296,14 @@ export function RevisionImpact({
                 <Mic size={12} aria-hidden /> VO
               </Chip>
             )}
-            <code dir="ltr">{c.id}</code>
-            <Button size="sm" variant="ghost" onPress={() => inspect(c.id)}>
-              <History />
-              {t("revLine")}
-            </Button>
+            {inspect && <code dir="ltr">{c.id}</code>}
+            {inspect && (
+              <Button size="sm" variant="ghost" onPress={() => inspect(c.id)}>
+                <History />
+                {t("revLine")}
+              </Button>
+            )}
+            {action?.(c)}
           </div>
           {c.before && c.sourceChanged && (
             <VersionLine previous line={c.before} peer={c.after} revision={before.revision} />

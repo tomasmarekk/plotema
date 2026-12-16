@@ -1,0 +1,206 @@
+import { expect, type Page } from "@playwright/test"
+import { makeProject, makeBlock, makeChoice, makeScene, type Project } from "../src/model"
+import { button, test, users } from "./accountServer"
+
+test.use({
+  managed: true,
+  viewport: { width: 1360, height: 850 },
+  screenshot: "off",
+  video: "off",
+  trace: "off",
+})
+
+function project() {
+  const p = makeProject("After the crossing", "West platform")
+  const [first] = p.scenes
+  const last = makeScene("Departure hall")
+  p.characters = [{ id: "m", name: "Mia Rush", description: "Station manager", color: "#adbeea" }]
+  first.blocks = [makeBlock("dialogue", "Is there another train?", "m")]
+  last.blocks = [
+    makeBlock("action", "The shutters slide open."),
+    makeBlock("dialogue", "We have until midnight.", "m"),
+  ]
+  first.choices = [makeChoice(last.id, "Check the departures")]
+  p.scenes.push(last)
+  return p
+}
+
+async function api<T>(
+  p: Page,
+  action: string,
+  payload: object,
+  actor: "editor" | "admin" = "editor",
+): Promise<T> {
+  const origin = new URL(p.url()).origin
+  const response = await p.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users[actor].username, action, payload },
+  })
+  expect(response.status(), action).toBe(200)
+  return response.json()
+}
+
+const save = (p: Page, project: Project, actor: "editor" | "admin" = "editor") =>
+  api<Project>(p, "save", { project }, actor)
+const panel = (p: Page) => p.getByRole("dialog", { name: "Project activity", exact: true })
+const activity = (page: Page) => button(page, "Project activity")
+async function open(page: Page, story: Project) {
+  await button(page, "Refresh projects").click()
+  await button(page, story.title).click()
+  await expect(page.locator(".scene-title")).toHaveText(story.scenes[0].title)
+  await expect(activity(page)).toBeVisible()
+}
+async function setup(page: Page) {
+  const p = await save(page, project())
+  await open(page, p)
+  return p
+}
+function revise(story: Project) {
+  const draft = structuredClone(story)
+  draft.scenes[0].blocks[0].text = "Is there a later train?"
+  draft.scenes[1].blocks[1].text = "We have until sunrise."
+  draft.characters[0].description = "Night manager"
+  return draft
+}
+
+test("two editors opt into a shared scene, navigate to it and review saved changes", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  const peer = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+  try {
+    await signIn(page, "editor")
+    const p = await setup(page)
+    await signIn(peer, "admin")
+    await open(peer, p)
+    await activity(page).click()
+    await expect(panel(page)).toContainText("No other editors")
+    await expect(panel(page).getByRole("checkbox")).not.toBeChecked()
+    await activity(peer).click()
+    await panel(peer).getByText("Share my current scene", { exact: true }).click()
+    await expect(panel(peer).getByRole("checkbox")).toBeChecked()
+    await expect(panel(page).locator(".sa-person")).toContainText("Kit Allen", { timeout: 14000 })
+    await expect(panel(page).locator(".sa-person")).toContainText("In your scene")
+    await peer.keyboard.press("Escape")
+    await button(peer, "Departure hall").first().click()
+    await expect(peer.locator(".scene-title")).toHaveText("Departure hall")
+    await expect(panel(page).locator(".sa-person")).toContainText("Departure hall", { timeout: 14000 })
+    await panel(page).locator(".sa-person").click()
+    await expect(page.locator(".scene-title")).toHaveText("Departure hall")
+    expect(await api(page, "get", { id: p.id })).toEqual(p)
+    await peer.locator("#b-" + p.scenes[1].blocks[1].id).fill("We have until sunrise.")
+    await expect(activity(page)).toContainText("#2", { timeout: 16000 })
+    await activity(page).click()
+    const view = panel(page)
+    await expect(view.locator(".sa-saves")).toContainText("Kit Allen")
+    await expect(view.locator(".impact")).toContainText("sunrise")
+    await expect(view.locator(".impact")).toContainText("midnight")
+    await button(view, "Load and open here").click()
+    await expect(page.locator("#b-" + p.scenes[1].blocks[1].id)).toHaveValue("We have until sunrise.")
+    await expect(button(page, "Undo")).toBeDisabled()
+    await activity(peer).click()
+    await panel(peer).getByText("Share my current scene", { exact: true }).click()
+    await expect(panel(peer).getByRole("checkbox")).not.toBeChecked()
+    await activity(page).click()
+    await expect(panel(page).locator(".sa-person")).toHaveCount(0, { timeout: 12000 })
+    expect((await api<Project>(page, "get", { id: p.id })).revision).toBe(2)
+  } finally {
+    await peer.close()
+  }
+})
+
+test("a save after comparison cannot silently replace the reviewed revision", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const next = await save(page, revise(p))
+  await activity(page).click()
+  const view = panel(page)
+  await expect(view.locator(".impact article")).toHaveCount(2)
+  await button(view, "Current scene").click()
+  await expect(view.locator(".impact article")).toHaveCount(1)
+  await expect(view.locator(".impact")).toContainText("later")
+  await button(view, "All changes").click()
+  await expect(view.locator(".merge-changes")).toContainText("Night manager")
+  await button(view, "Lines").click()
+  const another = structuredClone(next)
+  another.scenes[1].blocks[1].text = "The ferry leaves at dawn."
+  // Place the other save between the click and the guarded fetch. This
+  // exercises the revision check even if polling has yet to observe it.
+  let last: Project | undefined
+  await page.route("**/api/call", async (route) => {
+    const body = route.request().postDataJSON()
+    if (!last && body.action === "get" && !body.payload.revision) last = await save(page, another)
+    await route.continue()
+  })
+  await button(view, "Load revision #2").click()
+  await expect(view.getByRole("alert")).toContainText("Another version was saved")
+  await expect(view.locator(".impact")).not.toContainText("dawn")
+  await expect(page.locator("#b-" + p.scenes[0].blocks[0].id)).toHaveValue("Is there another train?")
+  await button(view, "Refresh comparison").click()
+  await expect(view.locator(".impact")).toContainText("dawn")
+  for (const width of [1152, 780, 390, 320]) {
+    await page.setViewportSize({ width, height: 744 })
+    await expect
+      .poll(() =>
+        view.evaluate((e) =>
+          Math.max(
+            ...[e, ...e.querySelectorAll(".modal__body,.sa-content,.sa-compare,.sa-people")].map(
+              (x) => x.scrollWidth - x.clientWidth,
+            ),
+          ),
+        ),
+      )
+      .toBeLessThan(2)
+  }
+  await button(view, "Load revision #3").click()
+  await expect(view).toBeHidden()
+  await expect(page.locator("#b-" + p.scenes[0].blocks[0].id)).toHaveValue("Is there a later train?")
+  expect(await api(page, "get", { id: p.id })).toEqual(last)
+})
+
+test("unsaved wording survives activity checks and stays available for merging", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const head = await save(page, revise(p))
+  const first = page.locator("#b-" + p.scenes[0].blocks[0].id)
+  await first.fill("Our last departure is tomorrow.")
+  await expect(button(page, "Review changes")).toBeVisible({ timeout: 10000 })
+  await activity(page).click()
+  const view = panel(page)
+  await expect(view).toContainText("Your draft has unsaved changes")
+  await expect(view.getByRole("button", { name: /Load revision/ })).toHaveCount(0)
+  await button(view, "Review changes").click()
+  await expect(view).toBeHidden()
+  await expect(page.getByRole("dialog").last()).toContainText("Our last departure is tomorrow.")
+  expect(await api(page, "get", { id: p.id })).toEqual(head)
+})
+
+test("loading an incoming line opens its new scene and focuses the revised paragraph", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const original = p.scenes[0].blocks[0]
+  const draft = structuredClone(p)
+  draft.scenes[0].blocks = [makeBlock("action", "The train pulls in.")]
+  draft.scenes[1].blocks.unshift(
+    ...Array.from({ length: 24 }, (_, i) => makeBlock("action", "Platform " + (i + 1))),
+  )
+  draft.scenes[1].blocks.push({ ...original, text: "We could take the bus." })
+  await save(page, draft)
+  await activity(page).click()
+  const view = panel(page)
+  await expect(button(view, "Current scene")).toBeVisible()
+  await button(view, "Current scene").click()
+  const moved = view.locator(".impact article").filter({ hasText: "We could take the bus." })
+  await expect(moved).toContainText("Departure hall")
+  await button(moved, "Load and open here").click()
+  await expect(page.locator(".scene-title")).toHaveText("Departure hall")
+  await expect(page.locator("#b-" + original.id)).toBeFocused()
+  await expect(page.locator("#b-" + original.id)).toBeInViewport()
+  await expect(activity(page)).toHaveAttribute("data-state", "quiet")
+  await page.setViewportSize({ width: 320, height: 740 })
+  await expect.poll(() => activity(page).evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(42)
+})

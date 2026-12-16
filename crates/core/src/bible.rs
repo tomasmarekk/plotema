@@ -161,7 +161,7 @@ pub struct Location {
     pub(super) asset_ids: Option<Vec<String>>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
     x: Number,

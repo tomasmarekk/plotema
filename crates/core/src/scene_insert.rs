@@ -1,5 +1,6 @@
 //! Insert one scene on one or more existing paths. Placement in the screenplay
 //! and traversal in the story are independent. Never rebuild a writer's choice.
+mod variant;
 use crate::{
     Caller,
     Error::{Conflict, Invalid},
@@ -24,6 +25,8 @@ pub(super) struct Request {
     revision: i64,
     choice_id: String,
     target_id: String,
+    #[serde(default)]
+    variant: bool,
     insert: Option<Draft>,
 }
 
@@ -39,6 +42,7 @@ struct Draft {
     text: String,
     speaker: Option<String>,
     beat_id: Option<String>,
+    copy: Option<variant::Extras>,
 }
 
 fn place(items: &mut Vec<OutlineItem>, anchor: &str, before: bool, scenes: &[Scene]) -> bool {
@@ -191,19 +195,31 @@ impl Store {
             revision,
             choice_id,
             target_id,
+            variant,
             insert,
         } = request;
         if apply != insert.is_some() {
             return Err(Invalid("Review the insertion before saving"));
         }
         let mut project = self.range_head(&id, revision)?;
+        let target = project
+            .scenes
+            .iter()
+            .position(|s| s.id == target_id)
+            .ok_or(Invalid("Unknown destination"))?;
+        let reply = &project.scenes[target];
+        let extra = if variant {
+            reply.blocks.len() + reply.choices.len()
+        } else {
+            2
+        };
         if project.scenes.len() >= MAX_SCENES
             || project
                 .scenes
                 .iter()
                 .map(|s| s.choices.len() + s.blocks.len())
                 .sum::<usize>()
-                + 2
+                + extra
                 > MAX_LINES
         {
             return Err(Invalid("Not enough room for a new scene"));
@@ -211,6 +227,9 @@ impl Store {
         let mut source = None;
         let mut incoming = HashSet::new();
         for (index, scene) in project.scenes.iter().enumerate() {
+            if variant && index == target {
+                continue;
+            }
             for c in &scene.choices {
                 if c.target == target_id {
                     incoming.insert(c.id.as_str());
@@ -221,13 +240,19 @@ impl Store {
             }
         }
         let source = source.ok_or(Invalid("Unknown choice or destination"))?;
+        let plan = variant
+            .then(|| variant::plan(&project, reply))
+            .transpose()?;
         let tests = story_tests::crossings(&self.0, &id, &incoming)?;
         // Tests can change without incrementing the script revision.
         let stamp = STANDARD.encode(Sha256::digest(
-            serde_json::to_vec(&(&id, revision, &choice_id, &target_id, &tests))
+            serde_json::to_vec(&(&id, revision, &choice_id, &target_id, variant, &tests))
                 .map_err(|_| Invalid("Cannot encode route changes"))?,
         ));
         let Some(mut draft) = insert else {
+            if let Some(plan) = plan {
+                return Ok(json!({"stamp":stamp,"tests":tests,"variant":plan}));
+            }
             return Ok(json!({"stamp":stamp,"tests":tests}));
         };
         if draft.stamp != stamp {
@@ -244,16 +269,19 @@ impl Store {
             ));
         }
         let before = draft.before_target;
-        let anchor = if before {
-            project
-                .scenes
-                .iter()
-                .position(|s| s.id == target_id)
-                .ok_or(Invalid("Unknown destination"))?
-        } else {
-            source
+        let anchor = if before { target } else { source };
+        let scene = match (plan, draft.copy.take()) {
+            (Some(plan), Some(extras)) => {
+                if !plan.retain.is_empty()
+                    && plan.retain.iter().all(|id| choices.contains(id.as_str()))
+                {
+                    return Err(Invalid("Leave a path to the original reply"));
+                }
+                variant::create(&mut project, target, plan, draft, extras)?
+            }
+            (None, None) => create(&mut project, target_id, draft)?,
+            _ => return Err(Invalid("Unexpected reply copy options")),
         };
-        let scene = create(&mut project, target_id, draft)?;
         for choice in project.scenes.iter_mut().flat_map(|s| &mut s.choices) {
             if choices.contains(choice.id.as_str()) {
                 choice.target.clone_from(&scene.id);

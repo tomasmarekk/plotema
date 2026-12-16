@@ -175,7 +175,7 @@ fn compile_prior(prior: &Prior, included: Option<&HashSet<&str>>) -> plotema_run
 
 // Use structural reachability regardless of initial flags, variable values
 // or loops. The engine is allowed to supply a different initial state.
-fn reachable<'a>(start: &'a str, scenes: &[&'a Scene]) -> Result<HashSet<&'a str>> {
+pub(crate) fn reachable<'a>(start: &'a str, scenes: &[&'a Scene]) -> Result<HashSet<&'a str>> {
     let index = scenes
         .iter()
         .map(|s| (s.id.as_str(), *s))

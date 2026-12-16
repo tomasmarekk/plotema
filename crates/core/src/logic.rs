@@ -40,21 +40,21 @@ pub enum Mode {
     Any,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Prior {
     pub mode: Mode,
     pub tests: Vec<PriorTest>,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PriorTest {
     pub choice: String,
     pub taken: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChoiceLogic {
     pub mode: Mode,
@@ -73,7 +73,7 @@ enum Comparison {
     Le,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Test {
     pub variable: String,
@@ -89,7 +89,7 @@ enum Operation {
     Toggle,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Effect {
     pub variable: String,

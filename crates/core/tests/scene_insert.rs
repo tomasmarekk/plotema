@@ -201,3 +201,235 @@ fn previews_and_changes_respect_project_permissions() {
         db.managed_call(&a[1], &a, action, payload).unwrap();
     }
 }
+
+fn variant_request() -> Value {
+    let mut req = request();
+    req["variant"] = json!(true);
+    req
+}
+
+fn prepare_variant(db: &mut Store, req: Value, chosen: Value, extras: bool) -> Value {
+    let plan = db.call(PREVIEW, req.clone()).unwrap();
+    let mut req = req;
+    req["insert"] = json!({"stamp":plan["stamp"],"choices":chosen,"beforeTarget":true,"title":"Ferry arrival",
+        "heading":"EXT. SHORE","text":"","productionNumber":"1A","copy":{"shots":extras,"breakdown":extras}});
+    req
+}
+
+fn shared() -> Value {
+    let mut p = project();
+    p["variables"] = json!([{"id":"time","name":"Time","description":"","kind":"number","initial":0,"min":0,"max":3}]);
+    p["scenes"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"walk","label":"Walk","condition":"","effect":"","target":"bank",
+            "prior":{"mode":"all","tests":[{"choice":"ask","taken":true}]}
+        }));
+    let s = &mut p["scenes"][1];
+    s["status"] = json!("final");
+    s["pageBreakBefore"] = json!(true);
+    s["castIds"] = json!(["anna"]);
+    s["blocks"] = json!([
+        {"id":"call","kind":"dialogue","speaker":"anna","text":"Rope!",
+         "emphasis":[{"start":0,"end":4,"bold":true}],"timing":{"durationMs":1200},
+         "meta":{"voice":"recorded","status":"final","assignee":"Editor","direction":"From the bridge",
+             "translations":{"fr":{"text":"Corde !","status":"final"}}}},
+        {"id":"echo","kind":"dialogue","speaker":"anna","text":"Now!","dualWith":"call"}
+    ]);
+    s["choices"][0]["prior"]["tests"] =
+        json!([{"choice":"ferry","taken":true},{"choice":"ask","taken":true}]);
+    s["choices"].as_array_mut().unwrap().push(json!({
+        "id":"ask","target":"bank","label":"Ask again","condition":"","effect":"asked","once":true,
+        "logic":{"mode":"all","tests":[],"effects":[{"variable":"time","op":"add","value":1}]},
+        "translations":{"fr":{"text":"Redemander","status":"final"}}
+    }));
+    s["shots"] = json!([{"id":"s1","title":"Pier","framing":"Wide","movement":"","lens":"","setup":"","minutes":4,
+        "notes":"","castIds":["anna"],"panels":[{"id":"p1","action":"","durationMs":1000,"lineId":"call"},
+        {"id":"p2","action":"","durationMs":200,"lineId":"missing"}]}]);
+    p["elements"] = json!([{"id":"rope","category":"Props","name":"Rope","owner":"","notes":"","status":"planned"}]);
+    p["breakdown"] = json!([
+        {"id":"tag1","elementId":"rope","quantity":2,"notes":"Dry","anchor":{"sceneId":"port","blockId":"call","start":0,"quote":"Rope"}},
+        {"id":"tag2","elementId":"rope","quantity":1,"notes":"","anchor":{"sceneId":"bank"}},
+        {"id":"tag3","elementId":"rope","quantity":1,"notes":"","anchor":{"sceneId":"bank","blockId":"line","start":0,"quote":"Hurry"}}
+    ]);
+    p
+}
+
+#[test]
+fn independent_reply_remaps_internal_decisions_and_leaves_outside_references_on_the_original() {
+    let mut db = Store::open(":memory:").unwrap();
+    let before = db.call("save", json!({"project":shared()})).unwrap();
+    let saved = case(
+        &mut db,
+        "Late ferry",
+        json!(["ferry", "ask", "back", "road"]),
+    );
+    let plan = db.call(PREVIEW, variant_request()).unwrap();
+    assert_eq!(
+        plan["variant"],
+        json!({"tags":2,"retain":["ferry","road","walk"]})
+    );
+    assert_eq!(plan["tests"][0]["counts"], json!({"ferry":1,"road":1}));
+    let req = prepare_variant(&mut db, variant_request(), json!(["ferry", "walk"]), true);
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), before);
+    let p = db.call(APPLY, req.clone()).unwrap();
+    assert_eq!(p["revision"], 2);
+    assert_eq!(p["scenes"][2], before["scenes"][1]);
+    assert_eq!(p["storylines"], before["storylines"]);
+    assert_eq!(
+        db.call("storyTestList", json!({"id":"p","revision":2}))
+            .unwrap(),
+        json!([saved])
+    );
+    let s = &p["scenes"][1];
+    let source = &p["scenes"][0]["choices"];
+    assert_eq!(source[0]["target"], s["id"]);
+    assert_eq!(source[1], before["scenes"][0]["choices"][1]);
+    assert_eq!(source[2]["target"], s["id"]);
+    assert_eq!(source[2]["prior"]["tests"][0]["choice"], "ask");
+    assert_eq!(source[0]["translations"]["fr"]["status"], "review");
+    assert_eq!(p["outline"][1]["children"][0]["id"], s["id"]);
+    assert_eq!(s["section"], "Night");
+    assert_eq!(s["status"], "draft");
+    assert_eq!(s["productionNumber"], "1A");
+    assert!(s["pageBreakBefore"].is_null());
+    assert_eq!(s["castIds"], json!(["anna"]));
+    let back = &s["choices"][0];
+    let ask = &s["choices"][1];
+    assert_ne!(ask["id"], "ask");
+    assert_ne!(back["id"], "back");
+    assert_eq!(ask["target"], s["id"]);
+    assert_eq!(ask["once"], true);
+    assert_eq!(ask["translations"]["fr"]["status"], "draft");
+    assert_eq!(back["target"], "port");
+    assert_eq!(back["prior"]["tests"][0]["choice"], "ferry");
+    assert_eq!(back["prior"]["tests"][1]["choice"], ask["id"]);
+    let mut play = |path: Value| db.call("play", json!({"project":p,"path":path})).unwrap();
+    assert_eq!(play(json!(["ferry"]))["available"], json!([ask["id"]]));
+    let repeated = play(json!(["ferry", ask["id"]]));
+    assert_eq!(repeated["available"], json!([back["id"]]));
+    assert_eq!(repeated["values"]["time"], 1);
+    assert_eq!(play(json!(["road"]))["available"], json!(["ask"]));
+    let returned = play(json!(["ferry", ask["id"], back["id"]]));
+    assert_eq!(returned["available"], json!(["road"]));
+    assert_eq!(db.call(APPLY, req).unwrap_err().code(), "conflict");
+}
+
+#[test]
+fn copy_keeps_dialogue_pairing_and_resets_approvals_and_optional_production_links() {
+    for extras in [true, false] {
+        let mut db = Store::open(":memory:").unwrap();
+        let original = db.call("save", json!({"project":shared()})).unwrap();
+        let req = prepare_variant(&mut db, variant_request(), json!(["ferry"]), extras);
+        let p = db.call(APPLY, req).unwrap();
+        let s = &p["scenes"][1];
+        let line = &s["blocks"][0];
+        assert_ne!(line["id"], "call");
+        assert_eq!(s["blocks"][1]["dualWith"], line["id"]);
+        assert_eq!(line["meta"]["status"], "draft");
+        assert_eq!(
+            line["meta"]["translations"]["fr"],
+            json!({"text":"Corde !","status":"draft"})
+        );
+        assert_eq!(line["meta"]["voice"], "pending");
+        assert_eq!(line["meta"]["direction"], "From the bridge");
+        assert!(line["meta"]["assignee"].is_null());
+        assert_eq!(line["timing"]["durationMs"], 1200);
+        assert_eq!(
+            line["emphasis"],
+            original["scenes"][1]["blocks"][0]["emphasis"]
+        );
+        if extras {
+            assert_ne!(s["shots"][0]["id"], "s1");
+            let panels = &s["shots"][0]["panels"];
+            assert_ne!(panels[0]["id"], "p1");
+            assert_eq!(panels[0]["lineId"], line["id"]);
+            assert!(panels[1]["lineId"].is_null());
+            assert_eq!(p["breakdown"].as_array().unwrap().len(), 5);
+            assert_eq!(p["breakdown"][3]["anchor"]["sceneId"], s["id"]);
+            assert_eq!(p["breakdown"][3]["anchor"]["blockId"], line["id"]);
+            assert_eq!(p["breakdown"][3]["quantity"], 2);
+            assert_eq!(p["breakdown"][4]["anchor"], json!({"sceneId":s["id"]}));
+            let checked = db.call("breakdownCheck", json!({"project":p})).unwrap();
+            assert_eq!(checked["rows"][3]["state"], "exact");
+        } else {
+            assert!(s["shots"].is_null());
+            assert_eq!(p["breakdown"], original["breakdown"]);
+        }
+    }
+}
+
+#[test]
+fn reply_cannot_strand_the_original_or_reuse_an_insertion_preview_and_must_recheck_changed_tests() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = shared();
+    let mut isolated = p["scenes"][0].clone();
+    isolated["id"] = json!("detached");
+    isolated["productionNumber"] = json!("5");
+    isolated["blocks"] = json!([]);
+    isolated["choices"] =
+        json!([{"id":"away","condition":"","effect":"","target":"bank","label":"Detached"}]);
+    p["scenes"].as_array_mut().unwrap().push(isolated);
+    p["outline"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"scene","id":"detached"}));
+    let before = db.call("save", json!({"project":p})).unwrap();
+    let req = prepare_variant(&mut db, variant_request(), json!(["ferry"]), false);
+    let mut bad = req.clone();
+    bad["insert"]["choices"] = json!(["ferry", "road", "walk"]);
+    assert_eq!(db.call(APPLY, bad).unwrap_err().code(), "invalid");
+    let mut bad = req.clone();
+    bad["insert"]["choices"] = json!(["ferry", "ask"]);
+    assert_eq!(db.call(APPLY, bad).unwrap_err().code(), "invalid");
+    let mut bad = req.clone();
+    bad["insert"]["stamp"] = db.call(PREVIEW, request()).unwrap()["stamp"].clone();
+    assert_eq!(db.call(APPLY, bad).unwrap_err().code(), "conflict");
+    let mut bad = req.clone();
+    bad["insert"]["copy"] = Value::Null;
+    assert_eq!(db.call(APPLY, bad).unwrap_err().code(), "invalid");
+    case(&mut db, "Changed", json!(["ferry"]));
+    assert_eq!(db.call(APPLY, req).unwrap_err().code(), "conflict");
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), before);
+}
+
+#[test]
+fn returning_to_a_variant_of_the_opening_keeps_the_original_start() {
+    let (mut db, _) = setup();
+    let request = json!({"id":"p","revision":1,"variant":true,"targetId":"port","choiceId":"back"});
+    let req = prepare_variant(&mut db, request, json!(["back"]), false);
+    let p = db.call(APPLY, req).unwrap();
+    assert_eq!(p["startSceneId"], "port");
+    assert_eq!(p["scenes"][2]["choices"][0]["target"], p["scenes"][0]["id"]);
+    assert_eq!(p["scenes"][0]["choices"][0]["target"], "bank");
+    assert_eq!(p["scenes"][1]["id"], "port");
+}
+
+#[test]
+fn revise_the_variant_in_the_same_edit_and_reject_cross_scene_or_duplicate_edits() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = db.call("save", json!({"project":shared()})).unwrap();
+    let mut req = prepare_variant(&mut db, variant_request(), json!(["ferry"]), true);
+    for edits in [
+        json!([{"id":"call","text":"Line"},{"id":"call","text":"Other"}]),
+        json!([{"id":"line","text":"Other scene"}]),
+        json!([{"id":"call","text":"Call"},{"id":"echo","text":"\u{0000}"}]),
+        json!([{"id":"call","text":"x".repeat(65537)}]),
+    ] {
+        req["insert"]["copy"]["edits"] = edits;
+        assert_eq!(db.call(APPLY, req.clone()).unwrap_err().code(), "invalid");
+    }
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), p);
+    req["insert"]["copy"]["edits"] =
+        json!([{"id":"echo","text":"Keep going."},{"id":"call","text":"🛟 Rope!"}]);
+    let next = db.call(APPLY, req).unwrap();
+    let s = &next["scenes"][1];
+    assert_eq!(s["blocks"][0]["text"], "🛟 Rope!");
+    assert_eq!(s["blocks"][0]["emphasis"][0]["start"], 3);
+    assert_eq!(s["blocks"][1]["text"], "Keep going.");
+    assert_eq!(next["scenes"][2], p["scenes"][1]);
+    let checked = db.call("breakdownCheck", json!({"project":next})).unwrap();
+    assert_eq!(checked["rows"][3]["state"], "shifted");
+    assert_eq!(checked["rows"][3]["start"], 3);
+}

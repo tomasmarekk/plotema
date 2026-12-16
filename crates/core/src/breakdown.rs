@@ -49,7 +49,7 @@ impl Readiness {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Tag {
     pub id: String,
@@ -59,7 +59,7 @@ pub(crate) struct Tag {
     pub anchor: Anchor,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Anchor {
     pub scene_id: String,

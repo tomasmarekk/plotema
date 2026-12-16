@@ -26,14 +26,33 @@ export function fileBase64(file: Blob) {
   })
 }
 
+function fileType(file: File) {
+  const mime = mimeTypes.includes(file.type)
+    ? file.type
+    : mimeByExtension[file.name.split(".").pop()?.toLowerCase() ?? ""]
+  if (!mimeTypes.includes(mime) || !file.size || file.size > maxFile) throw { code: "fileTypes" }
+  return mime
+}
+
+// Inspect a replacement on the client. Only a confirmed edit stores its bytes.
+export async function localReplacement(file: File, original: Asset): Promise<Asset> {
+  const mime = fileType(file)
+  if (mime.startsWith("image/") !== original.mime.startsWith("image/")) throw { code: "fileTypes" }
+  const raw = atob(await fileBase64(file))
+  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0))
+  if (!matchesMedia(mime, raw)) throw { code: "fileTypes" }
+  const hash = hex(await crypto.subtle.digest("SHA-256", bytes))
+  return { id: crypto.randomUUID(), hash, bytes: file.size, mime, name: file.name, description: "" }
+}
+function hex(digest: ArrayBuffer) {
+  return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("")
+}
+
 export async function uploadMedia(project: Project, files: File[]) {
   const assets = [...(project.assets ?? [])]
   const attached: string[] = []
   for (const file of files) {
-    const mime = mimeTypes.includes(file.type)
-      ? file.type
-      : mimeByExtension[file.name.split(".").pop()?.toLowerCase() ?? ""]
-    if (!mimeTypes.includes(mime) || !file.size || file.size > maxFile) throw { code: "fileTypes" }
+    const mime = fileType(file)
     const base64 = await fileBase64(file)
     const key = await upload({ mime, base64 })
     let item = assets.find((a) => a.hash === key.hash)
@@ -48,8 +67,17 @@ export async function uploadMedia(project: Project, files: File[]) {
   return { next, attached }
 }
 
-export async function mediaUrl(hash: string, receiveBlob?: (blob: Blob) => void) {
-  const { mime, base64 } = await read(hash)
+export type AssetWave = { durationMs: number; sampleRate: number; channels: number; peaks: number[] }
+export async function mediaUrl(
+  hash: string,
+  receiveBlob?: (blob: Blob) => void,
+  wave?: (info?: AssetWave) => void,
+) {
+  const content: Content & { waveform?: AssetWave } = wave
+    ? await call<Content & { waveform?: AssetWave }>("getAsset", { hash, waveform: true })
+    : await read(hash)
+  wave?.(content.waveform)
+  const { mime, base64 } = content
   if (!mimeTypes.includes(mime)) throw { code: "mediaMissing" }
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
   const blob = new Blob([bytes], { type: mime })
@@ -126,7 +154,7 @@ export async function verifyContent(asset: MediaKey, value: Content) {
   const bytes = new Uint8Array(raw.length)
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
   const digest = await crypto.subtle.digest("SHA-256", bytes)
-  const hash = Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("")
+  const hash = hex(digest)
   if (hash !== asset.hash) throw invalid
   return bytes
 }

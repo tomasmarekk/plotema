@@ -336,6 +336,8 @@
 !src/ArcDetails.tsx
 !src/ArcEditor.tsx
 !src/ArcPaths.tsx
+!src/AssetBrowser.tsx
+!src/AssetLinks.tsx
 !src/Assets.tsx
 !src/AtlasCanvas.tsx
 !src/AtlasForms.tsx
@@ -568,6 +570,8 @@
 !src/alternates.css
 !src/api.ts
 !src/approval-impact.css
+!src/assetIndex.ts
+!src/assetLinks.css
 !src/assets.css
 !src/atlasModel.ts
 !src/backup.css
@@ -840,6 +844,7 @@
 !tests/alternateReport.test.mjs
 !tests/alternates.spec.ts
 !tests/arcTimeline.spec.ts
+!tests/assetIndex.test.mjs
 !tests/atlas.spec.ts
 !tests/atlasModel.test.mjs
 !tests/bookmarks.test.mjs

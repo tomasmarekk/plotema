@@ -3,23 +3,28 @@ import { useWorld } from "./WorldLinks"
 import { withoutWorldAsset } from "./worldModel"
 import { detachPlanAsset } from "./floorModel"
 import { unlinkAudio } from "./timing"
-import { useEffect, useState } from "react"
-import { Button, Input, Spinner } from "@heroui/react"
+import { useMemo, useState } from "react"
+import { Button, Input } from "@heroui/react"
 import {
   ArrowUpRight,
   AudioLines,
   Image as ImageIcon,
   Library,
   Plus,
-  Search,
+  Link2,
+  Replace,
   Star,
   Unlink,
   Upload,
 } from "lucide-react"
-import { number, sceneLabel, type Asset, type Project } from "./model"
+import { type Asset, type Project } from "./model"
 import { useT } from "./i18n"
 import { Icon, Popup, Field, Menu } from "./ui"
-import { mediaUrl, mimeTypes, uploadMedia } from "./media"
+import { mimeTypes, uploadMedia } from "./media"
+import { AssetMedia, AssetList } from "./AssetBrowser"
+import { AssetLinks } from "./AssetLinks"
+import { assetIndex, linkKinds, refKey, isImage as image, mediaSize, type MediaUse } from "./assetIndex"
+export { AssetMedia } from "./AssetBrowser"
 import "./assets.css"
 
 type Props = { project: Project; change: (p: Project, key?: string) => void }
@@ -29,54 +34,6 @@ type Attachment = {
   map?: boolean
   apply: (next: Project, ids: string[], cover: string) => void
 }
-const image = (a: Asset) => a.mime.startsWith("image/")
-export function AssetMedia({ asset, className = "" }: { asset?: Asset; className?: string }) {
-  const t = useT()
-  // A cut replaces the old frame immediately, even before passive effect cleanup.
-  return asset?.hash ? (
-    <MediaSource key={asset.hash} asset={asset} className={className} />
-  ) : (
-    <small>{t("mediaMissing")}</small>
-  )
-}
-function MediaSource({ asset, className }: { asset: Asset; className: string }) {
-  const [url, set] = useState(""),
-    [error, fail] = useState(false)
-  const t = useT(),
-    hash = asset.hash
-  useEffect(() => {
-    let active = true,
-      source = ""
-    mediaUrl(hash)
-      .then((value) => {
-        source = value
-        if (active) set(value)
-        else URL.revokeObjectURL(value)
-      })
-      .catch(() => {
-        if (active) fail(true)
-      })
-    return () => {
-      active = false
-      if (source) URL.revokeObjectURL(source)
-    }
-  }, [hash])
-  if (error) return <small>{t("mediaMissing")}</small>
-  if (!url) return <Spinner size="sm" />
-  return image(asset) ? (
-    <img src={url} alt={asset.name} className={className} draggable={false} onError={() => fail(true)} />
-  ) : (
-    <audio
-      aria-label={asset.name}
-      controls
-      src={url}
-      preload="metadata"
-      className={className}
-      onError={() => fail(true)}
-    />
-  )
-}
-
 function UploadDialog({
   project,
   done,
@@ -117,58 +74,20 @@ function UploadDialog({
     </Popup>
   )
 }
-function AssetList({
-  assets,
-  select,
-  selected,
-}: {
-  assets: Asset[]
-  select: (a: Asset) => void
-  selected?: string
-}) {
-  const t = useT()
-  const [filter, set] = useState(""),
-    [limit, more] = useState(40)
-  const matches = assets.filter((a) =>
-    [a.name, a.description, a.mime].join(" ").toLowerCase().includes(filter.toLowerCase()),
-  )
-  return (
-    <div className="asset-list">
-      <div className="row search">
-        <Search size={14} />
-        <Input
-          aria-label={t("filter")}
-          placeholder={t("filter")}
-          value={filter}
-          onChange={(e) => set(e.target.value)}
-        />
-      </div>
-      {matches.slice(0, limit).map((a) => (
-        <Button variant="ghost" key={a.id} onPress={() => select(a)} aria-pressed={a.id === selected}>
-          {image(a) ? <ImageIcon /> : <AudioLines />}
-          <span className="ellipsis">{a.name}</span>
-          <small>{(a.bytes / 1024).toFixed()} KiB</small>
-        </Button>
-      ))}
-      {matches.length > limit && (
-        <Button variant="tertiary" onPress={() => more(limit + 40)}>
-          +{matches.length - limit}
-        </Button>
-      )}
-      {!matches.length && <small>{t("noResults")}</small>}
-    </div>
-  )
-}
 export function AssetPicker({ project, ids, portrait, map, apply }: Props & Attachment) {
   const t = useT()
   const [popup, show] = useState<"library" | "upload">()
   const assets = project.assets ?? []
-  const attached = assets.filter((a) => ids.includes(a.id) || a.id === portrait)
-  const other = assets.filter((a) => !attached.includes(a))
+  const linked = new Set(ids)
+  if (portrait) linked.add(portrait)
+  const byId = new Map(assets.map((a) => [a.id, a]))
+  const attached = [...linked].map((id) => byId.get(id)).filter((a): a is Asset => !!a)
+  const other = assets.filter((a) => !linked.has(a.id))
   const cover = portrait !== undefined
   const assign = (next: Project, added: string[]) => {
     const all = [...new Set([...attached.map((a) => a.id), ...added])]
-    const first = next.assets?.find((a) => all.includes(a.id) && image(a))?.id
+    const images = new Set(next.assets?.filter(image).map((a) => a.id))
+    const first = all.find((id) => images.has(id))
     apply(next, all, portrait || (cover ? first : "") || "")
     show(undefined)
   }
@@ -283,73 +202,39 @@ export function AssetLibrary({
   location: (id: string, floorId?: string) => void
 } & Props) {
   const t = useT()
-  const { open: visit } = useWorld()
+  const { open: visit, continuity } = useWorld()
   const [active, pick] = useState(initial ?? ""),
     [visible, expand] = useState(40),
-    [dialog, open] = useState<"upload" | "remove" | "rename">()
+    [dialog, open] = useState<"upload" | "remove" | "rename" | "attach" | "replace">()
   const assets = project.assets ?? [],
     a = assets.find((a) => a.id === active) ?? assets[0]
   useVisibleRecord("assets", "asset", a?.id)
   const [name, edit] = useState("")
   const patch = (patch: Partial<Asset>, key?: string) =>
     change({ ...project, assets: assets.map((v) => (v === a ? { ...v, ...patch } : v)) }, key)
-  const places = project.floors?.length ? new Map(project.locations?.map((l) => [l.id, l.name])) : undefined
-  const links = a
-    ? [
-        ...project.characters
-          .filter((c) => c.profile?.assetIds?.includes(a.id) || c.profile?.portrait === a.id)
-          .map((c) => ({ name: c.name, run: () => cast(c.id), type: t("character") })),
-        ...project.scenes
-          .filter((s) => s.assetIds?.includes(a.id))
-          .map((s) => ({ name: s.title, run: () => go(s.id), type: t("scene") })),
-        ...project.scenes.flatMap((s) => {
-          const first = s.blocks.find((b) => b.timing?.audioId === a.id)
-          return first ? [{ name: s.title, run: () => timing(s.id, first.id), type: t("timing") }] : []
-        }),
-        ...project.scenes.flatMap((s, sceneIndex) => {
-          const uses: { type: string; name: string; run: () => void }[] = []
-          s.shots?.forEach((shot, i) => {
-            shot.panels.forEach((panel, j) => {
-              if (panel.imageId === a.id)
-                uses.push({
-                  type: t("storyboard"),
-                  name: [number(i) + "." + number(j), sceneLabel(s, sceneIndex), s.title, shot.title]
-                    .filter(Boolean)
-                    .join(" · "),
-                  run: () => storyboard(s.id, shot.id, panel.id),
-                })
-            })
-          })
-          return uses
-        }),
-        ...(project.world?.entries
-          .filter((e) => e.assetIds.includes(a.id))
-          .map((e) => ({ name: e.name, run: () => visit("entry", e.id), type: t("world") })) ?? []),
-        ...(project.worldTracks?.flatMap((track) =>
-          track.states
-            .filter((state) => state.assetId === a.id)
-            .map((state) => ({
-              name: [track.title, state.label].join(" · "),
-              run: () => visit("entry", track.entryId),
-              type: t("wctTitle"),
-            })),
-        ) ?? []),
-        ...(project.locations
-          ?.filter((l) => l.assetIds?.includes(a.id) || l.mapId === a.id)
-          .map((l) => ({
-            name: l.name,
-            run: () => location(l.id, l.mapId === a.id ? "" : undefined),
-            type: t("location"),
-          })) ?? []),
-        ...(project.floors
-          ?.filter((floor) => floor.assetId === a.id)
-          .map((floor) => ({
-            name: [places?.get(floor.locationId), floor.name].join(" · "),
-            run: () => location(floor.locationId, floor.id),
-            type: t("atFloor"),
-          })) ?? []),
-      ]
-    : []
+  const index = useMemo(() => assetIndex(project), [project])
+  const links = a ? (index.uses.get(a.id) ?? []) : []
+  function navigate({ ref, context, primary }: MediaUse) {
+    const { id, owner } = ref
+    switch (ref.kind) {
+      case "character":
+        return cast(id)
+      case "scene":
+        return go(id)
+      case "location":
+        return location(id, primary ? "" : undefined)
+      case "floor":
+        return location(context!, id)
+      case "entry":
+        return visit("entry", id)
+      case "cue":
+        return timing(owner!, id)
+      case "panel":
+        return storyboard(owner!, context!, id)
+      case "state":
+        return continuity(context!, owner)
+    }
+  }
   return (
     <section className="media-workbench">
       <aside className="media-index">
@@ -363,6 +248,7 @@ export function AssetLibrary({
           </Button>
         </div>
         <AssetList
+          index={index}
           assets={assets}
           select={(a) => {
             pick(a.id)
@@ -388,7 +274,7 @@ export function AssetLibrary({
               <strong className="ellipsis">{a.name}</strong>
               <span className="spacer" />
               <small>
-                {a.mime} · {(a.bytes / 1024).toFixed(1)} KiB
+                {a.mime} · {mediaSize(a.bytes)}
               </small>
             </div>
             <div className="media-preview">
@@ -412,6 +298,18 @@ export function AssetLibrary({
                 •••
               </Menu>
             </div>
+            <div className="ar-actions">
+              <Button size="sm" variant="secondary" onPress={() => open("attach")}>
+                <Link2 />
+                {t("arAttach")}
+              </Button>
+              {!!links.length && (
+                <Button size="sm" variant="secondary" onPress={() => open("replace")}>
+                  <Replace />
+                  {t("arReplace")}
+                </Button>
+              )}
+            </div>
             <Field
               label={t("description")}
               multi
@@ -421,11 +319,27 @@ export function AssetLibrary({
             <h3>
               {t("usage")} · {links.length}
             </h3>
-            {links.slice(0, visible).map(({ name, type, run }, i) => (
-              <Button size="sm" variant="ghost" key={i} onPress={run}>
-                <small>{type}</small>
-                <span className="ellipsis" title={name}>
-                  {name}
+            {links.slice(0, visible).map((row) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="ar-open"
+                key={refKey(row.ref)}
+                onPress={() => navigate(row)}
+              >
+                <span>
+                  <small>
+                    {t(linkKinds[row.ref.kind])}
+                    {row.primary && " · " + t(row.primary)}
+                  </small>
+                  <span className="ellipsis" dir="auto" title={row.label}>
+                    {row.label}
+                  </span>
+                  {row.detail && (
+                    <small className="ellipsis" dir="auto" title={row.detail}>
+                      {row.detail}
+                    </small>
+                  )}
                 </span>
                 <ArrowUpRight />
               </Button>
@@ -438,6 +352,21 @@ export function AssetLibrary({
             <small>SHA-256</small>
             <code>{a.hash}</code>
           </aside>
+          {(dialog === "attach" || dialog === "replace") && (
+            <AssetLinks
+              project={project}
+              asset={a}
+              index={index}
+              replace={dialog === "replace"}
+              close={() => open(undefined)}
+              finish={(p, id) => {
+                change(p)
+                pick(id)
+                expand(40)
+                open(undefined)
+              }}
+            />
+          )}
           {dialog === "remove" && (
             <Popup
               title={t("delete") + " · " + a.name}
@@ -449,7 +378,12 @@ export function AssetLibrary({
                 open(undefined)
               }}
             >
-              {t("removeReference")}
+              <p>{t("removeReference")}</p>
+              {!!links.length && (
+                <strong>
+                  {t("usage")} · {links.length}
+                </strong>
+              )}
             </Popup>
           )}
           {dialog === "rename" && (

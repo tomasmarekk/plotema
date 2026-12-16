@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod trace;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Options {
@@ -304,6 +306,9 @@ pub(crate) fn offline(payload: Value) -> Result<Value> {
 
 impl Store {
     pub(crate) fn response_command(&self, action: &str, payload: Value) -> Result<Value> {
+        if action == "responseTrace" {
+            return trace::replay(self, parse(payload)?);
+        }
         if action == "responseBuild" {
             let q: Request = parse(payload)?;
             let p = self.snapshot(&q.id, None, true)?;

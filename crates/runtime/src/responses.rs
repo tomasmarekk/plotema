@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub const FORMAT: &str = "plotema-responses-1";
+/// Shared replay limit for the CLI and authoring tools.
+pub const MAX_TRACE_CANDIDATES: usize = 100_000;
 const SAVE: &str = "plotema-responses-save-1";
 const MAX_COOLDOWN: u64 = 86_400_000;
 
@@ -526,19 +528,16 @@ impl Bank {
     /// Replay a bounded JSON trace. Buffer the result so an invalid later
     /// step or an output limit never produces a partial stream of decisions.
     pub fn trace_json(&self, input: &[u8]) -> Result<Vec<u8>> {
-        if input.len() > MAX_BYTES {
-            return Err(Invalid("Response trace exceeds 16 MiB"));
-        }
-        let trace: Trace = package::object(input)?;
+        let trace = Trace::from_json(input)?;
         let mut session = self.start(trace.seed);
         let mut output = br#"{"sha256":"#.to_vec();
         serde_json::to_writer(&mut output, self.fingerprint())?;
         output.extend_from_slice(br#","decisions":["#);
         let mut observations = 0;
         for (step, request) in trace.steps.iter().enumerate() {
-            let decision = session.fire(&request.key, request.at_ms, &request.values.0)?;
+            let decision = session.fire(&request.key, request.at_ms, &request.values)?;
             observations += decision.candidates.len();
-            if observations > 100_000 {
+            if observations > MAX_TRACE_CANDIDATES {
                 return Err(Invalid(
                     "Response trace exceeds 100,000 candidate evaluations",
                 ));
@@ -561,18 +560,37 @@ impl Bank {
     }
 }
 
-#[derive(Deserialize)]
+/// Recorded inputs to one response session, in call order.
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Trace {
-    seed: u32,
+pub struct Trace {
+    pub seed: u32,
     #[serde(deserialize_with = "package::objects::<_, _, 10000>")]
-    steps: Vec<Step>,
+    pub steps: Vec<TraceStep>,
 }
 
-#[derive(Deserialize)]
+impl Trace {
+    /// Parse the wire format without losing duplicate keys to a generic JSON map.
+    pub fn from_json(input: &[u8]) -> Result<Self> {
+        if input.len() > MAX_BYTES {
+            return Err(Invalid("Response trace exceeds 16 MiB"));
+        }
+        package::object(input)
+    }
+}
+
+/// One event with an absolute timestamp and the host's overrides.
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Step {
-    key: String,
-    at_ms: u64,
-    values: Unique<i32>,
+pub struct TraceStep {
+    pub key: String,
+    pub at_ms: u64,
+    #[serde(deserialize_with = "assignments")]
+    pub values: BTreeMap<String, i32>,
+}
+
+fn assignments<'de, D: serde::Deserializer<'de>>(
+    data: D,
+) -> Result<BTreeMap<String, i32>, D::Error> {
+    Ok(Unique::deserialize(data)?.0)
 }

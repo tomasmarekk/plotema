@@ -159,6 +159,7 @@
 !crates/core/src/runtime/catalog.rs
 !crates/core/src/runtime/journal.rs
 !crates/core/src/runtime/responses.rs
+!crates/core/src/runtime/responses/trace.rs
 !crates/core/src/scene_insert.rs
 !crates/core/src/scene_insert/variant.rs
 !crates/core/src/scene_split.rs

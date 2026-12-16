@@ -485,7 +485,9 @@ impl Store {
             "eventShift" => chronology::shift(parse(payload)?),
             "eventReview" => chronology::review(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),
-            "responseBuild" | "responseRehearse" => self.response_command(action, payload),
+            "responseBuild" | "responseRehearse" | "responseTrace" => {
+                self.response_command(action, payload)
+            }
             "runtimeBuild" => build_runtime(payload),
             "runtimePlay" => runtime::play(parse(payload)?),
             "subtitles" => timing::subtitles(parse(payload)?).map(Value::String),

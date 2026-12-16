@@ -475,6 +475,7 @@ impl Store {
             | "referenceVersions"
             | "responseBuild"
             | "responseRehearse"
+            | "responseTrace"
             | "wordExport"
             | "wordPreview"
             | "wordApply"
@@ -645,7 +646,8 @@ impl Store {
             "bookmarkList" | "bookmarkSave" if access != Access::Reviewer => {}
             "templateExtract" | "atlasHandoff" if access != Access::Reviewer => {}
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
-            "responseBuild" | "responseRehearse" if access != Access::Reviewer => {}
+            "responseBuild" | "responseRehearse" | "responseTrace"
+                if access != Access::Reviewer => {}
             "wordExport" | "wordPreview" | "wordApply" | "wordNotesPreview" | "wordNotesImport"
             | "workbookExport" | "workbookPreview" | "workbookApply"
                 if access != Access::Reviewer => {}

@@ -44,6 +44,108 @@ fn rehearsal() -> Value {
      {"atMs":0,"values":{}},{"atMs":500,"values":{}},{"atMs":1000,"values":{"wait":12}}]})
 }
 
+fn trace_request(steps: Value) -> Value {
+    json!({"id":"p","revision":1,"trace":json!({"seed":0,"steps":steps}).to_string()})
+}
+
+#[test]
+fn mixed_event_trace_matches_the_exported_bank_and_keeps_host_edits_on_silence() {
+    let mut source = project();
+    let events = source["responses"].as_array_mut().unwrap();
+    events.push(json!({"id":"update","key":"Train.Delayed","policy":"shuffle","description":"","cooldownMs":0,
+        "variants":[{"id":"late","lineIds":["a"],"once":false,"priority":0,"cooldownMs":0,
+        "logic":{"mode":"all","tests":[],"effects":[{"variable":"wait","op":"set","value":15}]}},
+        {"id":"later","lineIds":["b"],"once":false,"priority":0,"cooldownMs":0,
+        "logic":{"mode":"all","tests":[],"effects":[{"variable":"wait","op":"set","value":25}]}}]}));
+    let mut store = Store::open(":memory:").unwrap();
+    let saved = store.call("save", json!({"project":source})).unwrap();
+    let mut opts = options();
+    opts["eventIds"] = json!(["bell", "update"]);
+    let bank = build(&saved, &opts);
+    let runtime = Bank::from_json(bank["content"].as_str().unwrap().as_bytes()).unwrap();
+    let q = trace_request(json!([
+       {"key":"TRAIN.delayed","atMs":0,"values":{}},
+       {"key":"train.arrival","atMs":0,"values":{}},
+       {"key":"train.arrival","atMs":999,"values":{"wait":20}},
+       {"key":"train.arrival","atMs":1000,"values":{}},
+       {"key":"train.delayed","atMs":2000,"values":{}}
+    ]));
+    let out = store.call("responseTrace", q.clone()).unwrap();
+    let raw = q["trace"].as_str().unwrap().as_bytes();
+    let cli: Value = serde_json::from_slice(&runtime.trace_json(raw).unwrap()).unwrap();
+    assert_eq!(out["trace"], serde_json::from_slice::<Value>(raw).unwrap());
+    assert_eq!(out["values"], cli["values"]);
+    let rows = out["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for (row, decision) in rows.iter().zip(cli["decisions"].as_array().unwrap()) {
+        assert_eq!(&row["decision"], decision);
+    }
+    assert_ne!(
+        rows[0]["decision"]["selected"],
+        rows[4]["decision"]["selected"]
+    );
+    assert_eq!(rows[1]["decision"]["selected"], "double");
+    assert_eq!(rows[1]["effects"], json!({"wait":0}));
+    assert_eq!(rows[2]["decision"]["selected"], Value::Null);
+    assert_eq!(rows[2]["decision"]["candidates"][0]["remainingMs"], 1);
+    assert_eq!(rows[2]["effects"], json!({}));
+    assert_eq!(rows[3]["decision"]["candidates"][0]["reason"], "once");
+    assert_eq!(rows[3]["decision"]["selected"], "plain");
+    let mut partial = out["trace"]["steps"].clone();
+    partial.as_array_mut().unwrap().truncate(4);
+    let partial = store.call("responseTrace", trace_request(partial)).unwrap();
+    assert_eq!(partial["values"]["wait"], 20);
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), saved);
+}
+
+#[test]
+fn invalid_or_incomplete_traces_never_return_a_partial_run() {
+    let (mut db, _) = save();
+    for (bad, code) in [
+        (json!({"key":"unknown","atMs":1,"values":{}}), "rtUnknown"),
+        (
+            json!({"key":"HiddenEvent","atMs":1,"values":{}}),
+            "rsMissing",
+        ),
+        (
+            json!({"key":"train.arrival","atMs":0,"values":{}}),
+            "rtTime",
+        ),
+        (
+            json!({"key":"train.arrival","atMs":9_007_199_254_740_992u64,"values":{}}),
+            "rtTime",
+        ),
+        (
+            json!({"key":"train.arrival","atMs":1,"values":{"wait":61}}),
+            "rtValues",
+        ),
+        (
+            json!({"key":"train.arrival","atMs":1,"values":{"other":1}}),
+            "rtValues",
+        ),
+    ] {
+        let q = trace_request(json!([{"key":"train.arrival","atMs":1,"values":{}},bad]));
+        let out = db.call("responseTrace", q).unwrap();
+        assert_eq!(out["issue"], code);
+        assert_eq!(out["step"], 1);
+        assert!(out.get("rows").is_none());
+    }
+    let mut q = trace_request(json!([]));
+    assert_eq!(
+        db.call("responseTrace", q.clone()).unwrap()["issue"],
+        "rtFormat"
+    );
+    q["trace"] = json!(
+        r#"{"seed":1,"steps":[{"key":"train.arrival","atMs":0,"values":{"wait":1,"wait":2}}]}"#
+    );
+    assert_eq!(
+        db.call("responseTrace", q.clone()).unwrap()["issue"],
+        "rtFormat"
+    );
+    q["trace"] = json!(" ".repeat(2 * 1024 * 1024 + 1));
+    assert_eq!(db.call("responseTrace", q).unwrap()["issue"], "rtLimit");
+}
+
 #[test]
 fn export_is_explicit_minimal_and_replays_identically_without_the_workspace() {
     let (mut store, p) = save();
@@ -187,6 +289,10 @@ fn access_control_revision_and_clock_checked_before_export_and_simulation() {
     for (action, mut payload) in [
         ("responseBuild", request()),
         ("responseRehearse", rehearsal()),
+        (
+            "responseTrace",
+            trace_request(json!([{"key":"train.arrival","atMs":0,"values":{}}])),
+        ),
     ] {
         db.managed_call(writer, &users, action, payload.clone())
             .unwrap();

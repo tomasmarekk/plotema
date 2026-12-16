@@ -407,6 +407,7 @@
 !src/LocationPlans.tsx
 !src/Locations.tsx
 !src/ManagedStudio.tsx
+!src/MapDetails.tsx
 !src/MergeComparison.tsx
 !src/MergeEditor.tsx
 !src/MergeSummary.tsx
@@ -878,6 +879,7 @@
 !tests/longScene.spec.ts
 !tests/managedStudio.spec.ts
 !tests/mapAssets.spec.ts
+!tests/mapDetails.spec.ts
 !tests/merge.spec.ts
 !tests/mergeContext.test.mjs
 !tests/mergeModel.test.mjs

@@ -4972,6 +4972,94 @@
       "ja": "グループ表示",
       "ko": "그룹 보기"
     },
+    "gmExpand": {
+      "en": "Expand here",
+      "cs": "Rozbalit zde",
+      "de": "Hier aufklappen",
+      "es": "Expandir aquí",
+      "fr": "Développer ici",
+      "pt-BR": "Expandir aqui",
+      "zh-CN": "在此展开",
+      "ja": "ここで展開",
+      "ko": "여기에서 펼치기"
+    },
+    "gmCollapse": {
+      "en": "Collapse group",
+      "cs": "Sbalit skupinu",
+      "de": "Gruppe zuklappen",
+      "es": "Contraer grupo",
+      "fr": "Replier le groupe",
+      "pt-BR": "Recolher grupo",
+      "zh-CN": "收起组",
+      "ja": "グループを折りたたむ",
+      "ko": "그룹 접기"
+    },
+    "gmFind": {
+      "en": "Find scene on map",
+      "cs": "Najít scénu na mapě",
+      "de": "Szene auf der Karte finden",
+      "es": "Buscar escena en el mapa",
+      "fr": "Trouver une scène sur la carte",
+      "pt-BR": "Buscar cena no mapa",
+      "zh-CN": "在地图上查找场景",
+      "ja": "マップでシーンを検索",
+      "ko": "지도에서 장면 찾기"
+    },
+    "gmTrace": {
+      "en": "Show both ends",
+      "cs": "Ukázat oba konce",
+      "de": "Beide Enden zeigen",
+      "es": "Mostrar ambos extremos",
+      "fr": "Afficher les deux extrémités",
+      "pt-BR": "Mostrar as duas pontas",
+      "zh-CN": "显示连接两端",
+      "ja": "接続の両端を表示",
+      "ko": "양쪽 끝 표시"
+    },
+    "gmFilter": {
+      "en": "Scene, heading, group or ID",
+      "cs": "Scéna, záhlaví, skupina nebo ID",
+      "de": "Szene, Szenenkopf, Gruppe oder ID",
+      "es": "Escena, encabezado, grupo o ID",
+      "fr": "Scène, en-tête, groupe ou ID",
+      "pt-BR": "Cena, cabeçalho, grupo ou ID",
+      "zh-CN": "场景、场景标题、组或 ID",
+      "ja": "シーン、見出し、グループ、ID",
+      "ko": "장면, 표제, 그룹 또는 ID"
+    },
+    "gmHome": {
+      "en": "Source scene",
+      "cs": "Výchozí scéna",
+      "de": "Ausgangsszene",
+      "es": "Escena de origen",
+      "fr": "Scène de départ",
+      "pt-BR": "Cena de origem",
+      "zh-CN": "来源场景",
+      "ja": "移動元シーン",
+      "ko": "출발 장면"
+    },
+    "gmTarget": {
+      "en": "Destination scene",
+      "cs": "Cílová scéna",
+      "de": "Zielszene",
+      "es": "Escena de destino",
+      "fr": "Scène d’arrivée",
+      "pt-BR": "Cena de destino",
+      "zh-CN": "目标场景",
+      "ja": "移動先シーン",
+      "ko": "대상 장면"
+    },
+    "gmStop": {
+      "en": "Clear connection highlight",
+      "cs": "Zrušit zvýraznění spojení",
+      "de": "Hervorhebung aufheben",
+      "es": "Quitar resaltado de conexión",
+      "fr": "Retirer le surlignage du lien",
+      "pt-BR": "Remover destaque da conexão",
+      "zh-CN": "取消连接高亮",
+      "ja": "接続の強調表示を解除",
+      "ko": "연결 강조 해제"
+    },
     "mapConnections": {
       "en": "Connections",
       "cs": "Propojení",

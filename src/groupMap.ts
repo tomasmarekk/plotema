@@ -1,5 +1,14 @@
 import type { Choice, OutlineItem, Project, Scene } from "./model.ts"
-import { graphSlice, parsePositions, type Point } from "./layout.ts"
+import {
+  bounds,
+  centerView,
+  fitView,
+  graphSlice,
+  parsePositions,
+  type Box,
+  type Size,
+  type Point,
+} from "./layout.ts"
 import { groupIndex, identify, outlineTree, type GroupEntry } from "./outline.ts"
 
 export type GroupNode = {
@@ -123,6 +132,33 @@ export function readExpanded(raw: string | null): Set<string> {
     // Invalid view preferences cannot prevent a project from opening.
   }
   return new Set()
+}
+
+// When there is room, frame the surrounding chapters too. Keep the top
+// of a tall tile readable and avoid an empty half-screen at either end.
+export function detailView(area: Box, size: Size, first: Box, second?: Box) {
+  const overview = fitView(area, size)
+  if (overview.zoom >= 0.78) return centerView(area, size, Math.min(1, overview.zoom))
+  const pair = second && bounds([first, second])
+  const fit = pair && fitView(pair, size)
+  const span =
+    pair && fit && fit.zoom >= 0.68
+      ? pair
+      : { ...first, height: Math.min(first.height, Math.max(64, size.height - 100)) }
+  const zoom =
+    span === pair && fit
+      ? Math.min(1, fit.zoom)
+      : Math.min(1, Math.max(0.35, (size.width - 12) / first.width))
+  const view = centerView(span, size, zoom)
+  function shift(pos: number, offset: number, length: number, viewport: number, visible: number) {
+    const margin = Math.max(0, Math.min(36, (viewport - visible * zoom) / 2))
+    const end = viewport - (offset + length) * zoom - margin,
+      start = margin - offset * zoom
+    return end > start ? (end + start) / 2 : Math.max(end, Math.min(start, pos))
+  }
+  view.x = shift(view.x, area.x, area.width, size.width, span.width)
+  view.y = shift(view.y, area.y, area.height, size.height, span.height)
+  return view
 }
 
 // Keep a single custom placement for the mixed view in this scope.

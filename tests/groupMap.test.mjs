@@ -3,6 +3,7 @@ import test from "node:test"
 import { groupIndex, outlineTree } from "../src/outline.ts"
 import {
   groupMap,
+  detailView,
   revealScenes,
   closeBranch,
   readExpanded,
@@ -307,4 +308,33 @@ test("ten thousand scenes retain every traversable edge across a mixed outline",
     for (const c of s.choices)
       assert.equal(routes.has(c.id), mixed.owner.get(s.id) !== mixed.owner.get(c.target))
   assert.ok(routes.has("s9999-0"))
+})
+
+test("expanding near a boundary leaves room for the neighboring scenes and keeps far endpoints readable", () => {
+  const a = { x: 0, y: -35, width: 212, height: 70 }
+  const b = { ...a, x: 284 }
+  const size = { width: 1024, height: 690 }
+  const wide = { x: 0, y: -90, width: 1064, height: 180 }
+  const small = detailView(wide, size, a)
+  assert.ok(small.x < 50 && small.x >= 35)
+  assert.ok(small.x + wide.width * small.zoom <= size.width)
+  const end = { ...a, x: 100000 }
+  const world = { ...wide, width: end.x + 212 }
+  const near = detailView(world, size, a, b)
+  assert.ok(near.x < 40 && near.x > 0)
+  assert.ok(near.x + (b.x + b.width) * near.zoom < size.width)
+  for (const width of [216, 280, 320, 720, 1220]) {
+    for (const [first, second] of [
+      [a, end],
+      [end, a],
+    ]) {
+      const view = detailView(world, { width, height: 500 }, first, second)
+      const left = view.x + first.x * view.zoom
+      assert.ok(view.zoom >= 0.9)
+      assert.ok(left >= 0 && left + first.width * view.zoom <= width)
+    }
+  }
+  const tall = { ...a, height: 6800 }
+  const view = detailView(tall, size, tall)
+  assert.ok(view.y + tall.y * view.zoom >= 30 && view.y + tall.y * view.zoom < 100)
 })

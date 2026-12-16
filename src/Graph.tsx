@@ -19,7 +19,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Crosshair,
+  Search,
+  Route,
   Flag,
   FolderTree,
   Folder,
@@ -53,7 +57,6 @@ import {
   miniSize,
   miniViewport,
   nodeWidth,
-  parsePositions,
   rowHeight,
   zoomAt,
   type Box,
@@ -62,7 +65,9 @@ import {
   type Size,
   type View,
 } from "./layout"
-import { groupMap, type GroupNode } from "./groupMap"
+import { detailView, readPlacements, writePlacements, type GroupNode } from "./groupMap"
+import { RouteBar, sceneResults, useMapDetails, type MapFocus } from "./MapDetails"
+import { fold as searchText } from "./navigation"
 import "./graph.css"
 
 interface Props {
@@ -347,12 +352,14 @@ type Slice = ReturnType<typeof graphSlice>
 // Keep even very large outlines and high fan-in scenes cheap to browse.
 function MapPicker<T>({
   title,
+  filter,
   rows,
   text,
   render,
   close,
 }: {
   title: string
+  filter?: string
   rows: T[]
   text: (row: T) => string
   render: (row: T) => ReactNode
@@ -362,14 +369,14 @@ function MapPicker<T>({
     pageLabel = useGridLabels()
   const [query, search] = useState("")
   const [page, jump] = useState(0)
-  const token = query.trim().toLocaleLowerCase()
-  const matches = token ? rows.filter((row) => text(row).toLocaleLowerCase().includes(token)) : rows
+  const token = searchText(query).trim()
+  const matches = token ? rows.filter((row) => searchText(text(row)).includes(token)) : rows
   const size = 20
   const start = Math.min(page, Math.max(0, Math.ceil(matches.length / size) - 1)) * size
   return (
     <Popup title={title} close={close} wide>
       <Field
-        label={t("filter")}
+        label={filter ?? t("filter")}
         focus
         value={query}
         change={(value) => {
@@ -416,6 +423,7 @@ function ScopedGraph(props: Props) {
   const [local, setLocal] = useState("")
   const [fold, setFold] = useState(false)
   const [picker, show] = useState<
+    | { kind: "find" }
     | { kind: "groups" }
     | { kind: "links"; target?: string }
     | { kind: "connections"; source: string; id: string }
@@ -429,10 +437,19 @@ function ScopedGraph(props: Props) {
   const slice = useMemo(() => graphSlice(project, current), [project, current])
   const key = graphLayoutKey(project.id, current?.group.id)
   const hasGroups = groups.some((g) => g.parent === scope)
-  const map = useMemo(
-    () => (fold && hasGroups ? groupMap(project, scope) : undefined),
-    [fold, hasGroups, scope, project],
+  const detail = useMapDetails(project, scope, groups, slice, fold && hasGroups, selected, select)
+  const { map } = detail
+  const finding = picker?.kind === "find"
+  const results = useMemo(
+    () => (finding ? sceneResults(project, slice, groups) : []),
+    [finding, project, slice, groups],
   )
+  function locate(scene: Scene, choice?: Choice, target?: Scene) {
+    close()
+    const at = detail.locate(scene, choice && target ? { source: scene, choice, target } : undefined)
+    if (at !== scope) setScope(at)
+    setFold(true)
+  }
   const foldedSlice = useMemo(
     () =>
       map
@@ -455,6 +472,7 @@ function ScopedGraph(props: Props) {
     }
   }, [scope, current, slice, selected, select, setScope])
   function enter(id: string) {
+    detail.clear()
     close()
     setScope(id)
     const entry = byGroup.get(id)
@@ -475,6 +493,7 @@ function ScopedGraph(props: Props) {
     else if (map?.owner.get(selected) !== id) select(project.scenes[node.start].id)
   }
   function reveal(id: string) {
+    detail.clear()
     setFold(false)
     close()
     setScope("")
@@ -525,7 +544,10 @@ function ScopedGraph(props: Props) {
           className="graph-fold"
           aria-pressed={!!map}
           aria-label={t("mapGroups")}
-          onPress={() => setFold(!fold)}
+          onPress={() => {
+            detail.clear()
+            setFold(!fold)
+          }}
         >
           <Layers3 />
           <span>{t("mapGroups")}</span>
@@ -564,6 +586,40 @@ function ScopedGraph(props: Props) {
           layoutKey={mapKey}
           slice={foldedSlice}
           folded={map.nodes}
+          detail={{
+            shape: map.opened.size ? JSON.stringify([...map.opened.keys()].sort()) : undefined,
+            warning: detail.warning,
+            focus: detail.focus,
+            owner: map.owner,
+            toggle: (id) => {
+              const entry = byGroup.get(id)
+              if (entry) detail.toggle(entry)
+            },
+            tools: (
+              <>
+                <Icon label={t("gmFind")} run={() => show({ kind: "find" })}>
+                  <Search />
+                </Icon>
+                {map.opened.size > 0 && (
+                  <Icon label={t("collapseAll")} run={detail.collapse}>
+                    <ChevronsDownUp />
+                  </Icon>
+                )}
+              </>
+            ),
+            trace:
+              detail.route && "link/scene/" + detail.route.source.id + "/scene/" + detail.route.target.id,
+            trail: detail.route && (
+              <RouteBar
+                route={detail.route}
+                selected={selected}
+                describe={sceneName}
+                edit={edit}
+                move={detail.endpoint}
+                close={detail.clear}
+              />
+            ),
+          }}
           nav={nav}
           selected={map.owner.get(selected) ?? ""}
           select={focusNode}
@@ -598,6 +654,33 @@ function ScopedGraph(props: Props) {
             </Button>
           </div>
         </section>
+      )}
+      {finding && map && (
+        <MapPicker
+          title={t("gmFind")}
+          filter={t("gmFilter")}
+          close={close}
+          rows={results}
+          text={({ scene, title, path }) => [title, scene.id, scene.heading, path].join(" ")}
+          render={({ scene, title, path }) => (
+            <Button
+              key={scene.id}
+              size="sm"
+              variant="ghost"
+              className="graph-option"
+              aria-pressed={selected === scene.id}
+              onPress={() => locate(scene)}
+            >
+              <FileText />
+              <span className="graph-option-text">
+                <span>{title}</span>
+                {path && <small>{path}</small>}
+                {scene.heading && <small>{scene.heading}</small>}
+              </span>
+              {selected === scene.id && <Check />}
+            </Button>
+          )}
+        />
       )}
       {picker?.kind === "groups" && (
         <MapPicker
@@ -649,6 +732,7 @@ function ScopedGraph(props: Props) {
                 className="graph-option"
                 onPress={() => {
                   close()
+                  detail.clear()
                   setFold(false)
                   select(source.id)
                 }}
@@ -669,9 +753,16 @@ function ScopedGraph(props: Props) {
                 </span>
               </Button>
               <Icon
+                label={t("gmTrace") + " · " + (choice.label || t("continue"))}
+                run={() => locate(source, choice, target)}
+              >
+                <Route />
+              </Icon>
+              <Icon
                 label={t("open") + " · " + target.title}
                 run={() => {
                   close()
+                  detail.clear()
                   setFold(false)
                   select(target.id)
                 }}
@@ -735,6 +826,12 @@ function ScopedGraph(props: Props) {
                   </span>
                 </Button>
                 <Icon
+                  label={t("gmTrace") + " · " + (choice.label || t("continue"))}
+                  run={() => locate(source, choice, target)}
+                >
+                  <Route />
+                </Icon>
+                <Icon
                   label={t("editChoice") + " · " + (choice.label || t("continue"))}
                   run={() => {
                     close()
@@ -765,6 +862,7 @@ function SceneGraph({
   compact,
   layoutKey: key,
   folded,
+  detail,
   slice,
   nav,
   reveal,
@@ -773,6 +871,16 @@ function SceneGraph({
   layoutKey: string
   rules: (choice: Choice) => ReturnType<typeof choiceLabels>
   folded?: Map<string, GroupNode>
+  detail?: {
+    shape?: string
+    focus?: MapFocus
+    owner: Map<string, string>
+    trace?: string
+    warning: boolean
+    toggle: (id: string) => void
+    tools: ReactNode
+    trail: ReactNode
+  }
   slice: Slice
   nav: ReactNode
   reveal: (id: string) => void
@@ -780,14 +888,21 @@ function SceneGraph({
 }) {
   const t = useT(),
     labels = useGraphLabels()
-  const [positions, place] = useState(() => {
+  const shape = detail?.shape
+  const placementKey = shape ? "plotema.graph.detail/" + key : key
+  const [manual, place] = useState<{ shape?: string; points: Map<string, Point> }>()
+  const positions = useMemo(() => {
+    if (manual && manual.shape === shape) return manual.points
     try {
-      return parsePositions(localStorage.getItem(key))
+      return readPlacements(localStorage.getItem(placementKey), shape)
     } catch {
       return new Map<string, Point>()
     }
-  })
-  const [storageError, warn] = useState(false)
+  }, [placementKey, shape, manual])
+  const [lost, warn] = useState(false)
+  const storageError = lost || detail?.warning
+  const lastFocus = useRef<MapFocus | undefined>(undefined)
+  const focus = detail?.focus
   const [source, link] = useState<string>()
   const [wire, point] = useState<Point>()
   const [hover, highlight] = useState<string>()
@@ -833,7 +948,14 @@ function SceneGraph({
 
   useLayoutEffect(() => {
     const el = canvas.current!
-    const observer = new ResizeObserver(() => resize({ width: el.clientWidth, height: el.clientHeight }))
+    // Establish the fitted viewport before exposing the first row to pointer input.
+    function measure() {
+      const width = el.clientWidth,
+        height = el.clientHeight
+      resize((old) => (old.width === width && old.height === height ? old : { width, height }))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
@@ -842,7 +964,13 @@ function SceneGraph({
     if (!size.width || !size.height || !active) return
     const prior = previous.current
     previous.current = { size, selected, compact, expanded }
-    if (!prior || prior.compact !== compact) {
+    if (focus && lastFocus.current !== focus && detail) {
+      lastFocus.current = focus
+      const first = byId.get(focus.tile ?? detail.owner.get(focus.first) ?? "") ?? active
+      const second = focus.second ? byId.get(detail.owner.get(focus.second) ?? "") : undefined
+      setView(detailView(area, size, first, second))
+      canvas.current?.focus({ preventScroll: true })
+    } else if (!prior || prior.compact !== compact) {
       const all = fitView(area, size)
       if (!compact && all.zoom >= 0.78) setView(all)
       else {
@@ -878,7 +1006,7 @@ function SceneGraph({
         return { ...v, x, y }
       })
     }
-  }, [active, area, size, selected, compact, centerZoom, expanded, slice.entry])
+  }, [active, area, size, selected, compact, centerZoom, expanded, slice.entry, focus, byId, detail])
 
   useEffect(() => {
     const el = canvas.current!
@@ -896,10 +1024,10 @@ function SceneGraph({
   }, [])
 
   function remember(next: Map<string, Point>) {
-    place(next)
+    place({ shape, points: next })
     try {
-      if (next.size) localStorage.setItem(key, JSON.stringify([...next]))
-      else localStorage.removeItem(key)
+      if (next.size) localStorage.setItem(placementKey, writePlacements(next, shape))
+      else localStorage.removeItem(placementKey)
       warn(false)
     } catch {
       warn(true)
@@ -1090,6 +1218,7 @@ function SceneGraph({
         >
           <Network />
         </Icon>
+        {detail?.tools}
         <span className="spacer" />
         {folded ? (
           <Button variant="tertiary" size="sm" className="graph-drill" onPress={() => open(active.scene.id)}>
@@ -1138,6 +1267,7 @@ function SceneGraph({
           </>
         )}
       </div>
+      {detail?.trail}
       <div
         ref={canvas}
         className={"graph-canvas" + (connecting ? " linking" : "")}
@@ -1196,9 +1326,14 @@ function SceneGraph({
                   if (!to) return null
                   const d = edge(n, index, to, area, visible)
                   if (!d) return null
+                  const traced = choice.id === detail?.trace
                   const focused = hover === choice.id || selected === n.scene.id || selected === choice.target
                   return (
-                    <g key={choice.id} data-edge="" className={focused ? "related" : ""}>
+                    <g
+                      key={choice.id}
+                      data-edge=""
+                      className={traced ? "related traced" : focused ? "related" : ""}
+                    >
                       <path
                         d={d}
                         className="graph-wire"
@@ -1236,6 +1371,8 @@ function SceneGraph({
             )}
           </svg>
           {!overview &&
+            size.width > 0 &&
+            size.height > 0 &&
             nodes
               .filter((n) => within(n, visible))
               .map(({ scene: s, index, x, y, width, height }) => (
@@ -1250,7 +1387,7 @@ function SceneGraph({
                   }
                   style={{ left: x, top: y, width, height }}
                 >
-                  {!compact && s.id === slice.start && (
+                  {!folded && !compact && s.id === slice.start && (
                     <span className="graph-start">
                       <Flag size={12} />
                       {t("start")}
@@ -1259,6 +1396,9 @@ function SceneGraph({
                   {folded ? (
                     <GroupTile
                       node={folded.get(s.id)!}
+                      toggle={detail!.toggle}
+                      start={s.id === slice.start}
+                      trace={detail?.trace}
                       scene={s}
                       selected={s.id === selected}
                       choose={() => choose(s.id)}
@@ -1430,6 +1570,9 @@ function SceneGraph({
 }
 function GroupTile({
   node,
+  start,
+  toggle,
+  trace,
   scene,
   selected,
   choose,
@@ -1439,6 +1582,9 @@ function GroupTile({
   highlight,
 }: {
   node: GroupNode
+  toggle: (id: string) => void
+  start: boolean
+  trace?: string
   scene: Scene
   selected: boolean
   choose: () => void
@@ -1451,9 +1597,33 @@ function GroupTile({
   const group = node.item.type === "group" ? node.item : undefined
   const subtitle = group
     ? [t(group.kind), t("scenes") + " " + node.count].join(" · ")
-    : t("scene") + " " + number(node.start)
+    : t("scene") + " " + sceneLabel(scene, node.start)
   return (
     <>
+      {(start || node.parent) && (
+        <div className="graph-family">
+          {start && (
+            <span className="graph-start">
+              <Flag size={12} />
+              {t("start")}
+            </span>
+          )}
+          {node.parent && (
+            <Button
+              variant="tertiary"
+              size="sm"
+              className="graph-parent"
+              aria-label={t("gmCollapse") + " · " + node.parent.group.title}
+              onPress={() => toggle(node.parent!.group.id)}
+            >
+              <ChevronsDownUp />
+              <span className="ellipsis" title={node.parent.path.join(" / ")}>
+                {node.parent.group.title}
+              </span>
+            </Button>
+          )}
+        </div>
+      )}
       <div className="graph-heading graph-group-heading" style={{ height: headerHeight }}>
         <Button
           variant="ghost"
@@ -1473,6 +1643,15 @@ function GroupTile({
             <small>{subtitle}</small>
           </span>
         </Button>
+        {group && !!group.children.length && (
+          <Icon
+            className="graph-expand"
+            label={t("gmExpand") + " · " + scene.title}
+            run={() => toggle(group.id)}
+          >
+            <ChevronsUpDown />
+          </Icon>
+        )}
         <Button
           isIconOnly
           variant="ghost"
@@ -1484,12 +1663,18 @@ function GroupTile({
         </Button>
       </div>
       {scene.choices.map((c) => {
-        const count = node.links.get(c.id)!.length
+        const routes = node.links.get(c.id)!
+        const count = routes.length
+        const prompt = count === 1 && !group ? routes[0].choice.label : ""
         return (
           <Button
             key={c.id}
             variant="ghost"
-            className={"graph-choice graph-aggregate" + (hover === c.id ? " highlighted" : "")}
+            className={
+              "graph-choice graph-aggregate" +
+              (hover === c.id ? " highlighted" : "") +
+              (trace === c.id ? " traced" : "")
+            }
             style={{ height: rowHeight(c) }}
             aria-label={t("mapConnections") + " · " + scene.title + " → " + c.label + " · " + count}
             onPress={() => edge(c)}
@@ -1497,8 +1682,8 @@ function GroupTile({
             onHoverEnd={() => highlight()}
           >
             <ArrowRight />
-            <span className="ellipsis" title={c.label}>
-              {c.label}
+            <span className="ellipsis" title={prompt ? prompt + " → " + c.label : c.label}>
+              {prompt || c.label}
             </span>
             <small>{count}</small>
           </Button>

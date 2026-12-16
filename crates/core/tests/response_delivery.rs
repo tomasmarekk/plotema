@@ -569,7 +569,7 @@ fn migrate_pre_dialogue_backups_and_preserve_captured_expectations_on_restore() 
     rusqlite::Connection::open(path("workspace"))
         .unwrap()
         .execute_batch(
-            "DROP TABLE assignment_history; DROP TABLE scene_assignments; DROP TABLE draft_reviews; DROP TABLE response_tests",
+            "DROP TABLE scene_reviews; DROP TABLE assignment_history; DROP TABLE scene_assignments; DROP TABLE draft_reviews; DROP TABLE response_tests",
         )
         .unwrap();
     let snapshot = |source, archive, destination| {

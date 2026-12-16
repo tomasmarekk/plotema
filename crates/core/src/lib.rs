@@ -51,6 +51,7 @@ mod review_copy;
 mod reviews;
 mod runtime;
 mod scene_insert;
+mod scene_reviews;
 mod scene_split;
 mod screenplay;
 mod script_range;
@@ -273,6 +274,7 @@ impl Store {
             | "viewDelete"
             | "targetSave"
             | "assignScenes"
+            | "sceneReviewApply"
             | "targetDelete"
             | "castViewSave"
             | "castViewDelete"
@@ -431,6 +433,9 @@ impl Store {
             "openAssignment" => {
                 Ok(json!({"project":self.open_assignment(payload)?,"access":"owner"}))
             }
+            "sceneReviewQueue" => self.scene_review_queue(payload),
+            "sceneReviewHistory" => self.scene_review_history(payload),
+            "sceneReviewApply" => self.scene_review_apply(payload, caller),
             "sceneBrief" => self.scene_brief(payload),
             "assignmentHistory" => self.assignment_history(payload),
             "sceneAssignments" | "assignScenes" | "planDeadlines" => {

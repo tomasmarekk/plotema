@@ -72,6 +72,7 @@ impl Store {
         crate::sides::init(&db)?;
         crate::draft::init(&db)?;
         crate::assignments::init(&db)?;
+        crate::scene_reviews::init(&db)?;
         crate::project_templates::library::init(&db)?;
         recording::init(&db)?;
         access::init(&db)?;

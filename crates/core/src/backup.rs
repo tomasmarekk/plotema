@@ -187,6 +187,7 @@ fn schema(db: &Connection) -> Result<()> {
     let has_comparisons = present.exists(["draft_reviews"])?;
     let has_assignments = present.exists(["scene_assignments"])?;
     let has_assignment_history = present.exists(["assignment_history"])?;
+    let has_scene_reviews = present.exists(["scene_reviews"])?;
     if (has_collections && !has_templates)
         || (has_cast_views && !has_collections)
         || (has_targets && !has_cast_views)
@@ -194,6 +195,7 @@ fn schema(db: &Connection) -> Result<()> {
         || (has_comparisons && !has_dialogue_tests)
         || (has_assignments && !has_comparisons)
         || (has_assignment_history && !has_assignments)
+        || (has_scene_reviews && !has_assignment_history)
     {
         return Err(BackupError::Invalid);
     }
@@ -212,6 +214,7 @@ fn schema(db: &Connection) -> Result<()> {
             Some("draft_reviews") if !has_comparisons => continue,
             Some("scene_assignments") if !has_assignments => continue,
             Some("assignment_history") if !has_assignment_history => continue,
+            Some("scene_reviews") if !has_scene_reviews => continue,
             _ => {}
         }
         let row = actual.next()?.ok_or(BackupError::Invalid)?;

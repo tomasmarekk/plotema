@@ -133,7 +133,7 @@ fn a_legacy_assignment_survives_its_first_edit_and_a_round_trip_without_inventin
     drop(db);
     rusqlite::Connection::open(&file)
         .unwrap()
-        .execute("DROP TABLE assignment_history", [])
+        .execute_batch("DROP TABLE scene_reviews; DROP TABLE assignment_history")
         .unwrap();
     let old = dir.path().join("old.backup");
     backup::create(&file, &old).unwrap();
@@ -393,7 +393,9 @@ fn current_and_legacy_backups_restore_but_missing_predecessors_are_rejected() {
     assert_eq!(list(&mut reopen("new")), records);
     rusqlite::Connection::open(path("live"))
         .unwrap()
-        .execute_batch("DROP TABLE assignment_history; DROP TABLE scene_assignments")
+        .execute_batch(
+            "DROP TABLE scene_reviews; DROP TABLE assignment_history; DROP TABLE scene_assignments",
+        )
         .unwrap();
     assert_eq!(list(&mut reopen("old")), json!({}));
     rusqlite::Connection::open(path("old"))

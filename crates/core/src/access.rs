@@ -514,6 +514,9 @@ impl Store {
             | "viewDelete"
             | "sceneBrief"
             | "assignmentHistory"
+            | "sceneReviewQueue"
+            | "sceneReviewHistory"
+            | "sceneReviewApply"
             | "sceneAssignments"
             | "planDeadlines"
             | "assignScenes"
@@ -713,6 +716,8 @@ impl Store {
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
             "mergeWording" if access != Access::Reviewer => {}
+            "sceneReviewQueue" | "sceneReviewHistory" | "sceneReviewApply"
+                if access != Access::Reviewer => {}
             "sceneBrief" | "assignmentHistory" | "sceneAssignments" | "planDeadlines"
             | "assignScenes"
                 if access != Access::Reviewer => {}

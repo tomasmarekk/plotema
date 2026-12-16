@@ -17,6 +17,7 @@ plotema-runtime validate FILE
 plotema-runtime play FILE [OPTIONS]
 plotema-runtime responses FILE --trace EVENTS.json
 plotema-runtime responses FILE --tests SUITE.json
+plotema-runtime responses FILE --stream SEED [--capture FILE.plotema-live]
 plotema-runtime --version
 
 Play options
@@ -258,9 +259,33 @@ fn run() -> Result<()> {
         }
         "responses" => {
             let bank = args.next().ok_or("Missing response package path")?;
-            let mode = args.next().ok_or("Expected --trace or --tests")?;
+            let mode = args.next().ok_or("Expected --trace, --tests or --stream")?;
+            if mode == "--stream" {
+                let seed = args
+                    .next()
+                    .and_then(|s| s.to_str()?.parse::<u32>().ok())
+                    .ok_or("Expected a 32-bit unsigned seed")?;
+                let path = match args.next() {
+                    None => None,
+                    Some(key) if key == "--capture" => {
+                        Some(PathBuf::from(args.next().ok_or("Missing capture path")?))
+                    }
+                    _ => return Err("Unexpected stream option".into()),
+                };
+                if args.next().is_some() {
+                    return Err("Unexpected stream option".into());
+                }
+                let bank = plotema_runtime::responses::Bank::from_json(&read(Path::new(&bank))?)?;
+                return Ok(plotema_runtime::responses::live::serve(
+                    &bank,
+                    seed,
+                    io::stdin().lock(),
+                    io::stdout().lock(),
+                    path.as_deref(),
+                )?);
+            }
             if mode != "--trace" && mode != "--tests" {
-                return Err("Expected --trace or --tests".into());
+                return Err("Expected --trace, --tests or --stream".into());
             }
             let trace = args.next().ok_or("Missing response input path")?;
             if args.next().is_some() {

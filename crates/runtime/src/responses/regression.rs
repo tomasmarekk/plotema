@@ -30,7 +30,9 @@ pub struct Case {
     pub expected: Observations,
 }
 
-fn object<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(data: D) -> Result<T, D::Error> {
+pub(super) fn object<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    data: D,
+) -> Result<T, D::Error> {
     Ok(package::Named::deserialize(data)?.0)
 }
 
@@ -107,6 +109,87 @@ impl Observations {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Digests<'a> {
+    hashes: HashMap<&'a String, String>,
+    exchanges: HashMap<&'a String, String>,
+}
+
+impl<'a> Digests<'a> {
+    pub(super) fn outcome(
+        &mut self,
+        bank: &'a Bank,
+        session: &super::Session<'_>,
+        event_id: &str,
+        selected: Option<String>,
+    ) -> Outcome {
+        let response = selected.unwrap_or_default();
+        let mut effects = BTreeMap::new();
+        let mut dialogue = String::new();
+        if let Some(v) = bank.variant(&response) {
+            // Hash each line once. The digest includes speaker identity,
+            // display name, text and line identity in performance order.
+            dialogue = self
+                .exchanges
+                .entry(&v.id)
+                .or_insert_with(|| {
+                    let mut chain = String::new();
+                    for id in &v.line_ids {
+                        let hash = self.hashes.entry(id).or_insert_with(|| {
+                            fingerprint(
+                                &serde_json::to_vec(&bank.lines[id]).expect("serializable line"),
+                            )
+                        });
+                        chain.push_str(hash);
+                    }
+                    fingerprint(chain.as_bytes())
+                })
+                .clone();
+            if let Some(logic) = &v.logic {
+                for effect in &logic.effects {
+                    effects.insert(effect.variable.clone(), session.values()[&effect.variable]);
+                }
+            }
+        }
+        Outcome {
+            event: event_id.to_owned(),
+            response,
+            dialogue,
+            effects,
+        }
+    }
+}
+
+pub(super) fn validate_row(step: &super::TraceStep, row: &Outcome, clock: u64) -> Result<()> {
+    check_id(&row.event)?;
+    if !valid_key(&step.key)
+        || step.at_ms < clock
+        || step.values.len() > 1000
+        || row.effects.len() > 32
+    {
+        return Err(Invalid("Invalid recorded call"));
+    }
+    for id in step.values.keys().chain(row.effects.keys()) {
+        check_id(id)?;
+    }
+    if row.response.is_empty() {
+        if !row.dialogue.is_empty() || !row.effects.is_empty() {
+            return Err(Invalid("Unexpected dialogue or effects on silence"));
+        }
+    } else {
+        check_id(&row.response)?;
+        if row.dialogue.len() != 64
+            || !row
+                .dialogue
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        {
+            return Err(Invalid("Invalid dialogue digest"));
+        }
+    }
+    Ok(())
+}
+
 impl Bank {
     /// Capture consequences at the call that produced them, even if a later
     /// host input overwrites the variable before the end of the recording.
@@ -121,8 +204,7 @@ impl Bank {
         let mut initial = BTreeMap::new();
         let mut rows = Vec::with_capacity(trace.steps.len());
         let mut events = HashSet::new();
-        let mut hashes = HashMap::new();
-        let mut exchanges = HashMap::new();
+        let mut digests = Digests::default();
         let mut candidates = 0;
         let mut bytes = 0;
         for (step, call) in trace.steps.iter().enumerate() {
@@ -155,40 +237,7 @@ impl Bank {
             let decision = session
                 .fire(&call.key, call.at_ms, &call.values)
                 .map_err(|_| fail("rtValues"))?;
-            let response = decision.selected.unwrap_or_default();
-            let mut effects = BTreeMap::new();
-            let mut dialogue = String::new();
-            if let Some(v) = self.variant(&response) {
-                // Hash each line once. The digest includes speaker identity,
-                // display name, text and line identity in performance order.
-                dialogue = exchanges
-                    .entry(&v.id)
-                    .or_insert_with(|| {
-                        let mut chain = String::new();
-                        for id in &v.line_ids {
-                            let hash = hashes.entry(id).or_insert_with(|| {
-                                fingerprint(
-                                    &serde_json::to_vec(&self.lines[id])
-                                        .expect("serializable line"),
-                                )
-                            });
-                            chain.push_str(hash);
-                        }
-                        fingerprint(chain.as_bytes())
-                    })
-                    .clone();
-                if let Some(logic) = &v.logic {
-                    for effect in &logic.effects {
-                        effects.insert(effect.variable.clone(), session.values()[&effect.variable]);
-                    }
-                }
-            }
-            let row = Outcome {
-                event: event.id.clone(),
-                response,
-                dialogue,
-                effects,
-            };
+            let row = digests.outcome(self, &session, &event.id, decision.selected);
             bytes += serde_json::to_vec(&row)
                 .expect("serializable observation")
                 .len();
@@ -218,33 +267,8 @@ impl Case {
         }
         let mut clock = 0;
         for (step, row) in self.trace.steps.iter().zip(&self.expected.rows) {
-            check_id(&row.event)?;
-            if !valid_key(&step.key)
-                || step.at_ms < clock
-                || step.values.len() > 1000
-                || row.effects.len() > 32
-            {
-                return Err(Invalid("Invalid recorded call"));
-            }
-            for id in step.values.keys().chain(row.effects.keys()) {
-                check_id(id)?;
-            }
+            validate_row(step, row, clock)?;
             clock = step.at_ms;
-            if row.response.is_empty() {
-                if !row.dialogue.is_empty() || !row.effects.is_empty() {
-                    return Err(Invalid("Unexpected dialogue or effects on silence"));
-                }
-            } else {
-                check_id(&row.response)?;
-                if row.dialogue.len() != 64
-                    || !row
-                        .dialogue
-                        .bytes()
-                        .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-                {
-                    return Err(Invalid("Invalid dialogue digest"));
-                }
-            }
         }
         Ok(())
     }

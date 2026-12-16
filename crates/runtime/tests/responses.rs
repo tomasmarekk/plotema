@@ -545,3 +545,166 @@ fn response_tests_cli_reports_changes_on_stdout_and_returns_failure() {
         json!({"step":0,"issue":"rtUnknown"})
     );
 }
+
+#[test]
+fn streaming_host_reads_each_reply_before_sending_the_next_event() {
+    use plotema_runtime::responses::live::{Capture, Stop};
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    let dir = std::env::temp_dir().join(format!(
+        "plotema-pipe-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("responses.json");
+    let log = dir.join("session.plotema-live");
+    let mut pkg = data("ordered");
+    pkg["events"][0]["cooldownMs"] = json!(10);
+    pkg["events"][0]["variants"][0]["once"] = json!(true);
+    pkg["events"][0]["variants"][0]["logic"] = json!({"mode":"all","tests":[],"effects":[
+        {"variable":"visits","op":"add","value":1}]});
+    pkg["lines"][0]["text"] = json!("Welcome!\n旅");
+    fs::write(&file, pkg.to_string()).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_plotema-runtime"));
+    command
+        .arg("responses")
+        .arg(file)
+        .args(["--stream", "15", "--capture"])
+        .arg(&log);
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut next = || {
+        let mut line = String::new();
+        assert_ne!(output.read_line(&mut line).unwrap(), 0);
+        serde_json::from_str::<Value>(&line).unwrap()
+    };
+    let hello = next();
+    assert_eq!(hello["type"], "ready");
+    assert_eq!(hello["bank"]["seed"], 15);
+    assert_eq!(hello["bank"]["sha256"], bank(&pkg).fingerprint());
+    assert!(
+        Capture::parse(&fs::read(&log).unwrap())
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+    let mut play = |s: &str| {
+        writeln!(input, "{s}").unwrap();
+        next()
+    };
+    let first = play(r#"{"key":"Hall.Open","atMs":10,"values":{"visits":2}}"#);
+    assert_eq!(first["lines"], pkg["lines"]);
+    assert_eq!(first["selected"], "a");
+    assert_eq!(first["effects"], json!({"visits":3}));
+    let mut partial = fs::read(&log).unwrap();
+    partial.extend_from_slice(b"{\"step\":1,");
+    let snapshot = Capture::parse(&partial).unwrap();
+    assert_eq!(snapshot.rows.len(), 1);
+    assert!(snapshot.stop.is_none());
+    partial.push(b'\n');
+    assert!(Capture::parse(&partial).is_err());
+    for (frame, code) in [
+        (r#"{"key":"Hall.Open","atMs":9,"values":{}}"#, "time"),
+        (
+            r#"{"key":"Hall.Open","atMs":9007199254740992,"values":{}}"#,
+            "time",
+        ),
+        (r#"{"key":"Unknown","atMs":99,"values":{}}"#, "event"),
+        (
+            r#"{"key":"Hall.Open","atMs":99,"values":{"open":3}}"#,
+            "values",
+        ),
+        (
+            r#"{"key":"Hall.Open","atMs":99,"values":{"open":1,"open":0}}"#,
+            "format",
+        ),
+        (r#"{"finish":true,"other":false}"#, "format"),
+        (&"x".repeat(300_000), "size"),
+    ] {
+        assert_eq!(
+            play(frame),
+            json!({"type":"error","code":code,"step":1,"capture":"recording"})
+        );
+    }
+    let silent = play(r#"{"key":"Hall.Open","atMs":11,"values":{}}"#);
+    assert_eq!(
+        silent,
+        json!({"type":"played","step":1,"selected":null,"effects":{},"lines":[],"capture":"recording"})
+    );
+    let last = play(r#"{"key":"Hall.Open","atMs":20,"values":{}}"#);
+    assert_eq!(last["selected"], "b");
+    assert_eq!(
+        play(r#"{"finish":true}"#),
+        json!({"type":"finished","count":3,"capture":"finished"})
+    );
+    assert!(child.wait().unwrap().success());
+    let text = fs::read_to_string(&log).unwrap();
+    assert!(!text.contains("Welcome") && !text.contains("Host"));
+    let parsed = Capture::parse(text.as_bytes()).unwrap();
+    assert_eq!(parsed.stop, Some(Stop::Finished));
+    let observed = bank(&pkg).observe(&parsed.trace).unwrap();
+    assert_eq!(
+        serde_json::to_value(&observed.rows).unwrap(),
+        serde_json::to_value(&parsed.rows).unwrap()
+    );
+    for invalid in [
+        text.replace("\"step\":1", "\"step\":0"),
+        text.replace("\"end\":3", "\"end\":2"),
+        text.replace("\"atMs\":11", "\"atMs\":0"),
+        text.replace("\"visits\":2", "\"visits\":2,\"visits\":2"),
+        text.replace("\"response\":\"\"", "\"response\":\"a\""),
+        format!("{text}{}\n", text.lines().next().unwrap()),
+    ] {
+        assert!(Capture::parse(invalid.as_bytes()).is_err());
+    }
+    let duplicate = command.output().unwrap();
+    assert!(!duplicate.status.success());
+    assert_eq!(fs::read_to_string(&log).unwrap(), text);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn recording_stops_at_budget_while_gameplay_continues_through_eof() {
+    use plotema_runtime::responses::live::{self, Capture, Stop};
+    let log = std::env::temp_dir().join(format!(
+        "plotema-budget-{}-{}.plotema-live",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut pkg = data("ordered");
+    pkg["events"][0]["variants"] =
+        Value::Array((0..100).map(|i| variant(&format!("take-{i}"))).collect());
+    let input = "{\"key\":\"Hall.Open\",\"atMs\":0,\"values\":{}}\n".repeat(1002);
+    let mut out = vec![];
+    live::serve(&bank(&pkg), 0, input.as_bytes(), &mut out, Some(&log)).unwrap();
+    let capture = Capture::parse(&fs::read(&log).unwrap()).unwrap();
+    assert_eq!(capture.stop, Some(Stop::Limit));
+    assert_eq!(capture.rows.len(), 1000);
+    let lines = String::from_utf8(out).unwrap();
+    let mut replies = lines
+        .lines()
+        .rev()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap());
+    assert_eq!(
+        replies.next().unwrap(),
+        json!({"type":"finished","count":1002,"capture":"limit"})
+    );
+    let last = replies.next().unwrap();
+    assert_eq!(last["step"], 1001);
+    assert_eq!(last["selected"], "take-0");
+    assert_eq!(last["capture"], "limit");
+    fs::remove_file(log).unwrap();
+}

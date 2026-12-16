@@ -11,6 +11,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub mod live;
 pub mod regression;
 
 pub const FORMAT: &str = "plotema-responses-1";

@@ -402,6 +402,19 @@ Select a row to read the brief, word count and dialogue line count. With focus i
 
 While visible, the inbox checks for updates every 30 seconds and when the window regains focus. Use **Refresh** to check immediately. Opening a scene checks access and both the project and assignment versions again. If the brief changed, read the new details before opening it. Switching projects or loading a newer revision starts a new undo history.
 
+### Reviewing scenes across projects
+
+In **Writing inbox**, switch to **Reviews** to find submitted scenes across the projects you can edit. A scene needs no writing assignment to appear here. **Needs attention** includes pending reviews, requested changes and outdated submissions or approvals. **Approved** shows current approvals only. A manual change to **Final** does not count as approval.
+
+With a named account, **Involving me** includes scenes whose latest submission is yours, scenes addressed to your `@username` for review and scenes currently assigned to you as a writer. Choose **My submissions**, **Me as reviewer** or **Assigned to me** to focus on one role. When another writer resubmits a scene, the latest submission determines who submitted it. On desktop and in shared workspaces without named accounts, the list starts on **Everyone**. Select a reviewer label in **People** or choose **No reviewer** to find work without a review recipient.
+
+Search titles, project and scene IDs, script positions, people or the latest note. Sort by the time of the latest submission or decision, or group scenes in script order by project. Select an entry to read the note with its author, time and revision. An outdated review may refer to an earlier version of the writing.
+
+- **Open review** opens the selected scene in **Scene reviews**. Use **Back to inbox** in the header to return to the same filters and page. A scene that no longer matches may have left the list.
+- **Open in script** moves directly to the scene heading for a rewrite.
+
+Both actions check project access, script revision, review version and writing assignment again before opening the scene. If another editor made a change, read the refreshed details before opening it again.
+
 ## Assigning scenes to writers
 
 Open **Tools → Scene assignments**. To work from the wall, select cards in **Scene cards** and use the clipboard icon. Without a selection the icon opens the current scene. Omitted scenes stay off the schedule.

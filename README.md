@@ -1279,6 +1279,18 @@ For example, the new draft might add a short exchange to the terminal and a tick
 
 A new passage retains its paragraph types, emphasis, page breaks and line IDs. New scenes keep their heading, title, synopsis and notes. New text starts in draft. A new character starts with a name and color. The import leaves out external choices, production assignments, shot lists, timing, media and approvals. The team decides separately how to connect scenes and assign production work.
 
+## Checking project activity
+
+Open **Project activity** next to the project name in a browser workspace with named editors. The button shows the number of other writers sharing a scene. An amber icon indicates another editor in the scene you have selected. A new revision number takes priority when a newer save is available.
+
+1. Turn on **Share my current scene** to let other project editors see your name and selected scene. Sharing starts off for each open project. It follows the scene selection, including when you switch views. It never sends keystrokes or the contents of your draft.
+2. Choose another editor to open their scene in your copy. A scene added after your current revision might be unavailable. Check for incoming changes before jumping to it.
+3. Under **Incoming changes**, compare the script you have open with the reviewed version. **Current scene** includes lines moved into or out of this scene. **All changes** includes other fields such as character descriptions and choice destinations. Check **Recent saves** for the people who submitted the intervening revisions.
+4. **Load revision** loads the whole reviewed project. **Load and open here** loads the same revision and takes you to the new location of the selected line. Both clear local Undo and Redo history. Closing the panel leaves your current copy alone.
+5. If a newer save arrives, choose **Refresh comparison** and review it first. If your draft has unsaved changes, finish saving or [combine the edits](#combining-parallel-edits).
+
+Scene sharing is advisory. Two people can still write in the same scene. A hidden tab stops announcing its selection. Leaving the project, reloading the page or entering focus mode turns sharing off. After a connection loss the previous selection can remain visible briefly. A shared-password workspace can show incoming revisions but has no individual scene sharing.
+
 ## Combining parallel edits
 
 Each editor works on a local draft. If another writer saves first, Plotema keeps the unsent draft open and offers **Review changes**. The comparison uses the revision you started from, your draft and the latest saved revision. To keep working on a separate project, choose **Save a copy** instead.

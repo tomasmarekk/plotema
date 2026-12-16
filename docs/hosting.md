@@ -158,6 +158,16 @@ Set-Content -LiteralPath $env:PLOTEMA_PASSWORD_HASH_FILE -Value $hash -Encoding 
 
 Visit [http://127.0.0.1:8787](http://127.0.0.1:8787) and sign in with the password you entered. Use the exact host shown at startup. The address `localhost` is a distinct host. To rotate the password, run the hash step again and restart the process. A restart revokes all active sessions.
 
+## Scene activity
+
+Only editors with named accounts can see or share scene selections. In managed workspaces, the project must be active and the current account must have owner or editor access. The server rechecks this on each request. Changing project membership invalidates earlier announcements for that project. Reviewers and shared-password sessions cannot use scene activity.
+
+The browser requests activity every eight seconds while the project is visible, or every four seconds while the panel is open. Reading activity shares no selection. Opting in adds a tab identifier, increasing sequence number and selected scene ID. Other editors receive the username, display name and scene ID. When an account shares from several windows, its most recent active selection appears once. People using the same account do not appear to each other.
+
+Announcements are in memory. The server drops them on logout, restart or session removal and ignores any that have gone 26 seconds without an update. Each session can hold up to 12 active or recently closed tab entries. A hidden tab requests removal and pauses updates. If the request cannot reach the server, expiry handles the departure. Activity neither changes project history nor reserves editing rights.
+
+The [incoming changes panel](../README.md#checking-project-activity) reads saved revisions on demand. Its save list uses the same 50-entry metadata pages as the reference browser. Opening or loading a comparison creates no revision.
+
 ## Serve a remote browser over HTTPS
 
 1. Choose a dedicated hostname and configure DNS and TLS at your reverse proxy. Keep the upstream process and database on a trusted host. Expose only the proxy's HTTPS endpoint to users. For a private studio, restrict access to your VPN or put an identity-aware gateway in front.

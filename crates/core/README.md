@@ -81,6 +81,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `storyTestDelete` | `id`, `revision`, `testId`, `version` | Null |
 | `storyTestRun` | `id`, `revision`, `tests` | Ordered results and observed coverage |
 | `storyTestExport` | `id`, `revision`, `tests` | Portable suite as JSON text |
+| `storyTestImportPreview` | `id`, `revision`, `text` | Replay a portable suite, check for duplicates and show available capacity |
+| `storyTestImport` | `id`, `revision`, `text`, `stamp`, `picks`, `allowCopy` | Add selected expectations together and replay the imported tests |
 | `storyTestSuggest` | `id`, `revision`, `sceneId`, optional `choiceId` | Shortest path from project start, including the requested choice, or null with a `complete` search flag |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
@@ -1000,7 +1002,13 @@ All story test commands take a project ID in `id` and the current saved project 
 
 A route contains `start` (an empty string follows the current project start), `initial` (positive flag names), `initialValues` (integer variable overrides by ID) and `path` (ordered choice IDs). Saving computes the expectation from the stored script. An explicit start is preserved even if the project's normal entry changes.
 
-The returned test record contains `testId`, `name`, `notes`, `author`, `revision`, `version`, `route`, the ordered `scenes` array and the final `status`. Its revision identifies the captured script. The version counts changes to this test. The author is the last person to capture the expectation. Renaming a test leaves its captured revision and author unchanged.
+The returned test record contains `testId`, `name`, `notes`, `author`, `revision`, `version`, `route`, the ordered `scenes` array and the final `status`. Its revision identifies the local script at capture or import. The version counts changes to this test. The author is the last person to capture or import the expectation. Imported records include the original entry's `sourceRevision` until a local recapture. Renaming a test leaves these fields unchanged. Exports use the local revision and exclude workspace attribution.
+
+For import, pass the original UTF-8 JSON string in `text` (up to 16 MiB). The preview returns `sourceId`, `revision`, `foreign`, `stamp`, `remaining` and `rows`. Each row includes the incoming `testId`, the source and proposed names in `name` and `target`, the recorded first and last scene IDs, a replay `result`, and the cost in `steps`, `observations` and `bytes`. Compare the summed costs and selection count against `remaining` before applying.
+
+- Skip rows with `duplicate` (same recorded baseline in the project), `repeat` (same baseline earlier in the file), or `disconnected` (different project ID and no matching starting scene ID). A name match alone never replaces a local case.
+- For apply, send the same text and stamp with a nonempty array of unique incoming IDs in `picks`. Set `allowCopy` to true only after confirming a transfer between different project IDs. The offline runner continues to require matching project IDs.
+- The store rechecks the head, file, test IDs, versions, selection and capacity in one write transaction. A conflict requires another preview. On success `tests` is the full refreshed list and `run` covers the new local IDs only. Failed routes keep their recorded frames for comparison. No script revision is created.
 
 The run and export commands take a nonempty `tests` array of distinct `{testId, version}` pairs. Results follow that order. Each run result has `testId`, `passed`, `steps` taken in this run, `sceneId`, `status` and an optional `first` difference. The difference contains the zero-based path position `at` (0 is the starting state), a `code`, an affected `key` when applicable, and string values `expected` and `actual`. A changed effect can precede a later locked choice. Replay retains the first difference and continues while decisions remain valid. Missing starts or invalid overrides produce `invalid` status. Other statuses are `playing`, `blocked` and `ending`.
 

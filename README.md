@@ -787,6 +787,18 @@ Open **Play**, make a decision and choose **Save as test**. Give the run a name 
 
 The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
 
+### Bringing tests into another workspace
+
+Export the project as a portable `.plotema` file and choose **Export suite** in **Story tests**. Share both files. Keeping tests separate lets the author send a revised set of paths without sending a second copy of the script.
+
+1. Open the receiving draft. Under **Tools → Story tests**, choose **Import test suite** and drop the `.tests.json` file into the dialog. A preview runs the recorded decisions against the saved revision. Closing the preview leaves the test list unchanged.
+2. Review the first difference for each failure. For example, a rewrite may raise a character's trust by one point where the route expected two. Select that test to keep the original expectation and investigate the difference. Use **Accept new result** later if the change was intentional.
+3. Use the filter and search to narrow the list. The header checkbox affects matching tests across pages. Selections outside the filter stay selected. Passing tests are preselected when they fit. A repeated recording is skipped. A different recording with the same name gets a numbered suffix.
+4. Opening a portable project creates a new project ID. Check the destination title and confirm the transfer when the IDs differ. The receiving project must contain the recorded starting scene for each transferred test. A new scene with the same title has a different ID.
+5. Choose **Import**. The report covers the tests just added. Select **Run all** for combined coverage. The new routes are also available under **Storylines → Pacing**. If another editor changed the test list, refresh the preview before importing.
+
+The receiving workspace assigns new test IDs, credits the importing editor and starts with empty notes. Existing tests and script history stay intact. To use the command line with the new project ID, export the project and suite again from the receiving workspace.
+
 ### Running tests outside the editor
 
 Choose **Export suite** and pair the suite with an editable JSON or portable project export that retains the same project ID. The suite contains the chosen test names, routes, state and expected outcomes. Keep test names and IDs suitable for the recipient. Notes, author identities, dialogue and media stay outside the suite. A project export includes private data, so keep it in a trusted build environment.

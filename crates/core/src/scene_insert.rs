@@ -1,5 +1,6 @@
 //! Insert one scene on one or more existing paths. Placement in the screenplay
 //! and traversal in the story are independent. Never rebuild a writer's choice.
+mod fork;
 mod variant;
 use crate::{
     Caller,
@@ -27,6 +28,7 @@ pub(super) struct Request {
     target_id: String,
     #[serde(default)]
     variant: bool,
+    fork: Option<fork::Fork>,
     insert: Option<Draft>,
 }
 
@@ -196,6 +198,7 @@ impl Store {
             choice_id,
             target_id,
             variant,
+            fork,
             insert,
         } = request;
         if (action == "sceneInsertPreview") != insert.is_none() {
@@ -207,13 +210,24 @@ impl Store {
             .iter()
             .position(|s| s.id == target_id)
             .ok_or(Invalid("Unknown destination"))?;
-        let reply = &project.scenes[target];
+        let targets = match &fork {
+            Some(pair) if variant => pair.targets(&project, &choice_id, target)?,
+            Some(_) => return Err(Invalid("A path fork needs a reply variant")),
+            None => vec![target],
+        };
+        let entrance = &project.scenes[targets[0]].id;
         let extra = if variant {
-            reply.blocks.len() + reply.choices.len()
+            targets
+                .iter()
+                .map(|&index| {
+                    let scene = &project.scenes[index];
+                    scene.blocks.len() + scene.choices.len()
+                })
+                .sum()
         } else {
             2
         };
-        if project.scenes.len() >= MAX_SCENES
+        if project.scenes.len() + targets.len() > MAX_SCENES
             || project
                 .scenes
                 .iter()
@@ -227,11 +241,11 @@ impl Store {
         let mut source = None;
         let mut incoming = HashSet::new();
         for (index, scene) in project.scenes.iter().enumerate() {
-            if variant && index == target {
+            if variant && index == targets[0] {
                 continue;
             }
             for c in &scene.choices {
-                if c.target == target_id {
+                if c.target == *entrance && (fork.is_none() || c.id == choice_id) {
                     incoming.insert(c.id.as_str());
                     if c.id == choice_id {
                         source = Some(index)
@@ -241,13 +255,15 @@ impl Store {
         }
         let source = source.ok_or(Invalid("Unknown choice or destination"))?;
         let plan = variant
-            .then(|| variant::plan(&project, reply))
+            .then(|| variant::plan(&project, &targets))
             .transpose()?;
         let tests = story_tests::crossings(&self.0, &id, &incoming)?;
         // Tests can change without incrementing the script revision.
         let stamp = STANDARD.encode(Sha256::digest(
-            serde_json::to_vec(&(&id, revision, &choice_id, &target_id, variant, &tests))
-                .map_err(|_| Invalid("Cannot encode route changes"))?,
+            serde_json::to_vec(&(
+                &id, revision, &choice_id, &target_id, variant, &fork, &tests,
+            ))
+            .map_err(|_| Invalid("Cannot encode route changes"))?,
         ));
         let Some(mut draft) = insert else {
             if let Some(plan) = plan {
@@ -270,28 +286,39 @@ impl Store {
         }
         let before = draft.before_target;
         let anchor = if before { target } else { source };
-        let scene = match (plan, draft.copy.take()) {
+        let mut scenes = match (plan, draft.copy.take()) {
             (Some(plan), Some(extras)) => {
                 if !plan.retain.is_empty()
                     && plan.retain.iter().all(|id| choices.contains(id.as_str()))
                 {
                     return Err(Invalid("Leave a path to the original reply"));
                 }
-                variant::create(&mut project, target, plan, draft, extras)?
+                variant::create(&mut project, &targets, plan, draft, extras)?
             }
-            (None, None) => create(&mut project, target_id, draft)?,
+            (None, None) => vec![create(&mut project, target_id.clone(), draft)?],
             _ => return Err(Invalid("Unexpected reply copy options")),
         };
+        let route = fork
+            .as_ref()
+            .map(|pair| pair.connect(&project, &targets, &mut scenes))
+            .transpose()?;
+        let created = scenes.last().ok_or(Invalid("Missing reply"))?.id.clone();
         for choice in project.scenes.iter_mut().flat_map(|s| &mut s.choices) {
             if choices.contains(choice.id.as_str()) {
-                choice.target.clone_from(&scene.id);
+                choice.target.clone_from(&scenes[0].id);
             }
         }
-        project.insert_scenes(anchor, before, vec![scene])?;
+        project.insert_scenes(anchor, before, scenes)?;
         project.validate()?;
+        if let (Some(pair), Some(path)) = (&fork, &route) {
+            pair.verify(&project, path, &created, &target_id)?;
+        }
         if action == "sceneInsertImpact" {
             let original = self.range_head(&id, revision)?;
             let tests = story_tests::impact(&self.0, &original, &project)?;
+            if let Some(path) = route {
+                return Ok(json!({"tests":tests, "draft":project, "path":path}));
+            }
             // Use the exact temporary IDs from this simulation for playback.
             return Ok(json!({"tests":tests, "draft":project}));
         }

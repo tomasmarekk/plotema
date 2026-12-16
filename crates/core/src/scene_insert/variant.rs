@@ -10,7 +10,7 @@ use crate::{
     runtime, script_range,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +19,8 @@ pub(super) struct Extras {
     breakdown: bool,
     #[serde(default)]
     edits: Vec<Edit>,
+    #[serde(default)]
+    transitions: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -35,13 +37,14 @@ pub(super) struct Plan {
     pub retain: Vec<String>,
     tags: usize,
     #[serde(skip)]
-    tag_indices: Vec<usize>,
+    tag_indices: HashMap<usize, Vec<usize>>,
 }
 
-pub(super) fn plan(p: &Project, reply: &Scene) -> Result<Plan> {
+pub(super) fn plan(p: &Project, targets: &[usize]) -> Result<Plan> {
+    let reply = &p.scenes[targets[0]];
     let start = p.start_scene_id.as_ref().unwrap_or(&p.scenes[0].id);
     let mut retain = Vec::new();
-    if start != &reply.id {
+    if targets.len() == 1 && start != &reply.id {
         let scenes: Vec<_> = p.scenes.iter().collect();
         let reached = runtime::reachable(start, &scenes)?;
         // Both versions have the same exits to other scenes. Retaining
@@ -60,30 +63,37 @@ pub(super) fn plan(p: &Project, reply: &Scene) -> Result<Plan> {
         }
     }
     // A paragraph tag follows its line even if that paragraph moved.
-    let blocks: HashSet<_> = reply.blocks.iter().map(|b| &b.id).collect();
-    let tag_indices: Vec<_> = p
-        .breakdown
-        .iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(i, tag)| {
-            let a = &tag.anchor;
-            let inside = a
-                .block_id
-                .as_ref()
-                .map_or(a.scene_id == reply.id, |id| blocks.contains(id));
-            inside.then_some(i)
-        })
-        .collect();
+    let mut blocks = HashMap::new();
+    let mut scenes = HashMap::new();
+    for &index in targets {
+        let scene = &p.scenes[index];
+        scenes.insert(&scene.id, index);
+        for b in &scene.blocks {
+            blocks.insert(&b.id, index);
+        }
+    }
+    let mut tag_indices: HashMap<_, Vec<_>> = HashMap::new();
+    let mut tags = 0;
+    for (i, tag) in p.breakdown.iter().flatten().enumerate() {
+        let a = &tag.anchor;
+        let owner = match &a.block_id {
+            Some(line) => blocks.get(line),
+            None => scenes.get(&a.scene_id),
+        };
+        if let Some(&index) = owner {
+            tag_indices.entry(index).or_default().push(i);
+            tags += 1;
+        }
+    }
     Ok(Plan {
         retain,
-        tags: tag_indices.len(),
+        tags,
         tag_indices,
     })
 }
 
-fn copy_tags(tags: &mut Vec<Tag>, plan: Plan, id: &str, blocks: &HashMap<&str, &str>) {
-    for i in plan.tag_indices {
+fn copy_tags(tags: &mut Vec<Tag>, indices: &[usize], id: &str, blocks: &HashMap<&str, &str>) {
+    for &i in indices {
         let mut tag = tags[i].clone();
         tag.id = new_id();
         tag.anchor.scene_id = id.to_owned();
@@ -96,24 +106,24 @@ fn copy_tags(tags: &mut Vec<Tag>, plan: Plan, id: &str, blocks: &HashMap<&str, &
 
 pub(super) fn create(
     p: &mut Project,
-    target: usize,
+    targets: &[usize],
     plan: Plan,
     draft: Draft,
     extras: Extras,
-) -> Result<Scene> {
+) -> Result<Vec<Scene>> {
     if draft.speaker.is_some() || draft.beat_id.is_some() || !draft.text.is_empty() {
         return Err(Invalid("A reply variant already has its own script"));
     }
-    let original = &p.scenes[target];
-    let mut scene = original.clone();
-    scene.id = new_id();
-    scene.title = draft.title.trim().to_owned();
-    scene.heading = draft.heading.trim().to_owned();
-    scene.production_number = draft.production_number;
-    scene.status = Status::Draft;
-    scene.omitted = false;
-    scene.page_break_before = false;
-    scene.pin = None;
+    if extras.transitions.len() + 1 != targets.len() {
+        return Err(Invalid("Name each copied transition"));
+    }
+    // Prior-choice rules can cross the boundary between copied scenes.
+    // Allocate all exit IDs before translating those references.
+    let exits: HashMap<_, _> = targets
+        .iter()
+        .flat_map(|&i| &p.scenes[i].choices)
+        .map(|c| (c.id.as_str(), new_id()))
+        .collect();
     // Edits name the old paragraphs, but only mutate the new scene.
     let mut edits = HashMap::new();
     for edit in extras.edits {
@@ -127,67 +137,82 @@ pub(super) fn create(
             return Err(Invalid("Invalid reply edit or duplicate paragraph"));
         }
     }
-    for line in &mut scene.blocks {
-        if let Some(text) = edits.remove(&line.id) {
-            line.emphasis = emphasis::remap(&line.emphasis, &line.text, &text);
-            line.text = text;
-        }
-    }
-    if !edits.is_empty() {
-        return Err(Invalid("Unknown reply paragraph"));
-    }
-    // Use the same metadata, voice, audio and dual-dialogue rules as
-    // duplicating a passage in the screenplay editor.
-    script_range::duplicate(&mut scene.blocks);
-    let blocks: HashMap<_, _> = original
-        .blocks
+    let mut scenes = Vec::with_capacity(targets.len());
+    let titles = extras
+        .transitions
         .iter()
-        .zip(&scene.blocks)
-        .map(|(a, b)| (a.id.as_str(), b.id.as_str()))
-        .collect();
-    if extras.breakdown
-        && let Some(tags) = &mut p.breakdown
-    {
-        copy_tags(tags, plan, &scene.id, &blocks);
-    }
-    if !extras.shots {
-        scene.shots.clear();
-    }
-    for shot in &mut scene.shots {
-        shot.id = new_id();
-        for panel in &mut shot.panels {
-            panel.id = new_id();
-            panel.line_id = panel
-                .line_id
-                .as_deref()
-                .and_then(|id| blocks.get(id).map(|s| s.to_string()));
+        .chain(std::iter::once(&draft.title));
+    for (&target, title) in targets.iter().zip(titles) {
+        let original = &p.scenes[target];
+        let mut scene = original.clone();
+        scene.id = new_id();
+        scene.title = title.trim().to_owned();
+        scene.production_number = None;
+        scene.status = Status::Draft;
+        scene.omitted = false;
+        scene.page_break_before = false;
+        scene.pin = None;
+        if target == targets[targets.len() - 1] {
+            scene.heading = draft.heading.trim().to_owned();
+            scene.production_number = draft.production_number.clone();
+            for line in &mut scene.blocks {
+                if let Some(text) = edits.remove(&line.id) {
+                    line.emphasis = emphasis::remap(&line.emphasis, &line.text, &text);
+                    line.text = text;
+                }
+            }
+            if !edits.is_empty() {
+                return Err(Invalid("Unknown reply paragraph"));
+            }
         }
-    }
+        // Use the same metadata, voice, audio and dual-dialogue rules as
+        // duplicating a passage in the screenplay editor.
+        script_range::duplicate(&mut scene.blocks);
+        let blocks: HashMap<_, _> = original
+            .blocks
+            .iter()
+            .zip(&scene.blocks)
+            .map(|(a, b)| (a.id.as_str(), b.id.as_str()))
+            .collect();
+        if extras.breakdown
+            && let Some(indices) = plan.tag_indices.get(&target)
+            && let Some(tags) = &mut p.breakdown
+        {
+            copy_tags(tags, indices, &scene.id, &blocks);
+        }
+        if !extras.shots {
+            scene.shots.clear();
+        }
+        for shot in &mut scene.shots {
+            shot.id = new_id();
+            for panel in &mut shot.panels {
+                panel.id = new_id();
+                panel.line_id = panel
+                    .line_id
+                    .as_deref()
+                    .and_then(|id| blocks.get(id).map(|s| s.to_string()));
+            }
+        }
 
-    // Allocate every new exit before mapping prior-choice checks. A
-    // requirement may refer to a later exit, including through a loop.
-    let exits: HashMap<_, _> = original
-        .choices
-        .iter()
-        .map(|c| (c.id.as_str(), new_id()))
-        .collect();
-    for c in &mut scene.choices {
-        c.id = exits[c.id.as_str()].clone();
-        if c.target == original.id {
-            c.target.clone_from(&scene.id);
-        }
-        if let Some(prior) = &mut c.prior {
-            for test in &mut prior.tests {
-                if let Some(local) = exits.get(test.choice.as_str()) {
-                    test.choice.clone_from(local);
+        for c in &mut scene.choices {
+            c.id = exits[c.id.as_str()].clone();
+            if c.target == original.id {
+                c.target.clone_from(&scene.id);
+            }
+            if let Some(prior) = &mut c.prior {
+                for test in &mut prior.tests {
+                    if let Some(local) = exits.get(test.choice.as_str()) {
+                        test.choice.clone_from(local);
+                    }
+                }
+            }
+            if let Some(translations) = &mut c.translations {
+                for tr in translations.values_mut() {
+                    tr.status = Status::Draft;
                 }
             }
         }
-        if let Some(translations) = &mut c.translations {
-            for tr in translations.values_mut() {
-                tr.status = Status::Draft;
-            }
-        }
+        scenes.push(scene);
     }
-    Ok(scene)
+    Ok(scenes)
 }

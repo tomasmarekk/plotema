@@ -482,3 +482,158 @@ fn revise_the_variant_in_the_same_edit_and_reject_cross_scene_or_duplicate_edits
     assert_eq!(checked["rows"][3]["state"], "shifted");
     assert_eq!(checked["rows"][3]["start"], 3);
 }
+
+fn joined() -> Value {
+    let mut p = shared();
+    for choice in p["scenes"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .take(2)
+    {
+        choice["target"] = json!("stairs");
+    }
+    p["outline"][0]["children"].as_array_mut().unwrap().extend([
+        json!({"type":"scene","id":"stairs"}),
+        json!({"type":"scene","id":"pier"}),
+    ]);
+    p["scenes"].as_array_mut().unwrap().splice(1..1,[
+        json!({"id":"stairs","title":"Steps","status":"draft","notes":"","heading":"","synopsis":"",
+            "blocks":[{"id":"drops","text":"Water falls from the roof.","kind":"action","speaker":""}],
+            "choices":[
+                {"id":"climb","target":"pier","label":"Climb","effect":"up","condition":"","once":true},
+                {"id":"jump","target":"pier","label":"Jump","effect":"","condition":""},
+                {"id":"wait","target":"stairs","label":"Wait","effect":"","condition":""}
+            ]}),
+        json!({"id":"pier","title":"Pier","status":"draft","notes":"","heading":"","synopsis":"",
+            "blocks":[],"choices":[{"id":"callout","target":"bank","label":"Call","effect":"","condition":"up",
+            "prior":{"mode":"all","tests":[{"choice":"climb","taken":true}]}}]})
+    ]);
+    p["breakdown"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"tag4","elementId":"rope","quantity":3,
+        "notes":"","anchor":{"sceneId":"stairs","blockId":"drops","start":0,"quote":"Water"}}));
+    p["scenes"][3]["choices"][0]["prior"]["tests"] =
+        json!([{"choice":"climb","taken":true},{"choice":"ferry","taken":true}]);
+    p
+}
+fn paired() -> Value {
+    let mut req = variant_request();
+    req["fork"] = json!({"path":["ferry","climb","callout"],"keep":["road","climb","callout"]});
+    req
+}
+fn fork_draft(db: &mut Store) -> Value {
+    let mut req = prepare_variant(db, paired(), json!(["ferry"]), true);
+    req["insert"]["copy"]["transitions"] = json!(["Other steps", "Other pier"]);
+    req["insert"]["copy"]["edits"] = json!([{"id":"call","text":"Hold on!"}]);
+    req
+}
+
+#[test]
+fn fork_plays_both_arrivals_and_keeps_side_exits_and_production_references_intact() {
+    let mut db = Store::open(":memory:").unwrap();
+    let old = db.call("save", json!({"project":joined()})).unwrap();
+    case(&mut db, "New route", paired()["fork"]["path"].clone());
+    case(&mut db, "Keep", paired()["fork"]["keep"].clone());
+    let preview = db.call(PREVIEW, paired()).unwrap();
+    assert_eq!(preview["variant"]["tags"], 3);
+    assert_eq!(preview["tests"].as_array().unwrap().len(), 1);
+    assert_eq!(preview["tests"][0]["counts"], json!({"ferry":1}));
+    let req = fork_draft(&mut db);
+    let impact = db.call("sceneInsertImpact", req.clone()).unwrap();
+    assert_eq!(impact["tests"].as_array().unwrap().len(), 2);
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), old);
+    let simulated = db
+        .call(
+            "play",
+            json!({"project":impact["draft"],"path":impact["path"]}),
+        )
+        .unwrap();
+    assert_eq!(simulated["sceneId"], impact["draft"]["scenes"][5]["id"]);
+    let saved = db.call(APPLY, req).unwrap();
+    assert_eq!(saved["revision"], 2);
+    let s = &saved["scenes"];
+    assert_eq!(s.as_array().unwrap().len(), 7);
+    assert_eq!(s[1], old["scenes"][1]);
+    assert_eq!(s[2], old["scenes"][2]);
+    assert_eq!(s[6], old["scenes"][3]);
+    assert_eq!(s[0]["choices"][0]["target"], s[3]["id"]);
+    assert_eq!(s[0]["choices"][1]["target"], "stairs");
+    assert_eq!(s[3]["title"], "Other steps");
+    assert_eq!(s[3]["section"], "Night");
+    assert_eq!(s[4]["title"], "Other pier");
+    assert_eq!(s[5]["blocks"][0]["text"], "Hold on!");
+    assert_ne!(s[5]["id"], simulated["sceneId"]);
+    assert_eq!(s[3]["choices"][0]["target"], s[4]["id"]);
+    assert_eq!(s[3]["choices"][1]["target"], "pier");
+    assert_eq!(s[3]["choices"][2]["target"], s[3]["id"]);
+    assert_eq!(s[4]["choices"][0]["target"], s[5]["id"]);
+    assert_eq!(
+        s[4]["choices"][0]["prior"]["tests"][0]["choice"],
+        s[3]["choices"][0]["id"]
+    );
+    assert_eq!(saved["outline"][1]["children"][2]["id"], s[5]["id"]);
+    assert_eq!(
+        saved["breakdown"][4]["anchor"]["blockId"],
+        s[3]["blocks"][0]["id"]
+    );
+    assert_eq!(saved["breakdown"].as_array().unwrap().len(), 7);
+    assert_eq!(
+        s[5]["shots"][0]["panels"][0]["lineId"],
+        s[5]["blocks"][0]["id"]
+    );
+    let path = json!(["ferry", s[3]["choices"][0]["id"], s[4]["choices"][0]["id"]]);
+    let frame = db
+        .call("play", json!({"project":saved,"path":path}))
+        .unwrap();
+    assert_eq!(frame["sceneId"], s[5]["id"]);
+    assert_eq!(frame["available"][0], s[5]["choices"][0]["id"]);
+    assert_eq!(frame["flags"], json!(["paid", "up"]));
+    let kept = db
+        .call(
+            "play",
+            json!({"project":saved,"path":paired()["fork"]["keep"]}),
+        )
+        .unwrap();
+    assert_eq!(kept["sceneId"], "bank");
+    assert_eq!(kept["available"], json!(["ask"]));
+}
+
+#[test]
+fn refuse_a_false_or_changed_split_without_touching_the_original() {
+    let mut db = Store::open(":memory:").unwrap();
+    let before = db.call("save", json!({"project":joined()})).unwrap();
+    for (field, value) in [
+        ("keep", json!(["ferry", "climb", "callout"])),
+        ("path", json!(["ferry", "jump", "callout"])),
+        ("path", json!(["ferry", "wait", "climb", "callout"])),
+        ("keep", json!(["road", "climb"])),
+        ("path", json!([])),
+        ("keep", json!(["road", "climb", "callout", "ask"])),
+    ] {
+        let mut bad = paired();
+        bad["fork"][field] = value;
+        assert!(db.call(PREVIEW, bad).is_err(), "{field}");
+    }
+    let req = fork_draft(&mut db);
+    for (field, value) in [
+        ("choices", json!(["road", "ferry"])),
+        ("copy", json!({"shots":false,"breakdown":false})),
+        (
+            "copy",
+            json!({"shots":false,"breakdown":false,"transitions":["A","B"],"edits":[{"id":"drops","text":"Rewrite"}]}),
+        ),
+        (
+            "copy",
+            json!({"shots":false,"breakdown":false,"transitions":["","B"]}),
+        ),
+    ] {
+        let mut bad = req.clone();
+        bad["insert"][field] = value;
+        assert!(db.call(APPLY, bad).is_err(), "{field}");
+    }
+    case(&mut db, "Another writer", paired()["fork"]["path"].clone());
+    assert_eq!(db.call(APPLY, req).unwrap_err().code(), "conflict");
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), before);
+}

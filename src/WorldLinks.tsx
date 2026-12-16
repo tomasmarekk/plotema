@@ -1,6 +1,6 @@
 import { type ObjectiveFocus, objectiveIndex, describes } from "./objectiveModel"
-import { createContext, useContext, useMemo, useState } from "react"
-import { Button, Input } from "@heroui/react"
+import { createContext, useContext, useId, useMemo, useState } from "react"
+import { Button, Input, Label } from "@heroui/react"
 import {
   Target as Goal,
   CalendarRange,
@@ -57,10 +57,14 @@ export function WorldSearch({
   update: (s: string) => void
 }) {
   const t = useT()
+  const id = useId()
   return (
     <div className="row search world-search">
-      <Search size={14} />
+      <Label htmlFor={id} aria-hidden="true">
+        <Search size={14} />
+      </Label>
       <Input
+        id={id}
         placeholder={label}
         aria-label={label}
         value={value}

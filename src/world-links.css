@@ -20,6 +20,13 @@
   box-shadow: none;
   padding: 0;
 }
+.world-search > label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 100%;
+  cursor: text;
+}
 .world-search svg {
   color: var(--muted);
   flex-shrink: 0;

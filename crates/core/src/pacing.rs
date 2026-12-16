@@ -4,6 +4,7 @@
 use crate::{
     Error::Invalid,
     Result,
+    bible::AnchorKind,
     graph::{regression::Route, script_path},
     interchange::csv_row,
     model::{Project, Scene},
@@ -53,11 +54,11 @@ impl Measure {
         }
     }
 
-    fn include(&mut self, scene: &Measure) {
-        self.visits += scene.visits;
-        self.words += scene.words * scene.visits as u64;
-        self.duration_ms += scene.duration_ms * scene.visits as u64;
-        self.estimated |= scene.estimated && scene.visits > 0;
+    fn include(&mut self, scene: &Measure, visits: usize) {
+        self.visits += visits;
+        self.words += scene.words * visits as u64;
+        self.duration_ms += scene.duration_ms * visits as u64;
+        self.estimated |= scene.estimated && visits > 0;
     }
 }
 
@@ -69,11 +70,17 @@ struct Summary {
     beats: usize,
 }
 
-// Sparse links keyed by script position. Zero means an explicit scene link
-// without a beat. Never expand a long loop into a visits-by-stories matrix.
-type Links = HashMap<usize, usize>;
+// Keep one sparse entry per linked scene. A repeated scene may take
+// different exits, but there is at most one chosen exit per visit.
+#[derive(Clone, Default)]
+struct Link<'a> {
+    direct: bool,
+    beats: usize,
+    exits: HashMap<&'a str, usize>,
+}
+type Links<'a> = HashMap<usize, Link<'a>>;
 
-fn links(project: &Project) -> Vec<Links> {
+fn links(project: &Project, playing: bool) -> Vec<Links<'_>> {
     let stories = project.storylines.as_deref().unwrap_or_default();
     let mut links = vec![Links::new(); stories.len()];
     let tracks: HashMap<_, _> = stories
@@ -85,29 +92,45 @@ fn links(project: &Project) -> Vec<Links> {
     for (i, s) in project.scenes.iter().enumerate() {
         scenes.insert(s.id.as_str(), i);
         for id in s.storyline_ids.iter().flatten() {
-            links[tracks[id.as_str()]].insert(i, 0);
+            links[tracks[id.as_str()]].entry(i).or_default().direct = true;
         }
     }
     for (track, story) in links.iter_mut().zip(stories) {
-        for index in story
-            .beats
-            .iter()
-            .filter_map(|b| scenes.get(b.scene_id.as_deref()?))
-        {
-            *track.entry(*index).or_default() += 1;
+        for beat in &story.beats {
+            let Some(&index) = beat.scene_id.as_deref().and_then(|id| scenes.get(id)) else {
+                continue;
+            };
+            let link = track.entry(index).or_default();
+            if playing && let Some(id) = beat.anchored(AnchorKind::Choice) {
+                *link.exits.entry(id).or_default() += 1;
+            } else {
+                link.beats += 1;
+            }
         }
     }
     links
 }
 
-fn summary(track: &Links, scenes: &[Measure]) -> Summary {
+fn summary(track: &Links<'_>, scenes: &[Measure], counts: &HashMap<&str, usize>) -> Summary {
     let mut result = Summary::default();
-    for (&index, &beats) in track {
+    for (&index, link) in track {
         let scene = &scenes[index];
-        if scene.visits > 0 {
+        let mut selected = 0;
+        for (id, n) in &link.exits {
+            if let Some(visits) = counts.get(id) {
+                selected += visits;
+                result.beats += n;
+            }
+        }
+        let visits = if link.direct || link.beats > 0 {
+            scene.visits
+        } else {
+            selected
+        };
+        if visits > 0 {
             result.scenes += 1;
-            result.beats += beats;
-            result.measure.include(scene);
+            result.beats += link.beats;
+            result.measure.include(scene, visits);
         }
     }
     result
@@ -118,7 +141,8 @@ fn csv(
     sequence: &[usize],
     scenes: &[Measure],
     id: &str,
-    track: &Links,
+    track: &Links<'_>,
+    choices: &[String],
 ) -> Result<Value> {
     let mut out = String::from(
         "position,script_position,scene_id,scene,omitted,words,start_ms,duration_ms,estimated,storyline_id,linked,beats\r\n",
@@ -127,6 +151,16 @@ fn csv(
     for (i, &index) in sequence.iter().enumerate() {
         let scene = &project.scenes[index];
         let size = &scenes[index];
+        let link = track.get(&index);
+        let beats = link.map_or(0, |row| {
+            row.beats
+                + choices
+                    .get(i)
+                    .and_then(|choice| row.exits.get(choice.as_str()))
+                    .copied()
+                    .unwrap_or_default()
+        });
+        let linked = beats > 0 || link.is_some_and(|row| row.direct);
         csv_row(
             &mut out,
             &[
@@ -140,8 +174,8 @@ fn csv(
                 &size.duration_ms.to_string(),
                 &size.estimated.to_string(),
                 id,
-                &track.contains_key(&index).to_string(),
-                &track.get(&index).copied().unwrap_or_default().to_string(),
+                &linked.to_string(),
+                &beats.to_string(),
             ],
         )?;
         elapsed += size.duration_ms;
@@ -156,7 +190,7 @@ pub(super) fn report(action: &str, request: Request) -> Result<Value> {
         storyline_id,
     } = request;
     project.validate()?;
-    let (sequence, stop) = match path {
+    let (sequence, stop) = match &path {
         Some(path) => {
             let trace = script_path::trace(&project, &path.route, &path.scenes, None, false)?;
             (trace.visits, trace.stop)
@@ -181,14 +215,19 @@ pub(super) fn report(action: &str, request: Request) -> Result<Value> {
     }
     let mut total = Measure::default();
     for scene in &scenes {
-        total.include(scene);
+        total.include(scene, scene.visits);
     }
     // A very long repeat of a heavily timed scene can exceed the exact
     // integer range of the webview even though the draft fits on disk.
     if total.duration_ms > (1_u64 << 53) - 1 {
         return Err(Invalid("Pacing duration exceeds the display range"));
     }
-    let links = links(&project);
+    let links = links(&project, path.is_some());
+    // A stopped path proves arrivals, never the exit at its last visit.
+    let choices = path
+        .as_ref()
+        .map(|p| &p.route.path[..sequence.len().saturating_sub(1)])
+        .unwrap_or_default();
     if action == "pacingCsv" {
         if stop.is_some() || sequence.is_empty() {
             return Err(Invalid("Choose a complete nonempty pacing range"));
@@ -200,14 +239,18 @@ pub(super) fn report(action: &str, request: Request) -> Result<Value> {
             .flatten()
             .position(|s| s.id == id)
             .ok_or(Invalid("Unknown storyline"))?;
-        return csv(&project, &sequence, &scenes, &id, &links[i]);
+        return csv(&project, &sequence, &scenes, &id, &links[i], choices);
     }
     if storyline_id.is_some() {
         return Err(Invalid("Unexpected pacing filter"));
     }
+    let mut counts = HashMap::new();
+    for id in choices {
+        *counts.entry(id.as_str()).or_default() += 1;
+    }
     let tracks = links
         .iter()
-        .map(|track| summary(track, &scenes))
+        .map(|track| summary(track, &scenes, &counts))
         .collect::<Vec<_>>();
     Ok(json!({"total":total,"sequence":sequence,"stop":stop,"scenes":scenes,"tracks":tracks}))
 }

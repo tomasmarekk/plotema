@@ -55,6 +55,47 @@ fn outline_uses_scene_timing_and_the_union_of_links_and_placed_beats() {
 }
 
 #[test]
+fn choice_beats_count_only_on_verified_exits_including_on_return_visits() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = draft();
+    p["scenes"][0]["storylineIds"] = json!([]);
+    p["storylines"][0]["beats"]
+        .as_array_mut()
+        .unwrap()
+        .remove(1);
+    p["storylines"][0]["beats"][0]["anchor"] = json!({"kind":"choice","id":"to-b"});
+    let out = db
+        .call("storyPacing", json!({"project":p,"path":path()}))
+        .unwrap();
+    assert_eq!(
+        out["tracks"][0],
+        json!({"scenes":1,"visits":1,"beats":1,"words":4,"durationMs":5000,"estimated":false})
+    );
+    let csv = db
+        .call(
+            "pacingCsv",
+            json!({"project":p,"path":path(),"storylineId":"home"}),
+        )
+        .unwrap();
+    let lines = csv.as_str().unwrap().lines().collect::<Vec<_>>();
+    assert!(lines[1].ends_with(r#""home","true","1""#));
+    assert!(lines[3].ends_with(r#""home","false","0""#));
+    p["scenes"][0]["storylineIds"] = json!(["home"]);
+    let out = db
+        .call("storyPacing", json!({"project":p,"path":path()}))
+        .unwrap();
+    assert_eq!(out["tracks"][0]["visits"], 2);
+    assert_eq!(out["tracks"][0]["beats"], 1);
+    p["scenes"][0]["choices"][0]["condition"] = json!("locked");
+    let out = db
+        .call("storyPacing", json!({"project":p,"path":path()}))
+        .unwrap();
+    assert!(out["stop"].is_string());
+    assert_eq!(out["tracks"][0]["beats"], 0);
+    assert_eq!(out["tracks"][0]["visits"], 1);
+}
+
+#[test]
 fn visits_count_again_but_beats_do_not_and_playback_keeps_omitted_scenes() {
     let mut db = Store::open(":memory:").unwrap();
     let req = json!({"project":draft(),"path":path()});

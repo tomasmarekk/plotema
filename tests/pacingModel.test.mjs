@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { pacingAxis, threadGaps, classify, laneMarks } from "../src/pacingModel.ts"
+import { pacingAxis, threadGaps, classify, laneMarks, coverage, atVisit, cellAt } from "../src/pacingModel.ts"
 
 const columns = Array.from("abcde", (id, index) => ({ scene: { id }, index }))
 const track = {
@@ -10,6 +10,26 @@ const track = {
   ]),
 }
 const cells = classify(track, columns)
+test("choice anchors count on the specific departure and ignore an unverified exit", () => {
+  const row = { direct: false, beats: [{ beat: { anchor: { kind: "choice", id: "turn" } } }] }
+  const scoped = { appearances: new Map([["d", row]]) }
+  const seq = [3, 3, 3]
+  const visits = coverage(scoped, columns, seq, ["stay", "turn", "turn"])
+  assert.deepEqual(
+    seq.map((_, i) => cellAt(seq, visits, i)),
+    [0, 2, 0],
+  )
+  assert.equal(atVisit(scoped, "d", "stay"), undefined)
+  assert.deepEqual(atVisit(scoped, "d", "turn"), row)
+  assert.deepEqual(atVisit(scoped, "d"), row)
+  row.direct = true
+  const explicit = coverage(scoped, columns, seq, ["turn", "stay"])
+  assert.deepEqual(
+    seq.map((_, i) => cellAt(seq, explicit, i)),
+    [2, 1, 1],
+  )
+})
+
 function report(sequence, words = [4, 1, 1, 2, 6]) {
   const scenes = words.map((n) => ({ words: n, durationMs: n * 400, visits: 0 }))
   for (const i of sequence) scenes[i].visits++

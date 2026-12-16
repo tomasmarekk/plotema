@@ -59,11 +59,42 @@ export function classify(track: Track, columns: Column[]) {
   return cells
 }
 
-export function threadGaps(axis: Axis, sequence: number[], cells: Uint8Array) {
+// Playback knows which exit was selected only for visits with a verified
+// successor. An explicit scene assignment still covers the final visit.
+export function atVisit(track: Track, id: string, choice?: string) {
+  const link = track.appearances.get(id)
+  if (!link || choice === undefined) return link
+  const beats = link.beats.filter(({ beat }) => beat.anchor?.kind !== "choice" || beat.anchor.id === choice)
+  return beats.length || link.direct ? { ...link, beats } : undefined
+}
+
+export function coverage(track: Track, columns: Column[], sequence: number[], choices?: string[]) {
+  const cells = classify(track, columns)
+  if (!choices) return cells
+  const exits = new Set<string>()
+  for (const { scene, index } of columns) {
+    const link = track.appearances.get(scene.id)
+    if (!link) continue
+    let always = false
+    for (const { beat } of link.beats) {
+      if (beat.anchor?.kind === "choice") exits.add(beat.anchor.id)
+      else always = true
+    }
+    cells[index] = always ? 2 : link.direct ? 1 : 0
+  }
+  if (!exits.size) return cells
+  return (at: number) => (at + 1 < sequence.length && exits.has(choices[at]) ? 2 : cells[sequence[at]])
+}
+type Coverage = ReturnType<typeof coverage>
+export function cellAt(sequence: number[], cells: Coverage, at: number) {
+  return typeof cells === "function" ? cells(at) : cells[sequence[at]]
+}
+
+export function threadGaps(axis: Axis, sequence: number[], cells: Coverage) {
   const gaps: Gap[] = []
   let start = 0
   for (let i = 0; i <= sequence.length; i++) {
-    if (i < sequence.length && !cells[sequence[i]]) continue
+    if (i < sequence.length && !cellAt(sequence, cells, i)) continue
     if (i > start) {
       const end = i === sequence.length
       const kind = start === 0 ? (end ? "pcAbsent" : "pcOpening") : end ? "pcClosing" : "pcBetween"
@@ -77,11 +108,11 @@ export function threadGaps(axis: Axis, sequence: number[], cells: Uint8Array) {
 // Rasterize to a bounded number of columns before drawing SVG paths.
 // Every linked visit gets a mark, even for an empty scene with no duration.
 export const resolution = 1600
-export function laneMarks(axis: Axis, sequence: number[], cells: Uint8Array) {
+export function laneMarks(axis: Axis, sequence: number[], cells: Coverage) {
   const marks = new Uint8Array(resolution)
   const beats = new Uint8Array(resolution)
   for (let i = 0; i < sequence.length; i++) {
-    const kind = cells[sequence[i]]
+    const kind = cellAt(sequence, cells, i)
     if (!kind) continue
     const a = Math.min(resolution - 1, Math.floor(axis.ratio(i) * resolution))
     const b = Math.min(resolution, Math.max(a + 1, Math.ceil(axis.ratio(i + 1) * resolution)))

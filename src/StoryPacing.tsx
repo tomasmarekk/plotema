@@ -34,7 +34,9 @@ import { formatClock } from "./timing"
 import { Icon, Menu, Popup, StatusIcon } from "./ui"
 import { Windowed } from "./Windowed"
 import {
-  classify,
+  coverage as trackCoverage,
+  atVisit,
+  cellAt,
   laneMarks,
   pacingAxis,
   resolution,
@@ -239,22 +241,26 @@ function PacingView(props: ViewProps) {
   const axis = useMemo(() => pacingAxis(report, basis), [report, basis])
   const { sequence, total } = report
   const summary = report.tracks[active.index]
-  const cells = useMemo(() => classify(active, board.columns), [active, board.columns])
+  const cells = useMemo(
+    () => trackCoverage(active, board.columns, sequence, path?.route.path),
+    [active, board.columns, sequence, path],
+  )
   const gaps = useMemo(() => threadGaps(axis, sequence, cells), [axis, sequence, cells])
   const hit = sequence[at]
   const column = board.columns[hit]
   const { scene } = column
-  const found = active.appearances.get(scene.id)
+  const exit = path ? (at + 1 < sequence.length ? path.route.path[at] : "") : undefined
+  const found = atVisit(active, scene.id, exit)
   const stat = report.scenes[hit]
   const [hover, point] = useState(-1)
   const others = useMemo(
-    () => board.tracks.filter((row) => row !== active && row.appearances.has(scene.id)),
-    [board, active, scene],
+    () => board.tracks.filter((row) => row !== active && atVisit(row, scene.id, exit)),
+    [board, active, scene, exit],
   )
   let previous = at - 1,
     next = at + 1
-  while (previous >= 0 && !cells[sequence[previous]]) previous--
-  while (next < sequence.length && !cells[sequence[next]]) next++
+  while (previous >= 0 && !cellAt(sequence, cells, previous)) previous--
+  while (next < sequence.length && !cellAt(sequence, cells, next)) next++
   if (next === sequence.length) next = -1
   const go = (i: number) => move(Math.min(sequence.length - 1, Math.max(0, i)))
   const clock = measure("durationMs", total.durationMs)
@@ -510,8 +516,8 @@ function Lane({ view, axis, track }: { view: ViewProps; axis: Axis; track: Track
   const t = useT()
   const { sequence } = report
   const { bars, ticks } = useMemo(
-    () => laneMarks(axis, sequence, classify(track, board.columns)),
-    [track, axis, sequence, board.columns],
+    () => laneMarks(axis, sequence, trackCoverage(track, board.columns, sequence, view.path?.route.path)),
+    [track, axis, sequence, board.columns, view.path],
   )
   const isActive = track === active
   const size = report.tracks[track.index]

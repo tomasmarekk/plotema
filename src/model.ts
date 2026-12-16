@@ -152,6 +152,7 @@ export interface Beat {
   description: string
   sceneId?: string
   status: Status
+  anchor?: { kind: "line" | "choice"; id: string }
   payoff?: { setups: string[]; origins?: Record<string, string>; mode: "all" | "any"; required: boolean }
 }
 export interface Location {

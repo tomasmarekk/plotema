@@ -6,10 +6,10 @@ use super::{
 };
 use crate::{Caller, Project, Result, graph::regression::reconnect::Planner};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::rc::Rc;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -20,12 +20,13 @@ struct Request {
 }
 
 pub(super) fn process(
-    db: &Connection,
+    store: &crate::Store,
     project: &Project,
     action: &str,
     payload: Value,
     caller: Caller<'_>,
 ) -> Result<Value> {
+    let db = &store.0;
     let Request { tests, approvals } = named(payload)?;
     let apply = action == "storyTestReconnect";
     if apply != approvals.is_some() || approvals.as_ref().is_some_and(|a| a.len() != tests.len()) {
@@ -43,10 +44,24 @@ pub(super) fn process(
     let mut remaining =
         100_000usize.saturating_sub(entries.iter().map(|e| e.baseline.route().path.len()).sum());
     let mut edits = Vec::new();
-    for entry in &mut entries {
+    let mut previous: Option<Rc<Project>> = None;
+    for (entry, key) in entries.iter_mut().zip(&tests) {
         let mut proposed = entry.baseline.clone();
         let mut budget = remaining;
-        match planner.extend(&mut proposed, &mut budget) {
+        let original = || {
+            // Imported tests carry a revision from another workspace.
+            if lookup(db, id, key)?.source_revision.is_some() {
+                return Ok(None);
+            }
+            if previous
+                .as_ref()
+                .is_none_or(|p| p.revision != entry.revision)
+            {
+                previous = Some(Rc::new(store.snapshot(id, Some(entry.revision), true)?));
+            }
+            Ok(previous.clone())
+        };
+        match planner.extend(&mut proposed, &mut budget, original) {
             Ok(links) if proposed.validate().is_ok() => {
                 if !links.is_empty() {
                     entry.baseline = proposed;

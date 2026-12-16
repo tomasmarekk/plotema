@@ -375,7 +375,7 @@ impl Store {
             }
             "storyTestList" if fields.is_empty() => list(db, &id),
             "storyTestReconnectPreview" | "storyTestReconnect" => {
-                reconnect::process(db, &snapshot()?, action, payload, caller)
+                reconnect::process(self, &snapshot()?, action, payload, caller)
             }
             "storyTestImportPreview" | "storyTestImport" => {
                 import::transfer(db, &snapshot()?, action, payload, caller)

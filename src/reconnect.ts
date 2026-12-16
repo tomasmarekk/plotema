@@ -2,7 +2,7 @@ import type { RunResult, StoryTest, TestIndex, TestPlay } from "./storyTests"
 
 export type Proposal = {
   testId: string
-  links: { at: number; link: string }[] | null
+  links: { at: number; link: string; before?: string }[] | null
   result: RunResult
   stamp: string | null
 }
@@ -17,8 +17,31 @@ export function extendVisits(test: StoryTest, proposal: Proposal, index: TestInd
   let valid = true
   let i = 0
   test.scenes.forEach((scene, at) => {
-    visits.push({ scene, at, inserted: false, via: test.route.path[at - 1] })
-    while (links[i]?.at === at) {
+    let incoming = test.route.path[at - 1]
+    while (links[i]?.at === at && links[i].before !== undefined) {
+      // The old decision still leads into the first new visit. The
+      // inserted Continue now leads to the next visit, or the old arrival.
+      const { before, link } = links[i++]
+      const source = index.choices.get(incoming)
+      const next = index.choices.get(link)
+      if (
+        !before ||
+        !source ||
+        source.scene.id !== visits.at(-1)?.scene ||
+        source.choice.target !== before ||
+        next?.scene.id !== before
+      ) {
+        valid = false
+        return
+      }
+      visits.push({ scene: before, via: incoming, at, inserted: true })
+      path.push(link)
+      incoming = link
+    }
+    if (incoming !== test.route.path[at - 1] && index.choices.get(incoming)?.choice.target !== scene)
+      valid = false
+    visits.push({ scene, at, inserted: false, via: incoming })
+    while (links[i]?.at === at && links[i].before === undefined) {
       const via = links[i++].link
       const next = index.choices.get(via)
       if (!next || next.scene.id !== visits.at(-1)?.scene) {

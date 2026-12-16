@@ -418,6 +418,152 @@ fn approve(mut request: Value, rows: &Value) -> Value {
     request
 }
 
+fn detour(project: &mut Value, index: usize, scene: &str, via: &str) {
+    let source = &mut project["scenes"][0]["choices"][index];
+    let target = source["target"].take();
+    source["target"] = json!(scene);
+    project["scenes"].as_array_mut().unwrap().push(json!({
+        "id":scene,"title":"Cutaway","heading":"","synopsis":"","notes":"",
+        "status":"draft","blocks":[],"choices":[{"id":via,"label":"","condition":"","effect":"","target":target}]
+    }));
+}
+
+fn two_triggers() -> Value {
+    let mut p = journal_project();
+    p["objectives"][0]["stages"][2]["outcome"] = json!("active");
+    p["objectives"][0]["stages"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"land","title":"Arrival","text":"Home","notes":"","mode":"all",
+            "trigger":{"kind":"scene","target":"finish"},"requires":["board"],"outcome":"completed"
+        }));
+    p
+}
+
+#[test]
+fn inserted_scenes_keep_choice_effects_and_destination_progress_at_separate_steps() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":two_triggers()})).unwrap();
+    let case = db.call("storyTestSave", create()).unwrap();
+    detour(&mut p, 0, "car", "arrive-home");
+    detour(&mut p, 0, "gate", "pass");
+    split_after(&mut p, 1, "lobby", "enter");
+    let p = db.call("save", json!({"project":p})).unwrap();
+    let request = select(2, &case);
+    let old = export(&mut db, 2, &case);
+    let plan = db.call(PREVIEW_LINKS, request.clone()).unwrap();
+    assert_eq!(
+        plan[0]["links"],
+        json!([
+            {"at":1,"before":"gate","link":"pass"},
+            {"at":1,"before":"car","link":"arrive-home"},
+            {"at":1,"link":"enter"}
+        ])
+    );
+    assert_eq!(plan[0]["result"]["passed"], true);
+    assert_eq!(export(&mut db, 2, &case), old);
+    let ok = db.call(APPLY_LINKS, approve(request, &plan)).unwrap();
+    let suite = export(&mut db, 2, &ok["tests"][0]);
+    let b = &suite["tests"][0]["baseline"];
+    assert_eq!(
+        b["route"]["path"],
+        json!(["go", "pass", "arrive-home", "enter"])
+    );
+    assert_eq!(b["frames"][1]["flag"], "ticket");
+    assert!(b["frames"][3]["flag"].is_null());
+    assert_eq!(b["journal"][2]["step"], 1);
+    assert_eq!(b["journal"][3]["step"], 3);
+    assert_eq!(
+        run_story_tests(p, suite).unwrap()["results"][0]["passed"],
+        true
+    );
+}
+
+#[test]
+fn inserted_scenes_preserve_loops_and_check_original_variable_deltas() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project("p");
+    p["variables"] = json!([{"id":"n","name":"Trust","description":"","kind":"number","initial":0,"min":0,"max":5}]);
+    p["scenes"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"wait","target":"start","label":"Stay","condition":"","effect":"",
+            "logic":{"mode":"all","tests":[],"effects":[{"variable":"n","op":"add","value":1}]}
+        }));
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    let mut req = create();
+    req["route"]["path"] = json!(["wait", "wait", "go"]);
+    let case = db.call("storyTestSave", req).unwrap();
+    detour(&mut p, 1, "look", "return");
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    let plan = db.call(PREVIEW_LINKS, select(2, &case)).unwrap();
+    assert_eq!(
+        plan[0]["links"],
+        json!([
+            {"at":1,"before":"look","link":"return"},
+            {"at":2,"before":"look","link":"return"}
+        ])
+    );
+    assert!(plan[0]["stamp"].is_string());
+    p["scenes"][0]["choices"][1]["logic"]["effects"][0]["value"] = json!(2);
+    db.call("save", json!({"project":p})).unwrap();
+    let mismatch = db.call(PREVIEW_LINKS, select(3, &case)).unwrap();
+    assert!(mismatch[0]["stamp"].is_null());
+    assert_eq!(mismatch[0]["result"]["first"]["at"], 1);
+}
+
+#[test]
+fn intermediate_scenes_cannot_hide_a_changed_trigger_or_an_interactive_branch() {
+    for change in [
+        "choice",
+        "scene",
+        "moved",
+        "conditional",
+        "loop",
+        "labeled",
+        "branch",
+        "flag",
+        "lost",
+        "new",
+    ] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut p = db.call("save", json!({"project":two_triggers()})).unwrap();
+        let case = db.call("storyTestSave", create()).unwrap();
+        detour(&mut p, 0, "hall", "through");
+        let s = &mut p["scenes"][2]["choices"];
+        match change {
+            "conditional" => s[0]["condition"] = json!("ticket"),
+            "loop" => s[0]["target"] = json!("hall"),
+            "lost" => s[0]["target"] = json!("start"),
+            "labeled" => s[0]["label"] = json!("Go inside"),
+            "branch" => s.as_array_mut().unwrap().push(
+                json!({"id":"alt","target":"start","label":"Go back","condition":"","effect":""}),
+            ),
+            "choice" => {
+                p["objectives"][0]["stages"][2]["trigger"] =
+                    json!({"kind":"scene","target":"finish"})
+            }
+            "scene" => {
+                p["objectives"][0]["stages"][3]["trigger"] = json!({"kind":"choice","target":"go"})
+            }
+            "moved" => {
+                p["objectives"][0]["stages"][2]["trigger"] = json!({"kind":"scene","target":"hall"})
+            }
+            "flag" => p["scenes"][0]["choices"][0]["effect"] = json!("new"),
+            "new" => p["objectives"][0]["stages"][0]["trigger"]["target"] = json!("hall"),
+            _ => unreachable!(),
+        }
+        db.call("save", json!({"project":p})).unwrap();
+        let req = select(2, &case);
+        let plan = db.call(PREVIEW_LINKS, req.clone()).unwrap();
+        assert_eq!(plan[0]["result"]["passed"], false, "{change} {plan}");
+        assert!(plan[0]["stamp"].is_null(), "{change} {plan}");
+        assert_eq!(db.call("storyTestList", head(2)).unwrap(), json!([case]));
+    }
+}
+
 #[test]
 fn reconnect_repeated_visits_and_endings_without_recapturing_script_state() {
     let mut db = Store::open(":memory:").unwrap();
@@ -1093,6 +1239,29 @@ fn import_request(suite: &Value, report: &Value, picks: &[usize]) -> Value {
         .map(|&i| suite["tests"][i]["testId"].clone())
         .collect::<Vec<_>>();
     json!({"id":"p","revision":1,"text":suite.to_string(),"stamp":report["stamp"],"picks":picks,"allowCopy":false})
+}
+
+#[test]
+fn an_imported_test_never_borrows_local_journal_triggers_for_an_inserted_scene() {
+    let mut origin = Store::open(":memory:").unwrap();
+    origin
+        .call("save", json!({"project":two_triggers()}))
+        .unwrap();
+    let test = origin.call("storyTestSave", create()).unwrap();
+    let suite = export(&mut origin, 1, &test);
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":two_triggers()})).unwrap();
+    let report = preview(&mut db, &suite);
+    let imported = db
+        .call("storyTestImport", import_request(&suite, &report, &[0]))
+        .unwrap();
+    let foreign = &imported["tests"][0];
+    assert_eq!(foreign["sourceRevision"], 1);
+    detour(&mut p, 0, "hall", "through");
+    db.call("save", json!({"project":p})).unwrap();
+    let plan = db.call(PREVIEW_LINKS, select(2, foreign)).unwrap();
+    assert!(plan[0]["stamp"].is_null());
+    assert_eq!(plan[0]["result"]["passed"], false);
 }
 
 #[test]

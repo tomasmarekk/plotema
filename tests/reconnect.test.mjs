@@ -52,3 +52,42 @@ test("failed, incomplete, or unavailable suggestions cannot launch a replay", ()
     assert.equal(extendVisits(sample, { ...proposal, ...patch }, index).play, undefined)
   assert.equal(extendVisits(sample, proposal, { choices: new Map() }).play, undefined)
 })
+
+test("a choice can cross several inserted scenes before the old arrival, then a split", () => {
+  const local = {
+    choices: new Map([
+      ...index.choices,
+      ["back", { scene: { id: "port" }, choice: { target: "shore" } }],
+      ["dock", { scene: { id: "shore" }, choice: { target: "pier" } }],
+      ["land", { scene: { id: "pier" }, choice: { target: "home" } }],
+    ]),
+  }
+  const combined = {
+    ...proposal,
+    result: { steps: 5 },
+    links: [
+      { at: 2, before: "shore", link: "dock" },
+      { at: 2, before: "pier", link: "land" },
+      { at: 2, link: "leave" },
+    ],
+  }
+  const { visits, play } = extendVisits(sample, combined, local)
+  assert.deepEqual(
+    visits.map((v) => v.scene),
+    ["port", "port", "shore", "pier", "home", "c"],
+  )
+  assert.deepEqual(
+    visits.map((v) => v.inserted),
+    [false, false, true, true, false, true],
+  )
+  assert.deepEqual(play.route.path, ["again", "back", "dock", "land", "leave"])
+  assert.deepEqual(
+    visits.slice(1).map((v) => v.via),
+    play.route.path,
+  )
+  for (const id of ["back", "dock", "land"]) {
+    const choices = new Map(local.choices)
+    choices.set(id, { ...choices.get(id), choice: { target: "somewhere" } })
+    assert.equal(extendVisits(sample, combined, { choices }).play, undefined)
+  }
+})

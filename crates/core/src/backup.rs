@@ -177,8 +177,6 @@ fn schema(db: &Connection) -> Result<()> {
         }
     }
     let known = Store::open(":memory:").map_err(|_| BackupError::Storage)?;
-    // Workspaces gained templates, collections, character views, writing
-    // targets and dialogue tests in order.
     // Accept only whole known generations, including their original indexes.
     let mut present = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name=?1")?;
     let has_templates = present.exists(["project_templates"])?;
@@ -187,11 +185,13 @@ fn schema(db: &Connection) -> Result<()> {
     let has_targets = present.exists(["writing_targets"])?;
     let has_dialogue_tests = present.exists(["response_tests"])?;
     let has_comparisons = present.exists(["draft_reviews"])?;
+    let has_assignments = present.exists(["scene_assignments"])?;
     if (has_collections && !has_templates)
         || (has_cast_views && !has_collections)
         || (has_targets && !has_cast_views)
         || (has_dialogue_tests && !has_targets)
         || (has_comparisons && !has_dialogue_tests)
+        || (has_assignments && !has_comparisons)
     {
         return Err(BackupError::Invalid);
     }
@@ -208,6 +208,7 @@ fn schema(db: &Connection) -> Result<()> {
             Some("writing_targets") if !has_targets => continue,
             Some("response_tests") if !has_dialogue_tests => continue,
             Some("draft_reviews") if !has_comparisons => continue,
+            Some("scene_assignments") if !has_assignments => continue,
             _ => {}
         }
         let row = actual.next()?.ok_or(BackupError::Invalid)?;

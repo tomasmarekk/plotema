@@ -17,6 +17,7 @@
 !crates/core/src/alternates/read.rs
 !crates/core/src/asset_links.rs
 !crates/core/src/assets.rs
+!crates/core/src/assignments.rs
 !crates/core/src/backup.rs
 !crates/core/src/bible.rs
 !crates/core/src/bible/maps.rs
@@ -215,6 +216,7 @@
 !crates/core/tests/actor_sides.rs
 !crates/core/tests/alternates.rs
 !crates/core/tests/arc_paths.rs
+!crates/core/tests/assignments.rs
 !crates/core/tests/atlas_handoff.rs
 !crates/core/tests/backup_cli.rs
 !crates/core/tests/bible.rs

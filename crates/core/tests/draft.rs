@@ -667,7 +667,7 @@ fn backup_restores_comparison_content_and_upgrades_workspaces_that_predate_it() 
     );
     rusqlite::Connection::open(file("workspace"))
         .unwrap()
-        .execute("DROP TABLE draft_reviews", [])
+        .execute_batch("DROP TABLE scene_assignments; DROP TABLE draft_reviews")
         .unwrap();
     let mut legacy = recover("legacy");
     assert_eq!(

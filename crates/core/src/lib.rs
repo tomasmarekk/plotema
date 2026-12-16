@@ -3,6 +3,7 @@ mod access;
 mod alternates;
 mod asset_links;
 mod assets;
+mod assignments;
 pub mod backup;
 mod bible;
 mod bookmarks;
@@ -271,6 +272,7 @@ impl Store {
             | "viewSave"
             | "viewDelete"
             | "targetSave"
+            | "assignScenes"
             | "targetDelete"
             | "castViewSave"
             | "castViewDelete"
@@ -425,6 +427,7 @@ impl Store {
                 self.views(action, payload, caller)
             }
             "writingStats" => self.writing_stats(payload),
+            "sceneAssignments" | "assignScenes" => self.assignments(action, payload, caller),
             "collectionPreview" => self.collection_preview(payload),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),

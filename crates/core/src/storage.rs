@@ -71,6 +71,7 @@ impl Store {
         crate::runtime::responses::tests::init(&db)?;
         crate::sides::init(&db)?;
         crate::draft::init(&db)?;
+        crate::assignments::init(&db)?;
         crate::project_templates::library::init(&db)?;
         recording::init(&db)?;
         access::init(&db)?;

@@ -666,7 +666,10 @@ fn exporting_previewing_and_applying_require_editor_access_to_the_active_project
     let data = returned(&export(&mut db), true, |xml| {
         xml.replace("One ticket.", "Two tickets.")
     });
+    let annotated = annotations(&export(&mut db), COMMENTS, EXTENDED);
     let commands = [
+        ("wordNotesPreview", notes(&annotated, 1)),
+        ("wordNotesImport", choose(&annotated, 1, &[7], &[])),
         ("wordExport", request(1, 1, 3)),
         ("wordPreview", selection(&data, 1, &[], &[])),
         ("wordApply", selection(&data, 1, &["ticket"], &[])),
@@ -720,4 +723,298 @@ fn exporting_previewing_and_applying_require_editor_access_to_the_active_project
             "forbidden"
         );
     }
+}
+
+// Add Office parts without changing the project's original review marks.
+fn part(data: &Value, name: &str, xml: &str) -> Value {
+    let mut file = STANDARD.decode(data.as_str().unwrap()).unwrap();
+    let mut end = file.split_off(file.len() - 22);
+    let at = u32_at(&end, 16);
+    let mut dir = file.split_off(at);
+    let mut h = vec![0; 30];
+    h[..4].copy_from_slice(b"PK\x03\x04");
+    h[4] = 20;
+    h[14..18].copy_from_slice(&crc32fast::hash(xml.as_bytes()).to_le_bytes());
+    for pos in [18, 22] {
+        h[pos..pos + 4].copy_from_slice(&(xml.len() as u32).to_le_bytes())
+    }
+    h[26..28].copy_from_slice(&(name.len() as u16).to_le_bytes());
+    dir.extend(b"PK\x01\x02\x14\x00");
+    dir.extend(&h[4..]);
+    dir.extend([0; 10]);
+    dir.extend((at as u32).to_le_bytes());
+    dir.extend(name.as_bytes());
+    file.extend(h);
+    file.extend(name.as_bytes());
+    file.extend(xml.as_bytes());
+    let count = (u16_at(&end, 10) + 1) as u16;
+    end[8..10].copy_from_slice(&count.to_le_bytes());
+    end[10..12].copy_from_slice(&count.to_le_bytes());
+    end[12..16].copy_from_slice(&(dir.len() as u32).to_le_bytes());
+    end[16..20].copy_from_slice(&(file.len() as u32).to_le_bytes());
+    file.extend(dir);
+    file.extend(end);
+    json!(STANDARD.encode(file))
+}
+
+const COMMENTS: &str = r#"<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">
+    <w:comment w:id="7" w:author="Jo">
+        <w:p w14:paraId="11111111"><w:r><w:annotationRef/></w:r><w:r><w:t>Can we pause?</w:t></w:r></w:p>
+        <w:p w14:paraId="AABBCCDD"><w:r><w:t>Before the gate.</w:t></w:r></w:p>
+    </w:comment>
+    <w:comment w:id="8" w:author="Kit"><w:p w14:paraId="00000002"><w:r><w:t>Yes.</w:t></w:r></w:p></w:comment>
+    <w:comment w:id="9" w:author="Guest"><w:p w14:paraId="00000003"><w:r><w:t>Check timing.</w:t></w:r></w:p></w:comment>
+    </w:comments>"#;
+const EXTENDED: &str = r#"<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">
+    <w15:commentEx w15:paraId="00000002" w15:paraIdParent="aabbccdd"/>
+    <w15:commentEx w15:paraId="AABBCCDD"/>
+    <w15:commentEx w15:paraId="00000003" w15:done="1"/>
+    </w15:commentsEx>"#;
+
+fn annotations(file: &Value, comments: &str, ext: &str) -> Value {
+    let marked = returned(file, true, |xml| {
+        let xml = xml.replace(
+            "One ticket.",
+            r#"One </w:t></w:r>
+        <w:commentRangeStart w:id="7"/><w:commentRangeStart w:id="8"/>
+        <w:r><w:t>tick</w:t></w:r><w:r><w:t>et</w:t></w:r>
+        <w:commentRangeEnd w:id="7"/><w:r><w:commentReference w:id="7"/></w:r>
+        <w:commentRangeEnd w:id="8"/><w:r><w:commentReference w:id="8"/></w:r><w:r><w:t>."#,
+        );
+        xml.replace(
+            "A bell rings.",
+            r#"A bell rings.</w:t><w:commentReference w:id="9"/><w:t>"#,
+        )
+    });
+    let notes = part(&marked, "word/comments.xml", comments);
+    part(&notes, "word/commentsExtended.xml", ext)
+}
+
+fn notes(file: &Value, revision: i64) -> Value {
+    json!({"id":"p","revision":revision,"data":file})
+}
+fn choose(file: &Value, revision: i64, selection: &[usize], confirm: &[usize]) -> Value {
+    json!({"id":"p","revision":revision,"data":file,"author":"Importer","commentIds":selection,"confirmIds":confirm})
+}
+
+#[test]
+fn import_selected_word_discussions_as_the_editor_and_keep_approvals_and_history() {
+    let (mut db, saved) = setup();
+    let clean = export(&mut db);
+    let file = annotations(&clean, COMMENTS, EXTENDED);
+    let report = db.call("wordNotesPreview", notes(&file, 1)).unwrap();
+    assert_eq!(report.as_array().unwrap().len(), 2);
+    assert_eq!(report[0]["state"], "ready");
+    assert_eq!(report[0]["quote"], "ticket");
+    assert_eq!(report[0]["selection"], json!([4, 10]));
+    assert_eq!(report[0]["blockId"], "ticket");
+    assert_eq!(report[1]["state"], "check");
+    assert!(report[1]["selection"].is_null());
+    assert_eq!(report[1]["done"], true);
+    for bad in [
+        choose(&file, 1, &[7, 9], &[]),
+        choose(&file, 1, &[7, 8], &[]),
+        choose(&file, 1, &[7, 7], &[]),
+        choose(&file, 1, &[7], &[7]),
+    ] {
+        reject(&mut db, "wordNotesImport", bad, "invalid");
+    }
+    assert_eq!(
+        db.call("reviewList", json!({"id":"p"})).unwrap()["version"],
+        0
+    );
+    let user = Account {
+        role: Role::Editor,
+        username: "sam".into(),
+        display_name: "Sam Reeves".into(),
+    };
+    let selected = choose(&file, 1, &[7], &[]);
+    let result = db
+        .workspace_call(Some(&user), "wordNotesImport", selected.clone())
+        .unwrap();
+    assert_eq!(result, json!({"threads":[[7,1]]}));
+    assert_eq!(db.call("wordNotesImport", selected).unwrap(), result);
+    let after = db.call("wordNotesPreview", notes(&file, 1)).unwrap();
+    assert_eq!(after[0]["threadId"], 1);
+    assert_eq!(after[0]["state"], "imported");
+    assert_eq!(after[1]["state"], "check");
+    db.call("wordNotesImport", choose(&file, 1, &[9], &[9]))
+        .unwrap();
+    let threads = db.call("reviewList", json!({"id":"p"})).unwrap();
+    assert_eq!(threads["version"], 4);
+    let closed = &threads["threads"][0];
+    assert_eq!(closed["resolved"], true);
+    assert_eq!(closed["events"][1]["action"], "resolve");
+    let thread = &threads["threads"][1];
+    assert_eq!(thread["anchor"]["start"], 4);
+    assert_eq!(thread["anchor"]["end"], 10);
+    assert_eq!(
+        thread["events"][0]["body"],
+        "Can we pause?\nBefore the gate."
+    );
+    assert_eq!(thread["events"][0]["wordAuthor"], "Jo");
+    assert_eq!(thread["events"][1]["wordAuthor"], "Kit");
+    assert_eq!(thread["events"][1]["action"], "reply");
+    for event in thread["events"].as_array().unwrap() {
+        assert_eq!(event["author"], "Sam Reeves");
+        assert_eq!(event["authorId"], "sam");
+    }
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), saved);
+    assert_eq!(
+        db.call("history", json!({"id":"p"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(export(&mut db), clean);
+}
+
+#[test]
+fn preserve_only_unique_quotes_on_moved_and_edited_paragraphs() {
+    for (text, state) in [
+        ("🌅\r\nNext ticket now", "check"),
+        ("One ticket per ticket", "changed"),
+        ("Check the fare", "changed"),
+    ] {
+        let (mut db, mut current) = setup();
+        let data = annotations(&export(&mut db), COMMENTS, EXTENDED);
+        let mut b = current["scenes"][0]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .pop()
+            .unwrap();
+        b["text"] = json!(text);
+        current["scenes"][1]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(b);
+        save(&mut db, current);
+        reject(
+            &mut db,
+            "wordNotesImport",
+            choose(&data, 1, &[7], &[]),
+            "conflict",
+        );
+        let preview = db.call("wordNotesPreview", notes(&data, 2)).unwrap();
+        assert_eq!(preview[0]["sceneId"], "exit");
+        assert_eq!(preview[0]["state"], state);
+        reject(
+            &mut db,
+            "wordNotesImport",
+            choose(&data, 2, &[7], &[]),
+            "invalid",
+        );
+        let request = choose(&data, 2, &[7], &[7]);
+        if state == "check" {
+            assert_eq!(preview[0]["selection"], json!([9, 15]));
+            db.call("wordNotesImport", request).unwrap();
+            let list = db.call("reviewList", json!({"id":"p"})).unwrap();
+            assert_eq!(list["threads"][0]["anchor"]["start"], 9);
+        } else {
+            reject(&mut db, "wordNotesImport", request, "invalid")
+        }
+    }
+}
+
+#[test]
+fn invalid_metadata_cannot_import_partial_threads_or_block_ordinary_wording() {
+    let (mut db, _) = setup();
+    let file = export(&mut db);
+    for data in [
+        annotations(&file, &format!("<!DOCTYPE x>{COMMENTS}"), EXTENDED),
+        annotations(
+            &file,
+            &COMMENTS.replace("w:id=\"8\"", "w:id=\"7\""),
+            EXTENDED,
+        ),
+        annotations(&file, COMMENTS, &EXTENDED.replace("aabbccdd", "00000002")),
+        annotations(&file, COMMENTS, &EXTENDED.replace("aabbccdd", "ffffffff")),
+    ] {
+        assert_eq!(preview(&mut db, &data, 1)["comments"], true);
+        reject(&mut db, "wordNotesPreview", notes(&data, 1), "invalid");
+        reject(
+            &mut db,
+            "wordNotesImport",
+            choose(&data, 1, &[7], &[]),
+            "invalid",
+        );
+    }
+    let hidden = annotations(
+        &file,
+        &COMMENTS.replace("<w:t>Yes.", "<w:rPr><w:vanish/></w:rPr><w:t>Yes."),
+        EXTENDED,
+    );
+    let bad = returned(&annotations(&file, COMMENTS, EXTENDED), true, |xml| {
+        xml.replace("<w:commentRangeEnd w:id=\"7\"/>", "")
+    });
+    for (data, state) in [(hidden, "unsupported"), (bad, "unlinked")] {
+        let report = db.call("wordNotesPreview", notes(&data, 1)).unwrap();
+        assert_eq!(report[0]["state"], state);
+        reject(
+            &mut db,
+            "wordNotesImport",
+            choose(&data, 1, &[9, 7], &[9]),
+            "invalid",
+        );
+    }
+    assert_eq!(
+        db.call("reviewList", json!({"id":"p"})).unwrap()["version"],
+        0
+    );
+}
+#[test]
+fn same_words_on_another_line_never_receive_an_unlinked_note() {
+    let (mut db, mut current) = setup();
+    let file = annotations(&export(&mut db), COMMENTS, EXTENDED);
+    let broken = returned(&file, false, |xml| {
+        xml.replace(
+        "A bell rings.",
+        r#"A bell rings.</w:t></w:r><w:del><w:r><w:commentReference w:id="7"/></w:r></w:del><w:r><w:t>"#)
+    });
+    assert_eq!(
+        db.call("wordNotesPreview", notes(&broken, 1)).unwrap()[0]["state"],
+        "unlinked"
+    );
+    let blocks = current["scenes"][0]["blocks"].as_array_mut().unwrap();
+    blocks.pop();
+    blocks[0]["text"] = json!("One ticket.");
+    save(&mut db, current);
+    let report = db.call("wordNotesPreview", notes(&file, 2)).unwrap();
+    assert_eq!(report[0]["state"], "unlinked");
+    assert_eq!(report[1]["returned"], "A bell rings.");
+    reject(
+        &mut db,
+        "wordNotesImport",
+        choose(&file, 2, &[7], &[7]),
+        "invalid",
+    );
+}
+
+#[test]
+fn renumbered_word_marks_reuse_the_original_receipt_after_a_local_reply() {
+    let (mut db, _) = setup();
+    let base = export(&mut db);
+    let data = annotations(&base, COMMENTS, EXTENDED);
+    db.call("wordNotesImport", choose(&data, 1, &[7], &[]))
+        .unwrap();
+    db.call("reviewReply",json!({"id":"p","threadId":1,"body":"At the gate.","requestId":"c013f435-580a-4950-b470-1cd4384c631e","author":"Editor"})).unwrap();
+    let updated = annotations(
+        &base,
+        &COMMENTS.replace("w:id=\"7\"", "w:id=\"43\""),
+        EXTENDED,
+    );
+    let renumbered = returned(&updated, true, |xml| {
+        xml.replace("w:id=\"7\"", "w:id=\"43\"")
+    });
+    assert_eq!(
+        db.call("wordNotesPreview", notes(&renumbered, 1)).unwrap()[0]["threadId"],
+        1
+    );
+    db.call("wordNotesImport", choose(&renumbered, 1, &[43], &[]))
+        .unwrap();
+    let list = db.call("reviewList", json!({"id":"p"})).unwrap();
+    assert_eq!(list["version"], 3);
+    assert_eq!(list["threads"][0]["events"][2]["body"], "At the gate.");
 }

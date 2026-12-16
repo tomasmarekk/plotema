@@ -473,6 +473,8 @@ impl Store {
             | "wordExport"
             | "wordPreview"
             | "wordApply"
+            | "wordNotesPreview"
+            | "wordNotesImport"
             | "workbookExport"
             | "castSheetExport"
             | "castSheetPreview"
@@ -626,8 +628,8 @@ impl Store {
             "templateExtract" | "atlasHandoff" if access != Access::Reviewer => {}
             "referenceRead" | "referenceVersions" if access != Access::Reviewer => {}
             "responseBuild" | "responseRehearse" if access != Access::Reviewer => {}
-            "wordExport" | "wordPreview" | "wordApply" | "workbookExport" | "workbookPreview"
-            | "workbookApply"
+            "wordExport" | "wordPreview" | "wordApply" | "wordNotesPreview" | "wordNotesImport"
+            | "workbookExport" | "workbookPreview" | "workbookApply"
                 if access != Access::Reviewer => {}
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             "gridPastePreview" | "gridPasteApply" if access != Access::Reviewer => {}

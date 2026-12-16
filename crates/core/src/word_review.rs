@@ -1,6 +1,9 @@
 //! Word is an offline wording review. Scene structure, formatting and role
 //! assignments remain authoritative in the workspace.
+mod comments;
+mod notes;
 mod read;
+pub(crate) use notes::Note;
 mod write;
 
 use crate::{
@@ -129,7 +132,7 @@ struct Change {
     recheck: bool,
 }
 
-fn preview(base: &Project, head: &Project, incoming: read::Returned) -> Result<Preview> {
+fn preview(base: &Project, head: &Project, incoming: &read::Returned) -> Result<Preview> {
     let (revision, start, end) = source(&incoming.revision)?;
     let scenes = base
         .scenes
@@ -168,7 +171,7 @@ fn preview(base: &Project, head: &Project, incoming: read::Returned) -> Result<P
             .sum::<usize>();
     let mut next = 0;
     let mut returns = HashMap::new();
-    for line in incoming.lines {
+    for line in &incoming.lines {
         let &at = positions.get(line.mark.as_str()).ok_or(Invalid(BAD_COPY))?;
         if at < next {
             result.other += 1;
@@ -267,7 +270,7 @@ fn preview(base: &Project, head: &Project, incoming: read::Returned) -> Result<P
                 kind: b.kind,
                 speaker: b.speaker.clone(),
                 original,
-                proposed: line.map(|l| l.text),
+                proposed: line.map(|l| l.text.clone()),
                 state,
                 context,
                 tracked,
@@ -368,7 +371,7 @@ impl Store {
                     .map_err(|_| Invalid(BAD_COPY))?,
             )
         };
-        let report = preview(historical.as_ref().unwrap_or(&head), &head, incoming)?;
+        let report = preview(historical.as_ref().unwrap_or(&head), &head, &incoming)?;
         // Apply accepts only documents which can also be previewed safely.
         serde_json::to_writer(crate::Budget(PREVIEW_LIMIT), &report)
             .map_err(|_| Invalid(BAD_COPY))?;

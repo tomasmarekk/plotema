@@ -242,6 +242,8 @@ struct Event {
     body: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     previous_anchor: Option<Anchor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    word_author: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -619,21 +621,155 @@ impl Store {
             author_id,
             body,
             previous_anchor,
-            created_at: tx.query_row(
-                "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)",
-                [],
-                |r| r.get(0),
-            )?,
+            word_author: None,
+            created_at: event_time(tx)?,
         };
-        current.version += 1;
+        current.append(
+            tx,
+            &id,
+            &mut thread,
+            old_bytes,
+            Receipt {
+                request_id: &request_id,
+                digest: &digest,
+            },
+            event,
+        )?;
+        Ok(response)
+    }
+
+    pub(crate) fn word_receipt(&self, id: &str, key: &str) -> Result<Option<i64>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT thread_id FROM review_events WHERE project_id=?1 AND request_id=?2",
+                params![id, key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn import_word_threads(
+        &self,
+        project: &Project,
+        rows: &[&crate::word_review::Note],
+        caller: Caller<'_>,
+        author: Option<String>,
+    ) -> Result<Value> {
+        let (mut author, author_id) = match caller {
+            Caller::Managed(user) | Caller::Named(user) => {
+                (user.display_name.clone(), Some(user.username.clone()))
+            }
+            _ => (author.unwrap_or_default(), None),
+        };
+        label(&mut author, true)?;
+        let tx = &self.0;
+        let id = &project.id;
+        let mut current = state(tx, id)?;
+        let created_at = event_time(tx)?;
+        let mut imported = Vec::new();
+        for row in rows {
+            if let Some(thread_id) = row.thread_id {
+                imported.push((row.id, thread_id));
+                continue;
+            }
+            let anchor = AnchorInput {
+                revision: project.revision,
+                kind: Kind::Block,
+                target_id: row.block_id.clone(),
+                scene_id: row.scene_id.clone(),
+                start: row.selection.map(|s| s.0),
+                end: row.selection.map(|s| s.1),
+            }
+            .resolve(project, false)?;
+            current.threads += 1;
+            let mut thread = Thread {
+                id: current.threads,
+                version: 0,
+                anchor,
+                priority: Priority::Normal,
+                assignee: String::new(),
+                resolved: false,
+                suggestion: None,
+            };
+            let mut bytes = 0;
+            let messages = row
+                .messages
+                .iter()
+                .map(Some)
+                .chain(row.done.then_some(None));
+            for (i, message) in messages.enumerate() {
+                let action = if i == 0 {
+                    "create"
+                } else if message.is_some() {
+                    "reply"
+                } else {
+                    thread.resolved = true;
+                    "resolve"
+                };
+                let event = Event {
+                    action,
+                    author: author.clone(),
+                    author_id: author_id.clone(),
+                    created_at,
+                    body: message.map(|m| m.text.clone()).unwrap_or_default(),
+                    previous_anchor: None,
+                    word_author: message.map(|m| m.author.clone()),
+                };
+                let key = if i == 0 {
+                    row.key.clone()
+                } else {
+                    format!("{}:{i}", row.key)
+                };
+                let digest = Sha256::digest(key.as_bytes());
+                bytes = current.append(
+                    tx,
+                    id,
+                    &mut thread,
+                    bytes,
+                    Receipt {
+                        request_id: &key,
+                        digest: &digest,
+                    },
+                    event,
+                )?;
+            }
+            imported.push((row.id, thread.id));
+        }
+        Ok(json!({"threads": imported}))
+    }
+}
+
+fn event_time(tx: &Connection) -> Result<i64> {
+    Ok(tx.query_row(
+        "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)",
+        [],
+        |r| r.get(0),
+    )?)
+}
+struct Receipt<'a> {
+    request_id: &'a str,
+    digest: &'a [u8],
+}
+
+impl State {
+    fn append(
+        &mut self,
+        tx: &Connection,
+        id: &str,
+        thread: &mut Thread,
+        old_bytes: i64,
+        receipt: Receipt<'_>,
+        event: Event,
+    ) -> Result<i64> {
+        let Receipt { request_id, digest } = receipt;
+        self.version += 1;
         thread.version += 1;
-        let header = serde_json::to_string(&thread).map_err(|_| CorruptReview)?;
+        let header = serde_json::to_string(thread).map_err(|_| CorruptReview)?;
         let event = serde_json::to_string(&event).map_err(|_| CorruptReview)?;
-        current.bytes += (header.len() + event.len()) as i64 - old_bytes;
-        if current.threads > MAX_THREADS
-            || current.version > MAX_EVENTS
-            || current.bytes > MAX_BYTES
-        {
+        let header_bytes = header.len() as i64;
+        self.bytes += header_bytes + event.len() as i64 - old_bytes;
+        if self.threads > MAX_THREADS || self.version > MAX_EVENTS || self.bytes > MAX_BYTES {
             return Err(Invalid("Project review limit reached"));
         }
 
@@ -648,29 +784,22 @@ impl Store {
                 id,
                 thread.id,
                 thread.anchor.input.revision,
-                current.version,
+                self.version,
                 header
             ],
         )?;
         tx.execute(
             "INSERT INTO review_events(project_id, version, thread_id, request_id, digest, event)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                id,
-                current.version,
-                thread.id,
-                request_id,
-                &digest[..],
-                event
-            ],
+            params![id, self.version, thread.id, request_id, digest, event],
         )?;
         tx.execute(
             "INSERT INTO review_state(project_id, version, threads, bytes) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(project_id) DO UPDATE SET
                version = excluded.version, threads = excluded.threads, bytes = excluded.bytes",
-            params![id, current.version, current.threads, current.bytes],
+            params![id, self.version, self.threads, self.bytes],
         )?;
-        Ok(response)
+        Ok(header_bytes)
     }
 }
 

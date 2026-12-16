@@ -175,6 +175,8 @@
 !crates/core/src/timing.rs
 !crates/core/src/views.rs
 !crates/core/src/word_review.rs
+!crates/core/src/word_review/comments.rs
+!crates/core/src/word_review/notes.rs
 !crates/core/src/word_review/read.rs
 !crates/core/src/word_review/write.rs
 !crates/core/src/workload.rs

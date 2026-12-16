@@ -6,13 +6,13 @@ use crate::office_reader::{PACKAGE, XML, parts};
 use crate::{Error::Invalid, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use roxmltree::{Document, Node, ParsingOptions};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const BAD_ZIP: &str = "Invalid or unsupported Word package";
 const BAD_XML: &str = "Invalid or unsupported Word document";
 const BAD_MARK: &str = "Missing or ambiguous review bookmarks";
-const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const STRICT: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+pub(super) const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+pub(super) const STRICT: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 
 #[derive(Debug, Default)]
 pub(super) struct Returned {
@@ -20,6 +20,7 @@ pub(super) struct Returned {
     pub(super) lines: Vec<Line>,
     pub(super) unlinked: usize,
     pub(super) comments: bool,
+    pub(super) counts: HashMap<u32, usize>,
 }
 
 #[derive(Debug, Default)]
@@ -28,13 +29,32 @@ pub(super) struct Line {
     pub(super) text: String,
     pub(super) tracked: bool,
     pub(super) unsupported: bool,
+    pub(super) markers: Vec<(u32, Marker, usize)>,
 }
 
-pub(super) fn document(data: &str) -> Result<Returned> {
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(super) enum Marker {
+    Start,
+    End,
+    Reference,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Content {
+    Wording,
+    Anchors,
+    Comment,
+}
+
+pub(super) fn archive(data: &str) -> Result<Vec<u8>> {
     if data.len() > PACKAGE.div_ceil(3) * 4 {
         return Err(Invalid(BAD_ZIP));
     }
-    let archive = STANDARD.decode(data).map_err(|_| Invalid(BAD_ZIP))?;
+    STANDARD.decode(data).map_err(|_| Invalid(BAD_ZIP))
+}
+
+pub(super) fn document(data: &str) -> Result<Returned> {
+    let archive = archive(data)?;
     let (xml, comments) = package(&archive)?;
     drop(archive);
     let text = std::str::from_utf8(&xml).map_err(|_| Invalid(BAD_XML))?;
@@ -54,7 +74,7 @@ fn package(archive: &[u8]) -> Result<(Vec<u8>, bool)> {
     Ok((xml, comments))
 }
 
-fn body(xml: &str, comments: bool) -> Result<Returned> {
+pub(super) fn parse_xml(xml: &str) -> Result<Document<'_>> {
     // Limit expensive attribute handling as well as the size of the DOM.
     // Attribute values cannot contain an unescaped '<'.
     if xml.len() > XML || xml.as_bytes().iter().filter(|&&b| b == b'=').count() > 1_000_000 {
@@ -67,7 +87,7 @@ fn body(xml: &str, comments: bool) -> Result<Returned> {
             return Err(Invalid(BAD_XML));
         }
     }
-    let doc = Document::parse_with_options(
+    Document::parse_with_options(
         xml,
         ParsingOptions {
             allow_dtd: false,
@@ -75,7 +95,15 @@ fn body(xml: &str, comments: bool) -> Result<Returned> {
             ..Default::default()
         },
     )
-    .map_err(|_| Invalid(BAD_XML))?;
+    .map_err(|_| Invalid(BAD_XML))
+}
+
+fn body(xml: &str, comments: bool) -> Result<Returned> {
+    parse_body(xml, comments, Content::Wording)
+}
+
+pub(super) fn parse_body(xml: &str, comments: bool, content: Content) -> Result<Returned> {
+    let doc = parse_xml(xml)?;
     let root = doc.root_element();
     let ns = root.tag_name().namespace().ok_or(Invalid(BAD_XML))?;
     if !matches!(ns, WORD | STRICT) || !root.has_tag_name((ns, "document")) {
@@ -97,7 +125,19 @@ fn body(xml: &str, comments: bool) -> Result<Returned> {
         .filter(|n| n.tag_name().namespace() == Some(ns))
     {
         match n.tag_name().name() {
-            "commentReference" | "commentRangeStart" | "commentRangeEnd" => result.comments = true,
+            "commentReference" | "commentRangeStart" | "commentRangeEnd" => {
+                result.comments = true;
+                // Count even hidden, deleted and unbookmarked markers. They
+                // must not turn a broken range into a valid point comment.
+                if content == Content::Anchors {
+                    let id = note_id(n, ns)?;
+                    let count = result.counts.entry(id).or_default();
+                    *count += 1;
+                    if *count > 64 || result.counts.len() > 10_000 {
+                        return Err(Invalid(BAD_XML));
+                    }
+                }
+            }
             "bookmarkStart" => {
                 let name = n.attribute((ns, "name")).unwrap_or_default();
                 if !name.starts_with("PlB")
@@ -121,6 +161,7 @@ fn body(xml: &str, comments: bool) -> Result<Returned> {
     }
     let mut scan = Scan {
         ns,
+        content,
         ids,
         fields: 0,
         broken: false,
@@ -176,7 +217,14 @@ fn body(xml: &str, comments: bool) -> Result<Returned> {
     Ok(result)
 }
 
+pub(super) fn note_id(n: Node, ns: &str) -> Result<u32> {
+    n.attribute((ns, "id"))
+        .and_then(|v| v.parse().ok())
+        .ok_or(Invalid(BAD_XML))
+}
+
 struct Scan<'a> {
+    content: Content,
     ns: &'a str,
     ids: HashSet<&'a str>,
     fields: usize,
@@ -241,7 +289,7 @@ impl Scan<'_> {
             }
         }
         line.unsupported |= !open.is_empty();
-        visible(p, ns, &mut line, 0)?;
+        visible(p, ns, &mut line, 0, self.content)?;
         Ok((line, marks))
     }
 }
@@ -258,7 +306,13 @@ fn hidden(run: Node, ns: &str) -> bool {
         })
 }
 
-fn visible(parent: Node, ns: &str, line: &mut Line, depth: usize) -> Result<()> {
+pub(super) fn visible(
+    parent: Node,
+    ns: &str,
+    line: &mut Line,
+    depth: usize,
+    content: Content,
+) -> Result<()> {
     if depth > 64 {
         return Err(Invalid(BAD_XML));
     }
@@ -273,20 +327,30 @@ fn visible(parent: Node, ns: &str, line: &mut Line, depth: usize) -> Result<()> 
             | "proofErr"
             | "bookmarkStart"
             | "bookmarkEnd"
-            | "commentRangeStart"
-            | "commentRangeEnd"
-            | "commentReference"
             | "permStart"
             | "permEnd"
             | "lastRenderedPageBreak"
             | "del"
             | "delText" => {}
+            "commentRangeStart" | "commentRangeEnd" | "commentReference" => match content {
+                Content::Wording => {}
+                Content::Comment => line.unsupported = true,
+                Content::Anchors => {
+                    let kind = match n.tag_name().name() {
+                        "commentRangeStart" => Marker::Start,
+                        "commentRangeEnd" => Marker::End,
+                        _ => Marker::Reference,
+                    };
+                    line.markers.push((note_id(n, ns)?, kind, line.text.len()));
+                }
+            },
+            "annotationRef" if content == Content::Comment => {}
             "r" if hidden(n, ns) => line.unsupported = true,
-            "r" | "ins" | "hyperlink" | "smartTag" => visible(n, ns, line, depth + 1)?,
+            "r" | "ins" | "hyperlink" | "smartTag" => visible(n, ns, line, depth + 1, content)?,
             "moveFrom" => line.unsupported = true,
             "moveTo" => {
                 line.unsupported = true;
-                visible(n, ns, line, depth + 1)?;
+                visible(n, ns, line, depth + 1, content)?;
             }
             "t" if parent.has_tag_name((ns, "r")) => {
                 for part in n.children() {

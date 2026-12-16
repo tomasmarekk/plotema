@@ -272,6 +272,7 @@ impl Store {
             | "alternateDelete"
             | "alternateApply"
             | "wordApply"
+            | "wordNotesImport"
             | "workbookApply"
             | "castSheetApply"
             | "gridPasteApply"
@@ -344,6 +345,7 @@ impl Store {
             action if alternates::handles(action) => self.alternates(action, payload, caller),
             action if cuts::handles(action) => self.cuts(action, payload, caller),
             "wordExport" | "wordPreview" | "wordApply" => self.word_review(action, payload, caller),
+            "wordNotesPreview" | "wordNotesImport" => self.word_notes(action, payload, caller),
             "workbookExport" | "workbookPreview" | "workbookApply" => {
                 self.review_workbook(action, payload, caller)
             }

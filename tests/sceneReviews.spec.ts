@@ -190,3 +190,177 @@ test("review list keeps search and paging usable at 320 pixels and opens the sel
   await expect(page.locator(".scene-title")).toHaveText("Room 53")
   await expect(page.locator(".manuscript .slug")).toBeFocused()
 })
+
+const inbox = (page: Page) => page.locator(".ib-dialog")
+const mode = (page: Page, name = "Reviews") => inbox(page).getByRole("radio", { name, exact: true })
+const editorial = async (page: Page) => {
+  await mode(page).click()
+  await expect(mode(page)).toHaveAttribute("aria-checked", "true")
+}
+async function requestReview(
+  page: Page,
+  p: Project,
+  idx: number,
+  comment: string,
+  reviewer = "@kit",
+  version = 0,
+) {
+  return api<Project>(page, "sceneReviewApply", {
+    id: p.id,
+    revision: p.revision,
+    sceneId: p.scenes[idx].id,
+    version,
+    action: "submit",
+    note: comment,
+    reviewer,
+  })
+}
+
+test("review inbox opens the selected episode and returns to its filters after a decision", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  test.setTimeout(60000)
+  await signIn(page, "editor")
+  const template = makeProject("Crossings", "Platform")
+  template.scenes.push(makeScene("The signal"))
+  template.scenes[1].blocks = [makeBlock("action", "The fog clears.")]
+  for (const id of ["morning", "evening"]) {
+    const script = await api<Project>(page, "save", { project: { ...template, id } })
+    await requestReview(page, script, 1, "Check the light at " + id + ".")
+  }
+  const peer = await browser.newPage({ viewport: { width: 1320, height: 840 } })
+  try {
+    await signIn(peer, "admin")
+    await button(peer, "Writing inbox").click()
+    const ui = inbox(peer)
+    await expect(ui.locator(".ib-empty")).toBeVisible()
+    await editorial(peer)
+    const rows = ui.locator(".ib-entry")
+    await expect(rows).toHaveCount(2)
+    await ui.getByRole("combobox", { name: "People" }).click()
+    await peer.getByRole("option", { name: /Me as reviewer/ }).click()
+    const field = ui.locator(".world-search input")
+    await field.fill("light")
+    await ui.locator(".ib-filters button").filter({ hasText: "Awaiting review" }).click()
+    await expect(rows).toHaveCount(2)
+    await rows.filter({ hasText: "Crossings · morning" }).click()
+    await expect(ui.locator(".ib-comment")).toContainText("Check the light at morning.")
+    await mode(peer, "Assignments").click()
+    await expect(ui.locator(".ib-empty")).toBeVisible()
+    await editorial(peer)
+    await expect(field).toHaveValue("light")
+    await expect(ui.locator(".ib-comment")).toContainText("at morning.")
+    await button(ui, "Open review").click()
+    await expect(desk(peer).locator(".sro-top h3")).toHaveText("The signal")
+    await expect(desk(peer).locator(".sro-script")).toContainText("The fog clears.")
+    await note(peer).fill("Start with the lamp.")
+    await button(desk(peer), "Back to inbox").click()
+    const discard = peer.getByRole("dialog").last()
+    await expect(discard).toContainText("Discard the unsent")
+    await button(discard, "Cancel").click()
+    await expect(note(peer)).toHaveValue("Start with the lamp.")
+    await button(desk(peer), "Request changes").click()
+    await expect(desk(peer).locator(".sro-status")).toContainText("Changes requested")
+    await button(desk(peer), "Back to inbox").click()
+    await expect(field).toHaveValue("light")
+    await expect(ui.getByRole("combobox", { name: "People" })).toHaveValue("Me as reviewer")
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText("evening")
+    await rows.first().click()
+    await button(ui, "Open review").click()
+    await expect(desk(peer).locator(".sro-trail")).toContainText("at evening.")
+    await approve(peer)
+    await expect(desk(peer).locator(".sro-status")).toContainText("Approved")
+    await button(page, "Writing inbox").click()
+    await editorial(page)
+    const writer = inbox(page)
+    await expect(writer.locator(".ib-entry")).toHaveCount(1)
+    await expect(writer.locator(".ib-comment")).toContainText("Start with the lamp.")
+    await expect(writer.locator(".ib-detail")).toContainText("Kit Allen")
+    await expect(writer.locator(".ib-detail")).toContainText("Alex Martin")
+    await writer.locator(".ib-filters button").filter({ hasText: "Approved" }).click()
+    await expect(writer.locator(".ib-entry")).toContainText("The signal")
+    await expect(writer.locator(".ib-status")).toContainText("Approved")
+    await writer.locator(".ib-filters button").filter({ hasText: "Changes requested" }).click()
+    await button(writer, "Open in script").click()
+    await expect(page.locator(".scene-title")).toHaveText("The signal")
+    await expect(page.locator(".manuscript .slug")).toBeFocused()
+    expect((await api<Project>(page, "get", { id: "morning" })).scenes[1].status).toBe("draft")
+    expect((await api<Project>(page, "get", { id: "evening" })).scenes[1].status).toBe("final")
+  } finally {
+    await peer.close()
+  }
+})
+
+test("a stale inbox cannot open a different submission or a new assignment", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = makeProject("Studio", "Playhouse")
+  const saved = await api<Project>(page, "save", { project: p })
+  const sent = await requestReview(page, saved, 0, "Try the piano.")
+  await button(page, "Writing inbox").click()
+  await editorial(page)
+  const ui = inbox(page)
+  await expect(ui.locator(".ib-comment")).toContainText("Try the piano.")
+  await api(page, "assignScenes", {
+    id: p.id,
+    revision: sent.revision,
+    edit: { scenes: [{ id: p.scenes[0].id, version: 0 }], writer: "Liz" },
+  })
+  await button(ui, "Open review").click()
+  await expect(ui.getByRole("alert")).toContainText("assignment changed")
+  await expect(ui.locator(".ib-detail")).toContainText("Liz")
+  sent.scenes[0].title = "The music room"
+  const revised = await api<Project>(page, "save", { project: sent })
+  await requestReview(page, revised, 0, "The second take.", "@kit", 1)
+  await button(ui, "Open review").click()
+  await expect(ui.locator(".ib-comment")).toContainText("The second take.")
+  await expect(ui.getByRole("alert")).toContainText("changed")
+  await expect(desk(page)).toHaveCount(0)
+  await button(ui, "Open review").click()
+  await expect(desk(page).locator(".sro-top h3")).toHaveText("The music room")
+  await expect(desk(page).locator(".sro-trail article")).toHaveCount(2)
+})
+
+test.describe("editorial handoff without project memberships", () => {
+  test.use({ managed: false })
+  test("a narrow inbox filters by note and returns to the same scene across workspaces", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    await expect(page.locator(".scene-title")).toBeVisible()
+    const p = makeProject("The tower", "Lift")
+    p.scenes.push(makeScene("Street level"))
+    const saved = await api<Project>(page, "save", { project: p })
+    await requestReview(page, saved, 1, "Listen to the traffic.", "Dana")
+    await button(page, "Projects").click()
+    await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
+    await button(page, "Writing inbox").click()
+    await page.setViewportSize({ width: 320, height: 710 })
+    await editorial(page)
+    const ui = inbox(page)
+    await expect(ui.locator(".ib-entry")).toHaveCount(1)
+    await button(ui, "Filter · Needs attention").click()
+    await page.getByRole("menuitem", { name: "Awaiting review · 1", exact: true }).click()
+    await expect(button(ui, "Filter · Awaiting review")).toBeVisible()
+    await ui.locator(".world-search label svg").click()
+    await expect(ui.locator(".world-search input")).toBeFocused()
+    await page.keyboard.type("traffic")
+    await ui.locator(".ib-entry").click()
+    await expect(ui.locator(".ib-comment")).toContainText("Listen to the traffic.")
+    await button(ui, "Open review").click()
+    const pane = desk(page)
+    await expect(pane.locator(".sro-top h3")).toHaveText("Street level")
+    await expect(pane.locator(".sro-top")).toBeVisible()
+    await button(pane, "Back to inbox").click()
+    await expect(ui.locator(".world-search input")).toHaveValue("traffic")
+    await ui.locator(".ib-entry").click()
+    await button(ui, "Open review").click()
+    await expect(pane.locator(".sro-top h3")).toHaveText("Street level")
+    await button(pane, "Open in script").click()
+    await expect(page.locator(".scene-title")).toHaveText("Street level")
+    await expect(page.locator(".manuscript .slug")).toBeFocused()
+  })
+})

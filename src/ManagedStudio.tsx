@@ -32,7 +32,7 @@ import { Workspace } from "./Workspace"
 import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
-type View = Opened & { instance: number; sceneId?: string }
+type View = Opened & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
 type Board = { view?: View; notice?: Key; recovery?: Project; comments?: string; wording?: string }
 
 export function ManagedStudio({ user, settings }: Props) {
@@ -48,8 +48,8 @@ export function ManagedStudio({ user, settings }: Props) {
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
   }, [recovery, comments, wording])
-  function enter(next: Opened, sceneId?: string) {
-    set({ view: { ...next, sceneId, instance: ++counter.current } })
+  function enter(next: Opened, sceneId?: string, origin?: View["origin"]) {
+    set({ view: { ...next, sceneId, origin, instance: ++counter.current } })
   }
   if (!view)
     return (
@@ -130,9 +130,14 @@ export function ManagedStudio({ user, settings }: Props) {
       initial={project}
       settings={settings}
       initialScene={view.sceneId}
-      open={(p, sceneId, granted) =>
+      initialReview={view.origin}
+      open={(p, sceneId, granted, origin) =>
         p
-          ? enter({ project: p, access: granted ?? (p.id === project.id ? access : "owner") }, sceneId)
+          ? enter(
+              { project: p, access: granted ?? (p.id === project.id ? access : "owner") },
+              sceneId,
+              origin,
+            )
           : set({})
       }
       managed={{ access, user, onAccess: check }}
@@ -157,7 +162,11 @@ function Projects({
   enter,
   notice,
   dismiss,
-}: Props & { enter: (next: Opened, sceneId?: string) => void; notice?: Key; dismiss: () => void }) {
+}: Props & {
+  enter: (next: Opened, sceneId?: string, origin?: View["origin"]) => void
+  notice?: Key
+  dismiss: () => void
+}) {
   const t = useT()
   const locale = useContext(Language)
   const grid = useGridLabels()

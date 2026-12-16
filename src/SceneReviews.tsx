@@ -43,6 +43,7 @@ import "./scene-reviews.css"
 type Props = {
   project: Project
   current: string
+  inbox?: () => void
   username?: string
   close: () => void
   guard: RefObject<((finish: () => void) => boolean) | null>
@@ -269,6 +270,7 @@ const staleError = { code: "conflict" }
 export default function SceneReviews({
   project,
   current,
+  inbox,
   username,
   close,
   guard,
@@ -297,7 +299,7 @@ export default function SceneReviews({
   const [busy, wait] = useState(false)
   const [discard, leave] = useState<() => void>()
   const [confirm, ask] = useState<"approve" | "load">()
-  const [detail, show] = useState(false)
+  const [detail, show] = useState(!!inbox)
   const [previous, compare] = useState<Project>()
   const [compareError, miss] = useState<unknown>()
   const [loading, fetching] = useState(false)
@@ -447,7 +449,13 @@ export default function SceneReviews({
         <Modal.Container size="lg" placement="center" scroll="inside" className="sro-shell">
           <Modal.Dialog className="sro-dialog" aria-label={t("sroTitle")}>
             <Modal.Header className="sro-head">
-              <ClipboardCheck size={18} />
+              {inbox ? (
+                <Icon label={t("rqBack")} disabled={busy} run={() => exit(inbox)}>
+                  <ArrowLeft />
+                </Icon>
+              ) : (
+                <ClipboardCheck size={18} />
+              )}
               <Modal.Heading>{t("sroTitle")}</Modal.Heading>
               <small className="ellipsis">
                 {project.title} · {t("revision")} {revision}

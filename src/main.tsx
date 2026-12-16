@@ -71,7 +71,14 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
   const [key, reset] = useState(0)
   const [recovery, showRecovery] = useState(false)
   const [initialScene, seedScene] = useState<string>()
-  const open = (p: Project | null, sceneId?: string) => {
+  const [initialReview, seedReview] = useState<import("./WritingInbox").ReviewOrigin>()
+  const open = (
+    p: Project | null,
+    sceneId?: string,
+    _granted?: import("./projectAccess").Access,
+    origin?: import("./WritingInbox").ReviewOrigin,
+  ) => {
+    seedReview(origin)
     seedScene(sceneId)
     load(p)
     reset((k) => k + 1)
@@ -85,6 +92,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         s.user?.username === auth?.user?.username &&
         s.user?.role === auth?.user?.role
       if (!sameUser) {
+        seedReview(undefined)
         seedScene(undefined)
         load(undefined)
       }
@@ -147,6 +155,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
             key={key}
             initial={initial}
             initialScene={initialScene}
+            initialReview={initialReview}
             open={open}
             settings={settings}
           />

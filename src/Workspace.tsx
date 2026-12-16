@@ -53,6 +53,7 @@ import { useScriptPath } from "./useScriptPath"
 import { fromScene, type ScriptPath } from "./scriptPathModel"
 import type { RecordingSeed } from "./recordingModel"
 import type { Access } from "./projectAccess"
+import type { ReviewOrigin } from "./WritingInbox"
 import type { TeamUser } from "./api"
 import { ClipboardCheck, ListChecks, UserRoundCog } from "lucide-react"
 import { ReviewContext } from "./ReviewMark"
@@ -215,6 +216,7 @@ type Dialog =
   | "wlTitle"
   | "sroTitle"
   | "ibTitle"
+  | { kind: "inboxReview" | "resumeInbox"; origin: ReviewOrigin }
   | "axTitle"
   | { kind: "assignments"; ids: string[] }
   | "wgtTitle"
@@ -268,7 +270,8 @@ type Props = {
   }
   initial: Project
   initialScene?: string
-  open: (p: Project | null, sceneId?: string, granted?: Access) => void
+  initialReview?: ReviewOrigin
+  open: (p: Project | null, sceneId?: string, granted?: Access, origin?: ReviewOrigin) => void
   settings: Omit<ComponentProps<typeof Settings>, "close">
 }
 const ProjectAccessDialog = lazy(() =>
@@ -295,7 +298,7 @@ function estimatedWords(block: { text: string }) {
   counts.set(block, value)
   return value
 }
-export function Workspace({ initial, initialScene, open, settings, managed }: Props) {
+export function Workspace({ initial, initialScene, initialReview, open, settings, managed }: Props) {
   const t = useT()
   const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
@@ -409,7 +412,9 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
   const [blockId, pick] = useState(opening.place?.blockId ?? "")
   const [lineMode, setMode] = useState(false)
   const [page, setPage] = useState<Page>("script"),
-    [dialog, setDialog] = useState<Dialog>()
+    [dialog, setDialog] = useState<Dialog | undefined>(
+      initialReview ? { kind: "inboxReview", origin: initialReview } : undefined,
+    )
   const [recent, remember] = useState<Recent[]>([])
   const [jumpTo, revealMatch] = useState<{ page: Page; hit: Jump; serial: number }>()
   useEffect(() => {
@@ -2765,9 +2770,14 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
           <ViewSetEditor settings={sets} close={close} page={page} />
         </Suspense>
       )}
-      {dialog === "sroTitle" && (
+      {(dialog === "sroTitle" || (typeof dialog === "object" && dialog.kind === "inboxReview")) && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <SceneReviews
+            inbox={
+              typeof dialog === "object"
+                ? () => setDialog({ kind: "resumeInbox", origin: dialog.origin })
+                : undefined
+            }
             project={project}
             current={scene.id}
             username={settings.user?.username}
@@ -2785,21 +2795,23 @@ export function Workspace({ initial, initialScene, open, settings, managed }: Pr
           />
         </Suspense>
       )}
-      {dialog === "ibTitle" && (
+      {(dialog === "ibTitle" || (typeof dialog === "object" && dialog.kind === "resumeInbox")) && (
         <WritingInbox
+          resume={typeof dialog === "object" ? dialog.origin : undefined}
           username={settings.user?.username}
           close={close}
           confirmLeave={(item) =>
             (item.id !== project.id || item.revision !== project.revision) && !!unsentText(reviews, t)
           }
-          open={(next, sceneId) => {
+          open={(next, sceneId, origin) => {
             if (next.project.id !== project.id || next.project.revision !== project.revision)
-              return open(next.project, sceneId, next.access)
+              return open(next.project, sceneId, next.access, origin)
             incomingFocus.current = { kind: "scene", sceneId, targetId: sceneId }
             if (width <= 990) review(false)
             pathEditor.end()
             readScenes(undefined)
             go(sceneId)
+            if (origin) setDialog({ kind: "inboxReview", origin })
           }}
         />
       )}

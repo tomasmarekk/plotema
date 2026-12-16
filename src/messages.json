@@ -11,6 +11,160 @@
     "ko": "한국어"
   },
   "ui": {
+    "rqTasks": {
+      "en": "Assignments",
+      "cs": "Úkoly",
+      "de": "Aufgaben",
+      "es": "Tareas",
+      "fr": "Tâches",
+      "pt-BR": "Tarefas",
+      "zh-CN": "任务",
+      "ja": "担当作業",
+      "ko": "작업"
+    },
+    "rqReviews": {
+      "en": "Reviews",
+      "cs": "Kontroly",
+      "de": "Prüfungen",
+      "es": "Revisiones",
+      "fr": "Révisions",
+      "pt-BR": "Revisões",
+      "zh-CN": "审核",
+      "ja": "レビュー",
+      "ko": "검토"
+    },
+    "rqPeople": {
+      "en": "People",
+      "cs": "Lidé",
+      "de": "Personen",
+      "es": "Personas",
+      "fr": "Personnes",
+      "pt-BR": "Pessoas",
+      "zh-CN": "人员",
+      "ja": "メンバー",
+      "ko": "참여자"
+    },
+    "rqAnyone": {
+      "en": "Everyone",
+      "cs": "Všichni",
+      "de": "Alle",
+      "es": "Todos",
+      "fr": "Tout le monde",
+      "pt-BR": "Todos",
+      "zh-CN": "所有人",
+      "ja": "全員",
+      "ko": "전체"
+    },
+    "rqMine": {
+      "en": "Involving me",
+      "cs": "Týká se mě",
+      "de": "Mit meiner Beteiligung",
+      "es": "En las que participo",
+      "fr": "Me concernant",
+      "pt-BR": "Com minha participação",
+      "zh-CN": "与我相关",
+      "ja": "自分が関わるもの",
+      "ko": "나와 관련된 항목"
+    },
+    "rqSubmissions": {
+      "en": "My submissions",
+      "cs": "Moje odeslané scény",
+      "de": "Meine Einreichungen",
+      "es": "Mis entregas",
+      "fr": "Mes envois",
+      "pt-BR": "Meus envios",
+      "zh-CN": "我的提交",
+      "ja": "自分が提出",
+      "ko": "내가 제출한 항목"
+    },
+    "rqRecipient": {
+      "en": "Me as reviewer",
+      "cs": "Jsem kontrolor",
+      "de": "Ich als Prüfer",
+      "es": "Soy revisor",
+      "fr": "Je suis réviseur",
+      "pt-BR": "Como revisor",
+      "zh-CN": "由我审核",
+      "ja": "自分がレビュアー",
+      "ko": "내가 검토자"
+    },
+    "rqNoReviewer": {
+      "en": "No reviewer",
+      "cs": "Bez kontrolora",
+      "de": "Ohne Prüfer",
+      "es": "Sin revisor",
+      "fr": "Sans réviseur",
+      "pt-BR": "Sem revisor",
+      "zh-CN": "未指定审核人",
+      "ja": "レビュアー未指定",
+      "ko": "검토자 없음"
+    },
+    "rqSubmittedBy": {
+      "en": "Submitted by",
+      "cs": "Odeslal(a)",
+      "de": "Eingereicht von",
+      "es": "Enviado por",
+      "fr": "Soumis par",
+      "pt-BR": "Enviado por",
+      "zh-CN": "提交人",
+      "ja": "提出者",
+      "ko": "제출자"
+    },
+    "rqSearch": {
+      "en": "Project, scene, person or note",
+      "cs": "Projekt, scéna, osoba nebo poznámka",
+      "de": "Projekt, Szene, Person oder Notiz",
+      "es": "Proyecto, escena, persona o nota",
+      "fr": "Projet, scène, personne ou note",
+      "pt-BR": "Projeto, cena, pessoa ou nota",
+      "zh-CN": "项目、场景、人员或备注",
+      "ja": "プロジェクト、シーン、メンバー、メモ",
+      "ko": "프로젝트, 장면, 참여자 또는 메모"
+    },
+    "rqOpen": {
+      "en": "Open review",
+      "cs": "Otevřít kontrolu",
+      "de": "Prüfung öffnen",
+      "es": "Abrir revisión",
+      "fr": "Ouvrir la révision",
+      "pt-BR": "Abrir revisão",
+      "zh-CN": "打开审核",
+      "ja": "レビューを開く",
+      "ko": "검토 열기"
+    },
+    "rqBack": {
+      "en": "Back to inbox",
+      "cs": "Zpět do přehledu",
+      "de": "Zurück zum Posteingang",
+      "es": "Volver a la bandeja",
+      "fr": "Retour à la boîte de réception",
+      "pt-BR": "Voltar à caixa de entrada",
+      "zh-CN": "返回收件箱",
+      "ja": "受信トレイに戻る",
+      "ko": "받은 편지함으로 돌아가기"
+    },
+    "rqEmpty": {
+      "en": "Submit a scene in Scene reviews to see it here.",
+      "cs": "Odešlete scénu v nástroji Kontroly scén a zobrazí se zde.",
+      "de": "Hier erscheinen Szenen, die zur Prüfung eingereicht wurden.",
+      "es": "Envía una escena desde Revisión de escenas para verla aquí.",
+      "fr": "Soumettez une scène depuis Révision des scènes pour la voir ici.",
+      "pt-BR": "Envie uma cena em Revisão de cenas para vê-la aqui.",
+      "zh-CN": "在场景审核中提交场景后，便会显示在这里。",
+      "ja": "シーンレビューで提出したシーンがここに表示されます。",
+      "ko": "장면 검토에서 제출한 장면이 여기에 표시됩니다."
+    },
+    "rqStale": {
+      "en": "The scene, review or assignment changed. Check the updated details before opening it.",
+      "cs": "Scéna, kontrola nebo zadání se změnily. Před otevřením zkontrolujte aktuální údaje.",
+      "de": "Szene, Prüfung oder Aufgabe wurde geändert. Prüfe vor dem Öffnen die aktuellen Details.",
+      "es": "Cambió la escena, la revisión o la tarea. Comprueba los datos antes de abrirla.",
+      "fr": "La scène, la révision ou la tâche a changé. Vérifiez les détails avant de l’ouvrir.",
+      "pt-BR": "A cena, a revisão ou a tarefa mudou. Confira os detalhes antes de abrir.",
+      "zh-CN": "场景、审核或任务已更改。请在打开前查看最新信息。",
+      "ja": "シーン、レビュー、担当作業のいずれかが変更されました。開く前に最新の情報を確認してください。",
+      "ko": "장면, 검토 또는 작업이 변경되었습니다. 열기 전에 최신 내용을 확인하세요."
+    },
     "sroTitle": {
       "en": "Scene reviews",
       "cs": "Kontroly scén",

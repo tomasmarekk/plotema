@@ -371,6 +371,16 @@ The check follows the moments you mark. It cannot tell whether the prose actuall
 
 ### Linking a beat to a line or choice
 
+In **Script**, place the cursor in a paragraph and press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on macOS). You can also choose **Story beats** from the paragraph or choice menu. For a beat that spans the scene, use **Scene options → Story beats**.
+
+1. In *The Last Signal*, open **Story beats** on the line where Mara asks **Eli?** in **The Night Watch**. Find **Recognition** in **A debt between siblings** and choose **Link here**. The storyline color appears under the line number.
+2. Choose **Add setups** to specify what the audience should already know. Review the path check before saving. Close the dialog and select the beat in the scene inspector to jump back to the line.
+3. To place another beat at the same moment, choose **Link existing beat** or **Add beat**. You can create a storyline and its first beat together and undo both in a single step.
+
+The list shows beats assigned to the whole scene first. Search or filter by storyline to narrow the results. **Move here** shows the old and new locations and affected relationships before you confirm. **Use whole scene** removes the specific line or choice link and keeps the beat in this scene.
+
+#### Editing from the storyline view
+
 In **Setups and payoffs**, edit **The bus fare**. Under **When this beat happens**, search for *walked* and choose Eli's reply. Save, then open the scene from that beat. The cursor moves to the linked paragraph. You can also link a beat to an exit such as **Answer the call** in **The Night Watch**.
 
 - **Whole scene** works for broad outline beats. To check the order of two moments in the same scene, link both to paragraphs. The earlier paragraph comes first even across storylines. Opposite sides of dual dialogue are simultaneous.

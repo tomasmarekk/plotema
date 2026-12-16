@@ -44,7 +44,7 @@ struct Request {
 
 #[derive(Clone, Copy)]
 struct Phrase {
-    id: usize,
+    id: u32,
     range: [u32; 2],
 }
 
@@ -56,49 +56,37 @@ struct Cue<'a> {
 
 #[derive(Default)]
 struct Vocabulary {
-    keys: HashMap<Box<str>, usize>,
-    last: Vec<usize>,
+    keys: HashMap<Box<str>, u32>,
     bytes: usize,
     tokens: usize,
 }
 
 impl Vocabulary {
-    fn line(
-        &mut self,
-        text: &str,
-        width: usize,
-        primary: bool,
-        index: usize,
-    ) -> Result<Vec<Phrase>> {
+    fn line(&mut self, text: &str, width: usize, primary: bool) -> Result<Vec<Phrase>> {
         let mut phrases = Vec::new();
         dialogue_patterns::phrases(text, width, |key, range| {
             let id = if let Some(&id) = self.keys.get(key) {
                 id
+            } else if !primary {
+                // Keep a gap in the token stream without indexing unrelated vocabulary.
+                u32::MAX
             } else {
-                if !primary {
-                    return Ok(());
-                }
                 self.bytes += key.len();
                 if self.keys.len() >= 500_000 || self.bytes > 32 * 1024 * 1024 {
                     return Err(LIMIT);
                 }
-                let id = self.keys.len();
+                let id = self.keys.len() as u32;
                 self.keys.insert(key.into(), id);
-                self.last.push(usize::MAX);
                 id
             };
-            // Repetition inside one utterance is covered by the phrase report.
-            if self.last[id] != index {
-                self.tokens += 1;
-                if self.tokens > MAX_WORK {
-                    return Err(LIMIT);
-                }
-                self.last[id] = index;
-                phrases.push(Phrase {
-                    id,
-                    range: range.map(|n| n as u32),
-                });
+            self.tokens += 1;
+            if self.tokens > MAX_WORK {
+                return Err(LIMIT);
             }
+            phrases.push(Phrase {
+                id,
+                range: range.map(|n| n as u32),
+            });
             Ok(())
         })?;
         Ok(phrases)
@@ -110,7 +98,7 @@ struct Place {
     at: u32,
     step: u32,
     cue: u32,
-    range: [u32; 2],
+    token: u32,
 }
 
 #[derive(Default)]
@@ -178,10 +166,19 @@ impl<'a> Report<'a> {
         }
         self.total += 1;
         if self.total > req.offset && self.pairs.len() < PAGE {
+            // Width sets a minimum. Consecutive matching windows add one word
+            // each. Extend just the displayed pairs in original UTF-16 offsets.
+            let tail = |p: Place| &cues[p.cue as usize].phrases[p.token as usize..];
+            let extra = tail(pair.old)
+                .iter()
+                .zip(tail(pair.new))
+                .skip(1)
+                .take_while(|(a, b)| a.id == b.id)
+                .count();
             let side = |p: Place| Side {
                 line_id: cues[p.cue as usize].line_id,
                 step: p.step,
-                range: p.range,
+                range: [tail(p)[0].range[0], tail(p)[extra].range[1]],
             };
             self.pairs.push(Pair {
                 category,
@@ -212,14 +209,21 @@ impl<'a> Report<'a> {
                 let mut same = Candidate::default();
                 let mut shared = Candidate::default();
                 let mut revisit = Candidate::default();
-                for token in &cue.phrases {
+                for (k, token) in cue.phrases.iter().enumerate() {
+                    if token.id == u32::MAX {
+                        continue;
+                    }
                     let now = Place {
                         at: self.spoken,
                         step: step as u32 + 1,
                         cue: i as u32,
-                        range: token.range,
+                        token: k as u32,
                     };
-                    let prev = &mut recent[token.id];
+                    let prev = &mut recent[token.id as usize];
+                    // Use the first occurrence only. A line cannot echo itself on this visit.
+                    if prev.primary.at == now.at || prev.other.at == now.at {
+                        continue;
+                    }
                     if cue.primary {
                         shared.consider(prev.other, now);
                         // Keep the nearest *distinct* source even after a loop.
@@ -233,14 +237,12 @@ impl<'a> Report<'a> {
                         prev.other = now;
                     }
                 }
-                if cue.primary
-                    && let Some(first) = cue.phrases.first()
-                {
+                if cue.primary && !cue.phrases.is_empty() {
                     let now = Place {
                         at: self.spoken,
                         step: step as u32 + 1,
                         cue: i as u32,
-                        range: first.range,
+                        token: 0,
                     };
                     revisit.consider(seen[i], now);
                     seen[i] = now;
@@ -322,7 +324,7 @@ pub(super) fn report(db: &Connection, mut project: Project, payload: Value) -> R
                             == Some(&req.listener_id))
                 {
                     if primary {
-                        phrases = vocabulary.line(&b.text, req.width, true, cues.len())?;
+                        phrases = vocabulary.line(&b.text, req.width, true)?;
                     } else if req.compare_id.is_empty() || b.speaker == req.compare_id {
                         others.push((cues.len(), &b.text));
                     }
@@ -337,7 +339,7 @@ pub(super) fn report(db: &Connection, mut project: Project, payload: Value) -> R
         ranges.push(start..cues.len());
     }
     for (index, text) in others {
-        cues[index].phrases = vocabulary.line(text, req.width, false, index)?;
+        cues[index].phrases = vocabulary.line(text, req.width, false)?;
     }
     let words = vocabulary.keys.len();
     drop(vocabulary);

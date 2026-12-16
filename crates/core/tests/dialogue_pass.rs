@@ -510,3 +510,18 @@ fn hidden_scenes_still_separate_visible_lines_but_an_unplayed_branch_does_not() 
     assert_eq!(route["pairs"][0]["earlier"]["lineId"], "last");
     assert_eq!(route["pairs"][0]["later"]["step"], 2);
 }
+
+#[test]
+fn extend_the_first_match_through_repeated_words_without_crossing_an_unmatched_gap() {
+    let mut p = echo_source();
+    p["scenes"][0]["blocks"] = json!([
+        {"id":"early","kind":"dialogue","speaker":"a","text":"🚂 The last train, train, train is gone."},
+        {"id":"late","kind":"dialogue","speaker":"b","text":"THE LAST train train train was late. Train is gone."},
+    ]);
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "save", json!({"project":p}));
+    let report = call(&mut db, ECHOES, echoes());
+    assert_eq!(report["total"], 1);
+    assert_eq!(report["pairs"][0]["earlier"]["range"], json!([3, 31]));
+    assert_eq!(report["pairs"][0]["later"]["range"], json!([0, 26]));
+}

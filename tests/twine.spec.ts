@@ -181,3 +181,30 @@ test("Twee search keeps the magnifier and typing area distinct with paged result
   await button(ui, "Room 111").click()
   await expect(ui.locator("h2")).toHaveText("Room 111")
 })
+
+test("Twee search leaves space between five-digit passage numbers and titles", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const text = Array.from({ length: 10_000 }, (_, i) => ":: Passage " + (i + 1) + "\nA line.").join("\n\n")
+  await button(page, "Import").click()
+  await modal(page)
+    .locator("input[type=file]")
+    .setInputFiles({ name: "Long.twee", mimeType: "text/plain", buffer: Buffer.from(text) })
+  await button(modal(page), "Continue").click()
+  await button(modal(page), "Preview").click()
+  const ui = desk(page)
+  await expect(ui.locator(".tw-item")).toHaveCount(24)
+  await ui.locator(".tw-filter input").fill("Passage 10000")
+  const row = button(ui, "Passage 10000")
+  await expect(row).toBeVisible()
+  for (const width of [1280, 941, 320]) {
+    await page.setViewportSize({ width, height: 768 })
+    if (width === 320) await button(ui, "Passages").click()
+    await expect(row).toBeVisible()
+    const gap = await row.evaluate((el) => {
+      const r = document.createRange()
+      r.selectNodeContents(el.querySelector("small")!)
+      return el.querySelector(".ellipsis")!.getBoundingClientRect().left - r.getBoundingClientRect().right
+    })
+    expect(gap).toBeGreaterThanOrEqual(6)
+  }
+})

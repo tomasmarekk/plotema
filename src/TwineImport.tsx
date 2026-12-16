@@ -160,6 +160,7 @@ function Desk({ file, initial, close, save }: Props & { initial: Session }) {
   const pages = useRef<HTMLDivElement>(null)
   const report = useMemo(() => analyze(story, draft.entry, draft.fixes), [story, draft.entry, draft.fixes])
   const rows = useMemo(() => story.passages.map((p, i) => ({ id: String(i), label: p.name })), [story])
+  const numberWidth = Math.max(3, String(rows.length).length) + "ch"
   const index = useMemo(
     () => story.passages.map((p, i) => ({ i, key: fold([p.name, ...p.tags, p.body].join(" ")) })),
     [story],
@@ -269,7 +270,9 @@ function Desk({ file, initial, close, save }: Props & { initial: Session }) {
                         aria-label={rows[i].label}
                         onPress={() => jump(i)}
                       >
-                        <small>{draft.entry === i ? <Flag size={13} /> : i + 1}</small>
+                        <small style={{ minWidth: numberWidth }}>
+                          {draft.entry === i ? <Flag size={13} /> : i + 1}
+                        </small>
                         <span dir="auto" className="ellipsis">
                           {rows[i].label}
                         </span>

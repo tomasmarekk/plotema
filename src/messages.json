@@ -11,6 +11,193 @@
     "ko": "한국어"
   },
   "ui": {
+    "adlList": {
+      "en": "List",
+      "cs": "Seznam",
+      "de": "Liste",
+      "es": "Lista",
+      "fr": "Liste",
+      "pt-BR": "Lista",
+      "zh-CN": "列表",
+      "ja": "リスト",
+      "ko": "목록"
+    },
+    "adlToday": {
+      "en": "Today",
+      "cs": "Dnes",
+      "de": "Heute",
+      "es": "Hoy",
+      "fr": "Aujourd’hui",
+      "pt-BR": "Hoje",
+      "zh-CN": "今天",
+      "ja": "今日",
+      "ko": "오늘"
+    },
+    "adlPrevious": {
+      "en": "Previous deadline",
+      "cs": "Předchozí termín",
+      "de": "Vorherige Frist",
+      "es": "Fecha límite anterior",
+      "fr": "Échéance précédente",
+      "pt-BR": "Prazo anterior",
+      "zh-CN": "上一个截止日期",
+      "ja": "前の締切",
+      "ko": "이전 마감일"
+    },
+    "adlNext": {
+      "en": "Next deadline",
+      "cs": "Další termín",
+      "de": "Nächste Frist",
+      "es": "Siguiente fecha límite",
+      "fr": "Échéance suivante",
+      "pt-BR": "Próximo prazo",
+      "zh-CN": "下一个截止日期",
+      "ja": "次の締切",
+      "ko": "다음 마감일"
+    },
+    "adlMonth": {
+      "en": "Entire month",
+      "cs": "Celý měsíc",
+      "de": "Ganzer Monat",
+      "es": "Todo el mes",
+      "fr": "Mois entier",
+      "pt-BR": "Mês inteiro",
+      "zh-CN": "整月",
+      "ja": "月全体",
+      "ko": "한 달 전체"
+    },
+    "adlUndated": {
+      "en": "No deadline",
+      "cs": "Bez termínu",
+      "de": "Ohne Frist",
+      "es": "Sin fecha límite",
+      "fr": "Sans échéance",
+      "pt-BR": "Sem prazo",
+      "zh-CN": "无截止日期",
+      "ja": "締切なし",
+      "ko": "마감일 없음"
+    },
+    "adlEmpty": {
+      "en": "No scenes in this view",
+      "cs": "V tomto zobrazení nejsou žádné scény",
+      "de": "Keine Szenen in dieser Ansicht",
+      "es": "No hay escenas en esta vista",
+      "fr": "Aucune scène dans cette vue",
+      "pt-BR": "Nenhuma cena nesta visualização",
+      "zh-CN": "此视图中没有场景",
+      "ja": "この表示にはシーンがありません",
+      "ko": "이 보기에 장면이 없습니다"
+    },
+    "adlFind": {
+      "en": "Show matching scenes",
+      "cs": "Zobrazit odpovídající scény",
+      "de": "Passende Szenen anzeigen",
+      "es": "Ver escenas coincidentes",
+      "fr": "Afficher les scènes correspondantes",
+      "pt-BR": "Mostrar cenas correspondentes",
+      "zh-CN": "显示匹配的场景",
+      "ja": "該当するシーンを表示",
+      "ko": "일치하는 장면 보기"
+    },
+    "adlPlan": {
+      "en": "Plan deadlines",
+      "cs": "Naplánovat termíny",
+      "de": "Fristen planen",
+      "es": "Planificar entregas",
+      "fr": "Planifier les échéances",
+      "pt-BR": "Planejar prazos",
+      "zh-CN": "安排截止日期",
+      "ja": "締切を設定",
+      "ko": "마감일 계획"
+    },
+    "adlSet": {
+      "en": "Set deadline",
+      "cs": "Nastavit termín",
+      "de": "Frist setzen",
+      "es": "Fijar fecha",
+      "fr": "Fixer l’échéance",
+      "pt-BR": "Definir prazo",
+      "zh-CN": "设置截止日期",
+      "ja": "締切を指定",
+      "ko": "마감일 지정"
+    },
+    "adlClear": {
+      "en": "Clear deadline",
+      "cs": "Odebrat termín",
+      "de": "Frist entfernen",
+      "es": "Quitar fecha",
+      "fr": "Retirer l’échéance",
+      "pt-BR": "Remover prazo",
+      "zh-CN": "清除截止日期",
+      "ja": "締切を解除",
+      "ko": "마감일 삭제"
+    },
+    "adlStart": {
+      "en": "Start date",
+      "cs": "Počáteční datum",
+      "de": "Startdatum",
+      "es": "Fecha de inicio",
+      "fr": "Date de début",
+      "pt-BR": "Data de início",
+      "zh-CN": "开始日期",
+      "ja": "開始日",
+      "ko": "시작일"
+    },
+    "adlLimit": {
+      "en": "Scenes per writer per day",
+      "cs": "Scén na autora za den",
+      "de": "Szenen pro Person und Tag",
+      "es": "Escenas por autor y día",
+      "fr": "Scènes par personne et par jour",
+      "pt-BR": "Cenas por autor por dia",
+      "zh-CN": "每位作者每天的场景数",
+      "ja": "執筆者ごとの1日のシーン数",
+      "ko": "작가별 하루 장면 수"
+    },
+    "adlSkipped": {
+      "en": "Final scenes excluded",
+      "cs": "Vynechané dokončené scény",
+      "de": "Ausgelassene fertige Szenen",
+      "es": "Escenas finales excluidas",
+      "fr": "Scènes terminées exclues",
+      "pt-BR": "Cenas finalizadas excluídas",
+      "zh-CN": "已排除的定稿场景",
+      "ja": "除外した確定済みシーン",
+      "ko": "제외된 최종 장면"
+    },
+    "adlRange": {
+      "en": "Choose a start date that fits all deadlines within the years 1000–9999 and a daily limit of 1–100.",
+      "cs": "Zvolte datum začátku tak, aby všechny termíny spadaly do let 1000–9999, a denní limit 1–100.",
+      "de": "Wählen Sie den Beginn so, dass alle Fristen in den Jahren 1000–9999 liegen, und ein Tageslimit von 1–100.",
+      "es": "Elige una fecha de inicio que sitúe las entregas entre los años 1000 y 9999 y un límite diario de 1 a 100.",
+      "fr": "Choisissez une date de début qui place les échéances entre les années 1000 et 9999 et une limite de 1 à 100 par jour.",
+      "pt-BR": "Escolha uma data inicial para que os prazos fiquem entre os anos 1000 e 9999 e um limite diário de 1 a 100.",
+      "zh-CN": "选择合适的开始日期，使所有截止日期都在 1000 至 9999 年之间，每日上限为 1 至 100。",
+      "ja": "すべての締切が1000年から9999年に収まる開始日を選び、1日の上限を1から100に設定してください。",
+      "ko": "모든 마감일이 1000년에서 9999년 사이가 되도록 시작일을 선택하고 하루 한도를 1~100으로 지정하세요."
+    },
+    "adlRules": {
+      "en": "Scenes follow script order. Other unfinished scenes due on the same day count toward each writer’s limit, even outside this view.",
+      "cs": "Scény se plánují v pořadí scénáře. Do limitu autora se počítají i další nedokončené scény se stejným termínem v celém projektu.",
+      "de": "Die Szenen folgen der Drehbuchreihenfolge. Weitere offene Szenen derselben Person am selben Tag zählen auch außerhalb dieser Ansicht mit.",
+      "es": "Se respeta el orden del guion. Las demás escenas pendientes de cada autor con la misma fecha cuentan para su límite, aunque estén fuera de esta vista.",
+      "fr": "Les scènes suivent l’ordre du scénario. Les autres scènes à terminer le même jour comptent dans la limite de chaque personne, même hors de cette vue.",
+      "pt-BR": "As cenas seguem a ordem do roteiro. Outras cenas pendentes do mesmo autor com o mesmo prazo contam para o limite, mesmo fora desta visualização.",
+      "zh-CN": "按剧本顺序安排场景。即使未在此视图中显示，每位作者当天到期的其他未完成场景也会计入上限。",
+      "ja": "脚本の順番で割り当てます。この表示に含まれなくても、同じ締切の未完了シーンは執筆者ごとの上限に含まれます。",
+      "ko": "대본 순서대로 배정합니다. 여기에 보이지 않더라도 같은 날이 마감인 다른 미완료 장면도 작가별 한도에 포함됩니다."
+    },
+    "adlShared": {
+      "en": "All unassigned scenes share one daily limit.",
+      "cs": "Všechny nepřiřazené scény sdílejí jeden denní limit.",
+      "de": "Alle nicht zugewiesenen Szenen teilen sich ein Tageslimit.",
+      "es": "Las escenas sin asignar comparten un único límite diario.",
+      "fr": "Les scènes sans attribution partagent une seule limite quotidienne.",
+      "pt-BR": "Cenas sem autor compartilham o mesmo limite diário.",
+      "zh-CN": "所有未分配的场景共用一个每日上限。",
+      "ja": "担当者がいないシーンには共通の上限が適用されます。",
+      "ko": "작가가 없는 모든 장면에는 하나의 일일 한도가 적용됩니다."
+    },
     "axAssignOne": {
       "en": "Assign scene",
       "cs": "Přiřadit scénu",

@@ -24,8 +24,48 @@ export function useToday() {
   return today
 }
 
-export function WritingDeadline({ value, change }: { value: string; change: (s: string) => void }) {
+export function WritingDays({ days, set }: { days: number; set: (value: number) => void }) {
+  const t = useT(),
+    language = useContext(Language)
+  return (
+    <div className="wt-days" role="group" aria-label={t("wgtDays")}>
+      <span>{t("wgtDays")}</span>
+      <div>
+        {Array.from({ length: 7 }, (_, i) => {
+          const day = new Date(2024, 0, i + 1)
+          const label = day.toLocaleDateString(language, { weekday: "long" })
+          const mask = 1 << i
+          return (
+            <Button
+              key={i}
+              size="sm"
+              isIconOnly
+              variant="ghost"
+              aria-label={label}
+              aria-pressed={!!(days & mask)}
+              isDisabled={days === mask}
+              onPress={() => set(days ^ mask)}
+            >
+              {day.toLocaleDateString(language, { weekday: "narrow" })}
+            </Button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export function WritingDeadline({
+  value,
+  change,
+  label,
+}: {
+  value: string
+  change: (s: string) => void
+  label?: string
+}) {
   const t = useT()
+  const name = label ?? t("wgtDeadline")
   return (
     <DatePicker
       className="wt-date"
@@ -33,7 +73,7 @@ export function WritingDeadline({ value, change }: { value: string; change: (s: 
       minValue={parseDate("1000-01-01")}
       onChange={(date) => change(date?.toString() ?? "")}
     >
-      <Label>{t("wgtDeadline")}</Label>
+      <Label>{name}</Label>
       <DateField.Group>
         <DateField.Input>{(segment) => <DateField.Segment segment={segment} />}</DateField.Input>
         <DateField.Suffix>
@@ -43,7 +83,7 @@ export function WritingDeadline({ value, change }: { value: string; change: (s: 
               size="sm"
               isIconOnly
               variant="ghost"
-              aria-label={t("clear") + " · " + t("wgtDeadline")}
+              aria-label={t("clear") + " · " + name}
               onPress={() => change("")}
             >
               <X />
@@ -55,7 +95,7 @@ export function WritingDeadline({ value, change }: { value: string; change: (s: 
         </DateField.Suffix>
       </DateField.Group>
       <DatePicker.Popover className="wt-calendar">
-        <Calendar aria-label={t("wgtDeadline")}>
+        <Calendar aria-label={name}>
           <Calendar.Header>
             <Calendar.NavButton slot="previous" />
             <Calendar.Heading />
@@ -215,30 +255,7 @@ export function TargetForm({ id, book, targets, current, initial, close, saved }
         </small>
         <div className="wt-schedule">
           <WritingDeadline value={draft.deadline} change={(deadline) => change({ deadline })} />
-          <div className="wt-days" role="group" aria-label={t("wgtDays")}>
-            <span>{t("wgtDays")}</span>
-            <div>
-              {Array.from({ length: 7 }, (_, i) => {
-                const day = new Date(2024, 0, i + 1)
-                const label = day.toLocaleDateString(language, { weekday: "long" })
-                const mask = 1 << i
-                return (
-                  <Button
-                    key={i}
-                    size="sm"
-                    isIconOnly
-                    variant="ghost"
-                    aria-label={label}
-                    aria-pressed={!!(draft.days & mask)}
-                    isDisabled={draft.days === mask}
-                    onPress={() => change({ days: draft.days ^ mask })}
-                  >
-                    {day.toLocaleDateString(language, { weekday: "narrow" })}
-                  </Button>
-                )
-              })}
-            </div>
-          </div>
+          <WritingDays days={draft.days} set={(days) => change({ days })} />
         </div>
         <div className="wt-sharing">
           <SelectionMark label={t("dvShared")} caption checked={shared} set={share} />

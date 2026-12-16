@@ -419,6 +419,8 @@
 !src/CutFields.tsx
 !src/CutInsert.tsx
 !src/Cuts.tsx
+!src/DeadlineCalendar.tsx
+!src/DeadlinePlan.tsx
 !src/Delivery.tsx
 !src/DialogueEchoes.tsx
 !src/DialoguePass.tsx

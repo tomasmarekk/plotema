@@ -423,3 +423,224 @@ test("a changed assignment cannot mix history versions or replace a pending hand
     brief: "Let the train arrive early.",
   })
 })
+
+test("calendar drill-down keeps hidden selections separate from writing and CSV results", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, ref, read } = await load(page)
+  const due = async (indices: number[], deadline: string) =>
+    request(page, "assignScenes", {
+      ...ref,
+      edit: {
+        scenes: indices.map((i) => ({ id: script.scenes[i].id, version: 0 })),
+        deadline,
+        writer: "Kit Allen",
+      },
+    })
+  await due([0, 1], "2032-05-09")
+  await due([2, 4], "2032-05-11")
+  await due([6], "2032-08-14")
+  const before = await read()
+  await open(page)
+  const ui = desk(page)
+  await ui.getByRole("radio", { name: "Calendar" }).click()
+  const may = ui.locator('[data-date="2032-05-09"]')
+  await expect(may.locator("b")).toHaveText("2")
+  await expect(ui.locator(".ax-task")).toHaveCount(4)
+  await may.click()
+  await expect(ui.locator(".ax-task")).toHaveCount(2)
+  await ui.getByRole("checkbox", { name: "Select all matches" }).press("Space")
+  await button(ui, "Next deadline").click()
+  await expect(ui.locator(".ax-totals")).toContainText("Outside the filter · 2")
+  await expect(button(ui, "Harbour lights")).toBeVisible()
+  await button(ui, "Next deadline").click()
+  await expect(ui.locator(".ax-task")).toHaveCount(1)
+  await expect(button(ui, "A second signal")).toBeVisible()
+  await button(ui, "Previous deadline").click()
+  await button(ui, "Entire month").click()
+  await expect(ui.locator(".ax-task")).toHaveCount(4)
+  await button(ui, "No deadline").click()
+  await expect(ui.locator(".ax-task")).toHaveCount(3)
+  await ui.getByRole("checkbox", { name: "Selection · Ferry at dawn" }).press("Space")
+  const ready = page.waitForEvent("download")
+  await button(ui, "Export schedule as CSV").click()
+  const csv = await readFile(await (await ready).path(), "utf8")
+  expect(csv.trim().split("\r\n")).toHaveLength(4)
+  expect(csv).toContain("The last passenger")
+  expect(csv).toContain("Ferry at dawn")
+  expect(csv).not.toContain("Harbour lights")
+  await ui.getByRole("radio", { name: "List" }).click()
+  await expect(ui.locator(".ax-task")).toHaveCount(8)
+  await expect(ui.locator(".ax-totals")).toContainText("Selected · 3")
+  await button(ui, "Write these scenes").click()
+  await expect(page.locator(".flow-bar .flow-index")).toHaveText("1 / 3")
+  expect(await read()).toEqual(before)
+})
+
+test("plan from the calendar reserves hidden work, excludes final scenes and reviews the new dates before saving", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, ref, read } = await load(page)
+  const ids = script.scenes.map((s) => s.id)
+  const assign = (i: number[], fields: object) =>
+    request(page, "assignScenes", {
+      ...ref,
+      edit: { scenes: i.map((n) => ({ id: ids[n], version: 0 })), ...fields },
+    })
+  await assign([0, 1, 2], { writer: "Alex", brief: "Keep the lights on.", urgent: true })
+  await assign([3], { writer: "alex", deadline: "2028-02-25" })
+  await assign([4], { writer: "Kit Allen" })
+  const before = await read()
+  await open(page)
+  const ui = desk(page)
+  await ui.getByRole("radio", { name: "Calendar" }).click()
+  await button(ui, "No deadline").click()
+  for (const n of [0, 1, 2, 4]) {
+    await ui
+      .getByRole("checkbox", { name: "Selection · " + script.scenes[n].title, exact: true })
+      .press("Space")
+  }
+  await ui.locator('[data-date="2028-02-25"]').click()
+  await button(ui, "Plan deadlines").click()
+  const plan = page.getByRole("dialog", { name: "Plan deadlines" })
+  const due = (index: number) => plan.locator('[data-scene="' + ids[index] + '"] time')
+  await expect(plan.locator(".adl-proposal")).toHaveCount(3)
+  await expect(plan).toContainText("Final scenes excluded · 1")
+  await expect(due(4)).toHaveAttribute("datetime", "2028-02-25")
+  await expect(due(0)).toHaveAttribute("datetime", "2028-02-28")
+  await expect(due(1)).toHaveAttribute("datetime", "2028-02-29")
+  await button(plan, "Monday").click()
+  await expect(due(0)).toHaveAttribute("datetime", "2028-02-29")
+  await expect(due(1)).toHaveAttribute("datetime", "2028-03-01")
+  await plan.locator(".number-field__input").press("ArrowUp")
+  await expect(due(0)).toHaveAttribute("datetime", "2028-02-25")
+  await expect(due(1)).toHaveAttribute("datetime", "2028-02-29")
+  expect(await read()).toEqual(before)
+  await button(plan, "Save changes").click()
+  await expect(ui.locator(".ax-saved")).toContainText("Assignments saved · 3")
+  await expect(ui.locator('[data-date="2028-02-25"] b')).toHaveText("3")
+  const after = await read()
+  expect(after.entries[ids[0]]).toMatchObject({
+    writer: "Alex",
+    brief: "Keep the lights on.",
+    urgent: true,
+    deadline: "2028-02-25",
+    version: 2,
+  })
+  expect(after.entries[ids[1]].deadline).toBe("2028-02-29")
+  expect(after.entries[ids[2]]).toEqual(before.entries[ids[2]])
+  expect(after.entries[ids[3]]).toEqual(before.entries[ids[3]])
+  expect(await request<Project>(page, "get", { id: script.id })).toEqual(script)
+})
+
+test("a new reservation forces an explicit refresh and a second review of the calendar plan", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, ref, read } = await load(page)
+  const [first, other, , dated] = script.scenes.map((s) => s.id)
+  const set = (id: string) =>
+    request(page, "assignScenes", {
+      ...ref,
+      edit: { scenes: [{ id, version: 0 }], deadline: "2028-02-25", writer: id === dated ? "Jay" : "" },
+    })
+  await set(dated)
+  await open(page)
+  const ui = desk(page)
+  await ui.getByRole("checkbox", { name: "Selection · The last passenger" }).press("Space")
+  await ui.getByRole("radio", { name: "Calendar" }).click()
+  await ui.locator('[data-date="2028-02-25"]').click()
+  await button(ui, "Plan deadlines").click()
+  const plan = page.getByRole("dialog", { name: "Plan deadlines" })
+  const due = plan.locator("time")
+  await expect(due).toHaveAttribute("datetime", "2028-02-25")
+  await set(other)
+  await button(plan, "Save changes").click()
+  await expect(plan.getByRole("alert")).toContainText("Another editor")
+  await expect(button(plan, "Save changes")).toBeDisabled()
+  expect((await read()).entries[first]).toBeUndefined()
+  await button(plan, "Refresh").click()
+  await expect(due).toHaveAttribute("datetime", "2028-02-28")
+  expect((await read()).entries[first]).toBeUndefined()
+  await button(plan, "Save changes").click()
+  await expect(ui.locator(".ax-saved")).toBeVisible()
+  expect((await read()).entries[first].deadline).toBe("2028-02-28")
+})
+
+test("exact weekend dates and clearing a deadline use the normal change preview on a narrow screen", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, ref, read } = await load(page)
+  const [a, b] = script.scenes.map((s) => s.id)
+  await request(page, "assignScenes", {
+    ...ref,
+    edit: { scenes: [{ id: a, version: 0 }], writer: "Kit", deadline: "2028-02-25", brief: "One last look." },
+  })
+  await open(page)
+  const ui = desk(page)
+  await page.setViewportSize({ width: 360, height: 720 })
+  await ui.getByRole("checkbox", { name: "Selection · The last passenger" }).press("Space")
+  await ui.getByRole("checkbox", { name: "Selection · A borrowed radio" }).press("Space")
+  await ui.getByRole("radio", { name: "Calendar" }).click()
+  await ui.locator('[data-date="2028-02-26"]').click()
+  await expect(ui.locator(".ax-task")).toHaveCount(0)
+  await button(ui, "Set deadline").click()
+  await expect(ui.locator("article")).toHaveCount(2)
+  await expect(ui.locator("article").first()).toContainText("Feb 26, 2028")
+  expect((await read()).entries[b]).toBeUndefined()
+  await button(ui, "Save changes").click()
+  await expect(ui.locator(".ax-task")).toHaveCount(2)
+  const now = await read()
+  expect(now.entries[a]).toMatchObject({
+    writer: "Kit",
+    brief: "One last look.",
+    deadline: "2028-02-26",
+    version: 2,
+  })
+  expect(now.entries[b]).toMatchObject({ deadline: "2028-02-26", version: 1 })
+  await ui.getByRole("checkbox", { name: "Select all matches" }).press("Space")
+  await button(ui, "No deadline").click()
+  await button(ui, "Clear deadline").click()
+  await button(ui, "Save changes").click()
+  await expect(ui.locator(".ax-task")).toHaveCount(8)
+  const end = await read()
+  expect(end.entries[a]).toMatchObject({ writer: "Kit", brief: "One last look.", deadline: "", version: 3 })
+  expect(end.entries[b]).toMatchObject({ deadline: "", version: 2 })
+})
+
+test("an undated calendar keeps changes in preview when the start date or project is no longer valid", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, read } = await load(page)
+  await open(page)
+  const ui = desk(page)
+  await ui.getByRole("radio", { name: "Calendar" }).click()
+  await expect(button(ui, "No deadline")).toHaveAttribute("aria-pressed", "true")
+  await button(ui, "Plan deadlines").click()
+  const plan = page.getByRole("dialog", { name: "Plan deadlines" })
+  await expect(plan.locator(".adl-proposal")).toHaveCount(7)
+  await button(plan, "Clear · Start date").click()
+  await expect(button(plan, "Save changes")).toBeDisabled()
+  await expect(plan.locator(".adl-proposal")).toHaveCount(0)
+  await button(plan, "Cancel").click()
+  expect((await read()).entries).toEqual({})
+  await button(ui, "Plan deadlines").click()
+  await expect(plan.locator(".adl-proposal")).toHaveCount(7)
+  await request(page, "save", { project: { ...script, title: "Night Crossing" } })
+  await button(plan, "Save changes").click()
+  await button(plan, "Refresh").click()
+  await expect(plan.getByRole("alert")).toContainText("Load the latest revision")
+  await expect(button(plan, "Save changes")).toBeDisabled()
+  expect((await request<Schedule>(page, "sceneAssignments", { id: script.id, revision: 2 })).entries).toEqual(
+    {},
+  )
+})

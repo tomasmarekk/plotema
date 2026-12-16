@@ -3,6 +3,9 @@ import assert from "node:assert/strict"
 import { catalog } from "../src/writingTargets.ts"
 import {
   assignments,
+  calendarAgenda,
+  calendarStart,
+  firstWritingDay,
   changes,
   common,
   late,
@@ -109,4 +112,40 @@ test("export respects the selection, quotes cells and omits private instructions
   assert.match(text, /"'@Alex"/)
   assert.doesNotMatch(text, /Only the bell|Kit|traffic/)
   assert.equal(text.trim().split("\r\n").length, 2)
+})
+
+test("calendar groups deadlines after filtering and skips empty spans in either direction", () => {
+  const view = calendarStart(rows, date)
+  assert.deepEqual(view, { focus: date, mode: "month" })
+  const month = calendarAgenda(rows, view, date)
+  assert.deepEqual(ids(month.visible), ["opening", "turn"])
+  assert.equal(month.inMonth, 2)
+  assert.equal(month.undated, 2)
+  assert.deepEqual(month.days.get(date), { count: 1, overdue: 0 })
+  assert.deepEqual(month.days.get("2030-06-13"), { count: 1, overdue: 1 })
+  assert.deepEqual(month.days.get("2029-03-21"), { count: 1, overdue: 0 })
+  assert.equal(month.previous, "2030-06-13")
+  assert.equal(month.next, "")
+  const day = calendarAgenda(rows, { focus: month.previous, mode: "day" }, date)
+  assert.deepEqual(ids(day.visible), ["opening"])
+  assert.equal(day.previous, "2029-03-21")
+  assert.equal(day.next, date)
+  const undated = matches(rows, date, "unassigned", "", "script")
+  const fallback = calendarStart(undated, date)
+  assert.deepEqual(fallback, { focus: date, mode: "undated" })
+  assert.deepEqual(ids(calendarAgenda(undated, fallback, date).visible), ["end", "__proto__"])
+  assert.equal(calendarStart(rows, "2050-02-22").focus, date)
+  assert.equal(calendarAgenda([], view, date).days.size, 0)
+})
+
+test("a calendar plan starts from a selected day, the visible month or today", () => {
+  const focus = "2031-01-28"
+  assert.equal(firstWritingDay({ focus, mode: "undated" }, date), date)
+  assert.equal(firstWritingDay({ focus, mode: "day" }, date), focus)
+  assert.equal(firstWritingDay({ focus, mode: "month" }, date), "2031-01-01")
+  assert.equal(firstWritingDay({ focus: "2030-06-23", mode: "month" }, date), date)
+  const tasks = Array.from({ length: 10000 }, (_, i) => ({ ...rows[1], id: String(i) }))
+  const { days, visible } = calendarAgenda(tasks, { mode: "day", focus: date }, date)
+  assert.deepEqual(days.get(date), { count: 10000, overdue: 0 })
+  assert.equal(visible.length, 10000)
 })

@@ -151,3 +151,54 @@ export function scheduleCsv(rows: Task[], revision: number) {
     ].join("\r\n")
   )
 }
+
+export type CalendarView = { focus: string; mode: "month" | "day" | "undated" }
+
+export function calendarStart(rows: Task[], today: string): CalendarView {
+  let upcoming = "",
+    past = ""
+  for (const { deadline } of rows) {
+    if (deadline >= today) {
+      if (!upcoming || deadline < upcoming) upcoming = deadline
+    } else if (deadline > past) past = deadline
+  }
+  const focus = upcoming || past
+  return { focus: focus || today, mode: focus ? "month" : "undated" }
+}
+
+export function calendarAgenda(rows: Task[], view: CalendarView, today: string, order: Order = "deadline") {
+  const { focus, mode } = view
+  const month = focus.slice(0, 7)
+  const days = new Map<string, { count: number; overdue: number }>()
+  const visible: Task[] = []
+  let inMonth = 0,
+    undated = 0,
+    previous = "",
+    next = ""
+  for (const row of rows) {
+    const day = row.deadline
+    if (!day) {
+      undated++
+      if (mode === "undated") visible.push(row)
+      continue
+    }
+    const counts = days.get(day) ?? { count: 0, overdue: 0 }
+    counts.count++
+    if (late(row, today)) counts.overdue++
+    days.set(day, counts)
+    const here = day.startsWith(month)
+    if (here) inMonth++
+    if (mode === "day" ? day === focus : mode === "month" && here) visible.push(row)
+    if (day < focus && day > previous) previous = day
+    if (day > focus && (!next || day < next)) next = day
+  }
+  // Within the month keep completed scenes alongside other work on the same day.
+  if (order === "deadline" && mode === "month") visible.sort((a, b) => a.deadline.localeCompare(b.deadline))
+  return { visible, days, previous, next, inMonth, undated }
+}
+
+export function firstWritingDay({ focus, mode }: CalendarView, today: string) {
+  if (mode === "day") return focus
+  if (mode === "undated" || focus.slice(0, 7) === today.slice(0, 7)) return today
+  return focus.slice(0, 7) + "-01"
+}

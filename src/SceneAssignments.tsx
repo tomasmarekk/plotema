@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react"
+import { useContext, useEffect, useMemo, useState, type SetStateAction } from "react"
 import { Button, Label, Modal, Spinner, TextArea, TextField, Input } from "@heroui/react"
 import {
   ArrowDownWideNarrow,
@@ -7,6 +7,9 @@ import {
   ArrowUpRight,
   BookOpen,
   CalendarClock,
+  CalendarRange,
+  CalendarCheck,
+  CalendarOff,
   Check,
   ChevronDown,
   ClipboardList,
@@ -22,6 +25,8 @@ import {
 import { call, download, type Failure } from "./api"
 import { failure, Language, useT } from "./i18n"
 import { Icon, Menu, Picker, SelectionMark, StatusIcon } from "./ui"
+import { DeadlineCalendar, DeadlineView } from "./DeadlineCalendar"
+import { DeadlinePlan } from "./DeadlinePlan"
 import { AssignmentHistory } from "./AssignmentHistory"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
@@ -30,6 +35,10 @@ import { scopeChoices, useToday, WritingDeadline } from "./TargetForm"
 import { catalog, type Book, type Snapshot } from "./writingTargets"
 import {
   assignments,
+  calendarAgenda,
+  calendarStart,
+  firstWritingDay,
+  type CalendarView,
   changes,
   common,
   late,
@@ -140,7 +149,12 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
   const [query, search] = useState("")
   const [scope, choose] = useState("project")
   const [filter, narrow] = useState<Filter>("all")
-  const [order, sort] = useState<Order>("script")
+  const [view, calendar] = useState<CalendarView>()
+  const [listOrder, sortList] = useState<Order>("script")
+  const [calendarOrder, sortAgenda] = useState<Order>("deadline")
+  const [plan, propose] = useState<{ ids: string[]; skipped: number; start: string }>()
+  const order = view ? calendarOrder : listOrder
+  const sort = view ? sortAgenda : sortList
   const [selected, select] = useState(new Set<string>())
   const [edit, change] = useState<Edit | undefined>(() =>
     seed?.length ? { ids: seed, patch: {} } : undefined,
@@ -167,11 +181,17 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
     [all, book, schedule, scope],
   )
   const { counts, team } = useMemo(() => workload(rows, today, account), [rows, today, account])
-  const list = useMemo(
+  const results = useMemo(
     () => matches(rows, today, filter, query, order, account),
     [rows, today, filter, query, order, account],
   )
   const byId = useMemo(() => new Map(all.map((r) => [r.id, r])), [all])
+  const agenda = useMemo(
+    () => view && calendarAgenda(results, view, today, order),
+    [results, view, today, order],
+  )
+  const list = agenda?.visible ?? results
+  const planned = useMemo(() => plan?.ids.map((id) => byId.get(id)!) ?? [], [plan, byId])
   const pending = useMemo(() => edit?.ids.map((id) => byId.get(id)!) ?? [], [edit?.ids, byId])
   const patch = edit ? changes(pending, edit.patch) : undefined
   const dirty = !!patch?.scenes.length
@@ -189,6 +209,20 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
     [language],
   )
   const date = (s: string) => (s ? day.format(new Date(s + "T12:00:00")) : "—")
+  const period = !view
+    ? ""
+    : view.mode === "undated"
+      ? t("adlUndated")
+      : view.mode === "day"
+        ? date(view.focus)
+        : new Date(view.focus + "T12:00:00").toLocaleDateString(language, { month: "long", year: "numeric" })
+  const navigate = (next?: SetStateAction<CalendarView | undefined>) => {
+    calendar(next)
+    report(0)
+  }
+  const reveal = (from: Task[], slice: Filter, text: string) => {
+    if (view) navigate(calendarStart(matches(from, today, slice, text, "script", account), today))
+  }
   const dismiss = () => {
     if (busy) return
     if (discard) {
@@ -206,10 +240,11 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
     }
     close()
   }
-  const start = (ids: string[]) => {
+  const exact = view?.mode === "day" ? view.focus : view?.mode === "undated" ? "" : undefined
+  const start = (ids: string[], patch: Partial<Fields> = {}) => {
     report(0)
     warn(undefined)
-    change({ ids, patch: {} })
+    change({ ids, patch })
   }
   const apply = async () => {
     if (!edit || !dirty || busy) return
@@ -272,6 +307,7 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
   }
   const show = (f: Filter) => {
     narrow(f)
+    reveal(rows, f, query)
     toggle(false)
     report(0)
   }
@@ -356,6 +392,7 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                     choose={(v) => {
                       choose(v)
                       narrow("all")
+                      reveal(assignments(book, schedule, v), "all", query)
                       report(0)
                     }}
                   />
@@ -417,13 +454,14 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                     <ListFilter />
                   </Button>
                   <h2 className="ellipsis">
-                    {title} <small>{count(list.length)}</small>
+                    {title} <small>{count(results.length)}</small>
                   </h2>
                   <WorldSearch
                     label={t("axFilter")}
                     value={query}
                     update={(s) => {
                       search(s)
+                      reveal(rows, filter, s)
                       report(0)
                     }}
                   />
@@ -441,111 +479,191 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                     <span className="ellipsis">{t(sorts[order])}</span>
                     <ChevronDown />
                   </Menu>
+                  <DeadlineView
+                    calendar={!!view}
+                    change={(on) => navigate(on ? calendarStart(results, today) : undefined)}
+                  />
                 </div>
-                <div className="ax-grid">
-                  <div className="ax-line ax-legend">
-                    <SelectionMark
-                      label={t("axAll")}
-                      checked={!!list.length && visible === list.length}
-                      partial={visible > 0 && visible < list.length}
-                      set={(v) =>
-                        pick(
-                          list.map((r) => r.id),
-                          v,
-                        )
-                      }
-                    />
-                    <div className="ax-columns">
-                      <span>{t("scene")}</span>
-                      <span>{t("axWriter")}</span>
-                      <span>{t("wgtDeadline")}</span>
-                      <span>{t("pcWords")}</span>
-                      <span>{t("wgtLines")}</span>
-                    </div>
-                  </div>
-                  <div className="ax-rows" key={JSON.stringify([scope, filter, query, order])}>
-                    {!list.length && (
-                      <div className="ax-empty">
-                        <CalendarClock size={24} />
-                        {t("noResults")}
+                <div className={view ? "adl-layout" : "adl-list"}>
+                  {view && agenda && (
+                    <DeadlineCalendar view={view} agenda={agenda} today={today} change={navigate} />
+                  )}
+                  <div className="ax-grid">
+                    {view && (
+                      <div className="adl-heading">
+                        <h3>
+                          {period} <small>{count(list.length)}</small>
+                        </h3>
+                        {exact !== undefined && chosen.some((r) => r.deadline !== exact) && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={busy}
+                            onPress={() =>
+                              start(
+                                chosen.map((r) => r.id),
+                                { deadline: exact },
+                              )
+                            }
+                          >
+                            {exact ? <CalendarCheck /> : <CalendarOff />}
+                            {t(exact ? "adlSet" : "adlClear")}
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="secondary"
-                          onPress={() => {
-                            show("all")
-                            search("")
-                            choose("project")
-                          }}
+                          isDisabled={busy || !totals.open}
+                          onPress={() =>
+                            propose({
+                              ids: active.filter((r) => r.status !== "final").map((r) => r.id),
+                              skipped: active.length - totals.open,
+                              start: firstWritingDay(view, today),
+                            })
+                          }
                         >
-                          {t("recAll")}
+                          <CalendarRange />
+                          {t("adlPlan")}
                         </Button>
                       </div>
                     )}
-                    <Windowed
-                      items={list}
-                      label={t("scenes")}
-                      size={50}
-                      initialIndex={list.findIndex((r) => r.id === current)}
-                    >
-                      {(row) => (
-                        <div
-                          key={row.id}
-                          className="ax-line"
-                          data-selected={selected.has(row.id)}
-                          data-current={row.id === current}
-                        >
-                          <SelectionMark
-                            label={t("selection") + " · " + row.title}
-                            checked={selected.has(row.id)}
-                            set={(v) => pick([row.id], v)}
-                          />
-                          <Button
-                            variant="ghost"
-                            className="ax-columns ax-task"
-                            aria-label={row.title}
-                            onPress={() => start([row.id])}
-                            isDisabled={busy}
-                          >
-                            <span className="ax-scene">
-                              <StatusIcon status={row.status} />
-                              <small>{row.index + 1}</small>
-                              <span className="ax-pair">
-                                <b className="ellipsis" dir="auto">
-                                  {row.title}
-                                </b>
-                                {row.brief && (
-                                  <small className="ellipsis" dir="auto">
-                                    {row.brief}
-                                  </small>
-                                )}
-                              </span>
-                              {row.urgent && <Flag size={13} aria-label={t("notePriority")} />}
-                            </span>
-                            <span dir="auto" className="ellipsis" data-dim={!row.writer}>
-                              {row.writer || t("noteUnassigned")}
-                            </span>
-                            <span className="ellipsis" data-late={late(row, today)} data-dim={!row.deadline}>
-                              {row.deadline === today && row.status !== "final"
-                                ? t("axToday")
-                                : date(row.deadline)}
-                            </span>
-                            <span>{count(row.words)}</span>
-                            <span>{count(row.lines)}</span>
-                          </Button>
-                          <Icon
-                            label={t("objBack") + " · " + row.title}
-                            run={() => write([row.id], row.title)}
-                            disabled={busy}
-                          >
-                            <ArrowUpRight />
-                          </Icon>
+                    <div className="ax-line ax-legend">
+                      <SelectionMark
+                        label={t("axAll")}
+                        checked={!!list.length && visible === list.length}
+                        partial={visible > 0 && visible < list.length}
+                        set={(v) =>
+                          pick(
+                            list.map((r) => r.id),
+                            v,
+                          )
+                        }
+                      />
+                      <div className="ax-columns">
+                        <span>{t("scene")}</span>
+                        <span>{t("axWriter")}</span>
+                        <span>{t("wgtDeadline")}</span>
+                        <span>{t("pcWords")}</span>
+                        <span>{t("wgtLines")}</span>
+                      </div>
+                    </div>
+                    <div className="ax-rows" key={JSON.stringify([scope, filter, query, order, period])}>
+                      {!list.length && (
+                        <div className="ax-empty">
+                          <CalendarClock size={24} />
+                          {t(view && results.length ? "adlEmpty" : "noResults")}
+                          {view && results.length ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onPress={() => navigate(calendarStart(results, today))}
+                            >
+                              {t("adlFind")}
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onPress={() => {
+                                show("all")
+                                search("")
+                                choose("project")
+                                reveal(all, "all", "")
+                              }}
+                            >
+                              {t("recAll")}
+                            </Button>
+                          )}
                         </div>
                       )}
-                    </Windowed>
+                      <Windowed
+                        items={list}
+                        label={t("scenes")}
+                        size={50}
+                        initialIndex={list.findIndex((r) => r.id === current)}
+                      >
+                        {(row) => (
+                          <div
+                            key={row.id}
+                            className="ax-line"
+                            data-selected={selected.has(row.id)}
+                            data-current={row.id === current}
+                          >
+                            <SelectionMark
+                              label={t("selection") + " · " + row.title}
+                              checked={selected.has(row.id)}
+                              set={(v) => pick([row.id], v)}
+                            />
+                            <Button
+                              variant="ghost"
+                              className="ax-columns ax-task"
+                              aria-label={row.title}
+                              onPress={() => start([row.id])}
+                              isDisabled={busy}
+                            >
+                              <span className="ax-scene">
+                                <StatusIcon status={row.status} />
+                                <small>{row.index + 1}</small>
+                                <span className="ax-pair">
+                                  <b className="ellipsis" dir="auto">
+                                    {row.title}
+                                  </b>
+                                  {row.brief && (
+                                    <small className="ellipsis" dir="auto">
+                                      {row.brief}
+                                    </small>
+                                  )}
+                                </span>
+                                {row.urgent && <Flag size={13} aria-label={t("notePriority")} />}
+                              </span>
+                              <span dir="auto" className="ellipsis" data-dim={!row.writer}>
+                                {row.writer || t("noteUnassigned")}
+                              </span>
+                              <span
+                                className="ellipsis"
+                                data-late={late(row, today)}
+                                data-dim={!row.deadline}
+                              >
+                                {row.deadline === today && row.status !== "final"
+                                  ? t("axToday")
+                                  : date(row.deadline)}
+                              </span>
+                              <span>{count(row.words)}</span>
+                              <span>{count(row.lines)}</span>
+                            </Button>
+                            <Icon
+                              label={t("objBack") + " · " + row.title}
+                              run={() => write([row.id], row.title)}
+                              disabled={busy}
+                            >
+                              <ArrowUpRight />
+                            </Icon>
+                          </div>
+                        )}
+                      </Windowed>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
+          )}
+          {plan && (
+            <DeadlinePlan
+              id={id}
+              revision={revision}
+              rows={planned}
+              skipped={plan.skipped}
+              initial={plan.start}
+              date={date}
+              update={update}
+              close={() => propose(undefined)}
+              done={(changed, first) => {
+                propose(undefined)
+                calendar({ focus: first, mode: "month" })
+                select(new Set())
+                report(changed)
+              }}
+            />
           )}
           <Modal.Footer className="ax-footer">
             {discard ? (
@@ -615,7 +733,7 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                         .slice()
                         .sort((a, b) => a.index - b.index)
                         .map((r) => r.id),
-                      [t("axTitle"), scopeLabel, title].join(" · "),
+                      [t("axTitle"), scopeLabel, title, !selected.size && period].filter(Boolean).join(" · "),
                     )
                   }
                 >

@@ -978,6 +978,27 @@ Open **Play**, make a decision and choose **Save as test**. Give the run a name 
 
 The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
 
+### Planning tests for untested branches
+
+Open **Tools → Story tests → Plan tests**. You can start with an empty suite or build on existing recordings. Choose what you want to check.
+
+| Tab | What counts |
+| --- | --- |
+| **Choices** | A player actually takes the choice. |
+| **Scenes** | A player reaches the scene, including the opening scene. |
+| **Endings** | A player reaches a scene with no outgoing choices. A menu with all choices locked is a blocked path. |
+| **Choice availability** | Each conditional choice has two separate targets. A player sees it available or sees it locked. |
+
+For example, record **Answer the call → Continue → Ask Eli about the light → Cut the power** in **The Last Signal**. In **Choice availability**, search for *Ask Eli*. Follow the path number beside the locked result. At **Footsteps Below**, the player has read the logbook. **Show Ida the page** is available and **Ask Eli about the light** is locked. Select the play icon beside this visit to inspect the menu. **Back to tests** returns to your draft.
+
+1. Select a suggested path to see its decisions and edit its test name. A path can stop as soon as it demonstrates the relevant behavior. When a scene repeats, a target links to the first visit on that path that demonstrates it.
+2. Check the paths you want to keep. The meter counts overlapping targets once. **New coverage** shows the combined effect of your selection. **Still untested** includes reachable targets outside the current suggestions.
+3. Choose **Add tests** to save the checked paths from the current tab as shared tests and run the suite. This clears selections on other tabs. Existing tests and script revisions stay unchanged. If another editor changes the suite during review, refresh and review the updated plan before saving.
+
+The planner counts playable steps from the normal project start, including the steps that still play in a failing test. It excludes tests with a custom start or initial overrides. **Unreachable** means the search finished without finding a way to reach a target. **Unconfirmed** means the search stopped at a limit. In that case the meter counts only targets found so far.
+
+Each plan suggests up to 16 paths. Reopen the planner after saving to find more. A project can hold up to 128 shared tests, subject to recording size limits. Full coverage of a tab can still leave combinations of decisions, variable values or dialogue variants untested.
+
 ### Reconnecting a recorded path after a split
 
 **Reconnect paths** also handles scenes inserted on existing choices. If **Take the ferry** charges a fare, the reader still pays it when boarding. The proposal shows a new visit to the wheelhouse and a **Continue** to North bank. A recording that follows the lights directly needs no update. If Plotema cannot verify the original objective progress, check the route manually.

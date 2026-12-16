@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
-import { ChevronDown, ChevronRight, Settings2, Search, Pencil, TriangleAlert, Undo2 } from "lucide-react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Button, Pagination, Table, TextArea } from "@heroui/react"
+import { ChevronDown, ChevronRight, Settings2, Pencil, TriangleAlert, Undo2 } from "lucide-react"
+import { SheetFilter, MatchAddress, MatchSteps, matchedText, useSheetSearch } from "./SheetSearch"
 import { useT } from "./i18n"
 import { Field, Picker, Popup, SelectionMark, Icon } from "./ui"
 import {
@@ -11,7 +12,7 @@ import {
   label,
   letter,
   message,
-  searchRows,
+  sheetMatch,
   value,
   visible,
   type Grid,
@@ -32,7 +33,7 @@ type Props = {
   sourceOptions: ReactNode
   setHeader: (n: number) => void
 }
-type Focus = { index: number; row?: Row; issue?: Issue }
+type Focus = { index: number; row?: Row; issue?: Issue; term?: string }
 
 export function useSheetPanel() {
   const [panel, toggle] = useState(() => innerWidth >= 800)
@@ -46,8 +47,6 @@ export function useSheetPanel() {
 }
 export function SheetGrid({ grid, setup, change, title, rename, review, sourceOptions, setHeader }: Props) {
   const t = useT()
-  const [query, filter] = useState("")
-  const [offset, setOffset] = useState(0)
   const [panel, toggle] = useSheetPanel()
   const [focus, show] = useState<Focus>()
   const [headerChoice, pick] = useState("")
@@ -55,12 +54,36 @@ export function SheetGrid({ grid, setup, change, title, rename, review, sourceOp
   const headings = grid.rows.find((r) => r.n === header)
   const indexes = useMemo(() => visible(grid), [grid])
   const linked = new Map(links.map((l) => [l.index, l]))
-  const rows = useMemo(() => searchRows(grid, setup, query), [grid, setup, query])
   const size = Math.max(6, Math.min(24, Math.floor(350 / Math.max(1, indexes.length))))
-  const page = Math.min(offset, Math.max(0, Math.ceil(rows.length / size) - 1))
+  const search = useSheetSearch(grid, setup, size)
+  const { rows, page, go, term } = search
+  const editMatch = (cell: Focus) => show({ ...cell, term })
   const start = page * size,
     end = Math.min(start + size, rows.length)
   const name = (i: number) => label(headings, i)
+  const pages = (
+    <Pagination size="sm" aria-label={t("siRows")}>
+      <Pagination.Summary>
+        {rows.length ? start + 1 + "–" + end : 0} / {rows.length}
+      </Pagination.Summary>
+      <Pagination.Content>
+        <Pagination.Item>
+          <Pagination.Previous aria-label={t("findPrevPage")} isDisabled={!page} onPress={() => go(page - 1)}>
+            <Pagination.PreviousIcon />
+          </Pagination.Previous>
+        </Pagination.Item>
+        <Pagination.Item>
+          <Pagination.Next
+            aria-label={t("findNextPage")}
+            isDisabled={end >= rows.length}
+            onPress={() => go(page + 1)}
+          >
+            <Pagination.NextIcon />
+          </Pagination.Next>
+        </Pagination.Item>
+      </Pagination.Content>
+    </Pagination>
+  )
   const roleLabel = (i: number) => {
     const l = linked.get(i)
     return t(columns[l?.role ?? "ignore"]) + (l?.name ? " · " + l.name : "")
@@ -77,7 +100,11 @@ export function SheetGrid({ grid, setup, change, title, rename, review, sourceOp
         ? "projectName"
         : undefined
   const width = (i: number) =>
-    linked.get(i)?.role === "text" ? 300 : linked.get(i)?.role === "translation" ? 235 : 156
+    linked.get(i)?.role === "text"
+      ? search.available
+      : linked.get(i)?.role === "translation"
+        ? Math.min(235, search.available)
+        : 156
   function address(issue: Issue) {
     const row = grid.rows.find((r) => r.n === issue.row)
     if (row) show({ row, index: issue.index, issue })
@@ -157,54 +184,25 @@ export function SheetGrid({ grid, setup, change, title, rename, review, sourceOp
           </section>
         </aside>
       )}
-      <section className="si-view">
-        <div className="si-tools row">
+      <section className="si-view" ref={search.view}>
+        <div
+          className="si-tools row"
+          onFocus={(e) => {
+            if (e.target === search.input.current && innerWidth < 800) toggle(false)
+          }}
+        >
           <Icon label={t("settings")} run={() => toggle(!panel)} className={panel ? "si-active" : ""}>
             <Settings2 />
           </Icon>
-          <label className="si-search row">
-            <Search aria-hidden="true" size={14} />
-            <Input
-              aria-label={t("filter")}
-              placeholder={t("filter")}
-              value={query}
-              onChange={(e) => {
-                filter(e.target.value)
-                setOffset(0)
-              }}
-            />
-          </label>
+          <SheetFilter search={search} edit={editMatch} />
+          {term && <MatchSteps search={search} />}
           <span className="spacer" />
           {edits.size > 0 && (
             <small>
               {t("edited")} · {edits.size}
             </small>
           )}
-          <Pagination size="sm" aria-label={t("siRows")}>
-            <Pagination.Summary>
-              {rows.length ? start + 1 + "–" + end : 0} / {rows.length}
-            </Pagination.Summary>
-            <Pagination.Content>
-              <Pagination.Item>
-                <Pagination.Previous
-                  aria-label={t("findPrevPage")}
-                  isDisabled={!page}
-                  onPress={() => setOffset(page - 1)}
-                >
-                  <Pagination.PreviousIcon />
-                </Pagination.Previous>
-              </Pagination.Item>
-              <Pagination.Item>
-                <Pagination.Next
-                  aria-label={t("findNextPage")}
-                  isDisabled={end >= rows.length}
-                  onPress={() => setOffset(page + 1)}
-                >
-                  <Pagination.NextIcon />
-                </Pagination.Next>
-              </Pagination.Item>
-            </Pagination.Content>
-          </Pagination>
+          {!term && pages}
         </div>
         {!!review?.issueCount && (
           <div className="si-issues">
@@ -271,11 +269,13 @@ export function SheetGrid({ grid, setup, change, title, rename, review, sourceOp
                     </Table.Column>
                   ))}
                 </Table.Header>
-                <Table.Body renderEmptyState={() => (query ? t("noResults") : t("siNoRows"))}>
+                <Table.Body renderEmptyState={() => (term ? t("noResults") : t("siNoRows"))}>
                   {rows.slice(start, end).map((row) => (
                     <Table.Row key={row.n} id={row.n} textValue={String(row.n)}>
                       <Table.Cell key="row">
-                        <code>{row.n}</code>
+                        <code data-si-current={(search.row === row && search.column < 0) || undefined}>
+                          {row.n}
+                        </code>
                       </Table.Cell>
                       {indexes.map((i) => {
                         const v = value(row, i, edits),
@@ -287,12 +287,15 @@ export function SheetGrid({ grid, setup, change, title, rename, review, sourceOp
                               variant="ghost"
                               className="si-cell"
                               aria-label={letter(i) + row.n + " · " + name(i)}
+                              data-si-current={(search.row === row && search.column === i) || undefined}
                               data-error={issues.has(key) || v === null}
                               data-edited={edits.has(key)}
                               data-muted={!linked.has(i)}
                               onPress={() => show({ row, index: i })}
                             >
-                              <span dir="auto">{v === null ? <TriangleAlert size={16} /> : v || "—"}</span>
+                              <span dir="auto">
+                                {v === null ? <TriangleAlert size={16} /> : v ? matchedText(v, term) : "—"}
+                              </span>
                             </Button>
                           </Table.Cell>
                         )
@@ -306,13 +309,26 @@ export function SheetGrid({ grid, setup, change, title, rename, review, sourceOp
         ) : (
           <p className="si-strip">{t("siNoRows")}</p>
         )}
-        <footer className="si-bottom row">
-          <small>{t("siHint")}</small>
-          <span className="spacer" />
-          <span>
-            {t("siIgnore")} · {indexes.length - links.length}
-          </span>
-        </footer>
+        {term ? (
+          <footer className="si-bottom si-matches row">
+            <MatchAddress search={search} name={name} edit={editMatch} />
+            {rows.length > size ? (
+              pages
+            ) : (
+              <small className="ellipsis">
+                {t("siRows")} · {rows.length}
+              </small>
+            )}
+          </footer>
+        ) : (
+          <footer className="si-bottom row">
+            <small>{t("siHint")}</small>
+            <span className="spacer" />
+            <span>
+              {t("siIgnore")} · {indexes.length - links.length}
+            </span>
+          </footer>
+        )}
       </section>
       {!!headerChoice && (
         <HeaderRow
@@ -321,7 +337,7 @@ export function SheetGrid({ grid, setup, change, title, rename, review, sourceOp
           close={() => pick("")}
           set={(n) => {
             pick("")
-            setOffset(0)
+            go(0)
             setHeader(n)
           }}
         />
@@ -372,6 +388,19 @@ function Assignment({
 }) {
   const t = useT()
   const { row, index, issue } = focus
+  const editor = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const term = focus.term
+    if (!term) return
+    const frame = requestAnimationFrame(() => {
+      const field = editor.current
+      if (!field) return
+      const range = sheetMatch(field.value, term)
+      field.focus()
+      if (range) field.setSelectionRange(range.start, range.end)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focus.term])
   const header = grid.rows.find((r) => r.n === setup.header)
   const name = label(header, index)
   const original = setup.links.find((l) => l.index === index)
@@ -420,6 +449,7 @@ function Assignment({
             rows={6}
             aria-label={t("text")}
             autoFocus
+            ref={editor}
             value={text}
             onChange={(e) => write(e.target.value)}
           />

@@ -279,3 +279,145 @@ test("the filter keeps a usable input beside the magnifier and pagination across
   await expect(form.locator("tbody tr")).toHaveCount(1)
   await expect(button(form, "G8 · Text")).toHaveText("See you tomorrow.")
 })
+
+test("find follows the matching column, edits the full value and keeps the sheet open on Escape", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await paste(page)
+  const form = desk(page)
+  const input = form.getByLabel("Filter", { exact: true })
+  const target = form.locator(".si-cell[data-si-current]")
+  const status = form.locator(".si-steps-match").getByRole("status")
+  await form.getByLabel("Project name").focus()
+  await page.keyboard.press("Control+f")
+  await expect(input).toBeFocused()
+  await input.fill("minute")
+  await expect(target).toHaveAccessibleName("G3 · Text")
+  await expect(status).toContainText("1 / 2")
+  await expect(form.locator("tbody tr")).toHaveCount(1)
+  await input.press("Enter")
+  await expect(target).toHaveAccessibleName("K3 · Translation:fr")
+  await expect(status).toContainText("2 / 2")
+  await expect(input).toBeFocused()
+  await page.setViewportSize({ width: 320, height: 650 })
+  const visible = () =>
+    expect
+      .poll(() =>
+        target.evaluate((item) => {
+          const box = item.closest(".table__scroll-container")!
+          const cell = item.getBoundingClientRect()
+          const header = box.querySelector("thead")!.getBoundingClientRect()
+          const gutter = box.querySelector("th")!.getBoundingClientRect()
+          const area = box.getBoundingClientRect()
+          return (
+            cell.left >= gutter.right - 1 &&
+            cell.right <= area.left + box.clientWidth + 1 &&
+            cell.top >= header.bottom - 1 &&
+            cell.bottom <= area.top + box.clientHeight + 1
+          )
+        }),
+      )
+      .toBe(true)
+  await visible()
+  await input.press("Shift+Enter")
+  await expect(target).toHaveAccessibleName("G3 · Text")
+  await visible()
+  await expect(target.locator("mark")).toHaveText("minute")
+  await expect
+    .poll(() =>
+      input.evaluate((field) => {
+        const wrapper = field.closest(".si-search")!
+        const icon = wrapper.querySelector("label svg")!.getBoundingClientRect()
+        const box = wrapper.getBoundingClientRect()
+        const text = field.getBoundingClientRect()
+        const clear = wrapper.querySelector("button")!.getBoundingClientRect()
+        const arrows = wrapper.nextElementSibling!.getBoundingClientRect()
+        return (
+          icon.left >= box.left + 6 &&
+          icon.right <= text.left &&
+          text.width >= 88 &&
+          text.right <= clear.left + 1 &&
+          clear.right <= box.right + 1 &&
+          box.right <= arrows.left &&
+          arrows.right <= innerWidth &&
+          arrows.top < box.bottom
+        )
+      }),
+    )
+    .toBe(true)
+  await input.press("Control+Enter")
+  await expect(modal(page).getByRole("textbox")).toHaveValue("One minute.")
+  await fix(page, "Not yet.")
+  await expect(status).toContainText("1 / 1")
+  await expect(target).toHaveAccessibleName("K3 · Translation:fr")
+  await button(form, "Edit · K3 · Translation:fr").click()
+  await expect(modal(page).getByRole("textbox")).toHaveValue("Une minute.")
+  await button(modal(page), "Cancel").click()
+  await input.fill("no such sentence")
+  await expect(form.locator(".si-matches")).toContainText("No matches")
+  await input.press("Escape")
+  await expect(input).toHaveValue("")
+  await expect(input).toBeFocused()
+  await expect(button(form, "G3 · Text")).toHaveText("Not yet.")
+  await button(form, "Settings").click()
+  await form.getByLabel("Project name").press("Control+f")
+  await expect(form.locator(".si-options")).toHaveCount(0)
+  await expect(input).toBeFocused()
+  await input.fill("8")
+  await expect(form.locator("code[data-si-current]")).toHaveText("8")
+  await expect(form.locator(".si-matches")).toContainText("Row 8")
+  await button(form, "Clear filters").click()
+  await expect(input).toHaveValue("")
+  await expect(input).toBeFocused()
+  await expect(form.locator("tbody tr")).toHaveCount(7)
+  expect(await api(page, "list")).toEqual([])
+})
+
+test("find wraps across pages and returns to the original reading position after a long query", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const long = "The station clock had stopped a long time ago. ".repeat(8) + "Across the river"
+  const rows = Array.from({ length: 60 }, (_, i) =>
+    ["Night", "Jo", i === 59 ? long : "The river " + i, "Outside"].join("\t"),
+  )
+  await paste(page, ["Scene\tSpeaker\tText\tDirection", ...rows].join("\n"))
+  const form = desk(page)
+  await page.setViewportSize({ width: 390, height: 530 })
+  const box = form.locator(".table__scroll-container")
+  const input = form.getByLabel("Filter", { exact: true })
+  await button(form, "Next page of matches").click()
+  await expect(button(form, "C26 · Text")).toBeVisible()
+  await box.evaluate((el) => el.scrollTo(110, 160))
+  await expect.poll(() => box.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([110, 160])
+  await input.fill("river")
+  const current = form.locator(".si-cell[data-si-current]")
+  await expect(current).toHaveAccessibleName("C2 · Text")
+  await button(form, "Previous match").click()
+  await expect(current).toHaveAccessibleName("C61 · Text")
+  await expect(current.locator("mark")).toBeInViewport()
+  await expect(form.locator(".si-steps-match")).toContainText("60 / 60")
+  await button(form, "Edit · C61 · Text").click()
+  const editor = modal(page).getByRole("textbox")
+  await expect(editor).toHaveValue(long)
+  await expect(editor).toBeFocused()
+  await expect
+    .poll(() => editor.evaluate((e: HTMLTextAreaElement) => e.value.slice(e.selectionStart, e.selectionEnd)))
+    .toBe("river")
+  await button(modal(page), "Cancel").click()
+  await button(form, "Next match").click()
+  await expect(current).toHaveAccessibleName("C2 · Text")
+  await button(form, "Next page of matches").click()
+  await expect(current).toHaveAccessibleName("C26 · Text")
+  await expect(form.locator(".si-steps-match")).toContainText("25 / 60")
+  await input.fill("Across the river")
+  await expect(current).toHaveAccessibleName("C61 · Text")
+  await expect(current.locator("mark")).toHaveText("Across the river")
+  await button(form, "Clear filters").click()
+  await expect(input).toBeFocused()
+  await expect(button(form, "C26 · Text")).toBeVisible()
+  await expect.poll(() => box.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([110, 160])
+})

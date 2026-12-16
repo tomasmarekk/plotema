@@ -205,11 +205,20 @@
   height: 30px;
   min-width: min(164px, 100%);
   width: min(40%, 300px);
-  cursor: text;
-  padding: 0 9px;
   border-radius: var(--radius);
   background: var(--default);
+  gap: 0;
+  color: var(--secondary-text);
+}
+.si-search label {
+  flex: 1;
+  min-width: 0;
+  cursor: text;
+  padding-inline: 9px 0;
+  height: 100%;
   gap: 5px;
+}
+.si-search .tool {
   color: var(--secondary-text);
 }
 .si-search svg {
@@ -225,16 +234,16 @@
   box-shadow: none;
   color: var(--foreground);
 }
-.si-search:focus-within {
+.si-search:has(input:focus) {
   outline: 2px solid var(--si-accent);
 }
-.si-tools .pagination {
+:is(.si-tools, .si-matches) .pagination {
   margin-inline-start: auto;
   width: auto;
   flex: none;
   flex-direction: row;
 }
-.si-tools .pagination > * {
+:is(.si-tools, .si-matches) .pagination > * {
   align-self: center;
 }
 .si-bottom {
@@ -359,6 +368,50 @@
 .si-cell[data-edited="true"] {
   color: var(--si-accent);
   background: var(--si-tint);
+}
+.si-table [data-si-current] {
+  background: var(--si-tint);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 2px var(--si-accent);
+}
+.si-table code[data-si-current] {
+  display: inline-block;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.si-table mark {
+  color: var(--foreground);
+  background: color-mix(in srgb, #e8ae38 38%, transparent);
+  border-radius: 2px;
+}
+.si-bottom.si-matches {
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 6px;
+}
+.si-matches > small {
+  flex-shrink: 0;
+  max-width: 48%;
+}
+.si-matches .si-open-match {
+  color: var(--si-accent);
+  justify-content: start;
+  padding-inline: 7px;
+}
+.si-steps-match {
+  flex: none;
+  gap: 4px;
+}
+.si-steps-match .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.si-steps-match small {
+  margin-right: 5px;
+  white-space: nowrap;
 }
 .si-desk .si-table .button:focus-visible {
   outline-offset: -3px;
@@ -543,10 +596,10 @@
     padding-inline: 7px;
     flex-wrap: wrap;
   }
-  .si-tools .pagination {
+  :is(.si-tools, .si-matches) .pagination {
     gap: 6px;
   }
-  .si-tools .pagination__summary {
+  :is(.si-tools, .si-matches) .pagination__summary {
     font-size: 11px;
   }
   .si-search {
@@ -554,7 +607,7 @@
     width: auto;
     flex: 1;
   }
-  .si-search + .spacer {
+  .si-search ~ .spacer {
     display: none;
   }
   .si-tools strong {

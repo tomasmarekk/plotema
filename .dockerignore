@@ -532,6 +532,7 @@
 !src/SheetGrid.tsx
 !src/SheetImport.tsx
 !src/SheetResult.tsx
+!src/SheetSearch.tsx
 !src/ShotEditor.tsx
 !src/ShotViews.tsx
 !src/SidesBuilder.tsx

@@ -7,6 +7,7 @@ import {
   legal,
   letter,
   searchRows,
+  sheetMatch,
   setup,
   value,
   visible,
@@ -58,12 +59,12 @@ test("a headerless import keeps row one and never guesses roles from dialogue", 
   const draft = setup(sheet, 0)
   assert.deepEqual(draft.links, [])
   assert.equal(legal(draft), false)
-  assert.deepEqual(searchRows(sheet, draft, ""), sheet.rows)
+  assert.deepEqual(searchRows(sheet, draft, "").rows, sheet.rows)
 })
 
 test("filter by original row number or corrected text without exposing hidden cells", () => {
   const draft = setup(grid, 4)
-  const find = (term) => searchRows(grid, draft, term).map((r) => r.n)
+  const find = (term) => searchRows(grid, draft, term).rows.map((r) => r.n)
   assert.deepEqual(find("  "), [5, 12])
   assert.deepEqual(find("secret"), [])
   assert.deepEqual(find("cast"), [])
@@ -100,4 +101,48 @@ test("explicit destinations switch off automatic links and require a scene key",
   )
   assert.equal(start.linear, true)
   assert.equal(start.links[0].role, "sceneId")
+})
+
+test("sheet search visits each visible cell once and keeps a single row per source number", () => {
+  const draft = setup(grid, 4)
+  draft.edits.set(keyFor(5, 5), { n: 5, index: 5, value: "HALL and hall" })
+  const found = searchRows(grid, draft, " HALL ")
+  assert.deepEqual(
+    found.rows.map((r) => r.n),
+    [5, 12],
+  )
+  assert.deepEqual(found.matches, [
+    { at: 0, column: 0 },
+    { at: 0, column: 5 },
+    { at: 1, column: 0 },
+  ])
+  assert.deepEqual(found.first, [0, 2])
+  assert.deepEqual(searchRows(grid, draft, "secret").matches, [])
+  draft.edits.set(keyFor(12, 4), { n: 12, index: 4, value: "Level 12" })
+  const numbered = searchRows(grid, draft, "12")
+  assert.deepEqual(numbered.matches, [
+    { at: 0, column: -1 },
+    { at: 0, column: 4 },
+  ])
+  assert.deepEqual(
+    numbered.rows.map((r) => r.n),
+    [12],
+  )
+  assert.deepEqual(searchRows(grid, draft, " ").matches, [])
+})
+
+test("sheet highlights retain original offsets after case expansion and supplementary characters", () => {
+  const text = "İzmir ✨🌊 — Night train"
+  for (const [term, match] of [
+    ["i", "İ"],
+    ["\u0307z", "İz"],
+    ["night", "Night"],
+    ["🌊", "🌊"],
+    ["train", "train"],
+  ]) {
+    const range = sheetMatch(text, term)
+    assert.equal(text.slice(range.start, range.end), match)
+  }
+  assert.equal(sheetMatch(text, ""), undefined)
+  assert.equal(sheetMatch(text, "other"), undefined)
 })

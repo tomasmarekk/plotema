@@ -208,17 +208,60 @@ export function changeLink(setup: Setup, change: Link) {
     fillDown: setup.fillDown && grouped(links),
   }
 }
+// One stop per cell in reading order. A source row number is a separate
+// stop in the frozen gutter, even when a cell in the same row also matches.
 export function searchRows(grid: Grid, options: Setup, query: string) {
   const term = query.trim().toLowerCase()
   const { header, edits } = options
   const indices = visible(grid)
-  return grid.rows.filter(
-    (r) =>
-      r.n > header &&
-      (!term ||
-        r.n.toString() === term ||
-        indices.some((i) => value(r, i, edits)?.toLowerCase().includes(term))),
-  )
+  // A sparse row can have edits past its last original cell.
+  const ends = new Map<number, number>()
+  for (const { n, index } of edits.values()) ends.set(n, Math.max(ends.get(n) ?? 0, index + 1))
+  const rows: Row[] = []
+  const matches: { at: number; column: number }[] = []
+  const first: number[] = []
+  for (const row of grid.rows) {
+    if (row.n <= header) continue
+    if (!term) {
+      rows.push(row)
+      continue
+    }
+    const at = rows.length
+    const start = matches.length
+    if (String(row.n) === term) matches.push({ at, column: -1 })
+    const edited = ends.get(row.n)
+    const end = Math.max(row.cells.length, edited ?? 0)
+    for (const column of indices) {
+      if (column >= end) break
+      const cell = edited ? value(row, column, edits) : row.cells[column]
+      if (cell?.toLowerCase().includes(term)) matches.push({ at, column })
+    }
+    if (matches.length > start) {
+      rows.push(row)
+      first.push(start)
+    }
+  }
+  return { term, rows, matches, first }
+}
+
+// Case folding can expand a character (e.g. İ). Convert the offsets back to
+// source text before highlighting so an adjacent letter never gets selected.
+export function sheetMatch(text: string, term: string) {
+  if (!term) return
+  const folded = text.toLowerCase()
+  const start = folded.indexOf(term)
+  if (start < 0) return
+  const end = start + term.length
+  if (folded.length === text.length) return { start, end }
+  let offset = 0,
+    source = 0,
+    from = 0
+  for (const char of text) {
+    if (offset <= start) from = source
+    offset += char.toLowerCase().length
+    source += char.length
+    if (offset >= end) return { start: from, end: source }
+  }
 }
 export function legal(setup: Setup) {
   const { links } = setup

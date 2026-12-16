@@ -207,7 +207,7 @@ Open the paragraph menu on the last line to keep in the current scene and choose
 
 Breakdown tags on text travel with the text. Scene tags stay with the original scene. Storyboard panels follow their linked lines. Within a shot, unlinked frames follow the preceding linked panel, or the first linked panel if they come before it. If a shot spans the cut, the new part keeps the camera settings and the original keeps the setup minutes.
 
-The preview lists saved story tests whose expected routes visit the original scene. Run those tests again to see what the extra link changes. The split leaves saved expectations untouched. Opening the preview saves pending typing. Canceling keeps that typing and leaves the scene intact.
+The preview lists saved story tests whose expected routes visit the original scene. The split leaves saved expectations untouched. Run those tests again and [review the new links](#reconnecting-a-recorded-path-after-a-split) before updating any paths. Opening the preview saves pending typing. Canceling keeps that typing and leaves the scene intact.
 
 ## Editing a passage
 
@@ -794,11 +794,22 @@ Open **Play**, make a decision and choose **Save as test**. Give the run a name 
 2. Open **Tools → Story tests** and choose **Run all**. Use the checkboxes to run or export a subset. The search box filters the list. Selecting the filtered rows preserves earlier selections outside the filter. Review the count and names in **Export suite**.
 3. Edit the first choice's effect on Trust from +2 to +1. Run the tests again. The first path differs immediately after the first decision, even though its third choice becomes unavailable later. The second test still passes.
 4. Choose **Replay to this step** to inspect the first difference. On a partial replay, **Last playable step** stops before the missing or locked choice. Click a scene or choice action to edit the current script. The recorded path shows current labels for the original IDs.
-5. For a deliberate change that still permits the full route, **Accept new result** records a new expectation for all editors. If the route is broken, correct the choice or play and save a replacement. Editing the name or notes alone preserves the old expectation.
+5. For a deliberate change that still permits the full route, **Accept new result** records a new expectation for all editors. After a scene split, try [Reconnect paths](#reconnecting-a-recorded-path-after-a-split). For other broken routes, correct the choice or play and save a replacement. Editing the name or notes alone preserves the old expectation.
 
 **Coverage** describes the latest run. A visited scene can contain choices that no test has taken. **Seen both ways** finds choices observed both available and locked. Select **Untested choices** or **Unvisited scenes** in the filter and use **Find playable path** to search from the project's normal start. For a choice, the suggested path includes the decision itself. Save it as a new test to keep it. The search reports an exhausted budget separately from an unreachable target. An explicit starting scene, initial flag or variable override can exercise states outside normal play.
 
 The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
+
+### Reconnecting a recorded path after a split
+
+Suppose you split scene 18 just before a decision. A test that used to take **Board the train** in scene 18 now finds **Continue** there. The decision has moved to 18A. You can insert the extra step in every affected recording without playing through the entire story again.
+
+1. In **Tools → Story tests**, run all tests or a selection. **Reconnect paths** opens the failures from that run. Nothing is selected initially.
+2. Select a test name to see where each new link fits. **Play proposed path** lets you try the route and return to your selection. For a test under **Needs review**, check the first difference before editing the script.
+3. Search by test name, notes or the new scene title. The header checkbox selects eligible matches across pages. Selections outside the filter stay selected. Check the total and use **Export originals** to save a copy of the selected recordings.
+4. Choose **Update paths** to change the selected tests for all editors. Plotema checks the project revision and selected test versions together. If another editor changed one, refresh and review again. The tests keep their IDs, names and notes. The script stays unchanged. Plotema reruns the original set so you can see which failures remain.
+
+Only a new, unlabeled **Continue** with no other way out, condition or effect can be inserted. The proposed route must still match the recorded decisions, state changes, objective progress and outcome. For example, adding a Trust reward at the cut requires review even when the path still reaches the same ending.
 
 ### Bringing tests into another workspace
 

@@ -408,6 +408,22 @@ Open **Tools → Scene assignments**. To work from the wall, select cards in **S
 
 Assignments stay in the workspace database and its backups. They follow scene IDs through reordering and return when an omitted scene is restored. Saving an assignment creates no script revision. Script undo, portable project files and screenplay exports leave the schedule separate.
 
+### Read a brief while writing
+
+Open the **Scene** tab in the right inspector. **Assign scene** opens a new assignment. An existing assignment shows the writer, any deadline, a flag for high priority and the writing brief. Expand a long brief with the chevron. The pencil opens that scene in **Scene assignments**. Omitted scenes have no assignment controls.
+
+The inspector checks the current scene when you navigate or return to the window and about every ten seconds while visible. It does not turn on activity sharing. Changes to a brief leave the manuscript and your text selection alone. If the script has advanced elsewhere, load its latest revision to see the corresponding assignment. Changing a writer or deadline does not remove scenes from an open writing queue.
+
+### Recover a previous brief
+
+For example, a producer has moved the deadline and a co-writer prefers the earlier instructions. To bring back just the instructions, open the assignment for one scene.
+
+1. Choose **Assignment history** next to the scene preview. Select a version to compare with the values in the form, including any unsaved edits. Use **Older** and **Newer** to move through longer histories.
+2. Check **Writing brief** and choose **Use selected fields**. Only fields that differ are selectable. Choosing another version clears the checkboxes.
+3. Check the preview. The current deadline and other unselected fields stay in the form. Choose **Save changes** to record a new assignment version. If a colleague updated this scene in the meantime, review the new values first.
+
+Clearing an assignment keeps its history. Choose **Assignment cleared** in the inspector to revisit it. A previous assignment needs at least one real edit before history is available. Workspaces created before history tracking retain the latest known values but may lack older versions, timestamps and script revision numbers. Earlier briefs are visible to project editors and included in workspace backups. They stay out of the schedule CSV and portable script.
+
 ## Planning writing targets
 
 Open **Tools → Writing targets** or select the approximate word count in the footer. The footer estimates the current scene as you type. Opening the report saves pending edits and counts the saved revision using Unicode word boundaries. These totals can differ from the live estimate, especially in scripts without spaces between words.
@@ -1507,11 +1523,11 @@ See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration
 
 ## Workspace backups
 
-On desktop, open **File → Workspace backups** or use **Workspace backups** in Projects. A `.plotema-backup` contains all saved projects, including archived projects, their history, uploaded media, comments, recording takes, saved project templates and private drafts stored in this workspace. Changes still in an open form or an unfinished recording are outside the snapshot. Device preferences and backup schedules stay on the original device.
+On desktop, open **File → Workspace backups** or use **Workspace backups** in Projects. A `.plotema-backup` contains all saved projects, including archived projects, their history, uploaded media, comments, recording takes, saved project templates, scene assignments, their history and private drafts stored in this workspace. Changes still in an open form or an unfinished recording are outside the snapshot. Device preferences and backup schedules stay on the original device.
 
 **Keep backups private.** They are unencrypted. Choose protected storage on a separate drive and keep an offline copy. Allow space for both the snapshot and the archive during creation, and another database image in temporary storage during verification. Only open backups from trusted sources.
 
-**Before upgrading**, make and check a backup with your current version. Opening an older workspace adds any missing tables for project templates, script collections and character views. Use the updated backup tools for the migrated workspace and any backups made from it. Keep the earlier backup if you need to return to the previous version.
+**Before upgrading**, make and check a backup with your current version. Opening an older workspace adds any missing tables for project templates, script collections, character views and assignment history. Use the updated backup tools for the migrated workspace and any backups made from it. Keep the earlier backup if you need to return to the previous version.
 
 ### Make and check a backup
 

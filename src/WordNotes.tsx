@@ -421,7 +421,11 @@ export function WordNotes({
               size="sm"
               isDisabled={busyOrStale || !chosen.size || (confirm && noName)}
               isPending={busy}
-              onPress={() => (confirm ? save(complete) : review(true))}
+              onPress={() => {
+                if (confirm) return save(complete)
+                if (row && chosen.has(row.id)) show(row.id)
+                review(true)
+              }}
             >
               {busy ? <Spinner size="sm" /> : confirm ? <Check /> : <ArrowRight />}
               {t(confirm ? "wnImport" : "wrConfirm")} · {chosen.size}

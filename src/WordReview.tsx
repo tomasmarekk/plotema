@@ -458,8 +458,11 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save, co
             isDisabled={!count || stale}
             isPending={busy}
             onPress={() => {
-              if (!confirm) review(true)
-              else save({ data: file.data, lineIds: selected.lineIds, overrideIds: selected.overrideIds })
+              if (!confirm) {
+                // A filtered list can display a selected row without a click.
+                if (row && chosen.has(row.id)) show(row.id)
+                review(true)
+              } else save({ data: file.data, lineIds: selected.lineIds, overrideIds: selected.overrideIds })
             }}
           >
             {busy ? <Spinner size="sm" /> : confirm ? <Check /> : <ArrowRight />}

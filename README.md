@@ -1213,7 +1213,18 @@ When someone returns a new draft, open the existing project and choose **File �
 
 Plotema uses stable IDs where available. For scripts without them, it looks for unique production numbers, scene headings or titles, then uses text, speaker and choice destination within matched scenes. Check production numbers before relying on a match. Missing lines, cast changes, different choice destinations and unavailable lines are shown for reference. A partial export never deletes a scene or line. New passages require separate placement.
 
-If another writer saves during review, choose **Check latest revision**. Your manual matches remain. If the script changed, select edits and place passages again. Open **Earlier wording** on an incoming line to recover its most recent custom text. Leaving the comparison discards these temporary decisions.
+If another writer saves during review, choose **Check latest revision**. Your manual matches remain. If the script changed, select edits and place passages again. Open **Earlier wording** on an incoming line to recover its most recent custom text. To keep your selections while you check a newer script, save the comparison first and reopen it from the library.
+
+### Saving a comparison for another editor
+
+Choose **Save comparison** above the change list. Give the comparison a name and optionally leave a note about what to check next. For example, you might stage a new exchange, match the visitor to an existing character and ask another writer to check the new route before recording. Saving preserves the incoming script, starting revision, manual matches, selected edits, custom wording, placements, speaker assignments and current row. It leaves the production script and revision history untouched.
+
+1. Open **File → Compare draft → Saved comparisons**. Search by name, note or last editor. Choose **Open** to continue without the original file. If a row was selected when you saved, the list opens on its page. Search terms and filters are local to the previous session.
+2. If the production script has advanced, Plotema compares against the current revision. It keeps decisions that still match, checks affected dialogue cues and sets aside placements with changed destinations, occupied scene numbers or changed routes. **Go to** steps through the lines to revisit, clearing any filters that would hide them. Check **Earlier wording** for custom text. Confirm any new placements before saving again.
+3. To preserve an alternative, choose **Save comparison → Save a copy**. If another editor has changed or deleted the same comparison, saving a copy keeps your decisions without overwriting theirs. Refresh the library to see their version.
+4. **Review result** recalculates the impact on the current project, including the latest saved route tests. **Apply changes** writes one production revision. The library retains the comparison as last explicitly saved. Delete it when your team no longer needs it. Deletion removes that comparison for all editors and leaves production revisions alone.
+
+Everyone with editing access to the project can read the full incoming script, notes and decisions. Reviewers cannot access the library. Comparisons live in the workspace database and travel with workspace backups. A project export excludes them. Media files are excluded from comparisons. Each project can keep up to 64 comparisons with up to 15 MiB of comparison data each. Use a name of up to 120 characters and notes of up to 8 KiB.
 
 ### Placing new passages from a returned draft
 

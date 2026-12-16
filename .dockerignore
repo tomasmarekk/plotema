@@ -733,6 +733,8 @@
 !src/suggestions.css
 !src/suiteImport.css
 !src/tabPages.ts
+!src/tableRead.ts
+!src/tableSound.ts
 !src/take-desk.css
 !src/take-player.css
 !src/takePlayerModel.ts
@@ -953,6 +955,7 @@
 !tests/suggestionSync.spec.ts
 !tests/suggestions.spec.ts
 !tests/tabPages.test.mjs
+!tests/tableRead.test.mjs
 !tests/takePlayer.test.mjs
 !tests/team.spec.ts
 !tests/templateCollaboration.spec.ts

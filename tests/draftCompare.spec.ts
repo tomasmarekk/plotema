@@ -165,7 +165,21 @@ test("Compare draft protects a teammate's changes between review and save", asyn
   await expect(review(page)).toBeDisabled()
   await expect(selectEdits(page)).toHaveAccessibleName(/1$/)
   await ui.locator(".cd-item").filter({ hasText: "Earlier wording" }).click()
-  await button(ui, "Earlier wording").click()
+  const earlier = button(ui, "Earlier wording")
+  const aligned = () =>
+    earlier.evaluate((el) => {
+      const arrow = el.querySelector("svg")!.getBoundingClientRect()
+      const label = el.querySelector("span")!.getBoundingClientRect()
+      return (
+        arrow.width >= 12 &&
+        arrow.right + 3 <= label.left &&
+        Math.abs(arrow.y + arrow.height / 2 - (label.y + label.height / 2)) <= 1
+      )
+    })
+  await expect.poll(aligned).toBe(true)
+  await earlier.click()
+  await expect(earlier).toHaveAttribute("aria-expanded", "true")
+  await expect.poll(aligned).toBe(true)
   await button(ui, "Restore wording").click()
   await expect(dialog(page).getByRole("textbox")).toHaveValue("Please, not again.")
   await button(dialog(page), "Save").click()
@@ -670,6 +684,9 @@ test("Compare draft recovers unchanged decisions and asks again for changed line
   await ui.locator(".cd-search input").fill("unrelated")
   await button(ui, "Go to · 1/1").click()
   await expect(ui.locator(".cd-item[aria-current]")).toContainText("Can I get a ticket?")
+  await expect(button(ui, "Close")).toHaveCount(1)
+  await button(ui, "Hide").click()
+  await expect(ui.locator(".ds-transfer")).toHaveCount(0)
   await expect(review(page)).toHaveAccessibleName(/1$/)
   await review(page).click()
   await expect(dialog(page).locator(".cd-final")).toContainText("We have time.")

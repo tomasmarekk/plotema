@@ -380,6 +380,22 @@
     padding: 13px;
   }
 }
+.cd-recovery .disclosure__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  color: var(--cd-ink);
+  font-size: 13px;
+  font-weight: 550;
+  text-align: start;
+}
+.cd-recovery .disclosure__indicator {
+  margin-inline-start: 0;
+}
+.cd-recovery .disclosure__body {
+  padding: 8px 0 0 22px;
+}
 .cd-recovery .cd-wrap {
   margin-bottom: 12px;
   font-size: 14px;

@@ -390,7 +390,7 @@ function Review({
                 </Button>
               )}
               <Button size="sm" variant="ghost" onPress={() => acknowledge(undefined)}>
-                {t("close")}
+                {t("atHide")}
               </Button>
             </div>
           ) : null

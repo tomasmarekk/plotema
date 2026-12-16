@@ -357,7 +357,7 @@ function LineReview({
           <Disclosure.Heading>
             <Disclosure.Trigger>
               <Disclosure.Indicator />
-              {t("mergeDrafts")}
+              <span>{t("mergeDrafts")}</span>
             </Disclosure.Trigger>
           </Disclosure.Heading>
           <Disclosure.Content>

@@ -1,6 +1,18 @@
 import { useState, useRef, useMemo, useLayoutEffect } from "react"
 import { Button, Input, Label, ListBox, TextArea, TextField } from "@heroui/react"
-import { Check, ChevronLeft, ChevronRight, CheckCheck, Circle, PenLine, Search, X } from "lucide-react"
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CheckCheck,
+  Circle,
+  GitMerge,
+  PenLine,
+  Search,
+  X,
+} from "lucide-react"
+import { CombineWording } from "./CombineWording"
+import { wordingInput } from "./combinedWording"
 import { AssetMedia } from "./Assets"
 import { Icon, Menu, Popup } from "./ui"
 import { type Key, useT } from "./i18n"
@@ -259,6 +271,7 @@ export function MergeComparison({
               {row.info.subtitle && <p className="merge-meta">{row.info.subtitle}</p>}
               <ResolutionView
                 key={row.item.id}
+                projectId={base.id}
                 row={row}
                 base={base.revision}
                 latest={latest.revision}
@@ -275,6 +288,7 @@ export function MergeComparison({
 }
 
 function ResolutionView({
+  projectId,
   row,
   base,
   latest,
@@ -282,6 +296,7 @@ function ResolutionView({
   choice,
   draft,
 }: {
+  projectId: string
   row: Row
   base: number
   latest: number
@@ -293,6 +308,8 @@ function ResolutionView({
   const { item, info } = row
   const { id } = item
   const manual = choice?.side === "custom"
+  const [combining, combine] = useState(false)
+  const versions = wordingInput(item)
   const input = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     if (manual) input.current?.focus()
@@ -340,33 +357,54 @@ function ResolutionView({
           )
         })}
       </div>
-      {item.editable &&
-        (manual ? (
-          <TextField
-            className="merge-manual"
-            value={choice.text}
-            onChange={(text) => choose({ id, side: "custom", text }, true)}
-          >
-            <Label>{t("mergeCustom")}</Label>
-            <TextArea ref={input} rows={4} dir="auto" />
-          </TextField>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="merge-author"
-            onPress={() =>
-              choose({
-                id,
-                side: "custom",
-                text: draft ?? (choice?.side === "latest" ? info.latest : info.local),
-              })
-            }
-          >
-            <PenLine />
-            {t("mergeWrite")}
-          </Button>
-        ))}
+      {item.editable && (
+        <div className="mw-actions">
+          {versions && (
+            <Button variant="tertiary" size="sm" onPress={() => combine(true)}>
+              <GitMerge />
+              {t("mwCombine")}
+            </Button>
+          )}
+          {!manual && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onPress={() =>
+                choose({
+                  id,
+                  side: "custom",
+                  text: draft ?? (choice?.side === "latest" ? info.latest : info.local),
+                })
+              }
+            >
+              <PenLine />
+              {t("mergeWrite")}
+            </Button>
+          )}
+        </div>
+      )}
+      {combining && versions && (
+        <CombineWording
+          projectId={projectId}
+          input={versions}
+          replace={draft !== undefined}
+          close={() => combine(false)}
+          apply={(text) => {
+            choose({ id, side: "custom", text }, true)
+            combine(false)
+          }}
+        />
+      )}
+      {item.editable && manual && (
+        <TextField
+          className="merge-manual"
+          value={choice.text}
+          onChange={(text) => choose({ id, side: "custom", text }, true)}
+        >
+          <Label>{t("mergeCustom")}</Label>
+          <TextArea ref={input} rows={4} dir="auto" />
+        </TextField>
+      )}
       {info.next && (
         <p className="merge-context" dir="auto">
           {info.next}

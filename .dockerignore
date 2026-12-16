@@ -385,6 +385,7 @@
 !src/ChronologyList.tsx
 !src/ChronologyTools.tsx
 !src/Collections.tsx
+!src/CombineWording.tsx
 !src/ComparePaths.tsx
 !src/Continuity.tsx
 !src/ConversationDesk.tsx
@@ -624,6 +625,8 @@
 !src/chronologyModel.ts
 !src/collection.css
 !src/collectionModel.ts
+!src/combinedWording.css
+!src/combinedWording.ts
 !src/continuity.css
 !src/continuityModel.ts
 !src/conversations.css
@@ -889,6 +892,7 @@
 !tests/chronologyLanes.test.mjs
 !tests/collections.spec.ts
 !tests/collections.test.mjs
+!tests/combinedWording.test.mjs
 !tests/continuity.spec.ts
 !tests/continuityModel.test.mjs
 !tests/conversations.spec.ts

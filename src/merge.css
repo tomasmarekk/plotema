@@ -299,11 +299,8 @@
   align-self: start;
   margin-top: 6px;
 }
-.merge-manual,
-.merge-author {
-  margin-top: 14px;
-}
 .merge-manual {
+  margin-top: 14px;
   display: flex;
   gap: 6px;
   flex-direction: column;

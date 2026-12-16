@@ -393,6 +393,254 @@ fn obsolete_routes_are_reported_and_failed_recapture_rolls_back() {
     }
 }
 
+const PREVIEW_LINKS: &str = "storyTestReconnectPreview";
+const APPLY_LINKS: &str = "storyTestReconnect";
+
+fn split_after(project: &mut Value, index: usize, target: &str, bridge: &str) {
+    let source = &mut project["scenes"][index];
+    let choices = source["choices"].take();
+    source["choices"] =
+        json!([{"id":bridge,"target":target,"label":"","condition":"","effect":""}]);
+    project["scenes"].as_array_mut().unwrap().push(json!({
+        "id":target,"title":"Continuation","heading":"","synopsis":"","notes":"",
+        "status":"draft","blocks":[],"choices":choices
+    }));
+}
+
+fn approve(mut request: Value, rows: &Value) -> Value {
+    request["approvals"] = Value::Array(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["stamp"].clone())
+            .collect(),
+    );
+    request
+}
+
+#[test]
+fn reconnect_repeated_visits_and_endings_without_recapturing_script_state() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = journal_project();
+    p["variables"] = json!([{"id":"n","name":"Trust","description":"","kind":"number","initial":0,"min":0,"max":5}]);
+    p["scenes"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"wait","target":"start","label":"Stay","condition":"","effect":"",
+            "logic":{"mode":"all","tests":[],"effects":[{"variable":"n","op":"add","value":1}]}
+        }));
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    let mut req = create();
+    req["route"] =
+        json!({"start":"start","initial":["rain"],"initialValues":{"n":2},"path":["wait","go"]});
+    let case = db.call("storyTestSave", req).unwrap();
+    split_after(&mut p, 0, "stairs", "up");
+    split_after(&mut p, 2, "platform", "forward");
+    split_after(&mut p, 1, "exit", "leave");
+    let p = db.call("save", json!({"project":p})).unwrap();
+    let req = select(2, &case);
+    let old = export(&mut db, 2, &case);
+    let preview = db.call(PREVIEW_LINKS, req.clone()).unwrap();
+    assert_eq!(
+        preview[0]["links"],
+        json!([
+            {"at":0,"link":"up"},{"at":0,"link":"forward"},
+            {"at":1,"link":"up"},{"at":1,"link":"forward"},{"at":2,"link":"leave"}
+        ])
+    );
+    assert_eq!(preview[0]["result"]["passed"], true);
+    assert_eq!(export(&mut db, 2, &case), old);
+    assert!(!preview.to_string().contains("Private reminder"));
+    let apply = approve(req, &preview);
+    let receipt = db.call(APPLY_LINKS, apply.clone()).unwrap();
+    let new = &receipt["tests"][0];
+    assert_eq!(new["testId"], case["testId"]);
+    assert_eq!(new["notes"], case["notes"]);
+    assert_eq!(new["version"], 2);
+    assert_eq!(new["revision"], 2);
+    assert_eq!(new["route"]["start"], "start");
+    assert_eq!(new["route"]["initial"], json!(["rain"]));
+    assert_eq!(new["route"]["initialValues"], json!({"n":2}));
+    assert_eq!(
+        new["route"]["path"],
+        json!(["up", "forward", "wait", "up", "forward", "go", "leave"])
+    );
+    assert_eq!(
+        new["scenes"],
+        json!([
+            "start", "stairs", "platform", "start", "stairs", "platform", "finish", "exit"
+        ])
+    );
+    let suite = export(&mut db, 2, new);
+    let base = &suite["tests"][0]["baseline"];
+    assert_eq!(base["frames"][3]["values"]["n"], 3);
+    assert_eq!(base["frames"][6]["flag"], "ticket");
+    assert_eq!(base["journal"][2]["step"], 6);
+    assert_eq!(base["journal"][0]["step"], 0);
+    assert_eq!(
+        run_story_tests(p.clone(), suite).unwrap()["results"][0]["passed"],
+        true
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), p);
+    assert_eq!(db.call(APPLY_LINKS, apply).unwrap_err().code(), "conflict");
+    let unchanged = db.call(PREVIEW_LINKS, select(2, new)).unwrap();
+    assert_eq!(unchanged[0]["links"], json!([]));
+    assert!(unchanged[0]["stamp"].is_null());
+}
+
+#[test]
+fn reconnection_never_accepts_new_behavior_or_skips_a_real_decision() {
+    for kind in [
+        "label",
+        "condition",
+        "once",
+        "effect",
+        "extra",
+        "cycle",
+        "menu",
+        "locked",
+        "target",
+        "flag",
+        "journal",
+        "newGoal",
+    ] {
+        let mut db = Store::open(":memory:").unwrap();
+        let p = if kind == "newGoal" {
+            project("p")
+        } else {
+            journal_project()
+        };
+        let mut p = db.call("save", json!({"project":p})).unwrap();
+        let t = db.call("storyTestSave", create()).unwrap();
+        split_after(&mut p, 0, "more", "next");
+        let s = &mut p["scenes"];
+        match kind {
+            "label"=>s[0]["choices"][0]["label"]=json!("Continue"),
+            "condition"=>s[0]["choices"][0]["condition"]=json!("!rain"),
+            "once"=>s[0]["choices"][0]["once"]=json!(true),
+            "effect"=>s[0]["choices"][0]["effect"]=json!("!rain"),
+            "extra"|"menu"=>s[if kind=="extra"{0}else{2}]["choices"].as_array_mut().unwrap().push(json!({"id":"alt","target":"finish","label":"Fly","effect":"","condition":"rain"})),
+            "cycle"=>s[0]["choices"][0]["target"]=json!("start"),
+            "locked"=>s[2]["choices"][0]["condition"]=json!("rain"),
+            "target"=>s[2]["choices"][0]["target"]=json!("start"),
+            "flag"=>s[2]["choices"][0]["effect"]=json!("rain"),
+            "journal"=>p["objectives"][0]["stages"][2]["outcome"]=json!("failed"),
+            "newGoal"=>p["objectives"]=journal_project()["objectives"].clone(),
+            _=>unreachable!()
+        }
+        db.call("save", json!({"project":p})).unwrap();
+        let req = select(2, &t);
+        let rows = db.call(PREVIEW_LINKS, req.clone()).unwrap();
+        assert!(rows[0]["stamp"].is_null(), "{kind} {rows}");
+        assert_eq!(rows[0]["result"]["passed"], false, "{kind}");
+        let mut bad = req;
+        bad["approvals"] = json!(["no"]);
+        assert!(db.call(APPLY_LINKS, bad).is_err());
+        assert_eq!(db.call("storyTestList", head(2)).unwrap(), json!([t]));
+    }
+}
+
+#[test]
+fn reconnect_is_selective_and_atomic_across_tests_and_concurrent_writers() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = setup(&mut db);
+    let first = db.call("storyTestSave", create()).unwrap();
+    let mut partial = create();
+    partial["name"] = json!("Before boarding");
+    partial["route"]["path"] = json!([]);
+    let second = db.call("storyTestSave", partial).unwrap();
+    split_after(&mut p, 0, "new", "next");
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    let req = json!({"id":"p","revision":2,"tests":[key(&first),key(&second)]});
+    let old = db.call("storyTestList", head(2)).unwrap();
+    let rows = db.call(PREVIEW_LINKS, req.clone()).unwrap();
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["stamp"].is_string())
+    );
+    let both = approve(req.clone(), &rows);
+    let mut wrong = both.clone();
+    wrong["approvals"][1] = json!("changed");
+    for invalid in [
+        wrong,
+        req.clone(),
+        json!({"id":"p","revision":2,"tests":[key(&first),key(&first)],"approvals":["x","x"]}),
+    ] {
+        assert!(db.call(APPLY_LINKS, invalid).is_err());
+        assert_eq!(db.call("storyTestList", head(2)).unwrap(), old);
+    }
+    db.call("storyTestUpdate", edit(2, &second, false)).unwrap();
+    assert_eq!(db.call(APPLY_LINKS, both).unwrap_err().code(), "conflict");
+    let only = approve(select(2, &first), &json!([rows[0]]));
+    let done = db.call(APPLY_LINKS, only).unwrap();
+    assert_eq!(done["tests"].as_array().unwrap().len(), 1);
+    let list = db.call("storyTestList", head(2)).unwrap();
+    assert_eq!(list[0]["route"]["path"], json!([]));
+    let stale = select(2, &list[0]);
+    let preview = db.call(PREVIEW_LINKS, stale.clone()).unwrap();
+    p["title"] = json!("Next");
+    db.call("save", json!({"project":p})).unwrap();
+    assert_eq!(
+        db.call(APPLY_LINKS, approve(stale, &preview))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn reconnect_multiple_cases_together_and_check_the_updated_export_after_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("suite.db");
+    let mut db = Store::open(&path).unwrap();
+    let mut p = setup(&mut db);
+    let cases: Vec<_> = (0..40)
+        .map(|i| {
+            let mut req = create();
+            req["name"] = json!(format!("Train {i}"));
+            req["route"]["initial"] = json!([format!("traveler{i}")]);
+            db.call("storyTestSave", req).unwrap()
+        })
+        .collect();
+    split_after(&mut p, 0, "further", "forward");
+    let p = db.call("save", json!({"project":p})).unwrap();
+    let mut req = head(2);
+    req["tests"] = Value::Array(cases.iter().map(key).collect());
+    let rows = db.call(PREVIEW_LINKS, req.clone()).unwrap();
+    let result = db.call(APPLY_LINKS, approve(req, &rows)).unwrap();
+    assert_eq!(result["run"]["coverage"]["taken"], json!(["forward", "go"]));
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    let tests = db.call("storyTestList", head(2)).unwrap();
+    let tests = tests.as_array().unwrap();
+    assert_eq!(tests.len(), 40);
+    assert!(
+        tests
+            .iter()
+            .all(|t| t["version"] == 2 && t["route"]["path"] == json!(["forward", "go"]))
+    );
+    let suite = db
+        .call(
+            "storyTestExport",
+            json!({"id":"p","revision":2,
+        "tests":tests.iter().map(key).collect::<Vec<_>>()}),
+        )
+        .unwrap();
+    let report =
+        run_story_tests(p, serde_json::from_str(suite.as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["results"].as_array().unwrap().len(), 40);
+    assert!(
+        report["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["passed"] == true)
+    );
+}
+
 fn users() -> [Account; 5] {
     [
         ("manager", Role::Admin),
@@ -407,7 +655,7 @@ fn users() -> [Account; 5] {
         display_name: format!("Script {username}"),
     })
 }
-fn operations(case: &Value) -> [(&'static str, Value); 9] {
+fn operations(case: &Value) -> [(&'static str, Value); 11] {
     [
         ("storyTestList", head(1)),
         ("storyTestSave", create()),
@@ -415,6 +663,8 @@ fn operations(case: &Value) -> [(&'static str, Value); 9] {
         ("storyTestExport", select(1, case)),
         ("storyTestImportPreview", head(1)),
         ("storyTestImport", head(1)),
+        ("storyTestReconnectPreview", select(1, case)),
+        ("storyTestReconnect", select(1, case)),
         ("storyTestUpdate", edit(1, case, true)),
         ("storyTestDelete", remove(1, case)),
         (

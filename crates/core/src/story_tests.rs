@@ -1,6 +1,7 @@
 //! Project-level regression cases. Only explicit captures replace expectations.
 //! Both the project head and each edited case must still match the caller's view.
 mod import;
+mod reconnect;
 
 use crate::{
     Caller,
@@ -31,6 +32,8 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestExport"
             | "storyTestImportPreview"
             | "storyTestImport"
+            | "storyTestReconnectPreview"
+            | "storyTestReconnect"
             | "storyTestSuggest"
             | "castPresence"
     )
@@ -123,7 +126,7 @@ struct Update {
     recapture: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Key {
     test_id: String,
@@ -371,6 +374,9 @@ impl Store {
                 )
             }
             "storyTestList" if fields.is_empty() => list(db, &id),
+            "storyTestReconnectPreview" | "storyTestReconnect" => {
+                reconnect::process(db, &snapshot()?, action, payload, caller)
+            }
             "storyTestImportPreview" | "storyTestImport" => {
                 import::transfer(db, &snapshot()?, action, payload, caller)
             }

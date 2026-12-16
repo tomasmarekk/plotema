@@ -62,6 +62,7 @@
 !crates/core/src/graph/knowledge/snapshot.rs
 !crates/core/src/graph/regression.rs
 !crates/core/src/graph/regression/compare.rs
+!crates/core/src/graph/regression/reconnect.rs
 !crates/core/src/graph/regression/tests.rs
 !crates/core/src/graph/regression/validate.rs
 !crates/core/src/graph/script_path.rs
@@ -164,6 +165,7 @@
 !crates/core/src/storage.rs
 !crates/core/src/story_tests.rs
 !crates/core/src/story_tests/import.rs
+!crates/core/src/story_tests/reconnect.rs
 !crates/core/src/storyboard.rs
 !crates/core/src/storyboard/report.rs
 !crates/core/src/timing.rs

@@ -3,6 +3,7 @@
 //! Only the initial variable snapshot is complete. Subsequent frames carry
 //! changes made by the preceding choice and at most one flag transition.
 mod compare;
+pub(crate) mod reconnect;
 #[cfg(test)]
 mod tests;
 mod validate;

@@ -16,6 +16,34 @@ The first launch opens **The Last Signal**, an editable short story with two end
 6. In **Characters**, review a character's background, relationships and voice notes. The table icon opens a sortable cast breakdown. Preview an actor brief before exporting. In **Assets**, check which characters, locations and scenes reference a file.
 7. In **Dialogue**, filter by speaker, line ID, review status or recording state. Select across pages to update a batch or export a subset. Changing a recorded line marks it for pickup. Approved translations of changed dialogue go back to review.
 
+## Bringing a branching story from Twine
+
+Open **File → Projects → Import** and choose a UTF-8 Twee file (`.twee` or `.tw`), a published Twine 2 HTML file or a Twine 2 HTML archive. **Paste Twee → Try an example → Preview** opens a small story without a file. You can also write a branch directly in the paste field.
+
+```text
+:: Start [Harbor]
+Marin: Where did you find this?
+[[Show the ticket->Ticket]]
+[[Leave->Pier]]
+
+:: Ticket [Harbor]
+Ash: It was in the lining of your coat.
+[[Pier]]
+
+:: Pier
+A light flickers in the upstairs window.
+```
+
+1. Choose a story if the archive contains several. Check **Opening passage**. A flag marks the start. Without a declared start, Plotema uses a passage named `Start` or the first passage. Resolve a missing declared start before proceeding.
+2. Follow a choice in the preview or use **Incoming** to inspect its sources. **Needs review** narrows the list to broken links, passages held for review and passages unreachable from the opening. Changing the start or fixing a link updates the list. Unreachable passages remain in the project.
+3. Select a missing destination to redirect every reference to it or create one blank scene for that name. **Create missing scenes** fills only the remaining gaps. **Edit passage** changes a copy of the text. Reopen the editor and choose **Use original text** to undo that passage's edits.
+4. In **Characters**, select the names that introduce dialogue. Lines with other prefixes retain the full text as action. In **Storylines**, choose which tags become storylines. Unselected tags go into scene notes. Give two entries the same name to merge them. Passage positions can guide the story map on this device. Plotema spaces out rows and columns to accommodate choices.
+5. Check the counts and exclusions under **Review import**. **Create** saves a new project. Open **Play** to test its branches. The original file stays unchanged.
+
+The reader turns static links such as `[[Pier]]`, `[[Leave->Pier]]`, `[[Pier<-Leave]]` and `[[Leave|Pier]]` into choices. Inline links also leave their visible words in the script. Plotema does not run a Twine story engine. Recognized macros, embedded markup and ambiguous link syntax move the entire affected passage into scene notes, including its links. Rewrite it before importing or rebuild its logic in the project. Check format-specific expressions manually. Scripts, styles and special setup passages are excluded. Keep the source file for these and for exact formatting.
+
+The source limit is 6 MiB, with up to 10,000 passages and 100,000 lines and links combined. Project size limits still apply. In a browser, **Preview** sends the entire source to your workspace server, including unselected stories. Use the desktop app to keep the source on your machine.
+
 ## Importing a dialogue sheet
 
 Choose **File → Projects → Import** and select an Excel workbook (`.xlsx`) or a UTF-8 table (`.csv` or `.tsv`). To try the workflow without a file, choose **Paste table → Try an example → Map columns**. The example contains two speakers and a choice with two destinations.

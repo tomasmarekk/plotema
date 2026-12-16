@@ -985,6 +985,18 @@ In **Script**, open a choice with the pencil under **Choices** or add a new one.
 
 The counts show different combinations of condition results. Many routes can produce the same combination. Plotema keeps up to 64 shortest examples per outcome, one for each sampled combination. If the search stops early, you can still play the examples it found. A missing result in a partial search is inconclusive.
 
+### Exploring fixes for a locked choice
+
+In **The Last Signal**, open **Footsteps Below** and edit **Show Ida the page**. Change **Requires** from `manifest` to `!manifest` and leave **Evidence = Logbook** in place. **Test choice** now reports **Always locked**. Reading the logbook sets the flag and supplies the evidence on the same turn. Answering the call leaves the flag off but gives Mara different evidence.
+
+1. Select **Explore fixes**. **Never met** lists requirements that fail on every visit. **Cannot be met together** identifies one group of otherwise possible requirements that conflict. There can be other conflicts.
+2. Check **Keep** beside **Evidence = Logbook**. The remaining proposal removes the flag requirement. **Play with changes** follows **Check the logbook → Continue**. Take **Show Ida the page** to reach **Thirty-One Names**.
+3. Select **Back to fixes** and **Use in draft** to review the edit. Only **Save** commits the edit to the script. To keep both requirements, change the earlier branch instead. The **Original** tab only allows rehearsal.
+
+Plotema offers fixes only after a complete search reaches the scene and finds the choice locked on every visit. It tries fewer removals first, then shorter paths. Each proposal keeps the choice's effects and once-only setting. A group that accepts any alternative counts as one requirement. Removing just one alternative would make the group harder to satisfy.
+
+The fraction counts distinct combinations of condition results from the original search that would now allow the choice. It does not estimate player frequency or count visits unlocked later in a loop. Up to 12 proposals appear at a time. Selecting requirements to keep searches all combinations again, including those outside the displayed examples.
+
 ## Reproducing a story problem
 
 Open **Story checks** or the **Issues** tab below the script. Filter by issue type or search for a scene, choice or message. Press **Reproduce** to play the shortest route found to a blocked state or to a state with no path to an ending. A choice that is never available opens at the first reachable state of its scene. Select the choice label in the report to edit it directly.

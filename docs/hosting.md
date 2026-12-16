@@ -240,6 +240,8 @@ Paths are relative to the process working directory. Protect the database and cr
 
 ### Browser API
 
+Saved character views are workspace data. Editors can list their own views and shared ones with `castViewList` and a project `id`. A `castViewSave` request includes `id`, `viewId`, `name`, `settings`, `shared` and `version`. Use a new ID and version zero when creating a view. Send the returned version for an update or a `castViewDelete` request with both IDs. Only the creator can update or delete a view. Reviewers cannot use these commands. A shared login has a single personal library. See [saving a casting or recording view](../README.md#saving-a-casting-or-recording-view) for the visible settings.
+
 All API responses use `Cache-Control: no-store`. Use JSON for POST bodies. The browser handles the session cookie.
 
 | Request | Shared password | Named accounts |

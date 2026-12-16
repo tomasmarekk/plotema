@@ -407,6 +407,23 @@ Open **Characters → Character table**. Each row represents one character. Sele
 - To assign a performer without recasting anyone, choose **Fill column**, select **Voice actor**, enter a name and leave **Only fill empty cells** on. Compare changes before applying.
 - To bring in a block from a spreadsheet, choose the starting cell and **Paste cells**. Paste tab-separated values without headers. The rows follow the current sort order, skipping unmarked characters when a selection exists. If the starting row is outside the selection, pasting starts at the first marked row. Check the starting character and field in the dialog. A blank cell proposes clearing an existing value.
 
+### Saving a casting or recording view
+
+Open **Views → Uncast speaking roles** to find characters with dialogue and no voice actor. The largest parts appear first. Choose **Roles with pickups** to see who needs another recording. Selecting a storyline restricts both the cast and the totals to that storyline. A character who only listens or appears silently gets a scene credit and no spoken lines. Counts exclude omitted scenes.
+
+To make a casting list for one recording unit, start with **Views → Voice**.
+
+1. Use **Arrange columns** to include the custom field *Recording unit*. Enter unit names if the profiles are still blank.
+2. Choose **Filter → Add condition**. Select *Recording unit*, **Equal to** and the unit's name. Add a second condition with **AND** for **Lines → At least → 1**. The matching count updates as you type. Use an alternative group to admit a different combination. Quick search, storyline and missing value filters apply to every group.
+3. Choose **Sort**. Sort by lines in descending order, then by character in ascending order. You can combine up to four levels. A click on a column heading replaces the list with a single sort. Production counts used by a filter or sort appear as read-only columns. They take no space in a pasted range or the editable Excel workbook.
+4. Choose **Save as new view** and give the view a name. The view remembers the columns, search text, filters and sort levels. It evaluates them against the current project each time. It does not store a list of selected characters.
+
+Open a character's profile or visit another tab, then return to the table to resume the current setup. After reopening the project, use **Views** to recall a saved setup. A dot beside the view name indicates changes. Open that name to update, copy or delete a view. Only its author can replace or delete it. If two people using the same login edit a view at once, reopen the latest version or save a separate copy.
+
+**Share with project editors** makes the settings, including search terms and filter values, visible to other editors of this project. Personal views belong to the desktop workspace or login. Anyone using the same login shares them. Views travel in a workspace backup and stay out of portable project files and script history.
+
+If a storyline disappears, its view stays empty until you choose another storyline or reset the view. A filter or sort that uses a column must be removed before hiding that column. Editing a cell can move a checked row out of view. If no checked rows remain visible across the matching pages, **Fill column**, **Paste cells** and **Export** stay disabled until you clear the selection or mark another match.
+
 ### Exchanging character profiles with Excel
 
 1. Show only the columns the recipient needs and mark the characters to include. Choose **Export** and verify the list. The XLSX file contains IDs, names, the displayed fields and a review key per row. Check custom fields and private notes before sharing.
@@ -1056,7 +1073,7 @@ On desktop, open **File → Workspace backups** or use **Workspace backups** in 
 
 **Keep backups private.** They are unencrypted. Choose protected storage on a separate drive and keep an offline copy. Allow space for both the snapshot and the archive during creation, and another database image in temporary storage during verification. Only open backups from trusted sources.
 
-**Before upgrading**, make and check a backup with your current version. Opening an older workspace adds the project template library. Use the updated backup tools for the migrated workspace and any backups made from it. Keep the earlier backup if you need to return to the previous version.
+**Before upgrading**, make and check a backup with your current version. Opening an older workspace adds any missing tables for project templates, script collections and character views. Use the updated backup tools for the migrated workspace and any backups made from it. Keep the earlier backup if you need to return to the previous version.
 
 ### Make and check a backup
 

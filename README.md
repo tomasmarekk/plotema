@@ -1086,6 +1086,17 @@ Use the optional comment to explain the change. **Send suggestion** starts a dis
 - A moved paragraph can still receive the edit. A different speaker, paragraph type, choice destination or change anywhere in the original wording blocks acceptance. Review the current passage and make a fresh suggestion. A new reply also requires reopening the confirmation.
 - If someone has saved a newer revision, save your work before using **Load latest script**. This command replaces the local undo and redo history. It refuses to overwrite unsaved changes.
 
+### Accept several suggestions together
+
+Open **Comments** and use the filters or search to narrow the inbox. Choose **Review suggestions** to see pending edits grouped by passage in script order. For example, two reviewers might shorten the opening and rewrite the last question in the same line. Accept both together to preserve the original selection for each edit.
+
+1. Select the proposals you want. **Select non-overlapping edits** skips competing versions, changed or missing passages and threads with an unsent reply. Choose between alternatives yourself. You can combine adjacent selections. A whole paragraph or choice takes one proposal.
+2. Check the combined wording. Search within the window to find a passage, author or comment. Selections stay checked when you change the search. Use **Selected** to inspect the passages you picked.
+3. Choose **Preview selection** to check every affected passage and see which recordings, translations or approvals need attention. Use **Review edit** to return to a passage with the selection intact.
+4. Choose **Accept selection** to save up to 128 edits in one revision. Each discussion keeps its own decision. If the script or a selected discussion has changed since preview, reopen the review to check it again. A failed save leaves all selected discussions open.
+
+**Undo** restores the script and its approvals in one step. The decisions remain in **Resolved**. Open an accepted discussion to compare the original proposal with the combined wording and jump to the replacement in the script.
+
 ## Planning story time
 
 Open **Chronology** to plan when things happen in the world of the story. The script keeps its own reading order. Moving an event leaves the scene order, choices and dialogue timing intact.

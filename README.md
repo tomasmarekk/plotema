@@ -397,6 +397,26 @@ The character sheet opens a filtered list of facts. You can bookmark a fact, kee
 
 Playable checks follow available choices from the entry scene using the project's starting values. Results can include both a success and a conflict. An incomplete report may have missed other outcomes. Use **Check this fact** to spend the search budget on one fact. A project can contain 1,000 facts and 10,000 events, with up to 128 distinct characters per fact. Editable projects and revision history preserve this information. Runtime builds exclude it.
 
+## Editing several character profiles
+
+Open **Characters → Character table**. Each row represents one character. Select their name to open the full profile. Use **Views** to switch between voice, profile and biography columns. **Arrange columns** lets you reorder fields, show private notes or add a custom column such as *Recording unit*. A new column adds data to a profile only when you enter a value. Removing a column from the view keeps that data.
+
+- Click a cell to edit its full value above the table. Enter commits the change and advances one row. Shift+Enter adds a line break. After typing, Tab advances to the next cell and Shift+Tab goes back. Escape cancels the current edit. Leaving the field commits it.
+- Select a heading to sort. Search matches character names, IDs and values in the visible columns. **Storylines** follows cast, speaker and listener credits in included scenes, including scenes linked through a beat. **Missing value** finds empty entries in a field.
+- Mark individual rows or use the checkbox in the upper left to select all matches across pages. Changing a filter or the column layout clears the selection. With no selection, **Fill column** and **Export** use all matching characters. Check the count on each button.
+- To assign a performer without recasting anyone, choose **Fill column**, select **Voice actor**, enter a name and leave **Only fill empty cells** on. Compare changes before applying.
+- To bring in a block from a spreadsheet, choose the starting cell and **Paste cells**. Paste tab-separated values without headers. The rows follow the current sort order, skipping unmarked characters when a selection exists. If the starting row is outside the selection, pasting starts at the first marked row. Check the starting character and field in the dialog. A blank cell proposes clearing an existing value.
+
+### Exchanging character profiles with Excel
+
+1. Show only the columns the recipient needs and mark the characters to include. Choose **Export** and verify the list. The XLSX file contains IDs, names, the displayed fields and a review key per row. Check custom fields and private notes before sharing.
+2. On the **Characters** sheet, edit the shaded cells as plain text. Keep the original headings, names, IDs and review keys together when sorting. Unhide columns and clear filters before returning the workbook.
+3. In the original project, choose **Import XLSX**. This reviews the file independently of the table filters. Hidden or missing rows leave those profiles unchanged. An unchanged value from the exported revision never overwrites newer work.
+4. Review the current profile and the proposal. When the current value differs from the original, you can see all three. **Select ready edits** selects eligible matches across pages. Review removals, renamed characters and conflicts individually. Formulas, numeric cells, missing characters and ambiguous fields cannot be applied. Resolve duplicate custom field names on the profile.
+5. Choose **Apply selected edits** to save one revision. **Undo** reverses the batch. If another editor saved after the preview, reopen the latest revision and compare again.
+
+A workbook can contain up to 23 editable fields, 20,000 characters and 100,000 editable cells within 8 MiB. Names, links, portraits and asset assignments have separate editors. To transfer characters into another project, use [the cast copy workflow](#reusing-a-cast-in-another-project).
+
 ## Tracking a cast across scenes
 
 Open **Characters → Character presence**. Each row follows one character. Each column represents one scene in script order or one visit on a playable path.

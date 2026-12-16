@@ -1098,6 +1098,16 @@ Open **Chronology** to plan when things happen in the world of the story. The sc
 - **Continuity** reports missing times on linked prerequisites, unmet gaps and simultaneous appearances of one character at different known locations. A shared event applies to all branches. Two different named branches represent alternatives for location checks. Explicit prerequisites always apply. These are editorial checks and do not simulate playback choices.
 - **Export visible events as CSV** includes all matching rows in the selected order across pages. Use a portable project to transfer the editable schedule with the script and media.
 
+### Reviewing a rewrite against the timeline
+
+A scene can cover several events. A conversation at the pier might include a caller who is at sea. Keep separate locations and cast lists where the story needs them.
+
+1. In **Chronology**, filter the events you want to check. Choose **Compare with script** in the toolbar or the selected event’s script section. The comparison covers all matching events across pages. It skips unlinked events and omitted scenes.
+2. Select an event to compare its title, description, status and location with the linked scene. Pick individual characters or storylines to add or remove. Cast includes speakers, listeners and explicitly assigned characters. Storylines include direct links and beats. Differences can be deliberate. Plotema compares current values and makes no assumption about which record changed first.
+3. Search by event title, scene title, branch or ID. **Select across results** picks one field across all matches. Earlier picks survive filtering. Use **Selected** to inspect the full selection.
+4. Check **Continuity** before applying. A new overlap shows the character, both events, locations, times and overlapping duration. The check covers the entire calendar, even events hidden by a filter. For example, adding the caller to the pier event might put them in two places at once. Clear their checkbox to keep the separate appearance at sea. If either report reaches its limit, narrow down the causes in **Chronology → Continuity** before relying on counts.
+5. **Apply changes** updates only the selected event fields. The script, calendar times, duration, branch, color and prerequisites stay intact. One **Undo** reverses the batch. Close the comparison to discard the preview.
+
 ## Timing a scene
 
 Open **Timing** or choose **Scene timing** in a paragraph's menu. Each script paragraph has a cue. Dialogue appears on speaker tracks. Action and transitions still take time, including between spoken lines.

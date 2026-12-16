@@ -1039,7 +1039,10 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Ctrl+Enter | Play from the current scene or send a reply in Comments |
 | Ctrl+P | Preview screenplay pages |
 | Ctrl+S | Save immediately |
+| Ctrl+Q | Save and quit the desktop editor |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
+
+In the desktop editor, **File → Quit Plotema** and closing the window both wait for pending project edits to save. If another window has saved a newer revision, the editor stays open so you can resolve the conflict or save a copy. Apply changes in open forms before quitting. Forced termination can still lose edits.
 
 Use Command on macOS. Some browsers reserve shortcuts. The menus provide equivalent actions. Settings include dark and light appearance, writing font and size, and interface language. The default is English. Interface language and dialogue translation are independent.
 
@@ -1059,6 +1062,8 @@ npm test
 ```
 
 The browser tests need Node.js 24.7 or later for the test accounts. They use a fresh database and a loopback server on port 18787. Named account tests launch a separate server on an ephemeral loopback port. Windows uses installed Chrome when it is available at its standard path. After packaging on Windows, run `node tests/desktop.windows.mjs` to check a native launch, persistence and restart in an isolated workspace.
+
+To exercise the embedded interface, run `npm run build` and then `cargo run --locked --release -p plotema --example desktop_check --features tauri/custom-protocol`. On headless Linux, prefix the Cargo command with `xvfb-run -a dbus-run-session --`. This check launches the desktop shell in a temporary workspace. It edits a paragraph, closes the window, checks the text after a restart and verifies that a competing edit keeps the draft open. The example is separate from the packaged application.
 
 ## License
 

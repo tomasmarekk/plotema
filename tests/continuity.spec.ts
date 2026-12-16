@@ -181,6 +181,62 @@ test("alternate storylines cover different paths and disclose the cost of deleti
   expect((await get()).scenes).toEqual(original.scenes)
 })
 
+test("the draft check ignores delayed results, switches readings and cancels without a revision", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const original = await enter(page)
+  await button(page, gift).click()
+  await expect(panel(page)).toContainText("Missing setups")
+  let release!: () => void
+  const gate = new Promise<void>((ready) => {
+    release = ready
+  })
+  const focused = (body: { action: string; payload?: { beatId?: string; mode?: string } }) =>
+    body.action === "continuity" && body.payload?.beatId === "fare-d" && body.payload.mode === "paths"
+  let held = false
+  await page.route("**/api/call", async (route) => {
+    if (held || !focused(route.request().postDataJSON())) return route.continue()
+    held = true
+    const response = await route.fetch()
+    await gate
+    await route.fulfill({ response })
+  })
+  await button(panel(page), "Edit setups").click()
+  const dialog = edit(page)
+  const check = dialog.locator(".pe-preview")
+  try {
+    await expect.poll(() => held).toBe(true)
+    await button(check, "Check result").click()
+    await page.getByRole("menuitem", { name: "Script order", exact: true }).click()
+    await expect(check).toContainText("The payoff follows its setups in the script.")
+    const late = page.waitForResponse(
+      (response) => response.url().endsWith("/api/call") && focused(response.request().postDataJSON()),
+    )
+    release()
+    await (await late).finished()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
+    await expect(check).toContainText("The payoff follows its setups in the script.")
+    await expect(check).not.toContainText("Missing setups")
+    await button(check, "Check result").click()
+    await page.getByRole("menuitem", { name: "Playable paths", exact: true }).click()
+    await expect(check).toContainText("Missing setups · The bus fare")
+    await dialog.getByText("A warning in ink", { exact: true }).click()
+    await dialog.getByText("Any setup", { exact: true }).click()
+    await dialog.getByText("Require payoff before the ending", { exact: true }).click()
+    await expect(check).toContainText("Every path that reaches this payoff has enough setup.")
+    await button(dialog, "Cancel").click()
+    await expect(panel(page)).toContainText("Missing setups · The bus fare")
+    expect(await request(page, "get", { id: original.id })).toEqual(original)
+  } finally {
+    release()
+  }
+})
+
 test("removing a setup discloses the affected payoff, preserves manuscript and is reversible", async ({
   page,
   signIn,

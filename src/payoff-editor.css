@@ -140,6 +140,45 @@
 .pe-options p {
   margin: 6px 0 0 26px;
 }
+.pe-preview {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: var(--hair);
+  overflow-wrap: anywhere;
+}
+.pe-preview .button {
+  max-width: 100%;
+  height: auto;
+  padding: 6px;
+  justify-content: flex-start;
+  font-size: 12px;
+  white-space: normal;
+}
+.pe-preview svg {
+  flex: none;
+}
+.pe-preview [role="status"] {
+  margin: 5px 6px;
+  display: grid;
+  gap: 9px;
+  font-size: 12px;
+}
+.pe-finding {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.pe-finding small {
+  display: block;
+  margin-top: 2px;
+}
+.pe-finding svg {
+  margin-top: 1px;
+  color: color-mix(in srgb, var(--warning) 75%, var(--foreground));
+}
+.pe-finding[data-pass] svg {
+  color: color-mix(in srgb, var(--success) 75%, var(--foreground));
+}
 .pe-candidates {
   grid-area: list;
   display: flex;
@@ -248,7 +287,8 @@
   scroll-margin-top: 40px;
 }
 .pe-row .checkbox__content {
-  padding: 8px 10px;
+  margin-block: 1px;
+  padding: 7px 10px;
   gap: 12px;
   border-radius: 8px;
 }
@@ -346,6 +386,13 @@
   }
   .pe-list {
     max-height: clamp(138px, 100dvh - 490px, 300px);
+  }
+  .pe-body:has(.pe-preview) .pe-list {
+    max-height: clamp(140px, 100dvh - 635px, 260px);
+  }
+  .pe-preview {
+    margin-top: 9px;
+    padding-top: 4px;
   }
   .pe-options .pe-modes {
     flex-flow: row wrap;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { Button, Input } from "@heroui/react"
 import {
   ArrowDown,
@@ -22,7 +22,7 @@ import {
   Waypoints,
   X,
 } from "lucide-react"
-import { call } from "./api"
+import { useContinuity, type ContinuityRequest } from "./useContinuity"
 import { failure, useT } from "./i18n"
 import { Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
@@ -42,7 +42,6 @@ import {
   type Index,
   type Outcome,
   type Reading,
-  type Report,
 } from "./continuityModel"
 import "./continuity.css"
 
@@ -54,33 +53,9 @@ type Props = {
   go: (scene: string) => void
   edit: (entry: Entry) => void
   add: (story: Storyline) => void
-  setup: (entry: Entry) => void
+  setup: (entry: Entry, mode: Reading) => void
   replay: (path: string[], name: string) => void
 }
-type Request = { project: Project; mode: Reading; revision: number; beatId?: string }
-type Response = { request: Request; data?: Report; error?: unknown }
-
-function useReport(request: Request | undefined) {
-  const [response, receive] = useState<Response>()
-  useEffect(() => {
-    if (!request) return
-    let active = true
-    const { project, mode, beatId } = request
-    void call<Report>("continuity", { project, mode, beatId }).then(
-      (data) => {
-        if (active) receive({ request, data })
-      },
-      (error) => {
-        if (active) receive({ request, error })
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [request])
-  return request && response?.request === request ? response : undefined
-}
-
 const paint = (color: string) => ({ "--ct-ink": color }) as CSSProperties
 
 function Badge({ check }: { check?: Review }) {
@@ -321,7 +296,7 @@ function Detail({
             <Pencil />
           </Icon>
           {canSet && (
-            <Button size="sm" onPress={() => setup(entry)}>
+            <Button size="sm" onPress={() => setup(entry, mode)}>
               <Link2 />
               {t(rule ? "ctEdit" : "ctNew")}
             </Button>
@@ -509,13 +484,13 @@ export function Continuity(props: Props) {
     () => (index.rules.length ? { project, mode, revision } : undefined),
     [project, mode, revision, index],
   )
-  const report = useReport(request)
-  const [target, setTarget] = useState<Request>()
+  const report = useContinuity(request)
+  const [target, setTarget] = useState<ContinuityRequest>()
   const focused =
     target && target.project === project && target.mode === mode && target.revision === revision
       ? target
       : undefined
-  const single = useReport(focused)
+  const single = useContinuity(focused)
   const checks = useMemo(() => checkIndex(report?.data, single?.data), [report, single])
   const [query, search] = useState("")
   const [only, scope] = useState("")

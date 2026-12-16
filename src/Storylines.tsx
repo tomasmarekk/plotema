@@ -1,6 +1,7 @@
 import { useVisibleRecord } from "./useNavigation"
 import { WorldReferences } from "./WorldLinks"
 import { Continuity } from "./Continuity"
+import type { Reading } from "./continuityModel"
 import { PayoffEditor } from "./PayoffEditor"
 import { dependentPayoffs } from "./payoffModel"
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
@@ -94,7 +95,7 @@ type Dialog =
   | { kind: "story"; value?: Storyline }
   | { kind: "beat"; story: Storyline; value?: Beat; sceneId?: string }
   | { kind: "assign"; scene: Scene }
-  | { kind: "payoff"; story: Storyline; value: Beat }
+  | { kind: "payoff"; story: Storyline; value: Beat; reading: Reading }
 type Close = { close: () => void }
 const color = (value: string) => ({ "--arc": value }) as CSSProperties
 const pageSize = 32
@@ -840,7 +841,7 @@ export function Storylines({
           select={choose}
           go={go}
           replay={replay}
-          setup={({ story, beat }) => show({ kind: "payoff", story, value: beat })}
+          setup={({ story, beat }, reading) => show({ kind: "payoff", story, value: beat, reading })}
           edit={({ story, beat }) => editBeat(board.byId.get(story.id)!, beat)}
           add={(story) => editBeat(board.byId.get(story.id)!)}
         />
@@ -1133,6 +1134,7 @@ export function Storylines({
       )}
       {dialog?.kind === "payoff" && (
         <PayoffEditor
+          reading={dialog.reading}
           project={project}
           story={dialog.story}
           beat={dialog.value}

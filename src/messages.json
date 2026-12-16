@@ -21385,15 +21385,15 @@
       "ko": "플레이 가능한 경로"
     },
     "ctOrderHint": {
-      "en": "Follow the script from top to bottom. Omitted scenes are excluded. Beat order breaks ties in one scene.",
-      "cs": "Kontrola prochází scénář od začátku do konce a přeskakuje vynechané scény. V rámci jedné scény rozhoduje pořadí dějových bodů.",
-      "de": "Die Prüfung folgt dem Drehbuch von Anfang bis Ende und überspringt ausgelassene Szenen. Innerhalb einer Szene zählt die Reihenfolge der Beats.",
-      "es": "La comprobación sigue el guion de principio a fin y excluye las escenas omitidas. Dentro de cada escena se respeta el orden de los hitos.",
-      "fr": "La vérification suit le scénario du début à la fin en excluant les scènes omises. Dans une même scène, l’ordre des temps forts fait foi.",
-      "pt-BR": "A verificação percorre o roteiro do início ao fim e ignora as cenas omitidas. Na mesma cena, vale a ordem dos pontos narrativos.",
-      "zh-CN": "按剧本顺序从头检查到尾，跳过已省略的场景。同一场景内按情节点顺序检查。",
-      "ja": "脚本を冒頭から順に確認し、除外されたシーンは飛ばします。同じシーン内ではビートの順序に従います。",
-      "ko": "대본을 처음부터 끝까지 순서대로 확인하며 제외된 장면은 건너뜁니다. 같은 장면 안에서는 비트 순서를 따릅니다."
+      "en": "Read from top to bottom, skipping omitted scenes. Beat order breaks ties within a storyline.",
+      "cs": "Čte se shora dolů bez vynechaných scén. Uvnitř linky rozhoduje pořadí bodů.",
+      "de": "Lesen Sie von oben nach unten ohne ausgelassene Szenen. Innerhalb eines Handlungsstrangs gilt die Beat-Reihenfolge.",
+      "es": "Lee de arriba abajo sin las escenas omitidas. En una misma trama se aplica el orden de los hitos.",
+      "fr": "Lisez de haut en bas sans les scènes omises. Dans une même intrigue, l’ordre des temps forts s’applique.",
+      "pt-BR": "Leia de cima para baixo sem as cenas omitidas. Na mesma trama, vale a ordem dos pontos narrativos.",
+      "zh-CN": "从上到下阅读，跳过已省略的场景。同一故事线内按情节点顺序判断。",
+      "ja": "省略したシーンを飛ばして上から順に読みます。同じストーリーラインではビートの順序を使います。",
+      "ko": "생략된 장면을 건너뛰고 위에서 아래로 읽습니다. 같은 스토리라인 안에서는 비트 순서를 따릅니다."
     },
     "ctPathsHint": {
       "en": "Start at the entry scene with the default values. Follow available choices and track which setups the audience has seen.",

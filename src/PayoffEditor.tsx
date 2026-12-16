@@ -5,12 +5,18 @@ import {
   ArrowUpRight,
   ChevronDown,
   CircleAlert,
+  CircleCheck,
+  BookOpen,
+  GitBranch,
   ListChecks,
   LockKeyhole,
   Search,
   X,
 } from "lucide-react"
-import { useT } from "./i18n"
+import { failure, useT } from "./i18n"
+import { useContinuity } from "./useContinuity"
+import { descriptions, type Reading } from "./continuityModel"
+import { setStoryline } from "./storylineBoard"
 import { number, sceneLabel, type Beat, type Project, type Storyline } from "./model"
 import { fold } from "./navigation"
 import {
@@ -27,13 +33,98 @@ import { Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
 import "./payoff-editor.css"
 
+function SetupPreview({
+  project,
+  draft,
+  beat,
+  reading,
+}: {
+  project: Project
+  draft: Storyline
+  beat: Beat
+  reading: Reading
+}) {
+  const t = useT()
+  const [mode, read] = useState(reading)
+  const request = useMemo(
+    () => ({ project: setStoryline(project, draft), beatId: beat.id, mode, revision: project.revision }),
+    [project, draft, beat.id, mode],
+  )
+  const report = useContinuity(request, 250)
+  const result = report?.data?.results[0]
+  const issues = result?.issues.filter((issue) => mode === "paths" || issue.code !== "neverReady")
+  const titles = new Map<string, string>()
+  const missing = new Set(issues?.flatMap((issue) => issue.missing ?? []))
+  if (missing.size)
+    for (const owner of project.storylines ?? [])
+      for (const b of owner.beats) {
+        if (missing.has(b.id)) titles.set(b.id, b.title + (owner.id === draft.id ? "" : " · " + owner.title))
+      }
+  return (
+    <section className="pe-preview" aria-label={t("ctIssue")}>
+      <Menu
+        label={t("ctIssue")}
+        items={[
+          { id: "paths", label: t("ctPaths"), icon: <GitBranch /> },
+          { id: "outline", label: t("ctOutline"), icon: <BookOpen /> },
+        ]}
+        select={(id) => read(id === "paths" ? "paths" : "outline")}
+      >
+        {mode === "paths" ? <GitBranch /> : <BookOpen />}
+        <span>{t(mode === "paths" ? "ctPaths" : "ctOutline")}</span>
+        <ChevronDown />
+      </Menu>
+      <div role="status" aria-atomic="true" aria-busy={!report}>
+        {!report ? (
+          <small>{t("ctCheck")}</small>
+        ) : report.error ? (
+          <small>{failure(t, report.error)}</small>
+        ) : !result ? (
+          <small>{t("ctUnknown")}</small>
+        ) : (
+          <>
+            {!result.complete && <small>{t("ctLimit")}</small>}
+            {issues?.map((issue) => {
+              const note =
+                issue.missing?.map((id) => titles.get(id)).join(", ") ||
+                (issue.code === "skipped" ? project.scenes.find((s) => s.id === issue.sceneId)?.title : "")
+              return (
+                <div key={issue.code} className="pe-finding">
+                  <CircleAlert aria-hidden />
+                  <div>
+                    {t(descriptions[issue.code])}
+                    {note && (
+                      <small dir="auto">
+                        {issue.code === "early" ? t("ctMissing") + " · " : ""}
+                        {note}
+                      </small>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+            {result.complete && !issues?.length && (
+              <div className="pe-finding" data-pass>
+                <CircleCheck aria-hidden />
+                <div>{t(mode === "paths" ? "ctSound" : "ctInOrder")}</div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
 export function PayoffEditor({
+  reading,
   story,
   beat,
   project,
   save,
   close,
 }: {
+  reading: Reading
   story: Storyline
   beat: Beat
   project: Project
@@ -101,7 +192,12 @@ export function PayoffEditor({
     original.mode === mode &&
     original.setups.length === picked.size &&
     original.setups.every((id) => picked.has(id))
-  const ready = !limit && picked.size > 0 && !unchanged
+  const draft = useMemo(() => {
+    if (limit || !picked.size) return
+    if (unchanged) return story
+    return setPayoff(project, story, beat.id, { ...setupLinks(stories, picked), mode, required })
+  }, [beat.id, project, story, stories, picked, mode, required, unchanged, limit])
+  const ready = !!draft && !unchanged
   function choose(id: string, value: boolean) {
     const next = new Set(picked)
     if (value) {
@@ -115,12 +211,7 @@ export function PayoffEditor({
     setPicked(next)
   }
   function submit(remove = false) {
-    const next = setPayoff(
-      project,
-      story,
-      beat.id,
-      remove ? undefined : { ...setupLinks(stories, picked), mode, required },
-    )
+    const next = remove ? setPayoff(project, story, beat.id) : draft
     if (next) save(next)
   }
   function keys(e: KeyboardEvent<HTMLDivElement>) {
@@ -214,6 +305,7 @@ export function PayoffEditor({
                 </Checkbox.Content>
               </Checkbox>
               <p id={prefix}>{t("peRequireHint")}</p>
+              {draft && <SetupPreview project={project} draft={draft} beat={beat} reading={reading} />}
             </div>
             <div className="pe-candidates">
               <div className="pe-filter">

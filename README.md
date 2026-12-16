@@ -958,6 +958,20 @@ Compare individual tags when the peak stays the same. If one tag changes from tw
 
 An addition stops at the variable's minimum or maximum. Each choice can change a given variable once. The sample project uses Trust, Evidence and Lamp lit on two routes through the lighthouse. A new project starts without any declarations. JSON and portable project files preserve editable rules. Fountain, FDX and CSV include readable descriptions.
 
+## Comparing the lead-ins to a scene
+
+Use **Tools → Scene lead-ins**, the playback menu or the icon beside **Incoming** in the scene inspector. Use **Destination** to switch scenes without moving the script cursor.
+
+In *The Last Signal*, select **04 · Footsteps Below**. After **Answer the call**, Eli has just mentioned the bus fare. After **Check the logbook**, his last words were a request to turn off the light. The second path passes through a scene with action and no dialogue. Both paths lead to the same warning from Ida.
+
+1. Select one example and choose **Pin for comparison**. Select another to compare the two lead-ins above the same scene opening. On narrow screens the comparison stacks vertically. Use the back arrow to return to the list.
+2. Filter by speaker, wording, scene or choice. Search covers the last dialogue and the choices leading from it to this scene. **View path** shows earlier decisions when there are any. Use the arrow keys on a result to move through matches. Click a paragraph to edit it in the script or a pencil to inspect a choice.
+3. Choose **Play to here** to rehearse the selected example. **Edit path in script** opens its scene visits for writing. Edits to shared scenes affect every path. When a scene has several entrances, [create a reply variant](#giving-one-path-a-different-reply) to change one entrance. If multiple examples use the same final choice, that variant applies to all of them.
+
+The check runs against the current draft from the story opening with default values. It includes one shortest playable example for each pair of choices. The first leaves the most recent scene with nonblank dialogue, or the opening when nobody has spoken. The final choice enters the destination. They can be the same choice. Alternate middle routes with the same pair share an example. A first visit at story start has no choices. Returns can have their own examples.
+
+**Unconfirmed** lists incoming choices for which the check found no example. Inspect the choice and its requirements before changing the script. If the search reaches a limit, other playable examples may still exist. The report does not cover playback from custom starting scenes or values.
+
 ## Inserting a scene on an existing path
 
 Suppose both **Take the ferry** and **Follow the lights** lead to North bank. You want only the ferry passengers to hear a new conversation in the wheelhouse.

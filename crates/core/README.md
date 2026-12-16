@@ -74,6 +74,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` | Last playable visit, first interruption and the choice menu at a visit |
 | `storyPacing` | `project`, optional `path` | Storyline coverage, per-scene measures and verified visit order |
 | `pacingCsv` | `project`, `storylineId`, optional `path` | Timing and coverage of one storyline for each visit, including gaps |
+| `sceneLeadIns` | `project`, `sceneId` | [Playable lead-ins](#scene-lead-ins) with shortest examples through silent scenes |
 | `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
 | `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
@@ -1065,6 +1066,25 @@ Both operations validate the supplied draft, require editing access and leave th
 - `tracks` follows `project.storylines` order. Each record has the same totals for linked visits plus distinct `scenes` and placed `beats` reached. A direct link and any number of beats in the same scene count as one appearance per visit.
 
 `pacingCsv` requires a known storyline and a complete, nonempty sequence. CSV positions are one-based. `position` follows visit order and `script_position` follows project order. `start_ms` is the sum of earlier visit durations. `linked` reports coverage for this visit and `beats` counts the selected storyline's beats placed in the scene.
+
+## Scene lead-ins
+
+`sceneLeadIns` takes a validated draft `project` and a destination `sceneId`. It requires editor access and makes no changes. The analyzer starts at the story entry with the default values. It uses the playback rules for flags, variables, previously taken choices and once-only links.
+
+The response contains `complete`, `examples` and `routes`. Each example gives two indices into the shared route table. Follow `parent` from `witness` back to the null root at slot 0, then reverse the collected choice IDs to replay the example. `departure` points to the first choice after the last scene with dialogue on that route. It is a slot on the witness path, including the witness itself for a direct entrance.
+
+```json
+{
+  "complete": true,
+  "examples": [{ "witness": 2, "departure": 1 }],
+  "routes": [null, { "parent": 0, "choice": "ask" }, { "parent": 1, "choice": "enter" }]
+}
+```
+
+- The example above leaves the question, crosses a silent scene and enters the destination. If nobody has spoken, the first choice is the departure. For the opening itself, the initial example has both indices set to 0. An unreachable scene can have two empty arrays.
+- Each distinct pair of departure and final choice IDs gets one shortest playable witness. Ties follow choice order. The last nonblank source dialogue counts even without an assigned speaker. A speaking scene replaces the earlier context on departure. Actions and blank lines preserve it. Returning to a scene can therefore yield a new example.
+- Find unconfirmed entrances by subtracting witnessed final choice IDs from the choices targeting the scene. A missing example when `complete` is false is inconclusive. All returned witnesses remain playable for the supplied snapshot.
+- The [search](src/graph/lead_ins.rs) bounds its route table at 50,000 slots and output at 8,192 examples. It also uses the shared limits of 250,000 attempted transitions and 2,000,000 state entries copied.
 
 ## Choice conditions
 

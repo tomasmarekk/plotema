@@ -72,6 +72,7 @@ mod writing_terms;
 
 pub use access::{Account, Role};
 use model::Project;
+pub use plotema_runtime::responses::live::CAPTURE_LIMIT;
 use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -492,7 +493,7 @@ impl Store {
             "eventShift" => chronology::shift(parse(payload)?),
             "eventReview" => chronology::review(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),
-            "responseBuild" | "responseRehearse" | "responseTrace" => {
+            "responseBuild" | "responseRehearse" | "responseTrace" | "responseCapture" => {
                 self.response_command(action, payload)
             }
             "runtimeBuild" => build_runtime(payload),

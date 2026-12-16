@@ -1,6 +1,10 @@
 //! Reconstruct one session from host inputs. A trace contains no script
 //! data or saved decisions. Resolve it anew against one saved revision.
 use super::{Bank, Budget, Conflict, Options, Project, Result, Store, Variable, compile, project};
+use plotema_runtime::responses::{
+    live::{CAPTURE_LIMIT, Capture},
+    regression::{Observations, Outcome},
+};
 use plotema_runtime::{
     MAX_BYTES,
     responses::{Decision, MAX_TRACE_CANDIDATES, Trace},
@@ -33,6 +37,10 @@ pub(super) enum Prepared {
 }
 
 pub(super) fn prepare(p: &Project, trace: &Trace) -> Result<Prepared> {
+    prepare_locale(p, trace, "")
+}
+
+fn prepare_locale(p: &Project, trace: &Trace, locale: &str) -> Result<Prepared> {
     use Prepared::Blocked;
     if trace.steps.is_empty() {
         return Ok(Blocked(json!({"issue":"rtFormat"})));
@@ -69,9 +77,9 @@ pub(super) fn prepare(p: &Project, trace: &Trace) -> Result<Prepared> {
     // outside the portion of a recording currently under review.
     let options = Options {
         event_ids: requested.into_iter().map(str::to_owned).collect(),
-        locale: String::new(),
+        locale: locale.to_owned(),
         require_final: false,
-        allow_fallback: false,
+        allow_fallback: !locale.is_empty(),
     };
     let (report, mut package) = project(p, &options)?;
     if report.blocked {
@@ -149,4 +157,65 @@ pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
         return Ok(json!({"issue":"rtLimit"}));
     }
     Ok(output)
+}
+
+// Do not send digests, script text or unused variables back with every refresh.
+#[derive(Serialize)]
+struct Selection<'a> {
+    response: &'a str,
+    effects: &'a BTreeMap<String, i32>,
+}
+
+fn selections(rows: &[Outcome]) -> Vec<Selection<'_>> {
+    rows.iter()
+        .map(|r| Selection {
+            response: &r.response,
+            effects: &r.effects,
+        })
+        .collect()
+}
+
+pub(super) fn capture(store: &Store, q: Request) -> Result<Value> {
+    let p = store.snapshot(&q.id, None, true)?;
+    if p.revision != q.revision {
+        return Err(Conflict);
+    }
+    if q.trace.len() > CAPTURE_LIMIT {
+        return Ok(json!({"issue":"rtLimit"}));
+    }
+    let Ok(capture) = Capture::parse(q.trace.as_bytes()) else {
+        return Ok(json!({"issue":"glInvalid"}));
+    };
+    if capture.header.project_id != p.id {
+        return Ok(json!({"issue":"glProject"}));
+    }
+    let mut result = json!({"header":capture.header, "stop":capture.stop, "trace":capture.trace,
+        "recorded":selections(&capture.rows),"changes":[]});
+    if capture.rows.is_empty() {
+        return Ok(result);
+    }
+    let bank = match prepare_locale(&p, &capture.trace, &capture.header.locale)? {
+        Prepared::Ready(bank) => bank,
+        Prepared::Blocked(issue) => {
+            result["blocked"] = issue;
+            return Ok(result);
+        }
+    };
+    match bank.observe(&capture.trace) {
+        Ok(current) => {
+            // Recordings describe observable outputs only. Initial values for
+            // other events and unpublished variables are intentionally absent.
+            let baseline = Observations {
+                initial: BTreeMap::new(),
+                rows: capture.rows,
+            };
+            let comparison = baseline
+                .compare(&current)
+                .map_err(|_| super::Invalid("Invalid capture length"))?;
+            result["changes"] = json!(comparison.changes);
+            result["current"] = json!(selections(&current.rows));
+        }
+        Err(issue) => result["blocked"] = json!(issue),
+    }
+    Ok(result)
 }

@@ -307,6 +307,9 @@ pub(crate) fn offline(payload: Value) -> Result<Value> {
 
 impl Store {
     pub(crate) fn response_command(&self, action: &str, payload: Value) -> Result<Value> {
+        if action == "responseCapture" {
+            return trace::capture(self, parse(payload)?);
+        }
         if action == "responseTrace" {
             return trace::replay(self, parse(payload)?);
         }

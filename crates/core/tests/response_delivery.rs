@@ -289,6 +289,10 @@ fn access_control_revision_and_clock_checked_before_export_and_simulation() {
     for (action, mut payload) in [
         ("responseBuild", request()),
         ("responseRehearse", rehearsal()),
+        (
+            "responseCapture",
+            json!({"id":"p","revision":1,"trace":"invalid"}),
+        ),
         ("responseTestList", json!({"id":"p","revision":1})),
         ("responseTestSave", response_check()),
         (
@@ -608,4 +612,92 @@ fn migrate_pre_dialogue_backups_and_preserve_captured_expectations_on_restore() 
             .code(),
         "backupInvalid"
     );
+}
+
+fn recorded_play(locale: &str) -> String {
+    let mut config = options();
+    config["locale"] = json!(locale);
+    config["requireFinal"] = json!(false);
+    let mut p = project();
+    p["revision"] = json!(1);
+    let data = build(&p, &config);
+    let bank = Bank::from_json(data["content"].as_str().unwrap().as_bytes()).unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "plotema-comparison-{}-{}.plotema-live",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let calls = concat!(
+        "{\"key\":\"train.arrival\",\"atMs\":0,\"values\":{\"wait\":12}}\n",
+        "{\"key\":\"train.arrival\",\"atMs\":200,\"values\":{}}\n",
+        "{\"key\":\"train.arrival\",\"atMs\":1200,\"values\":{}}\n"
+    );
+    plotema_runtime::responses::live::serve(
+        &bank,
+        7,
+        calls.as_bytes(),
+        std::io::sink(),
+        Some(&path),
+    )
+    .unwrap();
+    let log = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    log
+}
+
+#[test]
+fn capture_compares_live_prefixes_and_revised_scripts_without_writing() {
+    let (mut db, mut project) = save();
+    let log = recorded_play("");
+    let localized = recorded_play("fr");
+    let call = |revision: i32, trace: &str| json!({"id":"p","revision":revision,"trace":trace});
+    let run = |db: &mut Store, revision, text: &str| {
+        db.call("responseCapture", call(revision, text)).unwrap()
+    };
+    let prefix = log.split_inclusive('\n').take(1).collect::<String>();
+    assert_eq!(run(&mut db, 1, &prefix)["trace"]["steps"], json!([]));
+    let partial = log.split_inclusive('\n').take(3).collect::<String>() + "{\"step\":";
+    let out = run(&mut db, 1, &partial);
+    assert_eq!(
+        out["recorded"],
+        json!([{"response":"double","effects":{"wait":0}},{"response":"","effects":{}}])
+    );
+    assert_eq!(out["recorded"], out["current"]);
+    assert!(out["stop"].is_null());
+    assert_eq!(out["changes"], json!([]));
+    assert_eq!(run(&mut db, 1, &log)["stop"], "finished");
+    assert_eq!(run(&mut db, 1, &localized)["changes"], json!([]));
+    assert_eq!(
+        run(
+            &mut db,
+            1,
+            &log.replace("\"projectId\":\"p\"", "\"projectId\":\"other\"")
+        )["issue"],
+        "glProject"
+    );
+    assert_eq!(run(&mut db, 1, "{}\n")["issue"], "glInvalid");
+    project["scenes"][0]["blocks"][1]["text"] = json!("Final call.");
+    project["responses"][0]["variants"][0]["logic"]["effects"][0]["value"] = json!(2);
+    project["responses"][0]["cooldownMs"] = json!(0);
+    let mut saved = db.call("save", json!({"project":project})).unwrap();
+    let out = run(&mut db, 2, &log);
+    assert_eq!(
+        out["changes"],
+        json!([
+            {"step":0,"selection":false,"dialogue":true,"effects":true},
+            {"step":1,"selection":true,"dialogue":true,"effects":false}
+        ])
+    );
+    assert_eq!(out["current"][0]["effects"]["wait"], 2);
+    assert!(!out.to_string().contains("Final call."));
+    assert_eq!(run(&mut db, 2, &localized)["changes"][0]["dialogue"], false);
+    saved["responses"][0]["key"] = json!("Train.Stop");
+    db.call("save", json!({"project":saved})).unwrap();
+    let blocked = run(&mut db, 3, &log);
+    assert_eq!(blocked["blocked"]["issue"], "rtUnknown");
+    assert_eq!(blocked["recorded"], out["recorded"]);
+    assert!(blocked.get("current").is_none());
 }

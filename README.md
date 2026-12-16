@@ -334,11 +334,32 @@ Multiple scenes go together after the current scene in the same outline group. T
 
 Each insertion supports up to 10,000 paragraphs, 1,000 scenes and 500 distinct speaker cues. For a large extract, open the file directly. Use **Ctrl+G** to jump to a known line ID or **Ctrl+F** to search the entire project.
 
+For an excerpt that includes `ELI (V.O.)`, select **Keep voice cues beside speaker names** before checking the source to preserve the cue on the dialogue. With this option off, **Insert script** puts the extension in a separate parenthetical. Changing this setting changes the paragraph positions, so recheck matches and corrections in the new preview.
+
 ### Choosing the next speaker
 
 In a dialogue paragraph, press **F2** or **Ctrl+2**. Type a name, alias or ID, move with the arrow keys and press **Enter**. **Escape** returns to the original text selection. **New character** starts with the name you typed. The list puts recent speakers and the scene cast first.
 
 Splitting a line keeps its speaker. At the end of a dialogue line, **Enter** starts a reply. Plotema suggests the listener if specified, then looks at earlier speakers and the cast. Use **F2** to change the suggestion.
+
+### Placing a voice off screen
+
+Once a line has a speaker, click the speaker's name or press **F2** in the dialogue paragraph. Use **Voice placement** to choose voice-over, off screen, off camera, telephone, radio, filtered sound or a voice that starts before the cut. Choose **No extension** to remove the indication.
+
+```fountain
+@Mara (O.S.)
+(quietly)
+Can you hear me?
+
+@Mara
+There you are.
+```
+
+Both cues reference the same character. The direction `(quietly)` remains a separate paragraph. A change of placement starts a new cue in the reader and on the printed page. Splitting a spoken line keeps its placement on both parts. In dual dialogue the change applies to the entire selected column. Converting a dialogue paragraph to another type clears its placement.
+
+A change of placement sends approved wording and translations back to review and marks recorded dialogue for a pickup. **Undo** restores the previous state. Issued recording packets retain their original directions.
+
+Full Fountain and FDX imports recognize common extensions, including combinations such as `(V.O.) (CONT'D)`. Unrecognized qualifiers such as `(YOUNG)` remain part of the name. Existing projects keep their cast entries until you edit them. Use a Plotema project backup for an exact copy of character identities and production data.
 
 ## Trying alternate lines
 
@@ -1629,7 +1650,7 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Tab | Cycle block type in the script |
 | Ctrl+Space | Show writing suggestions at the caret |
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
-| F2 or Ctrl+2 in dialogue | Choose a speaker |
+| F2 or Ctrl+2 in dialogue | Choose a speaker or change voice placement |
 | Ctrl+Alt+V | Preview and insert script paragraphs or scenes |
 | Ctrl+Alt+X | Toggle saved passages in the script editor |
 | Ctrl+Shift+X | Preview cutting the selected paragraphs into the library |

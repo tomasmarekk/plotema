@@ -360,9 +360,19 @@ In **The Last Signal**, Eli mentions two coins during the radio conversation. In
 
 ### Connecting your own beats
 
-Choose **All beats**, select the reveal and click **Add setups**. Search by title, description, scene or beat ID. Choose up to 16 other beats from the same storyline. **All setups** requires every selected beat. **Any setup** allows different routes to establish the same fact. A beat can resolve one question and set up another. Dependencies cannot form a cycle.
+Choose **All beats**, select the reveal and click **Add setups**. Search by storyline, title, description, scene or beat ID. The current storyline appears first. Filter by one storyline or use **Selected** to see your full selection across storylines. Choose up to 16 beats. **All setups** requires every selected beat. **Any setup** allows different routes to establish the same fact.
 
-The rules describe what you intend to show the audience. They leave the script, available choices and runtime state unchanged. A setup counts when the reader reaches its scene. Within a scene the order in **Beat order** applies. If you unlink the scene, the check lists the beats that need placement. Deleting a beat removes it from dependent rules and removes a rule when its last setup disappears.
+For example, suppose you want to foreshadow the gift on the logbook route too. In **A parting gift → Edit setups**, keep **The bus fare** and add **A warning in ink** from **The missing name**. Switch from **All setups** to **Any setup**. The preview checks the current draft as you edit. A path can still end without delivering the gift. Try clearing **Require payoff before the ending** to see the difference. Use **Cancel** to discard the experiment.
+
+The check tracks visits to scenes. It cannot tell whether the prose actually mentions the coins. If you keep the new rule, write the clue into the logbook scene. The rule itself leaves the script, choices and runtime state unchanged.
+
+- Within one storyline, **Beat order** determines which beat comes first in a shared scene. Beats from different storylines have no defined order within that scene. A setup in another storyline in the same scene counts only on a later visit. Rearranging storylines has no effect.
+- Select a setup to inspect its own dependencies. **Sets up** links back to the payoffs that use it. A beat can resolve one question and set up another. The editor disables links that would create a cycle.
+- Unlinking a scene leaves the rule in place and flags the beats that need placement. Before deleting a beat or storyline, review which payoffs will lose setups. A rule disappears when its last setup is deleted. Undo restores the links.
+
+### Reading modes
+
+Switch between the two checks in the editor to preview a rule before saving it. The main view uses the same checks for the whole project.
 
 - **Script order** follows the outline, skipping omitted scenes.
 - **Playable paths** starts at the entry scene with the default values and follows available choices. It keeps different setup histories separate through loops and converging branches. A required payoff comes due once enough setups have occurred. A scene with choices blocked by conditions does not count as an ending.

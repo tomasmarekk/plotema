@@ -1086,6 +1086,14 @@ The response contains `complete`, `examples` and `routes`. Each example gives tw
 - Find unconfirmed entrances by subtracting witnessed final choice IDs from the choices targeting the scene. A missing example when `complete` is false is inconclusive. All returned witnesses remain playable for the supplied snapshot.
 - The [search](src/graph/lead_ins.rs) bounds its route table at 50,000 slots and output at 8,192 examples. It also uses the shared limits of 250,000 attempted transitions and 2,000,000 state entries copied.
 
+### Splitting a shared approach
+
+Pass `variant: true` and `fork: { path, keep }` to `sceneInsertPreview`, `sceneInsertImpact` and `sceneInsertApply`. Both arrays contain complete choice IDs from the default story opening to `targetId`. The last choice in `path` before the common suffix is `choiceId`. It must be absent from `keep`. Both paths must have an entrance before the suffix. The suffix must cover 1 to 64 silent scenes. The selected walk may visit each copied scene, including the reply, only once.
+
+Use the returned stamp, set `insert.choices` to the single entrance and supply one title per shared scene in `insert.copy.transitions`, in traversal order. The reply uses `insert.title`. Text edits refer to the original reply's block IDs. The preview and impact calls leave the stored project untouched. Impact returns a remapped `path` for playback against its temporary `draft`. Discard those temporary IDs after the preview.
+
+The service replays both original routes and checks the two revised destinations. It routes the entrance into a contiguous sequence of copies. Each step follows the selected choice in its copy. Other exits retain their destinations except for self-loops. History checks inside the copies use the corresponding new choice IDs. External rules and existing tests keep their original references. Review test failures before applying the edit in one revision.
+
 ## Choice conditions
 
 `choicePaths` accepts a validated project snapshot and an existing `choiceId` in that snapshot. A draft can include new choices, variables and scenes. The operation requires editor access and writes nothing. It starts at the project entry with default values and evaluates the choice on arrival at its source, before applying its effects.

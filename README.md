@@ -740,6 +740,25 @@ Page locks follow surviving scenes and paragraphs in script order. Check the pre
 
 The archive lives in the workspace database. Back up the database to keep issued layouts. Exchanging a project file transfers the script without its edition archive. Keep a copy of the exported PDF when you need the exact original file.
 
+### Updating a recipient’s copy
+
+Open **File → Script editions**, select the edition you want to deliver and choose **Replacement pages**. Under **Recipient’s copy**, select the last issue the recipient received. You can skip several issues within the same locked page sequence. Choose **First copy** for someone joining the production or switching to a new sequence.
+
+Choose **Complete script**, **Speaking roles** or **Scenes**. For roles and scenes, select one or more entries. A page appears once if any selected role speaks on it or any selected scene appears on it. The same selection applies to both editions. If someone previously received a different selection, check their existing pages separately. Changing the edition or filter type clears your picks.
+
+| Instruction | What to do with the page |
+| --- | --- |
+| Insert | Add the new sheet in label order, including any lettered pages. |
+| Replace | Swap the old sheet for the current one. Use **Compare pages** to read both. |
+| Withdraw | Remove the old sheet. The preview shows the recipient’s copy. |
+| Keep | Leave the sheet in place. **Show retained pages** lets you check its stamp. |
+
+For example, someone with issue 1 needs a sheet revised in issue 2 even if issue 3 left it untouched. The comparison shows the printed stamp on each sheet. Asterisks still reflect the issue that printed the sheet.
+
+**Save selected PDF** and **Print** include only inserts and replacements. **Change list CSV** includes all instructions and stamp numbers without script text. You can save the list even when the only task is to withdraw old pages. Nothing is sent to recipients automatically.
+
+**Check the whole sheet before sharing it.** A page can include other scenes and other actors’ dialogue. For selected excerpts use **Characters → Actor sides**.
+
 ## Renaming a character
 
 Open **Edit → Rename character** from a dialogue line to start with its speaker, or choose **Rename character** on a profile in **Characters**. Enter the **New display name**. For a credit change alone, choose **Change linked credits only**. Speaker labels and cast lists follow the same character ID. Actor, speaker and listener assignments stay intact.

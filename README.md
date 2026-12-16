@@ -622,7 +622,7 @@ Use smaller batches if the workbook exceeds 8 MiB, 20,000 lines or the XML or co
 ### Reviewing wording in Word
 
 1. Open **File → Word review** in a project you can edit. Choose the whole script, the current scene or an inclusive range by outline position. Choose A4 or US Letter and save the DOCX. Share it yourself.
-2. Ask the reader to edit inside each paragraph and keep the title, bookmarks and paragraph breaks intact. They can turn on Track Changes. Check comments and formatting in Word before deciding which changes to keep.
+2. Ask the reader to edit inside each paragraph and keep the title, bookmarks and paragraph breaks intact. They can turn on Track Changes and add comments to words within a single paragraph.
 3. In the same project, open **Review returned edits**, choose the returned DOCX and click **Compare wording**. Plotema reads the final wording of tracked insertions and deletions. It compares each linked paragraph with the exported revision and the current draft. The original revision must still exist in this workspace.
 4. Search the versions by text, scene or speaker. Select a result and use the up and down arrows to move between edits. **Select ready edits** adds all eligible matches across pages and keeps previous selections. **Clear selection** clears the entire batch. Nothing is selected initially.
 5. Check competing changes one at a time. A change to a speaker, listener, scene or direction can affect how an unchanged line reads. Changes to the document's cues, headings or paragraph order require individual confirmation throughout the copy. Missing links, removed lines, empty replacements and unsupported edits cannot overwrite script text.
@@ -630,7 +630,20 @@ Use smaller batches if the workbook exceeds 8 MiB, 20,000 lines or the XML or co
 
 The copy contains the project title, revision, scene numbers and headings, speaker names and script paragraphs in reading order. Paired speeches appear in sequence. Omitted scenes retain only their number and an omission label. Choices, notes, profile fields, contact details, translations and media stay in the workspace.
 
-Use this workflow for wording changes. Resolve new, split, moved or merged paragraphs in the editor. Word comments and styling do not become Plotema notes or formatting. Use a smaller range for large scripts. A review file can be up to 8 MiB, with up to 32 MiB of main document XML and a 16 MiB comparison report.
+Resolve new, split, moved or merged paragraphs in the editor. Formatting stays in Word. Use a smaller range for large scripts. A review file can be up to 8 MiB, with up to 32 MiB of main document XML and a 16 MiB comparison report.
+
+### Bringing Word comments into the project
+
+In **File → Word review → Review returned edits**, compare the DOCX and choose **Review Word comments**. This option also works when the reader made no wording changes.
+
+1. Search for a name, comment, reply or quote. Select a discussion to see its messages beside the current passage. A highlighted span shows precisely where the discussion will attach. A point comment attaches to the whole paragraph.
+2. **Select ready comments** adds matching discussions across all pages. Check changed passages and context individually. When the wording differs, a quote must still occur exactly once in the same paragraph. Comments marked resolved in Word need individual confirmation and arrive resolved.
+3. Choose **Review selection**. Check the names and messages before sharing them with everyone who has project access. On desktop or with a shared password, supply your display name. **Import comments** records the importing identity separately from each unverified name in the file. The timestamp is the import time.
+4. Choose **Compare wording** to resume reviewing edits. The two selections are independent. If no other selection is pending, **Comments** with the thread number opens that discussion directly. Later, use **Comments → Filter → Word comments** in the editor.
+
+Only comments on a single linked script paragraph can be imported. Review comments on headings, speaker names, deleted paragraphs, ambiguous quotes and unsupported content in Word. A thread stays together with its replies. A damaged comments part can prevent importing comments while still allowing wording review. Each copy can contain up to 5,000 messages including replies. Use a smaller range for heavily annotated scripts.
+
+Importing comments leaves script revisions and approvals intact. **Undo** in the script does not remove discussions. Importing the same discussion from the same copy again preserves the existing thread, even if Word renumbered it. Later replies added in Word stay in the document. Changing the original comment or its range can produce a new discussion. Use **Comments** for follow-up replies.
 
 ### Issuing pages to cast and crew
 

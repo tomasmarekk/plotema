@@ -121,7 +121,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `xliffPreview` | `project`, `locale`, `text` | Read-only translation preview with source and target languages |
 | `assetLinks` | `project`, `target`, optional `source`, `links` | Draft with the selected media links added or replaced |
 | `putAsset` | `mime`, `base64` | Immutable file metadata with `hash`, `mime` and decoded `bytes` |
-| `getAsset` | `hash` | Verified file content with `mime` and `base64` |
+| `getAsset` | `hash`, optional `waveform` boolean | Verified `mime` and `base64`. With `waveform` enabled, supported studio WAV files also return `waveform` with `durationMs`, `sampleRate`, `channels` and 256 peak levels from 0 to 255. Other files omit that field. |
 
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 

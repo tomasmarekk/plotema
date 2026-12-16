@@ -32,6 +32,8 @@ pub(super) struct Upload {
 #[serde(deny_unknown_fields)]
 pub(super) struct Download {
     pub(super) hash: String,
+    #[serde(default)]
+    waveform: bool,
 }
 
 fn check_hash(hash: &str) -> Result<()> {
@@ -168,7 +170,14 @@ impl Store {
     pub(super) fn get_asset(&self, download: Download) -> Result<Value> {
         check_hash(&download.hash)?;
         let (mime, data) = self.verified_media(&download.hash)?;
-        Ok(json!({"mime":mime, "base64":STANDARD.encode(data)}))
+        let mut value = json!({"mime":mime, "base64":STANDARD.encode(&data)});
+        if download.waveform
+            && mime == "audio/wav"
+            && let Some(info) = crate::recording::asset_waveform(&data)
+        {
+            value["waveform"] = info;
+        }
+        Ok(value)
     }
 
     pub(super) fn verified_media(&self, hash: &str) -> Result<(String, Vec<u8>)> {

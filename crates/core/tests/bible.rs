@@ -67,6 +67,48 @@ fn wav(size: usize) -> Vec<u8> {
 }
 
 #[test]
+fn optional_waveform_is_derived_from_the_stored_audio_only() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut data = wav(16044);
+    data[28..32].copy_from_slice(&16000_u32.to_le_bytes());
+    data[32..34].copy_from_slice(&2_u16.to_le_bytes());
+    data[34..36].copy_from_slice(&16_u16.to_le_bytes());
+    data[44..].fill(0);
+    let content = json!({"mime":"audio/wav","base64":STANDARD.encode(data)});
+    let hash = store.call("putAsset", content.clone()).unwrap()["hash"].clone();
+    assert_eq!(
+        store.call("getAsset", json!({"hash":hash})).unwrap(),
+        content
+    );
+    let read = store
+        .call("getAsset", json!({"hash":hash,"waveform":true}))
+        .unwrap();
+    let wave = &read["waveform"];
+    assert_eq!(wave["durationMs"], 1000);
+    assert_eq!(wave["sampleRate"], 8000);
+    assert_eq!(wave["channels"], 1);
+    let peaks = wave["peaks"].as_array().unwrap();
+    assert_eq!(peaks.len(), 256);
+    assert!(peaks.iter().all(|n| n == 0));
+    let hash = upload(&mut store)["hash"].clone();
+    assert!(
+        store
+            .call("getAsset", json!({"hash":hash,"waveform":true}))
+            .unwrap()
+            .get("waveform")
+            .is_none()
+    );
+    let unsupported = json!({"mime":"audio/wav","base64":STANDARD.encode(b"RIFF\0\0\0\0WAVE")});
+    let hash = store.call("putAsset", unsupported.clone()).unwrap()["hash"].clone();
+    assert_eq!(
+        store
+            .call("getAsset", json!({"hash":hash,"waveform":true}))
+            .unwrap(),
+        unsupported
+    );
+}
+
+#[test]
 fn limits_binary_bytes_before_base64_expansion() {
     const LIMIT: usize = 6 * 1024 * 1024;
     let mut store = Store::open(":memory:").unwrap();

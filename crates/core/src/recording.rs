@@ -27,6 +27,16 @@ const MAX_STORAGE: i64 = 512 * 1024 * 1024;
 const MAX_TAKES: usize = 128;
 const MAX_WAVE: usize = 6 * 1024 * 1024;
 
+pub(super) fn asset_waveform(input: &[u8]) -> Option<Value> {
+    let info = wave::analyze(input).ok()?;
+    Some(json!({
+        "durationMs":info.duration_ms,
+        "sampleRate":info.sample_rate,
+        "channels":info.channels,
+        "peaks":info.peaks,
+    }))
+}
+
 pub(super) fn handles(action: &str) -> bool {
     matches!(
         action,

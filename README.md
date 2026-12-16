@@ -797,6 +797,22 @@ Use **Page Up** and **Page Down** to check the sheets. **Save SVG** saves the cu
 
 Before saving or printing, Plotema checks your access and the project revision again. If someone saved a newer version, refresh the script in the preview and make a fresh selection. This does not replace the script open in your editor.
 
+## Updating shared artwork and audio
+
+Open **Assets** to browse thumbnails, search by file name, description, ID or linked text, or use the filter to find images, audio, unused files or references of a particular type. **Used in** opens the relevant record, floor, panel or timed line. Each use of a sound in the same scene has its own row. A portrait and the same image attached to that character count as one record.
+
+To add the same reference to multiple places, select a file and choose **Attach to records**. Search for characters, scenes, locations and world entries. Check the records and choose **Attach**. Records already using the file are excluded. Existing portraits, maps and covers stay in place.
+
+To update only part of a project, for example two storyboard frames that share a photograph with a character profile, use **Replace references**.
+
+1. Choose a library file or **Choose file** to preview a local replacement. Images replace images and audio replaces audio. The local preview stays on this device until confirmation. Plotema reuses an existing library file if the content matches.
+2. Filter by **Storyboard** and select the two panels. **Select all matches** includes results on other pages. Changing filters preserves the selection. Choose **Selected only** to inspect the full list before applying it.
+3. Choose **Replace selected**. The two panels now use the replacement. Unchecked references, including the character's portrait, still use the original. Both files stay in the project. **Undo** reverses the entire edit, including the addition of a new file to the library.
+
+On a selected character, world entry or location, an original used as both an attachment and a portrait, cover or base map changes in both places. If both files were already attached, the earlier slot is retained. Other floors keep their own references. Check pins and drawings after replacing a map because the geometry stays fixed.
+
+For an audio cue, compare the offset and duration. Plotema preserves both. When the replacement's length is known, a warning identifies offsets past the end or a manually timed cue that runs beyond it. Automatic durations still need a listening pass. For supported studio WAV files already in the library, the comparison includes a waveform and duration even on devices where playback is unavailable. Local previews depend on the device's media decoder. Changing timing links leaves the recording session and its takes intact.
+
 ## Tracking an object through a story
 
 A passenger can board a train by two routes. At the gate the conductor takes a pass. Only the longer route visits the ticket office. To check this handoff, create a **Boarding pass** entry in **World**, then open **Tools → World continuity**.

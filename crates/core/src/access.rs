@@ -325,6 +325,49 @@ impl Store {
         }
     }
 
+    /// The server keeps scene activity in memory. A membership change
+    /// invalidates the whole visible set before anyone can read it again.
+    pub fn activity_head(
+        &self,
+        actor: &Account,
+        directory: Option<&[Account]>,
+        id: &str,
+    ) -> Result<(i64, i64)> {
+        if actor.role == Role::Reviewer {
+            return Err(Forbidden);
+        }
+        crate::model::valid_id(id)?;
+        let tx = self.begin("sceneActivity")?;
+        if let Some(accounts) = directory {
+            validate_directory(actor, accounts)?;
+            if !self.is_managed()?
+                || !matches!(
+                    scope(&tx, actor, id)?,
+                    Some(Scope {
+                        archived: false,
+                        access: Some(Access::Owner | Access::Editor)
+                    })
+                )
+            {
+                return Err(Forbidden);
+            }
+        } else {
+            self.require_unmanaged()?;
+        }
+        let head = tx
+            .query_row(
+                "SELECT p.revision, COALESCE(a.version, 0)
+             FROM projects p LEFT JOIN project_access a ON a.project_id = p.id
+             WHERE p.id = ?1 AND p.archived = 0",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Forbidden)?;
+        tx.commit()?;
+        Ok(head)
+    }
+
     /// One-way opt-in. Access checks are persisted even for connections that
     /// were opened before the administrator enabled project permissions.
     pub fn enable_project_access(&mut self) -> Result<()> {

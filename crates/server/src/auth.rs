@@ -160,7 +160,7 @@ impl Credentials {
 #[derive(Default)]
 pub struct Sessions {
     attempts: VecDeque<Instant>,
-    tokens: HashMap<String, (Instant, Actor)>,
+    tokens: HashMap<String, (Instant, Actor, crate::activity::Visits)>,
 }
 
 impl Sessions {
@@ -182,19 +182,50 @@ impl Sessions {
         for byte in bytes {
             write!(token, "{byte:02x}").unwrap();
         }
-        self.tokens.retain(|_, (expiry, _)| *expiry > now);
+        self.tokens.retain(|_, (expiry, _, _)| *expiry > now);
         if self.tokens.len() >= MAX_SESSIONS
-            && let Some((oldest, _)) = self.tokens.iter().min_by_key(|(_, (expiry, _))| *expiry)
+            && let Some((oldest, _)) = self.tokens.iter().min_by_key(|(_, (expiry, _, _))| *expiry)
         {
             self.tokens.remove(&oldest.clone());
         }
-        self.tokens.insert(token.clone(), (now + LIFETIME, actor));
+        self.tokens
+            .insert(token.clone(), (now + LIFETIME, actor, Default::default()));
         Ok(token)
     }
 
     pub fn actor(&self, token: &str, now: Instant) -> Option<&Actor> {
-        let (expiry, actor) = self.tokens.get(token)?;
+        let (expiry, actor, _) = self.tokens.get(token)?;
         (*expiry > now).then_some(actor)
+    }
+
+    pub fn scene_activity(
+        &mut self,
+        token: &str,
+        actor: &Account,
+        request: crate::activity::Request,
+        head: (i64, i64),
+    ) -> Result<serde_json::Value, plotema_core::Error> {
+        let now = Instant::now();
+        let Some((expiry, Actor::Named(current), visits)) = self.tokens.get_mut(token) else {
+            return Err(plotema_core::Error::Forbidden);
+        };
+        if *expiry <= now || current != actor {
+            return Err(plotema_core::Error::Forbidden);
+        }
+        visits.update(&request, head, now)?;
+        let peers = self
+            .tokens
+            .values_mut()
+            .filter_map(|(expiry, who, visits)| {
+                visits.expire(now);
+                match who {
+                    Actor::Named(user) if *expiry > now && user.username != actor.username => {
+                        Some((&*user, &*visits))
+                    }
+                    _ => None,
+                }
+            });
+        Ok(crate::activity::snapshot(&request.id, head, peers))
     }
 
     pub fn revoke(&mut self, token: &str) {

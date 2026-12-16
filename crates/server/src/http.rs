@@ -333,6 +333,24 @@ async fn call(
         if !actor.matches(command.username.as_str()) {
             return unauthorized();
         }
+        if command.action == "sceneActivity" {
+            let Actor::Named(user) = actor else {
+                return response(Err(plotema_core::Error::Forbidden));
+            };
+            let Ok(request) = serde_json::from_value::<crate::activity::Request>(command.payload)
+            else {
+                return response(Err(plotema_core::Error::Invalid("Invalid scene activity")));
+            };
+            let head = store.activity_head(&user, app.directory.as_deref(), &request.id);
+            return response(head.and_then(|head| {
+                app.sessions.lock().unwrap().scene_activity(
+                    app.cookie.read(&headers),
+                    &user,
+                    request,
+                    head,
+                )
+            }));
+        }
         if let Some(directory) = app.directory.as_deref() {
             let Actor::Named(user) = actor else {
                 return unauthorized();

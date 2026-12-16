@@ -1127,3 +1127,67 @@ async fn review_events_use_the_signed_in_actor_or_an_unverified_shared_name() {
         send(&workspace, list(), StatusCode::NOT_FOUND).await;
     }
 }
+
+#[tokio::test]
+async fn activity_is_opt_in_scoped_to_editors_and_never_saves_a_revision() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (admin, _) = sign_in(&server, "", "admin", PASSWORD).await;
+    let (writer, _) = sign_in(&server, "", "writer", PASSWORD).await;
+    let (reader, _) = sign_in(&server, "", "reader", OTHER_PASSWORD).await;
+    let manage = |action, payload| command(&admin, "admin", action, payload);
+    let edit = |payload| command(&writer, "Writer", "sceneActivity", payload);
+    let ok = |req| send(&server, req, StatusCode::OK);
+    let denied = |req| send(&server, req, StatusCode::FORBIDDEN);
+    let id = json!({"id":"a"});
+    let original = read(ok(manage("save", script())).await).await;
+    let other = command(
+        &writer,
+        "Writer",
+        "save",
+        json!({"project":{
+            "id":"b","title":"Sea","revision":0,"updatedAt":0,"characters":[],"scenes":[{
+                "id":"s1","title":"Intro","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]
+            }]
+        }}),
+    );
+    ok(other).await;
+    denied(edit(id.clone())).await;
+    let mut access = read(ok(manage("projectAccess", id.clone())).await).await;
+    let grant = |version: &Value, level: &str| {
+        manage(
+            "updateProjectAccess",
+            json!({
+                "id":"a","version":version,"owner":"admin",
+                "members":[{"username":"Writer","access":level},{"username":"reader","access":"reviewer"}]
+            }),
+        )
+    };
+    access = read(ok(grant(&access["version"], "editor")).await).await;
+    denied(command(&reader, "reader", "sceneActivity", id.clone())).await;
+    let empty = json!({"revision":1,"people":[]});
+    assert_eq!(read(ok(edit(id.clone())).await).await, empty);
+    let look = || manage("sceneActivity", id.clone());
+    assert_eq!(read(ok(look()).await).await, empty);
+    let share = |sequence, scene: Value| {
+        edit(json!({"id":"a","update":{"sequence":sequence,"tab":"window","scene":scene}}))
+    };
+    assert_eq!(read(ok(share(1, json!("s1"))).await).await, empty);
+    assert_eq!(
+        read(ok(look()).await).await,
+        json!({"revision":1,"people":[
+            {"username":"Writer","displayName":"Vera","sceneId":"s1"}
+        ]})
+    );
+    assert_eq!(
+        read(ok(manage("sceneActivity", json!({"id":"b"}))).await).await,
+        empty
+    );
+    ok(share(2, Value::Null)).await;
+    assert_eq!(read(ok(look()).await).await, empty);
+    ok(share(3, json!("s1"))).await;
+    ok(grant(&access["version"], "reviewer")).await;
+    denied(edit(id.clone())).await;
+    assert_eq!(read(ok(look()).await).await, empty);
+    assert_eq!(read(ok(manage("get", id)).await).await, original);
+}

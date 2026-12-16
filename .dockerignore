@@ -311,6 +311,7 @@
 !crates/runtime/tests/playback.rs
 !crates/runtime/tests/responses.rs
 !crates/server/Cargo.toml
+!crates/server/src/activity.rs
 !crates/server/src/auth.rs
 !crates/server/src/config.rs
 !crates/server/src/http.rs

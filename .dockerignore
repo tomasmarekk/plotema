@@ -683,6 +683,7 @@
 !src/rule-editor.css
 !src/runtimeStrings.css
 !src/runtimeText.ts
+!src/sceneSplit.ts
 !src/sceneTiming.css
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
@@ -898,6 +899,7 @@
 !tests/scale.spec.ts
 !tests/sceneCards.spec.ts
 !tests/sceneCards.test.mjs
+!tests/sceneSplit.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
 !tests/scriptFlow.spec.ts

@@ -120,7 +120,7 @@ test("whole scene and exact passage placements are independent and editable by I
   assert.deepEqual(last.breakdown, [three.breakdown[2]])
 })
 
-test("scene split and deletion preserve stale placements and prevent duplicate tags on moved text", () => {
+test("scene split moves text anchors, keeps scene tags and preserves placements on later deletion", () => {
   const project = {
     ...two,
     scenes: [
@@ -135,12 +135,24 @@ test("scene split and deletion preserve stale placements and prevent duplicate t
     ],
     breakdown: [tag("one", "watch", scene), tag("two", "watch", span)],
   }
-  const split = splitScene(project, scene.sceneId, "opening", "Later")
+  const plain = splitScene(project, scene.sceneId, "opening", "Later")
+  assert.equal(removeScene(plain, scene.sceneId).breakdown, project.breakdown)
+  assert.equal(removeScene(plain, plain.scenes[1].id).breakdown, project.breakdown)
+  const split = splitScene(project, scene.sceneId, "opening", "Later", {
+    number: "",
+    shots: [],
+    freeShots: new Set(),
+    beats: new Set(),
+    copyAssets: false,
+    copyCast: false,
+  })
   const moved = { ...span, sceneId: split.scenes[1].id }
   assert.equal(split.scenes[1].blocks[0].id, moved.blockId)
   assert.equal(setTag(split, tag("three", "watch", moved)), split)
-  assert.equal(removeScene(split, scene.sceneId).breakdown, project.breakdown)
-  assert.equal(removeScene(split, moved.sceneId).breakdown, project.breakdown)
+  assert.deepEqual(split.breakdown, [project.breakdown[0], tag("two", "watch", moved)])
+  assert.deepEqual(project.breakdown[1].anchor, span)
+  assert.equal(removeScene(split, scene.sceneId).breakdown, split.breakdown)
+  assert.equal(removeScene(split, moved.sceneId).breakdown, split.breakdown)
 })
 
 test("deleting a World entry unlinks affected elements without deleting tags or altering undo state", () => {

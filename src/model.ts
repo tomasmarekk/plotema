@@ -1,4 +1,12 @@
 import type { Translate } from "./i18n"
+import {
+  divideShots,
+  legalBoundary,
+  numberIssue,
+  reservedNumbers,
+  suggestNumber,
+  type SplitOptions,
+} from "./sceneSplit.ts"
 import { matchesEntry, withoutTarget } from "./worldModel.ts"
 import { detachFactBlocks } from "./knowledgeModel.ts"
 import { detachTrackBlocks } from "./worldTrackModel.ts"
@@ -657,26 +665,31 @@ export function asCopy(project: Project, title: string) {
   return { ...project, id: uid(), revision: 0, updatedAt: 0, title }
 }
 
-// A direction belongs to the dialogue that follows it, including any recorded take.
-export function canSplitAfter(blocks: Block[], index: number) {
-  return (
-    !!blocks[index] &&
-    !!blocks[index + 1] &&
-    !(blocks[index].kind === "parenthetical" && blocks[index + 1].kind === "dialogue")
-  )
-}
+export { legalBoundary as canSplitAfter }
 
 // Preserve line identity, outgoing links and the existing order of every later scene.
-export function splitScene(project: Project, sceneId: string, after: string, title: string): Project {
+export function splitScene(
+  project: Project,
+  sceneId: string,
+  after: string,
+  title: string,
+  options?: SplitOptions,
+): Project {
   if (project.scenes.length >= sceneLimit || !validTitle(title)) return project
   const idx = project.scenes.findIndex((s) => s.id === sceneId)
   const scene = project.scenes[idx]
   if (!scene) return project
   const boundary = scene.blocks.findIndex((b) => b.id === after)
-  if (!canSplitAfter(scene.blocks, boundary)) return project
+  if (!legalBoundary(scene.blocks, boundary)) return project
+  const productionNumber = options?.number ?? suggestNumber(project, scene)
+  if (numberIssue(scene, productionNumber, reservedNumbers(project))) return project
   const cut = boundary + 1
   const tail: Scene = {
     ...makeScene(title.trim()),
+    ...(productionNumber && { productionNumber }),
+    ...(scene.omitted && { omitted: true }),
+    ...(options?.copyCast && scene.castIds && { castIds: scene.castIds }),
+    ...(options?.copyAssets && scene.assetIds && { assetIds: scene.assetIds }),
     section: scene.section,
     heading: scene.heading,
     locationId: scene.locationId,
@@ -687,11 +700,41 @@ export function splitScene(project: Project, sceneId: string, after: string, tit
     choices: scene.choices,
   }
   const head: Scene = { ...scene, blocks: scene.blocks.slice(0, cut), choices: [makeChoice(tail.id)] }
+  if (scene.shots?.length && options) {
+    const { first, second } = divideShots(scene.shots, options, uid)
+    if (first.length) head.shots = first
+    else delete head.shots
+    if (second.length) tail.shots = second
+  }
+  const moved = new Set(tail.blocks.map((block) => block.id))
+  // A plain structural split leaves production placements as authored. The
+  // editor passes an inspected production plan to relocate them as well.
+  const breakdown =
+    options &&
+    project.breakdown?.map((tag) =>
+      tag.anchor.blockId && moved.has(tag.anchor.blockId)
+        ? { ...tag, anchor: { ...tag.anchor, sceneId: tail.id } }
+        : tag,
+    )
+  const storylines = options?.beats.size
+    ? project.storylines?.map((story) =>
+        story.beats.some((b) => b.sceneId === scene.id && options.beats.has(b.id))
+          ? {
+              ...story,
+              beats: story.beats.map((b) =>
+                b.sceneId === scene.id && options.beats.has(b.id) ? { ...b, sceneId: tail.id } : b,
+              ),
+            }
+          : story,
+      )
+    : project.storylines
   const scenes = project.scenes.slice()
   scenes.splice(idx, 1, head, tail)
   return {
     ...project,
     scenes,
+    ...(breakdown && { breakdown }),
+    ...(storylines && { storylines }),
     outline: project.outline ? insertAfter(project.outline, scene.id, tail.id) : undefined,
   }
 }

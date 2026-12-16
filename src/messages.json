@@ -21967,6 +21967,94 @@
       "ja": "このストーリーを削除すると、次の回収点から伏線が外れます。",
       "ko": "이 스토리를 삭제하면 다음 회수 지점의 복선이 제거됩니다."
     },
+    "btAtLink": {
+      "en": "Link here",
+      "cs": "Připojit sem",
+      "de": "Hier verknüpfen",
+      "es": "Vincular aquí",
+      "fr": "Lier ici",
+      "pt-BR": "Vincular aqui",
+      "zh-CN": "关联到这里",
+      "ja": "ここにリンク",
+      "ko": "여기에 연결"
+    },
+    "btAtExisting": {
+      "en": "Link existing beat",
+      "cs": "Připojit existující bod",
+      "de": "Vorhandenen Beat verknüpfen",
+      "es": "Vincular un hito existente",
+      "fr": "Lier un temps fort existant",
+      "pt-BR": "Vincular ponto existente",
+      "zh-CN": "关联已有情节点",
+      "ja": "既存のビートをリンク",
+      "ko": "기존 비트 연결"
+    },
+    "btAtHere": {
+      "en": "Linked here",
+      "cs": "Připojeno zde",
+      "de": "Hier verknüpft",
+      "es": "Vinculados aquí",
+      "fr": "Liés ici",
+      "pt-BR": "Vinculados aqui",
+      "zh-CN": "已关联到这里",
+      "ja": "ここにリンク済み",
+      "ko": "여기에 연결됨"
+    },
+    "btAtMove": {
+      "en": "Move beat",
+      "cs": "Přesunout bod",
+      "de": "Beat verschieben",
+      "es": "Mover hito",
+      "fr": "Déplacer le temps fort",
+      "pt-BR": "Mover ponto narrativo",
+      "zh-CN": "移动情节点",
+      "ja": "ビートを移動",
+      "ko": "비트 이동"
+    },
+    "btAtMoveHint": {
+      "en": "This changes where the beat happens. Its storyline, order and setup links stay the same.",
+      "cs": "Změní se místo dějového bodu. Linka, pořadí a vazby zůstanou stejné.",
+      "de": "Das Ereignis findet künftig hier statt. Handlung, Reihenfolge und Verknüpfungen bleiben erhalten.",
+      "es": "El hito pasará a ocurrir aquí. Se conservan su trama, orden y vínculos de preparación.",
+      "fr": "Le temps fort se produira ici. Son intrigue, son ordre et ses liens de préparation sont conservés.",
+      "pt-BR": "O ponto narrativo passará a ocorrer aqui. A trama, a ordem e os vínculos de preparação serão mantidos.",
+      "zh-CN": "这会改变情节点的发生位置，保留其故事线、顺序及铺垫关联。",
+      "ja": "ビートの発生位置が変わります。ストーリーライン、順序、伏線とのリンクは維持されます。",
+      "ko": "비트의 발생 위치를 옮깁니다. 스토리라인, 순서, 복선 연결은 유지됩니다."
+    },
+    "btAtNewStory": {
+      "en": "Storyline title",
+      "cs": "Název dějové linky",
+      "de": "Titel des Handlungsstrangs",
+      "es": "Título de la trama",
+      "fr": "Titre de l’intrigue",
+      "pt-BR": "Título da trama",
+      "zh-CN": "故事线标题",
+      "ja": "ストーリーラインのタイトル",
+      "ko": "스토리라인 제목"
+    },
+    "btAtKeep": {
+      "en": "Use whole scene",
+      "cs": "Použít celou scénu",
+      "de": "Ganze Szene verwenden",
+      "es": "Usar toda la escena",
+      "fr": "Utiliser toute la scène",
+      "pt-BR": "Usar a cena inteira",
+      "zh-CN": "使用整个场景",
+      "ja": "シーン全体を使用",
+      "ko": "장면 전체 사용"
+    },
+    "btAtEmpty": {
+      "en": "Give this moment a name. You can connect it to earlier or later beats as you write.",
+      "cs": "Pojmenuj tento okamžik. Při psaní ho můžeš propojit s dřívějšími nebo pozdějšími body.",
+      "de": "Benenne diesen Moment. Beim Schreiben kannst du ihn mit früheren oder späteren Beats verknüpfen.",
+      "es": "Dale un nombre a este momento. Al escribir podrás vincularlo con hitos anteriores o posteriores.",
+      "fr": "Nommez ce moment. Vous pourrez le relier à des temps forts antérieurs ou ultérieurs au fil de l’écriture.",
+      "pt-BR": "Dê um nome a este momento. Ao escrever, você poderá vinculá-lo a pontos anteriores ou posteriores.",
+      "zh-CN": "为这一刻命名。写作时，你可以将它与前后的情节点关联。",
+      "ja": "この瞬間に名前を付けます。執筆しながら前後のビートとリンクできます。",
+      "ko": "이 순간에 이름을 붙이세요. 집필하면서 앞뒤의 비트와 연결할 수 있습니다."
+    },
     "baAt": {
       "en": "When this beat happens",
       "cs": "Kdy nastane tento bod",

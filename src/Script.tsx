@@ -1,3 +1,5 @@
+import { sceneMarks, type Moment } from "./scriptBeats"
+import { anchorKey } from "./beatAnchors"
 import type { CutEditor } from "./cutModel"
 import { PassageDialog, PassageRow, PassageTools } from "./Passage"
 import { usePassage, type PassageFocus } from "./usePassage"
@@ -133,6 +135,7 @@ export type ScriptProps = {
   change: (p: Project, key?: string) => void
   showLocation: (id: string) => void
   showStory: (id: string) => void
+  showBeats: (anchor?: Moment, jump?: boolean) => void
   showGroup: (id: string) => void
   moveScene: () => void
   lineHistory: (id: string, locale?: string) => void
@@ -151,6 +154,7 @@ export function Script({
   project,
   change,
   showStory,
+  showBeats,
   showGroup,
   showLocation,
   selected: active,
@@ -233,17 +237,8 @@ export function Script({
     () => new Set(project.breakdown?.map((tag) => tag.anchor.blockId)),
     [project.breakdown],
   )
-  const anchored = useMemo(() => {
-    const ids = new Map<string, string[]>()
-    for (const story of project.storylines ?? [])
-      for (const b of story.beats)
-        if (b.anchor?.kind === "line") {
-          const names = ids.get(b.anchor.id) ?? []
-          names.push(b.title + " · " + story.title)
-          ids.set(b.anchor.id, names)
-        }
-    return ids
-  }, [project.storylines])
+  const marks = useMemo(() => sceneMarks(project.storylines, scene.id), [project.storylines, scene.id])
+  const marked = (id: string) => marks.get(anchorKey({ kind: "line", id }))
   const tracked = useMemo(
     () => new Set(project.worldTracks?.flatMap((track) => track.events.map((e) => e.blockId))),
     [project.worldTracks],
@@ -357,10 +352,7 @@ export function Script({
   }
   function remove(i: number, confirmed = false) {
     if (!blocks[i]) return
-    if (
-      !confirmed &&
-      (knowledge.has(blocks[i].id) || tracked.has(blocks[i].id) || anchored.has(blocks[i].id))
-    )
+    if (!confirmed && (knowledge.has(blocks[i].id) || tracked.has(blocks[i].id) || marked(blocks[i].id)))
       return confirmDetach(blocks[i].id)
     const next = blocks.filter((_, idx) => idx !== i)
     update({ blocks: next })
@@ -430,6 +422,11 @@ export function Script({
   }
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number, b: Block) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
+      e.preventDefault()
+      if (!e.repeat) showBeats({ kind: "line", id: b.id })
+      return
+    }
     if (formatting.shortcut(e) || passage.keys(e, i) || dual.shortcut(e, i)) return
     if (continuous && edge(e, i)) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
@@ -528,6 +525,7 @@ export function Script({
               { id: "cuts", label: t("cutTitle"), icon: <BookMarked /> },
               { id: "rename", label: t("rename"), icon: <Pencil /> },
               { id: "play", label: t("current"), icon: <Play /> },
+              { id: "beats", label: t("cbBeats"), icon: <Layers3 /> },
               { id: "objectives", label: t("objScene"), icon: <Target /> },
               { id: "bdSceneTitle", label: t("bdSceneTitle"), icon: <Tags /> },
               { id: "beAddScene", label: t("beAddScene"), icon: <Plus /> },
@@ -549,7 +547,9 @@ export function Script({
                 icon: <Trash2 />,
               },
             ]}
-            select={(id) => (id === "cuts" ? cuts.open() : command(id as ScriptAction))}
+            select={(id) =>
+              id === "cuts" ? cuts.open() : id === "beats" ? showBeats() : command(id as ScriptAction)
+            }
           >
             <Ellipsis />
           </Menu>
@@ -623,7 +623,12 @@ export function Script({
             >
               {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}
               {dual.layout.paused(i) && <DualPending open={() => dual.explain(b.id)} />}
-              <span className="lineno" {...alternates?.marker(b.id)}>
+              <span
+                className="lineno"
+                {...alternates?.marker(b.id)}
+                style={marked(b.id) ? { borderBottom: "2px solid " + marked(b.id)?.color } : undefined}
+                title={marked(b.id)?.names.join("\n")}
+              >
                 {number(i)}
               </span>
               <ReviewMark kind="block" id={b.id} index={i} text={b.text} />
@@ -641,6 +646,11 @@ export function Script({
                         },
                       ]
                     : []),
+                  {
+                    id: "beats",
+                    label: t("cbBeats"),
+                    icon: <Layers3 style={{ color: marked(b.id)?.color }} />,
+                  },
                   { id: "bdTagLine", label: t("bdTagLine"), icon: <Tags /> },
                   { id: "knLine", label: t("knLine"), icon: <Brain /> },
                   { id: "wctLine", label: t("wctLine"), icon: <Waypoints /> },
@@ -673,7 +683,8 @@ export function Script({
                   { id: "delete", label: t("delete"), danger: true, icon: <Trash2 /> },
                 ]}
                 select={(id) => {
-                  if (id === "delete") remove(i)
+                  if (id === "beats") showBeats({ kind: "line", id: b.id })
+                  else if (id === "delete") remove(i)
                   else if (id === "dual") dual.toggle(i)
                   else if (id === "passage") passage.begin(i)
                   else if (
@@ -696,7 +707,11 @@ export function Script({
                   else passage.move(id === "up" ? -1 : 1, selectRange(blocks, i), b.text.length)
                 }}
               >
-                <GripVertical size={15} />
+                {marked(b.id) ? (
+                  <Layers3 size={15} style={{ color: marked(b.id)?.color }} />
+                ) : (
+                  <GripVertical size={15} />
+                )}
               </Menu>
               {cue >= 0 && (
                 <Button
@@ -765,7 +780,9 @@ export function Script({
             <Plus />
           </Icon>
         </div>
-        <Branches {...{ lineHistory, scene, project, change, choice, go, update, character }} />
+        <Branches
+          {...{ lineHistory, scene, project, change, choice, go, update, character, showBeats, marks }}
+        />
         {picker && cueIndex >= 0 && (
           <SpeakerPicker
             key={picker.blockId}
@@ -802,9 +819,9 @@ export function Script({
               confirmDetach("")
             }}
           >
-            {anchored.has(unplace) && (
+            {marked(unplace) && (
               <p>
-                {t("baDetach")} {anchored.get(unplace)?.join(", ")}
+                {t("baDetach")} {marked(unplace)?.names.join(", ")}
               </p>
             )}
             {knowledge.has(unplace) && <p>{t("knDetach")}</p>}
@@ -886,6 +903,15 @@ export function Script({
             </Icon>
           )}
           {current && <AlternateButton place="toolbar" id={current.id} />}
+          {current && (
+            <Icon
+              label={t("cbBeats") + " · " + t("line") + " " + (currentIndex + 1)}
+              className={"story-beat-tool" + (marked(current.id) ? " chosen" : "")}
+              run={() => showBeats({ kind: "line", id: current.id })}
+            >
+              <Layers3 />
+            </Icon>
+          )}
           <Icon
             label={t("bdTagLine")}
             className={current && tagged.has(current.id) ? "chosen" : ""}
@@ -1004,6 +1030,7 @@ export function Inspector({
   change,
   showLocation,
   showStory,
+  showBeats,
   moveScene,
 }: ScriptProps) {
   const t = useT()
@@ -1018,6 +1045,8 @@ export function Inspector({
       scene.blocks.some((b) => b.speaker === c.id || b.meta?.listener === c.id),
   )
   const stories = sceneStories(project, scene)
+  const lines = useMemo(() => new Map(scene.blocks.map((b, i) => [b.id, i + 1])), [scene.blocks])
+  const exits = useMemo(() => new Map(scene.choices.map((c, i) => [c.id, i + 1])), [scene.choices])
   const location = project.locations?.find((l) => l.id === scene.locationId)
   const floors = location && project.floors?.filter((floor) => floor.locationId === location.id)
   const currentFloor = floors?.find((floor) => floor.id === scene.floorId)
@@ -1117,9 +1146,26 @@ export function Inspector({
             {a.beats
               .filter((b) => b.sceneId === scene.id)
               .map((b) => (
-                <div className="scene-resource-sub" key={b.id}>
-                  {b.title}
-                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="scene-beat"
+                  key={b.id}
+                  aria-label={t(b.anchor ? "noteGo" : "cbBeats") + " · " + b.title + " · " + a.title}
+                  onPress={() => showBeats(b.anchor, !!b.anchor)}
+                >
+                  <span className="ellipsis" dir="auto">
+                    {b.title}
+                  </span>
+                  {b.anchor && (
+                    <small>
+                      {b.anchor.kind === "line"
+                        ? t("line") + " " + (lines.get(b.anchor.id) ?? "")
+                        : t("objChoice") + " " + (exits.get(b.anchor.id) ?? "")}
+                    </small>
+                  )}
+                  {b.anchor ? <ArrowUpRight /> : <Layers3 />}
+                </Button>
               ))}
           </div>
         ))}

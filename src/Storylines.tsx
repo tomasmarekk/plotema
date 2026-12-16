@@ -1,3 +1,4 @@
+import { validTitle } from "./outline"
 import { Lookup } from "./KnowledgeEditor"
 import { anchorKey, beatOptions, beatCaptions, unplaceBeat } from "./beatAnchors"
 import { useVisibleRecord } from "./useNavigation"
@@ -6,7 +7,16 @@ import { Continuity } from "./Continuity"
 import type { Reading } from "./continuityModel"
 import { PayoffEditor } from "./PayoffEditor"
 import { dependentPayoffs } from "./payoffModel"
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react"
 import type { ScriptPath } from "./scriptPathModel"
 import {
   Button,
@@ -207,11 +217,12 @@ function StoryForm({
   )
 }
 
-function BeatForm({
+export function BeatForm({
   project,
   story,
   value,
   sceneId,
+  at,
   columns,
   save,
   close,
@@ -220,15 +231,29 @@ function BeatForm({
   story: Storyline
   value?: Beat
   sceneId?: string
-  columns: Column[]
+  at?: { anchor?: Beat["anchor"]; context: ReactNode; newStory: boolean }
+  columns: Pick<Column, "scene" | "index">[]
   save: (s: Storyline) => void
 }) {
   const t = useT()
   const [draft, set] = useState<Beat>(
-    () => value ?? { id: uid(), title: "", status: "draft", description: "", sceneId },
+    () =>
+      value ?? {
+        id: uid(),
+        title: "",
+        status: "draft",
+        description: "",
+        sceneId,
+        ...(at?.anchor && { anchor: at.anchor }),
+      },
   )
   const limit = story.beats.length + (value ? 0 : 1)
-  const [position, place] = useState(value ? story.beats.indexOf(value) + 1 : limit)
+  const [order, setOrder] = useState({
+    story: story.id,
+    position: value ? story.beats.indexOf(value) + 1 : limit,
+  })
+  const position = order.story === story.id ? order.position : limit
+  const place = (position: number) => setOrder({ story: story.id, position })
   const [confirm, ask] = useState(false)
   const unplaced = t("arcUnplaced")
   const items = useMemo(
@@ -242,6 +267,7 @@ function BeatForm({
     [columns, unplaced],
   )
   const moments = useMemo(() => {
+    if (at) return []
     const scene = project.scenes.find((s) => s.id === draft.sceneId)
     if (!scene) return []
     const cast = new Map(project.characters.map((c) => [c.id, c.name]))
@@ -252,7 +278,7 @@ function BeatForm({
         ...option,
       })),
     ]
-  }, [draft.sceneId, project, t])
+  }, [draft.sceneId, project, t, at])
   if (value && confirm) {
     return (
       <Popup
@@ -272,16 +298,26 @@ function BeatForm({
       title={t(value ? "arcEditBeat" : "arcAddBeat")}
       button={t(value ? "save" : "create")}
       close={close}
-      disabled={!draft.title.trim() || !Number.isInteger(position) || position < 1 || position > limit}
+      disabled={
+        !validTitle(draft.title.trim()) ||
+        (at && !validTitle(story.title.trim())) ||
+        !Number.isInteger(position) ||
+        position < 1 ||
+        position > limit
+      }
       submit={() => save(setBeat(story, { ...draft, title: draft.title.trim() }, position))}
     >
-      <div className="arc-form-track">
-        <i style={color(story.color)} />
-        {story.title}
-      </div>
+      {at ? (
+        at.context
+      ) : (
+        <div className="arc-form-track">
+          <i style={color(story.color)} />
+          {story.title}
+        </div>
+      )}
       <Field
         label={t("title")}
-        focus
+        focus={!at?.newStory}
         required
         value={draft.title}
         change={(title) => set({ ...draft, title })}
@@ -292,40 +328,44 @@ function BeatForm({
         value={draft.description}
         change={(description) => set({ ...draft, description })}
       />
-      <Lookup
-        label={t("arcLinked")}
-        rows={items}
-        selected={draft.sceneId || "+"}
-        popoverClassName="arc-options"
-        choose={(id) => {
-          const sceneId = id !== "+" ? id : undefined
-          if (sceneId !== draft.sceneId) set({ ...draft, sceneId, anchor: undefined })
-        }}
-      />
-      {moments.length > 1 && (
-        <Lookup
-          key={draft.sceneId}
-          label={t("baAt")}
-          rows={moments}
-          selected={anchorKey(draft.anchor)}
-          popoverClassName="arc-options"
-          choose={(id) => {
-            const entry = moments.find((m) => m.id === id)
-            if (entry) set({ ...draft, anchor: entry.anchor })
-          }}
-        />
-      )}
-      {draft.anchor && (
-        <div className="arc-anchor-hint">
-          <span dir="auto">{moments.find((m) => m.id === anchorKey(draft.anchor))?.detail}</span>
-          <small>{t(draft.anchor.kind === "choice" ? "baExit" : "baOrder")}</small>
-        </div>
-      )}
-      {draft.sceneId && (
-        <Button size="sm" variant="ghost" onPress={() => set(unplaceBeat(draft))}>
-          <Unlink />
-          {t("arcUnlink")}
-        </Button>
+      {!at && (
+        <>
+          <Lookup
+            label={t("arcLinked")}
+            rows={items}
+            selected={draft.sceneId || "+"}
+            popoverClassName="arc-options"
+            choose={(id) => {
+              const sceneId = id !== "+" ? id : undefined
+              if (sceneId !== draft.sceneId) set({ ...draft, sceneId, anchor: undefined })
+            }}
+          />
+          {moments.length > 1 && (
+            <Lookup
+              key={draft.sceneId}
+              label={t("baAt")}
+              rows={moments}
+              selected={anchorKey(draft.anchor)}
+              popoverClassName="arc-options"
+              choose={(id) => {
+                const entry = moments.find((m) => m.id === id)
+                if (entry) set({ ...draft, anchor: entry.anchor })
+              }}
+            />
+          )}
+          {draft.anchor && (
+            <div className="arc-anchor-hint">
+              <span dir="auto">{moments.find((m) => m.id === anchorKey(draft.anchor))?.detail}</span>
+              <small>{t(draft.anchor.kind === "choice" ? "baExit" : "baOrder")}</small>
+            </div>
+          )}
+          {draft.sceneId && (
+            <Button size="sm" variant="ghost" onPress={() => set(unplaceBeat(draft))}>
+              <Unlink />
+              {t("arcUnlink")}
+            </Button>
+          )}
+        </>
       )}
       <div className="pair">
         <StatusField status={draft.status} change={(status) => set({ ...draft, status })} />

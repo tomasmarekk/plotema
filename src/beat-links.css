@@ -1,0 +1,234 @@
+.beat-at-shell.modal__container {
+  padding: 12px;
+}
+.beat-at-ledger.modal__dialog {
+  width: min(600px, 100%);
+  max-width: 100%;
+  max-height: min(760px, 100%);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  border: var(--hair);
+  border-radius: 16px;
+  font: 400 13px/1.45 var(--font-sans);
+}
+.beat-at-head,
+.beat-at-tools,
+.beat-at-row,
+.beat-at-ledger .play-pages {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.beat-at-head,
+.beat-at-ledger .modal__footer {
+  padding: 12px 18px;
+  flex: none;
+}
+.beat-at-head {
+  border-bottom: var(--hair);
+}
+.beat-at-head > svg {
+  color: var(--secondary-text);
+}
+.beat-at-head .modal__heading {
+  font-size: 15px;
+  font-weight: 625;
+  margin: 0;
+}
+.beat-at-head button:last-child {
+  margin-left: auto;
+}
+.beat-at-ledger .modal__body {
+  margin-inline: 0;
+  color: var(--foreground);
+  display: block;
+  overflow: auto;
+  min-height: 0;
+  padding: 16px 20px;
+  overscroll-behavior: contain;
+}
+.beat-at-ledger .modal__footer {
+  border-top: var(--hair);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.beat-at-ledger svg,
+.beat-at-confirm svg,
+.beat-at-point svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.beat-at-point {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  background: var(--surface-secondary);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font: 500 12px/1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.beat-at-point bdi {
+  color: var(--secondary-text);
+  min-width: 0;
+}
+.beat-at-point p {
+  margin: 0;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 440;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.beat-at-point small {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  width: 100%;
+}
+.beat-at-ledger h3 {
+  color: var(--secondary-text);
+  font-size: 12px;
+  margin: 17px 0 7px;
+  font-weight: 560;
+}
+.beat-at-tools {
+  margin: 16px 0 6px;
+}
+.beat-at-tools .world-search {
+  flex: 1;
+  min-width: 120px;
+}
+.beat-at-tools .beat-at-scope {
+  max-width: 43%;
+  justify-content: space-between;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.beat-at-row,
+.beat-at-linked {
+  border-top: var(--hair);
+  padding-block: 10px;
+}
+.beat-at-linked:last-child {
+  padding-bottom: 0;
+}
+.beat-at-info,
+.beat-at-confirm {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  grid-template-columns: 100%;
+}
+.beat-at-info {
+  flex: 1;
+}
+.beat-at-info > strong {
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.beat-at-row .beat-at-info > :is(strong, span, small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.beat-at-dot {
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.beat-at-ledger .play-pages,
+.beat-at-info small,
+.beat-at-confirm small,
+.beat-at-point small,
+.beat-at-info span,
+.beat-at-empty {
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.beat-at-empty {
+  margin: 14px 0 0;
+}
+.beat-at-ledger .play-pages {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+}
+.beat-at-actions {
+  margin-top: 7px;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.beat-at-actions button,
+.beat-at-row button,
+.beat-at-ledger .modal__footer button {
+  font-size: 12px;
+  border-radius: 7px;
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.beat-at-row button {
+  max-width: 38%;
+  flex: none;
+}
+.beat-at-actions > svg {
+  margin: 0 6px 0 0;
+}
+.beat-at-confirm {
+  gap: 7px;
+  font-size: 13px;
+}
+.beat-at-confirm > svg {
+  margin: 4px;
+  color: var(--muted);
+}
+.beat-at-confirm p {
+  font-size: 13px;
+  margin: 5px 0;
+}
+@media (max-width: 490px) {
+  .beat-at-tools {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .beat-at-tools .world-search {
+    flex-basis: 100%;
+  }
+  .beat-at-tools .beat-at-scope {
+    max-width: 100%;
+  }
+  .beat-at-ledger .modal__body {
+    padding: 12px;
+  }
+  .beat-at-ledger .modal__footer,
+  .beat-at-head {
+    padding: 10px 12px;
+  }
+  .beat-at-row button {
+    padding-inline: 7px;
+  }
+  .beat-at-row button svg {
+    display: none;
+  }
+}

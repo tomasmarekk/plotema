@@ -987,6 +987,34 @@ button.project-select {
 .scene-resource .asset-picker {
   margin-top: 5px;
 }
+.scene-resource .scene-beat {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 25px;
+  height: auto;
+  padding: 4px 5px 4px 13px;
+  gap: 6px;
+  color: var(--secondary-text);
+  font-size: 11.5px;
+  border-radius: 5px;
+}
+.scene-resource .scene-beat span {
+  margin-inline-end: auto;
+}
+.scene-resource .scene-beat svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.scene-resource .scene-beat small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+@container (max-width: 844px) {
+  .script-pane .edit-tools .story-beat-tool {
+    display: none;
+  }
+}
 .scene-resource .scene-resource-sub {
   font-size: 11.5px;
   line-height: 1.55;

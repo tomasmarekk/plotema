@@ -137,6 +137,7 @@ const ConversationDesk = lazy(() => import("./ConversationDesk"))
 const BreakdownDesk = lazy(() => import("./BreakdownDesk"))
 const TagEditor = lazy(() => import("./BreakdownEditor").then((m) => ({ default: m.TagEditor })))
 const WorldContinuity = lazy(() => import("./WorldContinuity"))
+const BeatLinks = lazy(() => import("./BeatLinks"))
 const WorldAtLine = lazy(() => import("./WorldAtLine"))
 const KnowledgeDesk = lazy(() => import("./KnowledgeDesk"))
 const KnowledgeLedger = lazy(() => import("./KnowledgeLedger"))
@@ -221,6 +222,7 @@ type Dialog =
   | { kind: "lineHistory"; lineId: string; locale?: string }
   | { kind: "alternates"; lineId: string }
   | { kind: "productionTag"; anchor: TagAnchor }
+  | { kind: "beatLinks"; anchor?: import("./scriptBeats").Moment }
   | { kind: "knowledge"; blockId: string }
   | { kind: "wctLine"; blockId: string }
   | { kind: "paste"; sceneId: string; blockId: string }
@@ -1179,6 +1181,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   const scriptProps = {
     lineHistory,
+    showBeats: (anchor?: import("./scriptBeats").Moment, jump = false) => {
+      if (anchor && jump)
+        showPassage(
+          { sceneId: scene.id, kind: anchor.kind === "line" ? "block" : "choice", targetId: anchor.id },
+          true,
+        )
+      else setDialog({ kind: "beatLinks", anchor })
+    },
     showTiming: (blockId: string) => {
       choose(scene.id, blockId)
       switchPage("timing")
@@ -2638,6 +2648,21 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           />
         </Suspense>
       )}
+      {typeof dialog === "object" && dialog.kind === "beatLinks" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <BeatLinks
+            project={project}
+            scene={scene}
+            anchor={dialog.anchor}
+            preferred={story}
+            close={close}
+            save={(next, storyId) => {
+              change(next)
+              setStory(storyId)
+            }}
+          />
+        </Suspense>
+      )}
       {typeof dialog === "object" && dialog.kind === "wctLine" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <WorldAtLine
@@ -2806,6 +2831,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             [t("navBookmarkHere"), "Ctrl / ⌘ + Alt + B"],
             [t("refToggle"), "Ctrl / ⌘ + \\"],
             [t("refAlongside"), "Ctrl / ⌘ + G → Ctrl / ⌘ + Enter"],
+            [t("cbBeats"), "Ctrl / ⌘ + Shift + Enter"],
             [t("altTitle"), "Ctrl / ⌘ + Shift + L"],
             [t("pasteScript"), "Ctrl / ⌘ + Alt + V"],
             [t("pgSelect"), "Alt + Shift + ↑ / ↓"],

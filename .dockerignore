@@ -337,6 +337,7 @@
 !src/AudioHandoff.tsx
 !src/BackupAccess.tsx
 !src/BackupDialog.tsx
+!src/BeatLinks.tsx
 !src/Bookmarks.tsx
 !src/Branches.tsx
 !src/BreakdownDesk.tsx
@@ -555,6 +556,7 @@
 !src/assets.css
 !src/atlasModel.ts
 !src/backup.css
+!src/beat-links.css
 !src/beatAnchors.ts
 !src/bookmarkModel.ts
 !src/bookmarks.css
@@ -946,6 +948,7 @@
 !tests/sceneSplit.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
+!tests/scriptBeats.spec.ts
 !tests/scriptBeats.test.mjs
 !tests/scriptFlow.spec.ts
 !tests/scriptFlow.test.mjs

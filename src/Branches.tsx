@@ -1,3 +1,5 @@
+import type { sceneMarks } from "./scriptBeats"
+import { anchorKey } from "./beatAnchors"
 import { ReviewMark } from "./ReviewMark"
 import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel"
@@ -11,6 +13,7 @@ import {
   ChevronDown,
   Ellipsis,
   GitMerge,
+  Layers3,
   BetweenVerticalStart,
   MessageSquare,
   Plus,
@@ -24,12 +27,23 @@ import "./branches.css"
 
 type Props = Pick<
   ScriptProps,
-  "lineHistory" | "scene" | "project" | "change" | "choice" | "go" | "update" | "character"
->
+  "lineHistory" | "scene" | "project" | "change" | "choice" | "go" | "update" | "character" | "showBeats"
+> & { marks: ReturnType<typeof sceneMarks> }
 
 // Keep the source scene selected while the author compares the actual destination lines.
 // Render one hop only. Converging paths share their edits, loops cannot recurse.
-export function Branches({ lineHistory, project, scene, choice, update, change, go, character }: Props) {
+export function Branches({
+  lineHistory,
+  project,
+  scene,
+  choice,
+  update,
+  change,
+  go,
+  character,
+  showBeats,
+  marks,
+}: Props) {
   const t = useT()
   const alternates = useAlternateLinks()
   if (!scene.choices.length) return null
@@ -43,6 +57,8 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
         const target = targets.get(c.target)
         if (!target) return null
         const label = c.label || t("continue")
+        const anchor = { kind: "choice" as const, id: c.id }
+        const mark = marks.get(anchorKey(anchor))
         return (
           <Disclosure
             key={c.id}
@@ -55,7 +71,12 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
                   <Disclosure.Heading className="branch-heading">
                     <Disclosure.Trigger aria-label={t("branchEdit") + " · " + label}>
                       <Disclosure.Indicator />
-                      <span className="branch-number" {...alternates?.marker(c.id)}>
+                      <span
+                        className="branch-number"
+                        {...alternates?.marker(c.id)}
+                        style={mark ? { borderBottom: "2px solid " + mark.color } : undefined}
+                        title={mark?.names.join("\n")}
+                      >
                         {number(index)}
                       </span>
                       <span className="branch-caption">
@@ -89,6 +110,7 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
                     label={t("more") + " · " + label}
                     style="tool"
                     items={[
+                      { id: "beats", label: t("cbBeats"), icon: <Layers3 style={{ color: mark?.color }} /> },
                       { id: "insert", label: t("ipTitle"), icon: <BetweenVerticalStart /> },
                       ...(alternates?.items ?? []),
                       { id: "history", label: t("revLine"), icon: <History /> },
@@ -101,13 +123,14 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
                       },
                     ]}
                     select={(id) => {
-                      if (id === "insert") choice(c, true)
+                      if (id === "beats") showBeats(anchor)
+                      else if (id === "insert") choice(c, true)
                       else if (id === "alternates") alternates?.open(c.id)
                       else if (id === "history") lineHistory(c.id)
                       else update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })
                     }}
                   >
-                    <Ellipsis />
+                    {mark ? <Layers3 style={{ color: mark.color }} /> : <Ellipsis />}
                   </Menu>
                 </div>
                 <Disclosure.Content>

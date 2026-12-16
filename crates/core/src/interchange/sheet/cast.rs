@@ -60,7 +60,7 @@ macro_rules! properties {
 }
 properties!(role=>"Role",age=>"Age",gender=>"Gender",aliases=>"Aliases",occupation=>"Occupation",goals=>"Goals",conflict=>"Conflict",arc=>"Character arc",backstory=>"Backstory",personality=>"Personality",voice=>"Voice direction",actor=>"Voice actor",pronunciation=>"Pronunciation",notes=>"Private notes");
 
-pub(super) fn columns(cols: &[String]) -> Result<()> {
+pub(crate) fn columns(cols: &[String]) -> Result<()> {
     let mut seen = HashSet::new();
     if cols.is_empty()
         || cols.len() > MAX_COLS

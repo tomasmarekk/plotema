@@ -667,6 +667,199 @@ fn invalid_collection_settings_never_fall_back_to_the_entire_script() {
     }
 }
 
+fn casting() -> Value {
+    let mut v = save("voice", false, 0);
+    v["settings"] = json!({
+        "columns":["actor","age","field:Unit"],
+        "query":"station","missing":"actor","story":"pier",
+        "groups":[{"rules":[{"column":"count:lines","op":"gt","value":"0"},
+        {"column":"field:Unit","op":"is","value":"North"}]},
+        {"rules":[{"column":"count:pickup","op":"gte","value":"2"}]}],
+        "sorts":[{"column":"count:lines","direction":"descending"},
+        {"column":"name","direction":"ascending"}]
+    });
+    v
+}
+
+#[test]
+fn cast_view_visibility_versions_and_removal_are_independent_of_dialogue_views() {
+    let mut db = Store::open(":memory:").unwrap();
+    let u = directory();
+    db.enable_project_access().unwrap();
+    db.managed_call(&u[1], &u, "save", json!({"project":project("p")}))
+        .unwrap();
+    db.managed_call(
+        &u[1],
+        &u,
+        "updateProjectAccess",
+        json!({"id":"p","version":1,"owner":"writer","members":[
+            {"username":"cowriter","access":"editor"},{"username":"viewer","access":"reviewer"}]}),
+    )
+    .unwrap();
+    let run =
+        |db: &mut Store, n: usize, action: &str, v: Value| db.managed_call(&u[n], &u, action, v);
+    let dialogue = run(&mut db, 1, "viewSave", save("voice", true, 0)).unwrap();
+    let mut v = casting();
+    let personal = run(&mut db, 1, "castViewSave", v.clone()).unwrap();
+    assert_eq!(
+        run(&mut db, 1, "castViewList", id()).unwrap(),
+        json!([personal])
+    );
+    assert_eq!(run(&mut db, 2, "castViewList", id()).unwrap(), json!([]));
+    v["shared"] = json!(true);
+    v["version"] = json!(1);
+    let mut shared = run(&mut db, 1, "castViewSave", v.clone()).unwrap();
+    assert_eq!(
+        run(&mut db, 1, "castViewSave", v.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        run(&mut db, 1, "castViewDelete", remove("voice", 1))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    shared["canEdit"] = json!(false);
+    assert_eq!(
+        run(&mut db, 2, "castViewList", id()).unwrap(),
+        json!([shared])
+    );
+    v["version"] = json!(2);
+    for (action, data) in [("castViewSave", v), ("castViewDelete", remove("voice", 2))] {
+        for n in [2, 3] {
+            assert_eq!(
+                run(&mut db, n, action, data.clone()).unwrap_err().code(),
+                "forbidden"
+            );
+        }
+    }
+    assert_eq!(
+        run(&mut db, 3, "castViewList", id()).unwrap_err().code(),
+        "forbidden"
+    );
+    run(&mut db, 1, "castViewDelete", remove("voice", 2)).unwrap();
+    assert_eq!(run(&mut db, 1, "castViewList", id()).unwrap(), json!([]));
+    assert_eq!(
+        run(&mut db, 1, "castViewSave", casting())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        run(&mut db, 1, "viewList", id()).unwrap(),
+        json!([dialogue])
+    );
+}
+
+#[test]
+fn invalid_cast_views_cannot_store_rows_or_silently_discard_criteria() {
+    let mut db = Store::open(":memory:").unwrap();
+    setup(&mut db);
+    for (key, bad) in [
+        ("columns", json!(["actor", "actor"])),
+        ("columns", json!(["actor", "count:lines"])),
+        ("columns", json!(["actor", "field: "])),
+        ("columns", json!(["actor", "age", "portrait", "field:Unit"])),
+        ("columns", json!([])),
+        ("query", json!("a".repeat(257))),
+        ("story", json!("*")),
+        ("ids", json!(["first"])),
+        ("missing", json!("notes")),
+        ("sorts", json!([{"column":"role","direction":"ascending"}])),
+        (
+            "sorts",
+            json!([{"column":"name","direction":"ascending"},{"column":"name","direction":"descending"}]),
+        ),
+        ("groups", json!([{"rules":[]} ])),
+        ("groups", json!([{"rules":[["actor","empty",""]]}])),
+        (
+            "groups",
+            json!([{"rules":[{"column":"notes","op":"contains","value":"secret"}]}]),
+        ),
+        (
+            "groups",
+            json!([{"rules":[{"column":"actor","op":"empty","value":"extra"}]}]),
+        ),
+        (
+            "groups",
+            json!([{"rules":[{"column":"count:lines","op":"gt","value":"1e2"}]}]),
+        ),
+        (
+            "groups",
+            json!([{"rules":[{"column":"count:lines","op":"lacks","value":"1"}]}]),
+        ),
+        (
+            "groups",
+            json!([{"rules":[{"column":"age","op":"gt","value":"45"}]}]),
+        ),
+        (
+            "groups",
+            json!(vec![
+                json!({"rules":[{"column":"name","op":"filled","value":""}]});
+                7
+            ]),
+        ),
+    ] {
+        let mut v = casting();
+        v["settings"][key] = bad;
+        assert_eq!(
+            db.call("castViewSave", v.clone()).unwrap_err().code(),
+            "invalid",
+            "{v}"
+        );
+    }
+    assert_eq!(db.call("castViewList", id()).unwrap(), json!([]));
+    db.call("castViewSave", casting()).unwrap();
+    assert_eq!(
+        db.call("castViewList", json!({"id":"other"})).unwrap(),
+        json!([])
+    );
+}
+
+#[test]
+fn cast_views_migrate_from_the_preceding_schema_and_survive_a_backup() {
+    use plotema_core::backup;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("workspace");
+    let mut db = Store::open(&path).unwrap();
+    setup(&mut db);
+    let initial = db.call("get", id()).unwrap();
+    let history = db.call("history", id()).unwrap();
+    drop(db);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("DROP TABLE cast_views", [])
+        .unwrap();
+    let old = temp.path().join("old");
+    let copy = temp.path().join("copy");
+    let report = backup::create(&path, &old).unwrap();
+    backup::restore(&old, &copy, Some(&report.sha256), false).unwrap();
+    let mut db = Store::open(&copy).unwrap();
+    assert_eq!(db.call("castViewList", id()).unwrap(), json!([]));
+    let saved = db.call("castViewSave", casting()).unwrap();
+    drop(db);
+    let archive = temp.path().join("new");
+    let reopened = temp.path().join("reopened");
+    let report = backup::create(&copy, &archive).unwrap();
+    backup::restore(&archive, &reopened, Some(&report.sha256), false).unwrap();
+    let mut db = Store::open(reopened).unwrap();
+    assert_eq!(db.call("castViewList", id()).unwrap(), json!([saved]));
+    assert_eq!(db.call("get", id()).unwrap(), initial);
+    assert_eq!(db.call("history", id()).unwrap(), history);
+    rusqlite::Connection::open(&copy)
+        .unwrap()
+        .execute("DROP TABLE script_collections", [])
+        .unwrap();
+    assert_eq!(
+        backup::create(&copy, &temp.path().join("bad"))
+            .unwrap_err()
+            .code(),
+        "backupInvalid"
+    );
+}
+
 #[test]
 fn collections_migrate_pre_collection_backups_and_restore_maximum_lists_without_script_edits() {
     use plotema_core::backup;
@@ -682,7 +875,7 @@ fn collections_migrate_pre_collection_backups_and_restore_maximum_lists_without_
     drop(db);
     rusqlite::Connection::open(&path)
         .unwrap()
-        .execute("DROP TABLE script_collections", [])
+        .execute_batch("DROP TABLE cast_views; DROP TABLE script_collections;")
         .unwrap();
     let old = backup::create(&path, &archive).unwrap();
     backup::restore(&archive, &next, Some(&old.sha256), false).unwrap();

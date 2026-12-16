@@ -2,6 +2,7 @@
 //! itself and columns that were not mapped do not enter project history.
 pub(crate) mod build;
 mod cast;
+pub(crate) use cast::columns as check_cast_columns;
 mod cast_book;
 #[cfg(test)]
 mod cast_tests;

@@ -261,6 +261,8 @@ impl Store {
             | "editionCreate"
             | "viewSave"
             | "viewDelete"
+            | "castViewSave"
+            | "castViewDelete"
             | "collectionSave"
             | "collectionDelete"
             | "bookmarkSave"
@@ -383,7 +385,8 @@ impl Store {
             "history" => self.history(&parse::<Reference>(payload)?.id),
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
             "viewList" | "viewSave" | "viewDelete" | "collectionList" | "collectionRead"
-            | "collectionSave" | "collectionDelete" => self.views(action, payload, caller),
+            | "castViewList" | "castViewSave" | "castViewDelete" | "collectionSave"
+            | "collectionDelete" => self.views(action, payload, caller),
             "collectionPreview" => self.collection_preview(payload),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),

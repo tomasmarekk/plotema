@@ -1,4 +1,4 @@
-//! Saved dialogue views and script collections live in the workspace, outside the script and its
+//! Saved table views and script collections live in the workspace, outside the script and its
 //! revision history. The caller supplies settings, never the owner's identity.
 use crate::{
     Caller,
@@ -21,19 +21,25 @@ const MAX_SHARED: i64 = 64;
 #[derive(Clone, Copy, PartialEq)]
 enum Library {
     Dialogue,
+    Cast,
     Collections,
 }
 impl Library {
     fn table(self) -> &'static str {
         match self {
             Self::Dialogue => "dialogue_views",
+            Self::Cast => "cast_views",
             Self::Collections => "script_collections",
         }
     }
 }
 
 pub(super) fn init(db: &Connection) -> Result<()> {
-    for table in [Library::Dialogue.table(), Library::Collections.table()] {
+    for table in [
+        Library::Dialogue.table(),
+        Library::Collections.table(),
+        Library::Cast.table(),
+    ] {
         db.execute_batch(&format!(
             "CREATE TABLE IF NOT EXISTS {table} (
             project_id TEXT NOT NULL REFERENCES projects(id),
@@ -174,6 +180,82 @@ fn validate(input: &Value, head: i64) -> Result<()> {
     Ok(())
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CastSettings {
+    columns: Vec<String>,
+    query: String,
+    story: String,
+    missing: String,
+    sorts: Vec<Sort>,
+    groups: Vec<Group>,
+}
+
+// Counts are derived from live credits, never editable character properties.
+// A view stores just the criteria. It may outlive a referenced storyline.
+fn cast_count(column: &str) -> bool {
+    matches!(
+        column,
+        "count:lines"
+            | "count:pending"
+            | "count:recorded"
+            | "count:pickup"
+            | "count:scenes"
+            | "count:words"
+    )
+}
+
+fn validate_cast(input: &Value) -> Result<()> {
+    let bad = || Invalid("Invalid character view");
+    let s = CastSettings::deserialize(input).map_err(|_| bad())?;
+    crate::interchange::sheet::check_cast_columns(&s.columns)?;
+    if !s.story.is_empty() {
+        check_id(&mut HashSet::new(), &s.story)?;
+    }
+    if !text(&s.query, 256)
+        || (!s.missing.is_empty() && !s.columns.contains(&s.missing))
+        || s.sorts.len() > 4
+        || s.groups.len() > 6
+        || &json!(s) != input
+    {
+        return Err(bad());
+    }
+    let available = |k: &String| k == "name" || cast_count(k) || s.columns.contains(k);
+    let mut sorted = HashSet::new();
+    for sort in &s.sorts {
+        if !available(&sort.column)
+            || !matches!(sort.direction.as_str(), "ascending" | "descending")
+            || !sorted.insert(&sort.column)
+        {
+            return Err(bad());
+        }
+    }
+    for group in &s.groups {
+        if !(1..=8).contains(&group.rules.len()) {
+            return Err(bad());
+        }
+        for rule in &group.rules {
+            let value = rule.value.as_str();
+            let op = rule.op.as_str();
+            let valid = if cast_count(&rule.column) {
+                matches!(op, "is" | "not" | "gt" | "gte" | "lt" | "lte")
+                    && (1..=9).contains(&value.len())
+                    && value.bytes().all(|c| c.is_ascii_digit())
+            } else if matches!(op, "empty" | "filled") {
+                value.is_empty()
+            } else {
+                matches!(op, "is" | "not" | "contains" | "lacks" | "starts")
+                    && !value.trim().is_empty()
+                    && text(value, 512)
+            };
+            if !available(&rule.column) || !valid {
+                return Err(bad());
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Save {
@@ -232,7 +314,7 @@ fn list(
     let table = library.table();
     // A fixed collection may contain ten thousand scene IDs. Read its settings
     // only when the writer opens it, never for every entry in the menu.
-    let settings = if library == Library::Dialogue || key.is_some() {
+    let settings = if library != Library::Collections || key.is_some() {
         "settings"
     } else {
         "NULL"
@@ -288,6 +370,7 @@ fn save(
     let folded = name.to_lowercase();
     match library {
         Library::Dialogue => validate(&settings, head)?,
+        Library::Cast => validate_cast(&settings)?,
         Library::Collections => crate::collections::validate(&settings)?,
     }
     if db
@@ -309,6 +392,7 @@ fn save(
     if own >= MAX_OWNED || (shared && total >= MAX_SHARED) {
         return Err(Invalid(match library {
             Library::Dialogue => "Too many dialogue views",
+            Library::Cast => "Too many character views",
             Library::Collections => "Too many script collections",
         }));
     }
@@ -337,6 +421,7 @@ impl Store {
     ) -> Result<Value> {
         let library = match action {
             "viewList" | "viewSave" | "viewDelete" => Library::Dialogue,
+            "castViewList" | "castViewSave" | "castViewDelete" => Library::Cast,
             "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete" => {
                 Library::Collections
             }
@@ -360,7 +445,7 @@ impl Store {
             .optional()?
             .ok_or(NotFound)?;
         match action {
-            "viewList" | "collectionList" if fields.is_empty() => {
+            "viewList" | "castViewList" | "collectionList" if fields.is_empty() => {
                 list(library, db, &id, &owner, None)
             }
             "collectionRead" if fields.len() == 1 => {
@@ -370,10 +455,10 @@ impl Store {
                     .ok_or(Invalid("Missing collection ID"))?;
                 list(library, db, &id, &owner, Some(key))
             }
-            "viewSave" | "collectionSave" => {
+            "viewSave" | "castViewSave" | "collectionSave" => {
                 save(library, db, &id, &owner, author, head, parse(payload)?)
             }
-            "viewDelete" | "collectionDelete" => {
+            "viewDelete" | "castViewDelete" | "collectionDelete" => {
                 let Delete { view_id, version } = parse(payload)?;
                 if version <= 0 {
                     return Err(Invalid("Expected a saved view version"));

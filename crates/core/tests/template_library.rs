@@ -518,7 +518,9 @@ fn backups_round_trip_templates_and_migrate_only_the_known_pre_library_schema() 
     // Reproduce the previous schema on the test database only.
     Connection::open(&file)
         .unwrap()
-        .execute_batch("DROP TABLE script_collections; DROP TABLE project_templates;")
+        .execute_batch(
+            "DROP TABLE cast_views; DROP TABLE script_collections; DROP TABLE project_templates;",
+        )
         .unwrap();
     let old = backup::create(&file, &old_archive).unwrap();
     assert_eq!(backup::verify(&old_archive).unwrap(), old);

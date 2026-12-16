@@ -720,6 +720,7 @@
 !src/screenplaySetup.ts
 !src/script-flow.css
 !src/script-path.css
+!src/scriptBeats.ts
 !src/scriptFlowModel.ts
 !src/scriptPath.css
 !src/scriptPathModel.ts
@@ -945,6 +946,7 @@
 !tests/sceneSplit.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
+!tests/scriptBeats.test.mjs
 !tests/scriptFlow.spec.ts
 !tests/scriptFlow.test.mjs
 !tests/scriptPath.spec.ts

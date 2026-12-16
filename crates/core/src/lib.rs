@@ -427,6 +427,10 @@ impl Store {
                 self.views(action, payload, caller)
             }
             "writingStats" => self.writing_stats(payload),
+            "writingInbox" => self.writing_inbox(payload, caller),
+            "openAssignment" => {
+                Ok(json!({"project":self.open_assignment(payload)?,"access":"owner"}))
+            }
             "sceneBrief" => self.scene_brief(payload),
             "assignmentHistory" => self.assignment_history(payload),
             "sceneAssignments" | "assignScenes" | "planDeadlines" => {

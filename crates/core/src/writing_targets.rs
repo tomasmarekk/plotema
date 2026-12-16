@@ -85,19 +85,19 @@ struct Request {
 }
 
 #[derive(Serialize)]
-struct Size<'a> {
+pub(super) struct Size<'a> {
     id: &'a str,
     title: &'a str,
     status: Status,
     omitted: bool,
-    words: usize,
+    pub(super) words: usize,
     characters: usize,
-    lines: usize,
+    pub(super) lines: usize,
     spoken: usize,
     choices: usize,
 }
 
-fn measure(scene: &Scene) -> Size<'_> {
+pub(super) fn measure(scene: &Scene) -> Size<'_> {
     let mut result = Size {
         id: &scene.id,
         title: &scene.title,

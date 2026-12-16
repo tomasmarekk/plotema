@@ -577,3 +577,289 @@ fn malformed_unreviewed_and_out_of_range_plans_write_nothing() {
     );
     assert_eq!(list(&mut db), json!({}));
 }
+
+fn inbox() -> Value {
+    json!({"today":"2028-02-25","writer":"all","filter":"all","order":"deadline","query":"","page":0})
+}
+
+fn open_assigned(id: &str, scene: &str, revision: i64, version: i64) -> Value {
+    json!({"id":id,"sceneId":scene,"revision":revision,"version":version})
+}
+
+#[test]
+fn writing_inbox_joins_the_correct_project_orders_deadlines_and_searches_only_open_work() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = init(&mut db);
+    let mut other = project();
+    other["id"] = json!("q");
+    other["scenes"][0]["title"] = json!("In the water");
+    other["scenes"][0]["blocks"] =
+        json!([{"id":"line","kind":"action","speaker":"","text":"Not for search."}]);
+    let other = db.call("save", json!({"project":other})).unwrap();
+    db.call(
+        "assignScenes",
+        change(
+            &[("one", 0)],
+            json!({"writer":"Zoë","deadline":"2028-02-25"}),
+        ),
+    )
+    .unwrap();
+    db.call(
+        "assignScenes",
+        change(&[("two", 0)], json!({"deadline":"2028-02-24"})),
+    )
+    .unwrap();
+    db.call(
+        "assignScenes",
+        change(&[("three", 0)], json!({"brief":"Wait for morning."})),
+    )
+    .unwrap();
+    let mut assign = change(
+        &[("one", 0)],
+        json!({"writer":"ZOE\u{308}","deadline":"2028-03-03","urgent":true}),
+    );
+    assign["id"] = json!("q");
+    db.call("assignScenes", assign).unwrap();
+    let mut req = inbox();
+    let board = db.call("writingInbox", req.clone()).unwrap();
+    assert_eq!(
+        board["counts"],
+        json!({"all":4,"late":1,"today":1,"week":1,"urgent":1,"undated":1})
+    );
+    assert_eq!(board["projects"].as_array().unwrap().len(), 2);
+    assert_eq!(board["writers"], json!(["Zoë"]));
+    assert_eq!(board["items"][0]["sceneId"], "two");
+    assert_eq!(board["items"][1]["id"], "p");
+    assert_eq!(board["items"][2]["id"], "q");
+    assert_eq!(board["items"][2]["words"], 3);
+    assert_eq!(board["items"][3]["brief"], "Wait for morning.");
+    assert!(!board.to_string().contains("Not for search"));
+    for (filter, id) in [
+        ("week", "q"),
+        ("urgent", "q"),
+        ("late", "p"),
+        ("today", "p"),
+        ("undated", "p"),
+    ] {
+        req["filter"] = json!(filter);
+        let result = db.call("writingInbox", req.clone()).unwrap();
+        assert_eq!(result["total"], 1);
+        assert_eq!(result["items"][0]["id"], id);
+    }
+    req["filter"] = json!("all");
+    req["writer"] = json!("writer:ZOË");
+    assert_eq!(db.call("writingInbox", req.clone()).unwrap()["total"], 2);
+    req["writer"] = json!("unassigned");
+    assert_eq!(db.call("writingInbox", req.clone()).unwrap()["total"], 2);
+    req["query"] = json!("MORNING");
+    assert_eq!(db.call("writingInbox", req.clone()).unwrap()["total"], 1);
+    req["projectId"] = json!("q");
+    assert_eq!(db.call("writingInbox", req).unwrap()["total"], 0);
+    let mut req = inbox();
+    req["order"] = json!("priority");
+    assert_eq!(
+        db.call("writingInbox", req.clone()).unwrap()["items"][0]["id"],
+        "q"
+    );
+    req["query"] = json!("Not for search");
+    assert_eq!(db.call("writingInbox", req).unwrap()["total"], 0);
+    for script in [p, other] {
+        let opened = db
+            .call(
+                "openAssignment",
+                open_assigned(script["id"].as_str().unwrap(), "one", 1, 1),
+            )
+            .unwrap();
+        assert_eq!(opened["project"], script);
+    }
+}
+
+#[test]
+fn inbox_rechecks_the_live_brief_and_invalidates_scene_summaries_after_an_external_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("scripts");
+    let mut read = Store::open(&file).unwrap();
+    let mut write = Store::open(&file).unwrap();
+    let mut script = init(&mut write);
+    write
+        .call(
+            "assignScenes",
+            change(&[("one", 0)], json!({"writer":"Kit"})),
+        )
+        .unwrap();
+    let board = |db: &mut Store| db.call("writingInbox", inbox()).unwrap();
+    assert_eq!(board(&mut read)["total"], 1);
+    write
+        .call(
+            "assignScenes",
+            change(&[("two", 0), ("three", 0)], json!({"urgent":true})),
+        )
+        .unwrap();
+    assert_eq!(board(&mut read)["total"], 3);
+    write
+        .call("assignScenes", change(&[("one", 1)], json!({"writer":""})))
+        .unwrap();
+    assert_eq!(board(&mut read)["total"], 2);
+    for version in [1, 2] {
+        assert_eq!(
+            read.call("openAssignment", open_assigned("p", "one", 1, version))
+                .unwrap_err()
+                .code(),
+            "conflict"
+        );
+    }
+    script["scenes"][2]["omitted"] = json!(true);
+    script["scenes"][2]["productionNumber"] = json!("3");
+    script["scenes"][1]["status"] = json!("final");
+    let mut revised = write.call("save", json!({"project":script})).unwrap();
+    assert_eq!(board(&mut read)["total"], 0);
+    for id in ["two", "three"] {
+        assert!(
+            read.call("openAssignment", open_assigned("p", id, 2, 1))
+                .is_err()
+        );
+    }
+    revised["scenes"][1]["status"] = json!("review");
+    revised["scenes"][1]["title"] = json!("Night crossing");
+    revised["scenes"].as_array_mut().unwrap().swap(0, 1);
+    write.call("save", json!({"project":revised})).unwrap();
+    let out = board(&mut read);
+    assert_eq!(out["items"][0]["position"], 1);
+    assert_eq!(out["items"][0]["title"], "Night crossing");
+    assert_eq!(out["items"][0]["revision"], 3);
+    assert!(
+        read.call("openAssignment", open_assigned("p", "two", 1, 1))
+            .is_err()
+    );
+    write.call("archive", request(3)).unwrap();
+    assert_eq!(board(&mut read)["projects"], json!([]));
+    assert!(
+        read.call("openAssignment", open_assigned("p", "two", 3, 1))
+            .is_err()
+    );
+    write.call("unarchive", request(4)).unwrap();
+    assert_eq!(board(&mut read)["total"], 1);
+    backup::create(&file, &dir.path().join("copy.plotema-backup")).unwrap();
+}
+
+#[test]
+fn project_visibility_and_account_changes_apply_even_to_cached_inbox_rows() {
+    let mut db = Store::open(":memory:").unwrap();
+    let people = [
+        ("pat", Role::Admin),
+        ("kit", Role::Editor),
+        ("alex", Role::Editor),
+        ("jo", Role::Reviewer),
+    ]
+    .map(|(username, role)| Account {
+        username: username.into(),
+        display_name: username.into(),
+        role,
+    });
+    db.enable_project_access().unwrap();
+    let mut run = |index: usize, action: &str, payload: Value| {
+        db.managed_call(&people[index], &people, action, payload)
+    };
+    run(1, "save", json!({"project":project()})).unwrap();
+    run(
+        1,
+        "assignScenes",
+        change(&[("one", 0)], json!({"writer":"@ALEX","brief":"Opening."})),
+    )
+    .unwrap();
+    let mut mine = inbox();
+    mine["writer"] = json!("mine");
+    let open = open_assigned("p", "one", 1, 1);
+    assert_eq!(run(1, "writingInbox", mine.clone()).unwrap()["total"], 0);
+    assert_eq!(run(0, "writingInbox", inbox()).unwrap()["total"], 1);
+    assert_eq!(
+        run(3, "writingInbox", inbox()).unwrap_err().code(),
+        "forbidden"
+    );
+    for (version, level) in [(0, ""), (1, "editor"), (2, "reviewer"), (3, "")] {
+        if version != 0 {
+            let members = if level.is_empty() {
+                json!([])
+            } else {
+                json!([{"username":"alex","access":level}])
+            };
+            run(
+                1,
+                "updateProjectAccess",
+                json!({"id":"p","version":version,"owner":"kit","members":members}),
+            )
+            .unwrap();
+        }
+        let board = run(2, "writingInbox", mine.clone()).unwrap();
+        let result = run(2, "openAssignment", open.clone());
+        if level == "editor" {
+            assert_eq!(board["items"][0]["brief"], "Opening.");
+            assert_eq!(result.unwrap()["access"], "editor");
+        } else {
+            assert_eq!(board["total"], 0);
+            assert_eq!(board["projects"], json!([]));
+            assert_eq!(board["writers"], json!([]));
+            assert_eq!(result.unwrap_err().code(), "forbidden");
+        }
+    }
+}
+
+#[test]
+fn inbox_pagination_and_filters_are_bounded_and_named_scope_uses_the_session() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let scenes: Vec<_> = (0..85)
+        .map(|i| {
+            let mut s = p["scenes"][0].clone();
+            s["id"] = json!(format!("s{i}"));
+            s
+        })
+        .collect();
+    p["scenes"] = json!(scenes);
+    db.call("save", json!({"project":p})).unwrap();
+    let ids: Vec<_> = scenes
+        .iter()
+        .map(|s| (s["id"].as_str().unwrap(), 0))
+        .collect();
+    db.call("assignScenes", change(&ids, json!({"writer":"@kit"})))
+        .unwrap();
+    let mut req = inbox();
+    req["page"] = json!(1000000);
+    let last = db.call("writingInbox", req.clone()).unwrap();
+    assert_eq!(last["page"], 2);
+    assert_eq!(last["items"].as_array().unwrap().len(), 5);
+    assert_eq!(last["items"][0]["sceneId"], "s80");
+    assert_eq!(last["total"], 85);
+    req["writer"] = json!("mine");
+    assert!(db.call("writingInbox", req.clone()).is_err());
+    let mut user = Account {
+        username: "kit".to_owned(),
+        display_name: "Kit".to_owned(),
+        role: Role::Editor,
+    };
+    assert_eq!(
+        db.workspace_call(Some(&user), "writingInbox", req.clone())
+            .unwrap()["total"],
+        85
+    );
+    user.role = Role::Reviewer;
+    assert_eq!(
+        db.workspace_call(Some(&user), "writingInbox", req)
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    for (field, bad) in [
+        ("query", json!("a".repeat(161))),
+        ("page", json!(-1)),
+        ("today", json!("2029-02-29")),
+        ("writer", json!("writer:")),
+        ("username", json!("kit")),
+        ("projectId", json!("../")),
+        ("filter", json!("unknown")),
+    ] {
+        let mut invalid = inbox();
+        invalid[field] = bad;
+        assert!(db.call("writingInbox", invalid).is_err());
+    }
+}

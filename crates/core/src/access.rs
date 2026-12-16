@@ -110,6 +110,16 @@ fn scope(db: &Connection, actor: &Account, id: &str) -> Result<Option<Scope>> {
         .optional()?)
 }
 
+pub(super) fn can_edit_active(db: &Connection, actor: &Account, id: &str) -> Result<bool> {
+    Ok(matches!(
+        scope(db, actor, id)?,
+        Some(Scope {
+            access: Some(Access::Owner | Access::Editor),
+            archived: false
+        })
+    ))
+}
+
 pub(super) fn can_read_media(db: &Connection, actor: &Account, project_id: &str) -> Result<bool> {
     Ok(matches!(
         scope(db, actor, project_id)?,
@@ -457,6 +467,7 @@ impl Store {
         }
         match action {
             "list" => return self.managed_list(actor, payload),
+            "writingInbox" => return self.writing_inbox(payload, Caller::Managed(actor)),
             "putAsset" => {
                 let result = self.put_asset(parse(payload)?)?;
                 let hash = result["hash"].as_str().ok_or(MissingAsset)?;
@@ -493,6 +504,7 @@ impl Store {
             | "xliffExport" | "xliffPreview" => true,
             "get"
             | "openProject"
+            | "openAssignment"
             | "history"
             | "checkpointCreate"
             | "templateExtract"
@@ -658,6 +670,9 @@ impl Store {
             return Err(Forbidden);
         }
         match action {
+            "openAssignment" if access != Access::Reviewer => {
+                return Ok(json!({"project": self.open_assignment(payload)?, "access":access}));
+            }
             "openProject" => {
                 let request: Id = parse(payload)?;
                 let project = self.active_snapshot(&request.id, access == Access::Reviewer)?;

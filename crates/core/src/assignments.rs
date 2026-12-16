@@ -2,6 +2,7 @@
 //! always come from the manuscript. Clearing a brief retains its version so a
 //! second editor with an older copy cannot accidentally restore it.
 mod deadlines;
+mod inbox;
 use crate::{
     Caller,
     Error::{Conflict, Invalid},

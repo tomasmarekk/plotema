@@ -305,6 +305,9 @@
 !crates/server/src/tests.rs
 !docs/hosting.md
 !index.html
+!integrations/godot/README.md
+!integrations/godot/plotema_responses.gd
+!integrations/godot/replay.gd
 !package-lock.json
 !package.json
 !playwright.config.ts

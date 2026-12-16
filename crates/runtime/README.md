@@ -231,3 +231,21 @@ cargo fmt -p plotema-runtime --check
 ```
 
 Licensed under [AGPL-3.0-only](../../LICENSE).
+
+## Streaming responses
+
+```sh
+plotema-runtime responses bank.json --stream 42 --capture playtest.plotema-live
+```
+
+Start one child process per session. The unsigned 32-bit seed controls randomized selection. The optional capture path must be new. Read stdout and send stdin as UTF-8 JSON objects terminated by LF. Read one reply for each request, starting with the initial `ready` message. Use a separate stream for stderr. The [Godot example](../../integrations/godot) handles this on a worker.
+
+1. `ready` includes `bank` with the recording format, project ID, revision, locale, SHA-256 and seed.
+2. Send one trace step such as `{"key":"Train.Arrival","atMs":1200,"values":{}}`. Timestamps are nondecreasing integers from zero through 2⁵³ − 1. Each request including LF may use up to 256 KiB.
+3. `played` contains the zero-based accepted `step`, `selected` variant ID or null, ordered `lines` with `id`, `speaker`, `name` and `text`, and the resulting assignments in `effects`. A silent call still applies its incoming values.
+4. An `error` returns a code of `size`, `format`, `time`, `event` or `values`. Correct the request or skip it. The simulation and accepted step number remain unchanged.
+5. Send `{"finish":true}` or close stdin. The `finished` reply gives the accepted event count. Startup failures exit without a ready message.
+
+Every reply has a `type` and a `capture` status. Recording is `off` by default. A new capture starts as `recording`, then ends as `finished`, `limit` or `failed`. Recording stops before exceeding 10,000 events, 100,000 evaluated variants, 2 MiB of trace input or 6 MiB of capture data, reserving room for envelope fields. Play continues after a limit or a write failure.
+
+The append-only capture records the header, accepted inputs, event and response IDs, effects and a digest of the lines delivered. It excludes script text and speaker names. Keep these files private. Inputs may reveal game state and story structure. The digest allows comparison with a revised script and does not authenticate the capture. Rust tools can use `responses::live::Capture::parse` on a snapshot. An unfinished last line is ignored until LF arrives. An absent end marker indicates an open or interrupted recording.

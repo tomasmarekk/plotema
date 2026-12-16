@@ -28,6 +28,23 @@
 .dialog-form .fields:has(.choice-flags) {
   gap: 9px;
 }
+.choice-insert {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.choice-insert .button {
+  max-width: 100%;
+  font-size: 12px;
+}
+.choice-insert svg {
+  width: 15px;
+  height: 15px;
+}
+.choice-insert small {
+  color: var(--secondary-text);
+}
 .choice-destination {
   display: flex;
   flex: none;

@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Ellipsis,
   GitMerge,
+  BetweenVerticalStart,
   MessageSquare,
   Plus,
   Pencil,
@@ -88,6 +89,7 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
                     label={t("more") + " · " + label}
                     style="tool"
                     items={[
+                      { id: "insert", label: t("ipTitle"), icon: <BetweenVerticalStart /> },
                       ...(alternates?.items ?? []),
                       { id: "history", label: t("revLine"), icon: <History /> },
                       { id: "up", label: t("up"), disabled: index === 0, icon: <ArrowUp /> },
@@ -99,7 +101,8 @@ export function Branches({ lineHistory, project, scene, choice, update, change, 
                       },
                     ]}
                     select={(id) => {
-                      if (id === "alternates") alternates?.open(c.id)
+                      if (id === "insert") choice(c, true)
+                      else if (id === "alternates") alternates?.open(c.id)
                       else if (id === "history") lineHistory(c.id)
                       else update({ choices: move(scene.choices, index, id === "up" ? -1 : 1) })
                     }}

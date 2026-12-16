@@ -390,6 +390,7 @@
 !src/GridPaste.tsx
 !src/GroupDialogs.tsx
 !src/History.tsx
+!src/InsertScene.tsx
 !src/IssueReport.tsx
 !src/KnowledgeDesk.tsx
 !src/KnowledgeEditor.tsx
@@ -708,7 +709,9 @@
 !src/rule-editor.css
 !src/runtimeStrings.css
 !src/runtimeText.ts
+!src/scene-insert.css
 !src/scene-split.css
+!src/sceneInsert.ts
 !src/sceneSplit.ts
 !src/sceneTiming.css
 !src/screenplaySetup.css
@@ -932,6 +935,8 @@
 !tests/scale.spec.ts
 !tests/sceneCards.spec.ts
 !tests/sceneCards.test.mjs
+!tests/sceneInsert.spec.ts
+!tests/sceneInsert.test.mjs
 !tests/sceneSplit.spec.ts
 !tests/sceneSplit.test.mjs
 !tests/screenplay.spec.ts

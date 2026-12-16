@@ -191,6 +191,8 @@ export function useWorkspace(
     if (!next || base !== view.project || draft === base) throw { code: "staleEdit" }
     return applyRevision("save", base.revision, { project: next.project })
   }
+  const applyInsert: import("./sceneInsert").ApplyInsert = (revision, data) =>
+    applyRevision("sceneInsertApply", revision, data)
   const applyPass: ApplyPass = (revision, data) => applyRevision("dialoguePassApply", revision, data)
   const applyNames: ApplyNames = (revision, data) => applyRevision("castNameApply", revision, data)
   const applyWorld: ApplyWorld = async (revision, data) => {
@@ -251,6 +253,7 @@ export function useWorkspace(
       | "cutSave"
       | "cutInsertApply"
       | "rangeApply"
+      | "sceneInsertApply"
       | "worldCopyApply"
       | "castCopyApply"
       | "castSheetApply"
@@ -358,6 +361,7 @@ export function useWorkspace(
     insertCut,
     applyRange,
     applySplit,
+    applyInsert,
     applyCast,
     applyCopy,
     applySheet,

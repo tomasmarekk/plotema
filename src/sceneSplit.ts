@@ -32,10 +32,10 @@ export function legalBoundary(blocks: Block[], index: number, layout?: DualLayou
   return !pair || pair.end === index + 1
 }
 
-export function suggestNumber(project: Project, scene: Scene) {
+export function suggestNumber(project: Project, scene: Scene, before = false) {
   if (!scene.productionNumber) return ""
   const rows = setupRows(project.scenes)
-  const index = rows.findIndex((r) => r.id === scene.id) + 1
+  const index = rows.findIndex((r) => r.id === scene.id) + (before ? 0 : 1)
   rows.splice(index, 0, { id: "", number: "", omitted: !!scene.omitted, pageBreak: false })
   return planNumbers(rows, "fill").rows[index].number
 }

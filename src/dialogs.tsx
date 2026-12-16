@@ -11,7 +11,7 @@ import {
   Input,
   ListBox,
 } from "@heroui/react"
-import { Trash2, ChevronDown, Route } from "lucide-react"
+import { Trash2, ChevronDown, Route, BetweenVerticalStart } from "lucide-react"
 import { withChoice } from "./choicePathModel"
 import { call, desktop, download, type TeamUser } from "./api"
 import { languages, useT } from "./i18n"
@@ -170,7 +170,9 @@ export function ChoiceDialog({
   target,
   createVariable,
   originalProject,
+  insert,
 }: {
+  insert?: (choice: Choice) => void
   originalProject: Project
   target?: string
   createVariable?: (created: (variable: Variable) => void) => void
@@ -257,6 +259,20 @@ export function ChoiceDialog({
         ) : creating ? (
           <Field required label={t("title")} value={title} change={name} />
         ) : null}
+        {value && insert && !atLimit && (
+          <div className="choice-insert">
+            <Button
+              size="sm"
+              type="button"
+              variant="tertiary"
+              isDisabled={draft !== value || originalProject !== project}
+              onPress={() => insert(value)}
+            >
+              <BetweenVerticalStart /> {t("ipTitle")}
+            </Button>
+            {(draft !== value || originalProject !== project) && <small>{t("ipSaveFirst")}</small>}
+          </div>
+        )}
         <ChoiceHistory draft={draft} index={index} change={patch} />
         <div className="pair choice-flags">
           <Field

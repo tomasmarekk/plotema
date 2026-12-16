@@ -128,6 +128,7 @@ import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
 import { AssetLibrary } from "./Assets"
 import { Windowed } from "./Windowed"
+const InsertScene = lazy(() => import("./InsertScene"))
 const Collections = lazy(() => import("./Collections"))
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
 const Localization = lazy(() => import("./LocalizationDesk"))
@@ -226,6 +227,7 @@ type Dialog =
   | "merge"
   | "shortcuts"
   | "discard"
+  | { kind: "insertScene"; value: Choice; fromEdit?: boolean }
   | { kind: "choice"; value?: Choice; target?: string }
   | { kind: "character"; attach?: boolean; blockId?: string; initialName?: string }
 type Props = {
@@ -290,6 +292,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     insertCut,
     applyRange,
     applySplit,
+    applyInsert,
     applyCast,
     applyCopy,
     applySheet,
@@ -1185,7 +1188,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     showStory,
     selected,
     pick,
-    choice: (value?: Choice) => setDialog({ kind: "choice", value }),
+    choice: (value?: Choice, insert?: boolean) =>
+      setDialog(value && insert ? { kind: "insertScene", value } : { kind: "choice", value }),
     character: (value?: Character, blockId?: string, attach = false, initialName?: string) =>
       value ? showCast(value.id) : setDialog({ kind: "character", blockId, attach, initialName }),
   }
@@ -2923,8 +2927,25 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           {t("discard")}
         </Popup>
       )}
+      {typeof dialog === "object" && dialog.kind === "insertScene" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <InsertScene
+            project={project}
+            scene={scene}
+            choice={dialog.value}
+            flush={flush}
+            apply={applyInsert}
+            close={() => (dialog.fromEdit ? setDialog({ kind: "choice", value: dialog.value }) : close())}
+            open={(created) => {
+              if (scope) setScope("")
+              go(created.id, created.blocks[0]?.id)
+            }}
+          />
+        </Suspense>
+      )}
       {typeof dialog === "object" && dialog.kind === "choice" && (
         <ChoiceWithVariables
+          insert={(value) => setDialog({ kind: "insertScene", value, fromEdit: true })}
           value={dialog.value}
           target={dialog.target}
           scene={scene}

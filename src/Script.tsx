@@ -137,7 +137,7 @@ export type ScriptProps = {
   moveScene: () => void
   lineHistory: (id: string, locale?: string) => void
   showTiming: (id: string) => void
-  choice: (c?: Choice) => void
+  choice: (c?: Choice, insert?: boolean) => void
   character: (c?: Character, blockId?: string, attach?: boolean, initialName?: string) => void
   go: (id: string, block?: string) => void
 }

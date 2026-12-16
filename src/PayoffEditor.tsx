@@ -1,11 +1,29 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Button, Checkbox, Input, Label, Modal, Radio, RadioGroup, TextField } from "@heroui/react"
-import { ArrowDownRight, ArrowUpRight, CircleAlert, ListChecks, LockKeyhole, Search, X } from "lucide-react"
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  ChevronDown,
+  CircleAlert,
+  ListChecks,
+  LockKeyhole,
+  Search,
+  X,
+} from "lucide-react"
 import { useT } from "./i18n"
 import { number, sceneLabel, type Beat, type Project, type Storyline } from "./model"
 import { fold } from "./navigation"
-import { circularSetups, payoffCount, payoffLimit, setPayoff, setupLimit, type Payoff } from "./payoffModel"
-import { Icon } from "./ui"
+import {
+  circularSetups,
+  payoffCount,
+  payoffLimit,
+  setPayoff,
+  setupLimit,
+  setupLinks,
+  setupStories,
+  type Payoff,
+} from "./payoffModel"
+import { Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
 import "./payoff-editor.css"
 
@@ -28,6 +46,9 @@ export function PayoffEditor({
   const [required, setRequired] = useState(beat.payoff?.required ?? true)
   const [query, search] = useState("")
   const [only, filter] = useState(false)
+  const [scope, setScope] = useState("")
+  const stories = useMemo(() => setupStories(project, story), [project, story])
+  const active = stories.find((s) => s.id === scope)
   const prefix = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -37,35 +58,41 @@ export function PayoffEditor({
     const scenes = new Map(
       project.scenes.map((scene, i) => [scene.id, sceneLabel(scene, i) + " · " + scene.title]),
     )
-    const blocked = circularSetups(story, beat.id)
+    const blocked = circularSetups(stories, beat.id)
     const index = story.beats.findIndex((b) => b.id === beat.id)
     const sceneFor = (b: Beat) => scenes.get(b.sceneId ?? "") ?? unplaced
-    const candidates = story.beats.flatMap((b, i) =>
-      b.id === beat.id
-        ? []
-        : [
-            {
-              beat: b,
-              order: number(i),
-              scene: sceneFor(b),
-              cycle: blocked.has(b.id),
-              later: !!beat.sceneId && beat.sceneId === b.sceneId && i > index,
-              terms: fold([number(i), b.title, b.description, b.id].join(" ")),
-            },
-          ],
+    const candidates = stories.flatMap((origin) =>
+      origin.beats.flatMap((b, i) =>
+        b.id === beat.id
+          ? []
+          : [
+              {
+                beat: b,
+                origin,
+                label: origin === story ? b.title : b.title + " · " + origin.title,
+                shared: origin !== story && !!beat.sceneId && beat.sceneId === b.sceneId,
+                order: number(i),
+                scene: sceneFor(b),
+                cycle: blocked.has(b.id),
+                later: origin === story && !!beat.sceneId && beat.sceneId === b.sceneId && i > index,
+                terms: fold([number(i), origin.title, b.title, b.description, b.id].join(" ")),
+              },
+            ],
+      ),
     )
     return { target: { order: number(index), scene: sceneFor(beat) }, candidates }
-  }, [story, beat, project.scenes, unplaced])
+  }, [story, stories, beat, project.scenes, unplaced])
   const matches = useMemo(() => {
     const q = fold(query)
     const sceneMatches = new Map<string, boolean>()
-    return candidates.filter(({ beat, terms, scene }) => {
+    return candidates.filter(({ beat, terms, scene, origin }) => {
+      if (scope && scope !== origin.id) return false
       if (only && !picked.has(beat.id)) return false
       if (!q || terms.includes(q)) return true
       if (!sceneMatches.has(scene)) sceneMatches.set(scene, fold(scene).includes(q))
       return sceneMatches.get(scene)
     })
-  }, [candidates, picked, only, query])
+  }, [candidates, picked, only, query, scope])
   const full = picked.size >= setupLimit
   const original = beat.payoff
   const unchanged =
@@ -92,7 +119,7 @@ export function PayoffEditor({
       project,
       story,
       beat.id,
-      remove ? undefined : { setups: [...picked], mode, required },
+      remove ? undefined : { ...setupLinks(stories, picked), mode, required },
     )
     if (next) save(next)
   }
@@ -203,6 +230,7 @@ export function PayoffEditor({
                   aria-pressed={only}
                   onPress={() => {
                     filter(!only)
+                    setScope("")
                     search("")
                   }}
                   isDisabled={!picked.size}
@@ -211,6 +239,32 @@ export function PayoffEditor({
                   {t("peSelected")}
                 </Button>
               </div>
+              {stories.length > 1 && (
+                <div className="pe-scope">
+                  <Menu
+                    label={t("ctFilter")}
+                    items={[
+                      { id: "+", label: t("ctAllStories") },
+                      ...stories.map((s) => ({
+                        id: s.id,
+                        label: s.title,
+                        icon: <i className="pe-dot" style={{ background: s.color }} />,
+                      })),
+                    ]}
+                    select={(id) => {
+                      setScope(id === "+" ? "" : id)
+                      filter(false)
+                    }}
+                  >
+                    {active && <i className="pe-dot" style={{ background: active.color }} />}
+                    <span className="ellipsis" dir="auto">
+                      {active?.title ?? t("ctAllStories")}
+                    </span>
+                    <ChevronDown />
+                  </Menu>
+                  <span>{matches.length}</span>
+                </div>
+              )}
               <TextField
                 fullWidth
                 aria-label={t("peFind")}
@@ -234,13 +288,18 @@ export function PayoffEditor({
               </TextField>
               <div className="pe-list" ref={list} role="group" aria-label={t("arcBeats")}>
                 {!matches.length && <p>{t(candidates.length ? "noResults" : "peEmpty")}</p>}
-                <Windowed items={matches} size={24} label={t("arcBeats")} key={String(only) + query}>
-                  {({ beat: b, order, scene, later, cycle }) => (
+                <Windowed
+                  items={matches}
+                  size={24}
+                  label={t("arcBeats")}
+                  key={JSON.stringify([only, scope, query])}
+                >
+                  {({ beat: b, order, scene, later, cycle, origin, label, shared }) => (
                     <Checkbox
                       key={b.id}
                       className="pe-row"
-                      aria-label={b.title}
-                      aria-describedby={prefix + order}
+                      aria-label={label}
+                      aria-describedby={prefix + b.id}
                       isSelected={picked.has(b.id)}
                       isDisabled={limit || cycle || (full && !picked.has(b.id))}
                       onChange={(value) => choose(b.id, value)}
@@ -255,7 +314,15 @@ export function PayoffEditor({
                             <strong dir="auto" title={b.title}>
                               {b.title}
                             </strong>
-                            <span id={prefix + order} className="pe-detail">
+                            <span id={prefix + b.id} className="pe-detail">
+                              {stories.length > 1 && (
+                                <small className="pe-origin" title={origin.title}>
+                                  <i className="pe-dot" style={{ background: origin.color }} />
+                                  <span dir="auto" className="ellipsis">
+                                    {origin.title}
+                                  </span>
+                                </small>
+                              )}
                               <small dir="auto" title={scene}>
                                 {scene}
                               </small>
@@ -265,10 +332,10 @@ export function PayoffEditor({
                                   {t("peCycle")}
                                 </small>
                               ) : (
-                                later && (
+                                (later || shared) && (
                                   <small className="pe-reason">
                                     <CircleAlert />
-                                    {t("peLater")}
+                                    {t(shared ? "peShared" : "peLater")}
                                   </small>
                                 )
                               )}

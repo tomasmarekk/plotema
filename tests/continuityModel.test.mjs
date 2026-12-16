@@ -130,3 +130,27 @@ test("merge preview groups setup requirements and identifies dependency conflict
   assert.match(conflict.local, /A signature · ctAllSet · A torn page/)
   assert.equal(conflict.field, "ctTitle")
 })
+
+test("cross-story dependency conflicts distinguish identical beat titles by storyline", () => {
+  const p = fixture()
+  p.storylines.push({
+    ...p.storylines[0],
+    id: "later",
+    title: "A dream",
+    beats: [{ ...p.storylines[0].beats[0], id: "echo" }],
+  })
+  const payoff = { ...rule, setups: ["echo"], origins: { echo: "later" } }
+  const explain = mergeContext(p, p, p, (key) => key)
+  const conflict = explain({
+    kind: "dependency",
+    path: ["storylines", "$payoffs"],
+    local: [{ id: "clue", payoff }],
+    latest: [],
+    base: [],
+  })
+  assert.equal(conflict.field, "ctTitle")
+  assert.equal(conflict.title, "storylines")
+  assert.match(conflict.local, /A memory · A torn page · ctAllSet · A dream · A torn page/)
+  const index = indexBeats(p)
+  assert.equal(index.byId.get("echo").story.title, "A dream")
+})

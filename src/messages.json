@@ -21616,15 +21616,15 @@
       "ko": "이 비트가 설득력을 얻으려면 앞에서 어떤 장면이 필요할까요?"
     },
     "ctGuide": {
-      "en": "Choose one or more beats from this storyline. Check how the payoff reads in the script and which paths can reach it.",
-      "cs": "Vyberte jeden nebo více dějových bodů z této linky. Ověřte, jak vyústění působí ve scénáři a kudy se k němu dá dojít.",
-      "de": "Wählen Sie einen oder mehrere Beats dieses Handlungsstrangs. Prüfen Sie, wie die Auflösung im Drehbuch wirkt und welche Pfade zu ihr führen.",
-      "es": "Elige uno o varios hitos de esta trama. Comprueba cómo funciona la resolución en el guion y qué rutas llevan a ella.",
-      "fr": "Choisissez un ou plusieurs temps forts de cette intrigue. Vérifiez l’effet de la résolution à la lecture du scénario et les parcours qui y mènent.",
-      "pt-BR": "Escolha um ou mais pontos narrativos desta trama. Confira como o desfecho funciona no roteiro e quais percursos levam a ele.",
-      "zh-CN": "从此故事线选择一个或多个情节点。检查剧本中的伏笔回收效果，以及哪些路径能到达回收点。",
-      "ja": "このストーリーラインから 1 つ以上のビートを選びます。脚本で伏線がどう回収されるか、どの経路でそこに至るかを確認してください。",
-      "ko": "이 스토리라인에서 비트를 하나 이상 선택하세요. 대본에서 복선이 어떻게 회수되는지, 어떤 경로로 회수 지점에 도달할 수 있는지 확인하세요."
+      "en": "Choose earlier beats from any storyline, then check the script and playable paths.",
+      "cs": "Vyberte dřívější body z libovolné dějové linky a ověřte scénář i hratelné cesty.",
+      "de": "Wählen Sie frühere Beats aus beliebigen Handlungssträngen und prüfen Sie das Skript und die spielbaren Pfade.",
+      "es": "Elige hitos previos de cualquier trama y comprueba el guion y las rutas jugables.",
+      "fr": "Choisissez des temps forts antérieurs dans toute intrigue, puis vérifiez le scénario et les parcours jouables.",
+      "pt-BR": "Escolha pontos anteriores de qualquer trama e verifique o roteiro e os caminhos jogáveis.",
+      "zh-CN": "选择任意故事线中较早的情节点，然后检查剧本与可游玩路径。",
+      "ja": "任意のストーリーラインから先行するビートを選び、脚本とプレイ可能な経路を確認します。",
+      "ko": "어느 스토리라인에서든 앞선 비트를 선택한 다음 대본과 플레이 가능한 경로를 확인하세요."
     },
     "ctCreate": {
       "en": "Add another beat to this storyline to connect a setup and a payoff.",
@@ -21945,6 +21945,28 @@
       "ja": "ビートを絞り込む",
       "ko": "비트 필터링"
     },
+    "peShared": {
+      "en": "Same scene, different storylines. Counts on a return visit.",
+      "cs": "Stejná scéna, různé linky. Započítá se až při návratu.",
+      "de": "Gleiche Szene, andere Handlung. Zählt erst bei der Rückkehr.",
+      "es": "Misma escena, tramas distintas. Cuenta al volver.",
+      "fr": "Même scène, intrigues différentes. Compte au prochain passage.",
+      "pt-BR": "Mesma cena, tramas diferentes. Conta ao retornar.",
+      "zh-CN": "同一场景中的不同故事线。再次进入时才计入。",
+      "ja": "同じシーンの別の筋です。再訪時に有効になります。",
+      "ko": "같은 장면의 다른 스토리입니다. 다시 방문하면 반영됩니다."
+    },
+    "peDeleteStory": {
+      "en": "Deleting this storyline removes setups from these payoffs.",
+      "cs": "Smazáním linky se odeberou náznaky u těchto vyústění.",
+      "de": "Beim Löschen dieses Handlungsstrangs entfallen Vorbereitungen für diese Auflösungen.",
+      "es": "Al eliminar esta trama, se quitarán las siembras de estas resoluciones.",
+      "fr": "Supprimer cette intrigue retire des amorces à ces résolutions.",
+      "pt-BR": "Excluir esta trama remove preparações destes desfechos.",
+      "zh-CN": "删除此故事线会移除以下回收点的伏笔。",
+      "ja": "このストーリーを削除すると、次の回収点から伏線が外れます。",
+      "ko": "이 스토리를 삭제하면 다음 회수 지점의 복선이 제거됩니다."
+    },
     "peTitle": {
       "en": "Setups and payoff",
       "cs": "Náznaky a vyústění",
@@ -22067,15 +22089,15 @@
       "ko": "같은 장면에서 뒤에 등장"
     },
     "peOrder": {
-      "en": "Within a scene, beats follow the order in this storyline.",
-      "cs": "Ve stejné scéně platí pořadí bodů v této dějové lince.",
-      "de": "Innerhalb einer Szene gilt die Beat-Reihenfolge dieses Handlungsstrangs.",
-      "es": "En una misma escena, los hitos siguen el orden de esta trama.",
-      "fr": "Dans une même scène, les temps forts suivent l’ordre de cette intrigue.",
-      "pt-BR": "Na mesma cena, os pontos narrativos seguem a ordem desta trama.",
-      "zh-CN": "同一场景中的情节点按此故事线的顺序出现。",
-      "ja": "同じシーン内のビートは、このストーリーラインの順に進みます。",
-      "ko": "같은 장면에서는 이 스토리라인의 비트 순서를 따릅니다."
+      "en": "Within a scene, only beats on the same storyline have a set order.",
+      "cs": "V jedné scéně mají pevné pořadí pouze body téže linky.",
+      "de": "In einer Szene ist nur die Reihenfolge innerhalb desselben Handlungsstrangs festgelegt.",
+      "es": "En una escena, solo los hitos de la misma trama tienen un orden fijo.",
+      "fr": "Dans une scène, seuls les temps forts de la même intrigue ont un ordre défini.",
+      "pt-BR": "Na mesma cena, só os pontos narrativos da mesma trama têm ordem definida.",
+      "zh-CN": "同一场景中，只有同一故事线上的情节点有明确顺序。",
+      "ja": "同じシーンでは、同一ストーリーライン内のビートだけに順序があります。",
+      "ko": "같은 장면에서는 같은 스토리라인의 비트만 순서가 정해집니다."
     },
     "peEmpty": {
       "en": "Add another beat to this storyline to choose a setup.",

@@ -1,7 +1,14 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { circularSetups, dependentPayoffs, payoffCount, setPayoff } from "../src/payoffModel.ts"
-import { setBeat, setStoryline } from "../src/storylineBoard.ts"
+import {
+  circularSetups,
+  dependentPayoffs,
+  payoffCount,
+  setPayoff,
+  setupLinks,
+  setupStories,
+} from "../src/payoffModel.ts"
+import { removeStoryline, setBeat, setStoryline } from "../src/storylineBoard.ts"
 
 const rule = (...setups) => ({ setups, mode: "all", required: true })
 const beat = (id, sceneId) => ({ id, title: id, sceneId, description: "", status: "draft" })
@@ -32,7 +39,7 @@ test("setups stay in beat order within one scene, including unplaced and later b
   assert.deepEqual(setPayoff(project, changed, "open"), arc)
 })
 
-test("candidate setup IDs must be distinct, on the same storyline and limited to 16", () => {
+test("setup IDs must be distinct, correctly scoped and limited to 16", () => {
   const ids = Array.from({ length: 17 }, (_, i) => "s" + i)
   const arc = story([beat("end"), ...ids.map((id) => beat(id))])
   const project = { storylines: [arc, { ...story([beat("other")]), id: "route" }] }
@@ -56,12 +63,12 @@ test("dependencies reject direct and transitive cycles, also through any-of bran
     beat("free"),
   ])
   const project = { storylines: [arc] }
-  const blocked = circularSetups(arc, "a")
+  const blocked = circularSetups([arc], "a")
   assert.deepEqual(blocked, new Set(["a", "b", "c", "d", "e"]))
   for (const id of blocked) assert.equal(setPayoff(project, arc, "a", rule("free", id)), undefined)
   assert.deepEqual(setPayoff(project, arc, "a", rule("free")).beats[0].payoff, rule("free"))
   assert.deepEqual(
-    dependentPayoffs(arc, "a").map((b) => b.id),
+    dependentPayoffs(arc, new Set(["a"])).map((b) => b.id),
     ["b", "c"],
   )
 })
@@ -88,6 +95,39 @@ test("deleting a setup prunes only affected references and clears a rule losing 
   assert.deepEqual(arc.beats[3].payoff.setups, ["b", "a"])
 })
 
+test("storyline bindings survive reordering and prevent stale references and cross-story cycles", () => {
+  const arc = story([beat("seal"), beat("open")])
+  const trail = { ...story([beat("letter"), beat("ink")]), id: "trail" }
+  const p = { storylines: [trail, arc] }
+  const links = setupLinks(setupStories(p, arc), new Set(["ink", "seal", "letter"]))
+  assert.deepEqual(links, { setups: ["seal", "letter", "ink"], origins: { letter: "trail", ink: "trail" } })
+  const payoff = { ...rule(), ...links, mode: "any" }
+  for (const origins of [
+    {},
+    { ink: "trail" },
+    { ...links.origins, letter: "ferry" },
+    { ...links.origins, other: "trail" },
+  ])
+    assert.equal(setPayoff(p, arc, "open", { ...payoff, origins }), undefined)
+  const edited = setPayoff(p, arc, "open", payoff)
+  const changed = setStoryline(p, edited)
+  assert.deepEqual(edited.beats[1].payoff, payoff)
+  assert.deepEqual(circularSetups(changed.storylines, "letter"), new Set(["letter", "open"]))
+  assert.equal(
+    setPayoff(changed, trail, "letter", { ...rule("open"), origins: { open: "ferry" } }),
+    undefined,
+  )
+  const pruned = setStoryline(changed, { ...trail, beats: trail.beats.slice(1) })
+  assert.deepEqual(pruned.storylines[1].beats[1].payoff, {
+    ...payoff,
+    setups: ["seal", "ink"],
+    origins: { ink: "trail" },
+  })
+  const removed = removeStoryline({ ...changed, scenes: [] }, "trail")
+  assert.deepEqual(removed.storylines[0].beats[1].payoff, { ...rule("seal"), mode: "any" })
+  assert.deepEqual(changed.storylines[1].beats[1].payoff, payoff)
+})
+
 test("moving or detaching a beat preserves its own rule and the rules using it", () => {
   const arc = story([
     beat("a"),
@@ -112,7 +152,7 @@ test("the project cap blocks new rules while allowing edits and removals on a lo
   const arc = { ...story([beat("letter"), beat("open")]), id: "other" }
   const project = { storylines: [arc, chain] }
   assert.equal(payoffCount(project), 1000)
-  assert.equal(circularSetups(chain, "0").size, 1001)
+  assert.equal(circularSetups([chain], "0").size, 1001)
   assert.equal(setPayoff(project, arc, "open", rule("letter")), undefined)
   assert.deepEqual(setPayoff(project, chain, "1000", rule("0")).beats.at(-1).payoff, rule("0"))
   const reduced = setStoryline(project, setPayoff(project, chain, "1"))

@@ -123,16 +123,26 @@ function SceneLink({ row, go }: { row: Entry; go: Props["go"] }) {
   )
 }
 
+function beatLabel(row: Entry, owner: Storyline) {
+  return row.story.id === owner.id ? row.beat.title : row.beat.title + " · " + row.story.title
+}
+
 function BeatCard({
+  target,
   row,
   go,
   edit,
   missing,
   jump,
-}: { row: Entry; missing: boolean; jump?: Props["go"] } & Pick<Props, "go" | "edit">) {
+}: { target?: Entry; row: Entry; missing: boolean; jump?: Props["go"] } & Pick<Props, "go" | "edit">) {
   const t = useT()
   return (
-    <div className="ct-moment" data-missing={missing || undefined}>
+    <div className="ct-moment" style={paint(row.story.color)} data-missing={missing || undefined}>
+      {target && target.story.id !== row.story.id && (
+        <small className="ct-origin" dir="auto">
+          {row.story.title}
+        </small>
+      )}
       <div className="ct-beat-top">
         <small>{number(row.index)}</small>
         {jump ? (
@@ -148,6 +158,10 @@ function BeatCard({
       </div>
       {row.beat.description && <p dir="auto">{row.beat.description}</p>}
       <SceneLink row={row} go={go} />
+      {target &&
+        row.story.id !== target.story.id &&
+        !!row.beat.sceneId &&
+        row.beat.sceneId === target.beat.sceneId && <p>{t("peShared")}</p>}
     </div>
   )
 }
@@ -174,12 +188,13 @@ function Route({
     if (alt) return firstSplit(example.path, alt.path)
   }, [other, project, index, check, example])
   const markers = new Map<string, string[]>()
-  for (const b of entry.story.beats)
-    if (b.sceneId && (b === entry.beat || entry.beat.payoff?.setups.includes(b.id))) {
-      const titles = markers.get(b.sceneId) ?? []
-      titles.push(b.title)
-      markers.set(b.sceneId, titles)
-    }
+  for (const id of [...(entry.beat.payoff?.setups ?? []), entry.beat.id]) {
+    const row = index.byId.get(id)
+    if (!row?.beat.sceneId) continue
+    const titles = markers.get(row.beat.sceneId) ?? []
+    titles.push(beatLabel(row, entry.story))
+    markers.set(row.beat.sceneId, titles)
+  }
   if (!example) return null
   const { steps, path } = example
   const label = t(other ? descriptions[issue.code] : "ctRoute")
@@ -290,7 +305,7 @@ function Detail({
                     ? "ctSound"
                     : "ctGood"
                 : undefined
-  const canSet = !!rule || story.beats.length > 1
+  const canSet = !!rule || index.entries.length > 1
   return (
     <article className="ct-detail" style={paint(story.color)}>
       <header>
@@ -351,6 +366,7 @@ function Detail({
                       <BeatCard
                         key={id}
                         row={row}
+                        target={entry}
                         go={go}
                         edit={edit}
                         missing={missing.has(id)}
@@ -409,7 +425,7 @@ function Detail({
                       {(current.code === "early" || current.code === "unplaced") && missing.size > 0 && (
                         <strong>
                           {" "}
-                          · {[...missing].map((id) => index.byId.get(id)?.beat.title).join(", ")}
+                          · {[...missing].map((id) => beatLabel(index.byId.get(id)!, story)).join(", ")}
                         </strong>
                       )}
                     </p>
@@ -469,7 +485,7 @@ function Detail({
                 onPress={() => jump(row)}
               >
                 <span dir="auto">
-                  {number(row.index)} · {row.beat.title}
+                  {number(row.index)} · {beatLabel(row, story)}
                 </span>
                 <ArrowUpRight />
               </Button>

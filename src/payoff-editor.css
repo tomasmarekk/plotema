@@ -160,7 +160,40 @@
 .pe-filter .button {
   font-size: 12px;
 }
+.pe-scope,
+.pe-editor .pe-origin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pe-scope {
+  margin-block: -5px;
+  padding-right: 8px;
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pe-scope .button {
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+  font-size: 12px;
+  padding-inline: 7px;
+}
+.pe-scope .button svg {
+  margin-left: auto;
+  flex: none;
+}
+.pe-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
 .pe-search {
+  min-width: 0;
   position: relative;
 }
 .pe-search > svg,
@@ -179,6 +212,8 @@
   right: 4px;
 }
 .pe-search .input {
+  width: 100%;
+  min-width: 0;
   padding-inline: 33px;
   font-size: 13px;
 }

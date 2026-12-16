@@ -120,6 +120,67 @@ test("change an obligation into alternative setups, save, reject a cycle and und
   expect((await get()).scenes).toEqual(p.scenes)
 })
 
+test("alternate storylines cover different paths and disclose the cost of deleting a setup", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const original = await enter(page)
+  const detail = panel(page)
+  await button(page, gift).click()
+  await button(detail, "Edit setups").click()
+  const dialog = edit(page)
+  const foreign = "A warning in ink · The missing name"
+  await button(dialog, "Filter beats").click()
+  await page.getByRole("menuitem", { name: "The missing name", exact: true }).click()
+  await expect(dialog.locator(".pe-row")).toHaveCount(3)
+  const setup = dialog.getByRole("checkbox", { name: foreign, exact: true })
+  const search = dialog.getByRole("textbox", { name: "Find a beat or scene" })
+  await search.fill("missing name")
+  await search.press("ArrowDown")
+  await expect(setup).toBeFocused()
+  await setup.press("Space")
+  await button(dialog, "Selected").click()
+  await expect(dialog.locator(".pe-row")).toHaveCount(2)
+  await expect(dialog.getByRole("checkbox", { name: "The bus fare", exact: true })).toBeChecked()
+  await dialog.getByText("Any setup", { exact: true }).click()
+  await dialog.getByText("Require payoff before the ending", { exact: true }).click()
+  await button(dialog, "Save").click()
+  await expect(detail).toContainText("Every path that reaches this payoff has enough setup.")
+  await expect(detail.locator(".ct-origin")).toHaveText("The missing name")
+  await page.keyboard.press("Control+s")
+  const get = () => request(page, "get", { id: original.id })
+  const rule = async () => (await get()).storylines![2].beats[3].payoff
+  const expected = {
+    mode: "any",
+    required: false,
+    setups: ["fare-b", "manifest-a"],
+    origins: { "manifest-a": "manifest" },
+  }
+  await expect.poll(rule).toEqual(expected)
+  await button(detail, "A warning in ink").click()
+  await expect(button(page, foreign)).toHaveAttribute("aria-pressed", "true")
+  await button(detail, "Add setups").click()
+  await expect(dialog.getByRole("checkbox", { name: gift, exact: true })).toBeDisabled()
+  await button(dialog, "Cancel").click()
+  await detail
+    .locator(".ct-outgoing")
+    .getByRole("button", { name: /A parting gift/ })
+    .click()
+  await button(detail, "Edit beat · A warning in ink").click()
+  const deletion = page.getByRole("dialog")
+  await button(deletion, "Delete").click()
+  await expect(deletion).toContainText(gift)
+  await button(deletion, "Delete").click()
+  await expect(deletion).toHaveCount(0)
+  await page.keyboard.press("Control+s")
+  await expect.poll(rule).toEqual({ mode: "any", required: false, setups: ["fare-b"] })
+  await page.keyboard.press("Control+z")
+  await page.keyboard.press("Control+s")
+  await expect.poll(rule).toEqual(expected)
+  expect((await get()).scenes).toEqual(original.scenes)
+})
+
 test("removing a setup discloses the affected payoff, preserves manuscript and is reversible", async ({
   page,
   signIn,

@@ -285,6 +285,12 @@
   padding: 10px 13px;
   margin-bottom: 12px;
 }
+.ct-origin {
+  display: block;
+  color: var(--secondary-text);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
 .ct-moment[data-missing] {
   border-left-color: var(--ct-alert);
   background: color-mix(in srgb, var(--warning) 5%, var(--panel));

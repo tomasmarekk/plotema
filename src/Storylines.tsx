@@ -113,13 +113,31 @@ function StatusField({ status, change }: { status: Status; change: (v: Status) =
   )
 }
 
+function PayoffWarning({ project, story, beat }: { project: Project; story: Storyline; beat?: Beat }) {
+  const t = useT()
+  const removed = new Set(beat ? [beat.id] : story.beats.map((b) => b.id))
+  const affected = project.storylines?.flatMap((owner) =>
+    !beat && story.id === owner.id
+      ? []
+      : dependentPayoffs(owner, removed).map((b) => b.title + " · " + owner.title),
+  )
+  if (!affected?.length) return null
+  return (
+    <p>
+      {t(beat ? "peDeleteWarning" : "peDeleteStory")} {affected.join(", ")}
+    </p>
+  )
+}
+
 function StoryForm({
+  project,
   value,
   initialColor,
   close,
   save,
   remove,
 }: Close & {
+  project: Project
   value?: Storyline
   initialColor: string
   save: (story: Storyline) => void
@@ -140,6 +158,7 @@ function StoryForm({
         button={t("delete")}
       >
         {t("arcDelete")}
+        <PayoffWarning project={project} story={value} />
       </Popup>
     )
   return (
@@ -187,6 +206,7 @@ function StoryForm({
 }
 
 function BeatForm({
+  project,
   story,
   value,
   sceneId,
@@ -194,6 +214,7 @@ function BeatForm({
   save,
   close,
 }: Close & {
+  project: Project
   story: Storyline
   value?: Beat
   sceneId?: string
@@ -219,7 +240,6 @@ function BeatForm({
     [columns, unplaced],
   )
   if (value && confirm) {
-    const affected = dependentPayoffs(story, value.id)
     return (
       <Popup
         title={value.title}
@@ -229,11 +249,7 @@ function BeatForm({
         submit={() => save({ ...story, beats: story.beats.filter((b) => b.id !== value.id) })}
       >
         {t("arcDeleteBeat")}
-        {!!affected.length && (
-          <p>
-            {t("peDeleteWarning")} {affected.map((b) => b.title).join(", ")}
-          </p>
-        )}
+        <PayoffWarning project={project} story={story} beat={value} />
       </Popup>
     )
   }
@@ -1093,6 +1109,7 @@ export function Storylines({
       )}
       {dialog?.kind === "story" && (
         <StoryForm
+          project={project}
           value={dialog.value}
           initialColor={palette[board.tracks.length % palette.length]}
           close={() => show(undefined)}
@@ -1106,7 +1123,13 @@ export function Storylines({
         />
       )}
       {dialog?.kind === "beat" && (
-        <BeatForm {...dialog} columns={board.columns} save={save} close={() => show(undefined)} />
+        <BeatForm
+          {...dialog}
+          project={project}
+          columns={board.columns}
+          save={save}
+          close={() => show(undefined)}
+        />
       )}
       {dialog?.kind === "payoff" && (
         <PayoffEditor

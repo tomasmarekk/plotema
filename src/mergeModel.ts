@@ -289,7 +289,9 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
         isObject(b) &&
         a.mode === b.mode &&
         a.required === b.required &&
-        JSON.stringify(a.setups) === JSON.stringify(b.setups)
+        JSON.stringify(a.setups) === JSON.stringify(b.setups) &&
+        JSON.stringify(Object.entries(a.origins ?? {}).sort()) ===
+          JSON.stringify(Object.entries(b.origins ?? {}).sort())
       )
         return
       add(path, a ?? null, b ?? null, "value")

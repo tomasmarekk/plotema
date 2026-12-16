@@ -64,17 +64,31 @@ export function setStoryline(project: Project, story: Storyline): Project {
   const list = [...(project.storylines ?? [])]
   const index = list.findIndex((s) => s.id === story.id)
   if (index < 0) list.push(story)
-  else list[index] = story.beats.length < list[index].beats.length ? prunePayoffs(story) : story
+  else {
+    const previous = list[index]
+    list[index] = story
+    if (story.beats.length < previous.beats.length) {
+      const removed = new Set(previous.beats.map((b) => b.id))
+      story.beats.forEach((b) => removed.delete(b.id))
+      return { ...project, storylines: prunePayoffs(list, removed) }
+    }
+  }
   return { ...project, storylines: list }
 }
 
 export function removeStoryline(project: Project, id: string): Project {
+  const removed = new Set(project.storylines?.find((s) => s.id === id)?.beats.map((b) => b.id))
   return {
     ...withoutTarget(project, "storyline", id),
     characterArcs: project.characterArcs?.map((a) =>
       a.storylineId === id ? { ...a, storylineId: undefined } : a,
     ),
-    storylines: project.storylines?.filter((s) => s.id !== id),
+    storylines:
+      project.storylines &&
+      prunePayoffs(
+        project.storylines.filter((s) => s.id !== id),
+        removed,
+      ),
     scenes: project.scenes.map((s) =>
       s.storylineIds?.includes(id) ? { ...s, storylineIds: s.storylineIds.filter((a) => a !== id) } : s,
     ),

@@ -432,9 +432,10 @@ function version(project: Project, t: Translate) {
     choices = new Map<string, Position>()
   const groups = new Map<string, ReturnType<typeof groupIndex>[number]>()
   const sections = new Map<string, string>()
-  const beats = new Map<string, string>()
+  const beats = new Map<string, { storyId: string; story: string; title: string }>()
   const links = new Map<string, string>()
-  for (const arc of arcs.values()) for (const beat of arc.beats) beats.set(arc.id + ":" + beat.id, beat.title)
+  for (const arc of arcs.values())
+    for (const beat of arc.beats) beats.set(beat.id, { storyId: arc.id, story: arc.title, title: beat.title })
   for (const entry of entries.values())
     for (const link of entry.links) links.set(entry.id + ":" + link.kind + ":" + link.target, link.label)
   for (const entry of groupIndex(outlineTree(project))) {
@@ -630,8 +631,10 @@ function version(project: Project, t: Translate) {
         return objectives.get(id)?.title
       case "stages":
         return stages.get(id)?.title
-      case "beats":
-        return beats.get(p?.id + ":" + id)
+      case "beats": {
+        const beat = beats.get(id)
+        return beat && (beat.storyId === p?.id ? beat.title : join(beat.story, beat.title))
+      }
       case "turns":
         return relations.get(p?.id ?? "")?.turns?.find((turn) => turn.id === id)?.label
       case "relationships":
@@ -999,6 +1002,10 @@ function relatedRows(versions: Version[], t: Translate) {
   }
 }
 
+function idIsPayoff(p: Path) {
+  return p.path.length === 2 && p.area === "storylines" && p.id === "$payoffs"
+}
+
 function label(p: Path, t: Translate, v: Version): string {
   const { area, key, whole, sub, item, inner, detail, path, collection } = p
   if (area === "characterArcs" && Object.hasOwn(arcLabels, key)) return t(arcLabels[key])
@@ -1021,7 +1028,10 @@ function label(p: Path, t: Translate, v: Version): string {
   if (area === "worldTracks" && !whole && Object.hasOwn(trackLabels, key)) return t(trackLabels[key])
   if (area === "mapMarks" && !whole && Object.hasOwn(mapFields, key)) return t(mapFields[key])
   if (area === "scenes" && sub === "$placement") return t("position")
-  if (area === "storylines" && sub === "beats" && (inner === "payoff" || item === "$payoffs"))
+  if (
+    area === "storylines" &&
+    (idIsPayoff(p) || (sub === "beats" && (inner === "payoff" || item === "$payoffs")))
+  )
     return t("ctTitle")
   if (area === "titlePage" && Object.hasOwn(titleKeys, key))
     return t(titleKeys[key as keyof typeof titleKeys])
@@ -1069,6 +1079,7 @@ function label(p: Path, t: Translate, v: Version): string {
 function context(p: Path, v: Version, t: Translate): Omit<MergeDescription, "base" | "local" | "latest"> {
   const { area, id, sub, item, inner, key, collection, whole } = p
   const base = { field: label(p, t, v), title: t("script"), subtitle: "", order: Number.MAX_SAFE_INTEGER }
+  if (idIsPayoff(p)) return { ...base, title: t("storylines"), subtitle: v.project.title }
   if (area === "titlePage") return { ...base, title: t("spTitlePage"), subtitle: v.project.title, order: -1 }
   if (area === "scenes") {
     const isChoice = sub === "choices"
@@ -1363,7 +1374,10 @@ function render(
       t(rule.required ? "ctRequired" : "ctOptional"),
     )
   }
-  if (area === "storylines" && sub === "beats" && item === "$payoffs" && Array.isArray(value))
+  if (
+    (idIsPayoff(p) || (area === "storylines" && sub === "beats" && item === "$payoffs")) &&
+    Array.isArray(value)
+  )
     return value.map((b) => join(ref("beats", b.id), payoffText(b.payoff))).join("\n")
   function display(value: unknown, field: string, level = 0): string {
     if (value == null) return ""

@@ -205,3 +205,123 @@ test("a full-paragraph selection preserves text across highlighted spans and nev
   await button(page, "Tag selection").click()
   await expect(dialog(page)).toContainText(p.scenes[0].blocks[0].text)
 })
+
+async function revised(page: Page) {
+  const a = await request(page, "save", { project: example() })
+  await request(page, "checkpointCreate", {
+    id: a.id,
+    revision: a.revision,
+    name: "Table read",
+    note: "Internal crew briefing",
+    color: "blue",
+  })
+  const transfer = a.elements!.find((e) => e.id === "fare-coins")!
+  transfer.owner = "Props team"
+  transfer.status = "ready"
+  a.breakdown!.find((row) => row.id === "fare-coins-answer")!.quantity = 5
+  const b = await request(page, "save", { project: a })
+  b.scenes[1].blocks[1].text = "You came all this way on foot."
+  b.breakdown = b.breakdown!.filter((tag) => tag.id !== "return-lens-watch")
+  b.breakdown.push({
+    id: "new-hiss",
+    elementId: "signal-hiss",
+    quantity: 1,
+    notes: "Internal timing note",
+    anchor: { sceneId: "answer" },
+  })
+  b.elements!.find((e) => e.id === "needle")!.status = "active"
+  b.elements!.find((e) => e.id === "work-coat")!.notes = "Internal clothing note"
+  const c = await request(page, "save", { project: b })
+  await button(page, "Refresh projects").click()
+  await button(page, c.title).click()
+  await expect(page.locator(".scene-title")).toHaveText("The Night Watch")
+  await jump(page, coins)
+  await button(desk(page), "Changes").click()
+  await expect(desk(page).locator(".bc-line").first()).toBeVisible()
+  return c
+}
+test("breakdown changes compare the previous checkpoint, include earlier owners and export only marked scenes", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const saved = await revised(page)
+  const panel = desk(page).locator(".bc")
+  const old = panel.getByRole("combobox", { name: "Earlier revision" })
+  await expect(old).toHaveValue(/#1 · Table read/)
+  await expect(panel.getByRole("combobox", { name: "Later revision" })).toHaveValue(/^#3/)
+  const owner = panel.getByRole("combobox", { name: "Owner", exact: true })
+  await owner.fill("Art")
+  await page.getByRole("option", { name: "Art department" }).click()
+  const matches = panel.locator(".bc-line")
+  await expect(matches).toHaveCount(2)
+  const changed = matches.filter({ hasText: "Quantity" })
+  await changed.getByRole("button").click()
+  await expect(panel.locator(".bc-peak b")).toHaveText(["2", "5"])
+  await expect(panel.locator(".bc-detail")).toContainText("Props team")
+  await expect(panel.locator(".bc-uses")).toContainText("Text changed")
+  await changed.getByRole("checkbox").press("Space")
+  await button(panel, "Export changes · 1").click()
+  const html = await download(page, 1)
+  expect(html).toContain("Bus fare coins")
+  expect(html).toContain("Art department")
+  expect(html).toContain("Props team")
+  expect(html).toContain("Tags to check · 1")
+  expect(html).not.toContain("Internal")
+  expect(html).not.toContain("Matching pair")
+  expect(html).not.toContain("Close-up in Mara")
+  await button(panel, "Export changes · 1").click()
+  await dialog(page)
+    .getByRole("button", { name: /Change sheets/ })
+    .click()
+  await page.getByRole("option", { name: "Change list (CSV)" }).click()
+  const csv = await download(page, 1)
+  expect(csv).toContain("fare-coins-answer")
+  expect(csv).not.toContain("fare-coins-dawn")
+  expect(csv).not.toContain("Internal")
+  await button(panel, "Clear filters").click()
+  await panel.locator(".bc-kinds [data-kind=review]").click()
+  await expect(matches).toHaveCount(1)
+  await button(panel, "Show in scene sheet").click()
+  await expect(desk(page).locator(".bd-sheet")).toContainText("Bus fare coins")
+  await button(desk(page), "Changes").click()
+  await old.fill("#2")
+  await page.getByRole("option", { name: /#2/ }).click()
+  await expect(panel.locator(".bc-line").filter({ hasText: "Bus fare coins" })).toHaveCount(1)
+  await expect(panel.locator(".bc-line").filter({ hasText: "Quantity" })).toHaveCount(0)
+  expect(await request(page, "get", { id: saved.id })).toEqual(saved)
+})
+
+test("compact change review keeps search usable, steps through requirements and opens the current passage", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const saved = await revised(page)
+  const panel = desk(page).locator(".bc")
+  const rows = panel.locator(".bc-line")
+  await page.setViewportSize({ width: 340, height: 800 })
+  const search = panel.locator(".world-search")
+  await search.locator("label").click()
+  await expect(search.getByRole("textbox")).toBeFocused()
+  await page.keyboard.type("coins")
+  await expect(rows).toHaveCount(2)
+  await button(panel, "Show filters").click()
+  await expect(panel.getByRole("combobox", { name: "Owner", exact: true })).toBeVisible()
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await button(panel, "Hide filters").click()
+  await rows.first().getByRole("button").click()
+  await expect(panel.locator(".bc-detail")).toContainText("A Familiar Voice")
+  await button(panel, "Next entry").click()
+  await expect(panel.locator(".bc-uses")).toContainText("In place")
+  await button(panel, "Back").click()
+  await expect(rows.last().getByRole("button")).toHaveAttribute("aria-pressed", "true")
+  await rows.last().getByRole("button").click()
+  await button(panel, "Show passage").click()
+  const id = saved.breakdown!.find((row) => row.id === "fare-coins-dawn")!.anchor.blockId
+  const passage = page.locator("#b-" + id)
+  await expect(passage).toBeFocused()
+  expect(
+    await passage.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd)),
+  ).toBe("two coins")
+})

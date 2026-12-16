@@ -66,7 +66,7 @@ function color(category: string) {
   const key = norm(category)
   return Object.hasOwn(colors, key) ? colors[key] : colors.other
 }
-export function Category({ item }: { item: ProductionElement }) {
+export function Category({ item }: { item: Pick<ProductionElement, "category"> }) {
   const t = useT(),
     label = categoryLabel(item.category, t)
   return (
@@ -76,7 +76,7 @@ export function Category({ item }: { item: ProductionElement }) {
     </span>
   )
 }
-export function ElementStatus({ item }: { item: ProductionElement }) {
+export function ElementStatus({ item }: { item: Pick<ProductionElement, "status"> }) {
   const t = useT()
   const Glyph = { planned: CircleDashed, active: CircleDot, ready: CircleCheck }[item.status]
   return (

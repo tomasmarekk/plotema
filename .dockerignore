@@ -351,6 +351,7 @@
 !src/BeatLinks.tsx
 !src/Bookmarks.tsx
 !src/Branches.tsx
+!src/BreakdownChanges.tsx
 !src/BreakdownDesk.tsx
 !src/BreakdownEditor.tsx
 !src/BreakdownReports.tsx
@@ -584,6 +585,8 @@
 !src/branches.css
 !src/breakdown-editor.css
 !src/breakdown.css
+!src/breakdownChanges.css
+!src/breakdownDelta.ts
 !src/breakdownIndex.ts
 !src/breakdownModel.ts
 !src/captureTest.css
@@ -851,6 +854,7 @@
 !tests/atlasModel.test.mjs
 !tests/bookmarks.test.mjs
 !tests/breakdown.spec.ts
+!tests/breakdownDelta.test.mjs
 !tests/breakdownEditor.spec.ts
 !tests/breakdownIndex.test.mjs
 !tests/breakdownModel.test.mjs

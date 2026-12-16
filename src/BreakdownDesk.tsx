@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect, useContext } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
-import { BookOpen, ClipboardCheck, Download, List, Plus, RotateCw, Tags, X } from "lucide-react"
+import { BookOpen, ClipboardCheck, Download, GitCompare, List, Plus, RotateCw, Tags, X } from "lucide-react"
 import { call } from "./api"
 import { failure, Language, useT, useGridLabels } from "./i18n"
 import { Icon, Picker, Popup, SelectionMark } from "./ui"
@@ -12,6 +12,7 @@ import { Lookup } from "./KnowledgeEditor"
 import { ElementEditor, TagEditor } from "./BreakdownEditor"
 import { BreakdownSheet, TagRow, type Actions } from "./BreakdownSheet"
 import { BreakdownTable } from "./BreakdownTable"
+import { BreakdownChanges } from "./BreakdownChanges"
 import { BreakdownReport, Mentions } from "./BreakdownReports"
 import {
   categoryLabel,
@@ -35,7 +36,7 @@ import {
 } from "./breakdownIndex"
 import "./breakdown.css"
 
-type Mode = "elements" | "scene" | "review"
+type Mode = "elements" | "scene" | "review" | "changes"
 type Form =
   | { kind: "element"; item?: ProductionElement }
   | { kind: "tag"; anchor?: TagAnchor; item?: string; tag?: ProductionTag }
@@ -211,6 +212,7 @@ export default function BreakdownDesk({ project, go, change, initial, current, w
     ["elements", "bdShelf", List],
     ["scene", "bdScenes", BookOpen],
     ["review", "bdAttention", ClipboardCheck],
+    ["changes", "changes", GitCompare],
   ] as const
   const [target, pickScene] = useState(current)
 
@@ -236,28 +238,32 @@ export default function BreakdownDesk({ project, go, change, initial, current, w
           ))}
         </div>
         <span className="spacer" />
-        {waiting ? (
-          <Spinner size="sm" aria-label={t("bdCheck")} />
-        ) : (
-          <Icon label={t("bdRefresh")} run={() => refresh((n) => n + 1)}>
-            <RotateCw />
-          </Icon>
+        {mode !== "changes" && (
+          <>
+            {waiting ? (
+              <Spinner size="sm" aria-label={t("bdCheck")} />
+            ) : (
+              <Icon label={t("bdRefresh")} run={() => refresh((n) => n + 1)}>
+                <RotateCw />
+              </Icon>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={!toExport.length || waiting}
+              onPress={() => edit({ kind: "export", rows: toExport })}
+            >
+              <Download />
+              {mode === "elements" && marked.size ? grid("exportSelected") : t("bdReport")}
+            </Button>
+            <Button size="sm" isDisabled={index.byElement.size >= elementLimit} onPress={add}>
+              <Plus />
+              {t("beNewElement")}
+            </Button>
+          </>
         )}
-        <Button
-          size="sm"
-          variant="secondary"
-          isDisabled={!toExport.length || waiting}
-          onPress={() => edit({ kind: "export", rows: toExport })}
-        >
-          <Download />
-          {mode === "elements" && marked.size ? grid("exportSelected") : t("bdReport")}
-        </Button>
-        <Button size="sm" isDisabled={index.byElement.size >= elementLimit} onPress={add}>
-          <Plus />
-          {t("beNewElement")}
-        </Button>
       </header>
-      {mode !== "scene" && !!index.byElement.size && (
+      {mode !== "scene" && mode !== "changes" && !!index.byElement.size && (
         <div className="bd-filters">
           <Input
             value={query}
@@ -326,8 +332,10 @@ export default function BreakdownDesk({ project, go, change, initial, current, w
           </Icon>
         </div>
       )}
-      {full && <p className="bd-warn">{t("bdLimit")}</p>}
-      {error ? (
+      {full && mode !== "changes" && <p className="bd-warn">{t("bdLimit")}</p>}
+      {mode === "changes" ? (
+        <BreakdownChanges key={project.id + ":" + project.revision} actions={actions} />
+      ) : error ? (
         <p role="alert" className="bd-error">
           {failure(t, error)}
         </p>

@@ -76,6 +76,7 @@ import {
 } from "react"
 import { Button, Spinner, Tooltip } from "@heroui/react"
 import {
+  ClipboardList,
   PackageOpen,
   GitMerge,
   Upload,
@@ -134,6 +135,7 @@ import { AssetLibrary } from "./Assets"
 import { Windowed } from "./Windowed"
 const InsertScene = lazy(() => import("./InsertScene"))
 const Collections = lazy(() => import("./Collections"))
+const SceneAssignments = lazy(() => import("./SceneAssignments"))
 const WritingTargets = lazy(() => import("./TargetDesk"))
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
 const Localization = lazy(() => import("./LocalizationDesk"))
@@ -208,6 +210,8 @@ type Dialog =
   | "backupTitle"
   | "wlibOpen"
   | "wlTitle"
+  | "axTitle"
+  | { kind: "assignments"; ids: string[] }
   | "wgtTitle"
   | "swLayout"
   | { kind: "collections"; seed?: CollectionSeed }
@@ -725,6 +729,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "discard",
         "backupTitle",
         "wlTitle",
+        "axTitle",
         "wgtTitle",
       ].includes(key) &&
       protectRecording(() => {
@@ -781,8 +786,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "xrTitle":
         afterSave({ kind: "workbook" })
         break
+      case "axTitle":
       case "wgtTitle":
-        afterSave("wgtTitle")
+        afterSave(key)
         break
       case "wlTitle":
         if (page !== "dialogue") switchPage("dialogue")
@@ -965,7 +971,13 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     const target = incomingFocus.current
     if (!target || dialog) return
     incomingFocus.current = null
-    if (page === "script" && target.sceneId === scene.id) focusPassage(target, true)
+    if (page !== "script" || target.sceneId !== scene.id) return
+    if (target.kind !== "scene") return focusPassage(target, true)
+    // Keyboard navigation in a writing queue starts inside the manuscript.
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLTextAreaElement>(".manuscript .slug")?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
   }, [dialog, page, scene.id])
   function focusPassage(target: ReviewTarget, jump: boolean) {
     requestAnimationFrame(() => {
@@ -1629,6 +1641,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("wlibOpen", <LibraryBig />),
         item("wctTitle", <Waypoints />),
         item("wlTitle", <ChartNoAxesColumn />),
+        item("axTitle", <ClipboardList />),
         item("wgtTitle", <TargetIcon />),
         item("noteAdd", <MessageSquarePlus />),
         item("flags", <Flag />),
@@ -2042,6 +2055,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                       <SceneCards
                         {...{ project, scene, choose, go, change, flush }}
                         saved={state === "saved"}
+                        assign={(ids) => afterSave({ kind: "assignments", ids })}
                         guard={cardGuard}
                         apply={applyOrder}
                       />
@@ -2711,6 +2725,28 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           }
         >
           <ViewSetEditor settings={sets} close={close} page={page} />
+        </Suspense>
+      )}
+      {(dialog === "axTitle" || (typeof dialog === "object" && dialog.kind === "assignments")) && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <SceneAssignments
+            project={project}
+            current={scene.id}
+            seed={typeof dialog === "object" ? dialog.ids : undefined}
+            account={settings.user?.username}
+            close={close}
+            write={(ids, name) => {
+              incomingFocus.current = { kind: "scene", sceneId: ids[0], targetId: ids[0] }
+              if (width <= 990) review(false)
+              pathEditor.end()
+              readScenes(
+                ids.length > 1
+                  ? { name, ids: new Set(ids), settings: { mode: "list", ids }, context: false }
+                  : undefined,
+              )
+              go(ids[0])
+            }}
+          />
         </Suspense>
       )}
       {dialog === "wgtTitle" && (

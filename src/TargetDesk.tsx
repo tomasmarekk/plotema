@@ -32,7 +32,6 @@ import {
   catalog,
   compare,
   delta,
-  localDate,
   measures,
   progress,
   ranked,
@@ -44,7 +43,7 @@ import {
   type Snapshot,
   type Target,
 } from "./writingTargets"
-import { planRange, scopeChoices, TargetForm, units } from "./TargetForm"
+import { planRange, scopeChoices, TargetForm, units, useToday } from "./TargetForm"
 import "./writing-targets.css"
 
 const Compare = lazy(() => import("./WorkloadDesk").then((m) => ({ default: m.RevisionComparison })))
@@ -112,20 +111,6 @@ export default function WritingTargets(props: Props) {
     </Modal.Backdrop>
   )
 }
-function useToday() {
-  const [today, set] = useState(() => localDate(new Date()))
-  useEffect(() => {
-    const refresh = () => set(localDate(new Date()))
-    const clock = setInterval(refresh, 30000)
-    window.addEventListener("focus", refresh)
-    return () => {
-      clearInterval(clock)
-      window.removeEventListener("focus", refresh)
-    }
-  }, [])
-  return today
-}
-
 function Report({ project, book, targets, scene, initial, select, open, close }: Props & Bundle) {
   const t = useT(),
     lang = useContext(Language),

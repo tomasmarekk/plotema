@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react"
+import { useContext, useEffect, useMemo, useState } from "react"
 import { Button, Calendar, DateField, DatePicker, Input, Label, TextField } from "@heroui/react"
 import { parseDate } from "@internationalized/date"
 import { X } from "lucide-react"
@@ -8,7 +8,70 @@ import { uid } from "./model"
 import { Field, Picker, Popup, SelectionMark } from "./ui"
 import { Lookup } from "./KnowledgeEditor"
 import type { Book, Scope, Plan, Target, Measure } from "./writingTargets"
-import { measures, validPlan } from "./writingTargets"
+import { localDate, measures, validPlan } from "./writingTargets"
+
+export function useToday() {
+  const [today, set] = useState(() => localDate(new Date()))
+  useEffect(() => {
+    const refresh = () => set(localDate(new Date()))
+    const clock = setInterval(refresh, 30000)
+    window.addEventListener("focus", refresh)
+    return () => {
+      clearInterval(clock)
+      window.removeEventListener("focus", refresh)
+    }
+  }, [])
+  return today
+}
+
+export function WritingDeadline({ value, change }: { value: string; change: (s: string) => void }) {
+  const t = useT()
+  return (
+    <DatePicker
+      className="wt-date"
+      value={value ? parseDate(value) : null}
+      minValue={parseDate("1000-01-01")}
+      onChange={(date) => change(date?.toString() ?? "")}
+    >
+      <Label>{t("wgtDeadline")}</Label>
+      <DateField.Group>
+        <DateField.Input>{(segment) => <DateField.Segment segment={segment} />}</DateField.Input>
+        <DateField.Suffix>
+          {value && (
+            <Button
+              slot={null}
+              size="sm"
+              isIconOnly
+              variant="ghost"
+              aria-label={t("clear") + " · " + t("wgtDeadline")}
+              onPress={() => change("")}
+            >
+              <X />
+            </Button>
+          )}
+          <DatePicker.Trigger>
+            <DatePicker.TriggerIndicator />
+          </DatePicker.Trigger>
+        </DateField.Suffix>
+      </DateField.Group>
+      <DatePicker.Popover className="wt-calendar">
+        <Calendar aria-label={t("wgtDeadline")}>
+          <Calendar.Header>
+            <Calendar.NavButton slot="previous" />
+            <Calendar.Heading />
+            <Calendar.NavButton slot="next" />
+          </Calendar.Header>
+          <Calendar.Grid>
+            <Calendar.GridHeader>
+              {(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}
+            </Calendar.GridHeader>
+            <Calendar.GridBody>{(day) => <Calendar.Cell date={day} />}</Calendar.GridBody>
+          </Calendar.Grid>
+        </Calendar>
+      </DatePicker.Popover>
+    </DatePicker>
+  )
+}
 
 export const units = {
   words: "pcWords",
@@ -151,49 +214,7 @@ export function TargetForm({ id, book, targets, current, initial, close, saved }
           )}
         </small>
         <div className="wt-schedule">
-          <DatePicker
-            className="wt-date"
-            value={draft.deadline ? parseDate(draft.deadline) : null}
-            minValue={parseDate("1000-01-01")}
-            onChange={(date) => change({ deadline: date?.toString() ?? "" })}
-          >
-            <Label>{t("wgtDeadline")}</Label>
-            <DateField.Group>
-              <DateField.Input>{(segment) => <DateField.Segment segment={segment} />}</DateField.Input>
-              <DateField.Suffix>
-                {draft.deadline && (
-                  <Button
-                    slot={null}
-                    size="sm"
-                    isIconOnly
-                    variant="ghost"
-                    aria-label={t("clear") + " · " + t("wgtDeadline")}
-                    onPress={() => change({ deadline: "" })}
-                  >
-                    <X />
-                  </Button>
-                )}
-                <DatePicker.Trigger>
-                  <DatePicker.TriggerIndicator />
-                </DatePicker.Trigger>
-              </DateField.Suffix>
-            </DateField.Group>
-            <DatePicker.Popover className="wt-calendar">
-              <Calendar aria-label={t("wgtDeadline")}>
-                <Calendar.Header>
-                  <Calendar.NavButton slot="previous" />
-                  <Calendar.Heading />
-                  <Calendar.NavButton slot="next" />
-                </Calendar.Header>
-                <Calendar.Grid>
-                  <Calendar.GridHeader>
-                    {(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}
-                  </Calendar.GridHeader>
-                  <Calendar.GridBody>{(day) => <Calendar.Cell date={day} />}</Calendar.GridBody>
-                </Calendar.Grid>
-              </Calendar>
-            </DatePicker.Popover>
-          </DatePicker>
+          <WritingDeadline value={draft.deadline} change={(deadline) => change({ deadline })} />
           <div className="wt-days" role="group" aria-label={t("wgtDays")}>
             <span>{t("wgtDays")}</span>
             <div>

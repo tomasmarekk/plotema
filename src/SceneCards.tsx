@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Bookmark,
+  ClipboardList,
   Columns3,
   Download,
   FileText,
@@ -46,6 +47,7 @@ type Props = {
   choose: (id: string) => void
   go: (id: string) => void
   change: (v: Project, key?: string) => void
+  assign: (ids: string[]) => void
   apply: ApplyOrder
   guard: CardGuard
   flush: () => Promise<Project>
@@ -94,6 +96,9 @@ export function SceneCards(props: Props) {
     () => new Set([...value.marked].filter((id) => data.cards.has(id))),
     [value.marked, data],
   )
+  const assignable = project.scenes
+    .filter((s) => !s.omitted && (selection.size ? selection.has(s.id) : s.id === scene.id))
+    .map((s) => s.id)
   const view = { ...value, marked: selection, current: scene.id }
   const rows = useMemo(
     () => visibleCards(data, data.index, value.filters, selection),
@@ -273,6 +278,13 @@ export function SceneCards(props: Props) {
                 </Button>
               </>
             )}
+            <Icon
+              label={t("axTitle")}
+              disabled={busy || !assignable.length}
+              run={() => props.assign(assignable)}
+            >
+              <ClipboardList />
+            </Icon>
             <Button
               variant="secondary"
               size="sm"

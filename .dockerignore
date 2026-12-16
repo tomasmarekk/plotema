@@ -527,6 +527,7 @@
 !src/RuntimeStrings.tsx
 !src/RuntimeTest.tsx
 !src/SceneActivity.tsx
+!src/SceneAssignments.tsx
 !src/SceneCards.tsx
 !src/SceneTiming.tsx
 !src/ScreenplaySetup.tsx
@@ -621,6 +622,8 @@
 !src/assetIndex.ts
 !src/assetLinks.css
 !src/assets.css
+!src/assignments.css
+!src/assignments.ts
 !src/atlasModel.ts
 !src/backup.css
 !src/beat-links.css
@@ -916,6 +919,8 @@
 !tests/alternates.spec.ts
 !tests/arcTimeline.spec.ts
 !tests/assetIndex.test.mjs
+!tests/assignments.spec.ts
+!tests/assignments.test.mjs
 !tests/atlas.spec.ts
 !tests/atlasModel.test.mjs
 !tests/bookmarks.test.mjs

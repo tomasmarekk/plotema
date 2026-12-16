@@ -70,6 +70,7 @@ function index(project: Project) {
         translations: b.meta?.translations,
         direction:
           [
+            b.cueExtension,
             b.kind === "dialogue" && previous?.kind === "parenthetical" ? previous.text.trim() : "",
             b.meta?.direction,
           ]

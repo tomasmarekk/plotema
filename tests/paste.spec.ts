@@ -241,3 +241,23 @@ test("a narrow editor accepts FDX files, reports invalid UTF-8 and does not chan
   expect(saved.scenes[0].blocks[3]).toMatchObject({ text: "Watch the tide.", speaker: "eli" })
   expect(saved.titlePage).toEqual(p.titlePage)
 })
+
+test("inline voice cues keep the placement and stage direction distinct through preview and insertion", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page)
+  await editor(page).getByText("Keep voice cues beside speaker names", { exact: true }).click()
+  await check(page, "@Eli Ward (V.O.)\n(quietly)\nWait.\nListen.")
+  const rows = editor(page).locator(".ps-para")
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first()).toContainText("Eli Ward (V.O.)")
+  const saved = await insert(page, p)
+  expect(saved.characters).toEqual(p.characters)
+  expect(saved.scenes[0].blocks.slice(3, 6).map((b) => [b.kind, b.speaker, b.cueExtension, b.text])).toEqual([
+    ["parenthetical", "eli", undefined, "(quietly)"],
+    ["dialogue", "eli", "(V.O.)", "Wait."],
+    ["dialogue", "eli", "(V.O.)", "Listen."],
+  ])
+})

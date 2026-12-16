@@ -73,6 +73,7 @@ export function trackChanges(previous: Project, next: Project): Project {
         prior.text === b.text &&
         prior.kind === b.kind &&
         prior.speaker === b.speaker &&
+        prior.cueExtension === b.cueExtension &&
         (prior.meta?.direction ?? "") === (b.meta?.direction ?? "") &&
         (prior.meta?.listener ?? "") === (b.meta?.listener ?? "")
       if (prior.kind !== "dialogue" && b.kind !== "dialogue") {

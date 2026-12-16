@@ -12,6 +12,21 @@ export function speechCues(blocks: readonly Block[]) {
   return cues
 }
 
+// Match screenplay::cue_extensions. Leading directions belong to the words
+// that follow them, even when only the delivery changes between two cues.
+export function speechExtensions(blocks: readonly Block[], cues: (string | undefined)[]) {
+  const extensions = new Array<string | undefined>(blocks.length)
+  let start = 0
+  for (let i = 0; i < blocks.length; i++) {
+    if (i === 0 || cues[i] !== cues[i - 1]) start = i
+    if (blocks[i].kind === "dialogue") {
+      extensions.fill(blocks[i].cueExtension, start, i + 1)
+      start = i + 1
+    } else if (i && cues[i] === cues[i - 1]) extensions[i] = extensions[i - 1]
+  }
+  return extensions
+}
+
 // Intervals are half-open. left and right identify the two dialogue anchors,
 // which can be inside their columns when stage directions are present.
 export type DualPair = { start: number; mid: number; end: number; left: number; right: number }
@@ -19,6 +34,7 @@ type Speech = { start: number; last: number }
 
 export function dualLayout(blocks: readonly Block[]) {
   const cues = speechCues(blocks)
+  const extensions = speechExtensions(blocks, cues)
   const paired = new Array<DualPair | undefined>(blocks.length)
   const available = new Array<DualPair | undefined>(blocks.length)
   const pairs: DualPair[] = []
@@ -36,7 +52,7 @@ export function dualLayout(blocks: readonly Block[]) {
       last = -1,
       spoken = false,
       split = false
-    while (i < blocks.length && cues[i] === cue) {
+    while (i < blocks.length && cues[i] === cue && extensions[i] === extensions[start]) {
       const b = blocks[i]
       if (i > start && b.pageBreakBefore) split = true
       if (b.kind === "dialogue") {
@@ -50,7 +66,7 @@ export function dualLayout(blocks: readonly Block[]) {
       previous = undefined
       continue
     }
-    if (previous && !blocks[start].pageBreakBefore) {
+    if (previous && cues[previous.start] !== cue && !blocks[start].pageBreakBefore) {
       const { start: leftStart, last: left } = previous
       const pair = { start: leftStart, mid: start, end: i, left, right: first }
       if (blocks[first].dualWith === blocks[left].id) {
@@ -85,6 +101,19 @@ export function cueIndexAt(blocks: readonly Block[], pair: DualPair | undefined,
   if (index !== pair.start) return -1
   while (index < pair.left && blocks[index].kind !== "dialogue") index++
   return index
+}
+
+// A dual column has a single visible cue, even with several paragraphs.
+// Editing that cue must not detach either anchor or relabel the other column.
+export function withExtension(
+  blocks: Block[],
+  pair: DualPair | undefined,
+  index: number,
+  cueExtension?: string,
+) {
+  const from = pair ? (index < pair.mid ? pair.start : pair.mid) : index
+  const to = pair ? (index < pair.mid ? pair.mid : pair.end) : index + 1
+  return blocks.map((b, i) => (i >= from && i < to && b.kind === "dialogue" ? { ...b, cueExtension } : b))
 }
 
 export function pairChange(layout: DualLayout, index: number) {

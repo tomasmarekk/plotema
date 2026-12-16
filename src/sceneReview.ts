@@ -91,11 +91,11 @@ export function reading(project: Project, scene: Scene, t: Translate): Piece[] {
     rows.push({
       id: "b:" + b.id,
       text: b.text,
-      label: [t(b.kind), name, b.dualWith && "∥"].filter(Boolean).join(" · "),
+      label: [t(b.kind), name, b.cueExtension, b.dualWith && "∥"].filter(Boolean).join(" · "),
       position: i + 1,
       emphasis: b.emphasis,
       reference: [b.speaker, b.dualWith].filter(Boolean).join(" · "),
-      signature: JSON.stringify([b.kind, b.speaker, b.dualWith, b.emphasis ?? []]),
+      signature: JSON.stringify([b.kind, b.speaker, b.cueExtension, b.dualWith, b.emphasis ?? []]),
     })
   })
   if (!scene.choices.length) return rows

@@ -164,6 +164,7 @@ const fields: Record<string, Key> = {
   tone: "relTone",
   omitted: "spOmitted",
   pageBreakBefore: "spBreak",
+  cueExtension: "ceLabel",
   dualWith: "dualTitle",
   timing: "timing",
   calendarOrigin: "calendarOrigin",

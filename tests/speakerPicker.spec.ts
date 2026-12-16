@@ -173,3 +173,56 @@ test("large casts remain searchable, and creating a character starts from the ty
   await expect(button(page, "Choose speaker 1")).toHaveText("Kim")
   await expect(line(page, 1)).toBeFocused()
 })
+
+test("voice placement keeps the actor, restores focus and reopens approved work until undo", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = dialogue()
+  await enter(page, project)
+  const reply = line(page, 2)
+  const cue = button(page, "Choose speaker 2")
+  const saved = async () => (await request(page, "get", { id: project.id })).scenes[0].blocks[1]
+  await reply.focus()
+  await reply.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 7, "backward"))
+  await reply.press("F2")
+  const menu = picker(page).locator(".speaker-delivery .select__trigger")
+  await menu.click()
+  await page.getByRole("option", { name: /Voice-over/ }).click()
+  await expect(reply).toBeFocused()
+  await expect(cue).toHaveText("Milena (V.O.)")
+  expect(await reply.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([
+    2, 7,
+  ])
+  await reply.press("Control+s")
+  await expect.poll(saved).toMatchObject({
+    ...project.scenes[0].blocks[1],
+    cueExtension: "(V.O.)",
+    meta: {
+      status: "review",
+      voice: "pickup",
+      translations: { fr: { text: "Pas encore.", status: "review" } },
+    },
+  })
+  await reply.press("Control+z")
+  await expect(cue).toHaveText("Milena")
+  await page.keyboard.press("Control+s")
+  await expect.poll(saved).toEqual(project.scenes[0].blocks[1])
+  await cue.click()
+  await menu.click()
+  await page.getByRole("option", { name: /Off screen/ }).click()
+  await expect(cue).toHaveText("Milena (O.S.)")
+  await reply.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(9, 9))
+  await reply.press("Enter")
+  await expect(button(page, "Choose speaker 3")).toHaveText("Milena (O.S.)")
+  await line(page, 3).press("Control+3")
+  await page.keyboard.press("Control+s")
+  await expect
+    .poll(async () => (await request(page, "get", { id: project.id })).scenes[0].blocks[2]?.kind)
+    .toBe("parenthetical")
+  await cue.click()
+  await menu.click()
+  await page.getByRole("option", { name: "No extension" }).click()
+  await expect(cue).toHaveText("Milena")
+})

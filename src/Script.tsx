@@ -10,7 +10,7 @@ import { SceneSplit } from "./SplitDialog"
 import { useScriptEmphasis, EmphasisTools } from "./ScriptEmphasis"
 import { clip } from "./emphasis"
 import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
-import { cueIndexAt, pairChange } from "./dualDialogue"
+import { cueIndexAt, pairChange, withExtension } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
 import { useContext, useLayoutEffect, useRef } from "react"
@@ -335,6 +335,7 @@ export function Script({
   function changeKind(b: Block, kind: Kind) {
     patch(b.id, {
       kind,
+      cueExtension: kind === "dialogue" ? b.cueExtension : undefined,
       speaker: kind === "dialogue" ? b.speaker || speakerAfter(scene, blocks.indexOf(b) - 1, cast) : "",
     })
     focus(b.id)
@@ -342,6 +343,7 @@ export function Script({
   function insert(at: number, kind: Kind, left?: string, right = "") {
     const speaker = right ? blocks[at].speaker : kind === "dialogue" ? speakerAfter(scene, at, cast) : ""
     const b = makeBlock(kind, right, speaker)
+    if (right && kind === "dialogue" && blocks[at].cueExtension) b.cueExtension = blocks[at].cueExtension
     const next = blocks.slice()
     if (left !== undefined) {
       const from = next[at]
@@ -610,7 +612,7 @@ export function Script({
                 b={b}
                 i={i}
                 cue={cue >= 0}
-                name={speaker?.name}
+                name={speaker && [speaker.name, blocks[cue].cueExtension].filter(Boolean).join(" ")}
                 color={speaker?.color}
               />
             )
@@ -738,6 +740,9 @@ export function Script({
                     }}
                   >
                     {speaker?.name ?? t("speaker")}
+                    {blocks[cue].cueExtension && (
+                      <span className="voice-extension"> {blocks[cue].cueExtension}</span>
+                    )}
                   </span>
                   <ChevronDown size={13} />
                 </Button>
@@ -794,6 +799,14 @@ export function Script({
             cast={cast}
             anchor={picker.anchor}
             cancel={restoreCue}
+            paired={!!dual.layout.paired[cueIndex]}
+            extend={(value) => {
+              if (value !== blocks[cueIndex].cueExtension) {
+                dual.remember(picker.blockId)
+                update({ blocks: withExtension(blocks, dual.layout.paired[cueIndex], cueIndex, value) })
+              }
+              restoreCue()
+            }}
             choose={(speaker) => {
               if (speaker !== blocks[cueIndex].speaker) patch(picker.blockId, { speaker })
               restoreCue()

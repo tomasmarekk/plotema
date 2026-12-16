@@ -1,6 +1,6 @@
 import type { Block, Project, Scene } from "./model"
 import type { GroupEntry } from "./outline"
-import { dualLayout, speechCues } from "./dualDialogue.ts"
+import { dualLayout, speechCues, speechExtensions } from "./dualDialogue.ts"
 
 export type CustomRange = { kind: "range"; from: string; to: string }
 export type ReadingSelection = { kind: "all" } | { kind: "group"; id: string } | CustomRange
@@ -65,7 +65,7 @@ export function readingCopy(project: Project, order: readonly Scene[], visits = 
   function copyBlocks(blocks: Block[], visit: number) {
     const prefix = "b" + visit + "-"
     const { paired } = dualLayout(blocks)
-    return blocks.map(({ kind, speaker, text, emphasis, pageBreakBefore }, j) => {
+    return blocks.map(({ kind, speaker, text, emphasis, pageBreakBefore, cueExtension }, j) => {
       if (speaker) speakers.add(speaker)
       const pair = paired[j]
       return {
@@ -73,6 +73,7 @@ export function readingCopy(project: Project, order: readonly Scene[], visits = 
         kind,
         speaker,
         text,
+        ...(cueExtension ? { cueExtension } : {}),
         ...(emphasis?.length ? { emphasis } : {}),
         ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
         ...(pair?.right === j ? { dualWith: prefix + pair.left } : {}),
@@ -117,13 +118,14 @@ export function readingCopy(project: Project, order: readonly Scene[], visits = 
 export function readingBlocks(blocks: readonly Block[]) {
   let speaker: string | undefined
   const cues = speechCues(blocks)
+  const extensions = speechExtensions(blocks, cues)
   return blocks.map((block, i) => {
     const { kind, text } = block
     if (block.pageBreakBefore) speaker = undefined
     const parenthesis = kind === "parenthetical"
     const current = cues[i]
-    const cue = current && current !== speaker ? current : undefined
-    const continued = current !== undefined && current === speaker
+    const continued = current !== undefined && current === speaker && extensions[i] === extensions[i - 1]
+    const cue = current && !continued ? current : undefined
     speaker = current
     const body = parenthesis && !(text.startsWith("(") && text.endsWith(")")) ? "(" + text + ")" : text
     const emphasis =
@@ -134,6 +136,7 @@ export function readingBlocks(blocks: readonly Block[]) {
       id: block.id,
       kind,
       cue,
+      ...(cue && extensions[i] ? { cueExtension: extensions[i] } : {}),
       continued,
       body,
       pageBreakBefore: block.pageBreakBefore,

@@ -102,6 +102,44 @@
 .speaker-panel .speaker-new small {
   flex: 1;
 }
+.speaker-delivery {
+  flex: none;
+  padding: 8px 12px;
+  border-top: var(--hair);
+}
+.speaker-delivery .select {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 8px;
+}
+.speaker-delivery .select__trigger {
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+}
+.speaker-delivery .label,
+.speaker-delivery .select__value {
+  font-size: 12px;
+  line-height: 1.35;
+}
+.speaker-delivery > small {
+  margin-top: 4px;
+}
+.speaker-placements {
+  min-width: min(265px, 100vw - 28px);
+  max-width: min(340px, 100vw - 28px);
+  overflow-wrap: anywhere;
+}
+.speaker-placements small {
+  margin-left: auto;
+  font: 11px var(--font-mono);
+  color: var(--muted);
+}
+.speaker .voice-extension {
+  color: var(--muted);
+  font-weight: 500;
+}
 .speaker-panel .speaker-hint {
   flex: none;
   border-top: var(--hair);

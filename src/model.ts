@@ -262,6 +262,7 @@ export interface Emphasis {
 }
 export interface Block {
   emphasis?: Emphasis[]
+  cueExtension?: string
   dualWith?: string
   timing?: Timing
   pageBreakBefore?: boolean

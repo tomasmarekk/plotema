@@ -597,7 +597,7 @@ function ReviewDesk({
               {!blocks.length && <small>{t("emptyScene")}</small>}
               {readingRows(
                 scene.blocks,
-                blocks.map(({ id, kind, cue, continued, body }, i) => {
+                blocks.map(({ id, kind, cue, cueExtension, continued, body }, i) => {
                   const active = current?.kind === "block" && current.targetId === id
                   const { start, end } = active ? current : {}
                   const { text: raw, emphasis } = scene.blocks[i]
@@ -611,7 +611,7 @@ function ReviewDesk({
                       data-active={active}
                       className={"reviewer-line " + kind + (continued ? " continued" : "")}
                     >
-                      {cue && <b>{cast.get(cue)}</b>}
+                      {cue && <b>{[cast.get(cue), cueExtension].filter(Boolean).join(" ")}</b>}
                       <p className={body === raw ? "" : "reviewer-parentheses"} data-review-text={id}>
                         {start != null && end != null ? (
                           <>

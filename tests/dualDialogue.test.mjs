@@ -1,6 +1,14 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cueIndexAt, dualLayout, nextPair, pairChange, rowBounds, speechCues } from "../src/dualDialogue.ts"
+import {
+  cueIndexAt,
+  dualLayout,
+  nextPair,
+  pairChange,
+  rowBounds,
+  speechCues,
+  withExtension,
+} from "../src/dualDialogue.ts"
 import { readingBlocks, readingCopy } from "../src/reading.ts"
 import { inspectLine } from "../src/lineChanges.ts"
 import { projectChanges } from "../src/projectChanges.ts"
@@ -113,4 +121,32 @@ test("history shows the identity of the other speaker on either side", () => {
     assert.equal(changes[0].after, name)
   }
   assert.match(JSON.stringify(projectChanges(before, project, t)), /dualTitle/)
+})
+
+test("changing voice placement keeps both columns intact and prints a new cue after a switch", () => {
+  const changed = withExtension(blocks, dualLayout(blocks).paired[5], 5, "(O.S.)")
+  for (let i = 0; i < 5; i++) assert.equal(changed[i], blocks[i])
+  assert.equal(changed[5].cueExtension, "(O.S.)")
+  assert.equal(changed[6].cueExtension, "(O.S.)")
+  assert.deepEqual(dualLayout(changed).pairs, dualLayout(blocks).pairs)
+  assert.equal(readingBlocks(changed)[3].cueExtension, "(O.S.)")
+  const printed = readingCopy(project, [{ ...scene, blocks: changed }])
+  assert.equal(printed.scenes[0].blocks[6].cueExtension, "(O.S.)")
+  const rows = [
+    left,
+    aside("b"),
+    { ...say("three", "casey", "one"), cueExtension: "(V.O.)" },
+    say("end", "casey"),
+  ]
+  assert.deepEqual(dualLayout(rows).pairs, [])
+  assert.equal(dualLayout(rows).available[0], undefined)
+  const view = readingBlocks(rows)
+  assert.deepEqual(
+    view.map((b) => b.cue),
+    ["casey", "casey", undefined, "casey"],
+  )
+  assert.deepEqual(
+    view.map((b) => b.cueExtension),
+    [undefined, "(V.O.)", undefined, undefined],
+  )
 })

@@ -193,6 +193,7 @@ export function compareSides(old: Project, current: Project, plan: SidesPlan) {
           p.text !== q.text ||
           p.kind !== q.kind ||
           p.speaker !== q.speaker ||
+          p.cueExtension !== q.cueExtension ||
           !!p.pageBreakBefore !== !!q.pageBreakBefore ||
           p.dualWith !== q.dualWith ||
           !sameEmphasis(p.emphasis, q.emphasis) ||

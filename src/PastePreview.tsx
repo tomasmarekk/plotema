@@ -44,9 +44,11 @@ function previewRows(
     for (const [block, line] of scene.blocks.entries()) {
       const src = line.cue == null ? undefined : cues.get(line.cue)
       const next = scene.blocks[block + 1]
-      const speaker =
-        resolve(line) ??
-        (line.kind === "parenthetical" && next?.kind === "dialogue" ? resolve(next) : undefined)
+      const following = line.kind === "parenthetical" && next?.kind === "dialogue" ? next : undefined
+      const name = resolve(line) ?? (following && resolve(following))
+      const extension =
+        line.cueExtension ?? (following && resolve(following) === name ? following.cueExtension : undefined)
+      const speaker = name && extension ? name + " " + extension : name
       if (!showAll && !fold([line.text, src?.name, speaker].join(" ")).includes(key)) continue
       lines.push({ scene, index, paragraph: { line, block, speaker } })
     }

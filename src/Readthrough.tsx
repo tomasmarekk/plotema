@@ -134,18 +134,20 @@ const Chapter = memo(function Chapter({
   const display = scene.omitted ? "OMITTED" : scene.title
   const label = visits ? number(index) : sceneLabel(scene, index)
   const blocks = scene.omitted ? [] : scene.blocks
-  const rows = readingBlocks(blocks).map(({ id, kind, cue, continued, body, emphasis, pageBreakBefore }) => (
-    <div
-      key={id}
-      data-break={pageBreakBefore}
-      className={"read-block " + kind + (continued ? " continued" : "")}
-    >
-      {cue && <b>{cast.get(cue)}</b>}
-      <p>
-        <Emphasized text={body} emphasis={emphasis} />
-      </p>
-    </div>
-  ))
+  const rows = readingBlocks(blocks).map(
+    ({ id, kind, cue, cueExtension, continued, body, emphasis, pageBreakBefore }) => (
+      <div
+        key={id}
+        data-break={pageBreakBefore}
+        className={"read-block " + kind + (continued ? " continued" : "")}
+      >
+        {cue && <b>{[cast.get(cue), cueExtension].filter(Boolean).join(" ")}</b>}
+        <p>
+          <Emphasized text={body} emphasis={emphasis} />
+        </p>
+      </div>
+    ),
+  )
   return (
     <section className="read-chapter" aria-label={display} data-break={scene.pageBreakBefore}>
       <div className="read-reference">

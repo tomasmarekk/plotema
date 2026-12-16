@@ -23,6 +23,7 @@ export type Paragraph = {
   characterId?: string | null
   pageBreakBefore?: boolean
   dualDialogue?: boolean
+  cueExtension?: string
 }
 export type Correction = {
   scene: number
@@ -42,6 +43,7 @@ export type PasteRequest = {
   cast?: ({ cue: number } & Assignment)[]
   edits?: Correction[]
   stripNumbers?: boolean
+  keepCueExtensions?: boolean
 }
 export type PasteInsert = PasteRequest & Required<Pick<PasteRequest, "mode" | "cast">>
 export type IncomingScene = {
@@ -156,7 +158,10 @@ export function prepare(preview: PastePreview, request: PasteRequest, previous?:
   const kept = request.cast?.filter((c) => !active.has(c.cue)) ?? []
   // Rust reparses the original source for every correction. A second edit
   // must start from those spans, even if the first edit removed all styling.
-  const sameSource = previous?.request.text === request.text && previous.request.format === request.format
+  const sameSource =
+    previous?.request.text === request.text &&
+    previous.request.format === request.format &&
+    !!previous.request.keepCueExtensions === !!request.keepCueExtensions
   return {
     preview,
     original: sameSource && request.edits?.length ? previous.original : preview.scenes,

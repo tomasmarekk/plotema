@@ -30,6 +30,7 @@ function contextOf(s: Segment): string | undefined {
   return JSON.stringify([
     entry.kind,
     entry.speaker,
+    entry.cueExtension,
     entry.meta?.listener ?? "",
     entry.kind === "dialogue" && previous?.kind === "parenthetical" ? trimCue(previous.text) : "",
     entry.meta?.direction ?? "",

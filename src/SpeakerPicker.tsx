@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Header, Input, Menu, Popover, TextField } from "@heroui/react"
+import { Header, Input, Label, ListBox, Menu, Popover, Select, TextField } from "@heroui/react"
 import { ArrowUpRight, Check, ChevronDown, Plus, Search } from "lucide-react"
 import type { Character, Scene } from "./model"
 import { useT } from "./i18n"
@@ -13,6 +13,8 @@ interface Props {
   anchor: HTMLElement
   cancel: () => void
   choose: (speaker: string) => void
+  paired: boolean
+  extend: (value?: string) => void
   create: (initialName: string) => void
   profile: (person: Character) => void
 }
@@ -20,7 +22,18 @@ interface Props {
 const pageSize = 32
 const sections: SpeakerGroup[] = ["spkRecent", "sceneCast", "spkOther"]
 
-export function SpeakerPicker({ scene, index, cast, anchor, cancel, choose, create, profile }: Props) {
+export function SpeakerPicker({
+  scene,
+  index,
+  cast,
+  anchor,
+  cancel,
+  choose,
+  paired,
+  extend,
+  create,
+  profile,
+}: Props) {
   const t = useT()
   const triggerRef = useMemo(() => ({ current: anchor }), [anchor])
   const input = useRef<HTMLInputElement>(null)
@@ -29,6 +42,19 @@ export function SpeakerPicker({ scene, index, cast, anchor, cancel, choose, crea
   const [limit, more] = useState(pageSize)
   const [cursor, move] = useState(0)
   const current = cast.get(scene.blocks[index].speaker)
+  const extension = scene.blocks[index].cueExtension
+  const placements = new Map([
+    ["none", t("ceNone")],
+    ["(V.O.)", t("ceVO")],
+    ["(O.S.)", t("ceOS")],
+    ["(O.C.)", t("ceOC")],
+    ["(ON PHONE)", t("cePhone")],
+    ["(ON RADIO)", t("ceRadio")],
+    ["(FILTERED)", t("ceFiltered")],
+    ["(PRE-LAP)", t("cePre")],
+  ])
+  // Keep the notation of an imported cue, including multiple extensions.
+  if (extension && !placements.has(extension)) placements.set(extension, extension)
   const roster = useMemo(() => speakerRoster(scene, index, cast), [scene, index, cast])
   const results = useMemo(() => matchSpeakers(roster, query), [roster, query])
   const rows = results.slice(0, limit)
@@ -114,7 +140,7 @@ export function SpeakerPicker({ scene, index, cast, anchor, cancel, choose, crea
           onKeyDownCapture={(e) => {
             if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
               e.stopPropagation()
-            } else if (e.key === "Escape") {
+            } else if (e.key === "Escape" && e.currentTarget.contains(e.target as Node)) {
               e.preventDefault()
               e.stopPropagation()
               cancel()
@@ -183,6 +209,37 @@ export function SpeakerPicker({ scene, index, cast, anchor, cancel, choose, crea
               )}
             </Menu>
           </div>
+          {(current || extension) && (
+            <div className="speaker-delivery">
+              <Select
+                fullWidth
+                value={extension ?? "none"}
+                onChange={(id) => {
+                  if (id !== null) extend(id === "none" ? undefined : String(id))
+                }}
+              >
+                <Label>{t("ceLabel")}</Label>
+                <Select.Trigger>
+                  <Select.Value className="ellipsis" />
+                  <Select.Indicator>
+                    <ChevronDown size={14} />
+                  </Select.Indicator>
+                </Select.Trigger>
+                <Select.Popover className="speaker-placements">
+                  <ListBox>
+                    {Array.from(placements, ([id, label]) => (
+                      <ListBox.Item key={id} id={id} textValue={label}>
+                        <span>{label}</span>
+                        {id !== "none" && id !== label && <small>{id}</small>}
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    ))}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+              {paired && <small>{t("cePaired")}</small>}
+            </div>
+          )}
           <small className="speaker-hint">{t("spkHint")}</small>
           <span className="speaker-announcement" role="status">
             {announce}

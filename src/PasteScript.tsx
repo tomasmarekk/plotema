@@ -3,7 +3,7 @@ import { Button, Input, Modal, Spinner, TextArea, TextField } from "@heroui/reac
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, FolderOpen, Undo2, X } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import { Icon, Picker, Popup } from "./ui"
+import { Icon, Picker, Popup, SelectionMark } from "./ui"
 import { number, type Project } from "./model"
 import { Emphasized } from "./Emphasized"
 import { useLargePaste } from "./useLargePaste"
@@ -46,6 +46,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
   const scene = project.scenes.find((s) => s.id === sceneId)
   const index = scene?.blocks.findIndex((b) => b.id === blockId) ?? -1
   const [source, set] = useState<Source>({ text: "", format: "auto" })
+  const [keepCueExtensions, keep] = useState(false)
   const [previous, backup] = useState<Source>()
   const [data, show] = useState<Checked>()
   const [reading, review] = useState(false)
@@ -69,7 +70,11 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
     [source, bytes],
   )
   const valid = !!source.text.trim() && bytes <= sourceLimit
-  const fresh = data && data.request.text === source.text && data.request.format === format
+  const fresh =
+    data &&
+    data.request.text === source.text &&
+    data.request.format === format &&
+    !!data.request.keepCueExtensions === keepCueExtensions
   const overlay = !!leave || !!match || !!target
   const dirty = !!source.text || !!data
   const plan = data && fresh ? insertion(data, revision) : undefined
@@ -131,6 +136,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
       sceneId,
       text: source.text,
       format,
+      keepCueExtensions,
       position: index < 0 ? "append" : "after",
       blockId: index < 0 ? undefined : blockId,
     }
@@ -300,6 +306,16 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
                   <p>
                     {format === "fdx" ? t("psCheckHint") : t(format === "plain" ? "psLines" : "psFountain")}
                   </p>
+                </div>
+                <div className="ps-cue-option">
+                  <SelectionMark
+                    caption
+                    label={t("cePaste")}
+                    checked={keepCueExtensions}
+                    set={(v) => {
+                      if (!busy) keep(v)
+                    }}
+                  />
                 </div>
                 <div className="ps-context">
                   <small>{t("psDestination")}</small>

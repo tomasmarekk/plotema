@@ -24200,6 +24200,127 @@
       "ja": "登場人物をさらに表示",
       "ko": "등장인물 더 보기"
     },
+    "ceLabel": {
+      "en": "Voice placement",
+      "cs": "Umístění hlasu",
+      "de": "Stimmquelle",
+      "es": "Procedencia de la voz",
+      "fr": "Source de la voix",
+      "pt-BR": "Origem da voz",
+      "zh-CN": "声音来源",
+      "ja": "声の位置",
+      "ko": "음성 위치"
+    },
+    "ceNone": {
+      "en": "No extension",
+      "cs": "Bez označení",
+      "de": "Kein Zusatz",
+      "es": "Sin extensión",
+      "fr": "Sans indication",
+      "pt-BR": "Sem indicação",
+      "zh-CN": "无标注",
+      "ja": "指定なし",
+      "ko": "표시 없음"
+    },
+    "ceVO": {
+      "en": "Voice-over",
+      "cs": "Komentář mimo obraz",
+      "de": "Voice-over",
+      "es": "Voz en off",
+      "fr": "Voix off",
+      "pt-BR": "Narração em off",
+      "zh-CN": "画外旁白",
+      "ja": "ナレーション",
+      "ko": "보이스오버"
+    },
+    "ceOS": {
+      "en": "Off screen",
+      "cs": "Mimo obraz",
+      "de": "Im Off",
+      "es": "Fuera de campo",
+      "fr": "Hors champ",
+      "pt-BR": "Fora de quadro",
+      "zh-CN": "画外音",
+      "ja": "画面外",
+      "ko": "화면 밖"
+    },
+    "ceOC": {
+      "en": "Off camera",
+      "cs": "Mimo záběr kamery",
+      "de": "Außerhalb des Bildes",
+      "es": "Fuera de cámara",
+      "fr": "Hors caméra",
+      "pt-BR": "Fora de câmera",
+      "zh-CN": "镜头外",
+      "ja": "カメラ外",
+      "ko": "카메라 밖"
+    },
+    "cePhone": {
+      "en": "On the phone",
+      "cs": "Po telefonu",
+      "de": "Am Telefon",
+      "es": "Por teléfono",
+      "fr": "Au téléphone",
+      "pt-BR": "Ao telefone",
+      "zh-CN": "电话中",
+      "ja": "電話越し",
+      "ko": "전화"
+    },
+    "ceRadio": {
+      "en": "On the radio",
+      "cs": "Z vysílačky",
+      "de": "Über Funk",
+      "es": "Por radio",
+      "fr": "À la radio",
+      "pt-BR": "Pelo rádio",
+      "zh-CN": "无线电",
+      "ja": "無線越し",
+      "ko": "무전"
+    },
+    "ceFiltered": {
+      "en": "Filtered",
+      "cs": "Upravený hlas",
+      "de": "Gefiltert",
+      "es": "Voz filtrada",
+      "fr": "Voix filtrée",
+      "pt-BR": "Voz filtrada",
+      "zh-CN": "滤波处理",
+      "ja": "加工音声",
+      "ko": "필터 적용"
+    },
+    "cePre": {
+      "en": "Before the cut",
+      "cs": "Před střihem",
+      "de": "Vor dem Schnitt",
+      "es": "Antes del corte",
+      "fr": "Avant la coupe",
+      "pt-BR": "Antes do corte",
+      "zh-CN": "声音先入",
+      "ja": "音声先行",
+      "ko": "화면 전환 전"
+    },
+    "cePaste": {
+      "en": "Keep voice cues beside speaker names",
+      "cs": "Ponechat označení hlasu u jmen postav",
+      "de": "Stimmangaben neben den Namen belassen",
+      "es": "Mantener las indicaciones de voz junto a los nombres",
+      "fr": "Garder les indications de voix à côté des noms",
+      "pt-BR": "Manter as indicações de voz junto aos nomes",
+      "zh-CN": "在角色名旁保留声音标注",
+      "ja": "声の指定を話者名の横に残す",
+      "ko": "화자 이름 옆에 음성 표시 유지"
+    },
+    "cePaired": {
+      "en": "Applies to this entire column",
+      "cs": "Platí pro celý tento sloupec",
+      "de": "Gilt für die ganze Spalte",
+      "es": "Se aplica a toda esta columna",
+      "fr": "S’applique à toute cette colonne",
+      "pt-BR": "Aplica-se a toda esta coluna",
+      "zh-CN": "应用于当前整列",
+      "ja": "この列全体に適用",
+      "ko": "이 열 전체에 적용"
+    },
     "spkQuick": {
       "en": "Change speaker",
       "cs": "Změnit mluvící postavu",

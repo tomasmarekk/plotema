@@ -76,6 +76,7 @@ function lineFields(project: Project, id: string, t: Translate) {
       put("type", t(kind))
       if (text) values.set("text-", { label: "text", value: text, emphasis: scene.blocks[i].emphasis })
       put("speakerLabel", cast(speaker), speaker)
+      put("ceLabel", scene.blocks[i].cueExtension)
       put("listener", cast(meta?.listener), meta?.listener)
       put("direction", meta?.direction)
       if (kind === "dialogue" && scene.blocks[i - 1]?.kind === "parenthetical")

@@ -1,6 +1,6 @@
 //! Merge leaves independently. Arrays with stable identities receive the
 //! same treatment as top-level collections. Anonymous sequences stay atomic.
-mod payoffs;
+pub(super) mod payoffs;
 mod turns;
 
 use super::{Context, Result, Side, Sides, Value, order};

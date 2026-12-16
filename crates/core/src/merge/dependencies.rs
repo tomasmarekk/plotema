@@ -16,6 +16,7 @@ type Picks = BTreeMap<String, usize>;
 pub(super) struct Rules {
     fields: BTreeMap<Key, BTreeMap<&'static str, usize>>,
     members: BTreeMap<Key, BTreeMap<&'static str, Picks>>,
+    payoffs: BTreeMap<Key, Picks>,
     pub incompatible: bool,
 }
 
@@ -215,7 +216,8 @@ impl Rules {
     ) -> Result<Option<Value>> {
         let picks = self.fields.get(key);
         let members = self.members.get(key);
-        if picks.is_none() && members.is_none() {
+        let payoffs = self.payoffs.get(key);
+        if picks.is_none() && members.is_none() && payoffs.is_none() {
             return fields::entity(ctx, path, sides, moved);
         };
         // If a related row exists on only one side, membership itself is
@@ -232,6 +234,24 @@ impl Rules {
         }
         for (field, entries) in members.into_iter().flatten() {
             assign_members(&mut values, field, entries);
+        }
+        if let Some(payoffs) = payoffs {
+            let donors = sides.map(|side| {
+                side.and_then(|s| s["beats"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .map(|b| (b["id"].as_str().unwrap(), b))
+                    .collect::<HashMap<_, _>>()
+            });
+            for row in values.iter_mut().flatten() {
+                for beat in row["beats"].as_array_mut().into_iter().flatten() {
+                    let id = beat["id"].as_str().unwrap();
+                    if let Some(&i) = payoffs.get(id) {
+                        let source = donors[i].get(id).copied().unwrap_or(&Value::Null);
+                        assign(beat, source, "payoff");
+                    }
+                }
+            }
         }
         fields::entity(ctx, path, values.each_ref().map(Option::as_ref), moved)
     }
@@ -594,8 +614,80 @@ fn changed_fields(before: &Value, after: &Value) -> BTreeSet<String> {
         .collect()
 }
 
+// A per-story merge cannot see a cycle closed by a different storyline.
+// Use the same graph analysis before shortcuts for unchanged or deleted rows.
+fn cross_story(ctx: &mut Context, docs: &[Doc; 3], rules: &mut Rules) -> Result<()> {
+    let stories = docs
+        .each_ref()
+        .map(|doc| doc.rows.iter().filter(|(k, _)| k.area == "storylines"));
+    if !stories.iter().any(|rows| {
+        rows.clone().any(|(_, row)| {
+            row["beats"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|beat| beat["payoff"]["origins"].is_object())
+        })
+    }) {
+        return Ok(());
+    }
+
+    // Doc rows are sorted by storyline ID, so rearranging storylines
+    // cannot count as moving a beat inside a storyline.
+    let beats = stories.map(|rows| {
+        rows.flat_map(|(key, row)| {
+            row["beats"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(move |b| (key, b))
+        })
+        .collect::<Vec<_>>()
+    });
+    let ids = beats.each_ref().map(|list| {
+        list.iter()
+            .map(|(_, b)| b["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    });
+    let mut owners = BTreeMap::new();
+    let maps = std::array::from_fn(|i| {
+        ids[i]
+            .iter()
+            .zip(&beats[i])
+            .map(|(id, &(key, b))| {
+                owners.insert(id.as_str(), key);
+                (id, b)
+            })
+            .collect::<HashMap<_, _>>()
+    });
+    let moved = order::moved(&ids[0], &ids[1])
+        .into_iter()
+        .chain(order::moved(&ids[0], &ids[2]))
+        .collect();
+    let order = owners.keys().map(|id| id.to_string()).collect::<Vec<_>>();
+    let mut path = vec!["storylines".to_owned()];
+    let choices = fields::payoffs::resolve(ctx, &mut path, &maps, &order, &moved)?;
+    for (id, donor) in choices {
+        let key = owners[id.as_str()];
+        if docs[0].rows.contains_key(key) && docs[1..].iter().any(|d| !d.rows.contains_key(key)) {
+            rules.choose(key, "", donor);
+            continue;
+        }
+        if maps[0].contains_key(&id) && maps[1..].iter().any(|m| !m.contains_key(&id)) {
+            rules.reference(&(key.clone(), "beats", id.clone()), donor);
+        }
+        rules
+            .payoffs
+            .entry(key.clone())
+            .or_default()
+            .insert(id, donor);
+    }
+    Ok(())
+}
+
 pub(super) fn plan(ctx: &mut Context, docs: &[Doc; 3], moved: &HashSet<Key>) -> Result<Rules> {
     let mut rules = Rules::default();
+    cross_story(ctx, docs, &mut rules)?;
     production::plan(ctx, docs, moved, &mut rules)?;
     publication::plan(ctx, docs, &mut rules)?;
     let mut watch = BTreeSet::new();

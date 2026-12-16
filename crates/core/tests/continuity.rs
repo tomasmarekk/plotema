@@ -189,9 +189,18 @@ fn merge(
     reverse: bool,
     resolution: Option<&str>,
 ) -> (Value, Value) {
+    merge_from(sample(), left, right, reverse, resolution)
+}
+
+fn merge_from(
+    mut original: Value,
+    left: fn(&mut Value),
+    right: fn(&mut Value),
+    reverse: bool,
+    resolution: Option<&str>,
+) -> (Value, Value) {
     let mut store = Store::open(":memory:").unwrap();
-    let mut original = sample();
-    clear_rule(&mut beats(&mut original)[2]);
+    clear_rule(beats(&mut original).last_mut().unwrap());
     let mut local = store.call("save", json!({"project":original})).unwrap();
     let mut latest = local.clone();
     left(&mut local);
@@ -388,6 +397,67 @@ fn path(report: &Value, witness: &Value) -> Vec<String> {
     }
     path.reverse();
     path
+}
+
+#[test]
+fn cross_story_merge_resolves_both_sides_of_a_cycle_without_losing_prose() {
+    for reverse in [true, false] {
+        for side in ["latest", "local"] {
+            let (preview, mut merged) = merge_from(
+                woven(),
+                |p| {
+                    beats(p)[0]["payoff"] = json!({"mode":"any","setups":["hint"],"required":true,"origins":{"hint":"trail"}});
+                    p["storylines"][1]["beats"][0]["title"] = json!("Second clue");
+                },
+                |p| {
+                    p["storylines"][1]["beats"][0]["payoff"] = json!({"mode":"all","setups":["clue"],"required":false,"origins":{"clue":"arc"}});
+                    beats(p)[0]["description"] = json!("Keep this");
+                },
+                reverse,
+                Some(side),
+            );
+            assert_eq!(
+                preview["conflicts"][0]["path"],
+                json!(["storylines", "$payoffs"])
+            );
+            let left = (side == "local") != reverse;
+            assert_eq!(beats(&mut merged)[0].get("payoff").is_some(), left);
+            assert_eq!(beats(&mut merged)[0]["description"], "Keep this");
+            let hint = &merged["storylines"][1]["beats"][0];
+            assert_eq!(hint.get("payoff").is_some(), !left);
+            assert_eq!(hint["title"], "Second clue");
+        }
+    }
+}
+
+#[test]
+fn deleting_a_cross_story_setup_or_its_storyline_against_a_new_link_is_resolvable() {
+    let delete: [fn(&mut Value); 2] = [
+        |p| {
+            p["storylines"].as_array_mut().unwrap().pop();
+        },
+        |p| p["storylines"][1]["beats"] = json!([]),
+    ];
+    for remove in delete {
+        for reverse in [true, false] {
+            for side in ["latest", "local"] {
+                let (_, mut merged) = merge_from(
+                    woven(),
+                    remove,
+                    |p| {
+                        beats(p)[1]["payoff"] = json!({"mode":"all","setups":["hint"],"required":true,"origins":{"hint":"trail"}});
+                        beats(p)[1]["title"] = json!("The last scene");
+                    },
+                    reverse,
+                    Some(side),
+                );
+                let keep = (side == "local") == reverse;
+                assert_eq!(beats(&mut merged)[1]["title"], "The last scene");
+                assert_eq!(beats(&mut merged)[1].get("payoff").is_some(), keep);
+                assert_eq!(merged["storylines"][1]["beats"][0]["id"].is_string(), keep);
+            }
+        }
+    }
 }
 
 fn woven() -> Value {

@@ -49,7 +49,7 @@ fn cycles<'a>(links: &Edges<'a>) -> Vec<Vec<&'a str>> {
     groups
 }
 
-pub(super) fn resolve(
+pub(in crate::merge) fn resolve(
     ctx: &mut Context,
     path: &mut Vec<String>,
     maps: &[Rows; 3],

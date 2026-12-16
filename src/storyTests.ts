@@ -17,6 +17,7 @@ export type StoryTest = {
   version: number
   author: string
   revision: number
+  sourceRevision?: number
   route: TestRoute
   scenes: string[]
   status: Outcome

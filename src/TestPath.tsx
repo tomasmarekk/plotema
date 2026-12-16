@@ -84,7 +84,8 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
           <h2 dir="auto">{test.name}</h2>
           <div className="qt-line qt-baseline">
             <span>
-              {t("qaExpected")} · {t("revision")} {test.revision}
+              {t("qaExpected")} · {test.sourceRevision ? t("qsOrigin") : t("revision")}{" "}
+              {test.sourceRevision ?? test.revision}
             </span>
             <bdi>{test.author}</bdi>
           </div>

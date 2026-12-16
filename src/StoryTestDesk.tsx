@@ -15,6 +15,7 @@ import {
   Play,
   RefreshCw,
   ShieldCheck,
+  Upload,
   XCircle,
 } from "lucide-react"
 import { call, download } from "./api"
@@ -27,6 +28,7 @@ import { WorldSearch } from "./WorldLinks"
 import ComparePaths from "./ComparePaths"
 import { TestPath } from "./TestPath"
 import { TestCoverage } from "./TestCoverage"
+import { SuiteImport } from "./SuiteImport"
 import {
   customStart,
   testFilter,
@@ -107,7 +109,9 @@ function TestForm({
           <b dir="auto">{test.name}</b>
           {task === "qaUpdate" && (
             <div>
-              {t("revision")} {test.revision} → {reference.revision}
+              {test.sourceRevision ? t("qsOrigin") : t("revision")} {test.sourceRevision ?? test.revision}
+              {" → "}
+              {t("revision")} {reference.revision}
             </div>
           )}
           <p>{t(remove ? "qaRemove" : "qaReplace")}</p>
@@ -142,6 +146,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
     [action, ask] = useState<Selection>(),
     [exporting, request] = useState<StoryTest[]>()
   const [comparing, compare] = useState<[StoryTest, StoryTest]>()
+  const [importing, receive] = useState(false)
   const [detail, show] = useState(!!selected)
   const fallback = t("continue")
   const index = useMemo(() => testIndex(project, fallback), [project, fallback])
@@ -258,6 +263,9 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
         <Icon label={t("qaRefresh")} run={reload} disabled={busy}>
           <RefreshCw />
         </Icon>
+        <Icon label={t("qsOpen")} run={() => receive(true)} disabled={!tests || busy}>
+          <Upload />
+        </Icon>
         <Icon label={t("qaSuite")} run={() => request(batch)} disabled={!batch.length || busy}>
           <Download />
         </Icon>
@@ -304,6 +312,10 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
           <Button size="sm" onPress={() => launch()}>
             <Play />
             {t("first")}
+          </Button>
+          <Button size="sm" variant="tertiary" onPress={() => receive(true)}>
+            <Upload />
+            {t("qsFromFile")}
           </Button>
           <small>{t("qaShared")}</small>
         </div>
@@ -437,7 +449,9 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
                               {item.name}
                             </b>
                             <small className="ellipsis">
-                              {t("qaSteps")} · {item.route.path.length}　{t("revision")} {item.revision}
+                              {t("qaSteps")} · {item.route.path.length}　
+                              {item.sourceRevision ? t("qsOrigin") : t("revision")}{" "}
+                              {item.sourceRevision ?? item.revision}
                               {customStart(item) ? " · " + t("qaManual") : ""}
                             </small>
                           </span>
@@ -504,6 +518,25 @@ export function StoryTests({ project, selected, select, launch, go, edit, write 
           play={(side, at) => {
             compare(undefined)
             launch(routeTo(comparing[side], at))
+          }}
+        />
+      )}
+      {importing && (
+        <SuiteImport
+          key={project.id + "/" + project.revision}
+          project={project}
+          index={index}
+          close={() => receive(false)}
+          complete={(items, result) => {
+            receive(false)
+            fail(undefined)
+            reset()
+            setTests(items)
+            report(result)
+            choose(new Set())
+            const first = result.results.find((item) => !item.passed) ?? result.results[0]
+            const target = items.find((item) => item.testId === first.testId)
+            if (target) reveal(target)
           }}
         />
       )}

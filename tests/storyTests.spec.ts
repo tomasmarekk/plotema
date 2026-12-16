@@ -297,3 +297,196 @@ test("compare paths without showing a stale result after a locked choice", async
   await expect(page.locator(".player h1")).toHaveText("Footsteps Below")
   await expect(button(page.locator(".player"), "Ask Eli about the light")).toHaveCount(0)
 })
+
+async function importExample(page: Page) {
+  const source = await invoke(page, "save", { project: example() })
+  const choices = source.scenes[0].choices
+  const recorded = await Promise.all([
+    record(page, source, "Board the Meridian", [choices[0].id, source.scenes[1].choices[0].id]),
+    record(page, source, "Read the passenger list", [choices[1].id]),
+    record(page, source, "Hold the watch", []),
+    record(page, source, "Return at dawn", [], "dawn"),
+  ])
+  const suite = await invoke<string>(page, "storyTestExport", {
+    ...reference(source),
+    tests: recorded.map(({ testId, version }) => ({ testId, version })),
+  })
+  const copy = await invoke(page, "import", { format: "json", text: JSON.stringify(source) })
+  copy.title = "North Point · Second draft"
+  copy.scenes[0].choices[0].logic!.effects[0].value = 1
+  const project = await enter(page, copy)
+  return { suite, project, recorded }
+}
+const suiteModal = (page: Page) => page.getByRole("dialog", { name: "Import test suite" })
+async function upload(page: Page, content: string | Buffer) {
+  const modal = suiteModal(page)
+  const chooser = page.waitForEvent("filechooser")
+  await button(modal, "Choose file").click()
+  await (
+    await chooser
+  ).setFiles({
+    name: "North Point.tests.json",
+    mimeType: "application/json",
+    buffer: typeof content === "string" ? Buffer.from(content) : content,
+  })
+}
+async function allowCopy(page: Page) {
+  const consent = suiteModal(page).getByRole("checkbox", { name: /The project IDs differ/ })
+  await consent.press("Space")
+  await expect(consent).toBeChecked()
+}
+
+test("import a suite from a portable copy, inspect a difference and reuse the test in pacing", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { suite, project, recorded } = await importExample(page)
+  const existing = await record(page, project, "Hold the watch", [])
+  await record(page, project, "Read the passenger list", [], "stairs")
+  await tab(page, "Story tests").click()
+  await button(page, "Import test suite").click()
+  const modal = suiteModal(page)
+  await upload(page, suite)
+  await expect(modal.locator(".qs-row")).toHaveCount(4)
+  const first = modal.locator(".qs-row").first()
+  await expect(first).toContainText("Trust")
+  await expect(first.locator(".qs-diff")).toContainText("Expected 2 → Actual 1")
+  await expect(modal).toContainText("Already saved")
+  await expect(modal).toContainText("Read the passenger list (2)")
+  await expect(button(modal, "Import · 2")).toBeDisabled()
+  await expect(first.getByRole("checkbox")).not.toBeChecked()
+  await first.getByRole("checkbox").press("Space")
+  await expect(modal).toContainText("Failed tests will keep")
+  await allowCopy(page)
+  await expect(button(modal, "Import · 3")).toBeEnabled()
+  await shot(page, "transfer")
+  const search = modal.getByRole("textbox", { name: "Search tests" })
+  await search.fill("dawn")
+  await expect(modal.locator(".qs-row")).toHaveCount(1)
+  await modal.getByRole("checkbox", { name: "Select all matching tests" }).press("Space")
+  await search.fill("")
+  await button(modal, "Import · 2").click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator(".qt-summary")).toContainText("2 / 4")
+  await expect(page.locator(".qt-heading h2")).toHaveText("Board the Meridian")
+  await expect(page.locator(".qt-baseline")).toContainText("Source revision 1")
+  await expect(page.locator(".qt-values bdi")).toHaveText(["2", "1"])
+  const saved = await cases(page, project)
+  expect(saved).toContainEqual(existing)
+  const added = saved.find((item) => item.name === "Board the Meridian")!
+  expect(added).toMatchObject({ author: users.editor.displayName, notes: "", sourceRevision: 1 })
+  expect(added.testId).not.toEqual(recorded[0].testId)
+  expect(await invoke(page, "get", { id: project.id })).toEqual(project)
+  await tab(page, "Storylines").click()
+  await button(page, "Pacing").click()
+  await button(page, "Pacing source").click()
+  await page.getByRole("menuitem", { name: "Read the passenger list (2)", exact: true }).click()
+  await expect(page.locator(".pc-inspect")).toContainText("Visit 1 / 2")
+  await tab(page, "Story tests").click()
+  await button(page, "Import test suite").click()
+  await upload(page, suite)
+  await expect(modal.locator("[data-state=qsSkip]")).toHaveCount(3)
+  await expect(button(modal, "Import · 1")).toBeDisabled()
+  await button(modal, "Cancel").click()
+  expect(await cases(page, project)).toEqual(saved)
+})
+
+test("import a suite after another editor saves a test requires a fresh selection", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { suite, project } = await importExample(page)
+  await tab(page, "Story tests").click()
+  await button(page, "Import saved tests").click()
+  await upload(page, suite)
+  const modal = suiteModal(page)
+  await allowCopy(page)
+  const added = await record(page, project, "Another name", [])
+  await button(modal, "Import · 3").click()
+  await expect(modal.getByRole("alert")).toContainText("Refresh the preview")
+  expect(await cases(page, project)).toEqual([added])
+  await button(modal, "Refresh tests").click()
+  await expect(modal).toContainText("Already saved")
+  await expect(button(modal, "Import · 2")).toBeDisabled()
+  await allowCopy(page)
+  await button(modal, "Import · 2").click()
+  await expect(modal).toHaveCount(0)
+  expect(await cases(page, project)).toHaveLength(3)
+})
+
+test("import a suite with invalid bytes then recover at narrow widths", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { suite, project } = await importExample(page)
+  await tab(page, "Story tests").click()
+  await button(page, "Import test suite").click()
+  const modal = suiteModal(page)
+  await upload(page, Buffer.from([255, 254, 5]))
+  await expect(modal.getByRole("alert")).toContainText("UTF-8")
+  await upload(page, suite)
+  await expect(modal.locator(".qs-row")).toHaveCount(4)
+  for (const width of [855, 640, 390, 320]) {
+    await page.setViewportSize({ width, height: 760 })
+    await expect
+      .poll(() =>
+        modal.evaluate((m) =>
+          [m, ...m.querySelectorAll(".qs-row,.qs-tools,.qs-route,.modal__footer,.modal__body")].every(
+            (n) => n.scrollWidth <= n.clientWidth + 1,
+          ),
+        ),
+      )
+      .toBe(true)
+    if (width === 390) await shot(page, "transfer-small")
+  }
+  await allowCopy(page)
+  await button(modal, "Import · 3").click()
+  await expect(modal).toHaveCount(0)
+  expect(await cases(page, project)).toHaveLength(3)
+  await expect
+    .poll(() => page.locator(".qt-desk > .bar").evaluate((n) => n.scrollWidth - n.clientWidth))
+    .toBeLessThanOrEqual(1)
+})
+
+test("import a suite across pages and respect remaining capacity", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { suite, project } = await importExample(page)
+  const paths = JSON.parse(suite)
+  const seed = paths.tests[2]
+  paths.tests = Array.from({ length: 128 }, (_, i) => {
+    const item = structuredClone(seed)
+    item.testId = "path" + i
+    item.name = "Fog signal " + String(i + 1).padStart(3, "0")
+    item.baseline.route.initial = ["weather_" + i]
+    return item
+  })
+  const existing = await record(page, project, "Keep the original", [])
+  await button(page, "Settings").click()
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Dark / })
+    .click()
+  await page.getByRole("option", { name: "Light", exact: true }).click()
+  await button(page.getByRole("dialog"), "Close").click()
+  await tab(page, "Story tests").click()
+  await button(page, "Import test suite").click()
+  const modal = suiteModal(page)
+  await upload(page, JSON.stringify(paths))
+  await expect(modal.locator(".qs-row")).toHaveCount(8)
+  await expect(button(modal, "Import · 0")).toBeDisabled()
+  await allowCopy(page)
+  await modal.getByRole("checkbox", { name: "Select all matching tests" }).press("Space")
+  await expect(button(modal, "Import · 128")).toBeDisabled()
+  await expect(modal.getByRole("alert")).toContainText("Select fewer tests")
+  await modal.locator(".pagination button").last().click()
+  await modal.getByRole("checkbox", { name: "Fog signal 009" }).press("Space")
+  await expect(modal.getByRole("alert")).toHaveCount(0)
+  await shot(page, "transfer-large")
+  await button(modal, "Import · 127").click()
+  await expect(modal).toHaveCount(0)
+  const saved = await cases(page, project)
+  expect(saved).toHaveLength(128)
+  expect(saved).toContainEqual(existing)
+  expect(saved.map((r) => r.name)).not.toContain("Fog signal 009")
+  await expect(page.locator(".qt-summary")).toContainText("127 / 128")
+})

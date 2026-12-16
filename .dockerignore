@@ -470,6 +470,7 @@
 !src/SidesBuilder.tsx
 !src/SidesProof.tsx
 !src/SpeakerPicker.tsx
+!src/StoryPacing.tsx
 !src/StoryTestDesk.tsx
 !src/Storyboard.tsx
 !src/StoryboardReport.tsx
@@ -626,6 +627,7 @@
 !src/objectives.css
 !src/outline.css
 !src/outline.ts
+!src/pacingModel.ts
 !src/pageProof.css
 !src/pageProof.ts
 !src/panelLayout.ts
@@ -699,6 +701,7 @@
 !src/speaker-picker.css
 !src/speakerModel.ts
 !src/stateModel.ts
+!src/storyPacing.css
 !src/storyTests.css
 !src/storyTests.ts
 !src/storyboard.css
@@ -847,6 +850,7 @@
 !tests/objectives.test.mjs
 !tests/officeCopy.ts
 !tests/outline.test.mjs
+!tests/pacingModel.test.mjs
 !tests/pageProof.test.mjs
 !tests/panelLayout.spec.ts
 !tests/panelLayout.test.mjs
@@ -911,6 +915,7 @@
 !tests/speakerModel.test.mjs
 !tests/speakerPicker.spec.ts
 !tests/state.test.mjs
+!tests/storyPacing.spec.ts
 !tests/storyTests.spec.ts
 !tests/storyTests.test.mjs
 !tests/storyboard.spec.ts

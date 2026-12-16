@@ -3,7 +3,8 @@ import { WorldReferences } from "./WorldLinks"
 import { Continuity } from "./Continuity"
 import { PayoffEditor } from "./PayoffEditor"
 import { dependentPayoffs } from "./payoffModel"
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import type { ScriptPath } from "./scriptPathModel"
 import {
   Button,
   Checkbox,
@@ -13,12 +14,14 @@ import {
   Label,
   ListBox,
   NumberField,
+  Spinner,
   Tooltip,
 } from "@heroui/react"
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  ChartNoAxesGantt,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -70,7 +73,12 @@ import {
 } from "./storylineBoard"
 import "./storylines.css"
 
+const StoryPacing = lazy(() => import("./StoryPacing"))
+
 type Props = {
+  current: string
+  session?: { path: ScriptPath; at: number }
+  write: (path: ScriptPath, at: number) => void
   beat?: string
   project: Project
   change: (project: Project, key?: string) => void
@@ -555,6 +563,9 @@ function BeatOrder({
 }
 
 export function Storylines({
+  current,
+  session,
+  write,
   beat,
   project,
   change,
@@ -577,7 +588,7 @@ export function Storylines({
   })
   const [query, search] = useState("")
   const [only, limit] = useState(false)
-  const [view, switchView] = useState<"board" | "order" | "continuity">("board")
+  const [view, switchView] = useState<"board" | "order" | "continuity" | "pacing">("board")
   const [inspect, setInspect] = useState<string>()
   const order = view === "order"
   const continuity = view === "continuity"
@@ -709,6 +720,19 @@ export function Storylines({
             </Button>
             <Tooltip.Content>{t("ctTitle")}</Tooltip.Content>
           </Tooltip>
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
+              variant={view === "pacing" ? "tertiary" : "ghost"}
+              aria-pressed={view === "pacing"}
+              onPress={() => switchView("pacing")}
+              aria-label={t("pcTitle")}
+            >
+              <ChartNoAxesGantt />
+              <span className="arc-view-label">{t("pcTitle")}</span>
+            </Button>
+            <Tooltip.Content>{t("pcTitle")}</Tooltip.Content>
+          </Tooltip>
           <span className="spacer" />
           {view === "board" && (
             <>
@@ -776,6 +800,21 @@ export function Storylines({
             {t("arcNew")}
           </Button>
         </div>
+      ) : view === "pacing" ? (
+        <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+          <StoryPacing
+            project={project}
+            board={board}
+            active={active}
+            current={current}
+            session={session}
+            choose={choose}
+            assign={(scene) => show({ kind: "assign", scene })}
+            beat={editBeat}
+            open={go}
+            write={write}
+          />
+        </Suspense>
       ) : continuity ? (
         <Continuity
           key={inspect}

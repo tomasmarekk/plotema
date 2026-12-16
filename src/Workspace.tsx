@@ -2003,6 +2003,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     ) : page === "storylines" ? (
                       <Storylines
                         key={jumpTo?.serial}
+                        current={scene.id}
+                        session={pathEditor.active}
+                        write={editPath}
                         replay={(path, name) =>
                           play({
                             start: "",

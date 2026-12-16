@@ -787,6 +787,19 @@ A project supports 5,000 elements and 30,000 tags. Keep a passage within 4,096 U
 
 An addition stops at the variable's minimum or maximum. Each choice can change a given variable once. The sample project uses Trust, Evidence and Lamp lit on two routes through the lighthouse. A new project starts without any declarations. JSON and portable project files preserve editable rules. Fountain, FDX and CSV include readable descriptions.
 
+## Inserting a scene on an existing path
+
+Suppose both **Take the ferry** and **Follow the lights** lead to North bank. You want only the ferry passengers to hear a new conversation in the wheelhouse.
+
+1. In **Script**, open **More actions** beside **Take the ferry** and choose **Insert scene on path**. In **Story map**, click the choice text and use the same command. Save any edits to the choice first.
+2. Enter a title or pick an unplaced **Story beat**. Plotema fills an empty title from the beat, links it to the new scene and copies its description into the synopsis when you save. You can add a heading and opening paragraph. Choose a speaker for dialogue or leave the speaker empty for action.
+3. **Script order** places the new scene after the departure or before North bank. Check the suggested scene number if you use production numbers. Moving the scene on the page leaves the starting scene and playback order intact.
+4. Leave **Follow the lights** unchecked to keep its direct route. To share the conversation, select additional choices that reach North bank. In a long list, search by scene, choice text or ID. **Select matches** covers all pages. Clear the search and use **Show selected** to check the extra paths.
+5. Check **After insertion** for final translations that will return to review and tests that cross the selected paths. **Visits** counts each crossing, including repeats within a single test. If someone changes the tests, **Recheck** refreshes this list and keeps your draft.
+6. Choose **Insert scene**. The original choice keeps its ID, conditions and effects. A new **Continue** takes the reader from the wheelhouse to North bank. **Undo** reverses the insertion, including the beat link and all rerouted choices, in one edit.
+
+Saved recordings keep their original expectations. Run the affected tests and [review the proposed paths](#reconnecting-a-recorded-path-after-a-split) before changing any recordings.
+
 ## Writing a conversation
 
 Open **Conversations** with **Ctrl+G** or use **Edit conversation** beside the choices in a scene. Select the scene where the reader chooses a question. Any scene can serve as the starting point.
@@ -856,13 +869,15 @@ Open **Play**, make a decision and choose **Save as test**. Give the run a name 
 2. Open **Tools → Story tests** and choose **Run all**. Use the checkboxes to run or export a subset. The search box filters the list. Selecting the filtered rows preserves earlier selections outside the filter. Review the count and names in **Export suite**.
 3. Edit the first choice's effect on Trust from +2 to +1. Run the tests again. The first path differs immediately after the first decision, even though its third choice becomes unavailable later. The second test still passes.
 4. Choose **Replay to this step** to inspect the first difference. On a partial replay, **Last playable step** stops before the missing or locked choice. Click a scene or choice action to edit the current script. The recorded path shows current labels for the original IDs.
-5. For a deliberate change that still permits the full route, **Accept new result** records a new expectation for all editors. After a scene split, try [Reconnect paths](#reconnecting-a-recorded-path-after-a-split). For other broken routes, correct the choice or play and save a replacement. Editing the name or notes alone preserves the old expectation.
+5. For a deliberate change that still permits the full route, **Accept new result** records a new expectation for all editors. After a scene split or insertion, try [Reconnect paths](#reconnecting-a-recorded-path-after-a-split). For other broken routes, correct the choice or play and save a replacement. Editing the name or notes alone preserves the old expectation.
 
 **Coverage** describes the latest run. A visited scene can contain choices that no test has taken. **Seen both ways** finds choices observed both available and locked. Select **Untested choices** or **Unvisited scenes** in the filter and use **Find playable path** to search from the project's normal start. For a choice, the suggested path includes the decision itself. Save it as a new test to keep it. The search reports an exhausted budget separately from an unreachable target. An explicit starting scene, initial flag or variable override can exercise states outside normal play.
 
 The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
 
 ### Reconnecting a recorded path after a split
+
+**Reconnect paths** also handles scenes inserted on existing choices. If **Take the ferry** charges a fare, the reader still pays it when boarding. The proposal shows a new visit to the wheelhouse and a **Continue** to North bank. A recording that follows the lights directly needs no update. If Plotema cannot verify the original objective progress, check the route manually.
 
 Suppose you split scene 18 just before a decision. A test that used to take **Board the train** in scene 18 now finds **Continue** there. The decision has moved to 18A. You can insert the extra step in every affected recording without playing through the entire story again.
 

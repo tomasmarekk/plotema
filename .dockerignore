@@ -52,6 +52,7 @@
 !crates/core/src/cuts/library.rs
 !crates/core/src/dialogue_pass.rs
 !crates/core/src/dialogue_patterns.rs
+!crates/core/src/draft/additions.rs
 !crates/core/src/draft/matching.rs
 !crates/core/src/draft/mod.rs
 !crates/core/src/editions.rs

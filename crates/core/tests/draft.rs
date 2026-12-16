@@ -256,3 +256,203 @@ fn deleting_and_adding_a_line_around_an_unchanged_anchor_never_infers_a_rewrite(
     assert_eq!(rows[1]["state"], "added");
     assert_eq!(rows[2]["state"], "removed");
 }
+
+fn additions() -> (Store, Value, Value) {
+    let mut db = Store::open(":memory:").unwrap();
+    let head = save(
+        &mut db,
+        &json!({"id":"p","revision":0,"updatedAt":0,"title":"Outbound",
+        "characters":[{"id":"a","name":"Ada","description":"Night shift","color":"#0099ff"}],
+        "outline":[{"type":"group","id":"act","title":"Departure","kind":"act","summary":"","children":[{"type":"scene","id":"dock"},{"type":"scene","id":"hill"}]}],
+        "scenes":[
+          {"id":"dock","title":"Dock","heading":"","notes":"","synopsis":"","status":"final","productionNumber":"2",
+          "blocks":[{"id":"l","kind":"action","text":"Rain.","speaker":""},
+          {"id":"r","kind":"dialogue","speaker":"a","text":"Ready?","meta":{"voice":"recorded","translations":{"fr":{"text":"Prête ?","status":"final"}}}}],
+          "choices":[{"id":"bus","target":"hill","condition":"!late","effect":"paid","once":true,"label":"Bus","translations":{"fr":{"status":"final","text":"Bus"}}},
+          {"id":"walk","target":"hill","label":"Walk","condition":"","effect":""}]},
+          {"id":"hill","title":"Hill","heading":"","notes":"","synopsis":"","status":"draft","blocks":[],"choices":[]}
+        ]}),
+    );
+    let mut incoming = head.clone();
+    incoming["characters"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"v","name":"Visitor","description":"Private profile","color":"#334455"}));
+    let dock = incoming["scenes"][0]["blocks"].as_array_mut().unwrap();
+    dock.insert(1,json!({"id":"a1","kind":"dialogue","speaker":"v","text":"Wait!","meta":{"voice":"recorded","status":"final","assignee":"Production"}}));
+    dock.insert(
+        2,
+        json!({"id":"a2","kind":"parenthetical","speaker":"a","text":"quietly"}),
+    );
+    incoming["scenes"].as_array_mut().unwrap().insert(1,json!({
+      "id":"hall","title":"Ticket hall","heading":"INT. HALL","synopsis":"At the counter","notes":"Check the sign","status":"final",
+      "blocks":[{"id":"b1","kind":"dialogue","speaker":"v","text":"One seat."}],
+      "choices":[{"id":"unused","target":"dock","condition":"","effect":"paid","label":"New route"}]
+    }));
+    incoming["outline"][0]["children"]
+        .as_array_mut()
+        .unwrap()
+        .insert(1, json!({"type":"scene","id":"hall"}));
+    let mut request = req(&head, &incoming);
+    request["insertions"] = json!([
+      {"mode":"scene","source":1,"destination":"dock","before":false,"number":"2A","path":"bus"},
+      {"mode":"blocks","source":0,"start":2,"end":3,"destination":"dock","at":1},
+      {"mode":"blocks","source":0,"start":1,"end":2,"destination":"dock","at":1}
+    ]);
+    request["cast"] = json!([{"source":"v","name":"Passenger"},{"source":"a","existing":"a"}]);
+    (db, head, request)
+}
+
+#[test]
+fn new_paragraphs_and_routed_scenes_join_one_revision_with_context_and_cast() {
+    let (mut db, head, mut request) = additions();
+    let preview = report(&mut db, &request);
+    assert_eq!(preview["affected"], 2);
+    assert_eq!(preview["reviews"], 1);
+    assert_eq!(preview["pickups"], 1);
+    assert_eq!(preview["translations"], 2);
+    assert_eq!(preview["additions"]["blocks"], 3);
+    assert_eq!(preview["additions"]["characters"], 1);
+    assert_eq!(preview["additions"]["cues"], json!(["r"]));
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), head);
+    denied(&mut db, &request);
+    request["stamp"] = preview["additions"]["stamp"].clone();
+    let saved = db.call("draftApply", request.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    let cast = &saved["characters"][1];
+    assert_eq!(cast["name"], "Passenger");
+    assert_eq!(cast["description"], "");
+    assert_eq!(saved["characters"][0], head["characters"][0]);
+    let dock = &saved["scenes"][0];
+    assert_eq!(dock["blocks"][1]["speaker"], cast["id"]);
+    assert_eq!(dock["blocks"][1]["meta"], json!({"status":"draft"}));
+    assert_eq!(dock["blocks"][2]["text"], "quietly");
+    assert_eq!(dock["blocks"][3]["id"], "r");
+    assert_eq!(dock["blocks"][3]["meta"]["voice"], "pickup");
+    assert_eq!(
+        dock["blocks"][3]["meta"]["translations"]["fr"]["status"],
+        "review"
+    );
+    let mut path = head["scenes"][0]["choices"][0].clone();
+    path["translations"]["fr"]["status"] = json!("review");
+    path["target"] = json!("hall");
+    assert_eq!(dock["choices"][0], path);
+    assert_eq!(dock["choices"][1], head["scenes"][0]["choices"][1]);
+    let scene = &saved["scenes"][1];
+    assert_eq!(scene["blocks"][0]["speaker"], cast["id"]);
+    assert_eq!(scene["productionNumber"], "2A");
+    assert_eq!(scene["status"], "draft");
+    assert_eq!(scene["choices"][0]["target"], "hill");
+    assert_eq!(scene["choices"][0]["effect"], "");
+    assert_eq!(saved["outline"][0]["children"][1]["id"], "hall");
+    assert_eq!(saved["scenes"][2], head["scenes"][1]);
+    denied(&mut db, &request);
+}
+
+#[test]
+fn review_binds_the_placement_and_saved_route_tests_to_the_preview() {
+    let (mut db, head, mut request) = additions();
+    request["stamp"] = report(&mut db, &request)["additions"]["stamp"].clone();
+    let mut changed = request.clone();
+    changed["insertions"][0]["path"] = json!("walk");
+    denied(&mut db, &changed);
+    db.call("storyTestSave",json!({"id":"p","revision":1,"name":"Ride","notes":"","route":{"start":"","initial":[],"initialValues":{},"path":["bus"]}})).unwrap();
+    assert_eq!(
+        db.call("draftApply", request.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), head);
+    let latest = report(&mut db, &request);
+    assert_eq!(latest["additions"]["tests"][0]["counts"], json!({"bus":1}));
+    request["stamp"] = latest["additions"]["stamp"].clone();
+    assert_eq!(db.call("draftApply", request).unwrap()["revision"], 2);
+}
+
+#[test]
+fn rejecting_duplicate_or_unmatched_additions_never_leaves_a_partial_cast() {
+    let (mut db, head, request) = additions();
+    for key in [
+        "duplicate",
+        "old",
+        "empty",
+        "gap",
+        "number",
+        "speaker",
+        "name",
+        "route",
+        "omitted",
+        "scene",
+        "extra",
+    ] {
+        let mut invalid = request.clone();
+        match key {
+            "duplicate" => invalid["insertions"]
+                .as_array_mut()
+                .unwrap()
+                .push(request["insertions"][1].clone()),
+            "old" => invalid["insertions"][2]["start"] = json!(0),
+            "empty" => invalid["insertions"][1]["end"] = json!(2),
+            "gap" => invalid["insertions"][2]["at"] = json!(99),
+            "number" => invalid["insertions"][0]["number"] = json!("2"),
+            "speaker" => invalid["cast"][1]["existing"] = json!("missing"),
+            "name" => invalid["cast"][0]["name"] = json!(" ADA "),
+            "route" => invalid["insertions"][0]["path"] = json!("gone"),
+            "omitted" => {
+                invalid["draft"]["scenes"][1]["omitted"] = json!(true);
+                invalid["draft"]["scenes"][1]["productionNumber"] = json!("3");
+            }
+            "scene" => invalid["insertions"][0]["source"] = json!(2),
+            _ => invalid["insertions"][1]["extra"] = json!(42),
+        }
+        assert!(db.call("draftPreview", invalid.clone()).is_err(), "{key}");
+        denied(&mut db, &invalid);
+    }
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), head);
+}
+
+#[test]
+fn ordered_insertions_keep_the_opening_and_do_not_count_a_rewritten_cue_twice() {
+    let (mut db, _, mut request) = additions();
+    request["draft"]["scenes"][0]["blocks"][3]["text"] = json!("Are you ready?");
+    request["picks"] = json!([{"incoming":3,"base":1}]);
+    request["insertions"][0] =
+        json!({"mode":"scene","source":1,"destination":"dock","before":true});
+    let preview = report(&mut db, &request);
+    assert_eq!(preview["affected"], 1);
+    assert_eq!(preview["pickups"], 1);
+    assert_eq!(preview["translations"], 1);
+    request["stamp"] = preview["additions"]["stamp"].clone();
+    let saved = db.call("draftApply", request).unwrap();
+    assert_eq!(saved["startSceneId"], "dock");
+    assert_eq!(saved["scenes"][0]["choices"], json!([]));
+    assert_eq!(saved["scenes"][1]["blocks"][3]["text"], "Are you ready?");
+    assert_eq!(saved["scenes"][1]["choices"][0]["target"], "hill");
+}
+
+#[test]
+fn new_scene_chains_preserve_source_order_even_for_reversed_selections() {
+    let (mut db, _, mut request) = additions();
+    request["draft"]["scenes"].as_array_mut().unwrap().push(json!({
+      "id":"bench","title":"Bench","heading":"","notes":"","synopsis":"","status":"draft","blocks":[],"choices":[]
+    }));
+    request["draft"]["outline"][0]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"scene","id":"bench"}));
+    request["insertions"].as_array_mut().unwrap().insert(
+        0,
+        json!({
+          "mode":"scene","source":3,"destination":"dock","before":false,"path":"bus"
+        }),
+    );
+    let impact = report(&mut db, &request);
+    assert_eq!(impact["additions"]["paths"], 1);
+    assert_eq!(impact["additions"]["scenes"], 2);
+    request["stamp"] = impact["additions"]["stamp"].clone();
+    let project = db.call("draftApply", request).unwrap();
+    let scenes = &project["scenes"];
+    for (i, target) in ["hall", "bench", "hill"].into_iter().enumerate() {
+        assert_eq!(scenes[i]["choices"][0]["target"], target);
+        assert_eq!(scenes[i + 1]["id"], target);
+    }
+}

@@ -1,5 +1,6 @@
-//! Compare an incoming script against a saved production revision. Only
-//! selected wording can cross the boundary into the current project.
+//! Reconcile selected wording and explicitly placed passages against a saved
+//! production revision. Always recompute pairings from the original sources.
+mod additions;
 mod matching;
 
 use crate::{
@@ -20,7 +21,7 @@ use std::{
 const BAD: &str = "Invalid draft comparison";
 const LIMIT: &str = "Draft comparison too large";
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
     id: String,
@@ -33,8 +34,14 @@ struct Request {
     lines: Vec<[usize; 2]>,
     #[serde(default)]
     picks: Vec<Pick>,
+    #[serde(default)]
+    insertions: Vec<additions::Insertion>,
+    #[serde(default)]
+    cast: Vec<additions::Binding>,
+    #[serde(skip_serializing)]
+    stamp: Option<String>,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Pick {
     incoming: usize,
@@ -262,9 +269,18 @@ struct Impact {
     reviews: usize,
     translations: usize,
     affected: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    additions: Option<Value>,
 }
 
-fn apply(head: &mut Project, base: &Project, req: &Request, plan: &Plan) -> Result<Impact> {
+fn apply(
+    db: &Store,
+    head: &mut Project,
+    base: &Project,
+    req: &Request,
+    plan: &Plan,
+    preview: bool,
+) -> Result<Impact> {
     let old = Document::read(base, base, None);
     let incoming = Document::read(&req.draft, base, Some(&plan.scenes));
     let mut selected = HashMap::new();
@@ -292,13 +308,20 @@ fn apply(head: &mut Project, base: &Project, req: &Request, plan: &Plan) -> Resu
             return Err(Invalid(BAD));
         }
     }
-    let mut impact = Impact::default();
+    let added = additions::insert(db, head, req, plan, &incoming, preview)?;
+    let mut impact = Impact {
+        additions: added.report,
+        ..Impact::default()
+    };
     for s in &mut head.scenes {
         let mut cue = false;
         let mut changes = vec![];
         for (i, b) in s.blocks.iter().enumerate() {
             let edit = selected.remove(b.id.as_str());
-            if edit.is_some() || cue && b.kind == Kind::Dialogue {
+            if edit.is_some()
+                || (cue && b.kind == Kind::Dialogue && !added.inserted.contains(&b.id))
+                || added.cues.contains(&b.id)
+            {
                 impact.affected += 1;
                 let meta = b.meta.as_ref();
                 impact.pickups +=
@@ -328,11 +351,16 @@ fn apply(head: &mut Project, base: &Project, req: &Request, plan: &Plan) -> Resu
             let marks = emphasis::remap(&b.emphasis, &b.text, text);
             revise_block(s, i, text.into(), marks)
         }
-        for c in &mut s.choices {
-            if let Some(label) = selected.remove(c.id.as_str()) {
-                if c.label == label {
-                    return Err(Invalid(BAD));
+        if !added.cues.is_empty() {
+            for b in &mut s.blocks {
+                if added.cues.contains(&b.id) {
+                    crate::merge::approvals::invalidate_words(b, s.status);
                 }
+            }
+        }
+        for c in &mut s.choices {
+            let edit = selected.remove(c.id.as_str());
+            if edit.is_some() || added.paths.contains(&c.id) {
                 impact.affected += 1;
                 impact.translations += c
                     .translations
@@ -340,7 +368,12 @@ fn apply(head: &mut Project, base: &Project, req: &Request, plan: &Plan) -> Resu
                     .flat_map(|v| v.values())
                     .filter(|t| matches!(t.status, Status::Final))
                     .count();
-                revise_choice(c, label.into())
+                if let Some(label) = edit {
+                    if c.label == label {
+                        return Err(Invalid(BAD));
+                    }
+                    revise_choice(c, label.into())
+                }
             }
         }
     }
@@ -365,7 +398,10 @@ impl Store {
             || req.scenes.len() > MAX_SCENES
             || req.lines.len() > MAX_LINES
             || req.picks.len() > MAX_LINES
-            || (!preview && req.picks.is_empty())
+            || req.insertions.len() > MAX_LINES + MAX_SCENES
+            || req.cast.len() > req.draft.characters.len()
+            || (req.insertions.is_empty() && (req.stamp.is_some() || !req.cast.is_empty()))
+            || (!preview && req.picks.is_empty() && req.insertions.is_empty())
         {
             return Err(Invalid(BAD));
         }
@@ -376,12 +412,12 @@ impl Store {
         let base = self.snapshot(&req.id, Some(req.from_revision), true)?;
         req.draft.validate()?;
         let plan = compare(&base, &head, &req)?;
-        if preview && req.picks.is_empty() {
+        if preview && req.picks.is_empty() && req.insertions.is_empty() {
             serde_json::to_writer(Budget(24 * 1024 * 1024), &plan.rows)
                 .map_err(|_| Invalid(LIMIT))?;
             return Ok(json!({"scenes":plan.scenes.found,"rows":plan.rows}));
         }
-        let impact = apply(&mut head, &base, &req, &plan)?;
+        let impact = apply(self, &mut head, &base, &req, &plan, preview)?;
         if preview {
             return Ok(json!(impact));
         }

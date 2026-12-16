@@ -473,8 +473,95 @@ fn concurrent_changes_and_archival_reject_stale_operations_without_an_extra_revi
     }
 }
 
+const SPLIT: &str = "sceneSplitPreview";
+
+fn boundary(after: &str) -> Value {
+    json!({"id":"p","revision":1,"sceneId":"s","after":after})
+}
+
 #[test]
-fn active_project_editor_access_is_required_for_both_calls() {
+fn split_previews_production_links_and_saved_routes_without_rewriting_them() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = script();
+    let s = &mut p["scenes"][0];
+    s["blocks"].as_array_mut().unwrap().insert(0, json!({"id":"open","kind":"action","speaker":"","text":"Dawn.","timing":{"durationMs":1000}}));
+    s["blocks"][1]["timing"] = json!({"durationMs":400,"gapMs":-150});
+    let mut mixed = s["shots"][0].clone();
+    mixed["id"] = json!("mixed");
+    mixed["panels"] = json!([
+        {"id":"a1","action":"","durationMs":10},
+        {"id":"a2","action":"","durationMs":10,"lineId":"open"},
+        {"id":"a3","action":"","durationMs":10,"lineId":"missing"},
+        {"id":"a4","action":"","durationMs":10,"lineId":"reply"},
+        {"id":"a5","action":"","durationMs":10}
+    ]);
+    let mut free = mixed.clone();
+    free["id"] = json!("free");
+    free["panels"] = json!([{"id":"f1","action":"","durationMs":10}]);
+    s["shots"].as_array_mut().unwrap().extend([mixed, free]);
+    let saved = call(&mut db, "save", json!({"project":p}));
+    for (name, start, path) in [("Departure", "", vec!["go"]), ("Other", "t", vec![])] {
+        call(
+            &mut db,
+            "storyTestSave",
+            json!({"id":"p","revision":1,"name":name,"notes":"Staff",
+            "route":{"start":start,"initial":[],"initialValues":{},"path":path}}),
+        );
+    }
+    let report = call(&mut db, SPLIT, boundary("open"));
+    assert_eq!(report["tests"], json!(["Departure"]));
+    assert_eq!(
+        report["first"],
+        json!({"durationMs":1000,"estimated":false})
+    );
+    assert_eq!(report["second"]["estimated"], true);
+    assert_eq!(
+        report["before"]["durationMs"].as_i64().unwrap(),
+        850 + report["second"]["durationMs"].as_i64().unwrap()
+    );
+    assert_eq!(
+        report["shots"],
+        json!([
+            {"id":"sh","panels":["pn"],"free":false},
+            {"id":"mixed","panels":["a4","a5"],"free":false},
+            {"id":"free","panels":[],"free":true}
+        ])
+    );
+    for (name, count) in [
+        ("dialogue", 2),
+        ("breakdown", 1),
+        ("translations", 2),
+        ("knowledge", 1),
+        ("recorded", 1),
+    ] {
+        assert_eq!(report["impact"][name], count, "{name}");
+    }
+    assert_eq!(head(&mut db), saved);
+    assert!(!report.to_string().contains("Staff"));
+}
+
+#[test]
+fn split_rejects_stale_heads_invalid_boundaries_and_partial_dual_dialogue() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = script();
+    let blocks = &mut p["scenes"][0]["blocks"];
+    blocks[1].as_object_mut().unwrap().remove("pageBreakBefore");
+    blocks[3]["dualWith"] = json!("line");
+    call(&mut db, "save", json!({"project":p}));
+    for id in ["first", "line", "second", "cut", "missing", "third"] {
+        assert!(db.call(SPLIT, boundary(id)).is_err(), "{id}");
+    }
+    call(&mut db, SPLIT, boundary("reply"));
+    let mut stale = boundary("reply");
+    stale["revision"] = json!(2);
+    assert_eq!(db.call(SPLIT, stale).unwrap_err().code(), "conflict");
+    let mut extra = boundary("reply");
+    extra["preview"] = json!(false);
+    assert!(db.call(SPLIT, extra).is_err());
+}
+
+#[test]
+fn active_project_editor_access_is_required_for_range_edits_and_scene_splits() {
     let mut db = setup();
     let req = edit("move", &["cut"], Some("e"), None);
     let accounts = [
@@ -489,7 +576,7 @@ fn active_project_editor_access_is_required_for_both_calls() {
         display_name: name.into(),
         role,
     });
-    for action in [PREVIEW, APPLY] {
+    for action in [PREVIEW, APPLY, SPLIT] {
         assert_eq!(
             db.workspace_call(Some(&accounts[3]), action, req.clone())
                 .unwrap_err()
@@ -503,7 +590,7 @@ fn active_project_editor_access_is_required_for_both_calls() {
         {"username":"Reader","access":"reviewer"}]});
     db.managed_call(&accounts[0], &accounts, "updateProjectAccess", acl)
         .unwrap();
-    for action in [PREVIEW, APPLY] {
+    for action in [PREVIEW, APPLY, SPLIT] {
         for actor in &accounts[2..] {
             assert_eq!(
                 db.managed_call(actor, &accounts, action, req.clone())
@@ -515,6 +602,8 @@ fn active_project_editor_access_is_required_for_both_calls() {
             );
         }
     }
+    db.managed_call(&accounts[1], &accounts, SPLIT, boundary("reply"))
+        .unwrap();
     db.managed_call(&accounts[1], &accounts, PREVIEW, req.clone())
         .unwrap();
     let p = db
@@ -529,7 +618,7 @@ fn active_project_editor_access_is_required_for_both_calls() {
         json!({"id":"p","revision":2}),
     )
     .unwrap();
-    for action in [PREVIEW, APPLY] {
+    for action in [PREVIEW, APPLY, SPLIT] {
         assert_eq!(
             db.managed_call(&accounts[0], &accounts, action, req.clone())
                 .unwrap_err()

@@ -491,6 +491,7 @@ impl Store {
             | "dialoguePassPreview"
             | "dialoguePassApply"
             | "dialoguePatterns"
+            | "sceneSplitPreview"
             | "rangePreview"
             | "rangeApply"
             | "passageExport"
@@ -643,7 +644,8 @@ impl Store {
             "castNameScan" | "castNamePreview" | "castNameApply" if access != Access::Reviewer => {}
             "dialoguePassPreview" | "dialoguePassApply" | "dialoguePatterns"
                 if access != Access::Reviewer => {}
-            "rangePreview" | "rangeApply" | "passageExport" if access != Access::Reviewer => {}
+            "rangePreview" | "rangeApply" | "passageExport" | "sceneSplitPreview"
+                if access != Access::Reviewer => {}
             "dialogueWorkload" | "workloadWorkbook" if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action if crate::sides::handles(action) && access != Access::Reviewer => {}

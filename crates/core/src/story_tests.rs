@@ -275,6 +275,19 @@ const CASES: &str = "SELECT test_id,revision,version,author,notes,entry,
     (SELECT source_revision FROM story_test_sources s WHERE s.project_id=t.project_id AND s.test_id=t.test_id)
     FROM story_tests t WHERE project_id=?1";
 
+pub(super) fn visiting(db: &Connection, id: &str, scene: &str) -> Result<Vec<String>> {
+    let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY rowid DESC"))?;
+    let mut cursor = statement.query([id])?;
+    let mut names = Vec::new();
+    while let Some(record) = cursor.next()? {
+        let entry = row(record)?.entry;
+        if entry.baseline.scenes().iter().any(|id| id == scene) {
+            names.push(entry.name);
+        }
+    }
+    Ok(names)
+}
+
 fn list(db: &Connection, id: &str) -> Result<Value> {
     let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY rowid DESC"))?;
     let mut cursor = statement.query([id])?;

@@ -47,6 +47,7 @@ mod response_model;
 mod review_copy;
 mod reviews;
 mod runtime;
+mod scene_split;
 mod screenplay;
 mod script_range;
 mod search;
@@ -358,6 +359,7 @@ impl Store {
             "dialoguePassPreview" | "dialoguePassApply" | "dialoguePatterns" => {
                 self.dialogue_pass(action, payload, caller)
             }
+            "sceneSplitPreview" => self.scene_split_preview(parse(payload)?),
             "rangePreview" | "rangeApply" => {
                 self.script_range(parse(payload)?, action == "rangeApply", caller)
             }

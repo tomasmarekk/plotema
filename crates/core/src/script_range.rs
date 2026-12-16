@@ -397,7 +397,7 @@ impl Store {
         )
     }
 
-    fn range_head(&self, id: &str, revision: i64) -> Result<Project> {
+    pub(super) fn range_head(&self, id: &str, revision: i64) -> Result<Project> {
         let project = self.snapshot(id, None, true)?;
         if project.revision != revision {
             return Err(Conflict);

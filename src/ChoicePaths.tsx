@@ -15,7 +15,15 @@ import {
   X,
 } from "lucide-react"
 import { call } from "./api"
-import { chooseExamples, evidence, replaceExample, verdict, type ChoiceReport } from "./choicePathModel"
+import {
+  chooseExamples,
+  evidence,
+  replaceExample,
+  verdict,
+  type ChoiceReport,
+  type RequirementEdit,
+} from "./choicePathModel"
+import { ChoiceDiagnosis, type Investigation } from "./ChoiceDiagnosis"
 import { failure, useT, type Translate } from "./i18n"
 import { routeLengths } from "./issueRoutes"
 import type { Choice, Project } from "./model"
@@ -31,7 +39,7 @@ type Version = { project: Project; choice: Choice }
 type Evidence = ReturnType<typeof evidence>
 type Cell = { pass: boolean; actual?: string; at?: number; initial?: boolean }
 type Row = { id: string; title: string; detail?: string; group?: boolean; never?: boolean; cells: Cell[] }
-type Preview = { name: string; path: string[]; trigger: Element }
+type Preview = { name: string; path: string[]; trigger: Element; project?: Project }
 
 function checkRows(
   { project, choice }: Version,
@@ -250,11 +258,13 @@ function Results({
   history,
   data,
   play,
+  explore,
 }: {
   version: Version
   history: HistoryIndex
   data: ChoiceReport
   play: (preview: Preview) => void
+  explore: (item: Investigation) => void
 }) {
   const t = useT()
   const [selection, pick] = useState(() => chooseExamples(data.examples))
@@ -299,11 +309,19 @@ function Results({
           {t("cxLimit")}
         </p>
       )}
-      {data.complete &&
-        data.locked > 0 &&
-        !data.available &&
-        rows.length > 0 &&
-        rows.every((row) => !row.never) && <p className="cx-warning">{t("cxConflict")}</p>}
+      {data.diagnosis && (
+        <div className="cx-solve">
+          <p className="cx-warning">{t(rows.some((row) => row.never) ? "lkUnmet" : "cxConflict")}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onPress={({ target }) => explore({ data, rows, history, trigger: target })}
+          >
+            <UnlockKeyhole />
+            {t("lkExplore")}
+          </Button>
+        </div>
+      )}
       {data.examples.length < data.locked + data.available && <p className="cx-warning">{t("cxSample")}</p>}
       {!!paths.length && (
         <>
@@ -387,10 +405,12 @@ function Report({
   version,
   source,
   play,
+  explore,
 }: {
   version: Version
   source: string
   play: (preview: Preview) => void
+  explore: (item: Investigation) => void
 }) {
   const t = useT()
   const { project, choice } = version
@@ -436,43 +456,53 @@ function Report({
           </Button>
         </div>
       ) : result?.data ? (
-        <Results data={result.data} version={version} history={history} play={play} />
+        <Results data={result.data} version={version} history={history} play={play} explore={explore} />
       ) : (
         <Spinner aria-label={t("loading")} />
       )}
     </>
   )
 }
+
+function useReturnFocus(view?: { trigger: Element }) {
+  const restore = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (view) restore.current = view.trigger
+    else if (restore.current instanceof HTMLElement) {
+      restore.current.focus({ preventScroll: true })
+      restore.current = null
+    }
+  }, [view])
+}
+
 export default function ChoicePaths({
   draft,
   original,
   source,
   close,
+  applyRequirements,
 }: {
   draft: Version
   original?: Version
   source: string
   close: () => void
+  applyRequirements: (changes: RequirementEdit) => void
 }) {
   const t = useT()
   const [before, toggle] = useState(false)
   const version = before && original ? original : draft
   const [preview, play] = useState<Preview>()
-  const restore = useRef<Element | null>(null)
-  useLayoutEffect(() => {
-    if (preview) restore.current = preview.trigger
-    else if (restore.current instanceof HTMLElement) {
-      restore.current.focus({ preventScroll: true })
-      restore.current = null
-    }
-  }, [preview])
+  const [investigation, explore] = useState<Investigation>()
+  useReturnFocus(investigation)
+  useReturnFocus(preview)
   const back = () => play(undefined)
+  const compare = () => explore(undefined)
   return (
     <Modal.Backdrop
       isOpen
       isDismissable
       onOpenChange={(open) => {
-        if (!open) (preview ? back : close)()
+        if (!open) (preview ? back : investigation ? compare : close)()
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="cx-shell">
@@ -480,8 +510,8 @@ export default function ChoicePaths({
           <Modal.CloseTrigger aria-label={t("close")} />
           <Modal.Header>
             <Route />
-            <Modal.Heading>{t("cxTest")}</Modal.Heading>
-            {original && !preview && (
+            <Modal.Heading>{t(investigation ? "lkExplore" : "cxTest")}</Modal.Heading>
+            {original && !preview && !investigation && (
               <Tabs selectedKey={before ? "old" : "new"} onSelectionChange={(key) => toggle(key === "old")}>
                 <Tabs.ListContainer>
                   <Tabs.List aria-label={t("compare")}>
@@ -498,13 +528,32 @@ export default function ChoicePaths({
               </Tabs>
             )}
           </Modal.Header>
-          <Modal.Body key={before ? "old" : "new"} hidden={!!preview} inert={!!preview || undefined}>
-            <Report version={version} source={source} play={play} />
+          <Modal.Body
+            key={before ? "old" : "new"}
+            hidden={!!preview || !!investigation}
+            inert={!!preview || !!investigation || undefined}
+          >
+            <Report version={version} source={source} play={play} explore={explore} />
           </Modal.Body>
+          {investigation && (
+            <Modal.Body hidden={!!preview} inert={!!preview || undefined}>
+              <ChoiceDiagnosis
+                item={investigation}
+                version={version}
+                source={source}
+                play={play}
+                trail={(path) => (
+                  <Trail letter="" project={version.project} path={path} history={investigation.history} />
+                )}
+                apply={before ? undefined : applyRequirements}
+              />
+            </Modal.Body>
+          )}
           {preview && (
             <div className="cx-player">
               <Playback
-                project={version.project}
+                project={preview.project ?? version.project}
+                previewReturn={investigation ? "lkReturn" : undefined}
                 start=""
                 previewChoice={version.choice.id}
                 close={back}
@@ -517,9 +566,9 @@ export default function ChoicePaths({
           )}
           {!preview && (
             <Modal.Footer>
-              <span>{t("cxTip")}</span>
-              <Button size="sm" variant="secondary" onPress={close}>
-                {t("cxEdit")}
+              <span>{t(investigation ? (before ? "lkOriginal" : "lkDraft") : "cxTip")}</span>
+              <Button size="sm" variant="secondary" onPress={investigation ? compare : close}>
+                {t(investigation ? "cxReturn" : "cxEdit")}
               </Button>
             </Modal.Footer>
           )}

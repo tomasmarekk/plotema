@@ -15,7 +15,16 @@ export type Example = {
   priorPass: boolean
   variablesPass: boolean
 }
+export type Resolution = { remove: string[]; witness: number; opened: number }
+export type Diagnosis = {
+  clauses: string[]
+  never: string[]
+  conflict: string[]
+  options: Resolution[]
+  more: boolean
+}
 export type ChoiceReport = {
+  diagnosis: Diagnosis | null
   complete: boolean
   states: number
   available: number
@@ -23,6 +32,34 @@ export type ChoiceReport = {
   examples: Example[]
   possible: Checks | null
   routes: NonNullable<Analysis["routes"]>
+}
+
+export type RequirementEdit = Partial<Pick<Choice, "condition" | "prior" | "logic">>
+
+// Patch only the requirements the writer selected. In particular, the
+// destination of a new scene still has a temporary ID during playback.
+export function releaseRequirements(choice: Choice, remove: string[]): RequirementEdit {
+  const keys = new Set(remove)
+  if (!keys.size || keys.size !== remove.length) throw { code: "invalid" }
+  function remaining<T>(group: "prior" | "variables", { mode, tests }: { mode: "all" | "any"; tests: T[] }) {
+    if (mode === "any" && tests.length > 1) return keys.delete(group) ? [] : tests
+    const prefix = group === "prior" ? "p" : "t"
+    return tests.filter((_, i) => !keys.delete(prefix + i))
+  }
+  const edit: RequirementEdit = {}
+  const { prior, logic } = choice
+  if (choice.condition.trim() && keys.delete("flag")) edit.condition = ""
+  if (prior) {
+    const tests = remaining("prior", prior)
+    if (tests.length !== prior.tests.length) edit.prior = tests.length ? { ...prior, tests } : undefined
+  }
+  if (logic) {
+    const tests = remaining("variables", logic)
+    if (tests.length !== logic.tests.length)
+      edit.logic = tests.length || logic.effects.length ? { ...logic, tests } : undefined
+  }
+  if (keys.size) throw { code: "invalid" }
+  return edit
 }
 
 // Preview and commit use the same insertion rules, including a new scene

@@ -326,6 +326,10 @@ export function ChoiceDialog({
                 : undefined
             }
             source={scene.id}
+            applyRequirements={(changes) => {
+              patch(changes)
+              inspect(undefined)
+            }}
             close={() => inspect(undefined)}
           />
         </Suspense>

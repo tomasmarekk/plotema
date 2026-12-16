@@ -2,7 +2,14 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { makeProject, makeChoice, makeScene } from "../src/model.ts"
 import { historyIndex } from "../src/priorChoices.ts"
-import { chooseExamples, evidence, replaceExample, verdict, withChoice } from "../src/choicePathModel.ts"
+import {
+  chooseExamples,
+  evidence,
+  releaseRequirements,
+  replaceExample,
+  verdict,
+  withChoice,
+} from "../src/choicePathModel.ts"
 
 test("a draft with a new destination follows its source group while preserving sibling choices and input", () => {
   const p = makeProject("Arrival", "Old town"),
@@ -74,4 +81,63 @@ test("repeated decisions and clearing flags point at the most recent assignment 
   assert.equal(result.flags.get("ready"), 2)
   assert.equal(result.assignments.get("time"), 1)
   assert.equal(evidence(report, { witness: 0 }, history).flags.size, 0)
+})
+
+test("a trial drops whole any groups without touching effects, one-use, translations or the editor destination", () => {
+  const effects = [{ variable: "coins", op: "add", value: 1 }]
+  const choice = {
+    ...makeChoice("temporary", "Enter", "admitted", "!paid"),
+    once: true,
+    translations: { fr: { text: "Entrer" } },
+    prior: {
+      mode: "any",
+      tests: [
+        { choice: "left", taken: true },
+        { choice: "right", taken: true },
+      ],
+    },
+    logic: {
+      mode: "any",
+      tests: [
+        { variable: "age", op: "eq", value: 2 },
+        { variable: "coins", op: "gt", value: 0 },
+      ],
+      effects,
+    },
+  }
+  const before = structuredClone(choice)
+  const patch = releaseRequirements(choice, ["prior", "variables"])
+  assert.deepEqual(patch, { prior: undefined, logic: { mode: "any", tests: [], effects } })
+  const draft = { ...choice, target: "+", label: "  Enter " }
+  assert.deepEqual(
+    { ...draft, ...patch },
+    { ...draft, prior: undefined, logic: { mode: "any", tests: [], effects } },
+  )
+  assert.deepEqual(releaseRequirements(choice, ["flag"]), { condition: "" })
+  for (const invalid of [[], ["once"], ["flag", "flag"], ["p0"], ["t1"], ["other"], ["variables", "t0"]]) {
+    assert.throws(() => releaseRequirements(choice, invalid), { code: "invalid" })
+  }
+  assert.deepEqual(choice, before)
+})
+
+test("removing mandatory tests uses their original indexes and clears empty groups", () => {
+  const prior = [
+    { choice: "a", taken: true },
+    { choice: "b", taken: false },
+    { choice: "c", taken: true },
+  ]
+  const tests = prior.map(({ choice }) => ({ variable: choice, op: "gt", value: 1 }))
+  const choice = {
+    ...makeChoice("end"),
+    prior: { mode: "all", tests: prior },
+    logic: { mode: "all", tests, effects: [] },
+  }
+  const patch = releaseRequirements(choice, ["p0", "p2", "t1", "t0"])
+  assert.deepEqual(patch, {
+    prior: { mode: "all", tests: [prior[1]] },
+    logic: { mode: "all", tests: [tests[2]], effects: [] },
+  })
+  const last = { ...choice, ...patch }
+  last.prior.mode = last.logic.mode = "any"
+  assert.deepEqual(releaseRequirements(last, ["p0", "t0"]), { prior: undefined, logic: undefined })
 })

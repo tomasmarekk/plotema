@@ -26,6 +26,10 @@
   font: 440 13px/1.45 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
+[data-theme="light"] .cx-dialog.modal__dialog {
+  --cx-warn: color-mix(in srgb, var(--warning) 49%, var(--foreground));
+  --cx-good: color-mix(in srgb, var(--success) 45%, var(--foreground));
+}
 .cx-dialog :is(.modal__header, .modal__footer),
 .cx-summary > div,
 .cx-overview,

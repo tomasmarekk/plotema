@@ -13,7 +13,7 @@ test.use({
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Edit choice", exact: true })
 const report = (page: Page) => page.getByRole("dialog", { name: "Test choice", exact: true })
 const label = "Board the train"
-async function fixture(page: Page) {
+async function fixture(page: Page, condition = "paid") {
   const { origin } = new URL(page.url())
   async function request(action: string, payload: object): Promise<Project> {
     const response = await page.request.post(origin + "/api/call", {
@@ -42,7 +42,7 @@ async function fixture(page: Page) {
   ]
   gate.choices = [
     {
-      ...makeChoice(end.id, label, "", "paid"),
+      ...makeChoice(end.id, label, "", condition),
       id: "board",
       logic: { mode: "all", tests: [{ variable: "tokens", op: "ge", value: 2 }], effects: [] },
       prior: {
@@ -222,6 +222,136 @@ test("a newly declared variable exists only during draft rehearsal and cancels w
   await expect(form.locator(".player")).toContainText("Provisional permit")
   await button(form, "Back to comparison").click()
   await button(form, "Back to choice").click()
+  await button(edit, "Cancel").click()
+  expect(await current()).toEqual(original)
+})
+
+test("keep selected requirements, play the change and cancel without changing the story", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { original, current } = await fixture(page)
+  const edit = dialog(page)
+  await edit.getByLabel("Requires", { exact: true }).fill("!paid")
+  const form = await run(page)
+  const explore = button(form, "Explore fixes")
+  await explore.click()
+  const desk = form.locator(".lk-desk"),
+    panel = desk.locator(".lk-panel")
+  await expect(desk.locator("h2")).toBeFocused()
+  await expect(desk.locator("section").first()).toContainText("Cannot be met together")
+  await expect(desk.locator("section").first()).not.toContainText("Tokens")
+  await expect(panel).toContainText("Option 1 / 2")
+  await expect(panel.locator(".lk-remove")).toContainText("paid = Off")
+  await expect(panel.locator(".cx-trail")).toContainText("Buy a ticket")
+  await button(panel, "Next option").click()
+  await expect(panel.locator(".lk-remove")).toContainText("Buy a pass")
+  await expect(panel.locator(".lk-remove")).toContainText("Tokens ≥ 2")
+  await expect(panel.locator(".cx-trail")).toContainText("Skip the queue")
+  await button(panel, "Previous option").click()
+  const flag = desk.getByRole("checkbox", { name: "Keep · paid = Off" })
+  const prior = desk.getByRole("checkbox", { name: "Keep · Previous choices" })
+  await flag.press("Space")
+  await expect(panel).toContainText("Option 1 / 1")
+  await expect(panel.locator(".cx-trail")).toContainText("Skip the queue")
+  await prior.press("Space")
+  await expect(panel).toContainText("No path meets the requirements you kept")
+  await expect(button(panel, "Use in draft")).toHaveCount(0)
+  await button(panel, "Clear selection").click()
+  await expect(flag).not.toBeChecked()
+  await expect(prior).not.toBeChecked()
+  await flag.press("Space")
+  const play = button(panel, "Play with changes")
+  await play.click()
+  await button(form.locator(".player"), label).click()
+  await expect(form.locator(".player h1")).toHaveText("Carriage")
+  await button(form, "Back to fixes").click()
+  await expect(play).toBeFocused()
+  await expect(flag).toBeChecked()
+  await page.keyboard.press("Escape")
+  await expect(explore).toBeFocused()
+  await explore.click()
+  for (const width of [1440, 820, 742, 600, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect
+      .poll(() =>
+        form.evaluate((el) =>
+          Math.max(
+            ...[
+              el,
+              ...el.querySelectorAll(
+                ".modal__body,.lk-grid,.lk-rule,.lk-panel,.lk-nav,.lk-text,.lk-actions,.button",
+              ),
+            ].map((e) => e.scrollWidth - e.clientWidth),
+          ),
+        ),
+      )
+      .toBeLessThanOrEqual(1)
+  }
+  await flag.press("Space")
+  await expect(panel.locator(".cx-trail")).toContainText("Skip the queue")
+  await button(panel, "Use in draft").click()
+  await expect(form).toBeHidden()
+  await expect(edit.getByLabel("Requires", { exact: true })).toHaveValue("!paid")
+  await run(page)
+  await expect(form.locator(".cx-matrix tbody tr")).toHaveCount(1)
+  await expect(button(form, "Explore fixes")).toHaveCount(0)
+  await button(form, "Back to choice").click()
+  await button(edit, "Cancel").click()
+  expect(await current()).toEqual(original)
+})
+
+test("removing one impossible requirement keeps an unsaved destination through playback and save", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { original, current } = await fixture(page)
+  const edit = dialog(page)
+  await edit.getByLabel("Requires", { exact: true }).fill("reserved")
+  await edit.locator(".choice-destination button.button").last().click()
+  await edit.getByLabel("Title", { exact: true }).fill("Private compartment")
+  const form = await run(page)
+  await button(form, "Explore fixes").click()
+  await expect(form.locator(".lk-rules section").first()).toContainText("Never met")
+  await expect(form.locator(".lk-rules section").first()).toContainText("reserved")
+  await button(form, "Play with changes").click()
+  await button(form.locator(".player"), label).click()
+  await expect(form.locator(".player h1")).toHaveText("Private compartment")
+  await page.keyboard.press("Escape")
+  await button(form, "Use in draft").click()
+  await expect(edit.getByLabel("Requires", { exact: true })).toHaveValue("")
+  await expect(edit.getByLabel("Title", { exact: true })).toHaveValue("Private compartment")
+  expect(await current()).toEqual(original)
+  await button(edit, "Save").click()
+  await expect(edit).toBeHidden()
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await current()).scenes.length).toBe(4)
+  const saved = await current()
+  const target = saved.scenes.find((s) => s.title === "Private compartment")!.id
+  expect(saved.scenes[1].choices[0]).toEqual({ ...original.scenes[1].choices[0], condition: "", target })
+})
+
+test("exploring the original cannot replace an edited draft", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { original, current } = await fixture(page, "reserved")
+  const edit = dialog(page)
+  await edit.getByLabel("Requires", { exact: true }).fill("!paid")
+  const form = await run(page)
+  await form.getByRole("tab", { name: "Original" }).click()
+  await button(form, "Explore fixes").click()
+  await expect(form.locator(".lk-panel")).toContainText("reserved")
+  await expect(button(form, "Play with changes")).toBeVisible()
+  await expect(button(form, "Use in draft")).toHaveCount(0)
+  await button(form, "Back to comparison").click()
+  await form.getByRole("tab", { name: "Draft" }).click()
+  await button(form, "Explore fixes").click()
+  await expect(form.locator(".lk-panel")).toContainText("paid = Off")
+  await expect(button(form, "Use in draft")).toBeVisible()
+  await button(form, "Back to comparison").click()
+  await button(form, "Back to choice").click()
+  await expect(edit.getByLabel("Requires", { exact: true })).toHaveValue("!paid")
   await button(edit, "Cancel").click()
   expect(await current()).toEqual(original)
 })

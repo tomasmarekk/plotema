@@ -84,6 +84,7 @@ export function Playback({
   fromContinuity,
   fromConversations,
   previewChoice,
+  previewReturn,
   onCaptured,
   go,
 }: Props & {
@@ -91,6 +92,7 @@ export function Playback({
   read?: (trail: string[]) => void
   write?: (path: ScriptPath) => void
   previewChoice?: string
+  previewReturn?: Key
   example?: Reproduction
   test?: TestPlay
   flush?: () => Promise<Project>
@@ -173,7 +175,7 @@ export function Playback({
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
     previewChoice
-      ? "cxReturn"
+      ? previewReturn ?? "cxReturn"
       : backToTests
         ? "qaReturn"
         : fromObjectives

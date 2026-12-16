@@ -1,0 +1,189 @@
+.cx-solve,
+.lk-nav,
+.lk-rule,
+.lk-remove > li,
+.lk-actions,
+.lk-verified {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.cx-solve {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 7%, var(--panel));
+}
+.cx-dialog .cx-solve .cx-warning {
+  margin: 0;
+  flex: 1 1 320px;
+}
+.lk-desk,
+.cx-solve {
+  overflow-wrap: anywhere;
+}
+.lk-desk .button,
+.cx-solve .button {
+  max-width: 100%;
+  font-size: 12px;
+  border-radius: 6px;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+}
+.lk-desk h2:focus {
+  outline: none;
+}
+.lk-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.14fr;
+  align-items: start;
+  gap: 24px;
+  margin-top: 18px;
+}
+.lk-panel,
+.lk-rules {
+  min-width: 0;
+}
+.lk-panel {
+  padding: 12px 16px 18px;
+  background: var(--cx-faint);
+  border: 1px solid var(--cx-line);
+  border-radius: 10px;
+}
+.lk-rules {
+  padding-block: 13px;
+}
+.lk-nav {
+  min-height: 45px;
+  gap: 5px;
+  border-bottom: 1px solid var(--cx-line);
+  padding-bottom: 10px;
+}
+.lk-nav h3 {
+  font-size: 15px;
+  font-weight: 620;
+  margin: 0 auto 0 0;
+}
+.lk-nav span,
+.lk-text small,
+.lk-text li,
+.lk-rules section h3,
+.lk-panel > h4 {
+  font-weight: 465;
+  font-size: 12px;
+  color: var(--cx-tone);
+}
+.lk-rules section h3,
+.lk-panel > h4 {
+  font-weight: 610;
+  margin: 16px 0 5px;
+}
+.lk-rules h3[data-warning="true"],
+.lk-remove svg {
+  color: var(--cx-warn);
+}
+.lk-rule,
+.lk-remove > li {
+  justify-content: space-between;
+  padding: 9px 0;
+}
+.lk-rule + .lk-rule,
+.lk-remove > li + li {
+  border-top: 1px solid var(--cx-line);
+}
+.lk-rule .checkbox {
+  margin-inline-end: 4px;
+  flex-shrink: 0;
+}
+.lk-rule .checkbox__control {
+  border: 1px solid var(--muted);
+  border-radius: 5px;
+}
+.lk-rule .checkbox[data-selected] .checkbox__control {
+  border-color: var(--accent);
+}
+.lk-text {
+  font-weight: 550;
+  min-width: 0;
+  flex: 1;
+}
+.lk-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+}
+.lk-text ul {
+  margin: 6px 0 0;
+  padding-inline-start: 16px;
+  list-style: disc;
+}
+.lk-text li {
+  margin: 4px 0 0;
+  color: var(--foreground);
+}
+.lk-text li small {
+  display: inline;
+  margin-inline-start: 6px;
+}
+.lk-rules .cx-info {
+  margin-top: 16px;
+  border-top: 1px solid var(--cx-line);
+  padding-top: 12px;
+}
+.lk-remove > li {
+  align-items: start;
+  gap: 8px;
+}
+.lk-remove svg {
+  margin-top: 2px;
+}
+.lk-remove {
+  margin: 0 0 14px;
+  padding: 0;
+}
+.lk-verified {
+  font-size: 12px;
+  gap: 6px;
+  color: var(--cx-tone);
+  border-top: 1px solid var(--cx-line);
+  padding-top: 12px;
+  flex-wrap: wrap;
+}
+.lk-verified svg {
+  color: var(--cx-good);
+}
+.lk-verified b {
+  margin-inline-start: auto;
+  color: var(--foreground);
+  font-weight: 610;
+}
+.lk-actions {
+  flex-wrap: wrap;
+  margin: 14px 0 24px;
+  gap: 8px;
+}
+.lk-actions .button {
+  flex: 1 1 auto;
+}
+.lk-empty {
+  padding-block: 10px;
+  text-wrap: pretty;
+}
+.lk-empty p {
+  margin: 0 0 12px;
+}
+@media (max-width: 740px) {
+  .lk-grid {
+    grid-template-columns: 1fr;
+    margin-top: 8px;
+    gap: 8px;
+  }
+  .lk-panel {
+    padding-inline: 12px;
+  }
+}

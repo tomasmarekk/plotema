@@ -392,6 +392,22 @@ Open **Scene cards** for a wall of scenes in script order. Select a card to edit
 - **Printable cards** produces an HTML sheet of cut-apart cards. Long synopses can increase the height of a card. Open the file in a browser to print it or save a PDF.
 - **Scene breakdown** produces a CSV in the selected order, with word counts, dialogue line counts and durations in milliseconds.
 
+## Assigning scenes to writers
+
+Open **Tools → Scene assignments**. To work from the wall, select cards in **Scene cards** and use the clipboard icon. Without a selection the icon opens the current scene. Omitted scenes stay off the schedule.
+
+1. Choose a chapter or storyline under **Part of script**. The sidebar counts scenes in that scope. Choose **Overdue**, **Due today**, a writer or another filter. Search within those results by scene title, writer, brief, date, scene ID or script position such as `#12`.
+2. Select a row to edit it, or tick several rows and choose **Edit assignments**. The checkbox above the rows includes all matches across pages. Selections survive filters, so check the number outside the filter before editing. Each preview shows what will change. For example, move three deadlines together and keep the existing writer and brief on each scene.
+3. Enter a name or `@username`, a calendar deadline, a priority and a short brief. With a named account, **Assign to me** fills in your handle. **Assigned to me** uses that handle. Names are labels and never grant access or send invitations.
+4. Choose **Save changes**. Use **Refresh** to see new assignments from other editors. Two editors can update different scenes independently. If a selected assignment has changed, the entire batch waits for review and your proposed edits remain visible. If the script itself has advanced, load the new revision before scheduling it.
+5. **Write these scenes** opens the selection, or all matching rows when nothing is checked. Two or more scenes open as a temporary collection in script order. Use **Alt+PageDown** and **Alt+PageUp** to move through it. The arrow on a row opens that one scene directly.
+
+**All scenes** includes final scenes. The other filters and the writer totals show unfinished scenes only. Marking a scene final in the script removes it from overdue work. Dates use the local calendar. Words measure existing paragraphs, including action. Dialogue lines count nonempty dialogue paragraphs. An empty scene can still be assigned.
+
+**Export schedule as CSV** includes the selected rows or current results with their IDs, positions, writers, deadlines, priorities, status and counts. It omits briefs, editor names and the script text. Share this file only with people who should see the schedule.
+
+Assignments stay in the workspace database and its backups. They follow scene IDs through reordering and return when an omitted scene is restored. Saving an assignment creates no script revision. Script undo, portable project files and screenplay exports leave the schedule separate.
+
 ## Planning writing targets
 
 Open **Tools → Writing targets** or select the approximate word count in the footer. The footer estimates the current scene as you type. Opening the report saves pending edits and counts the saved revision using Unicode word boundaries. These totals can differ from the live estimate, especially in scripts without spaces between words.

@@ -464,6 +464,10 @@
     padding: 10px 12px;
     gap: 9px;
   }
+  .li-dialog .li-close {
+    top: 8px;
+    inset-inline-end: 10px;
+  }
   .li-dialog .modal__heading {
     padding-inline-end: 38px;
   }

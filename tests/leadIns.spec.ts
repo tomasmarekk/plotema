@@ -210,3 +210,90 @@ test("arrow navigation and filters reach the last direct prompt in a large list"
   await expect(page.locator("#b-" + before.scenes[4].blocks[1].id)).toBeFocused()
   expect(await read()).toEqual(before)
 })
+
+test("rehearse both replies after a silent join, then apply and undo as one edit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { root, before, read } = await setup(page)
+  await choose(page)
+  await root.locator(".li-option").nth(1).click()
+  await button(root, "Pin for comparison").click()
+  await expect(button(root, "Vary shared reply")).toBeVisible()
+  await button(root, "Separate replies").click()
+  const form = page.getByRole("dialog", { name: "Separate replies", exact: true })
+  await expect(form.locator(".bf-paths")).toContainText("Walk down the steps")
+  await expect(form.locator(".bf-paths")).toContainText("Check the tunnel")
+  await form.getByLabel("Title", { exact: true }).fill("A passenger alone")
+  await form.getByLabel("02 · Kit Hale", { exact: true }).fill("No. There are two of them.")
+  await form.locator(".bf-via input").fill("Tunnel from the tracks")
+  await button(form, "Preview both paths").click()
+  const review = page.getByRole("dialog", { name: "Preview both paths", exact: true })
+  await expect(review.locator(".bf-cue").first()).toContainText("Do you still have the key?")
+  await expect(review.locator(".bf-cue").last()).toContainText("Is he travelling alone?")
+  await expect(review.locator(".bf-turns").last()).toContainText("Tunnel from the tracks")
+  await expect(review.locator(".bf-answer").last()).toContainText("Under his breath")
+  await expect(review.locator(".bf-reads section").first()).toContainText("I thought you knew.")
+  await expect(review.locator(".bf-reads section").last()).toContainText("No. There are two of them.")
+  expect(await read()).toEqual(before)
+  for (const [name, scene, reply] of [
+    ["Play pinned path", "Signal house", "I thought you knew."],
+    ["Play new path", "A passenger alone", "No. There are two of them."],
+  ]) {
+    await button(review, name).click()
+    await expect(review.locator(".player h1")).toHaveText(scene)
+    await expect(review.locator(".player")).toContainText(reply)
+    await button(review, "Back to comparison").click()
+  }
+  await button(review, "Back").click()
+  await button(form, "Create variant").click()
+  await expect(form).toBeHidden()
+  await expect(page.locator(".scene-title")).toHaveText("A passenger alone")
+  const next = await read()
+  expect(next.scenes).toHaveLength(7)
+  const transition = next.scenes.find((s) => s.title === "Tunnel from the tracks")!
+  const reply = next.scenes.find((s) => s.title === "A passenger alone")!
+  expect(next.scenes[2].choices[0].target).toBe(transition.id)
+  expect(transition.choices[0].target).toBe(reply.id)
+  expect(transition.choices[0].id).not.toEqual(before.scenes[3].choices[0].id)
+  expect(reply.blocks[1].text).toBe("No. There are two of them.")
+  for (const i of [0, 1, 3, 4])
+    expect(next.scenes.find((s) => s.id === before.scenes[i].id)).toEqual(before.scenes[i])
+  expect(next.revision).toBe(before.revision + 1)
+  await button(page, "Undo").click()
+  await expect.poll(async () => (await read()).revision).toBe(before.revision + 2)
+  expect((await read()).scenes).toEqual(before.scenes)
+  await button(page, "Redo").click()
+  await expect.poll(async () => (await read()).revision).toBe(before.revision + 3)
+  expect((await read()).scenes).toEqual(next.scenes)
+})
+
+test("the only final choice can be split at an earlier entrance and cancelled", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const draft = story()
+  draft.scenes[0].choices.pop()
+  draft.scenes[1].choices.pop()
+  const { root, before, read } = await setup(page, draft)
+  await choose(page)
+  await expect(root.locator(".li-option")).toHaveCount(2)
+  await button(root, "Pin for comparison").click()
+  await page.setViewportSize({ width: 390, height: 730 })
+  await expect
+    .poll(() =>
+      root.evaluate((dialog) => {
+        const top = dialog.querySelector(".li-target")!.getBoundingClientRect().top
+        return dialog.querySelector(".li-close")!.getBoundingClientRect().bottom <= top
+      }),
+    )
+    .toBe(true)
+  await root.locator(".li-option").last().click()
+  await expect(button(root, "Vary shared reply")).toHaveCount(0)
+  await button(root, "Separate replies").click()
+  const form = page.getByRole("dialog", { name: "Separate replies", exact: true })
+  await expect(form.locator(".bf-via input")).toBeVisible()
+  expect(await form.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await button(form, "Cancel").click()
+  await expect(form).toBeHidden()
+  expect(await read()).toEqual(before)
+})

@@ -4,7 +4,7 @@ import { routeTo, type RunResult, type StoryTest } from "./storyTests.ts"
 
 export type Journey = Omit<RunResult, "testId"> & { visits: number[] }
 export type Impact = StoryTest & { original: Journey; draft: Journey }
-export type Comparison = { tests: Impact[]; draft: Project }
+export type Comparison = { tests: Impact[]; draft: Project; path?: string[] }
 export const groups = ["ixNew", "ixFixed", "ixFail", "ixPass"] as const
 export type Group = (typeof groups)[number] | "navAll"
 export function verdict(test: Impact) {

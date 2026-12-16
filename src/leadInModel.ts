@@ -130,3 +130,31 @@ export function filterLeads(
     })
   })
 }
+
+// Both routes come from the same checked report. A common suffix identifies
+// the last join, even when both sides went through several other scenes first.
+export function replyFork(index: TestIndex, selected: ScriptPath, pinned: ScriptPath) {
+  const path = selected.route.path
+  const keep = pinned.route.path
+  let i = path.length,
+    j = keep.length
+  while (i && j && path[i - 1] === keep[j - 1]) {
+    i--
+    j--
+  }
+  if (!i || !j || i === path.length || path.length - i > 64 || keep.includes(path[i - 1])) return
+  const seen = new Set(selected.scenes.slice(0, i))
+  const stages: Link[] = []
+  for (const id of path.slice(i)) {
+    const step = index.choices.get(id)
+    if (!step || seen.has(step.scene.id) || step.scene.blocks.some(spoken)) return
+    stages.push(step)
+    seen.add(step.scene.id)
+  }
+  const target = selected.scenes.at(-1)!
+  const entry = index.choices.get(path[i - 1])
+  const original = index.choices.get(keep[j - 1])
+  if (!entry || !original || seen.has(target) || pinned.scenes.at(-1) !== target) return
+  return { pair: { path, keep }, entry, original, stages, target }
+}
+export type ReplyFork = NonNullable<ReturnType<typeof replyFork>>

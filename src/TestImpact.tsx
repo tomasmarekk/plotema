@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, Label, NumberField } from "@heroui/react"
-import { ArrowRight, Check, CircleCheck, CircleX, ListChecks, Play, RefreshCw } from "lucide-react"
+import { ArrowRight, Check, CircleCheck, CircleX, GitFork, ListChecks, Play, RefreshCw } from "lucide-react"
 import { call } from "./api"
 import { failure, useT } from "./i18n"
+import { sceneStart } from "./outline"
+import { excerpt } from "./leadInModel"
 import { sceneLabel, type Project } from "./model"
 import { validValue, valueLabel } from "./stateModel"
 import { Playback } from "./Review"
@@ -293,6 +295,100 @@ function Details({
   )
 }
 
+function ForkReads({
+  draft,
+  path,
+  keep,
+  play,
+}: {
+  draft: Project
+  path: string[]
+  keep: string[]
+  play: (view: Preview) => void
+}) {
+  const t = useT()
+  const index = useMemo(() => testIndex(draft, t("continue")), [draft, t])
+  const names = useMemo(() => new Map(draft.characters.map((c) => [c.id, c.name])), [draft])
+  const start = sceneStart(draft)
+  return (
+    <div className="bf-reads">
+      {[keep, path].map((steps, i) => {
+        const journey = steps.map((id) => index.choices.get(id)!)
+        const entrance = journey.at(-1)!
+        let from = journey.length - 1
+        while (from > 0 && !excerpt(journey[from].scene, true).cues.length) from--
+        const cue = journey[from].scene
+        const lead = excerpt(cue, true).cues
+        const choices = journey.slice(from)
+        const scene = index.scenes.get(entrance.choice.target)!.scene
+        const name = t(i === 0 ? "liPinned" : "liSelected")
+        const route = { start, path: steps, initial: [], initialValues: {} }
+        const blocks = excerpt(scene, false).blocks
+        return (
+          <section key={scene.id}>
+            <small>
+              <CircleCheck />
+              {name} · <bdi>{cue.title}</bdi>
+            </small>
+            <div className="bf-cue">
+              {lead.length ? (
+                lead.map((b) => (
+                  <p key={b.id} dir="auto">
+                    <bdi>{names.get(b.speaker) || t("noteUnassigned")}</bdi>
+                    {b.meta?.direction && <em>{b.meta.direction}</em>}
+                    {b.text}
+                  </p>
+                ))
+              ) : (
+                <small>{t("liQuiet")}</small>
+              )}
+            </div>
+            <div className="bf-turns">
+              <Windowed items={choices} size={4} label={t("ctPaths")}>
+                {({ scene, choice }, offset) => (
+                  <div key={offset}>
+                    <GitFork />
+                    <span>
+                      <bdi>{scene.title}</bdi> <ArrowRight /> <bdi>{choice.label || t("continue")}</bdi>
+                    </span>
+                  </div>
+                )}
+              </Windowed>
+            </div>
+            <h3 dir="auto">{scene.title}</h3>
+            <div className="bf-answer">
+              <Windowed items={blocks} size={5} label={scene.title}>
+                {(b) => (
+                  <p key={b.id} dir="auto">
+                    {b.kind === "dialogue" && <bdi>{names.get(b.speaker) || t("noteUnassigned")}</bdi>}
+                    {b.meta?.direction && <em>{b.meta.direction}</em>}
+                    {b.text}
+                  </p>
+                )}
+              </Windowed>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={(e) =>
+                play({
+                  project: draft,
+                  side: "draft",
+                  trigger: e.target as HTMLElement,
+                  test: { name, route },
+                })
+              }
+            >
+              <Play />
+              {t(i === 0 ? "bfPlayKeep" : "bfPlayNew")}
+            </Button>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function TestImpact({ check, close }: { check: CheckDraft; close: () => void }) {
   const t = useT()
   const [version, reload] = useState(0)
@@ -331,7 +427,8 @@ export default function TestImpact({ check, close }: { check: CheckDraft; close:
     [report, query, group],
   )
   const active = rows.find((r) => r.testId === selected) ?? rows[0]
-  const title = t("remove" in check && check.remove ? "ixRemove" : "ixTitle")
+  const pair = "insertion" in check && check.insertion.fork
+  const title = t(pair ? "bfCheck" : "remove" in check && check.remove ? "ixRemove" : "ixTitle")
   const back = () => (preview ? play(undefined) : close())
   return (
     <Modal.Backdrop
@@ -342,7 +439,11 @@ export default function TestImpact({ check, close }: { check: CheckDraft; close:
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="cx-shell">
-        <Modal.Dialog className="cx-dialog ix-dialog" aria-label={title}>
+        <Modal.Dialog
+          className="cx-dialog ix-dialog"
+          data-compact={!!pair && !preview && !report?.tests.length}
+          aria-label={title}
+        >
           <Modal.CloseTrigger aria-label={t("close")} />
           <Modal.Header>
             <ListChecks />
@@ -368,6 +469,9 @@ export default function TestImpact({ check, close }: { check: CheckDraft; close:
             )}
           </Modal.Header>
           <Modal.Body hidden={!!preview} inert={!!preview || undefined}>
+            {pair && report?.path && (
+              <ForkReads draft={report.draft} path={report.path} keep={pair.keep} play={play} />
+            )}
             {error ? (
               <p className="ix-blank" role="alert">
                 {failure(t, error)}

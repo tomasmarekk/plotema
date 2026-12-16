@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { excerpt, leadRows, leadPath, filterLeads } from "../src/leadInModel.ts"
+import { excerpt, leadRows, leadPath, filterLeads, replyFork } from "../src/leadInModel.ts"
 import { testIndex } from "../src/storyTests.ts"
 
 const line = (id, speaker, text, kind = "dialogue") => ({ id, speaker, text, kind })
@@ -98,4 +98,37 @@ test("both simultaneous voices, parentheticals and actions stay on the right sid
   assert.deepEqual(excerpt(dual, true), { blocks: [pause, left, right, action, empty], cues: [left, right] })
   assert.deepEqual(excerpt(dual, false), { blocks: [action, pause, left, right], cues: [left, right] })
   assert.deepEqual(excerpt(scene("quiet", [], [action, empty]), true), { blocks: [action, empty], cues: [] })
+})
+
+test("split only the common silent suffix and use the last distinct entrance on each side", () => {
+  const [a, b] = leadRows(table, "inn", report).found.map((r) => leadPath(draft, table, report, r, "Test"))
+  const fork = replyFork(table, b, a)
+  assert.equal(fork.entry.choice.id, "south")
+  assert.equal(fork.original.choice.id, "north")
+  assert.deepEqual(
+    fork.stages.map((r) => r.scene.id),
+    ["road"],
+  )
+  assert.deepEqual(fork.pair, { path: b.route.path, keep: a.route.path })
+  const sameRoad = { ...b, route: { ...b.route, path: ["board", "deny", "north", "enter"] } }
+  const longer = replyFork(table, sameRoad, a)
+  assert.equal(longer.entry.choice.id, "deny")
+  assert.deepEqual(
+    longer.stages.map((r) => r.scene.id),
+    ["gate", "road"],
+  )
+  assert.equal(replyFork(table, b, b), undefined)
+  assert.equal(
+    replyFork(table, b, { ...a, route: { ...a.route, path: ["south", "north", "enter"] } }),
+    undefined,
+  )
+  assert.equal(replyFork(table, b, { ...a, route: { ...a.route, path: ["hidden"] } }), undefined)
+  assert.equal(replyFork(table, { ...b, scenes: ["road", ...b.scenes.slice(1)] }, a), undefined)
+  const speaking = testIndex({
+    ...draft,
+    scenes: draft.scenes.map((s) =>
+      s.id === "road" ? { ...s, blocks: [line("call", "agent", "Wait!")] } : s,
+    ),
+  })
+  assert.equal(replyFork(speaking, b, a), undefined)
 })

@@ -240,7 +240,13 @@ type Dialog =
   | "merge"
   | "shortcuts"
   | "discard"
-  | { kind: "insertScene"; value: Choice; fromEdit?: boolean; variant?: boolean }
+  | {
+      kind: "insertScene"
+      value: Choice
+      fromEdit?: boolean
+      variant?: boolean
+      fork?: import("./leadInModel").ReplyFork
+    }
   | { kind: "choice"; value?: Choice; target?: string }
   | { kind: "character"; attach?: boolean; blockId?: string; initialName?: string }
 type Props = {
@@ -2511,9 +2517,9 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             go={(sceneId, targetId) =>
               targetId ? showPassage({ sceneId, targetId, kind: "block" }, true) : go(sceneId)
             }
-            edit={(id, value, variant) => {
+            edit={(id, value, variant, fork) => {
               go(id)
-              setDialog(variant ? { kind: "insertScene", value, variant } : { kind: "choice", value })
+              setDialog(variant ? { kind: "insertScene", value, variant, fork } : { kind: "choice", value })
             }}
             write={(path) => editPath(path, path.route.path.length)}
             play={(test) => {
@@ -3104,6 +3110,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
             scene={scene}
             choice={dialog.value}
             variant={dialog.variant}
+            fork={dialog.fork}
             flush={flush}
             apply={applyInsert}
             close={() => (dialog.fromEdit ? setDialog({ kind: "choice", value: dialog.value }) : close())}

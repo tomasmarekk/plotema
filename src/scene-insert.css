@@ -448,3 +448,155 @@
 .rv-line > small {
   color: var(--muted);
 }
+
+.bf-paths,
+.bf-reads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bf-paths > section,
+.bf-reads > section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.bf-paths [data-copy="true"],
+.bf-reads > section + section {
+  background: color-mix(in srgb, var(--accent-line) 8%, var(--paper));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-line) 22%, transparent);
+}
+.bf-paths small,
+.bf-reads small,
+.bf-paths section > div,
+.bf-via small {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 12px;
+}
+.bf-paths section > div {
+  font-size: 13px;
+}
+.bf-paths small,
+.bf-paths section > div {
+  max-height: 4.5rem;
+  overflow: auto;
+  align-items: baseline;
+}
+.bf-paths :is(bdi, strong) {
+  min-width: 0;
+}
+.bf-paths svg {
+  align-self: center;
+}
+.bf-paths [data-copy="true"] small {
+  color: var(--accent-line);
+}
+.bf-via > div {
+  display: grid;
+  gap: 5px;
+}
+.bf-via .input {
+  font-size: 13px;
+  height: 34px;
+  min-height: 34px;
+}
+.bf-via .label {
+  font-size: 12px;
+}
+.bf-reads {
+  margin-bottom: 18px;
+}
+.bf-reads small {
+  color: var(--cx-tone);
+}
+.bf-reads small svg {
+  color: var(--cx-good);
+}
+.bf-reads h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ix-dialog.modal__dialog[data-compact="true"] {
+  height: auto;
+}
+.ix-dialog[data-compact="true"] .modal__body {
+  flex: 0 1 auto;
+}
+.bf-reads + .ix-blank {
+  margin: 0;
+  padding: 0;
+  text-align: start;
+  color: var(--cx-tone);
+  font-size: 12px;
+}
+.bf-reads + .ix-blank :is(h3, p) {
+  display: inline;
+  font-size: inherit;
+  margin-inline-end: 6px;
+}
+.bf-reads .bf-cue,
+.bf-reads .bf-turns {
+  overflow: auto;
+  max-height: 8rem;
+}
+.bf-reads .bf-turns {
+  border-block: 1px solid var(--cx-line);
+  padding-block: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.bf-turns > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-block: 3px;
+}
+.bf-turns svg {
+  display: inline-block;
+  vertical-align: middle;
+  color: var(--cx-tone);
+}
+.bf-turns span bdi:first-child {
+  color: var(--cx-tone);
+}
+.bf-reads em {
+  display: block;
+  color: var(--cx-tone);
+}
+.bf-reads .bf-answer {
+  max-height: 13rem;
+  overflow: auto;
+  margin-bottom: auto;
+}
+.bf-reads p {
+  font-size: 13px;
+  white-space: pre-wrap;
+  padding-bottom: 8px;
+}
+.bf-reads p bdi {
+  display: block;
+  color: var(--accent-line);
+  font-weight: 550;
+}
+.bf-reads .button {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+  font-size: 12px;
+}
+@media (max-width: 680px) {
+  .bf-paths,
+  .bf-reads {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}

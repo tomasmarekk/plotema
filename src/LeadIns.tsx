@@ -41,6 +41,8 @@ import {
   filterLeads,
   leadPath,
   leadRows,
+  replyFork,
+  type ReplyFork,
   type Lead,
   type Link,
   type LeadReport,
@@ -57,7 +59,7 @@ type Props = {
   target: string
   close: () => void
   go: (scene: string, block?: string) => void
-  edit: (scene: string, choice: Choice, variant: boolean) => void
+  edit: (scene: string, choice: Choice, variant: boolean, fork?: ReplyFork) => void
   write: (path: ScriptPath) => void
   play: (path: ScriptPath) => void
 }
@@ -363,6 +365,10 @@ function Results({
     [other, index, report, project, scene],
   )
   const compare = !!(baseline && current)
+  const fork = useMemo(
+    () => (current && baseline ? replyFork(index, current, baseline) : undefined),
+    [index, current, baseline],
+  )
   const list = useRef<HTMLDivElement>(null)
   const read = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -557,10 +563,10 @@ function Results({
         <Icon label={t("cbShowInfo")} run={() => explain(true)}>
           <CircleHelp />
         </Icon>
-        {last && variant && (count.get(last.choice.id) ?? 0) > 1 ? (
+        {last && current && (count.get(last.choice.id) ?? 0) > 1 ? (
           <span className="li-hint" role="status">
             <Link2 />
-            {t("liShared")}
+            {t(fork ? "bfKeep" : baseline && last.choice.id === other?.via?.choice.id ? "bfLoop" : "bfPin")}
           </span>
         ) : (
           report.complete && <small className="li-note">{t("liScope")}</small>
@@ -580,10 +586,20 @@ function Results({
         )}
         {current && (
           <>
+            {fork && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onPress={() => edit(fork.entry.scene.id, fork.entry.choice, true, fork)}
+              >
+                <GitFork />
+                {t("bfTitle")}
+              </Button>
+            )}
             {last && variant && (
               <Button variant="tertiary" size="sm" onPress={() => edit(last.scene.id, last.choice, true)}>
                 <GitFork />
-                {t("rvTitle")}
+                {t(fork ? "bfAll" : "rvTitle")}
               </Button>
             )}
             <Button size="sm" variant="secondary" onPress={() => play(current)}>
@@ -601,6 +617,8 @@ function Results({
         <Popup title={t("liTitle")} close={() => explain(false)}>
           <p>{t("liHelp")}</p>
           <p>{t("liShared")}</p>
+          <p>{t("bfPin")}</p>
+          <p>{t("bfRules")}</p>
         </Popup>
       )}
     </>
@@ -635,7 +653,7 @@ export default function LeadIns(props: Props) {
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="li-shell">
         <Modal.Dialog className="li-dialog" aria-label={t("liTitle")}>
-          <Modal.CloseTrigger aria-label={t("close")} />
+          <Modal.CloseTrigger className="li-close" aria-label={t("close")} />
           <Modal.Header>
             <Modal.Heading>
               <GitMerge />

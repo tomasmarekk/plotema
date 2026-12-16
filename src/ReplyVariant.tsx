@@ -1,9 +1,11 @@
 import { Button, Checkbox, Label, TextArea } from "@heroui/react"
-import { ArrowRight, FilePenLine, Link2, Undo2, Workflow } from "lucide-react"
+import { ArrowRight, FilePenLine, GitFork, Link2, Pin, Undo2, Workflow } from "lucide-react"
 import { useContext, useMemo, useState } from "react"
 import { Messages, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene } from "./model"
 import { fold } from "./navigation"
+import { Field } from "./ui"
+import type { ReplyFork } from "./leadInModel"
 import { originalLinks } from "./sceneInsert"
 import { WorldSearch } from "./WorldLinks"
 import { Windowed } from "./Windowed"
@@ -110,10 +112,76 @@ export function ReplyDraft({
   )
 }
 
-export function ReplyLinks({ project, target }: Props) {
+export function ForkPaths({ fork, title, original }: { fork: ReplyFork; title: string; original?: string }) {
+  const t = useT()
+  return (
+    <div className="bf-paths">
+      {[fork.original, fork.entry].map((step, i) => (
+        <section key={step.choice.id} data-copy={i === 1}>
+          <small>
+            {i === 0 ? <Pin /> : <GitFork />}
+            {t(i === 0 ? "liPinned" : "liSelected")} · <bdi>{step.scene.title}</bdi>
+          </small>
+          <div>
+            <bdi>{step.choice.label || t("continue")}</bdi>
+            <ArrowRight />
+            <strong dir="auto">{i === 0 ? original || t("cxOriginal") : title.trim() || "…"}</strong>
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+export function ForkScenes({
+  fork,
+  names,
+  change,
+}: {
+  fork: ReplyFork
+  names: string[]
+  change: (titles: string[]) => void
+}) {
+  const t = useT()
+  return (
+    <section className="bf-via">
+      <h3>
+        <GitFork />
+        {t("bfVia")} · {names.length}
+      </h3>
+      <p>{t("bfRules")}</p>
+      <Windowed items={fork.stages} size={3} label={t("bfVia")}>
+        {({ scene, choice }, i) => (
+          <div key={choice.id}>
+            <Field
+              label={i + 1 + " · " + scene.title}
+              value={names[i]}
+              change={(v) => change(names.map((n, j) => (j === i ? v : n)))}
+            />
+            <small>
+              <ArrowRight />
+              <bdi>{choice.label || t("continue")}</bdi>
+            </small>
+          </div>
+        )}
+      </Windowed>
+    </section>
+  )
+}
+
+export function ReplyLinks({ project, target, fork }: Props & { fork?: ReplyFork }) {
   const t = useT()
   const { ui } = useContext(Messages)
-  const links = useMemo(() => originalLinks(project, target, (key) => ui[key]), [project, target, ui])
+  const links = useMemo(
+    () =>
+      originalLinks(
+        project,
+        target,
+        (key) => ui[key],
+        fork?.stages.map((s) => s.scene),
+      ),
+    [project, target, ui, fork],
+  )
   const names = useMemo(
     () => new Map(project.scenes.map((s, i) => [s.id, sceneLabel(s, i) + " · " + s.title])),
     [project],

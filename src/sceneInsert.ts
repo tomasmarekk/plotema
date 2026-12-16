@@ -17,6 +17,7 @@ export type ApplyInsert = (
     choiceId: string
     targetId: string
     variant?: boolean
+    fork?: { path: string[]; keep: string[] }
     insert: {
       choices: string[]
       stamp: string
@@ -27,7 +28,12 @@ export type ApplyInsert = (
       beatId?: string
       speaker?: string
       text: string
-      copy?: { shots: boolean; breakdown: boolean; edits: { id: string; text: string }[] }
+      copy?: {
+        shots: boolean
+        breakdown: boolean
+        transitions?: string[]
+        edits: { id: string; text: string }[]
+      }
     }
   },
 ) => Promise<Project>
@@ -95,12 +101,14 @@ export function insertionImpact(
 
 // Narrative records and choices outside the reply keep their stable targets.
 // Report them by name while the writer can still change the selected paths.
-export function originalLinks(p: Project, reply: Scene, t: Translate) {
-  const exits = new Set(reply.choices.map((c) => c.id))
-  const lines = new Set(reply.blocks.map((b) => b.id))
+export function originalLinks(p: Project, reply: Scene, t: Translate, transitions: Scene[] = []) {
+  const scenes = [reply, ...transitions]
+  const copied = new Set(scenes.map((s) => s.id))
+  const exits = new Set(scenes.flatMap((s) => s.choices.map((c) => c.id)))
+  const lines = new Set(scenes.flatMap((s) => s.blocks.map((b) => b.id)))
   const links: { type: string; label: string }[] = []
   for (const [i, scene] of p.scenes.entries()) {
-    if (scene.id === reply.id) continue
+    if (copied.has(scene.id)) continue
     for (const c of scene.choices)
       if (c.prior?.tests.some((test) => exits.has(test.choice)))
         links.push({
@@ -111,13 +119,13 @@ export function originalLinks(p: Project, reply: Scene, t: Translate) {
   for (const obj of p.objectives ?? [])
     for (const stage of obj.stages) {
       const trigger = stage.trigger
-      if (trigger && (trigger.kind === "scene" ? trigger.target === reply.id : exits.has(trigger.target)))
+      if (trigger && (trigger.kind === "scene" ? copied.has(trigger.target) : exits.has(trigger.target)))
         links.push({ type: t("objectives"), label: obj.title + " · " + stage.title })
     }
   for (const story of p.storylines ?? [])
     for (const beat of story.beats) {
       if (
-        beat.sceneId === reply.id ||
+        copied.has(beat.sceneId ?? "") ||
         (beat.anchor && (beat.anchor.kind === "choice" ? exits : lines).has(beat.anchor.id))
       )
         links.push({ type: t("cbBeats"), label: story.title + " · " + beat.title })
@@ -133,19 +141,19 @@ export function originalLinks(p: Project, reply: Scene, t: Translate) {
       links.push({ type: t("rsTitle"), label: event.key })
   for (const arc of p.characterArcs ?? [])
     for (const point of arc.points)
-      if (point.sceneId === reply.id)
+      if (copied.has(point.sceneId ?? ""))
         links.push({ type: t("castArc"), label: arc.title + " · " + point.title })
   for (const rel of p.relationships ?? [])
     for (const turn of rel.turns ?? [])
-      if (turn.sceneId === reply.id)
+      if (copied.has(turn.sceneId ?? ""))
         links.push({ type: t("castRelationships"), label: rel.label + " · " + turn.label })
   for (const event of p.events ?? [])
-    if (event.sceneId === reply.id) links.push({ type: t("chronology"), label: event.title })
+    if (copied.has(event.sceneId ?? "")) links.push({ type: t("chronology"), label: event.title })
   for (const entry of p.world?.entries ?? [])
-    if (entry.links.some((l) => l.kind === "scene" && l.target === reply.id))
+    if (entry.links.some((l) => l.kind === "scene" && copied.has(l.target)))
       links.push({ type: t("world"), label: entry.name })
   for (const mark of p.mapMarks ?? [])
-    if (mark.link?.kind === "scene" && mark.link.target === reply.id)
+    if (mark.link?.kind === "scene" && copied.has(mark.link.target))
       links.push({ type: t("locations"), label: mark.label })
   return links
 }

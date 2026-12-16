@@ -2,7 +2,8 @@ import { Button, Checkbox, Label, Spinner } from "@heroui/react"
 import { ArrowRight, GitFork, GitMerge, Languages, ListChecks, Waypoints } from "lucide-react"
 import { lazy, Suspense, useContext, useEffect, useMemo, useState } from "react"
 import { call } from "./api"
-import { CopyOption, ReplyDraft, ReplyLinks } from "./ReplyVariant"
+import type { ReplyFork } from "./leadInModel"
+import { CopyOption, ReplyDraft, ReplyLinks, ForkPaths, ForkScenes } from "./ReplyVariant"
 import { CardSelect } from "./CardForms"
 import { failure, Messages, useT } from "./i18n"
 import { sceneLabel, type Choice, type Project, type Scene } from "./model"
@@ -23,6 +24,7 @@ type Props = {
   scene: Scene
   choice: Choice
   variant?: boolean
+  fork?: ReplyFork
   flush: () => Promise<Project>
   apply: ApplyInsert
   close: () => void
@@ -165,6 +167,7 @@ export default function InsertScene({
   scene,
   choice,
   variant = false,
+  fork,
   flush,
   apply,
   close,
@@ -174,7 +177,8 @@ export default function InsertScene({
   const [preview, show] = useState<{ base: Project; plan: InsertPreview }>()
   const [error, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
-  const targetIndex = project.scenes.findIndex((s) => s.id === choice.target)
+  const targetId = fork?.target ?? choice.target
+  const targetIndex = project.scenes.findIndex((s) => s.id === targetId)
   const target = project.scenes[targetIndex]
   const [title, name] = useState(() => {
     if (!variant || !target) return ""
@@ -183,6 +187,15 @@ export default function InsertScene({
   })
   const [heading, head] = useState(() => (variant && target ? target.heading : ""))
   const [edits, rewrite] = useState(() => new Map<string, string>())
+  const [transitions, rename] = useState(
+    () =>
+      fork?.stages.map(({ scene }) => {
+        const title = scene.title + " · " + t("rvVariant")
+        return validTitle(title) ? title : scene.title
+      }) ?? [],
+  )
+  const shotCount =
+    (target?.shots?.length ?? 0) + (fork?.stages.reduce((n, r) => n + (r.scene.shots?.length ?? 0), 0) ?? 0)
   const [shots, copyShots] = useState(false)
   const [breakdown, copyTags] = useState(false)
   const [speaker, cast] = useState("")
@@ -191,7 +204,7 @@ export default function InsertScene({
   const [before, place] = useState(variant)
   const [number, assign] = useState<string>()
   const [selected, select] = useState(() => new Set([choice.id]))
-  const limit = project.scenes.length >= sceneLimit
+  const limit = project.scenes.length + transitions.length >= sceneLimit
   useEffect(() => {
     if (limit) return
     let cancelled = false
@@ -202,7 +215,8 @@ export default function InsertScene({
         id: base.id,
         revision: base.revision,
         choiceId: choice.id,
-        targetId: choice.target,
+        targetId,
+        fork: fork?.pair,
         variant: variant || undefined,
       })
       if (variant && !plan.variant) throw { code: "invalid" }
@@ -214,7 +228,7 @@ export default function InsertScene({
     return () => {
       cancelled = true
     }
-  }, [choice.id, choice.target, flush, attempt, limit, variant])
+  }, [choice.id, targetId, fork, flush, attempt, limit, variant])
   const { ui } = useContext(Messages)
   const paths = useMemo(
     () => insertionPaths(project, choice, (key) => ui[key], variant),
@@ -253,16 +267,30 @@ export default function InsertScene({
   }, [text, edits, variant])
   const retained = preview?.plan.variant?.retain
   const disconnect = !!retained?.length && retained.every((id) => selected.has(id))
-  const valid = validTitle(title) && !issue && !!preview && !stale && !limit && !tooLong && !disconnect
+  const valid =
+    transitions.every(validTitle) &&
+    validTitle(title) &&
+    !issue &&
+    !!preview &&
+    !stale &&
+    !limit &&
+    !tooLong &&
+    !disconnect
   const destination = target ? sceneLabel(target, targetIndex) + " · " + target.title : ""
   const [check, compare] = useState<CheckDraft>()
   const prepare = (stamp: string): Parameters<ApplyInsert>[1] => ({
     choiceId: choice.id,
-    targetId: choice.target,
+    targetId,
+    fork: fork?.pair,
     variant: variant || undefined,
     insert: {
       copy: variant
-        ? { shots, breakdown, edits: Array.from(edits, ([id, text]) => ({ id, text })) }
+        ? {
+            shots,
+            breakdown,
+            transitions: fork ? transitions : undefined,
+            edits: Array.from(edits, ([id, text]) => ({ id, text })),
+          }
         : undefined,
       stamp,
       choices: [...selected],
@@ -283,7 +311,7 @@ export default function InsertScene({
   const form = (
     <Popup
       wide
-      title={t(variant ? "rvTitle" : "ipTitle")}
+      title={t(fork ? "bfTitle" : variant ? "rvTitle" : "ipTitle")}
       close={close}
       button={t(variant ? "rvCreate" : "ipAction")}
       disabled={!valid}
@@ -298,39 +326,45 @@ export default function InsertScene({
         const added = saved.scenes
           .find((s) => s.id === scene.id)
           ?.choices.find((c) => c.id === choice.id)?.target
-        const created = saved.scenes.find((s) => s.id === added)
+        const at = saved.scenes.findIndex((s) => s.id === added)
+        const created = at >= 0 ? saved.scenes[at + transitions.length] : undefined
         if (created) open(created)
         else close()
       }}
     >
       <div className="ip-desk">
-        {source && target && (
-          <div className="ip-route">
-            <div>
-              <small dir="auto">
-                {source.origin}
-                {selected.size > 1 && <b className="ip-extra">+{selected.size - 1}</b>}
-              </small>
-              <strong dir="auto">
-                {source.option}. {source.label}
-              </strong>
-              {source.rules && <small>{source.rules}</small>}
+        {fork ? (
+          <ForkPaths fork={fork} title={title} original={target?.title} />
+        ) : (
+          source &&
+          target && (
+            <div className="ip-route">
+              <div>
+                <small dir="auto">
+                  {source.origin}
+                  {selected.size > 1 && <b className="ip-extra">+{selected.size - 1}</b>}
+                </small>
+                <strong dir="auto">
+                  {source.option}. {source.label}
+                </strong>
+                {source.rules && <small>{source.rules}</small>}
+              </div>
+              <ArrowRight />
+              <div className="ip-new">
+                <small>
+                  <Waypoints />
+                  {t(variant ? "rvVariant" : "newScene")}
+                  {production && " · #" + production}
+                </small>
+                <strong dir="auto">{title.trim() || "…"}</strong>
+              </div>
+              {variant ? <GitFork /> : <ArrowRight />}
+              <div>
+                <small>{t(variant ? "cxOriginal" : "continue")}</small>
+                <strong dir="auto">{destination}</strong>
+              </div>
             </div>
-            <ArrowRight />
-            <div className="ip-new">
-              <small>
-                <Waypoints />
-                {t(variant ? "rvVariant" : "newScene")}
-                {production && " · #" + production}
-              </small>
-              <strong dir="auto">{title.trim() || "…"}</strong>
-            </div>
-            {variant ? <GitFork /> : <ArrowRight />}
-            <div>
-              <small>{t(variant ? "cxOriginal" : "continue")}</small>
-              <strong dir="auto">{destination}</strong>
-            </div>
-          </div>
+          )
         )}
         {limit || stale ? (
           <p role="alert">{t(limit ? "sceneLimitReached" : "staleEdit")}</p>
@@ -368,12 +402,12 @@ export default function InsertScene({
               {variant ? (
                 <>
                   <ReplyDraft project={project} target={target} edits={edits} change={rewrite} />
-                  {(!!target.shots?.length || !!preview?.plan.variant?.tags) && (
+                  {(!!shotCount || !!preview?.plan.variant?.tags) && (
                     <div className="rv-options">
                       <h3>{t("rvInclude")}</h3>
                       <CopyOption
                         label={t("storyboard")}
-                        count={target.shots?.length ?? 0}
+                        count={shotCount}
                         value={shots}
                         change={copyShots}
                       />
@@ -410,9 +444,13 @@ export default function InsertScene({
               {tooLong && <p role="alert">{t("takeTooLong")}</p>}
             </section>
             <div className="ip-check">
-              <OtherPaths variant={variant} paths={paths} selected={selected} change={select} />
+              {fork ? (
+                <ForkScenes fork={fork} names={transitions} change={rename} />
+              ) : (
+                <OtherPaths variant={variant} paths={paths} selected={selected} change={select} />
+              )}
               {disconnect && <p role="alert">{t("rvKeep")}</p>}
-              {variant && <ReplyLinks project={project} target={target} />}
+              {variant && <ReplyLinks project={project} target={target} fork={fork} />}
               <section className="ip-impact">
                 <h3>
                   <ListChecks />
@@ -463,7 +501,7 @@ export default function InsertScene({
                         }
                       >
                         <ListChecks />
-                        {t("ixTitle")}
+                        {t(fork ? "bfCheck" : "ixTitle")}
                       </Button>
                     </div>
                     {!!tests.length && (

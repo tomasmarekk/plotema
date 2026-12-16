@@ -11,6 +11,116 @@
     "ko": "한국어"
   },
   "ui": {
+    "bfTitle": {
+      "en": "Separate replies",
+      "cs": "Oddělit odpovědi",
+      "de": "Antworten trennen",
+      "es": "Separar respuestas",
+      "fr": "Séparer les réponses",
+      "pt-BR": "Separar respostas",
+      "zh-CN": "分离回复",
+      "ja": "返答を分ける",
+      "ko": "답변 분리"
+    },
+    "bfKeep": {
+      "en": "The pinned path keeps the original reply. Separate the selected path to write a different one.",
+      "cs": "Připnutá cesta zachová původní odpověď. Pro jinou odpověď oddělte vybranou cestu.",
+      "de": "Der angeheftete Pfad behält die Antwort. Trenne den ausgewählten Pfad für eine andere Antwort.",
+      "es": "La ruta fijada conserva la respuesta original. Separa la ruta seleccionada para escribir otra.",
+      "fr": "Le parcours épinglé conserve la réponse. Séparez le parcours sélectionné pour en écrire une autre.",
+      "pt-BR": "O caminho fixado mantém a resposta original. Separe o caminho selecionado para escrever outra.",
+      "zh-CN": "固定路径保留原回复。分离所选路径即可编写不同的回复。",
+      "ja": "固定した経路は元の返答を維持します。別の返答を書くには選択中の経路を分けます。",
+      "ko": "고정한 경로에는 기존 답변이 유지됩니다. 다른 답변을 쓰려면 선택한 경로를 분리하세요."
+    },
+    "bfPin": {
+      "en": "These paths share the last choice. Pin one and select another through the same choice to separate their replies.",
+      "cs": "Cesty sdílejí poslední volbu. Připněte jednu a vyberte jinou se stejnou volbou pro oddělení odpovědí.",
+      "de": "Diese Pfade teilen die letzte Wahl. Hefte einen an und wähle einen anderen mit derselben Wahl, um die Antworten zu trennen.",
+      "es": "Estas rutas comparten la última opción. Fija una y elige otra con la misma opción para separar sus respuestas.",
+      "fr": "Ces parcours partagent le dernier choix. Épinglez un parcours et sélectionnez-en un autre avec ce choix pour séparer leurs réponses.",
+      "pt-BR": "Os caminhos compartilham a última escolha. Fixe um e selecione outro com a mesma escolha para separar as respostas.",
+      "zh-CN": "这些路径共用最后一个选项。固定一条，再选择一条共用该选项的路径即可分离回复。",
+      "ja": "最後の選択肢が共通です。一方の経路を固定し、同じ選択肢を通る別の経路を選んで返答を分けます。",
+      "ko": "마지막 선택지가 같습니다. 한 경로를 고정하고 같은 선택지를 거치는 다른 경로를 선택하면 답변을 분리할 수 있습니다."
+    },
+    "bfLoop": {
+      "en": "Pick distinct entrances. The copied section can contain up to 64 silent scenes without repeated visits.",
+      "cs": "Vyberte různé vstupy. Kopírovat lze nejvýše 64 scén bez dialogu a opakovaných návštěv.",
+      "de": "Wähle unterschiedliche Eingänge. Bis zu 64 Szenen ohne Dialog und wiederholte Besuche sind möglich.",
+      "es": "Elige entradas distintas. Se pueden copiar hasta 64 escenas sin diálogo ni visitas repetidas.",
+      "fr": "Choisissez des entrées différentes. La copie accepte 64 scènes sans dialogue ni passages répétés.",
+      "pt-BR": "Escolha entradas diferentes. Copie até 64 cenas sem diálogo nem visitas repetidas.",
+      "zh-CN": "选择不同的入口。最多可复制 64 个无对白且未重复访问的场景。",
+      "ja": "別々の入口を選んでください。コピーできるのは会話がなく再訪しないシーンを最大64件までです。",
+      "ko": "서로 다른 진입점을 선택하세요. 반복 방문 없이 대사가 없는 장면을 최대 64개까지 복사할 수 있습니다."
+    },
+    "bfAll": {
+      "en": "Vary shared reply",
+      "cs": "Varianta společné odpovědi",
+      "de": "Gemeinsame Antwort variieren",
+      "es": "Variar respuesta común",
+      "fr": "Varier la réponse commune",
+      "pt-BR": "Variar resposta compartilhada",
+      "zh-CN": "创建共用回复变体",
+      "ja": "共通の返答を変更",
+      "ko": "공유 답변 변형"
+    },
+    "bfVia": {
+      "en": "Scenes to copy before the reply",
+      "cs": "Scény ke zkopírování před odpovědí",
+      "de": "Zu kopierende Szenen vor der Antwort",
+      "es": "Escenas que se copiarán antes de la respuesta",
+      "fr": "Scènes à copier avant la réponse",
+      "pt-BR": "Cenas a copiar antes da resposta",
+      "zh-CN": "回复前要复制的场景",
+      "ja": "返答の前にコピーするシーン",
+      "ko": "답변 전에 복사할 장면"
+    },
+    "bfRules": {
+      "en": "Everyone taking the selected entrance will use these copies. Only the choices shown below continue to the new reply. Side exits keep their destinations. Self-loops stay in the copy.",
+      "cs": "Kopie použijí všichni, kdo zvolí vybraný vstup. K nové odpovědi vedou jen uvedené volby. Odbočky zachovají původní cíle. Smyčky do stejné scény zůstanou v kopii.",
+      "de": "Alle, die diesen Eingang wählen, nutzen die Kopien. Nur die gezeigten Optionen führen zur neuen Antwort. Abzweigungen behalten ihr Ziel. Schleifen zur selben Szene bleiben in der Kopie.",
+      "es": "Quien elija esta entrada usará las copias. Solo las opciones indicadas llevan a la nueva respuesta. Las salidas laterales conservan sus destinos. Los bucles a la misma escena quedan en la copia.",
+      "fr": "Cette entrée mène aux copies pour tout le monde. Seuls les choix indiqués mènent à la nouvelle réponse. Les sorties latérales gardent leur destination. Les boucles sur la même scène restent dans la copie.",
+      "pt-BR": "Todos que usarem a entrada selecionada seguirão pelas cópias. Só as escolhas indicadas levam à nova resposta. Saídas laterais mantêm os destinos. Retornos à mesma cena ficam na cópia.",
+      "zh-CN": "所有选择该入口的人都将进入副本。只有下列选项通向新回复，其他出口仍通向原目标。返回同一场景的循环留在副本中。",
+      "ja": "選択した入口を通ると全員がコピー側に進みます。新しい返答に続くのは表示された選択肢のみです。脇道の行き先は変わらず、同一シーンへのループはコピー内に残ります。",
+      "ko": "선택한 진입점을 통과하면 모두 복사본으로 이동합니다. 표시된 선택지만 새 답변으로 이어집니다. 다른 출구의 목적지는 유지되며 같은 장면으로 돌아가는 경로는 복사본 안에 남습니다."
+    },
+    "bfCheck": {
+      "en": "Preview both paths",
+      "cs": "Náhled obou cest",
+      "de": "Beide Pfade prüfen",
+      "es": "Ver las dos rutas",
+      "fr": "Aperçu des deux parcours",
+      "pt-BR": "Ver os dois caminhos",
+      "zh-CN": "预览两条路径",
+      "ja": "両方の経路を確認",
+      "ko": "두 경로 미리 보기"
+    },
+    "bfPlayKeep": {
+      "en": "Play pinned path",
+      "cs": "Přehrát připnutou cestu",
+      "de": "Angehefteten Pfad abspielen",
+      "es": "Reproducir ruta fijada",
+      "fr": "Lire le parcours épinglé",
+      "pt-BR": "Reproduzir caminho fixado",
+      "zh-CN": "播放固定路径",
+      "ja": "固定した経路を再生",
+      "ko": "고정한 경로 재생"
+    },
+    "bfPlayNew": {
+      "en": "Play new path",
+      "cs": "Přehrát novou cestu",
+      "de": "Neuen Pfad abspielen",
+      "es": "Reproducir ruta nueva",
+      "fr": "Lire le nouveau parcours",
+      "pt-BR": "Reproduzir novo caminho",
+      "zh-CN": "播放新路径",
+      "ja": "新しい経路を再生",
+      "ko": "새 경로 재생"
+    },
     "rvTitle": {
       "en": "Create reply variant",
       "cs": "Vytvořit variantu odpovědi",

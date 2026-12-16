@@ -412,6 +412,8 @@
 !src/DialoguePass.tsx
 !src/DialoguePatterns.tsx
 !src/DialogueViews.tsx
+!src/DraftCompare.tsx
+!src/DraftDesk.tsx
 !src/DualRow.tsx
 !src/EditionPacket.tsx
 !src/EditionSetup.tsx
@@ -662,6 +664,8 @@
 !src/dialoguePassModel.ts
 !src/dialogueView.ts
 !src/dialogueViews.css
+!src/draft-compare.css
+!src/draftModel.ts
 !src/dual-dialogue.css
 !src/dualDialogue.ts
 !src/editionPacket.css
@@ -934,6 +938,8 @@
 !tests/dialoguePassModel.test.mjs
 !tests/dialogueView.test.mjs
 !tests/dialogueViews.spec.ts
+!tests/draftCompare.spec.ts
+!tests/draftCompare.test.mjs
 !tests/dualDialogue.spec.ts
 !tests/dualDialogue.test.mjs
 !tests/editions.spec.ts

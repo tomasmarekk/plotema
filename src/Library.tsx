@@ -182,9 +182,11 @@ export function Library({
 export function ImportProject({
   save,
   close,
+  comparing,
 }: {
   save: (project: Project) => Promise<void>
   close: () => void
+  comparing?: boolean
 }) {
   const t = useT()
   const [file, setFile] = useState<File>()
@@ -204,6 +206,7 @@ export function ImportProject({
         }
       >
         <Wizard
+          comparing={comparing}
           file={paste ? undefined : file}
           save={save}
           close={() => {
@@ -218,8 +221,8 @@ export function ImportProject({
   }
   return (
     <Popup
-      title={t("import")}
-      button={t(table || story ? "continue" : "import")}
+      title={t(comparing ? "cdTitle" : "import")}
+      button={t(table || story ? "continue" : comparing ? "compare" : "import")}
       disabled={!file}
       close={close}
       submit={async () => {
@@ -227,7 +230,7 @@ export function ImportProject({
         if (story) return openTwine(true)
         if (table) return show(true)
         const format = file.name.split(".").pop()?.toLowerCase()
-        if (format === "plotema") return save(await importBundle(file))
+        if (format === "plotema") return save(await importBundle(file, comparing))
         if (!["fountain", "json", "fdx"].includes(format ?? "") || file.size > 8 * 1024 * 1024)
           throw { code: "importError" }
         await save(
@@ -239,7 +242,7 @@ export function ImportProject({
         )
       }}
     >
-      <p>{t("importHint")}</p>
+      <p>{t(comparing ? "cdFile" : "importHint")}</p>
       <small>.plotema · {t("projectBundle")}</small>
       <small>.xlsx · .csv · .tsv — {t("siImport")}</small>
       <small>.twee · .tw · .html · .htm — {t("twImport")}</small>

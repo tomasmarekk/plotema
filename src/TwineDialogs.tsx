@@ -232,6 +232,7 @@ export function Edit({
 }
 
 export function Review({
+  comparing,
   story,
   draft,
   source,
@@ -245,6 +246,7 @@ export function Review({
   report: ReturnType<typeof analyze>
   close: () => void
   save: (project: Project) => Promise<void>
+  comparing?: boolean
 }) {
   const t = useT()
   const [accepted, accept] = useState(false)
@@ -267,7 +269,7 @@ export function Review({
         fixes: [...draft.fixes].map(([name, to]) => ({ name, to })),
       })
       await save(project)
-      if (draft.position) {
+      if (draft.position && !comparing) {
         try {
           localStorage.setItem(graphLayoutKey(project.id), writePlacements(positions(story, project)))
         } catch {
@@ -282,7 +284,7 @@ export function Review({
     <Popup
       title={t("twReview")}
       close={close}
-      button={t("create")}
+      button={t(comparing ? "compare" : "create")}
       submit={create}
       disabled={report.confirm && !accepted}
     >

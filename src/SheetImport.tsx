@@ -22,10 +22,15 @@ import { SheetResult } from "./SheetResult"
 import { useLargePaste } from "./useLargePaste"
 import "./sheetImport.css"
 
-type Props = { file?: File; close: () => void; save: (project: Project) => Promise<void> }
+type Props = {
+  file?: File
+  close: () => void
+  save: (project: Project) => Promise<void>
+  comparing?: boolean
+}
 const limit = 8 * 1024 * 1024
 
-export default function SheetImport({ file, close, save }: Props) {
+export default function SheetImport({ file, close, save, comparing }: Props) {
   const t = useT()
   const [title, rename] = useState(file?.name.replace(/\.[^.]*$/, "").slice(0, 240) || t("newProject"))
   const [paste, write] = useState("")
@@ -188,7 +193,7 @@ export default function SheetImport({ file, close, save }: Props) {
         {error && <p role="alert">{error}</p>}
       </Popup>
     )
-  const step = ready ? "create" : "siCheck"
+  const step = ready ? (comparing ? "compare" : "create") : "siCheck"
   return (
     <Modal.Backdrop
       isOpen
@@ -229,7 +234,14 @@ export default function SheetImport({ file, close, save }: Props) {
           )}
           <div className="si-body" inert={busy}>
             {ready ? (
-              <SheetResult project={ready} review={review} grid={grid} draft={draft} back={back} />
+              <SheetResult
+                project={ready}
+                review={review}
+                grid={grid}
+                draft={draft}
+                back={back}
+                comparing={comparing}
+              />
             ) : (
               <SheetGrid
                 key={grid.sheet ?? grid.format}

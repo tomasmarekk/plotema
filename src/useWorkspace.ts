@@ -218,6 +218,8 @@ export function useWorkspace(
   const applyPaste = (revision: number, data: PasteInsert) => applyRevision("pasteApply", revision, data)
   const applyGridPaste: import("./GridPaste").ApplyGridPaste = (revision, data) =>
     applyRevision("gridPasteApply", revision, data)
+  const applyDraft = (revision: number, data: import("./draftModel").Request) =>
+    applyRevision("draftApply", revision, data)
   const acceptSuggestion = (revision: number, data: Record<string, unknown>) =>
     applyRevision("reviewUpdate", revision, data)
 
@@ -250,6 +252,7 @@ export function useWorkspace(
       | "workbookApply"
       | "pasteApply"
       | "gridPasteApply"
+      | "draftApply"
       | "cutSave"
       | "cutInsertApply"
       | "rangeApply"
@@ -375,6 +378,7 @@ export function useWorkspace(
     applyWorkbook,
     applyPaste,
     applyGridPaste,
+    applyDraft,
     acceptSuggestion,
     loadLatest,
     restoreText,

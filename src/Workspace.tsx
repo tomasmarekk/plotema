@@ -24,6 +24,7 @@ import {
   MessageSquareDiff,
   ClipboardPaste,
   FilePenLine,
+  FileDiff,
   FileSpreadsheet,
   Radio,
   UserRoundPen,
@@ -177,6 +178,7 @@ const ResponseDesk = lazy(() => import("./ResponseDesk"))
 const DialoguePass = lazy(() => import("./DialoguePass"))
 const CastNames = lazy(() => import("./CastNames"))
 const WordReview = lazy(() => import("./WordReview").then((m) => ({ default: m.WordReview })))
+const DraftCompare = lazy(() => import("./DraftCompare"))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
 const GridPaste = lazy(() => import("./GridPaste"))
 const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
@@ -218,6 +220,7 @@ type Dialog =
   | { kind: "castNames"; id: string }
   | { kind: "dialoguePass"; id: string; lineId: string }
   | "wrTitle"
+  | "cdTitle"
   | { kind: "workbook"; ids?: string[]; selected?: boolean }
   | "edArchive"
   | "spPages"
@@ -330,6 +333,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     applyWorkbook,
     applyPaste,
     applyGridPaste,
+    applyDraft,
     applyOrder,
     applyMerge,
     error,
@@ -694,6 +698,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         "history",
         "edArchive",
         "wrTitle",
+        "cdTitle",
         "xrTitle",
         "clTitle",
         "cnTitle",
@@ -783,6 +788,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       case "projectAccess":
       case "history":
       case "wrTitle":
+      case "cdTitle":
       case "edArchive":
       case "ptSave":
         afterSave(key)
@@ -1521,6 +1527,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
         item("save", <Save />),
         item("ptSave", <FilePlus2 />),
         item("history", <Clock />),
+        item("cdTitle", <FileDiff />),
         item("translations", <Upload />),
         item("spSetup", <FileCog />),
         item("spPages", <Printer />),
@@ -2818,6 +2825,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               close()
             }}
           />
+        </Suspense>
+      )}
+      {dialog === "cdTitle" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <DraftCompare project={project} close={close} apply={applyDraft} reload={loadLatest} />
         </Suspense>
       )}
       {(dialog === "wrTitle" || (typeof dialog === "object" && dialog.kind === "workbook")) && (

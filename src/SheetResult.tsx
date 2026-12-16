@@ -21,6 +21,7 @@ function Localized({ translations }: { translations: LineMeta["translations"] })
   )
 }
 export function SheetResult({
+  comparing,
   project: p,
   review,
   grid,
@@ -32,6 +33,7 @@ export function SheetResult({
   grid: Grid
   draft: Setup
   back: () => void
+  comparing?: boolean
 }) {
   const t = useT()
   const [index, select] = useState(0)
@@ -93,7 +95,7 @@ export function SheetResult({
                 <b>{n}</b>
               </div>
             ))}
-            <small>{t("siNew")}</small>
+            <small>{t(comparing ? "cdHint" : "siNew")}</small>
             {review.regrouped && <small>{t("siRegroup")}</small>}
             {!!ignored.length && (
               <small className="si-dropped">

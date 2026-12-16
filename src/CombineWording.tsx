@@ -16,6 +16,7 @@ import "./combinedWording.css"
 type Props = {
   projectId: string
   input: Wording
+  incomingDraft?: boolean
   replace: boolean
   apply: (text: string) => void
   close: () => void
@@ -32,7 +33,7 @@ function visible(text: string) {
   })
 }
 
-export function CombineWording({ projectId, input, replace, apply, close }: Props) {
+export function CombineWording({ projectId, input, replace, apply, close, incomingDraft }: Props) {
   const t = useT()
   const [comparison, load] = useState<WordingComparison>()
   const [error, fail] = useState<unknown>()
@@ -154,8 +155,12 @@ export function CombineWording({ projectId, input, replace, apply, close }: Prop
                   : active.change.local === active.change.latest
                     ? "mwBoth"
                     : side === "latest"
-                      ? "mergeSaved"
-                      : "mergeMine",
+                      ? incomingDraft
+                        ? "incoming"
+                        : "mergeSaved"
+                      : incomingDraft
+                        ? "currentVersion"
+                        : "mergeMine",
               )
               return (
                 <Button

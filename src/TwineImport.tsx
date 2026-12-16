@@ -36,12 +36,12 @@ import {
 import { Check, Destination, Edit, Filter, Names, Review } from "./TwineDialogs"
 import "./twine-import.css"
 
-type Props = { file?: File; save: (p: Project) => Promise<void>; close: () => void }
+type Props = { file?: File; save: (p: Project) => Promise<void>; close: () => void; comparing?: boolean }
 const limit = 6 * 1024 * 1024
 type Session = { source: Source; story: Story }
 type Dialog = "cast" | "threads" | "edit" | "review" | "discard" | { target: string }
 
-export default function TwineImport({ file, save, close }: Props) {
+export default function TwineImport({ file, save, close, comparing }: Props) {
   const t = useT()
   const [paste, write] = useState("")
   const [error, warn] = useState("")
@@ -49,7 +49,10 @@ export default function TwineImport({ file, save, close }: Props) {
   const [selection, select] = useState("")
   const [session, open] = useState<Session>()
   const field = useLargePaste(write, limit, () => warn(t("twLimit")))
-  if (session) return <Desk initial={session} file={file} save={save} close={() => open(undefined)} />
+  if (session)
+    return (
+      <Desk initial={session} file={file} save={save} comparing={comparing} close={() => open(undefined)} />
+    )
   return (
     <Popup
       title={t(file ? "twImport" : "twPaste")}
@@ -131,7 +134,7 @@ export default function TwineImport({ file, save, close }: Props) {
         />
       ) : (
         <>
-          <small>{t("twHint")}</small>
+          <small>{t(comparing ? "cdHint" : "twHint")}</small>
           {!desktop && <small>{t("twServer")}</small>}
         </>
       )}
@@ -140,7 +143,7 @@ export default function TwineImport({ file, save, close }: Props) {
   )
 }
 
-function Desk({ file, initial, close, save }: Props & { initial: Session }) {
+function Desk({ file, initial, close, save, comparing }: Props & { initial: Session }) {
   const t = useT()
   const [{ source, story }, replace] = useState(initial)
   const [draft, set] = useState<Decisions>(() => ({
@@ -411,7 +414,7 @@ function Desk({ file, initial, close, save }: Props & { initial: Session }) {
                     {t("twStart")} · {t("none")}
                   </small>
                 )}
-                {story.passages.some((p) => p.position) && (
+                {!comparing && story.passages.some((p) => p.position) && (
                   <Check value={draft.position} change={(position) => update({ position })}>
                     {t("twMap")}
                   </Check>
@@ -549,7 +552,15 @@ function Desk({ file, initial, close, save }: Props & { initial: Session }) {
         />
       )}
       {dialog === "review" && canReview && (
-        <Review story={story} source={source} draft={draft} report={report} close={dismiss} save={save} />
+        <Review
+          story={story}
+          source={source}
+          draft={draft}
+          report={report}
+          close={dismiss}
+          save={save}
+          comparing={comparing}
+        />
       )}
     </>
   )

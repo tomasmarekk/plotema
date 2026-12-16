@@ -167,7 +167,7 @@ export async function bundle(project: Project) {
   for (const hash of entries.keys()) media[hash] = await read(hash)
   return JSON.stringify({ format: "plotema-1", project, media })
 }
-export async function importBundle(file: File) {
+export async function importBundle(file: File, scriptOnly = false) {
   if (file.size > 190 * 1024 * 1024) throw { code: "bundleLimit" }
   let data
   try {
@@ -184,6 +184,7 @@ export async function importBundle(file: File) {
   )
     throw invalid
   const project = await call<Project>("import", { format: "json", text: JSON.stringify(data.project) })
+  if (scriptOnly) return project
   // Validate all references and hash one file at a time before any putAsset.
   const entries = new Map<string, MediaKey>()
   let total = 0

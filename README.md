@@ -1203,7 +1203,7 @@ Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS
 
 ## Reviewing a revised script
 
-When someone returns a new draft, open the existing project and choose **File → Compare draft**. You need editing access. The current project keeps its scenes, line IDs, cast, assets, storylines, timing and choice destinations.
+When someone returns a new draft, open the existing project and choose **File → Compare draft**. You need editing access. The current project retains its existing scenes, line IDs, cast, assets, storylines and timing. Only choices you explicitly reroute change destination.
 
 1. Choose the **Starting revision** the writer worked from. If you sent a copy of revision 12 and your team has reached revision 18, select 12. A checkpoint made when sending the script makes this easier.
 2. Load the revised Plotema, JSON, Fountain, FDX, Twee, Twine HTML or spreadsheet file. You can also paste a table or Twee source. Reuse the original speaker and column mappings where possible. On a hosted workspace, preview sends the script to that server. Media files inside a Plotema bundle stay on your device.
@@ -1211,9 +1211,22 @@ When someone returns a new draft, open the existing project and choose **File �
 4. Choose **Use incoming**, write **Custom wording** or use **Combine wording** when both writers edited a line. Leaving a line unselected keeps its current text. **Select matching edits** includes eligible edits on all pages of the filtered list. Conflicts, manual line matches and matches inferred from position need individual review.
 5. **Review result** shows each selected change and counts affected lines, pickups and approvals. A change to a parenthetical can affect the following dialogue. **Apply changes** saves one revision. Undo reverses the batch.
 
-Plotema uses stable IDs where available. For scripts without them, it looks for unique production numbers, scene headings or titles, then uses text, speaker and choice destination within matched scenes. Check production numbers before relying on a match. Added or missing lines, changed speakers, changed destinations and unavailable lines are shown for reference. Make structural edits in the project separately.
+Plotema uses stable IDs where available. For scripts without them, it looks for unique production numbers, scene headings or titles, then uses text, speaker and choice destination within matched scenes. Check production numbers before relying on a match. Missing lines, cast changes, different choice destinations and unavailable lines are shown for reference. A partial export never deletes a scene or line. New passages require separate placement.
 
-If another writer saves during review, choose **Check latest revision**. Your manual matches remain and you must select changes again. Open **Earlier wording** on an incoming line to recover its most recent custom text. Leaving the comparison discards these temporary decisions.
+If another writer saves during review, choose **Check latest revision**. Your manual matches remain. If the script changed, select edits and place passages again. Open **Earlier wording** on an incoming line to recover its most recent custom text. Leaving the comparison discards these temporary decisions.
+
+### Placing new passages from a returned draft
+
+For example, the new draft might add a short exchange to the terminal and a ticket hall scene between the terminal and the west gate. Your current script already has choices for visiting the gate and walking to the bridge.
+
+1. In **Compare draft**, select **New passages**. Adjacent added paragraphs appear together, even across pages of results. You can also select a new line and press **Place passage**. Check the script preview on either side of the insertion.
+2. To take part of the exchange, choose **First line** and **Last line**. **Destination scene** and **Insert before** control where it lands. When the neighboring line moved in a scene split, the suggested position follows it. Verify the destination when both authors have moved material.
+3. For a new scene, choose **New scene**, its position in the outline and an optional unused production number. The new scene joins the same outline group as the chosen neighbor. The original opening scene stays the starting point. To take only some lines, switch to **Paragraphs**.
+4. **Leave unconnected** puts the scene in the script without changing playback. To include the ticket hall on the gate route, choose that specific option under **Playback route**. The original choice keeps its conditions, effects and ID. A new continuation leads to the gate. The path to the bridge stays unchanged. Several scenes assigned to one choice play in the order they occur in the incoming file.
+5. Under **Match speakers**, check the suggestions from character IDs, names and aliases. Resolve ambiguous names and choose an existing character or create one. An assignment applies to that speaker in every selected passage. Select **Add to review**. Reopen **Review placement** to edit the passage or remove it from the selection.
+6. **Review result** lists the additions, routes, existing performances affected by directions, and saved tests that traverse the changed choices. A saved test can change independently of the script. Check the latest revision to refresh the counts. After applying, rerun the affected tests and [review their proposed paths](#reconnecting-a-recorded-path-after-a-split).
+
+A new passage retains its paragraph types, emphasis, page breaks and line IDs. New scenes keep their heading, title, synopsis and notes. New text starts in draft. A new character starts with a name and color. The import leaves out external choices, production assignments, shot lists, timing, media and approvals. The team decides separately how to connect scenes and assign production work.
 
 ## Combining parallel edits
 

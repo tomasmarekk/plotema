@@ -233,6 +233,17 @@ export function Script({
     () => new Set(project.breakdown?.map((tag) => tag.anchor.blockId)),
     [project.breakdown],
   )
+  const anchored = useMemo(() => {
+    const ids = new Map<string, string[]>()
+    for (const story of project.storylines ?? [])
+      for (const b of story.beats)
+        if (b.anchor?.kind === "line") {
+          const names = ids.get(b.anchor.id) ?? []
+          names.push(b.title + " · " + story.title)
+          ids.set(b.anchor.id, names)
+        }
+    return ids
+  }, [project.storylines])
   const tracked = useMemo(
     () => new Set(project.worldTracks?.flatMap((track) => track.events.map((e) => e.blockId))),
     [project.worldTracks],
@@ -346,7 +357,10 @@ export function Script({
   }
   function remove(i: number, confirmed = false) {
     if (!blocks[i]) return
-    if (!confirmed && (knowledge.has(blocks[i].id) || tracked.has(blocks[i].id)))
+    if (
+      !confirmed &&
+      (knowledge.has(blocks[i].id) || tracked.has(blocks[i].id) || anchored.has(blocks[i].id))
+    )
       return confirmDetach(blocks[i].id)
     const next = blocks.filter((_, idx) => idx !== i)
     update({ blocks: next })
@@ -788,6 +802,11 @@ export function Script({
               confirmDetach("")
             }}
           >
+            {anchored.has(unplace) && (
+              <p>
+                {t("baDetach")} {anchored.get(unplace)?.join(", ")}
+              </p>
+            )}
             {knowledge.has(unplace) && <p>{t("knDetach")}</p>}
             {tracked.has(unplace) && <p>{t("wctDetachLine")}</p>}
           </Popup>

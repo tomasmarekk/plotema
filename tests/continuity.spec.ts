@@ -292,3 +292,111 @@ test("create and remove a rule on a narrow screen, then inspect an unplaced setu
     .poll(async () => (await request(page, "get", { id: original.id })).storylines)
     .toEqual(original.storylines)
 })
+
+test("select a branch or a line as setup, compare the actual departures and follow the saved link", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const data = example()
+  data.storylines![2].beats[3].payoff = { setups: ["fare-a"], mode: "all", required: false }
+  const p = await enter(page, data)
+  const opening = p.scenes.find((s) => s.id === "watch")!
+  const chosen = opening.choices[0].id
+  const get = () => request(page, "get", { id: p.id })
+  const saved = async () => (await get()).storylines![2].beats[0].anchor
+  const detail = panel(page)
+  await button(page, gift).click()
+  await expect(detail).toContainText("Every path that reaches this payoff has enough setup.")
+  const dialog = page.getByRole("dialog")
+  const when = dialog.getByRole("combobox", { name: "When this beat happens", exact: true })
+  let checks = 0
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call") && req.postDataJSON()?.action === "continuity") checks++
+  })
+  const editMoment = button(detail, "Edit beat · Recognition")
+  await editMoment.click()
+  await when.fill("Answer the call")
+  await expect(page.getByRole("option")).toHaveCount(1)
+  await page.getByRole("option", { name: /Answer the call/ }).click()
+  await expect(dialog).toContainText("Only counts when the reader takes this choice.")
+  await button(dialog, "Save").click()
+  await expect(detail.locator(".ct-quote")).toContainText("Choice 1 · Answer the call")
+  await expect(detail).toContainText("Missing setups · Recognition")
+  await page.keyboard.press("Control+s")
+  await expect.poll(saved).toEqual({ kind: "choice", id: chosen })
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await button(detail, "Compare paths").click()
+  const routes = detail.locator(".ct-route")
+  await expect(routes).toHaveCount(2)
+  await expect(routes.first()).toContainText("Check the logbook")
+  await expect(routes.first().locator(".ct-marker")).toHaveText(["A parting gift"])
+  await expect(routes.last().locator(".ct-marker")).toHaveText(["Recognition", "A parting gift"])
+  expect(checks).toBe(1)
+  await button(detail, "Compare paths").click()
+  await button(page, "Script order").click()
+  await expect(detail).toContainText("Switch to Playable paths")
+  await editMoment.click()
+  await when.fill("Eli?")
+  await expect(page.getByRole("option")).toHaveCount(1)
+  await when.press("ArrowDown")
+  await when.press("Enter")
+  await expect(dialog).toContainText("Linked paragraphs use script order.")
+  await button(dialog, "Save").click()
+  await expect(detail).toContainText("The payoff follows its setups in the script.")
+  await expect(detail.locator(".ct-quote")).toContainText("Line 5 · Mara Vale · Eli?")
+  const line = opening.blocks[4].id
+  await page.keyboard.press("Control+s")
+  await expect.poll(saved).toEqual({ kind: "line", id: line })
+  await button(detail, "Open scene · The Night Watch").click()
+  await expect(page.locator("#b-" + line)).toBeFocused()
+  expect((await get()).scenes).toEqual(p.scenes)
+})
+
+test("replay includes the departure that triggers the payoff, then focus its source choice", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const data = example()
+  const choice = data.scenes.find((s) => s.id === "watch")!.choices[0]
+  Object.assign(data.storylines![2].beats[3], {
+    sceneId: "watch",
+    anchor: { kind: "choice", id: choice.id },
+    payoff: { setups: ["fare-a"], mode: "all", required: true },
+  })
+  const original = await enter(page, data)
+  await button(page, gift).click()
+  const detail = panel(page)
+  await button(detail, "Ending without payoff").click()
+  await expect(detail.locator(".ct-route")).toContainText("Check the logbook")
+  await button(detail, "Payoff after setup").click()
+  await expect(detail.locator(".ct-step")).toHaveCount(2)
+  await expect(detail.locator(".ct-step").first()).toContainText("A parting gift")
+  await expect(detail.locator(".ct-step").last()).toContainText("Answer the call")
+  await button(detail, "Replay path").click()
+  await expect(page.locator(".player .manuscript")).toContainText("The bus fare home")
+  await button(page, "Back to setups and payoffs").click()
+  await detail
+    .locator(".ct-moment")
+    .filter({ hasText: "Answer the call" })
+    .getByRole("button", { name: "Open scene · The Night Watch" })
+    .click()
+  await expect(button(page, "Edit branch in place · Answer the call")).toBeFocused()
+  const get = () => request(page, "get", { id: original.id })
+  expect(await get()).toEqual(original)
+  await button(page.locator(".branch-list"), "Edit choice · Answer the call").click()
+  const dialog = page.getByRole("dialog", { name: "Edit choice", exact: true })
+  await expect(dialog).toContainText("Deleting this will leave linked beats unplaced.")
+  await expect(dialog).toContainText(gift)
+  await button(dialog, "Delete").click()
+  await page.keyboard.press("Control+s")
+  const payoff = async () => (await get()).storylines![2].beats[3]
+  await expect.poll(async () => (await payoff()).anchor).toBeUndefined()
+  const detached = await payoff()
+  expect(detached.sceneId).toBeUndefined()
+  expect(detached.payoff).toEqual(original.storylines![2].beats[3].payoff)
+  await page.keyboard.press("Control+z")
+  await page.keyboard.press("Control+s")
+  await expect.poll(payoff).toEqual(original.storylines![2].beats[3])
+})

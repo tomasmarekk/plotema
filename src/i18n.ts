@@ -1,5 +1,5 @@
 /// <reference path="./languages.d.ts" />
-import { createContext, useContext, useLayoutEffect, useState } from "react"
+import { createContext, useCallback, useContext, useLayoutEffect, useState } from "react"
 import { english, languages, loaders } from "virtual:plotema-languages"
 import type { Failure } from "./api"
 
@@ -37,7 +37,7 @@ export function useLanguage(requested: string) {
 
 function useLabels<Group extends keyof typeof english>(group: Group) {
   const labels = useContext(Messages)[group]
-  return (key: keyof typeof labels) => labels[key] || english[group][key]
+  return useCallback((key: keyof typeof labels) => labels[key] || english[group][key], [group, labels])
 }
 export const useT = (): Translate => useLabels("ui")
 export const useGridLabels = () => useLabels("grid")

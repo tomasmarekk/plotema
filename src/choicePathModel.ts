@@ -1,6 +1,7 @@
 import type { Analysis, Choice, Project, Scene } from "./model.ts"
 import { addScene } from "./model.ts"
 import { insertScene, locate, sceneLimit, siblings } from "./outline.ts"
+import { detachBeatTargets } from "./beatAnchors.ts"
 import { detachObjectiveTarget } from "./objectiveModel.ts"
 import { routeChoices } from "./issueRoutes.ts"
 import type { HistoryIndex } from "./priorChoices.ts"
@@ -41,7 +42,13 @@ export function withChoice(
       choice,
     )
   const linked = {
-    ...(!choice && original ? detachObjectiveTarget(project, "choice", original.id) : project),
+    ...(!choice && original
+      ? detachBeatTargets(
+          detachObjectiveTarget(project, "choice", original.id),
+          "choice",
+          new Set([original.id]),
+        )
+      : project),
     scenes: project.scenes.map((s) => (s.id === scene.id ? { ...s, choices } : s)),
   }
   if (!created) return linked

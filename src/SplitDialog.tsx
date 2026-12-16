@@ -75,7 +75,7 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
     }))
     const marks = (project.storylines ?? []).flatMap((story) =>
       story.beats
-        .filter((b) => b.sceneId === scene.id)
+        .filter((b) => b.sceneId === scene.id && !b.anchor)
         .map((b) => ({ id: b.id, title: b.title, story: story.title })),
     )
     const plans = new Map(plan?.shots.map((s) => [s.id, s]))
@@ -101,6 +101,7 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
         ["pgPanels", count],
         ["pgAnchors", impact.breakdown],
         ["pgFacts", impact.knowledge],
+        ["baAnchored", impact.beats ?? 0],
         ["wctEvents", impact.worldEvents ?? 0],
       ]
     : []

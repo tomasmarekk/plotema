@@ -817,7 +817,11 @@ function version(project: Project, t: Translate) {
         if (mark.link) add(kinds[mark.link.kind], mark.link.target, caption)
       }
       for (const a of arcs.values())
-        for (const b of a.beats) add("scenes", b.sceneId, () => join(a.title, b.title))
+        for (const b of a.beats) {
+          add("scenes", b.sceneId, () => join(a.title, b.title))
+          if (b.anchor)
+            add(b.anchor.kind === "line" ? "blocks" : "choices", b.anchor.id, () => join(a.title, b.title))
+        }
       for (const e of entries.values()) {
         media(e.assetIds, e.name)
         add("assets", e.cover, () => join(e.name, t("image")))
@@ -1027,6 +1031,7 @@ function label(p: Path, t: Translate, v: Version): string {
   }
   if (area === "worldTracks" && !whole && Object.hasOwn(trackLabels, key)) return t(trackLabels[key])
   if (area === "mapMarks" && !whole && Object.hasOwn(mapFields, key)) return t(mapFields[key])
+  if (area === "storylines" && sub === "beats" && inner === "$placement") return t("baAt")
   if (area === "scenes" && sub === "$placement") return t("position")
   if (
     area === "storylines" &&
@@ -1531,6 +1536,19 @@ function render(
     if (area === "objectives" && field === "$requires") {
       const list = display(record.requires, "requires", level + 1)
       return list ? join(display(record.mode, "mode", level + 1), list) : t("none")
+    }
+    if (field === "$placement" && area === "storylines") {
+      const placement = value as Pick<Beat, "anchor" | "sceneId">
+      const a = placement.anchor
+      if (a) {
+        const pos = a.kind === "line" ? v.blocks.get(a.id) : v.choices.get(a.id)
+        return join(
+          pos?.scene.title,
+          t(a.kind === "line" ? "line" : "objChoice"),
+          ref(a.kind === "line" ? "blocks" : "choices", a.id),
+        )
+      }
+      return placement.sceneId ? ref("scenes", placement.sceneId) : t("arcUnplaced")
     }
     if (field === "$placement" && (area === "relationships" || area === "characterArcs"))
       return join(

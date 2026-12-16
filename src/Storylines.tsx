@@ -1,3 +1,5 @@
+import { Lookup } from "./KnowledgeEditor"
+import { anchorKey, beatOptions, beatCaptions, unplaceBeat } from "./beatAnchors"
 import { useVisibleRecord } from "./useNavigation"
 import { WorldReferences } from "./WorldLinks"
 import { Continuity } from "./Continuity"
@@ -10,10 +12,8 @@ import {
   Button,
   Checkbox,
   ColorSwatchPicker,
-  ComboBox,
   Input,
   Label,
-  ListBox,
   NumberField,
   Spinner,
   Tooltip,
@@ -81,11 +81,12 @@ type Props = {
   session?: { path: ScriptPath; at: number }
   write: (path: ScriptPath, at: number) => void
   beat?: string
+  contentId: symbol
   project: Project
   change: (project: Project, key?: string) => void
   selected: string
   select: (id: string) => void
-  go: (sceneId: string, blockId?: string) => void
+  go: (sceneId: string, blockId?: string, choiceId?: string) => void
   play: (sceneId: string) => void
   create: (storylineId: string) => void
   collections: (storyline: string) => void
@@ -232,14 +233,26 @@ function BeatForm({
   const unplaced = t("arcUnplaced")
   const items = useMemo(
     () => [
-      { id: "+", name: unplaced },
+      { id: "+", label: unplaced },
       ...columns.map(({ scene, index }) => ({
         id: scene.id,
-        name: sceneLabel(scene, index) + " · " + scene.title,
+        label: sceneLabel(scene, index) + " · " + scene.title,
       })),
     ],
     [columns, unplaced],
   )
+  const moments = useMemo(() => {
+    const scene = project.scenes.find((s) => s.id === draft.sceneId)
+    if (!scene) return []
+    const cast = new Map(project.characters.map((c) => [c.id, c.name]))
+    return [
+      { id: "+", label: t("bdScene"), anchor: undefined, detail: undefined },
+      ...beatOptions(scene, cast, t).map((option) => ({
+        id: anchorKey(option.anchor),
+        ...option,
+      })),
+    ]
+  }, [draft.sceneId, project, t])
   if (value && confirm) {
     return (
       <Popup
@@ -279,32 +292,37 @@ function BeatForm({
         value={draft.description}
         change={(description) => set({ ...draft, description })}
       />
-      <ComboBox
-        fullWidth
-        defaultItems={items}
-        value={draft.sceneId || "+"}
-        onChange={(id) => set({ ...draft, sceneId: id && id !== "+" ? String(id) : undefined })}
-      >
-        <Label>{t("arcLinked")}</Label>
-        <ComboBox.InputGroup>
-          <Input />
-          <ComboBox.Trigger>
-            <ChevronDown size={16} />
-          </ComboBox.Trigger>
-        </ComboBox.InputGroup>
-        <ComboBox.Popover>
-          <ListBox<{ id: string; name: string }>>
-            {(item) => (
-              <ListBox.Item id={item.id} textValue={item.name}>
-                {item.name}
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
-            )}
-          </ListBox>
-        </ComboBox.Popover>
-      </ComboBox>
+      <Lookup
+        label={t("arcLinked")}
+        rows={items}
+        selected={draft.sceneId || "+"}
+        popoverClassName="arc-options"
+        choose={(id) => {
+          const sceneId = id !== "+" ? id : undefined
+          if (sceneId !== draft.sceneId) set({ ...draft, sceneId, anchor: undefined })
+        }}
+      />
+      {moments.length > 1 && (
+        <Lookup
+          key={draft.sceneId}
+          label={t("baAt")}
+          rows={moments}
+          selected={anchorKey(draft.anchor)}
+          popoverClassName="arc-options"
+          choose={(id) => {
+            const entry = moments.find((m) => m.id === id)
+            if (entry) set({ ...draft, anchor: entry.anchor })
+          }}
+        />
+      )}
+      {draft.anchor && (
+        <div className="arc-anchor-hint">
+          <span dir="auto">{moments.find((m) => m.id === anchorKey(draft.anchor))?.detail}</span>
+          <small>{t(draft.anchor.kind === "choice" ? "baExit" : "baOrder")}</small>
+        </div>
+      )}
       {draft.sceneId && (
-        <Button size="sm" variant="ghost" onPress={() => set({ ...draft, sceneId: undefined })}>
+        <Button size="sm" variant="ghost" onPress={() => set(unplaceBeat(draft))}>
           <Unlink />
           {t("arcUnlink")}
         </Button>
@@ -470,6 +488,7 @@ function AppearanceCard({
 }
 
 function BeatOrder({
+  project,
   active,
   inspect,
   columns,
@@ -479,7 +498,7 @@ function BeatOrder({
   play,
   page,
   setPage,
-}: Pick<Props, "go" | "play"> & {
+}: Pick<Props, "go" | "play" | "project"> & {
   active: Track
   inspect: (beat: Beat) => void
   columns: Map<string, Column>
@@ -489,6 +508,7 @@ function BeatOrder({
   setPage: (n: number) => void
 }) {
   const t = useT()
+  const captions = useMemo(() => beatCaptions(project, t), [project, t])
   const { story } = active
   const total = story.beats.length
   const start = Math.min(page, Math.max(0, Math.ceil(total / pageSize) - 1)) * pageSize
@@ -550,13 +570,26 @@ function BeatOrder({
               <div className="arc-order-scene">
                 {col ? (
                   <>
-                    <Button variant="ghost" size="sm" onPress={() => go(col.scene.id)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onPress={() =>
+                        go(
+                          col.scene.id,
+                          beat.anchor?.kind === "line" ? beat.anchor.id : undefined,
+                          beat.anchor?.kind === "choice" ? beat.anchor.id : undefined,
+                        )
+                      }
+                    >
                       <span className="ellipsis">
                         {sceneLabel(col.scene, col.index)} · {col.scene.title}
                       </span>
                       <ArrowUpRight />
                     </Button>
-                    <small>{[col.location, ...col.cast].filter(Boolean).join(" · ")}</small>
+                    <small>
+                      {captions.get(anchorKey(beat.anchor)) ??
+                        [col.location, ...col.cast].filter(Boolean).join(" · ")}
+                    </small>
                   </>
                 ) : (
                   <small>{t("arcUnplaced")}</small>
@@ -584,6 +617,7 @@ export function Storylines({
   session,
   write,
   beat,
+  contentId,
   project,
   change,
   selected,
@@ -595,7 +629,10 @@ export function Storylines({
   collections,
 }: Props) {
   const t = useT()
-  const board = useMemo(() => storylineBoard(project), [project])
+  // A save acknowledgement updates revision metadata only. Keep the report
+  // and its controls mounted until the author actually changes the draft.
+  const content = useMemo(() => project, [contentId])
+  const board = useMemo(() => storylineBoard(content), [content])
   const active = board.byId.get(selected) ?? board.tracks[0]
   useVisibleRecord("storylines", "storyline", active?.story.id)
   const [dialog, show] = useState<Dialog | undefined>(() => {
@@ -835,7 +872,7 @@ export function Storylines({
       ) : continuity ? (
         <Continuity
           key={inspect}
-          project={project}
+          project={content}
           selected={active.story.id}
           initial={inspect}
           select={choose}
@@ -926,6 +963,7 @@ export function Storylines({
           </div>
           {order ? (
             <BeatOrder
+              project={project}
               active={active}
               inspect={(b) => {
                 setInspect(b.id)

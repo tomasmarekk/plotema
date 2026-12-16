@@ -343,6 +343,7 @@ function Effects({ target, data: { project, scene }, edit, check, cast }: Contex
     ["pgPanels", d.panels],
     ["pgAnchors", d.breakdown],
     ["pgFacts", d.knowledge],
+    ["baAnchored", d.beats ?? 0],
     ["wctEvents", d.worldEvents ?? 0],
   ]
   const changes: [Key, number][] = [
@@ -351,6 +352,7 @@ function Effects({ target, data: { project, scene }, edit, check, cast }: Contex
     ["pgTranslation", d.translationReviews],
   ]
   if (edit.action === "delete" && (d.knowledge || d.panels || d.breakdown)) warnings.push("pgDetach")
+  if (edit.action === "delete" && d.beats) warnings.push("baDetach")
   if (edit.action === "delete" && d.worldEvents) warnings.push("wctDetach")
   if (edit.action === "move" && target !== scene && d.panels) warnings.push("pgMissing")
   if (!!scene.omitted !== !!target.omitted) warnings.push(target.omitted ? "pgHidden" : "pgVisible")

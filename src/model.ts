@@ -8,6 +8,7 @@ import {
   type SplitOptions,
 } from "./sceneSplit.ts"
 import { matchesEntry, withoutTarget } from "./worldModel.ts"
+import { detachBeatTargets, incomingChoices, unplaceBeat } from "./beatAnchors.ts"
 import { detachFactBlocks } from "./knowledgeModel.ts"
 import { detachTrackBlocks } from "./worldTrackModel.ts"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel.ts"
@@ -629,6 +630,7 @@ export function sceneDependents(project: Project, id: string) {
 }
 export function removeScene(project: Project, id: string) {
   if (project.scenes.length === 1 || sceneDependents(project, id).length) return project
+  if (project.storylines?.length) project = detachBeatTargets(project, "choice", incomingChoices(project, id))
   if (project.facts?.length || project.worldTracks?.length) {
     const scene = project.scenes.find((s) => s.id === id)
     if (scene) {
@@ -655,7 +657,7 @@ export function removeScene(project: Project, id: string) {
     outline: project.outline ? excludeScene(project.outline, id) : undefined,
     storylines: project.storylines?.map((a) => ({
       ...a,
-      beats: a.beats.map((b) => (b.sceneId === id ? { ...b, sceneId: undefined } : b)),
+      beats: a.beats.map((b) => (b.sceneId === id ? unplaceBeat(b) : b)),
     })),
     scenes: project.scenes
       .filter((s) => s.id !== id)
@@ -717,18 +719,14 @@ export function splitScene(
         ? { ...tag, anchor: { ...tag.anchor, sceneId: tail.id } }
         : tag,
     )
-  const storylines = options?.beats.size
-    ? project.storylines?.map((story) =>
-        story.beats.some((b) => b.sceneId === scene.id && options.beats.has(b.id))
-          ? {
-              ...story,
-              beats: story.beats.map((b) =>
-                b.sceneId === scene.id && options.beats.has(b.id) ? { ...b, sceneId: tail.id } : b,
-              ),
-            }
-          : story,
-      )
-    : project.storylines
+  const followsCut = (beat: Beat) =>
+    beat.sceneId === scene.id &&
+    (beat.anchor ? beat.anchor.kind === "choice" || moved.has(beat.anchor.id) : options?.beats.has(beat.id))
+  const storylines = project.storylines?.map((story) =>
+    story.beats.some(followsCut)
+      ? { ...story, beats: story.beats.map((b) => (followsCut(b) ? { ...b, sceneId: tail.id } : b)) }
+      : story,
+  )
   const scenes = project.scenes.slice()
   scenes.splice(idx, 1, head, tail)
   return {

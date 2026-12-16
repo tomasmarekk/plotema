@@ -21967,6 +21967,105 @@
       "ja": "このストーリーを削除すると、次の回収点から伏線が外れます。",
       "ko": "이 스토리를 삭제하면 다음 회수 지점의 복선이 제거됩니다."
     },
+    "baAt": {
+      "en": "When this beat happens",
+      "cs": "Kdy nastane tento bod",
+      "de": "Zeitpunkt des Beats",
+      "es": "Cuándo ocurre el hito",
+      "fr": "Quand ce temps fort survient",
+      "pt-BR": "Quando o ponto narrativo ocorre",
+      "zh-CN": "情节点发生时机",
+      "ja": "ビートの発生タイミング",
+      "ko": "비트 발생 시점"
+    },
+    "baAnchored": {
+      "en": "Anchored beats",
+      "cs": "Ukotvené body",
+      "de": "Verankerte Beats",
+      "es": "Hitos vinculados",
+      "fr": "Temps forts liés",
+      "pt-BR": "Pontos vinculados",
+      "zh-CN": "已关联的情节点",
+      "ja": "紐付けたビート",
+      "ko": "연결된 비트"
+    },
+    "baDetach": {
+      "en": "Deleting this will leave linked beats unplaced.",
+      "cs": "Po smazání zůstanou navázané body nepřiřazené.",
+      "de": "Nach dem Löschen sind verknüpfte Beats nicht mehr platziert.",
+      "es": "Al eliminarlo, los hitos vinculados quedarán sin ubicar.",
+      "fr": "La suppression laissera les temps forts liés sans emplacement.",
+      "pt-BR": "A exclusão deixará os pontos vinculados sem posição.",
+      "zh-CN": "删除后，关联的情节点将变为未放置。",
+      "ja": "削除すると、関連するビートが未配置になります。",
+      "ko": "삭제하면 연결된 비트가 미배치 상태가 됩니다."
+    },
+    "baPath": {
+      "en": "Choice requires a path",
+      "cs": "Volba vyžaduje průchod",
+      "de": "Auswahl erfordert einen Pfad",
+      "es": "La elección requiere una ruta",
+      "fr": "Le choix nécessite un parcours",
+      "pt-BR": "A escolha exige um caminho",
+      "zh-CN": "选项需要通过路径检查",
+      "ja": "選択肢には経路が必要です",
+      "ko": "선택에는 경로가 필요합니다"
+    },
+    "baSwitch": {
+      "en": "Switch to Playable paths to check which option the reader actually takes.",
+      "cs": "Přepnutím na hratelné cesty ověříte, kterou možnost si čtenář zvolí.",
+      "de": "Wechseln Sie zu spielbaren Pfaden, um die tatsächliche Auswahl zu prüfen.",
+      "es": "Cambia a rutas jugables para comprobar qué opción elige el lector.",
+      "fr": "Passez aux parcours jouables pour vérifier le choix du lecteur.",
+      "pt-BR": "Mude para caminhos jogáveis para verificar qual opção o leitor escolhe.",
+      "zh-CN": "切换到可游玩路径，检查读者实际选择的选项。",
+      "ja": "プレイ可能な経路に切り替えて、読者が選ぶ選択肢を確認します。",
+      "ko": "플레이 가능한 경로로 전환해 독자가 실제로 선택한 항목을 확인하세요."
+    },
+    "baReturn": {
+      "en": "Requires a previous visit",
+      "cs": "Vyžaduje předchozí návštěvu",
+      "de": "Vorheriger Besuch erforderlich",
+      "es": "Requiere una visita anterior",
+      "fr": "Nécessite un passage antérieur",
+      "pt-BR": "Exige uma visita anterior",
+      "zh-CN": "需要先前的访问",
+      "ja": "以前の訪問が必要です",
+      "ko": "이전 방문이 필요합니다"
+    },
+    "baParallel": {
+      "en": "Spoken at the same time",
+      "cs": "Zazní současně",
+      "de": "Gleichzeitig gesprochen",
+      "es": "Se dicen a la vez",
+      "fr": "Répliques simultanées",
+      "pt-BR": "Falas simultâneas",
+      "zh-CN": "同时说出",
+      "ja": "同時に発話",
+      "ko": "동시에 말함"
+    },
+    "baExit": {
+      "en": "Only counts when the reader takes this choice.",
+      "cs": "Započítá se jen při výběru této možnosti.",
+      "de": "Zählt nur bei Auswahl dieser Option.",
+      "es": "Solo cuenta si el lector elige esta opción.",
+      "fr": "Compte seulement si le lecteur fait ce choix.",
+      "pt-BR": "Só conta se o leitor selecionar esta opção.",
+      "zh-CN": "仅读者选择该选项时才计入。",
+      "ja": "読者がこの選択肢を選んだ場合のみ数えます。",
+      "ko": "독자가 이 선택지를 선택한 경우에만 반영됩니다."
+    },
+    "baOrder": {
+      "en": "Linked paragraphs use script order. A choice happens after the last paragraph.",
+      "cs": "U propojených odstavců platí pořadí ve scénáři. Volba nastává po posledním odstavci.",
+      "de": "Verknüpfte Absätze folgen der Skriptreihenfolge. Die Auswahl erfolgt nach dem letzten Absatz.",
+      "es": "Los párrafos vinculados siguen el orden del guion. Se elige después del último párrafo.",
+      "fr": "Les paragraphes liés suivent l’ordre du scénario. Le choix suit le dernier paragraphe.",
+      "pt-BR": "Parágrafos vinculados seguem a ordem do roteiro. A escolha ocorre após o último parágrafo.",
+      "zh-CN": "关联段落按剧本顺序判断。选择发生在最后一个段落之后。",
+      "ja": "紐付けた段落は脚本の順に従います。選択は最後の段落の後です。",
+      "ko": "연결된 문단은 대본 순서를 따릅니다. 선택은 마지막 문단 뒤에 이루어집니다."
+    },
     "peTitle": {
       "en": "Setups and payoff",
       "cs": "Náznaky a vyústění",

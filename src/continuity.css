@@ -285,6 +285,15 @@
   padding: 10px 13px;
   margin-bottom: 12px;
 }
+.ct .ct-quote {
+  margin-block: 4px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: var(--rail);
+  color: var(--foreground);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .ct-origin {
   display: block;
   color: var(--secondary-text);

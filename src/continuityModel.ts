@@ -1,5 +1,6 @@
 import type { Analysis, Beat, Project, Scene, Storyline } from "./model"
-import type { Key } from "./i18n"
+import type { Key, Translate } from "./i18n"
+import { anchorKey, beatCaptions } from "./beatAnchors.ts"
 import { sceneStart } from "./outline.ts"
 import { routeChoices } from "./issueRoutes.ts"
 import { sceneLabel } from "./model.ts"
@@ -9,6 +10,7 @@ export const descriptions = {
   early: "ctEarly",
   skipped: "ctSkipped",
   unplaced: "ctUnplaced",
+  needsPath: "baPath",
   neverReady: "ctNeverReady",
   unreachable: "ctUnreachable",
   good: "ctGood",
@@ -31,6 +33,7 @@ export type Check = { result: Result; routes: Analysis["routes"] }
 export type Outcome = Finding | { code: "good"; sceneId: string; witness: number }
 export type Entry = {
   beat: Beat
+  caption?: string
   story: Storyline
   index: number
   scene?: Scene
@@ -47,7 +50,8 @@ export function firstSplit(a: string[], b: string[]) {
 }
 export type BeatFilter = "all" | "rules" | "attention"
 
-export function indexBeats(project: Project) {
+export function indexBeats(project: Project, t?: Translate) {
+  const captions = t ? beatCaptions(project, t) : undefined
   const scenes = new Map(project.scenes.map((scene, i) => [scene.id, { scene, label: sceneLabel(scene, i) }]))
   const entries: Entry[] = []
   const outgoing = new Map<string, Entry[]>()
@@ -55,10 +59,20 @@ export function indexBeats(project: Project) {
   for (const story of project.storylines ?? []) {
     story.beats.forEach((beat, index) => {
       const { scene, label = "" } = scenes.get(beat.sceneId ?? "") ?? {}
-      const search = [beat.id, beat.title, beat.description, story.title, label, scene?.title, scene?.heading]
+      const caption = captions?.get(anchorKey(beat.anchor))
+      const search = [
+        beat.id,
+        caption,
+        beat.title,
+        beat.description,
+        story.title,
+        label,
+        scene?.title,
+        scene?.heading,
+      ]
         .join("\n")
         .toLowerCase()
-      const entry = { story, beat, index, scene, label, search }
+      const entry = { story, beat, index, scene, label, search, caption }
       byId.set(beat.id, entry)
       entries.push(entry)
       for (const id of beat.payoff?.setups ?? []) {
@@ -83,7 +97,7 @@ export function checkIndex(report?: Report, focused?: Report) {
   return byId
 }
 export function concerns(row: Check | undefined) {
-  return !!row && (!row.result.complete || !!row.result.issues.length)
+  return !!row && (!row.result.complete || row.result.issues.some((issue) => issue.code !== "needsPath"))
 }
 export function filterBeats(
   index: Index,
@@ -104,8 +118,14 @@ export function filterBeats(
 
 export function outcomes(check: Check, entry: Entry) {
   const result: Outcome[] = [...check.result.issues]
-  if (check.result.success !== undefined && entry.beat.sceneId)
-    result.push({ code: "good", witness: check.result.success, sceneId: entry.beat.sceneId })
+  if (check.result.success !== undefined && entry.beat.sceneId) {
+    const anchor = entry.beat.anchor
+    const sceneId =
+      anchor?.kind === "choice"
+        ? entry.scene?.choices.find((c) => c.id === anchor.id)?.target
+        : entry.beat.sceneId
+    if (sceneId) result.push({ code: "good", witness: check.result.success, sceneId })
+  }
   return result
 }
 

@@ -353,6 +353,7 @@ export function useWorkspace(
   }, [initial.id, flush])
   return {
     project: view.project,
+    contentId: view.identity,
     change,
     applyMerge,
     applyRecording,

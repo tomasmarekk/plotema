@@ -411,6 +411,14 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
     if (isObject(a) || isObject(b)) {
       const left = isObject(a) ? a : {}
       const right = isObject(b) ? b : {}
+      const anchored =
+        path.length === 4 && path[0] === "storylines" && path[2] === "beats" && (left.anchor || right.anchor)
+      if (anchored) {
+        const position = (row: Record<string, unknown>) => ({ sceneId: row.sceneId, anchor: row.anchor })
+        const a = position(left),
+          b = position(right)
+        if (JSON.stringify(a) !== JSON.stringify(b)) add([...path, "$placement"], a, b, "value")
+      }
       const placed = path.length === 2 && (path[0] === "scenes" || path[0] === "mapMarks")
       if (placed) {
         const from = placement(a as Scene | MapMark)
@@ -433,6 +441,7 @@ export function resultChanges(before: Project, after: Project): MergeConflict[] 
       }
       for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
         if (!path.length && (key === "revision" || key === "updatedAt")) continue
+        if (anchored && (key === "sceneId" || key === "anchor")) continue
         if (placed && ["locationId", "floorId", "pin", "kind", "points"].includes(key)) continue
         if ((block && key === "emphasis") || (styled && key === "text")) continue
         compare(

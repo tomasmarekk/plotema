@@ -24,6 +24,7 @@ import {
 } from "lucide-react"
 import { useContinuity, type ContinuityRequest } from "./useContinuity"
 import { failure, useT } from "./i18n"
+import { setupTiming } from "./beatAnchors"
 import { Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
 import { number, type Project, type Storyline } from "./model"
@@ -50,7 +51,7 @@ type Props = {
   selected: string
   initial?: string
   select: (id: string) => void
-  go: (scene: string) => void
+  go: (scene: string, blockId?: string, choiceId?: string) => void
   edit: (entry: Entry) => void
   add: (story: Storyline) => void
   setup: (entry: Entry, mode: Reading) => void
@@ -63,6 +64,7 @@ function Badge({ check }: { check?: Review }) {
   if (!check) return <CircleDashed aria-label={t("ctCheck")} />
   const { issues, complete } = check.result
   const label = issues.length ? t(descriptions[issues[0].code]) : complete ? t("ctPass") : t("ctPartial")
+  if (issues[0]?.code === "needsPath") return <GitBranch aria-label={label} />
   const Mark = issues.length ? CircleAlert : complete ? CircleCheck : CircleDashed
   return <Mark className={issues.length ? "ct-warning" : complete ? "ct-ok" : ""} aria-label={label} />
 }
@@ -84,7 +86,13 @@ function SceneLink({ row, go }: { row: Entry; go: Props["go"] }) {
       size="sm"
       variant="ghost"
       className="ct-scene"
-      onPress={() => go(scene.id)}
+      onPress={() =>
+        go(
+          scene.id,
+          row.beat.anchor?.kind === "line" ? row.beat.anchor.id : undefined,
+          row.beat.anchor?.kind === "choice" ? row.beat.anchor.id : undefined,
+        )
+      }
       aria-label={t("issueScene") + " · " + scene.title}
     >
       <span className="ellipsis" dir="auto">
@@ -111,6 +119,11 @@ function BeatCard({
   jump,
 }: { target?: Entry; row: Entry; missing: boolean; jump?: Props["go"] } & Pick<Props, "go" | "edit">) {
   const t = useT()
+  const note =
+    target &&
+    row.scene &&
+    row.scene === target.scene &&
+    setupTiming(row.scene, target.beat)(row.beat, row.story === target.story, row.index < target.index)
   return (
     <div className="ct-moment" style={paint(row.story.color)} data-missing={missing || undefined}>
       {target && target.story.id !== row.story.id && (
@@ -132,11 +145,13 @@ function BeatCard({
         </Icon>
       </div>
       {row.beat.description && <p dir="auto">{row.beat.description}</p>}
+      {row.caption && (
+        <p className="ct-quote" dir="auto">
+          {row.caption}
+        </p>
+      )}
       <SceneLink row={row} go={go} />
-      {target &&
-        row.story.id !== target.story.id &&
-        !!row.beat.sceneId &&
-        row.beat.sceneId === target.beat.sceneId && <p>{t("peShared")}</p>}
+      {note && <p>{t(note)}</p>}
     </div>
   )
 }
@@ -162,12 +177,12 @@ function Route({
     const alt = exampleRoute(project, index, check, other)
     if (alt) return firstSplit(example.path, alt.path)
   }, [other, project, index, check, example])
-  const markers = new Map<string, string[]>()
+  const markers = new Map<string, Entry[]>()
   for (const id of [...(entry.beat.payoff?.setups ?? []), entry.beat.id]) {
     const row = index.byId.get(id)
     if (!row?.beat.sceneId) continue
     const titles = markers.get(row.beat.sceneId) ?? []
-    titles.push(beatLabel(row, entry.story))
+    titles.push(row)
     markers.set(row.beat.sceneId, titles)
   }
   if (!example) return null
@@ -216,12 +231,15 @@ function Route({
                 </span>
                 <ArrowUpRight />
               </Button>
-              {markers.get(scene.id)?.map((title, j) => (
-                <div className="ct-marker" key={j}>
-                  <CornerDownRight />
-                  <span dir="auto">{title}</span>
-                </div>
-              ))}
+              {markers
+                .get(scene.id)
+                ?.filter(({ beat }) => beat.anchor?.kind !== "choice" || path[i] === beat.anchor.id)
+                .map((row) => (
+                  <div className="ct-marker" key={row.beat.id}>
+                    <CornerDownRight />
+                    <span dir="auto">{beatLabel(row, entry.story)}</span>
+                  </div>
+                ))}
             </div>
           </div>
         )}
@@ -263,23 +281,25 @@ function Detail({
   const missing = new Set(current && "missing" in current ? current.missing : [])
   const related = index.outgoing.get(beat.id)
   const message =
-    current?.code === "early"
-      ? "ctMissing"
-      : current?.code === "skipped"
-        ? "ctEndHint"
-        : current?.code === "unplaced"
-          ? "ctNeedPlace"
-          : current?.code === "unreachable"
-            ? "ctNoPath"
-            : current?.code === "neverReady"
-              ? "ctNoSetup"
-              : current?.code === "good"
-                ? mode === "outline"
-                  ? "ctInOrder"
-                  : check?.result.complete && !check.result.issues.length
-                    ? "ctSound"
-                    : "ctGood"
-                : undefined
+    current?.code === "needsPath"
+      ? "baSwitch"
+      : current?.code === "early"
+        ? "ctMissing"
+        : current?.code === "skipped"
+          ? "ctEndHint"
+          : current?.code === "unplaced"
+            ? "ctNeedPlace"
+            : current?.code === "unreachable"
+              ? "ctNoPath"
+              : current?.code === "neverReady"
+                ? "ctNoSetup"
+                : current?.code === "good"
+                  ? mode === "outline"
+                    ? "ctInOrder"
+                    : check?.result.complete && !check.result.issues.length
+                      ? "ctSound"
+                      : "ctGood"
+                  : undefined
   const canSet = !!rule || index.entries.length > 1
   return (
     <article className="ct-detail" style={paint(story.color)}>
@@ -311,6 +331,11 @@ function Detail({
       )}
       {!rule ? (
         <div className="ct-intro">
+          {entry.caption && (
+            <p className="ct-quote" dir="auto">
+              {entry.caption}
+            </p>
+          )}
           <SceneLink row={entry} go={go} />
           {beat.description && <p dir="auto">{beat.description}</p>}
           <strong>{t("ctNoRule")}</strong>
@@ -376,6 +401,8 @@ function Detail({
                       >
                         {x.code === "good" ? (
                           <Check className="ct-ok" />
+                        ) : x.code === "needsPath" ? (
+                          <GitBranch />
                         ) : (
                           <CircleAlert className="ct-warning" />
                         )}
@@ -475,14 +502,14 @@ function Detail({
 export function Continuity(props: Props) {
   const { project, initial, selected, select } = props
   const t = useT()
-  const index = useMemo(() => indexBeats(project), [project])
+  const index = useMemo(() => indexBeats(project, t), [project, t])
   const [mode, read] = useState<Reading>(() =>
     project.scenes.some((s) => s.choices.length) ? "paths" : "outline",
   )
   const [revision, refresh] = useState(0)
   const request = useMemo(
     () => (index.rules.length ? { project, mode, revision } : undefined),
-    [project, mode, revision, index],
+    [project, mode, revision, index.rules.length],
   )
   const report = useContinuity(request)
   const [target, setTarget] = useState<ContinuityRequest>()

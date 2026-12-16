@@ -11,7 +11,9 @@ import {
 } from "../src/continuityModel.ts"
 import { mergeContext } from "../src/mergeContext.ts"
 import { resultChanges } from "../src/mergeModel.ts"
-import { makeProject, makeScene } from "../src/model.ts"
+import { makeProject, makeScene, removeScene, splitScene } from "../src/model.ts"
+import { withChoice } from "../src/choicePathModel.ts"
+import { setupTiming, lostBeatNames } from "../src/beatAnchors.ts"
 
 const rule = { setups: ["clue"], mode: "all", required: true }
 function fixture() {
@@ -153,4 +155,91 @@ test("cross-story dependency conflicts distinguish identical beat titles by stor
   assert.match(conflict.local, /A memory · A torn page · ctAllSet · A dream · A torn page/)
   const index = indexBeats(p)
   assert.equal(index.byId.get("echo").story.title, "A dream")
+})
+
+function anchored() {
+  const p = fixture()
+  const a = p.scenes.find((s) => s.id === "a")
+  a.blocks = [
+    { id: "one", kind: "dialogue", speaker: "ash", text: "Did you see it?" },
+    { id: "two", kind: "dialogue", speaker: "kit", text: "The red ink." },
+  ]
+  const [clue, reveal, loose] = p.storylines[0].beats
+  clue.anchor = { kind: "line", id: "two" }
+  reveal.sceneId = loose.sceneId = "a"
+  reveal.anchor = { kind: "choice", id: "find" }
+  loose.anchor = { kind: "line", id: "one" }
+  return { p, a, clue, reveal, loose }
+}
+
+test("splitting a scene carries each beat with its paragraph or outgoing choice", () => {
+  const { p, clue, reveal } = anchored()
+  const next = splitScene(p, "a", "one", "After")
+  const tail = next.scenes.find((s) => s.title === "After")
+  const beats = next.storylines[0].beats
+  assert.deepEqual(
+    beats.map((b) => b.sceneId),
+    [tail.id, tail.id, "a"],
+  )
+  assert.deepEqual(beats[0].anchor, clue.anchor)
+  assert.deepEqual(beats[1].anchor, reveal.anchor)
+  assert.equal(clue.sceneId, "a")
+})
+
+test("only deleting a referenced choice or its destination clears the placement and keeps the payoff", () => {
+  const { p, a, clue, reveal } = anchored()
+  const skip = withChoice(p, a, a.choices[1], null)
+  assert.deepEqual(skip.storylines, p.storylines)
+  assert.deepEqual(lostBeatNames(p, "b"), ["A signature · A memory"])
+  for (const next of [withChoice(p, a, a.choices[0], null), removeScene(p, "b")]) {
+    const [line, choice] = next.storylines[0].beats
+    assert.deepEqual(line, clue)
+    assert.equal(choice.sceneId, undefined)
+    assert.equal(Object.hasOwn(choice, "anchor"), false)
+    assert.deepEqual(choice.payoff, rule)
+  }
+  assert.equal(reveal.anchor.id, "find")
+})
+
+test("timing hints respect line order across stories, concurrent speech and departures", () => {
+  const { a, clue, reveal, loose } = anchored()
+  assert.equal(setupTiming(a, clue)(loose, false, false), undefined)
+  assert.equal(setupTiming(a, loose)(clue, true, true), "peLater")
+  assert.equal(setupTiming(a, clue)(reveal, true, true), "baReturn")
+  assert.equal(setupTiming(a, reveal)(clue, false, false), undefined)
+  assert.equal(
+    setupTiming(a, reveal)({ ...reveal, anchor: { kind: "choice", id: "skip" } }, true, true),
+    "baReturn",
+  )
+  a.blocks[1].dualWith = "one"
+  assert.equal(setupTiming(a, clue)(loose, true, true), "baParallel")
+  assert.equal(setupTiming(a, loose)(clue, false, false), "baParallel")
+})
+
+test("choice witnesses include their destination and search includes the anchored text", () => {
+  const { p } = anchored()
+  const index = indexBeats(p, (key) => key)
+  const checks = checkIndex(report)
+  const result = checks.get("reveal")
+  const [good] = outcomes(result, index.byId.get("reveal"))
+  assert.equal(good.sceneId, "b")
+  assert.deepEqual(exampleRoute(p, index, result, good).path, ["find"])
+  assert.deepEqual(
+    filterBeats(index, checks, "all", "red ink").map((row) => row.beat.id),
+    ["clue"],
+  )
+  assert.equal(concerns({ result: { ...first, issues: [{ code: "needsPath" }] } }), false)
+})
+
+test("merge preview describes a change of moment as one placement with readable text", () => {
+  const { p, reveal } = anchored()
+  const next = structuredClone(p)
+  next.storylines[0].beats[0].anchor = reveal.anchor
+  const delta = resultChanges(p, next)
+  assert.equal(delta.length, 1)
+  assert.deepEqual(delta[0].path, ["storylines", "past", "beats", "clue", "$placement"])
+  const change = mergeContext(p, p, next, (key) => key)(delta[0])
+  assert.equal(change.field, "baAt")
+  assert.match(change.local, /Library.*red ink/)
+  assert.match(change.latest, /Library.*Look/)
 })

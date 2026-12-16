@@ -13,6 +13,7 @@ import {
   Search,
   X,
 } from "lucide-react"
+import { anchorKey, beatCaptions, setupTiming } from "./beatAnchors"
 import { failure, useT } from "./i18n"
 import { useContinuity } from "./useContinuity"
 import { descriptions, type Reading } from "./continuityModel"
@@ -86,11 +87,13 @@ function SetupPreview({
             {!result.complete && <small>{t("ctLimit")}</small>}
             {issues?.map((issue) => {
               const note =
-                issue.missing?.map((id) => titles.get(id)).join(", ") ||
+                (issue.code === "needsPath"
+                  ? t("baSwitch")
+                  : issue.missing?.map((id) => titles.get(id)).join(", ")) ||
                 (issue.code === "skipped" ? project.scenes.find((s) => s.id === issue.sceneId)?.title : "")
               return (
                 <div key={issue.code} className="pe-finding">
-                  <CircleAlert aria-hidden />
+                  {issue.code === "needsPath" ? <GitBranch aria-hidden /> : <CircleAlert aria-hidden />}
                   <div>
                     {t(descriptions[issue.code])}
                     {note && (
@@ -149,9 +152,13 @@ export function PayoffEditor({
     const scenes = new Map(
       project.scenes.map((scene, i) => [scene.id, sceneLabel(scene, i) + " · " + scene.title]),
     )
+    const focus = project.scenes.find((s) => s.id === beat.sceneId)
+    const timing = focus && setupTiming(focus, beat)
+    const captions = beatCaptions(project, t)
     const blocked = circularSetups(stories, beat.id)
     const index = story.beats.findIndex((b) => b.id === beat.id)
-    const sceneFor = (b: Beat) => scenes.get(b.sceneId ?? "") ?? unplaced
+    const sceneFor = (b: Beat) =>
+      [scenes.get(b.sceneId ?? "") ?? unplaced, captions.get(anchorKey(b.anchor))].filter(Boolean).join(" · ")
     const candidates = stories.flatMap((origin) =>
       origin.beats.flatMap((b, i) =>
         b.id === beat.id
@@ -161,18 +168,17 @@ export function PayoffEditor({
                 beat: b,
                 origin,
                 label: origin === story ? b.title : b.title + " · " + origin.title,
-                shared: origin !== story && !!beat.sceneId && beat.sceneId === b.sceneId,
+                warning: timing?.(b, origin === story, i < index),
                 order: number(i),
                 scene: sceneFor(b),
                 cycle: blocked.has(b.id),
-                later: origin === story && !!beat.sceneId && beat.sceneId === b.sceneId && i > index,
                 terms: fold([number(i), origin.title, b.title, b.description, b.id].join(" ")),
               },
             ],
       ),
     )
     return { target: { order: number(index), scene: sceneFor(beat) }, candidates }
-  }, [story, stories, beat, project.scenes, unplaced])
+  }, [story, stories, beat, project, unplaced, t])
   const matches = useMemo(() => {
     const q = fold(query)
     const sceneMatches = new Map<string, boolean>()
@@ -386,7 +392,7 @@ export function PayoffEditor({
                   label={t("arcBeats")}
                   key={JSON.stringify([only, scope, query])}
                 >
-                  {({ beat: b, order, scene, later, cycle, origin, label, shared }) => (
+                  {({ beat: b, order, scene, warning, cycle, origin, label }) => (
                     <Checkbox
                       key={b.id}
                       className="pe-row"
@@ -424,10 +430,10 @@ export function PayoffEditor({
                                   {t("peCycle")}
                                 </small>
                               ) : (
-                                (later || shared) && (
+                                warning && (
                                   <small className="pe-reason">
                                     <CircleAlert />
-                                    {t(shared ? "peShared" : "peLater")}
+                                    {t(warning)}
                                   </small>
                                 )
                               )}
@@ -439,7 +445,9 @@ export function PayoffEditor({
                   )}
                 </Windowed>
               </div>
-              <p role="status">{t(limit ? "peLimit" : full ? "peFull" : "peOrder")}</p>
+              <p role="status">
+                {t(limit ? "peLimit" : full ? "peFull" : beat.anchor ? "baOrder" : "peOrder")}
+              </p>
             </div>
           </div>
           <div className="pe-footer">

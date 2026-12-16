@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from "react"
+import { anchoredNames } from "./beatAnchors"
 import "./writing-options.css"
 import {
   Button,
@@ -189,6 +190,10 @@ export function ChoiceDialog({
   )
   const [title, name] = useState("")
   const index = useMemo(() => historyIndex(project.scenes, scene.id), [project.scenes, scene.id])
+  const linkedBeats = useMemo(
+    () => (value ? anchoredNames(project, "choice", new Set([value.id])) : []),
+    [project, value],
+  )
   const dependents = useMemo(
     () => (value ? choiceDependents(project, new Set([value.id])) : []),
     [project, value],
@@ -290,6 +295,11 @@ export function ChoiceDialog({
           change={(logic) => patch({ logic })}
           createVariable={createVariable}
         />
+        {!!linkedBeats.length && (
+          <p>
+            {t("baDetach")} {linkedBeats.join(", ")}
+          </p>
+        )}
         {!!dependents.length && <ChoiceDependencies index={index} rows={dependents} />}
         {value && (
           <Button

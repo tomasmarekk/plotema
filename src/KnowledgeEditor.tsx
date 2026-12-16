@@ -35,12 +35,14 @@ export function Lookup({
   selected,
   choose,
   placeholder,
+  popoverClassName,
 }: {
   label: string
   rows: Option[]
   selected: string
   choose: (value: string) => void
   placeholder?: string
+  popoverClassName?: string
 }) {
   const t = useT()
   const [query, search] = useState("")
@@ -91,7 +93,7 @@ export function Lookup({
         </ComboBox.Trigger>
       </ComboBox.InputGroup>
       <ComboBox.Popover
-        className="ke-popup"
+        className={popoverClassName ? "ke-popup " + popoverClassName : "ke-popup"}
         onScrollCapture={(e) => {
           const el = e.target as HTMLElement
           if (el.scrollTop + el.clientHeight >= el.scrollHeight - 60)

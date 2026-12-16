@@ -555,6 +555,7 @@
 !src/assets.css
 !src/atlasModel.ts
 !src/backup.css
+!src/beatAnchors.ts
 !src/bookmarkModel.ts
 !src/bookmarks.css
 !src/branches.css

@@ -1,6 +1,7 @@
 import { BackupAccess, BackupIndicator } from "./BackupAccess"
 import type { TagAnchor } from "./model"
 import { setElement, setTag, validTagAnchor } from "./breakdownModel"
+import { detachBeatTargets, lostBeatNames } from "./beatAnchors"
 import { detachTrackBlocks } from "./worldTrackModel"
 import { detachFactBlocks, factCharacterUses, removeFactCharacter } from "./knowledgeModel"
 import "./navigator.css"
@@ -280,6 +281,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
   }
   const {
     project,
+    contentId,
     change,
     undo,
     canUndo,
@@ -434,6 +436,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       ? groupIndex(outlineTree(project)).find((e) => e.group.id === groupId)
       : undefined
   const dependents = dialog === "delete" ? sceneDependents(project, scene.id) : []
+  const lostBeats = dialog === "delete" ? lostBeatNames(project, scene.id) : []
   const canPlaySelection = !currentGroup || !!currentGroup.count
   const selected = scene.blocks.some((b) => b.id === blockId) ? blockId : (scene.blocks[0]?.id ?? "")
   useScriptPlace(opening, scene.id, resume, page === "script" && !dialog && !busy && !error)
@@ -542,13 +545,17 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     let next = project
     if (
       patch.blocks &&
-      (project.facts?.length || project.worldTracks?.length) &&
+      (project.facts?.length || project.worldTracks?.length || project.storylines?.length) &&
       (patch.blocks.length < scene.blocks.length ||
         patch.blocks.some((b, i) => scene.blocks[i] && scene.blocks[i].id !== b.id))
     ) {
       const removed = new Set(scene.blocks.map((b) => b.id))
       for (const b of patch.blocks) removed.delete(b.id)
-      next = detachTrackBlocks(detachFactBlocks(project, removed), removed)
+      next = detachBeatTargets(
+        detachTrackBlocks(detachFactBlocks(project, removed), removed),
+        "line",
+        removed,
+      )
     }
     change(
       { ...next, scenes: scenes.map((s) => (s === scene ? { ...s, ...patch } : s)) },
@@ -890,6 +897,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
           : document.getElementById((target.kind === "block" ? "b-" : "review-choice-") + target.targetId)
       if (!node) return
       node.scrollIntoView({ block: "center", inline: "nearest" })
+      if (jump && target.kind === "choice")
+        node.querySelector<HTMLElement>(".branch-heading button")?.focus({ preventScroll: true })
       if (node instanceof HTMLTextAreaElement) {
         const raw =
           scenes.find((s) => s.id === target.sceneId)?.blocks.find((b) => b.id === target.targetId)?.text ??
@@ -2025,6 +2034,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                     ) : page === "storylines" ? (
                       <Storylines
                         key={jumpTo?.serial}
+                        contentId={contentId}
                         current={scene.id}
                         session={pathEditor.active}
                         write={editPath}
@@ -2040,7 +2050,11 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                         change={change}
                         selected={story}
                         select={setStory}
-                        go={go}
+                        go={(sceneId, blockId, choiceId) => {
+                          if (choiceId) showPassage({ sceneId, kind: "choice", targetId: choiceId }, true)
+                          else if (blockId) showPassage({ sceneId, kind: "block", targetId: blockId }, true)
+                          else go(sceneId)
+                        }}
                         play={play}
                         create={(id) => setDialog({ kind: "addToStory", id })}
                       />
@@ -2897,7 +2911,14 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               </Windowed>
             </>
           ) : (
-            t("removeScene")
+            <>
+              {t("removeScene")}
+              {!!lostBeats.length && (
+                <p>
+                  {t("baDetach")} {lostBeats.join(", ")}
+                </p>
+              )}
+            </>
           )}
         </Popup>
       )}

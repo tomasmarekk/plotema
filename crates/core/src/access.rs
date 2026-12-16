@@ -443,8 +443,8 @@ impl Store {
             | "assetLinks" | "mergePreview" | "mergeApply" | "lineReport" | "paginate"
             | "screenplayPdf" | "sceneTiming" | "subtitles" | "tableRead" | "chronology"
             | "eventShift" | "eventReview" | "eventCsv" | "relationshipPaths" | "arcPaths"
-            | "choicePaths" | "scriptPath" | "planPath" | "continuity" | "storyPacing"
-            | "pacingCsv" | "knowledge" | "knowledgeAt" | "worldContinuity"
+            | "choicePaths" | "sceneLeadIns" | "scriptPath" | "planPath" | "continuity"
+            | "storyPacing" | "pacingCsv" | "knowledge" | "knowledgeAt" | "worldContinuity"
             | "worldContinuityAt" | "runtimeBuild" | "runtimePlay" | "breakdownCheck"
             | "breakdownSuggest" | "breakdownReport" | "storyboardReport" | "localizationCheck"
             | "xliffExport" | "xliffPreview" => true,
@@ -566,6 +566,7 @@ impl Store {
                         | "relationshipPaths"
                         | "arcPaths"
                         | "choicePaths"
+                        | "sceneLeadIns"
                         | "scriptPath"
                         | "planPath"
                         | "storyPacing"

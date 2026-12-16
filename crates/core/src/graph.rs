@@ -3,6 +3,7 @@ pub(crate) mod choice_paths;
 pub(crate) mod continuity;
 mod guarded;
 pub(crate) mod knowledge;
+pub(crate) mod lead_ins;
 pub(crate) mod path_plan;
 pub(crate) mod regression;
 pub(crate) mod script_path;

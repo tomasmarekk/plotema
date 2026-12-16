@@ -206,6 +206,7 @@ fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
         &p,
         json!({"project":p, "stops":[{"choice":"retry"}]}),
     );
+    check_access("sceneLeadIns", &p, json!({"project":p,"sceneId":"start"}));
     check_access("choicePaths", &p, json!({"project":p, "choiceId":"retry"}));
     check_access(
         "scriptPath",
@@ -824,4 +825,141 @@ fn all_sixty_five_requirements_and_late_preserved_alternatives_are_addressable()
         path(&filtered, &filtered["diagnosis"]["options"][0]),
         vec!["enter31"]
     );
+}
+
+fn leads(p: &Value, target: &str) -> Value {
+    let mut db = Store::open(":memory:").unwrap();
+    let out = db
+        .call("sceneLeadIns", json!({"project":p,"sceneId":target}))
+        .unwrap();
+    for row in out["examples"].as_array().unwrap() {
+        let steps = path(&out, row);
+        let frame = db.call("play", json!({"project":p,"path":steps})).unwrap();
+        assert_eq!(frame["sceneId"], target);
+        let departure = path(&out, &json!({"witness":row["departure"]}));
+        assert!(steps.starts_with(&departure));
+        assert_eq!(steps.is_empty(), departure.is_empty());
+    }
+    out
+}
+
+fn speech(id: &str, text: &str) -> Value {
+    json!([{"id":id,"kind":"dialogue","speaker":"","text":text}])
+}
+
+#[test]
+fn scene_lead_ins_keep_different_prompts_through_silence_and_skip_locked_links() {
+    let mut p = project(vec![
+        scene("unused", &[("shortcut", "reply")]),
+        scene(
+            "start",
+            &[("ask", "hall"), ("insist", "hall"), ("cross", "office")],
+        ),
+        scene(
+            "hall",
+            &[("door", "reply"), ("gate", "reply"), ("wait", "hall")],
+        ),
+        scene("office", &[("warn", "hall")]),
+        scene("reply", &[]),
+    ]);
+    p["startSceneId"] = json!("start");
+    p["scenes"][1]["blocks"] = speech("question", "Why?");
+    p["scenes"][2]["blocks"] = speech("empty", " \t\n");
+    p["scenes"][2]["choices"][1]["condition"] = json!("key");
+    p["scenes"][3]["blocks"] = speech("other", "Run.");
+    p["scenes"][3]["choices"][0]["effect"] = json!("key");
+    p["scenes"][4]["blocks"] = speech("answer", "No.");
+    let out = leads(&p, "reply");
+    assert_eq!(out["complete"], true);
+    let rows = out["examples"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    for (row, expected) in rows.iter().zip([
+        vec!["ask", "door"],
+        vec!["insist", "door"],
+        vec!["cross", "warn", "door"],
+        vec!["cross", "warn", "gate"],
+    ]) {
+        assert_eq!(path(&out, row), expected);
+        assert_eq!(
+            out["routes"][row["departure"].as_u64().unwrap() as usize]["choice"],
+            expected[expected.len() - 2]
+        );
+    }
+    // The root, two direct paths and a shared two-choice prefix for the last pair.
+    assert_eq!(out["routes"].as_array().unwrap().len(), 9);
+    assert_eq!(
+        leads(&p, "unused"),
+        json!({"complete":true,"examples":[],"routes":[]})
+    );
+    // One new speech closes the preceding context, even for an unassigned voice.
+    p["scenes"][2]["blocks"] = speech("new", "Hush.");
+    let out = leads(&p, "reply");
+    assert_eq!(out["examples"].as_array().unwrap().len(), 2);
+    assert_eq!(path(&out, &out["examples"][0]), ["ask", "door"]);
+    assert_eq!(path(&out, &out["examples"][1]), ["cross", "warn", "gate"]);
+    for row in out["examples"].as_array().unwrap() {
+        assert_eq!(row["witness"], row["departure"]);
+    }
+}
+
+#[test]
+fn scene_lead_ins_preserve_the_opening_and_shortest_legal_returns() {
+    let mut p = project(vec![
+        scene("start", &[("inspect", "start"), ("enter", "room")]),
+        scene("room", &[("leave", "start")]),
+    ]);
+    p["scenes"][0]["blocks"] = speech("line", "Ready?");
+    p["scenes"][0]["choices"][0]["once"] = json!(true);
+    p["scenes"][1]["choices"][0]["prior"] =
+        json!({"mode":"all","tests":[{"choice":"inspect","taken":true}]});
+    let out = leads(&p, "start");
+    let rows = out["examples"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], json!({"witness":0,"departure":0}));
+    assert_eq!(path(&out, &rows[1]), ["inspect"]);
+    assert_eq!(path(&out, &rows[2]), ["inspect", "enter", "leave"]);
+    assert_eq!(out["complete"], true);
+}
+
+#[test]
+fn silent_opening_and_different_middle_paths_share_the_shortest_example() {
+    let mut p = project(vec![
+        scene("start", &[("go", "hall")]),
+        scene(
+            "hall",
+            &[("long", "detour"), ("short", "exit"), ("tie", "exit")],
+        ),
+        scene("detour", &[("back", "exit")]),
+        scene("exit", &[("arrive", "end")]),
+        scene("end", &[]),
+    ]);
+    p["scenes"][0]["blocks"] =
+        json!([{"id":"rain","kind":"action","speaker":"","text":"Rain falls."}]);
+    let out = leads(&p, "end");
+    let rows = out["examples"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(path(&out, &rows[0]), ["go", "short", "arrive"]);
+    assert_eq!(rows[0]["departure"], 1);
+    assert_eq!(out, leads(&p, "end"));
+}
+
+#[test]
+fn scene_lead_ins_validate_the_draft_and_mark_limited_searches() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(2);
+    for q in [
+        json!({"project":p,"sceneId":"missing"}),
+        json!({"project":p,"sceneId":"hall","path":[]}),
+    ] {
+        assert_eq!(db.call("sceneLeadIns", q).unwrap_err().code(), "invalid");
+    }
+    let hall = &mut p["scenes"][0];
+    hall["blocks"] = speech("hello", "Welcome.");
+    hall["choices"]=json!((0..8193).map(|i|json!({"id":format!("c{i}"),"label":"Go","target":"end","condition":"","effect":""})).collect::<Vec<_>>());
+    let r = db
+        .call("sceneLeadIns", json!({"project":p,"sceneId":"end"}))
+        .unwrap();
+    assert_eq!(r["complete"], false);
+    assert_eq!(r["examples"].as_array().unwrap().len(), 8192);
+    assert_eq!(path(&r, &r["examples"][8191]), ["c8191"]);
 }

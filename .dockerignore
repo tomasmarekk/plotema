@@ -70,6 +70,7 @@
 !crates/core/src/graph/guarded.rs
 !crates/core/src/graph/knowledge.rs
 !crates/core/src/graph/knowledge/snapshot.rs
+!crates/core/src/graph/lead_ins.rs
 !crates/core/src/graph/path_plan.rs
 !crates/core/src/graph/regression.rs
 !crates/core/src/graph/regression/compare.rs

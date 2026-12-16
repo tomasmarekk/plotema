@@ -61,6 +61,7 @@
 !crates/core/src/graph.rs
 !crates/core/src/graph/arc_paths.rs
 !crates/core/src/graph/choice_paths.rs
+!crates/core/src/graph/choice_paths/diagnosis.rs
 !crates/core/src/graph/continuity.rs
 !crates/core/src/graph/guarded.rs
 !crates/core/src/graph/knowledge.rs

@@ -614,3 +614,214 @@ fn a_budget_cutoff_is_not_proof_of_unreachability() {
     assert_eq!(r["steps"], json!([0]));
     assert_eq!(r["path"], json!(["tick"]));
 }
+
+fn protect(p: &Value, id: &str, keep: &[&str]) -> Value {
+    Store::open(":memory:")
+        .unwrap()
+        .call(
+            "choicePaths",
+            json!({"project":p,"choiceId":id,"keep":keep}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn locked_choice_separates_always_failing_rules_from_a_joint_conflict_and_keeps_real_routes() {
+    let mut p = loop_project(4);
+    let board = &mut p["scenes"][0]["choices"][1];
+    board["logic"]["mode"] = json!("all");
+    board["condition"] = json!("ticket");
+    board["once"] = json!(true);
+    let r = report(&p, "board");
+    let d = &r["diagnosis"];
+    assert_eq!(d["never"], json!(["flag"]));
+    assert_eq!(d["conflict"], json!(["t0", "t1"]));
+    let options = d["options"].as_array().unwrap();
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0]["remove"], json!(["flag", "t0"]));
+    assert_eq!(options[1]["remove"], json!(["flag", "t1"]));
+    assert_eq!(options[0]["opened"], 1);
+    assert_eq!(path(&r, &options[0]), Vec::<String>::new());
+    assert_eq!(path(&r, &options[1]), vec!["tick"; 4]);
+    for (i, option) in options.iter().enumerate() {
+        let mut draft = p.clone();
+        let c = &mut draft["scenes"][0]["choices"][1];
+        c["condition"] = json!("");
+        c["logic"]["tests"].as_array_mut().unwrap().remove(i);
+        let mut choices = path(&r, option);
+        choices.push("board".into());
+        let play = Store::open(":memory:")
+            .unwrap()
+            .call("play", json!({"project":draft,"path":choices}))
+            .unwrap();
+        assert_eq!(play["sceneId"], "end");
+    }
+    let fixed = protect(&p, "board", &["t0"]);
+    assert_eq!(fixed["diagnosis"]["options"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        fixed["diagnosis"]["options"][0]["remove"],
+        json!(["flag", "t1"])
+    );
+    assert_eq!(
+        protect(&p, "board", &["flag"])["diagnosis"]["options"],
+        json!([])
+    );
+    assert_eq!(
+        protect(&p, "board", &["t0", "t1"])["diagnosis"]["options"],
+        json!([])
+    );
+    assert_eq!(protect(&p, "board", &[])["diagnosis"], *d);
+}
+
+#[test]
+fn every_pair_can_pass_but_the_full_set_cannot_and_a_redundant_requirement_is_excluded() {
+    let mut p = project(vec![
+        scene(
+            "hub",
+            &[("left", "gate"), ("right", "gate"), ("front", "gate")],
+        ),
+        scene("gate", &[("open", "end")]),
+        scene("end", &[]),
+    ]);
+    for c in p["scenes"][0]["choices"].as_array_mut().unwrap() {
+        c["effect"] = json!("here");
+    }
+    let c = &mut p["scenes"][1]["choices"][0];
+    c["condition"] = json!("here");
+    c["prior"] = json!({"mode":"all","tests":[{"choice":"left","taken":false},{"choice":"right","taken":false},{"choice":"front","taken":false}]});
+    let r = report(&p, "open");
+    assert_eq!(r["diagnosis"]["never"], json!([]));
+    assert_eq!(r["diagnosis"]["conflict"], json!(["p0", "p1", "p2"]));
+    assert_eq!(r["diagnosis"]["options"].as_array().unwrap().len(), 3);
+    for (i, id) in ["left", "right", "front"].iter().enumerate() {
+        let opt = &r["diagnosis"]["options"][i];
+        assert_eq!(opt["remove"], json!([format!("p{i}")]));
+        assert_eq!(path(&r, opt), vec![*id]);
+    }
+}
+
+#[test]
+fn disjunctions_are_atomic_and_dominated_removals_are_excluded() {
+    let mut p = project(vec![
+        scene("start", &[("a", "gate"), ("b", "gate"), ("c", "gate")]),
+        scene("gate", &[("board", "end")]),
+        scene("end", &[]),
+    ]);
+    p["variables"] = json!([{"id":"age","name":"Age","description":"","kind":"number","min":0,"max":2,"initial":0}]);
+    for i in 0..2 {
+        let c = &mut p["scenes"][0]["choices"][i];
+        c["effect"] = json!("known");
+        c["logic"] =
+            json!({"mode":"all","tests":[],"effects":[{"variable":"age","op":"add","value":i+1}]});
+    }
+    let c = &mut p["scenes"][1]["choices"][0];
+    c["condition"] = json!("!known");
+    c["prior"] =
+        json!({"mode":"any","tests":[{"choice":"a","taken":true},{"choice":"b","taken":true}]});
+    c["logic"] = json!({"mode":"any","tests":[{"variable":"age","op":"eq","value":1},{"variable":"age","op":"eq","value":2}],"effects":[]});
+    let r = report(&p, "board");
+    let d = &r["diagnosis"];
+    assert_eq!(d["clauses"], json!(["flag", "prior", "variables"]));
+    assert_eq!(d["conflict"], json!(["flag", "prior"]));
+    assert_eq!(d["options"].as_array().unwrap().len(), 2);
+    assert_eq!(d["options"][0]["remove"], json!(["flag"]));
+    assert_eq!(d["options"][0]["opened"], 2);
+    assert_eq!(path(&r, &d["options"][0]), vec!["a"]);
+    assert_eq!(d["options"][1]["remove"], json!(["prior", "variables"]));
+    let r = protect(&p, "board", &["flag"]);
+    assert_eq!(path(&r, &r["diagnosis"]["options"][0]), vec!["c"]);
+    let mut store = Store::open(":memory:").unwrap();
+    for bad in [
+        json!(["flag", "flag"]),
+        json!(["t0"]),
+        json!(["p1"]),
+        json!(["once"]),
+        json!(["other"]),
+    ] {
+        assert_eq!(
+            store
+                .call(
+                    "choicePaths",
+                    json!({"project":p,"choiceId":"board","keep":bad})
+                )
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    p["scenes"][0]["choices"][1]["logic"]["effects"][0]["value"] = json!(0);
+    let reduced = report(&p, "board");
+    assert_eq!(reduced["diagnosis"]["options"].as_array().unwrap().len(), 2);
+    assert_eq!(reduced["diagnosis"]["options"][0]["opened"], 1);
+}
+
+#[test]
+fn late_sample_can_dominate_every_visible_proposal_but_partial_search_never_makes_a_claim() {
+    let mut p = project(vec![
+        scene("hub", &[("board", "end")]),
+        scene("end", &[]),
+        scene("outside", &[("missing", "end")]),
+    ]);
+    let mut prior = vec![];
+    for i in 0..7 {
+        p["scenes"][0]["choices"].as_array_mut().unwrap().push(json!({"id":format!("ask{i}"),"label":"Ask","condition":"","effect":"","target":"hub","once":true}));
+        prior.push(json!({"choice":format!("ask{i}"),"taken":true}));
+    }
+    p["scenes"][0]["choices"][0]["condition"] = json!("sealed");
+    p["scenes"][0]["choices"][0]["prior"] = json!({"mode":"all","tests":prior});
+    let r = report(&p, "board");
+    assert_eq!(r["locked"], 128);
+    assert_eq!(r["examples"].as_array().unwrap().len(), 64);
+    let d = &r["diagnosis"];
+    assert_eq!(d["options"].as_array().unwrap().len(), 1);
+    assert_eq!(d["options"][0]["remove"], json!(["flag"]));
+    assert_eq!(path(&r, &d["options"][0]).len(), 7);
+    assert!(report(&p, "missing")["diagnosis"].is_null());
+    assert!(report(&p, "ask0")["diagnosis"].is_null());
+    let mut p = loop_project(100_000);
+    p["scenes"][0]["choices"][1]["condition"] = json!("sealed");
+    let r = report(&p, "board");
+    assert_eq!(r["complete"], false);
+    assert_eq!(r["available"], 0);
+    assert!(r["diagnosis"].is_null());
+}
+
+#[test]
+fn all_sixty_five_requirements_and_late_preserved_alternatives_are_addressable() {
+    let mut p = project(vec![
+        scene("start", &[]),
+        scene("gate", &[("board", "end")]),
+        scene("end", &[]),
+    ]);
+    let mut prior = vec![];
+    for i in 0..32 {
+        p["scenes"][0]["choices"].as_array_mut().unwrap().push(json!({"id":format!("enter{i}"),"label":"Enter","target":"gate","condition":"","effect":""}));
+        prior.push(json!({"choice":format!("enter{i}"),"taken":false}));
+    }
+    p["variables"] = json!([{"id":"time","name":"Time","description":"","kind":"number","min":0,"max":32,"initial":0}]);
+    let c = &mut p["scenes"][1]["choices"][0];
+    c["condition"] = json!("known");
+    c["prior"] = json!({"mode":"all","tests":prior});
+    c["logic"] = json!({"mode":"all","tests":vec![json!({"variable":"time","op":"gt","value":0});32],"effects":[]});
+    let r = report(&p, "board");
+    let d = &r["diagnosis"];
+    assert_eq!(d["clauses"].as_array().unwrap().len(), 65);
+    assert_eq!(d["never"].as_array().unwrap().len(), 33);
+    assert_eq!(d["never"][32], "t31");
+    assert_eq!(d["conflict"].as_array().unwrap().len(), 32);
+    assert_eq!(d["more"], true);
+    assert_eq!(d["options"].as_array().unwrap().len(), 12);
+    let keep: Vec<_> = (0..31).map(|i| format!("p{i}")).collect();
+    let filtered = Store::open(":memory:")
+        .unwrap()
+        .call(
+            "choicePaths",
+            json!({"project":p,"choiceId":"board","keep":keep}),
+        )
+        .unwrap();
+    assert_eq!(filtered["diagnosis"]["more"], false);
+    assert_eq!(
+        path(&filtered, &filtered["diagnosis"]["options"][0]),
+        vec!["enter31"]
+    );
+}

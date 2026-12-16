@@ -1,5 +1,6 @@
 //! Explain which combinations of requirements can occur at a choice.
 //! Search the draft with the same guards and writes used during playback.
+mod diagnosis;
 use super::{Arrival, Graph, Link, Routes, SearchBudget, State, relevant_choices};
 use crate::{Error::Invalid, Result, model::Project};
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,8 @@ use std::{collections::HashSet, rc::Rc};
 pub(crate) struct Request {
     project: Project,
     choice_id: String,
+    #[serde(default)]
+    keep: Vec<String>,
 }
 
 // A large number of early locked examples must not crowd out the first
@@ -61,6 +64,12 @@ pub(crate) fn analyze(request: Request) -> Result<Value> {
         .links
         .get(request.choice_id.as_str())
         .ok_or(Invalid("Unknown choice"))?;
+    let choice = project.scenes[link.source]
+        .choices
+        .iter()
+        .find(|c| c.id == request.choice_id)
+        .ok_or(Invalid("Unknown choice"))?;
+    let mut diagnosis = diagnosis::Analysis::new(choice, &request.keep)?;
     let edges = relevant_choices(project, &graph, link.source);
     let mut budget = SearchBudget::new();
     let mut visits = vec![(graph.entry, Rc::new(State::default()))];
@@ -116,6 +125,9 @@ pub(crate) fn analyze(request: Request) -> Result<Value> {
             possible = Some(checks.clone());
         }
         let allowed = link.allowed(state);
+        if complete && !allowed && available == 0 {
+            diagnosis.observe(index, &checks);
+        }
         let count = if allowed { &mut available } else { &mut locked };
         *count += 1;
         if *count > PER_OUTCOME {
@@ -131,8 +143,10 @@ pub(crate) fn analyze(request: Request) -> Result<Value> {
             "variablesPass":link.variables_pass(state)
         }));
     }
+    let diagnosis = (complete && available == 0 && locked > 0)
+        .then(|| diagnosis.explain(|i| routes.witness(i)));
     Ok(json!({
         "complete":complete, "states":visits.len(), "available":available, "locked":locked,
-        "possible":possible, "examples":examples, "routes":routes.slots
+        "possible":possible, "examples":examples, "routes":routes.slots, "diagnosis":diagnosis
     }))
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { Button, Input, Pagination } from "@heroui/react"
 import {
   ArrowRight,
@@ -58,6 +58,89 @@ export type WallProps = {
 const faces = ["cbSummaries", "cbPreview", "cbBeats"] as const
 const sizes = [210, 270, 334]
 const perPage = 36
+
+// Native HTML drops can swallow the next pointerdown in WebKit. Keep the
+// gesture on the wall, including when we open a trial after a drop.
+function useCardDrag(rows: Slot[], marked: Set<string>, move: WallProps["move"]) {
+  const [drag, preview] = useState<{ ids: Set<string>; to?: Destination }>()
+  const cancel = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (!cancel.current || e.key !== "Escape") return
+      e.preventDefault()
+      e.stopPropagation()
+      cancel.current()
+    }
+    window.addEventListener("keydown", escape, true)
+    return () => {
+      window.removeEventListener("keydown", escape, true)
+      cancel.current?.()
+    }
+  }, [rows])
+
+  function begin(e: React.PointerEvent<HTMLElement>, id: string) {
+    const el = e.target as Element
+    if (cancel.current || !e.isPrimary || e.button !== 0 || el.closest("button:not(.cb-main),label,input"))
+      return
+    if (e.pointerType === "touch" && !el.closest(".cb-grip")) return
+    const list = e.currentTarget.parentElement!
+    const { pointerId, clientX, clientY } = e
+    const ids = marked.has(id) ? marked : new Set([id])
+    const controller = new AbortController()
+    const options = { capture: true, signal: controller.signal }
+    let active = false,
+      frame = 0
+    function stop() {
+      controller.abort()
+      cancelAnimationFrame(frame)
+      cancel.current = undefined
+      preview(undefined)
+    }
+    function target(x: number, y: number): Destination | undefined {
+      const card = document.elementFromPoint(x, y)?.closest<HTMLElement>(".cb-card")
+      if (!card || card.parentElement !== list) return
+      const id = card.dataset.scene
+      if (!id || ids.has(id)) return
+      const rect = card.getBoundingClientRect()
+      return { id, where: x < rect.left + rect.width / 2 ? "before" : "after" }
+    }
+    function track(x: number, y: number) {
+      const { top, bottom, left, right } = list.getBoundingClientRect()
+      const step = y < top + 28 ? -8 : y > bottom - 28 ? 8 : 0
+      if (step && x >= left && x <= right && y >= top && y <= bottom) {
+        const prior = list.scrollTop
+        list.scrollTop += step
+        if (list.scrollTop !== prior) frame = requestAnimationFrame(() => track(x, y))
+      }
+      const to = target(x, y)
+      preview((old) => (old && old.to?.id === to?.id && old.to?.where === to?.where ? old : { ids, to }))
+    }
+    function motion(event: PointerEvent) {
+      if (event.pointerId !== pointerId) return
+      if (!active) {
+        if (Math.hypot(event.clientX - clientX, event.clientY - clientY) < 4) return
+        active = true
+        list.setPointerCapture(pointerId)
+      }
+      cancelAnimationFrame(frame)
+      track(event.clientX, event.clientY)
+    }
+    function finish(event: PointerEvent) {
+      if (event.pointerId !== pointerId) return
+      stop()
+      if (!active || event.type !== "pointerup") return
+      const to = target(event.clientX, event.clientY)
+      if (to) move(ids, to)
+    }
+    cancel.current = stop
+    window.addEventListener("pointermove", motion, options)
+    window.addEventListener("pointerup", finish, options)
+    window.addEventListener("pointercancel", finish, options)
+    window.addEventListener("blur", stop, { signal: controller.signal })
+  }
+  return { drag, begin }
+}
+
 export function CardWall({ project, data, rows, stats, value, update, visit, move, trial }: WallProps) {
   const t = useT(),
     { filters, marked, current } = value
@@ -68,7 +151,7 @@ export function CardWall({ project, data, rows, stats, value, update, visit, mov
   const [page, go] = useState(() =>
     Math.max(0, Math.floor(rows.findIndex((r) => r.id === current) / perPage)),
   )
-  const [drag, dragging] = useState<{ ids: Set<string>; to?: Destination }>()
+  const { drag, begin } = useCardDrag(rows, marked, move)
   const anchor = useRef(current),
     shift = useRef(false),
     wall = useRef<HTMLDivElement>(null)
@@ -119,7 +202,7 @@ export function CardWall({ project, data, rows, stats, value, update, visit, mov
     const index = rows.findIndex((r) => r.id === current)
     if (index >= 0) go(Math.floor(index / perPage))
   }, [current])
-  function keys(event: KeyboardEvent, id: string, pos: number) {
+  function keys(event: React.KeyboardEvent, id: string, pos: number) {
     const { key, shiftKey, ctrlKey, metaKey, altKey } = event
     if (event.nativeEvent.isComposing) return
     if (key === " " && !altKey) {
@@ -330,6 +413,7 @@ export function CardWall({ project, data, rows, stats, value, update, visit, mov
       </div>
       <div
         className="cb-scroll"
+        data-dragging={!!drag}
         ref={wall}
         data-density={size}
         style={{ "--cb-width": sizes[size] + "px" } as CSSProperties}
@@ -368,30 +452,10 @@ export function CardWall({ project, data, rows, stats, value, update, visit, mov
               data-drop={drag?.to?.id === id ? drag.to.where : undefined}
               data-drag={drag?.ids.has(id)}
               style={{ "--cb-color": stories[0]?.story.color ?? "var(--muted)" } as CSSProperties}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.effectAllowed = "move"
-                e.dataTransfer.setData("text/plain", id)
-                dragging({ ids: marked.has(id) ? marked : new Set([id]) })
-              }}
-              onDragEnd={() => dragging(undefined)}
-              onDragOver={(e) => {
-                if (!drag || drag.ids.has(id)) return
-                e.preventDefault()
-                e.dataTransfer.dropEffect = "move"
-                const rect = e.currentTarget.getBoundingClientRect(),
-                  where = e.clientX < rect.left + rect.width / 2 ? "before" : "after"
-                if (drag.to?.id !== id || drag.to.where !== where) dragging({ ...drag, to: { id, where } })
-              }}
-              onDrop={(e) => {
-                if (!drag || drag.ids.has(id)) return
-                e.preventDefault()
-                const rect = e.currentTarget.getBoundingClientRect()
-                move(drag.ids, { id, where: e.clientX < rect.left + rect.width / 2 ? "before" : "after" })
-                dragging(undefined)
-              }}
+              data-scene={id}
               onPointerDownCapture={(e) => {
                 shift.current = e.shiftKey
+                begin(e, id)
               }}
               onKeyDownCapture={(e) => {
                 shift.current = e.shiftKey

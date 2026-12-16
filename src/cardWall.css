@@ -91,7 +91,13 @@
   padding: 16px;
   scroll-padding: 16px;
 }
+.cb-scroll[data-dragging="true"],
+.cb-scroll[data-dragging="true"] * {
+  cursor: grabbing;
+}
 .cb-card {
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -178,6 +184,7 @@
   height: 13px;
 }
 .cb-cap .cb-grip {
+  touch-action: none;
   color: var(--muted);
   display: flex;
 }

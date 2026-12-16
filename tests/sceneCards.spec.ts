@@ -216,6 +216,52 @@ test("drag a scene into a trial, discard it safely and navigate the same wall in
   await expect(page.locator(".scene-title")).toHaveText("Footsteps Below")
 })
 
+test("scroll and cancel a card drag, then move a bundle and undo on the first click", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = example()
+  for (let n = 1; n <= 20; n++) {
+    const id = "extra-" + n
+    p.scenes.push({ ...makeScene("Sequence " + n), id })
+    p.outline!.push({ type: "scene", id })
+  }
+  const original = await start(page, p)
+  await button(desk(page), "Try another order").click()
+  const board = trial(page)
+  const wall = board.locator(".cb-scroll")
+  const cards = wall.locator(".cb-card")
+  const titles = wall.locator(".cb-title")
+  await expect(cards).toHaveCount(p.scenes.length)
+  const initial = await titles.allTextContents()
+  const box = await wall.boundingBox()
+  if (!box) throw new Error("Missing card wall")
+  await cards.first().locator(".cb-grip").hover()
+  await page.mouse.down()
+  await page.mouse.move(box.x + 80, box.y + box.height - 20, { steps: 4 })
+  await expect.poll(() => wall.evaluate((el) => el.scrollTop)).toBeGreaterThan(45)
+  await page.keyboard.press("Escape")
+  await page.mouse.up()
+  await expect(wall.locator("[data-drag=true], [data-drop]")).toHaveCount(0)
+  await expect(titles).toHaveText(initial)
+  await expect(button(board, "Undo move")).toBeDisabled()
+
+  await cards.nth(0).getByRole("checkbox").check({ force: true })
+  await cards.nth(1).getByRole("checkbox").check({ force: true })
+  const target = cards.nth(2)
+  await target.scrollIntoViewIfNeeded()
+  const width = await target.evaluate((el) => el.clientWidth)
+  await cards
+    .first()
+    .locator(".cb-main")
+    .dragTo(target, { targetPosition: { x: width - 20, y: 35 } })
+  await expect(titles).toHaveText([initial[2], initial[0], initial[1], ...initial.slice(3)])
+  await button(board, "Undo move").click()
+  await expect(titles).toHaveText(initial)
+  expect(await load(page, original.id)).toEqual(original)
+})
+
 test("navigate across pages and move a selection to an exact group without changing the saved script", async ({
   page,
   signIn,

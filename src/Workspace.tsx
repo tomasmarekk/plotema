@@ -183,7 +183,9 @@ const Cuts = lazy(() => import("./Cuts").then((m) => ({ default: m.Cuts })))
 const References = lazy(() => import("./References").then((m) => ({ default: m.References })))
 const Bookmarks = lazy(() => import("./Bookmarks").then((m) => ({ default: m.Bookmarks })))
 type Jump = Pick<Hit, "id" | "kind" | "sceneId" | "parentId" | "field" | "locale" | "start" | "end">
+const PathPlanner = lazy(() => import("./PathPlanner"))
 type Dialog =
+  | "plPath"
   | "vsEdit"
   | NavigationMode
   | { kind: "sides"; character: string }
@@ -1848,6 +1850,7 @@ export function Workspace({ initial, open, settings, managed }: Props) {
                           view={settings.prefs.scriptView}
                           path={pathEditor.active}
                           beginPath={() => editPath(fromScene(scene.id, scene.title), 0)}
+                          planPath={() => setDialog("plPath")}
                           collections={{
                             reading: inside ? collection : undefined,
                             open: () => afterSave({ kind: "collections" }),
@@ -2477,6 +2480,18 @@ export function Workspace({ initial, open, settings, managed }: Props) {
               play(undefined)
               if (block) showPassage({ kind: "block", sceneId: id, targetId: block }, true)
               else go(id)
+            }}
+          />
+        )}
+        {dialog === "plPath" && (
+          <PathPlanner
+            project={project}
+            target={scene.id}
+            close={close}
+            write={(path) => editPath(path, path.route.path.length)}
+            preview={(test) => {
+              close()
+              play({ start: test.route.start, test, fromPath: true })
             }}
           />
         )}

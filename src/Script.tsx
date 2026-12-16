@@ -179,6 +179,7 @@ export function Script({
   collections,
   path: route,
   beginPath,
+  planPath,
   view,
   setView,
   cuts,
@@ -192,6 +193,7 @@ export function Script({
   collections: ReadingControls
   path?: PathControls
   beginPath: () => void
+  planPath: () => void
   view: ScriptView
   setView: (v: ScriptView) => void
   cuts: CutEditor
@@ -515,7 +517,7 @@ export function Script({
           <span className="spacer" />
           <ReviewMark kind="scene" id={scene.id} />
           {!passage.range && !continuous && (
-            <FlowMenu view={view} set={setView} open={collections.open} beginPath={beginPath} />
+            <FlowMenu view={view} set={setView} open={collections.open} beginPath={beginPath} planPath={planPath} />
           )}
           {!passage.range && assist.menu}
           <Menu
@@ -966,7 +968,7 @@ export function Script({
       )}
       {continuous && !passage.range && (
         <FlowBar
-          {...{ project, index, position, scope, view, collections, beginPath, route }}
+          {...{ project, index, position, scope, view, collections, beginPath, planPath, route }}
           set={setView}
           step={step}
           back={back}

@@ -127,6 +127,11 @@ export function useScriptPath(
     open,
     end,
     preview,
+    extend: (next: ScriptPath) => show(next, next.route.path.length, original),
+    previewPlan: (next: ScriptPath) => {
+      inspect(undefined)
+      play(next)
+    },
     close: () => inspect(undefined),
     restore:
       path !== original && canRestore

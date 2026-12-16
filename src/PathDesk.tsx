@@ -14,14 +14,16 @@ import {
   Route,
   Scissors,
   TriangleAlert,
+  Waypoints,
 } from "lucide-react"
 import { useT, failure, type Translate } from "./i18n"
 import { number, sceneLabel, type Project, type Choice } from "./model"
 import type { PathControls } from "./useScriptPath"
-import { pathLimit, type PathReport } from "./scriptPathModel"
+import { pathLimit, throughVisit, type PathReport } from "./scriptPathModel"
 import { stopLabel } from "./ScriptPath"
 import { customStart, testIndex, type TestIndex } from "./storyTests"
 import ComparePaths from "./ComparePaths"
+import PathPlanner from "./PathPlanner"
 import { unmet } from "./pathComparison"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
@@ -251,6 +253,19 @@ export default function PathDesk(props: Props) {
   const menu = c.ready && data?.menu?.visit === at ? data.menu : undefined
   const custom = customStart(c.path)
   const [comparing, compare] = useState(false)
+  const [planning, plan] = useState(false)
+  const prefix = useMemo(() => planning && throughVisit(c.path, at), [planning, c.path, at])
+  if (prefix)
+    return (
+      <PathPlanner
+        project={project}
+        prefix={prefix}
+        replaces={at < c.path.route.path.length}
+        close={() => plan(false)}
+        write={c.extend}
+        preview={c.previewPlan}
+      />
+    )
   if (comparing)
     return (
       <ComparePaths
@@ -332,6 +347,12 @@ export default function PathDesk(props: Props) {
                     </p>
                   )}
                 </>
+              )}
+              {canPlay && selected && at < pathLimit && (
+                <Button size="sm" variant="tertiary" className="pl-extend" onPress={() => plan(true)}>
+                  <Waypoints />
+                  {t("plExtend")}
+                </Button>
               )}
               {c.error ? (
                 <div className="rp-notice" role="alert">

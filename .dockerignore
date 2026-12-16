@@ -434,6 +434,7 @@
 !src/PasteScript.tsx
 !src/PathChoices.tsx
 !src/PathDesk.tsx
+!src/PathPlanner.tsx
 !src/PayoffEditor.tsx
 !src/PictureStrip.tsx
 !src/PlanOptions.tsx
@@ -673,9 +674,11 @@
 !src/passageModel.ts
 !src/paste.css
 !src/pasteModel.ts
+!src/path-planner.css
 !src/pathChoices.css
 !src/pathComparison.css
 !src/pathComparison.ts
+!src/pathPlan.ts
 !src/payoff-editor.css
 !src/payoffModel.ts
 !src/picturePool.ts
@@ -917,6 +920,7 @@
 !tests/paste.spec.ts
 !tests/pasteModel.test.mjs
 !tests/pathComparison.test.mjs
+!tests/pathPlan.test.mjs
 !tests/payoffModel.test.mjs
 !tests/picturePool.test.mjs
 !tests/pictureTrack.test.mjs

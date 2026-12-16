@@ -1,0 +1,411 @@
+.pl-shell.modal__container {
+  padding: clamp(6px, 2.4vw, 36px);
+}
+.pl-dialog.modal__dialog {
+  --pl-ink: color-mix(in srgb, var(--accent-line) 68%, var(--foreground));
+  --pl-tint: color-mix(in srgb, var(--accent-line) 10%, transparent);
+  --pl-warn: color-mix(in srgb, var(--warning) 70%, var(--foreground));
+  margin: auto;
+  padding: 0;
+  gap: 0;
+  width: min(940px, 100%);
+  height: min(675px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  color: var(--foreground);
+  border: var(--hair);
+  border-radius: 14px;
+  font: 440 13px/1.45 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pl-dialog :is(.modal__header, .modal__footer) {
+  background: color-mix(in srgb, var(--foreground) 3%, var(--panel));
+  padding: 12px 20px;
+  gap: 10px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  flex: none;
+}
+.pl-dialog .modal__header {
+  padding-inline-end: 52px;
+  border-bottom: var(--hair);
+}
+.pl-dialog .modal__header > span {
+  border-inline-start: var(--hair);
+  padding-inline-start: 13px;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.pl-dialog .modal__heading {
+  font-size: 15px;
+  font-weight: 600;
+  flex: none;
+}
+.pl-dialog .modal__footer {
+  border-top: var(--hair);
+  flex-wrap: wrap;
+}
+.pl-dialog .modal__body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 43%) minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: inherit;
+}
+.pl-plan,
+.pl-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pl-plan,
+.pl-preview {
+  min-height: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pl-plan {
+  padding: 20px;
+  border-inline-end: var(--hair);
+  background: var(--rail);
+}
+.pl-plan .combo-box,
+.pl-plan .combo-box__input-group,
+.pl-plan .input {
+  width: 100%;
+  min-width: 0;
+}
+.pl-plan .combo-box {
+  gap: 4px;
+  margin-top: 12px;
+}
+.pl-plan .combo-box .label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--secondary-text);
+}
+.pl-dialog .pl-plan .checkbox {
+  margin-top: 16px;
+  max-width: 100%;
+}
+.pl-plan .pg-clip {
+  white-space: normal;
+  overflow: visible;
+}
+.pl-plan p {
+  color: var(--secondary-text);
+  font-size: 12px;
+  margin: 9px 0;
+}
+.pl-from,
+.pl-label,
+.pl-requirement,
+.pl-summary,
+.pl-node {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.pl-dialog h3 {
+  margin: 0;
+  font: 600 13px/1.44 var(--font-sans);
+}
+.pl-from > svg,
+.pl-label > svg {
+  width: 16px;
+  color: var(--secondary-text);
+}
+.pl-label > span {
+  margin-inline-start: auto;
+  color: var(--secondary-text);
+  font-size: 11.5px;
+}
+.pl-text {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.pl-text strong,
+.pl-problem strong {
+  font-weight: 550;
+}
+.pl-text small,
+.pl-problem small {
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.pl-text strong,
+.pl-text small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.pl-inputs {
+  border-top: var(--hair);
+  padding-top: 15px;
+  margin-top: 18px;
+}
+.pl-label {
+  margin-bottom: 6px;
+  gap: 8px;
+}
+.pl-requirement {
+  padding: 7px 0;
+  gap: 3px;
+  border-bottom: var(--hair);
+}
+.pl-rank {
+  min-width: 23px;
+  font-size: 11.5px;
+  color: var(--secondary-text);
+}
+.pl-rank svg {
+  width: 13px;
+}
+.pl-requirement .tool {
+  width: 26px;
+  min-width: 26px;
+  height: 28px;
+}
+.pl-dialog .pl-match {
+  font-size: 11px;
+  gap: 3px;
+  min-width: 0;
+  padding: 2px 6px;
+  height: 24px;
+  color: var(--pl-ink);
+  background: var(--pl-tint);
+}
+.pl-dialog .pl-match svg {
+  width: 12px;
+}
+.pl-plan .pl-warning,
+.pl-warning,
+.pl-requirement[data-missing="true"] .pl-rank {
+  color: var(--pl-warn);
+}
+.pl-preview {
+  display: flex;
+  flex-direction: column;
+}
+.pl-summary {
+  padding: 18px 22px;
+  flex: none;
+  border-bottom: var(--hair);
+}
+.pl-summary > svg {
+  width: 18px;
+}
+.pl-good {
+  color: var(--pl-ink);
+}
+.pl-scroll {
+  padding: 7px 21px 20px;
+  min-height: 0;
+}
+.pl-node {
+  position: relative;
+  padding: 14px 0;
+  gap: 14px;
+}
+.pl-node:not(:last-child)::after,
+.pl-node + .pl-node::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 14px;
+  height: calc(50% - 15px);
+  border-inline-start: var(--hair);
+}
+.pl-node:not(:last-child)::after {
+  bottom: 0;
+}
+.pl-node + .pl-node::before {
+  top: 0;
+}
+.pl-number {
+  flex: none;
+  min-width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  border: var(--hair);
+  color: var(--secondary-text);
+  border-radius: 50%;
+  font-size: 11px;
+}
+.pl-node[data-match="true"] .pl-number,
+.pl-tag,
+.pl-node > svg {
+  background: var(--pl-tint);
+  color: var(--pl-ink);
+  border-color: transparent;
+}
+.pl-tag {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-weight: 550;
+}
+.pl-node > svg {
+  width: 15px;
+  background: none;
+}
+.pl-node .pl-text small svg {
+  display: inline;
+  width: 12px;
+  height: 12px;
+  margin-inline-end: 6px;
+  vertical-align: -1px;
+}
+.pl-node[data-active="true"] .pl-text strong {
+  color: var(--pl-ink);
+}
+.pl-problem {
+  display: grid;
+  gap: 4px;
+  padding: 14px 20px;
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
+  border-bottom: var(--hair);
+}
+.pl-problem strong {
+  color: var(--pl-warn);
+}
+.rp-detail .pl-extend {
+  margin: 8px 0 12px;
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  .pl-dialog .modal__body {
+    display: block;
+    overflow: auto;
+  }
+  .pl-plan,
+  .pl-scroll {
+    overflow: visible;
+    padding: 14px;
+  }
+  .pl-plan {
+    border-inline-end: 0;
+    border-bottom: var(--hair);
+  }
+  .pl-summary {
+    padding: 14px;
+  }
+  .pl-dialog :is(.modal__header, .modal__footer) {
+    padding: 10px 12px;
+    gap: 5px;
+  }
+  .pl-dialog .modal__header > span {
+    display: none;
+  }
+  .pl-dialog .modal__footer .button {
+    padding: 6px 9px;
+    min-height: 30px;
+    height: auto;
+    white-space: normal;
+    font-size: 12px;
+  }
+  .pl-dialog .modal__footer {
+    padding: 8px;
+    justify-content: flex-end;
+  }
+  .pl-dialog .modal__footer .spacer {
+    display: none;
+  }
+  .pl-dialog .modal__footer .button:first-child {
+    margin-inline-end: auto;
+  }
+}
+@media (max-width: 440px) {
+  .pl-dialog .modal__footer .button:first-child {
+    display: none;
+  }
+  .pl-dialog .modal__footer .button {
+    flex: 1 1 36%;
+    min-width: 0;
+    align-self: stretch;
+  }
+  .pl-dialog .modal__footer .button:last-child {
+    flex-basis: 54%;
+  }
+  .pl-requirement {
+    flex-wrap: wrap;
+  }
+  .pl-requirement .pl-text {
+    flex-basis: calc(100% - 32px);
+  }
+  .pl-requirement .pl-text + .button {
+    margin-inline-start: auto;
+  }
+  .pl-node {
+    gap: 8px;
+  }
+}
+
+.pl-dialog .pl-text small,
+.pl-dialog .pl-label > span,
+.pl-dialog .pl-rank,
+.pl-dialog .pl-number,
+.pl-dialog .modal__header > span,
+.pl-dialog .pl-inputs .label,
+.pl-dialog .pl-problem small {
+  color: color-mix(in srgb, var(--foreground) 34%, var(--muted));
+}
+.pl-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.pl-node .pl-tools .tool {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+}
+.pl-dialog .pl-node small:not(.pl-rule) {
+  color: var(--pl-ink);
+}
+.pl-dialog .pl-text .pl-rule {
+  font-size: 11.5px;
+  line-height: 1.35;
+  display: block;
+}
+.pl-node[data-active="true"] {
+  background: var(--pl-tint);
+  border-radius: 8px;
+}
+.pl-dialog .pl-node[data-active="true"] .pl-number {
+  color: var(--pl-ink);
+}
+.pl-dialog .pl-tag {
+  white-space: nowrap;
+}
+.pl-dialog .pl-rule + .pl-rule {
+  margin-top: -2px;
+}
+@media (max-width: 440px) {
+  .pl-tools {
+    flex-direction: column;
+  }
+  .pl-node {
+    padding: 10px 0;
+  }
+}

@@ -11,6 +11,7 @@ import {
   X,
   GalleryHorizontal,
   Route,
+  Waypoints,
   Check,
 } from "lucide-react"
 import { Button } from "@heroui/react"
@@ -39,11 +40,13 @@ export function FlowMenu({
   set,
   open,
   beginPath,
+  planPath,
 }: {
   view: ScriptView
   set: (view: ScriptView) => void
   open: () => void
   beginPath: () => void
+  planPath: () => void
 }) {
   const t = useT()
   const Glyph = icons[view]
@@ -57,10 +60,17 @@ export function FlowMenu({
           return { id, label: t(labels[id]), icon: view === id ? <Check /> : <Icon /> }
         }),
         { id: "collections", label: t("clTitle"), icon: <LibraryBig /> },
+        { id: "plan", label: t("plPath"), icon: <Waypoints /> },
         { id: "fromScene", label: t("rpBegin"), icon: <Route /> },
       ]}
       select={(id) =>
-        id === "collections" ? open() : id === "fromScene" ? beginPath() : set(id as ScriptView)
+        id === "collections"
+          ? open()
+          : id === "fromScene"
+            ? beginPath()
+            : id === "plan"
+              ? planPath()
+              : set(id as ScriptView)
       }
     >
       <Glyph size={15} />
@@ -82,6 +92,7 @@ export function FlowBar({
   position,
   collections,
   beginPath,
+  planPath,
   route,
   set,
   step,
@@ -89,6 +100,7 @@ export function FlowBar({
 }: Base & {
   collections: ReadingControls
   beginPath: () => void
+  planPath: () => void
   route?: PathControls
   position: number
   set: (view: ScriptView) => void
@@ -125,7 +137,7 @@ export function FlowBar({
           </Icon>
         </>
       ) : (
-        <FlowMenu {...{ view, set, beginPath }} open={collections.open} />
+        <FlowMenu {...{ view, set, beginPath, planPath }} open={collections.open} />
       )}
       {scope.title && (
         <span className="flow-section ellipsis" title={scope.title}>

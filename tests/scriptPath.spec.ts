@@ -295,3 +295,187 @@ test("compare paths from a temporary branch with repeated visits and restore the
   await expect(bar(page).locator(".flow-index")).toHaveText("3 / 3")
   expect(await current()).toEqual(saved)
 })
+
+const planner = (page: Page) => page.getByRole("dialog", { name: "Plan a path", exact: true })
+
+async function planPath(page: Page) {
+  await button(page, "Script view").click()
+  await page.getByRole("menuitem", { name: "Plan a path" }).click()
+  const plan = planner(page)
+  await expect(plan).toContainText("Shortest playable path")
+  return plan
+}
+
+async function stopAt(page: Page, term: string, avoid = false) {
+  const plan = planner(page)
+  const field = plan.getByRole("combobox", { name: avoid ? "Exclude from path" : "Add a stop" })
+  await field.click()
+  await field.press("ControlOrMeta+a")
+  await page.keyboard.insertText(term)
+  const candidates = page
+    .getByRole("option")
+    .filter({ has: page.locator(".ke-item > span").filter({ hasText: term }) })
+  await candidates.first().click()
+  await expect(plan.locator(".pl-requirement").filter({ hasText: term }).first()).toBeVisible()
+  await expect(plan.locator(".pl-preview")).toHaveAttribute("aria-busy", "false")
+}
+
+test("planning via a decision finds its prerequisite and recovers when the exclusion is removed", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, current, cases } = await enter(page)
+  const plan = await planPath(page)
+  await expect(plan.locator(".pl-node")).toHaveCount(2)
+  await stopAt(page, "Board now")
+  await expect(plan.locator(".pl-node strong")).toHaveText([
+    "01 · Lobby",
+    "03 · Ticket office",
+    "01 · Lobby",
+    "02 · Departure",
+  ])
+  await expect(plan.locator(".pl-node").first()).toContainText("Ask the clerk")
+  await expect(plan.locator(".pl-node").first()).toContainText("Sets paid")
+  await expect(plan.locator(".pl-node").nth(2)).toContainText("Requires paid")
+  await button(plan, "Exclude from path · 01 · Ask the clerk").click()
+  await expect(plan).toContainText("No path meets these requirements")
+  await expect(button(plan, "Edit path in script")).toBeDisabled()
+  await expect(button(plan, "Play")).toBeDisabled()
+  await button(plan, "Remove · 01 · Ask the clerk").click()
+  await expect(plan.locator(".pl-node")).toHaveCount(4)
+  await button(plan, "Edit path in script").click()
+  await expect(bar(page).locator(".flow-index")).toHaveText("4 / 4")
+  await expect(page.locator(".manuscript .scene-title")).toHaveText("Departure")
+  await button(bar(page), "Play to here").click()
+  await expect(player(page).locator("h1")).toHaveText("Departure")
+  expect(await current()).toEqual(saved)
+  expect(await cases()).toEqual([])
+})
+
+test("planning an impossible order previews only its playable portion and reordering repairs it", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, current } = await enter(page)
+  const plan = await planPath(page)
+  await stopAt(page, "Departure")
+  await stopAt(page, "Ticket office")
+  await expect(plan).toContainText("No path meets these requirements")
+  await expect(plan.locator(".pl-problem")).toContainText("Ticket office")
+  await expect(button(plan, "Edit path in script")).toBeDisabled()
+  await expect(button(plan, "Play partial path")).toBeEnabled()
+  await button(plan, "Move up · 02 · 03 · Ticket office").click()
+  await expect(plan).toContainText("Shortest playable path")
+  await stopAt(page, "Board now", true)
+  await expect(plan.locator(".pl-node").nth(2)).toContainText("Wait")
+  for (const width of [1450, 805, 761, 740, 410, 320]) {
+    await page.setViewportSize({ width, height: 760 })
+    await expect
+      .poll(() =>
+        plan.evaluate((el) =>
+          Math.max(
+            ...[
+              el,
+              ...el.querySelectorAll(
+                ".modal__body,.modal__header,.modal__footer,.pl-node,.pl-choices,.pl-scroll,.pl-plan,.pl-requirement,.pl-summary,.pl-inputs",
+              ),
+            ].map((node) => node.scrollWidth - node.clientWidth),
+          ),
+        ),
+      )
+      .toBeLessThanOrEqual(1)
+  }
+  await page.setViewportSize({ width: 1060, height: 882 })
+  await button(plan, "Play to here · 02 · Ticket office").click()
+  await expect(player(page).locator("h1")).toHaveText("Ticket office")
+  await button(player(page), "Back to script").click()
+  await expect(bar(page)).toHaveCount(0)
+  expect(await current()).toEqual(saved)
+})
+
+test("planning from a particular visit preserves selected test overrides and allows restoring the previous route", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, current, baseline, cases } = await enter(page, true)
+  await page.getByRole("tab", { name: "Story tests", exact: true }).click()
+  await button(page.locator(".qt-heading"), "Edit path in script").click()
+  await button(bar(page), "Script path").click()
+  const form = desk(page)
+  await button(form, "02 · Lobby").click()
+  await button(form, "Plan from this visit").click()
+  const plan = planner(page)
+  await expect(plan.locator(".pl-from")).toContainText("Visit 2 · Custom start")
+  await expect(plan.locator(".pl-node").first()).toContainText("Board now")
+  await button(plan, "Cancel").click()
+  await expect(button(form, "Next scene · Board now")).toBeEnabled()
+  await button(form, "Plan from this visit").click()
+  await stopAt(page, "Wait")
+  await expect(plan.locator(".pl-node").first()).toContainText("Wait")
+  await expect(plan.locator(".pl-node .pl-number")).toHaveText(["02", "03"])
+  await button(plan, "Edit path in script").click()
+  await expect(bar(page).locator(".flow-index")).toHaveText("3 / 3")
+  await button(bar(page), "Script path").click()
+  await button(form, "02 · Lobby").click()
+  await expect(button(form, "Next scene · Wait")).toBeEnabled()
+  await button(form, "Restore original path").click()
+  await button(bar(page), "Script path").click()
+  await button(form, "02 · Lobby").click()
+  await expect(button(form, "Next scene · Board now")).toBeEnabled()
+  expect(await current()).toEqual(saved)
+  expect(await cases()).toEqual([baseline])
+})
+
+test("planning to the selected scene jumps to later pages and plays the exact visit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = makeProject("The observatory", "Station 1")
+  while (p.scenes.length < 23) {
+    const from = p.scenes.at(-1)!
+    const to = makeScene("Station " + (p.scenes.length + 1))
+    from.choices = [makeChoice(to.id, "Go to " + to.title)]
+    p.scenes.push(to)
+  }
+  const saved = await invoke(page, "save", { project: p })
+  await button(page, "Refresh projects").click()
+  await button(page, saved.title).click()
+  await expect(page.locator(".scene-title")).toHaveText("Station 1")
+  await page.locator(".outline").getByText("Station 22", { exact: true }).first().click()
+  await expect(page.locator(".scene-title")).toHaveText("Station 22")
+  const plan = await planPath(page)
+  await expect(plan.locator(".pl-requirement")).toHaveCount(1)
+  await expect(plan.locator(".pl-requirement")).toContainText("Station 22")
+  await expect(plan.getByRole("checkbox")).not.toBeChecked()
+  await expect(plan.locator(".pl-node")).toHaveCount(10)
+  await button(plan, "Visit 22 · 01 · 22 · Station 22").click()
+  await expect(plan.locator(".pl-node .pl-number")).toHaveText(["21", "22"])
+  await expect(plan.locator(".pl-node[data-active=true]")).toContainText("Station 22")
+  await button(plan, "Play").click()
+  await expect(player(page).locator("h1")).toHaveText("Station 22")
+  await button(player(page), "Back").click()
+  await expect(player(page).locator("h1")).toHaveText("Station 21")
+  expect(await invoke(page, "get", { id: saved.id })).toEqual(saved)
+})
+
+test("planning with a single reachable stop lets the author replay it without modifying the manuscript", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, current } = await enter(page)
+  const plan = await planPath(page)
+  await stopAt(page, "Ask the clerk")
+  await stopAt(page, "Ask the clerk")
+  await expect(plan.locator(".pl-requirement")).toHaveCount(2)
+  await expect(plan).toContainText("No path meets these requirements")
+  await button(plan, "Play partial path").click()
+  await expect(player(page).locator("h1")).toHaveText("Ticket office")
+  await button(player(page), "Back to script").click()
+  await expect(page.locator(".scene-title")).toHaveText("Lobby")
+  expect(await current()).toEqual(saved)
+})

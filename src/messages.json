@@ -11,6 +11,72 @@
     "ko": "한국어"
   },
   "ui": {
+    "lrPrev": {
+      "en": "Previous visit to this scene",
+      "cs": "Předchozí návštěva této scény",
+      "de": "Voriger Besuch dieser Szene",
+      "es": "Visita anterior a esta escena",
+      "fr": "Visite précédente de cette scène",
+      "pt-BR": "Visita anterior a esta cena",
+      "zh-CN": "上一次进入此场景",
+      "ja": "このシーンの前回の訪問",
+      "ko": "이 장면의 이전 방문"
+    },
+    "lrNext": {
+      "en": "Next visit to this scene",
+      "cs": "Další návštěva této scény",
+      "de": "Nächster Besuch dieser Szene",
+      "es": "Siguiente visita a esta escena",
+      "fr": "Visite suivante de cette scène",
+      "pt-BR": "Próxima visita a esta cena",
+      "zh-CN": "下一次进入此场景",
+      "ja": "このシーンの次の訪問",
+      "ko": "이 장면의 다음 방문"
+    },
+    "lrDiff": {
+      "en": "Different",
+      "cs": "Rozdíl",
+      "de": "Unterschied",
+      "es": "Diferencia",
+      "fr": "Différence",
+      "pt-BR": "Diferença",
+      "zh-CN": "有差异",
+      "ja": "差異あり",
+      "ko": "차이 있음"
+    },
+    "lrKnown": {
+      "en": "Known before this line",
+      "cs": "Známé před tímto řádkem",
+      "de": "Vor dieser Zeile bekannt",
+      "es": "Conocido antes de esta línea",
+      "fr": "Connu avant cette ligne",
+      "pt-BR": "Conhecido antes desta linha",
+      "zh-CN": "此行之前已知",
+      "ja": "この行の前に知っていること",
+      "ko": "이 줄 전에 알고 있음"
+    },
+    "lrUnknown": {
+      "en": "Unknown before this line",
+      "cs": "Neznámé před tímto řádkem",
+      "de": "Vor dieser Zeile unbekannt",
+      "es": "Desconocido antes de esta línea",
+      "fr": "Inconnu avant cette ligne",
+      "pt-BR": "Desconhecido antes desta linha",
+      "zh-CN": "此行之前未知",
+      "ja": "この行の前に知らないこと",
+      "ko": "이 줄 전에 모름"
+    },
+    "lrPerson": {
+      "en": "Whose knowledge",
+      "cs": "Čí znalosti",
+      "de": "Wissensstand von",
+      "es": "Conocimientos de",
+      "fr": "Connaissances de",
+      "pt-BR": "Conhecimento de",
+      "zh-CN": "查看谁的认知",
+      "ja": "知識を確認する人物",
+      "ko": "지식을 확인할 인물"
+    },
     "wgtTitle": {
       "en": "Writing targets",
       "cs": "Rozsah textu",

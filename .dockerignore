@@ -404,6 +404,7 @@
 !src/LineChange.tsx
 !src/LineFields.tsx
 !src/LineHistory.tsx
+!src/LineReading.tsx
 !src/LocalizationDesk.tsx
 !src/LocalizationDialogs.tsx
 !src/LocationPlans.tsx
@@ -639,9 +640,11 @@
 !src/language-context.css
 !src/languages.d.ts
 !src/layout.ts
+!src/line-reading.css
 !src/lineChanges.ts
 !src/lineFields.css
 !src/lineFields.ts
+!src/lineReadingModel.ts
 !src/localization.css
 !src/localization.ts
 !src/locationPlans.css
@@ -883,6 +886,8 @@
 !tests/languages.test.mjs
 !tests/layout.test.mjs
 !tests/lineFields.test.mjs
+!tests/lineReading.spec.ts
+!tests/lineReading.test.mjs
 !tests/localization.spec.ts
 !tests/localization.test.mjs
 !tests/locationPlans.spec.ts

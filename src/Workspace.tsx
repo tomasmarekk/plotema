@@ -912,8 +912,23 @@ export function Workspace({ initial, open, settings, managed }: Props) {
     setFlyout(undefined)
     review(true)
   }
-  function showPassage(target: ReviewTarget, jump = false) {
-    go(target.sceneId, target.kind === "block" ? target.targetId : "")
+  function showSource(sceneId: string, targetId: string, visit?: number) {
+    if (visit === undefined && pathEditor.active) {
+      // A source in outline order may be absent from the draft path.
+      // Keep that temporary path and its selected visit intact.
+      const source = (navigationIndex ?? destinations(project, t)).resolve({ kind: "block", targetId })
+      if (source) alongside(source)
+      return
+    }
+    showPassage({ sceneId, targetId, kind: "block" }, true, visit)
+  }
+  function showPassage(target: ReviewTarget, jump = false, visit?: number) {
+    const block = target.kind === "block" ? target.targetId : ""
+    if (visit !== undefined) {
+      const active = pathEditor.active
+      if (!active || active.through < visit || active.path.scenes[visit] !== target.sceneId) return
+      active.visit(visit, block)
+    } else go(target.sceneId, block)
     if (jump && width <= 990) review(false)
     requestAnimationFrame(() => {
       const node =
@@ -2711,6 +2726,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       {typeof dialog === "object" && dialog.kind === "wctLine" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <WorldAtLine
+            path={pathEditor.active}
+            jump={showSource}
             project={project}
             scene={scene}
             initialBlock={dialog.blockId}
@@ -2723,6 +2740,8 @@ export function Workspace({ initial, open, settings, managed }: Props) {
       {typeof dialog === "object" && dialog.kind === "knowledge" && (
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <KnowledgeLedger
+            path={pathEditor.active}
+            jump={showSource}
             project={project}
             scene={scene}
             initialBlock={dialog.blockId}

@@ -59,6 +59,7 @@ export function useSnapshot(
   route?: TestRoute,
   factId?: string,
   eventId?: string,
+  characterId?: string,
 ) {
   const request = useMemo(
     () =>
@@ -71,9 +72,10 @@ export function useSnapshot(
             start: route?.start || undefined,
             factId,
             eventId,
+            characterId,
           }
         : undefined,
-    [project, blockId, route, factId, eventId],
+    [project, blockId, route, factId, eventId, characterId],
   )
   return useResult<{ rows: Snapshot[] }>("knowledgeAt", request)
 }

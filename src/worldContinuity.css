@@ -465,6 +465,7 @@
   flex: 1 1 125px;
 }
 .wct-ledger .modal__body {
+  margin-inline: 0;
   padding: 16px;
   min-height: 0;
   overflow: auto;

@@ -344,7 +344,7 @@ Open **Storylines → Pacing** to see how long a thread disappears and what fill
 3. Each bar covers a whole scene linked to the storyline. A vertical mark means the scene contains at least one of its beats. Multiple links within a scene count once. Two storylines can cover the same scene, so their percentages can add up to more than 100%.
 4. Click the chart, step with the left and right arrows or use **Jump to scene**. In the scene details, choose another storyline to see what happens there, **Add beat here** to place a new beat, or **Assign storylines** to link the scene directly. Changes also appear on the board.
 
-A path counts each visit, including returns and visits to omitted scenes. The counts of distinct scenes and beats stay the same on a repeat. **Edit path in script** opens the selected occurrence. Editing that scene changes every occurrence.
+A path counts each visit, including returns and visits to omitted scenes. A repeated beat counts once toward the distinct beat total. A beat linked to a choice appears only on visits that take that exit. If a route stops at the choice, the exit is still undecided. **Script order** shows every placed beat. **Edit path in script** opens the selected occurrence. Editing that scene changes every occurrence.
 
 If a draft change breaks a recorded path, the chart ends at the last verified visit. **Export storyline pacing as CSV** needs a complete, nonempty sequence. It includes a row for each visit, even during gaps, with scene IDs, titles, start times, durations, word counts and links to the selected storyline.
 
@@ -364,17 +364,25 @@ Choose **All beats**, select the reveal and click **Add setups**. Search by stor
 
 For example, suppose you want to foreshadow the gift on the logbook route too. In **A parting gift → Edit setups**, keep **The bus fare** and add **A warning in ink** from **The missing name**. Switch from **All setups** to **Any setup**. The preview checks the current draft as you edit. A path can still end without delivering the gift. Try clearing **Require payoff before the ending** to see the difference. Use **Cancel** to discard the experiment.
 
-The check tracks visits to scenes. It cannot tell whether the prose actually mentions the coins. If you keep the new rule, write the clue into the logbook scene. The rule itself leaves the script, choices and runtime state unchanged.
+The check follows the moments you mark. It cannot tell whether the prose actually mentions the coins. If you keep the new rule, write the clue into the logbook scene. The rule itself leaves the script, choices and runtime state unchanged.
 
-- Within one storyline, **Beat order** determines which beat comes first in a shared scene. Beats from different storylines have no defined order within that scene. A setup in another storyline in the same scene counts only on a later visit. Rearranging storylines has no effect.
 - Select a setup to inspect its own dependencies. **Sets up** links back to the payoffs that use it. A beat can resolve one question and set up another. The editor disables links that would create a cycle.
 - Unlinking a scene leaves the rule in place and flags the beats that need placement. Before deleting a beat or storyline, review which payoffs will lose setups. A rule disappears when its last setup is deleted. Undo restores the links.
+
+### Linking a beat to a line or choice
+
+In **Setups and payoffs**, edit **The bus fare**. Under **When this beat happens**, search for *walked* and choose Eli's reply. Save, then open the scene from that beat. The cursor moves to the linked paragraph. You can also link a beat to an exit such as **Answer the call** in **The Night Watch**.
+
+- **Whole scene** works for broad outline beats. To check the order of two moments in the same scene, link both to paragraphs. The earlier paragraph comes first even across storylines. Opposite sides of dual dialogue are simultaneous.
+- An exit follows the scene's paragraphs. In **Playable paths**, only the chosen exit counts. Two choices can lead to the same destination and still establish different facts. A replay includes the choice that triggered the payoff.
+- If the placements do not establish an order, **Beat order** breaks ties within one storyline. Across storylines the setup needs an earlier visit. Moving a storyline up or down has no effect.
+- A beat follows its paragraph when you move it or split a scene. A choice stays with its outgoing branch. Deleting the linked item leaves the beat unplaced and preserves its rules. Link it again or undo the deletion.
 
 ### Reading modes
 
 Switch between the two checks in the editor to preview a rule before saving it. The main view uses the same checks for the whole project.
 
-- **Script order** follows the outline, skipping omitted scenes.
+- **Script order** follows the outline, skipping omitted scenes. Rules that reference choices need **Playable paths**.
 - **Playable paths** starts at the entry scene with the default values and follows available choices. It keeps different setup histories separate through loops and converging branches. A required payoff comes due once enough setups have occurred. A scene with choices blocked by conditions does not count as an ending.
 - A report shows a shortest example for each outcome it finds. A later successful visit can coexist with a premature first visit. An incomplete check may have missed other outcomes. Choose **Check this payoff** to give a single rule the search budget.
 

@@ -477,6 +477,7 @@ impl Store {
             }
             "relationshipPaths" => bible::relationship_paths::analyze(parse(payload)?),
             "eventShift" => chronology::shift(parse(payload)?),
+            "eventReview" => chronology::review(parse(payload)?),
             "eventCsv" => chronology::csv(parse(payload)?).map(Value::String),
             "responseBuild" | "responseRehearse" => self.response_command(action, payload),
             "runtimeBuild" => build_runtime(payload),

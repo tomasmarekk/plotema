@@ -88,6 +88,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
 | `chronology` | `project` | Continuity findings and truncation flag |
+| `eventReview` | `project`, `changes` | Proposed events and continuity before and after the edit |
 | `eventShift` | `project`, `ids`, `delta`, `cascade` | Proposed event starts in minutes |
 | `eventCsv` | `project`, `ids` | UTF-8 schedule in the requested order |
 | `runtimeBuild` | `project`, `options`, boolean `emit` | Delivery report and optional compiled JSON text |
@@ -1113,6 +1114,7 @@ Each event requires `id`, `title`, `description`, `color`, `status`, `branch`, `
 Each `after` entry contains a unique prerequisite `eventId` and a minimum `delay` after that event ends. Cycles fail validation. A valid project may contain unresolved scheduling conflicts. All three commands require editing access in a managed workspace and leave storage unchanged.
 
 - `chronology` returns `issues` and `truncated` with at most 1,000 findings. Each issue includes `eventId` and `otherId`. For `order` and `undated`, they identify the dependent and prerequisite. An order issue includes the missing minutes in `delta`. An `overlap` identifies the later appearance and the earlier one, the shared `characterId` and the overlap in minutes. Adjacent spans do not overlap. An instant intersects another instant at the same time or a span containing it, including the start and excluding the end. This check requires different known locations. Distinct nonempty branch names are mutually exclusive for this check only.
+- `eventReview` takes a nonempty array of changes for distinct events linked to non-omitted scenes. Each entry supplies `id`, `fields` (any of `title`, `description`, `location`, `status`) and optional ID arrays `addCast`, `removeCast`, `addStorylines`, `removeStorylines`. Every pick must correspond to a difference. Cast includes silent roles, speakers and listeners. Storylines include beat links. Apply the returned `events` by ID to the same draft. The `before` and `after` reports use the full chronology, including events outside the selection. A truncated report cannot certify the exact set of new or resolved overlaps.
 - `eventShift` takes one or more distinct scheduled event IDs. It adds the signed `delta` once per selected event. With `cascade` enabled, a scheduled descendant can move further forward to meet all its scheduled prerequisites, including those outside the selection. An undated event interrupts propagation. The response lists only changed starts in `moves`, each with `id` and `start`. Apply them to the same draft and save normally.
 - `eventCsv` takes a nonempty ordered selection of unique IDs. It emits a BOM, a header, CRLF row endings, relative and optional calendar times, resolved names and minimum gaps. Unscheduled time cells stay empty.
 

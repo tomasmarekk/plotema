@@ -1,7 +1,9 @@
 //! Story time is independent of script order, playback and production clocks.
 //! Each command consumes one validated snapshot and returns a projection.
 mod conflicts;
+mod review;
 mod sheet;
+pub(super) use review::preview as review;
 
 use crate::{
     Error::Invalid,

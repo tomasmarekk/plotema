@@ -45,6 +45,128 @@ fn save(db: &mut Store, project: &Value) -> Value {
 }
 
 #[test]
+fn review_uses_the_linked_scene_and_keeps_independent_event_details() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    p["events"][1]["branch"] = json!("Fog");
+    p["events"][1]["description"] = json!("Private event notes");
+    let s = &mut p["scenes"][0];
+    s["locationId"] = json!("x");
+    s["status"] = json!("review");
+    s["synopsis"] = json!("Boarding before the storm.");
+    s["blocks"] = json!([{"id":"line","kind":"dialogue","text":"Are we leaving?","speaker":"a","meta":{"listener":"b"}}]);
+    p["storylines"] = json!([
+        {"id":"arc","title":"Return","summary":"","status":"draft","color":"#fedcba","beats":[]},
+        {"id":"departure","title":"Departure","summary":"","status":"draft","color":"#fedcba","beats":[
+         {"id":"beat","title":"A question","description":"","status":"draft","sceneId":"s"}]}
+    ]);
+    let saved = save(&mut db, &p);
+    let req = json!({"project":saved,"changes":[
+        {"id":"second","fields":["title","status","location"],"addCast":["b"],"addStorylines":["departure"]},
+        {"id":"first","fields":["description"],"removeStorylines":["arc"]}
+    ]});
+    let result = call(&mut db, "eventReview", req);
+    let mut second = saved["events"][1].clone();
+    second["title"] = json!("Departure");
+    second["locationId"] = json!("x");
+    second["status"] = json!("review");
+    second["characterIds"] = json!(["a", "b"]);
+    second["storylineIds"] = json!(["arc", "departure"]);
+    let mut first = saved["events"][0].clone();
+    first["description"] = json!("Boarding before the storm.");
+    first["storylineIds"] = json!([]);
+    assert_eq!(result["events"], json!([second, first]));
+    assert_eq!(result["before"], result["after"]);
+    assert_eq!(call(&mut db, "get", json!({"id":"p"})), saved);
+}
+
+#[test]
+fn review_includes_unselected_events_in_the_continuity_preview() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project(vec![event("east", 50, 25, "x"), event("west", 60, 25, "y")]);
+    p["events"][0]["characterIds"] = json!(["b"]);
+    p["events"][1]["characterIds"] = json!(["a"]);
+    p["events"][1].as_object_mut().unwrap().remove("sceneId");
+    p["scenes"][0]["castIds"] = json!(["a"]);
+    let result = call(
+        &mut db,
+        "eventReview",
+        json!({"project":p,"changes":[{"id":"east","fields":[],"addCast":["a"],"removeCast":["b"]}]}),
+    );
+    assert_eq!(result["before"]["issues"], json!([]));
+    assert_eq!(
+        result["after"]["issues"],
+        json!([{"kind":"overlap","eventId":"west","otherId":"east","characterId":"a","delta":15}])
+    );
+    assert_eq!(result["events"][0]["characterIds"], json!(["a"]));
+    p["events"][0] = result["events"][0].clone();
+    let next = call(
+        &mut db,
+        "eventReview",
+        json!({"project":p,"changes":[{"id":"east","fields":["location"]}]}),
+    );
+    assert_eq!(next["before"], result["after"]);
+    assert_eq!(next["after"]["issues"], json!([]));
+    assert!(next["events"][0].get("locationId").is_none());
+}
+
+#[test]
+fn review_rejects_repeated_unlinked_omitted_unchanged_and_forged_edits() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    p["scenes"][0]["castIds"] = json!(["a", "b"]);
+    p["scenes"][0]["storylineIds"] = json!(["arc"]);
+    p["events"][1].as_object_mut().unwrap().remove("sceneId");
+    for changes in [
+        json!([]),
+        json!([{"id":"first","fields":[]}]),
+        json!([{"id":"first","fields":["title","title"]}]),
+        json!([{"id":"first","fields":["status"]}]),
+        json!([{"id":"first","fields":["title"]},{"id":"first","fields":["location"]}]),
+        json!([{"id":"first","fields":["start"]}]),
+        json!([{"id":"first","fields":["title"],"title":"Injected"}]),
+        json!([{"id":"first","fields":[],"removeStorylines":["arc"]}]),
+        json!([{"id":"first","fields":[],"addCast":["b","b"]}]),
+        json!([{"id":"first","fields":[],"addCast":["a"]}]),
+        json!([{"id":"first","fields":[],"removeCast":["a"]}]),
+        json!([{"id":"first","fields":[],"addCast":["unknown"]}]),
+        json!([{"id":"second","fields":["title"]}]),
+    ] {
+        invalid(
+            &mut db,
+            "eventReview",
+            json!({"project":p,"changes":changes}),
+        );
+    }
+    p["scenes"][0]["omitted"] = json!(true);
+    invalid(
+        &mut db,
+        "eventReview",
+        json!({"project":p,"changes":[{"id":"first","fields":["title"]}]}),
+    );
+}
+
+#[test]
+fn review_limits_expansion_before_repeating_long_scene_synopses() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project(
+        (0..80)
+            .map(|i| event(&format!("e{i}"), i, 1, "x"))
+            .collect(),
+    );
+    p["scenes"][0]["synopsis"] = json!("A".repeat(150_000));
+    let changes = (0..80)
+        .map(|i| json!({"id":format!("e{i}"),"fields":["description"]}))
+        .collect::<Vec<_>>();
+    call(&mut db, "chronology", json!({"project":p}));
+    invalid(
+        &mut db,
+        "eventReview",
+        json!({"project":p,"changes":changes}),
+    );
+}
+
+#[test]
 fn timeline_roundtrips_and_restores_without_forcing_fields_on_legacy_projects() {
     let mut db = Store::open(":memory:").unwrap();
     let mut draft = sample();
@@ -413,6 +535,10 @@ fn timeline_commands_require_editor_access_on_an_active_project() {
     let p = sample();
     let requests = [
         ("chronology", json!({"project":p})),
+        (
+            "eventReview",
+            json!({"project":p,"changes":[{"id":"first","fields":["title"]}]}),
+        ),
         (
             "eventShift",
             json!({"project":p,"ids":["first"],"delta":1,"cascade":true}),

@@ -41,6 +41,7 @@
 !crates/core/src/character_arcs.rs
 !crates/core/src/chronology.rs
 !crates/core/src/chronology/conflicts.rs
+!crates/core/src/chronology/review.rs
 !crates/core/src/chronology/sheet.rs
 !crates/core/src/collections.rs
 !crates/core/src/cuts.rs

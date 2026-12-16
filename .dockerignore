@@ -490,6 +490,8 @@
 !src/Suggestion.tsx
 !src/SuggestionList.tsx
 !src/SuiteImport.tsx
+!src/TableOptions.tsx
+!src/TableViews.tsx
 !src/TakeDesk.tsx
 !src/TakePlayer.tsx
 !src/TemplateActions.tsx

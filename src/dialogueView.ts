@@ -34,16 +34,16 @@ export type ViewSettings = LineFilter & {
   groups: Group[]
   since?: number
 }
-export type SavedView = {
+export type SavedView<T = ViewSettings> = {
   viewId: string
   version: number
   name: string
   shared: boolean
   author: string
   canEdit: boolean
-  settings: ViewSettings
+  settings: T
 }
-export type ViewState = { current?: SavedView; settings: ViewSettings }
+export type ViewState<T = ViewSettings> = { current?: SavedView<T>; settings: T }
 export type Definition = { id: LineColumn; name: string; field?: LineField; options?: Map<string, string> }
 export type Catalog = Map<LineColumn, Definition>
 export function defaultColumn(id: LineColumn): Column {
@@ -303,7 +303,7 @@ export function changedDialogue(before: Project, current: Project) {
 export function pinnedFirst(columns: Column[]) {
   return [...columns.filter((c) => c.pinned), ...columns.filter((c) => !c.pinned)]
 }
-export function sameView(a: ViewSettings, b: ViewSettings) {
+export function sameView<T>(a: T, b: T) {
   return JSON.stringify(a, sortProperties) === JSON.stringify(b, sortProperties)
 }
 function sortProperties(_: string, value: unknown) {

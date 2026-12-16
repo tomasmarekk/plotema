@@ -107,7 +107,7 @@
     display: inline-flex;
   }
 }
-@container (max-width: 506px) {
+@container (max-width: 532px) {
   .script-pane .edit-tools .type-btn {
     min-width: 26px;
     padding-inline: 4px;
@@ -117,7 +117,7 @@
     display: none;
   }
 }
-@container (max-width: 375px) {
+@container (max-width: 408px) {
   .script-pane .edit-tools .script-extra {
     display: none;
   }
@@ -129,6 +129,15 @@
   .script-pane > .edit-tools {
     overflow-x: auto;
     scrollbar-width: thin;
+  }
+}
+@container (max-width: 352px) {
+  .script-pane > .edit-tools.row {
+    gap: 1px;
+    padding-inline: 4px;
+  }
+  .script-pane > .edit-tools .divider {
+    display: none;
   }
 }
 @media (forced-colors: active) {

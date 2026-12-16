@@ -218,10 +218,12 @@ test("edit the same selection from a compact formatting menu and cancel it safel
   await page.keyboard.press("Escape")
   await expect(menu).toHaveCount(0)
   await expect(styled(page, 0)).toHaveText(["Fog"])
-  await page.setViewportSize({ width: 320, height: 680 })
   const tools = script(page).locator(".edit-tools")
-  await expect(button(tools, "Text formatting")).toBeInViewport()
-  await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  for (const width of [533, 507, 409, 390, 376, 353, 320]) {
+    await page.setViewportSize({ width, height: 680 })
+    await expect(button(tools, "Text formatting")).toBeInViewport()
+    await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  }
   await tools.locator(".script-overflow").click()
   await expect(page.getByRole("menuitem", { name: "Read", exact: true })).toBeVisible()
 })

@@ -1,4 +1,5 @@
 .outline-item {
+  user-select: none;
   position: relative;
   min-width: 0;
   isolation: isolate;
@@ -203,6 +204,7 @@
   text-transform: uppercase;
 }
 .structure-grip {
+  touch-action: none;
   position: absolute;
   display: grid;
   z-index: 2;
@@ -218,7 +220,7 @@
 .structure-sheet .outline-item:hover .structure-grip {
   opacity: 1;
 }
-.structure-sheet .outline-item[draggable="false"] .structure-grip {
+.structure-sheet .outline-item[data-filtered] .structure-grip {
   visibility: hidden;
 }
 .structure-sheet .group-entry > button.tool:not(.tree-more) {

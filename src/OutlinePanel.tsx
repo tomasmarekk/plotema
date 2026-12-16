@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type DragEvent,
   type KeyboardEvent,
 } from "react"
 import { Button, Input } from "@heroui/react"
@@ -88,7 +87,6 @@ type Props = OutlineActions & {
   wide?: boolean
 }
 type Drop = { key: string; edge: "before" | "after" | "in"; position: Position }
-type Drag = { node: OutlineItem; allowed: Set<string> }
 const sceneKey = (id: string) => "scene/" + id
 
 const CastLinks = memo(
@@ -431,7 +429,7 @@ export function Outline(props: Props) {
     JSON.parse(localStorage.getItem("pins/" + project.id) || "[]"),
   )
   const [drop, preview] = useState<Drop>()
-  const drag = useRef<Drag | null>(null)
+  const drag = useRef<(() => void) | null>(null)
   const pin = (id: string) => {
     const next = pins.includes(id) ? pins.filter((x) => x !== id) : [...pins, id]
     setPins(next)
@@ -461,6 +459,7 @@ export function Outline(props: Props) {
     () => flattenOutline(project, tree, closed, matches, query),
     [project, tree, closed, matches, query],
   )
+  useLayoutEffect(() => () => drag.current?.(), [rows, project])
   const stats = useMemo(() => (wide ? metrics(project, tree) : null), [project, tree, wide])
   const nav = useRef<HTMLElement>(null)
   const [offset, scroll] = useState(0),
@@ -588,27 +587,90 @@ export function Outline(props: Props) {
     if (key === "select" && row.scene) current.choose(row.scene.id)
     else current.perform(row, key)
   }, [])
-  function enter(e: DragEvent, r: OutlineRow) {
-    const active = drag.current
-    if (!active || identify(active.node) === r.key) {
+  // WebKit may omit the next pointerdown after a native HTML drop. Keep the
+  // gesture on the list, which also stays mounted when rows scroll out of view.
+  function beginDrag(e: React.PointerEvent<HTMLDivElement>, source: OutlineRow) {
+    const list = nav.current
+    const el = e.target as Element
+    if (!list || filtered || !e.isPrimary || e.button !== 0 || drag.current) return
+    if (el.closest("button:not([data-node-action])") || !list.contains(el)) return
+    if (e.pointerType === "touch" && !el.closest(".structure-grip")) return
+    const { pointerId, clientX, clientY } = e
+    const controller = new AbortController()
+    const options = { capture: true, signal: controller.signal }
+    const item = source.node
+    let allowed: Set<string> | undefined
+    let frame = 0
+    const stop = () => {
+      controller.abort()
+      cancelAnimationFrame(frame)
+      drag.current = null
       preview(undefined)
-      return
     }
-    const bounds = e.currentTarget.getBoundingClientRect()
-    const rel = (e.clientY - bounds.top) / bounds.height
-    const edge = r.node.type === "group" && rel > 0.22 && rel < 0.78 ? "in" : rel < 0.5 ? "before" : "after"
-    const position: Position =
-      edge === "in" && r.node.type === "group"
-        ? { parent: r.node.id, index: r.node.children.length }
-        : { parent: r.parent, index: r.position + (edge === "after" ? 1 : 0) }
-    if (position.parent && !active.allowed.has(position.parent)) {
-      preview(undefined)
-      return
+    const target = (x: number, y: number): Drop | undefined => {
+      const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>(".outline-item")
+      if (!hit || !list.contains(hit)) return
+      const row = rows[Number(hit.dataset.index)]
+      if (!row || row.key === source.key || row.key !== hit.dataset.key) return
+      const bounds = hit.getBoundingClientRect()
+      const rel = (y - bounds.top) / bounds.height
+      const edge =
+        row.node.type === "group" && rel > 0.22 && rel < 0.78 ? "in" : rel < 0.5 ? "before" : "after"
+      const position: Position =
+        edge === "in" && row.node.type === "group"
+          ? { parent: row.node.id, index: row.node.children.length }
+          : { parent: row.parent, index: row.position + (edge === "after" ? 1 : 0) }
+      if (position.parent && !allowed?.has(position.parent)) return
+      return { key: row.key, edge, position }
     }
-    e.preventDefault()
-    e.dataTransfer.dropEffect = "move"
-    if (r.key !== drop?.key || edge !== drop?.edge) preview({ key: r.key, edge, position })
-    return position
+    const track = (x: number, y: number) => {
+      const { top, bottom, left, right } = list.getBoundingClientRect()
+      const step = y < top + 24 ? -8 : y > bottom - 24 ? 8 : 0
+      if (step && x >= left && x <= right && y >= top && y <= bottom) {
+        const prior = list.scrollTop
+        list.scrollTop += step
+        if (list.scrollTop !== prior) frame = requestAnimationFrame(() => track(x, y))
+      }
+      const next = target(x, y)
+      preview((old) => (old?.key === next?.key && old?.edge === next?.edge ? old : next))
+    }
+    const move = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return
+      if (!allowed) {
+        if (Math.hypot(event.clientX - clientX, event.clientY - clientY) < 4) return
+        allowed = new Set(destinations(tree, item).map((entry) => entry.group.id))
+        list.setPointerCapture(pointerId)
+      }
+      cancelAnimationFrame(frame)
+      track(event.clientX, event.clientY)
+    }
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return
+      stop()
+      if (event.type !== "pointerup" || !allowed) return
+      const to = target(event.clientX, event.clientY)?.position
+      if (!to) return
+      const next = relocate(project, item, to)
+      if (next === project) return
+      change(next)
+      if (to.parent && closed.has(to.parent)) toggle(to.parent)
+      if (wide) activate(item)
+    }
+    drag.current = stop
+    window.addEventListener("pointermove", move, options)
+    window.addEventListener("pointerup", finish, options)
+    window.addEventListener("pointercancel", finish, options)
+    window.addEventListener("blur", stop, { signal: controller.signal })
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Escape") return
+        event.preventDefault()
+        event.stopPropagation()
+        stop()
+      },
+      options,
+    )
   }
   function onKey(e: KeyboardEvent, r: OutlineRow, i: number) {
     if (e.target !== e.currentTarget.querySelector("[data-node-action]")) return
@@ -661,33 +723,9 @@ export function Outline(props: Props) {
         data-drop={drop?.key === r.key ? drop.edge : undefined}
         className={"outline-item " + (s ? "scene-entry" : "group-entry") + (active ? " active" : "")}
         style={{ "--level": Math.min(wide ? 12 : 5, r.depth) } as CSSProperties}
-        draggable={!filtered}
+        data-filtered={filtered || undefined}
         onKeyDown={(e) => onKey(e, r, index)}
-        onDragStart={(e) => {
-          if (filtered) return
-          drag.current = { node, allowed: new Set(destinations(tree, node).map((e) => e.group.id)) }
-          e.dataTransfer.effectAllowed = "move"
-          e.dataTransfer.setData("application/x-plotema-outline", r.key)
-        }}
-        onDragEnd={() => {
-          drag.current = null
-          preview(undefined)
-        }}
-        onDragOver={(e) => enter(e, r)}
-        onDrop={(e) => {
-          const to = enter(e, r)
-          if (to && drag.current) {
-            const item = drag.current.node
-            const next = relocate(project, item, to)
-            if (next !== project) {
-              change(next)
-              if (to.parent && closed.has(to.parent)) toggle(to.parent)
-              if (wide) activate(item)
-            }
-          }
-          drag.current = null
-          preview(undefined)
-        }}
+        onPointerDownCapture={(e) => beginDrag(e, r)}
       >
         {wide && (
           <div className="structure-grip">

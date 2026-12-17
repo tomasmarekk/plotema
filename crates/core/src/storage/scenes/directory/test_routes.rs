@@ -1,0 +1,156 @@
+//! A story test can only visit its start and the current targets of the
+//! recorded decisions. A changed menu can still redirect the route to an
+//! entirely different scene. Always resolve it against the verified head.
+use super::{Directory, Entry, PAGE};
+use crate::{
+    Error::{Corrupt, NotFound},
+    Result, Store,
+    graph::regression::Route,
+    model::{Choice, Project, Scene},
+    storage::{Commit, decode},
+};
+use rusqlite::Connection;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+impl Directory {
+    pub(super) fn selected<'a>(
+        &self,
+        db: &Connection,
+        id: &str,
+        positions: &HashMap<String, usize>,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Vec<Entry>> {
+        let mut pages = BTreeSet::new();
+        let mut selected = HashSet::new();
+        for key in ids {
+            if let Some(&position) = positions.get(key) {
+                pages.insert(position / PAGE);
+                selected.insert(position);
+            }
+        }
+        let mut entries = Vec::with_capacity(selected.len());
+        for page in pages {
+            for (i, row) in self.page(db, id, page)?.into_iter().enumerate() {
+                let position = page * PAGE + i;
+                if selected.contains(&position) {
+                    if positions.get(&row.id) != Some(&position) {
+                        return Err(Corrupt);
+                    }
+                    entries.push(row);
+                }
+            }
+        }
+        if entries.len() != selected.len() {
+            return Err(Corrupt);
+        }
+        Ok(entries)
+    }
+}
+
+impl Entry {
+    fn menu(self, choices: Vec<Choice>) -> Scene {
+        Scene {
+            id: self.id,
+            title: self.title,
+            production_number: self.number,
+            heading: self.heading,
+            status: self.status,
+            omitted: self.omitted,
+            choices,
+            page_break_before: false,
+            section: None,
+            synopsis: String::new(),
+            notes: String::new(),
+            blocks: Vec::new(),
+            shots: Vec::new(),
+            storyline_ids: None,
+            cast_ids: None,
+            location_id: None,
+            floor_id: None,
+            asset_ids: None,
+            pin: None,
+        }
+    }
+}
+
+impl Store {
+    // For rule evaluation only. Never persist this projection or use it
+    // for continuity checks that need the text or cast of every scene.
+    pub(crate) fn test_rules<'a>(
+        &self,
+        id: &str,
+        revision: i64,
+        routes: impl IntoIterator<Item = &'a Route>,
+        recorded: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(Project, usize, usize)> {
+        let head = self
+            .load_head(id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        let verified = self.verified_paged(id, revision, &head)?;
+        let index = &verified.branches;
+        let directory = Directory::open(&self.0, id, revision, &head.blob)?;
+        let Directory::Shared { manifest, .. } = &directory else {
+            return Err(Corrupt);
+        };
+        let (before, after) = manifest.metadata();
+        let mut project = decode(id, revision, &[before, after].concat())?;
+        if !project.scenes.is_empty() {
+            return Err(Corrupt);
+        }
+        let entry = match &project.start_scene_id {
+            Some(value) => value.as_str(),
+            None => verified
+                .positions
+                .iter()
+                .find(|(_, pos)| **pos == 0)
+                .ok_or(Corrupt)?
+                .0
+                .as_str(),
+        };
+        let mut active = HashSet::new();
+        for route in routes {
+            route.validate()?;
+            let mut current = if route.start.is_empty() {
+                entry
+            } else {
+                route.start.as_str()
+            };
+            active.insert(current);
+            for key in &route.path {
+                let Some((owner, choice)) = index.lookup(key) else {
+                    break;
+                };
+                if owner != current {
+                    break;
+                }
+                current = &choice.target;
+                active.insert(current);
+            }
+        }
+        let mut menus = index.menus(&active);
+        // Keep the former destinations for a readable expected/actual comparison.
+        for scene in recorded {
+            active.insert(scene);
+        }
+        // The graph resolves all outgoing targets when compiling, including
+        // alternatives that this suite never takes. These need identities only.
+        let targets = menus
+            .values()
+            .flatten()
+            .map(|choice| choice.target.as_str());
+        let rows = directory.selected(
+            &self.0,
+            id,
+            &verified.positions,
+            active.into_iter().chain([entry]).chain(targets),
+        )?;
+        for row in rows {
+            let choices = menus.remove(row.id.as_str()).unwrap_or_default();
+            project.scenes.push(row.menu(choices));
+        }
+        if project.scenes.is_empty() || !menus.is_empty() {
+            return Err(Corrupt);
+        }
+        Ok((project, directory.count(), index.count()))
+    }
+}

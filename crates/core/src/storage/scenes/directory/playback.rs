@@ -23,6 +23,8 @@ struct Request {
     background: bool,
     #[serde(default)]
     setup: bool,
+    #[serde(default)]
+    history: bool,
 }
 
 impl Store {
@@ -33,8 +35,12 @@ impl Store {
             mut route,
             background,
             setup,
+            history,
         } = parse(payload)?;
         valid_id(&id)?;
+        if history {
+            route.validate()?;
+        }
         if route.path.len() > MAX_LINES || route.initial.len() > MAX_LINES {
             return Err(Invalid("Playback exceeds the step or flag limit"));
         }
@@ -123,6 +129,23 @@ impl Store {
             response["position"] = json!(position);
             response["frame"] = frame;
             response["prior"] = json!(prior);
+            if history {
+                // Opening a saved path needs captions from earlier visits
+                // exactly once. A loop only sends each label once.
+                let mut prompts = BTreeMap::new();
+                let mut visited = vec![scene.id.as_str()];
+                for key in &route.path {
+                    let (owner, choice) = index.lookup(key).ok_or(Corrupt)?;
+                    visited.push(owner);
+                    prompts.insert(key, &choice.label);
+                }
+                let titles: BTreeMap<_, _> = directory
+                    .selected(&self.0, &req.id, &verified.positions, visited)?
+                    .into_iter()
+                    .map(|e| (e.id, e.title))
+                    .collect();
+                response["history"] = json!({"titles":titles,"prompts":prompts});
+            }
             if setup {
                 response["variables"] = json!(project.variables.as_deref().unwrap_or_default());
             }

@@ -9,6 +9,7 @@ mod paragraph;
 mod playback;
 mod screenplay_edit;
 mod structure;
+mod test_routes;
 mod text;
 use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};
 use crate::{

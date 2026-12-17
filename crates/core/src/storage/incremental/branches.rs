@@ -15,6 +15,7 @@ use std::{
 
 struct Entry {
     scene: Arc<str>,
+    order: usize,
     choice: Choice,
 }
 
@@ -72,11 +73,12 @@ impl Index {
             return;
         }
         let owner: Arc<str> = scene.id.as_str().into();
-        for c in &scene.choices {
+        for (order, c) in scene.choices.iter().enumerate() {
             self.choices.insert(
                 c.id.clone(),
                 Entry {
                     scene: owner.clone(),
+                    order,
                     choice: Choice {
                         label: c.label.chars().take(120).collect(),
                         translations: None,
@@ -146,6 +148,28 @@ impl Index {
         self.choices
             .get(id)
             .map(|entry| (entry.scene.as_ref(), &entry.choice))
+    }
+
+    pub(in crate::storage) fn count(&self) -> usize {
+        self.choices.len()
+    }
+
+    // Keep coverage in script order, independent of the hash table's iteration
+    // order. Only menus on the requested routes need an owned copy.
+    pub(in crate::storage) fn menus(&self, owners: &HashSet<&str>) -> HashMap<&str, Vec<Choice>> {
+        let mut grouped = HashMap::<&str, Vec<&Entry>>::new();
+        for entry in self.choices.values() {
+            if owners.contains(entry.scene.as_ref()) {
+                grouped.entry(&entry.scene).or_default().push(entry);
+            }
+        }
+        grouped
+            .into_iter()
+            .map(|(id, mut entries)| {
+                entries.sort_unstable_by_key(|e| e.order);
+                (id, entries.into_iter().map(|e| e.choice.clone()).collect())
+            })
+            .collect()
     }
 
     pub(in crate::storage) fn observed(&self, id: &str) -> bool {

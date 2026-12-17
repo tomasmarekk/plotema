@@ -419,11 +419,12 @@ impl Store {
             .filter(|n| *n > 0)
             .ok_or(Invalid("Expected a saved revision"))?;
         let db = &self.0;
-        let head: i64 = db
+        let (head, paged): (i64, bool) = db
             .query_row(
-                "SELECT revision FROM projects WHERE id=?1 AND archived=0",
+                "SELECT revision,substr(document,1,8) FROM projects JOIN revisions USING(id,revision)
+                 WHERE id=?1 AND archived=0",
                 [&id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, crate::storage::scenes::paged::is_paged(&row.get::<_, Vec<u8>>(1)?))),
             )
             .optional()?
             .ok_or(NotFound)?;
@@ -431,6 +432,13 @@ impl Store {
             return Err(Conflict);
         }
         let snapshot = || self.snapshot(&id, None, true);
+        let rules = |route: &Route| {
+            if paged {
+                Ok(self.test_rules(&id, revision, [route], [])?.0)
+            } else {
+                snapshot()
+            }
+        };
         match action {
             "dialogueEchoes" => echoes::report(db, snapshot()?, payload),
             "castPresence" => {
@@ -472,7 +480,7 @@ impl Store {
                     turns,
                 } = named(payload)?;
                 let (name, notes) = metadata(name, notes)?;
-                let project = snapshot()?;
+                let project = rules(&route)?;
                 let mut baseline = regression::capture(&project, route)?;
                 match (turn, turns) {
                     (None, None) => {}
@@ -509,7 +517,8 @@ impl Store {
                 let mut case = lookup(db, &id, &Key { test_id, version })?;
                 (case.entry.name, case.notes) = metadata(name, notes)?;
                 if recapture {
-                    case.entry.baseline = case.entry.baseline.recapture(&snapshot()?)?;
+                    let project = rules(case.entry.baseline.route())?;
+                    case.entry.baseline = case.entry.baseline.recapture(&project)?;
                     case.entry.revision = revision;
                     case.source_revision = None;
                     case.author = author(caller);
@@ -536,7 +545,20 @@ impl Store {
                     .transpose()?
                     .unwrap_or(false);
                 let tests = select(db, &id, named(payload)?)?;
-                run_with(&snapshot()?, &tests, false, continuity)
+                if paged {
+                    if continuity {
+                        return Err(Invalid("Continuity requires the full editor"));
+                    }
+                    let routes = tests.iter().map(|test| test.baseline.route());
+                    let recorded = tests.iter().flat_map(|test| test.baseline.scene_ids());
+                    let (project, scenes, choices) =
+                        self.test_rules(&id, revision, routes, recorded)?;
+                    let mut report = run(&project, &tests, false)?;
+                    report["script"] = script_labels(&project, &tests, &report, scenes, choices);
+                    Ok(report)
+                } else {
+                    run_with(&snapshot()?, &tests, false, continuity)
+                }
             }
             "storyTestExport" => {
                 let tests = select(db, &id, named(payload)?)?;
@@ -569,6 +591,68 @@ impl Store {
             _ => Err(Invalid("Invalid story test request")),
         }
     }
+}
+
+// Keep the response bounded by the selected tests. Titles and labels
+// explain the first difference even if the player is on another scene.
+fn script_labels(
+    project: &Project,
+    tests: &[Entry],
+    report: &Value,
+    scenes: usize,
+    choices: usize,
+) -> Value {
+    let mut ids = HashSet::new();
+    for test in tests {
+        let mut route = test.baseline.scene_ids();
+        ids.extend(route.next());
+        ids.extend(route.next_back());
+    }
+    for row in report["results"].as_array().into_iter().flatten() {
+        let difference = &row["first"];
+        for value in [
+            &row["sceneId"],
+            &difference["key"],
+            &difference["objectiveId"],
+            &difference["expected"],
+            &difference["actual"],
+        ] {
+            if let Some(key) = value.as_str() {
+                ids.insert(key);
+            }
+        }
+    }
+    let titles: std::collections::BTreeMap<_, _> = project
+        .scenes
+        .iter()
+        .filter(|s| ids.contains(s.id.as_str()))
+        .map(|s| (&s.id, &s.title))
+        .collect();
+    let prompts: std::collections::BTreeMap<_, _> = project
+        .scenes
+        .iter()
+        .flat_map(|s| &s.choices)
+        .filter(|c| ids.contains(c.id.as_str()))
+        .map(|c| (&c.id, &c.label))
+        .collect();
+    let mut objectives = std::collections::BTreeMap::new();
+    let mut stages = std::collections::BTreeMap::new();
+    for goal in project.objectives.iter().flatten() {
+        for stage in &goal.stages {
+            if ids.contains(stage.id.as_str()) {
+                stages.insert(
+                    &stage.id,
+                    json!({"objectiveId":goal.id,"title":stage.title}),
+                );
+                objectives.insert(&goal.id, &goal.title);
+            }
+        }
+        if ids.contains(goal.id.as_str()) {
+            objectives.insert(&goal.id, &goal.title);
+        }
+    }
+    json!({"scenes":scenes,"choices":choices,"titles":titles,"prompts":prompts,
+        "objectives":objectives,"stages":stages})
 }
 
 fn run(project: &Project, tests: &[Entry], offline: bool) -> Result<Value> {

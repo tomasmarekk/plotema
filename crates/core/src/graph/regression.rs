@@ -153,8 +153,12 @@ impl Baseline {
         &self.route
     }
 
+    pub(crate) fn scene_ids(&self) -> impl DoubleEndedIterator<Item = &str> {
+        self.frames.iter().map(|frame| frame.scene_id.as_str())
+    }
+
     pub(crate) fn scenes(&self) -> Vec<String> {
-        self.frames.iter().map(|f| f.scene_id.clone()).collect()
+        self.scene_ids().map(str::to_owned).collect()
     }
 
     pub(crate) fn status(&self) -> &'static str {

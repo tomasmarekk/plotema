@@ -884,6 +884,11 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("saveScriptChoice", declare_switch(1, 0, "lamp", "Lantern")),
             ("scriptChoiceContext", location.clone()),
             ("scriptPlay", preview(&[])),
+            ("storyTestList", json!({"id":"harbor","revision":1})),
+            (
+                "storyTestSave",
+                json!({"id":"harbor","revision":1,"name":"Test","notes":"","route":preview(&[])["route"]}),
+            ),
             (
                 "saveScriptChoice",
                 change_choice(1, 0, "pier", json!({"kind":"remove","id":"c"})),
@@ -2226,4 +2231,159 @@ fn paged_play_transmits_only_the_source_reading_copy() {
         .unwrap();
     assert_eq!(current["scene"], rows[1]);
     assert_eq!(export(&store), rows);
+}
+
+#[test]
+fn paged_story_tests_match_full_replay_including_loops_menu_order_and_other_starts() {
+    let mut rows = story();
+    rows[0]["sceneCount"] = json!(3);
+    rows[0]["project"]["startSceneId"] = json!("inn");
+    rows[0]["project"]["variables"] = json!([
+        {"id":"cash","name":"Coins","kind":"number","min":0,"max":6,"initial":3,"description":""}
+    ]);
+    rows[1]["choices"][0]["effect"] = json!("paid");
+    rows[1]["choices"][0]["logic"] = json!({"mode":"all","tests":[],
+        "effects":[{"variable":"cash","op":"add","value":-1}]});
+    rows[2]["choices"] = json!([
+        {"id":"z","target":"pier","condition":"","effect":"","label":"Return"},
+        {"id":"a","target":"inn","condition":"paid","effect":"","label":"Wait",
+            "prior":{"mode":"all","tests":[{"choice":"c","taken":true}]}},
+        {"id":"b","target":"bay","condition":"","effect":"","label":"Leave"}
+    ]);
+    rows.push(json!({"id":"bay","title":"The bay","status":"draft","heading":"","notes":"","synopsis":"",
+        "blocks":[],"choices":[{"id":"d","target":"pier","condition":"","effect":"","label":"Row back"}]}));
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(stream(&rows)).unwrap();
+    let before = export(&db);
+    let mut project = rows[0]["project"].clone();
+    project["scenes"] = json!(&rows[1..]);
+    let mut full = Store::open(":memory:").unwrap();
+    full.call("save", json!({"project":project})).unwrap();
+    let mut selection = json!({"id":"harbor","revision":1,"tests":[]});
+    let mut normal = selection.clone();
+    for (name, start, path) in [
+        ("From entry", "", vec!["z", "c", "a", "z", "c"]),
+        ("Explicit", "pier", vec!["c"]),
+    ] {
+        let request = json!({"id":"harbor","revision":1,"name":name,"notes":"Director",
+            "route":{"start":start,"initial":[],"initialValues":{"cash":5},"path":path}});
+        for (store, target) in [(&mut db, &mut selection), (&mut full, &mut normal)] {
+            let case = store.call("storyTestSave", request.clone()).unwrap();
+            target["tests"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"testId":case["testId"],"version":1}));
+        }
+    }
+    let mut report = db.call("storyTestRun", selection.clone()).unwrap();
+    let expected = full.call("storyTestRun", normal).unwrap();
+    assert_eq!(report["script"]["scenes"], 3);
+    assert_eq!(report["script"]["choices"], 5);
+    assert_eq!(
+        report["script"]["titles"],
+        json!({"inn":"The inn","pier":"The pier"})
+    );
+    assert_eq!(report["coverage"]["taken"].as_array().unwrap().len(), 3);
+    assert_eq!(report["coverage"]["allowed"].as_array().unwrap().len(), 4);
+    report.as_object_mut().unwrap().remove("script");
+    for (row, reference) in report["results"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip(expected["results"].as_array().unwrap())
+    {
+        assert_eq!(row["passed"], true);
+        row["testId"] = reference["testId"].clone();
+    }
+    assert_eq!(report, expected);
+    let portable = db.call("storyTestExport", selection.clone()).unwrap();
+    assert!(!portable.as_str().unwrap().contains("Director"));
+    let replay = plotema_core::run_story_tests(
+        project,
+        serde_json::from_str(portable.as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(replay["passed"], 2);
+    selection["continuity"] = json!(true);
+    assert!(db.call("storyTestRun", selection).is_err());
+    let mut play = preview(&["c", "z", "c", "a"]);
+    play["history"] = json!(true);
+    let labels = db.call("scriptPlay", play).unwrap();
+    assert_eq!(
+        labels["history"],
+        json!({"titles":{"pier":"The pier","inn":"The inn"},"prompts":{"c":"Enter","z":"Return","a":"Wait"}})
+    );
+    assert_eq!(before, export(&db));
+}
+
+#[test]
+fn paged_story_tests_recheck_current_rules_versions_and_failed_recaptures() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("script.db");
+    let mut db = Store::open(&path).unwrap();
+    db.import_paged(stream(&story())).unwrap();
+    let case = db
+        .call(
+            "storyTestSave",
+            json!({"id":"harbor","revision":1,"name":"Visit the inn","notes":"",
+        "route":preview(&["c"])["route"]}),
+        )
+        .unwrap();
+    let select = |revision, version| json!({"id":"harbor","revision":revision,"tests":[{"testId":case["testId"],"version":version}]});
+    let update = |revision, version| {
+        json!({"id":"harbor","revision":revision,"testId":case["testId"],"version":version,
+        "name":"Updated","notes":"Crossing","recapture":true})
+    };
+    let change = |revision, condition: &str| {
+        change_choice(
+            revision,
+            0,
+            "pier",
+            json!({"kind":"update","id":"c","index":0,"fields":{
+            "label":"Visit","target":"inn","condition":condition,"effect":"ticket"}}),
+        )
+    };
+    db.call("saveParagraph", edit()).unwrap();
+    assert!(matches!(
+        db.call("storyTestRun", select(1, 1)),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        db.call("storyTestRun", select(2, 1)).unwrap()["results"][0]["passed"],
+        true
+    );
+    db.call("saveScriptChoice", change(2, "")).unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    let changed = db.call("storyTestRun", select(3, 1)).unwrap();
+    assert_eq!(changed["results"][0]["first"]["at"], 1);
+    assert_eq!(changed["results"][0]["first"]["key"], "ticket");
+    assert_eq!(
+        db.call("storyTestUpdate", update(3, 1)).unwrap()["version"],
+        2
+    );
+    assert!(matches!(
+        db.call("storyTestRun", select(3, 1)),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        db.call("storyTestRun", select(3, 2)).unwrap()["results"][0]["passed"],
+        true
+    );
+    db.call("saveScriptChoice", change(3, "permit")).unwrap();
+    let locked = db.call("storyTestRun", select(4, 2)).unwrap();
+    assert_eq!(locked["results"][0]["steps"], 0);
+    assert_eq!(locked["results"][0]["first"]["code"], "locked");
+    assert_eq!(locked["script"]["prompts"]["c"], "Visit");
+    assert!(db.call("storyTestUpdate", update(4, 2)).is_err());
+    let head = json!({"id":"harbor","revision":4});
+    let cases = db.call("storyTestList", head.clone()).unwrap();
+    assert_eq!(cases[0]["version"], 2);
+    assert_eq!(cases[0]["revision"], 3);
+    db.call(
+        "storyTestDelete",
+        json!({"id":"harbor","revision":4,"testId":case["testId"],"version":2}),
+    )
+    .unwrap();
+    assert_eq!(db.call("storyTestList", head).unwrap(), json!([]));
 }

@@ -75,6 +75,16 @@ In **File → New project**, enter a title and press Enter to start with one bla
 
 For a linear script, **Link scenes for playback** adds a connection from each scene to the next. Clear it to work on the outline alone. For a branching script, inspect **Choices** for the entry point, wording and destination of each connection. A small diagram appears for simple routes. Check **Storylines** and **Fields** for assignments and production or world definitions.
 
+### Planning the cast and locations
+
+In **New project → Cast & locations**, add a character or a location. Give a character a story role and a color. Select the scenes in which the character appears, even if they have no dialogue. Leave scenes unchecked to keep a profile for later. Once the project opens, press **F2** in a dialogue paragraph to choose from the cast.
+
+For example, to put a conductor in every scene of the second episode of a four-episode series, select the conductor, filter scenes by `Episode 2` and check **Select matches**. An exact group name takes priority, so this skips episodes 20–29 in a longer series. Otherwise the filter looks for part of a name, group path or scene number. Check the count before selecting. Selection includes every matching page. Clearing the search keeps those links.
+
+A scene can have several characters and one location. Review the list of previous locations before replacing them. Check the names under each scene in **Outline** before choosing **Create**. Assigning a location leaves the scene heading as written.
+
+Profiles stay with the draft when you switch templates. Each starting point has its own scene links. Returning to a built-in outline restores links to the scenes still present. Saving a copy keeps the current links in your draft. **Save template** and **Export template** exclude the draft profiles, links and first-scene edits. Deleting a profile removes its links from all outlines in this draft.
+
 ### Reusing a structure
 
 1. Choose **File → Save as project template** in a project you can edit. Alternatively choose **Use a project** in **New project** to start another script directly.

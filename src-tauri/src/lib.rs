@@ -1,5 +1,6 @@
 mod backups;
 mod capture;
+mod recovery;
 mod scheduled;
 
 use backups::Backups;
@@ -321,6 +322,7 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
             let store = std::fs::create_dir_all(&dir)
                 .ok()
                 .and_then(|_| backups.open());
+            app.manage(Arc::new(Mutex::new(recovery::Journal::new(&dir))));
             app.manage(backups);
             app.manage(capture::Monitor::default());
             app.manage(Arc::new(Mutex::new(store)));
@@ -330,7 +332,8 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
             call,
             download,
             capture::capture_file,
-            backups::workspace_backup
+            backups::workspace_backup,
+            recovery::draft_recovery
         ])
         .build(context)
 }

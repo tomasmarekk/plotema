@@ -127,6 +127,7 @@ struct Workspace {
     login_slots: Arc<Semaphore>,
     call_slots: CallSlots,
     store: Arc<Mutex<Store>>,
+    reader: Option<Mutex<Store>>,
 }
 
 type App = Arc<Workspace>;
@@ -140,6 +141,7 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
             "This database requires PLOTEMA_ACCOUNTS with at least one admin",
         ));
     }
+    let reader = store.script_reader()?.map(Mutex::new);
     let store = Arc::new(Mutex::new(store));
     store
         .lock()
@@ -162,6 +164,7 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
             config.queue_metrics.then(queue_log).transpose()?,
         ),
         store,
+        reader,
     });
 
     let mut routes = Router::new()
@@ -449,7 +452,15 @@ async fn call(
     spawn_blocking(move || {
         // An HTTP client can leave while its write is still running.
         let _slot = slot;
-        let mut store = app.store.lock().unwrap();
+        // Keep the same admission, session and per-project checks for both
+        // connections. Membership and content are read in one SQLite snapshot.
+        let connection = match command.action.as_str() {
+            "list" | "scriptPage" | "scriptScene" | "scriptCast" | "scriptCharacters" => {
+                app.reader.as_ref().unwrap_or(&app.store)
+            }
+            _ => &app.store,
+        };
+        let mut store = connection.lock().unwrap();
         // Check the token again after reading the body and waiting for the store.
         let Some(actor) = app.actor(&headers) else {
             return unauthorized();

@@ -1156,3 +1156,48 @@ fn incomplete_membership_replacements_cannot_report_success() {
     assert_eq!(result["version"], 2);
     assert_eq!(result["members"], json!([]));
 }
+
+#[test]
+fn script_reader_only_observes_committed_changes_and_cannot_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut store = Store::open(tmp.path().join("writer.db")).unwrap();
+    assert!(
+        Store::open(":memory:")
+            .unwrap()
+            .script_reader()
+            .unwrap()
+            .is_none()
+    );
+    let mut reader = store.script_reader().unwrap().unwrap();
+    let project = script();
+    store
+        .call("createPagedScript", json!({"project": project}))
+        .unwrap();
+    let location = json!({"id":"p","revision":1,"position":0,"sceneId":"s0"});
+    let mut change = location.clone();
+    change["lineId"] = json!("b0");
+    change["text"] = json!("The train is leaving.");
+    let tx = store.begin("saveParagraph").unwrap();
+    store
+        .dispatch("saveParagraph", change.clone(), crate::Caller::Desktop)
+        .unwrap();
+    let before = reader.call("scriptScene", location.clone()).unwrap();
+    assert_eq!(before["scene"]["blocks"][0]["text"], "The train is here.");
+    assert_eq!(reader.call("list", json!({})).unwrap()[0]["revision"], 1);
+    tx.commit().unwrap();
+    assert!(matches!(
+        reader.call("scriptScene", location.clone()),
+        Err(Error::Conflict)
+    ));
+    change["revision"] = json!(2);
+    change["text"] = json!("Do not write");
+    assert!(reader.call("saveParagraph", change).is_err());
+    let mut latest = location;
+    latest["revision"] = json!(2);
+    for db in [&mut reader, &mut store] {
+        assert_eq!(
+            db.call("scriptScene", latest.clone()).unwrap()["scene"]["blocks"][0]["text"],
+            "The train is leaving."
+        );
+    }
+}

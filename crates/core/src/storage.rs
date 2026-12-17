@@ -162,6 +162,29 @@ impl Store {
         Ok(Self::from_connection(db))
     }
 
+    /// Open once during server startup. A separate WAL reader can serve
+    /// committed scenes while the writer is copying a large project. In-memory
+    /// and temporary databases have no independent file to reopen.
+    pub fn script_reader(&self) -> Result<Option<Self>> {
+        let Some(path) = self.0.path().filter(|name| !name.is_empty()) else {
+            return Ok(None);
+        };
+        let journal: String = self
+            .0
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        if !journal.eq_ignore_ascii_case("wal") {
+            return Ok(None);
+        }
+        // Open the path resolved by the writer, never a path from a request.
+        // Do not run initializers or allow creation of a missing database.
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let reader = Connection::open_with_flags(path, flags)?;
+        reader.busy_timeout(Duration::from_secs(5))?;
+        reader.pragma_update(None, "foreign_keys", true)?;
+        Ok(Some(Self::from_connection(reader)))
+    }
+
     pub(super) fn list(&self, archived: bool) -> Result<Value> {
         let mut query = self.0.prepare(
             "SELECT id, revision, title, updated_at, substr(document,1,8)

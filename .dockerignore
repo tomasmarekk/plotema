@@ -589,6 +589,7 @@
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
 !src/ScriptBrowser.tsx
+!src/ScriptThreads.tsx
 !src/ScriptRewrite.tsx
 !src/SceneUpdates.tsx
 !src/SceneWriter.tsx

@@ -241,7 +241,9 @@
   width: 100%;
 }
 .pg-scope .tabs__tab {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: 5px;
   font-size: 12px;
 }
 .pg-line-no {
@@ -444,4 +446,50 @@
     min-width: 32px;
     padding-inline: 6px;
   }
+}
+
+.pg-thread-filters {
+  padding: 10px 12px 6px;
+}
+.pg-thread-filters .button {
+  min-width: 0;
+  max-width: 80%;
+}
+.pg-threads [role="option"] {
+  padding: 11px 10px;
+  align-items: start;
+}
+.pg-thread {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  gap: 4px;
+}
+.pg-thread strong {
+  font-size: 12px;
+  font-weight: 560;
+}
+.pg-thread svg {
+  flex: none;
+  color: var(--accent-line);
+}
+.pg-thread .row {
+  min-width: 0;
+}
+.pg-thread small {
+  color: var(--muted);
+  font-size: 11px;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.pg-thread-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.45;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--secondary-text);
 }

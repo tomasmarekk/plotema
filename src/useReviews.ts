@@ -23,6 +23,7 @@ export type { ReviewTarget } from "./reviewModel"
 interface Options {
   readOnly?: boolean
   position?: number
+  initialThread?: number
   onAccess?: import("./projectAccess").AccessCheck
   project: Project
   user?: TeamUser
@@ -76,6 +77,7 @@ export function useReviews({
   user,
   sceneId,
   position,
+  initialThread,
   visible,
   navigate,
   reveal,
@@ -95,7 +97,7 @@ export function useReviews({
   const [failure, report] = useState<unknown>()
   const [busy, block] = useState(false)
   const [author, rename] = useState(() => user?.displayName ?? localStorage.getItem(identityKey) ?? "")
-  const [selected, select] = useState<number>()
+  const [selected, select] = useState<number | undefined>(initialThread)
   const [filter, search] = useState<ReviewFilter>(defaultReviewFilter)
   const [draft, compose] = useState<NoteDraft>()
   const [replies, rewrite] = useState<Record<number, string>>({})

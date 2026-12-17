@@ -374,6 +374,7 @@ function selectedText(host: HTMLElement, sceneId: string): ReviewTarget | undefi
 export function PagedReview({
   entry,
   initial,
+  initialThread,
   position,
   user,
   readOnly,
@@ -383,6 +384,7 @@ export function PagedReview({
 }: {
   entry: Summary
   initial: SceneContent
+  initialThread?: number
   position: number
   user?: TeamUser
   readOnly: boolean
@@ -441,6 +443,7 @@ export function PagedReview({
             onAccess={onAccess}
             project={project}
             position={position}
+            initialThread={initialThread}
             readOnly={readOnly}
             load={load}
             busy={busy}
@@ -479,6 +482,7 @@ export function PagedReview({
 function ReviewDesk({
   unsent,
   position,
+  initialThread,
   readOnly = true,
   onAccess,
   project,
@@ -490,6 +494,7 @@ function ReviewDesk({
   project: Project
   user?: TeamUser
   position?: number
+  initialThread?: number
   readOnly?: boolean
   onAccess?: AccessCheck
   unsent: { current: string }
@@ -499,7 +504,7 @@ function ReviewDesk({
 }) {
   const t = useT()
   const [target, focus] = useState(() => sceneAnchor(project.scenes[0].id))
-  const [panel, show] = useState<"script" | "scenes" | "reviews">("script")
+  const [panel, show] = useState<"script" | "scenes" | "reviews">(initialThread ? "reviews" : "script")
   const [narrow, resize] = useState(() => matchMedia("(max-width: 860px)").matches)
   const [pending, confirm] = useState<Destination>()
   const [selection, highlight] = useState<ReviewTarget>()
@@ -528,6 +533,7 @@ function ReviewDesk({
     onAccess,
     readOnly,
     position,
+    initialThread,
     project,
     user,
     sceneId: scene.id,
@@ -543,6 +549,13 @@ function ReviewDesk({
     unsent.current = unsentText(reviews, t)
   }, [reviews.draft, reviews.replies, t, unsent])
   const current = reviews.current?.jump
+  const pendingJump = useRef(initialThread)
+  useLayoutEffect(() => {
+    if (pendingJump.current !== undefined && reviews.selected === pendingJump.current && current) {
+      pendingJump.current = undefined
+      focus(current)
+    }
+  }, [current, reviews.selected])
   const dirty = !!reviews.draft || Object.values(reviews.replies).some((body) => body.trim())
   useEffect(() => {
     if (!project.paged || !dirty) return
@@ -665,7 +678,9 @@ function ReviewDesk({
           if (
             event.defaultPrevented ||
             event.nativeEvent.isComposing ||
-            (event.target instanceof Element && event.target.closest("input,textarea,[role=dialog]"))
+            (event.target instanceof Element &&
+              (event.target.closest("input,textarea") ||
+                event.currentTarget.contains(event.target.closest('[role="dialog"]'))))
           )
             return
           if (event.key === "Escape" && panel !== "script") close()

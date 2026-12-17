@@ -164,6 +164,8 @@ If another author saves a different scene first, you can still save yours. **Oth
 
 If another author changes the same scene, review the combined draft. Choose the wording for any paragraph both of you changed, then save again. Incompatible edits to the order or a deleted line require manual reconciliation. Export your draft as plain text before leaving the editor in that case.
 
+Use the **Comments** tab next to **Scenes** and **Script text** to search across a paged script. Filter by open, high-priority or resolved threads. Searching also finds replies, names and the original quoted text. Select a result to go directly to the discussion. **Read script** returns to your search.
+
 Choose **Comments** above a paged scene to discuss the scene, a paragraph or a choice. Select words in a paragraph and press **Ctrl+Alt+M** to quote them. Reviewers can read the script, comment and reply. Editors can also assign, prioritize, resolve and reattach threads. If the scene changes, refresh it and check your selection before sending.
 
 Paged projects support writing within an existing scene and branching navigation. The full screenplay editor, replacement suggestions, changes to the scene order, cast creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.

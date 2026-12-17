@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 
@@ -423,10 +424,12 @@ test("preparing an edit is optional and only starts when writing", async ({ page
   await button(correction, "Save changes").click()
   await expect(chapter).toContainText("Where is the ferry?")
   await button(page, "Edit scene").click()
-  await expect.poll(() => requests).toEqual([
-    { id: "salt", revision: 1 },
-    { id: "salt", revision: 2 },
-  ])
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      { id: "salt", revision: 1 },
+      { id: "salt", revision: 2 },
+    ])
   const dialog = writer(page)
   await dialog.getByLabel("Action 1", { exact: true }).fill("The signal returns.")
   await button(dialog, "Save").click()
@@ -475,7 +478,10 @@ test("reviewers discuss a paged line with its editor without gaining write acces
     await button(editing, "Reply").click()
     await expect(editing.locator(".note-message")).toHaveCount(2)
     if (process.env.PLOTEMA_PAGE_SHOTS)
-      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/paged-discussion.png", animations: "disabled" })
+      await page.screenshot({
+        path: process.env.PLOTEMA_PAGE_SHOTS + "/paged-discussion.png",
+        animations: "disabled",
+      })
     await button(editing, "Resolve").click()
     await expect(button(editing, "Reopen")).toBeVisible()
     await button(panel, "Refresh comments").click()
@@ -494,6 +500,162 @@ test("reviewers discuss a paged line with its editor without gaining write acces
     const reviews = await api(page, "reviewList", { id: "salt" })
     expect(reviews.revision).toBe(1)
     expect(reviews.threads.map((t: { anchor: { position: number } }) => t.anchor.position)).toEqual([1, 0])
+  } finally {
+    await reader.close()
+  }
+})
+
+test("find a reply across scenes, open its thread and return to the same search on a narrow screen", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  const notes = [
+    ["quay", "radio", "Does Daniel recognize the voice?"],
+    ["deck", "deck", "Keep the crossing off camera."],
+    ["quay", "start", "Can we see the lighthouse from the harbour?"],
+  ]
+  const requests: { action: string; payload: Record<string, unknown> }[] = []
+  for (const [sceneId, targetId, body] of notes) {
+    await api(page, "reviewCreate", {
+      id: "salt",
+      body,
+      author: "Kit",
+      requestId: crypto.randomUUID(),
+      priority: sceneId === "deck" ? "high" : "normal",
+      anchor: {
+        revision: 1,
+        sceneId,
+        targetId,
+        position: sceneId === "deck" ? 1 : 0,
+        kind: sceneId === targetId ? "scene" : "block",
+      },
+    })
+  }
+  await api(page, "reviewReply", {
+    id: "salt",
+    threadId: 2,
+    author: "Kit",
+    requestId: crypto.randomUUID(),
+    body: "Wait until the fog clears.",
+  })
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) requests.push(r.postDataJSON())
+  })
+  await button(page, "Salt Line").click()
+  await expect(page.locator(".pg-tools")).toContainText("A borrowed signal")
+  await page.getByRole("tab", { name: "Comments" }).click()
+  const rows = page.locator(".pg-threads").getByRole("option")
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first()).toContainText("On deck")
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/threads.png", animations: "disabled" })
+  await button(page, "Status").click()
+  await page.getByRole("menuitem", { name: "High priority" }).click()
+  await expect(rows).toHaveCount(1)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, "Scenes").click()
+  const field = page.getByRole("searchbox", { name: "Search comments or authors" })
+  await field.fill("FOG")
+  await expect(rows.first()).toContainText("Wait until the fog clears.")
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/narrow-threads.png",
+      animations: "disabled",
+    })
+  await rows.first().press("Enter")
+  const panel = page.locator(".review-panel")
+  await expect(panel.locator(".note-message")).toHaveCount(2)
+  await expect(panel).toContainText("Keep the crossing off camera.")
+  await expect(panel).toContainText("On deck")
+  await button(page, "Read script").click()
+  await expect(field).toHaveValue("FOG")
+  await expect(rows).toHaveCount(1)
+  await button(page, "Scenes").click()
+  await expect(page.locator(".pg-tools")).toContainText("On deck")
+  expect(requests.filter((r) => ["get", "openProject"].includes(r.action))).toEqual([])
+  const reviews = requests.filter((r) => r.action === "reviewList")
+  expect(reviews.some((r) => r.payload.sceneId === "deck")).toBe(true)
+  expect(reviews.every((r) => r.payload.overview || r.payload.sceneId)).toBe(true)
+})
+
+test.describe("workspace-wide reviewer", () => {
+  test.use({ managed: false })
+  test("quote a few words in a paged paragraph with the keyboard shortcut", async ({ page, signIn }) => {
+    await signIn(page, "reviewer")
+    await expect(page.locator(".read-chapter")).toContainText("Is anyone still out there?")
+    await expect(button(page, "Edit scene")).toHaveCount(0)
+    await button(page, "Comments").click()
+    await page.locator(".reviewer-page").focus()
+    await page.locator('[data-review-text="radio"]').evaluate((el) => {
+      const range = document.createRange()
+      range.setStart(el.firstChild!, 3)
+      range.setEnd(el.firstChild!, 9)
+      window.getSelection()!.removeAllRanges()
+      window.getSelection()!.addRange(range)
+    })
+    await page.keyboard.press("Control+Alt+m")
+    const draft = page.getByRole("dialog", { name: "Add comment" })
+    await expect(draft).toBeVisible()
+    await draft.getByLabel("Comment", { exact: true }).fill("Who is he expecting?")
+    await button(draft, "Add comment").click()
+    await expect(page.locator(".note-message")).toContainText("Who is he expecting?")
+    await expect(page.locator('[data-review-text="radio"] mark')).toHaveText("anyone")
+    await expect(button(page, "Resolve")).toHaveCount(0)
+  })
+})
+
+async function grant(page: Page, actor: "reviewer" | "editor", enabled = true) {
+  const { version } = await api(page, "projectAccess", { id: "salt" })
+  await api(page, "updateProjectAccess", {
+    id: "salt",
+    owner: users.admin.username,
+    version,
+    members: enabled ? [{ username: users[actor].username, access: actor }] : [],
+  })
+}
+
+test("a paged review keeps the unsent comment when the quote changes and access is later revoked", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await grant(page, "reviewer")
+  const reader = await browser.newPage()
+  try {
+    await signIn(reader, "reviewer")
+    await button(reader, "Salt Line").click()
+    await button(reader, "Comments").click()
+    await button(reader, "Comment on line 2").click()
+    const draft = reader.getByRole("dialog", { name: "Add comment" })
+    const text = draft.getByLabel("Comment", { exact: true })
+    const mine = "Was this meant as a question?"
+    await text.fill(mine)
+    await api(page, "saveParagraph", {
+      ...location,
+      revision: 1,
+      lineId: "radio",
+      text: "Stay on this channel.",
+    })
+    const submit = button(draft, "Add comment")
+    if (await submit.isEnabled()) await submit.click()
+    await button(draft, "Refresh script").click()
+    await expect(text).toHaveValue(mine)
+    await expect(draft).toContainText("Stay on this channel.")
+    await expect(submit).toBeDisabled()
+    await button(draft, "Reattach").click()
+    await expect(submit).toBeEnabled()
+    await grant(page, "reviewer", false)
+    await reader.bringToFront()
+    const keep = button(reader, "Download unsent comments")
+    await expect(keep).toBeVisible()
+    const download = reader.waitForEvent("download")
+    await keep.click()
+    expect(await readFile(await (await download).path(), "utf8")).toBe("Comment\n" + mine)
+    await expect(button(reader, "Salt Line")).toHaveCount(0)
+    await expect(reader.locator(".reviewer-page")).toHaveCount(0)
+    expect((await api(page, "reviewList", { id: "salt" })).threads).toHaveLength(0)
   } finally {
     await reader.close()
   }

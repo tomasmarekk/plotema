@@ -1,18 +1,33 @@
 import type { TestIndex, StoryTest, TestRoute } from "./storyTests"
 import type { Scene } from "./model"
+import { ruleKey, type RuleRef } from "./suiteContinuity.ts"
 
-export const focuses = ["choices", "scenes", "endings", "guards"] as const
+export const focuses = ["choices", "scenes", "endings", "guards", "continuity"] as const
 export type Focus = (typeof focuses)[number]
 export type Target = {
-  kind: "scene" | "taken" | "allowed" | "denied"
-  id: string
   found: boolean
   covered: boolean
+} & (
+  | { kind: "scene" | "taken" | "allowed" | "denied"; id: string; rule?: never }
+  | { kind: "met" | "mismatch"; rule: RuleRef }
+)
+
+export function focusRule(plan: TestPlan, key?: string) {
+  if (!key || plan.focus !== "continuity") return { active: 0 }
+  for (const [active, row] of plan.rows.entries()) {
+    const i = row.hits.findIndex((slot) => {
+      const ref = plan.targets[slot].rule
+      return ref && ruleKey(ref) === key
+    })
+    if (i !== -1) return { active, visit: row.visits[i], target: row.hits[i] }
+  }
+  return { active: -1 }
 }
 export type Proposal = {
   path: string[]
   hits: number[]
   visits: number[]
+  mismatches?: Record<number, { actual: RuleRef["expected"]; origin?: { id: string; step: number } }>
   status: StoryTest["status"]
   observations: number
   bytes: number
@@ -108,7 +123,7 @@ export function projectSelection(plan: TestPlan, selected: Set<number>, names: s
 
 export function describeTarget(
   index: TestIndex,
-  target: Target,
+  target: Extract<Target, { id: string }>,
   fallback: string,
 ): { title: string; scene: Scene } {
   const ref = target.kind !== "scene" ? index.choices.get(target.id) : undefined

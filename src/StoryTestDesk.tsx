@@ -187,7 +187,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
     rule?: string
   }>()
   const [importing, receive] = useState(false)
-  const [planning, plan] = useState(false)
+  const [planning, plan] = useState<{ continuity?: boolean; rule?: string }>()
   const [repair, reconnect] = useState<StoryTest[]>()
   const [detail, show] = useState(!!selected)
   const fallback = t("continue")
@@ -238,7 +238,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
     search("")
     pick("all")
   }
-  async function runTests(items: StoryTest[], replay?: number) {
+  async function runTests(items: StoryTest[], replay?: number, stay = false) {
     if (!items.length || busy) return
     fail(undefined)
     wait(true)
@@ -254,7 +254,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
       const focus = items.find((item) => item.testId === first?.testId)
       if (items.length === 1 && replay !== undefined && next.results[0].status !== "invalid") {
         launch(routeTo(items[0], Math.min(replay, next.results[0].steps)))
-      } else if (view === "qaCases" && (focus || items.length === 1)) {
+      } else if (!stay && view === "qaCases" && (focus || items.length === 1)) {
         reset()
         reveal(focus ?? items[0])
       }
@@ -358,7 +358,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
           <FlaskConical />
           <h2>{t("qaEmpty")}</h2>
           <p>{t("qaHow")}</p>
-          <Button size="sm" onPress={() => plan(true)}>
+          <Button size="sm" onPress={() => plan({ continuity: view === "continuity" })}>
             <ListChecks />
             {t("tcvPlan")}
           </Button>
@@ -375,7 +375,12 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
       ) : (
         <>
           <div className="qt-line qt-summary" aria-live="polite">
-            <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => plan(true)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={busy}
+              onPress={() => plan({ continuity: view === "continuity" })}
+            >
               <ListChecks />
               {t("tcvPlan")}
             </Button>
@@ -596,6 +601,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
             </div>
           ) : view === "continuity" && run?.continuity ? (
             <TestContinuity
+              suggest={(rule) => plan({ continuity: true, rule })}
               {...{ project, tests, index, write, launch }}
               results={run.results}
               data={run.continuity}
@@ -671,18 +677,20 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
       {planning && tests && (
         <TestPlanner
           {...{ project, index, tests, playing, launch, reference }}
-          close={() => plan(false)}
+          initial={planning}
+          close={() => plan(undefined)}
           complete={(items, result) => {
-            plan(false)
+            plan(undefined)
             fail(undefined)
             reset()
             setTests(items)
             report(result)
             choose(new Set())
             const first = items.find((item) => item.testId === result.results[0]?.testId)
-            if (first) reveal(first)
+            if (result.continuity) switchView("continuity")
+            else if (first) reveal(first)
             // Refresh coverage across the complete suite, including earlier failures.
-            if (items.length > result.results.length) void runTests(items)
+            if (items.length > result.results.length) void runTests(items, undefined, !!result.continuity)
           }}
         />
       )}

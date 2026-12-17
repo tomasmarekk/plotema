@@ -17831,6 +17831,61 @@
       "ja": "カバレッジ",
       "ko": "커버리지"
     },
+    "rplFind": {
+      "en": "Plan paths for this rule",
+      "cs": "Naplánovat cesty pro toto pravidlo",
+      "de": "Pfade für diese Regel planen",
+      "es": "Planificar rutas para esta regla",
+      "fr": "Planifier des parcours pour cette règle",
+      "pt-BR": "Planejar caminhos para esta regra",
+      "zh-CN": "为此规则规划路径",
+      "ja": "このルールの経路を計画",
+      "ko": "이 규칙의 경로 계획"
+    },
+    "rplMatch": {
+      "en": "Rule met",
+      "cs": "Pravidlo splněno",
+      "de": "Regel erfüllt",
+      "es": "Regla cumplida",
+      "fr": "Règle respectée",
+      "pt-BR": "Regra atendida",
+      "zh-CN": "满足规则",
+      "ja": "条件を満たす",
+      "ko": "규칙 충족"
+    },
+    "rplMismatch": {
+      "en": "Mismatch",
+      "cs": "Rozpor",
+      "de": "Abweichung",
+      "es": "Discrepancia",
+      "fr": "Écart",
+      "pt-BR": "Divergência",
+      "zh-CN": "不一致",
+      "ja": "不一致",
+      "ko": "불일치"
+    },
+    "rplHint": {
+      "en": "Each path tests a rule at a specific visit. A mismatch counts toward coverage and still needs review.",
+      "cs": "Každá cesta ověřuje pravidlo při konkrétní návštěvě. Rozpor se započítá do pokrytí a stále vyžaduje kontrolu.",
+      "de": "Jeder Pfad prüft eine Regel bei einem bestimmten Besuch. Abweichungen zählen zur Abdeckung und müssen geprüft werden.",
+      "es": "Cada ruta comprueba una regla en una visita concreta. Las discrepancias cuentan para la cobertura y requieren revisión.",
+      "fr": "Chaque parcours vérifie une règle lors d’une visite précise. Les écarts comptent dans la couverture et restent à examiner.",
+      "pt-BR": "Cada caminho verifica uma regra em uma visita específica. As divergências contam para a cobertura e exigem revisão.",
+      "zh-CN": "每条路径都会在特定访问时检查规则。不一致的结果也计入覆盖率，仍需审核。",
+      "ja": "経路ごとに特定の訪問時点でルールを確認します。不一致もカバレッジに含まれますが、確認が必要です。",
+      "ko": "각 경로는 특정 방문에서 규칙을 검사합니다. 불일치도 검사 범위에 포함되지만 검토가 필요합니다."
+    },
+    "rplExisting": {
+      "en": "Saved paths already cover this rule’s known outcomes.",
+      "cs": "Uložené cesty již pokrývají známé výsledky tohoto pravidla.",
+      "de": "Gespeicherte Pfade decken alle bekannten Ergebnisse dieser Regel ab.",
+      "es": "Las rutas guardadas ya cubren los resultados conocidos de esta regla.",
+      "fr": "Les parcours enregistrés couvrent déjà les résultats connus de cette règle.",
+      "pt-BR": "Os caminhos salvos já cobrem os resultados conhecidos desta regra.",
+      "zh-CN": "已保存的路径已涵盖此规则的所有已知结果。",
+      "ja": "このルールの既知の結果は保存済みの経路で確認できます。",
+      "ko": "저장된 경로가 이 규칙의 알려진 결과를 이미 모두 포함합니다."
+    },
     "tcvPlan": {
       "en": "Plan tests",
       "cs": "Naplánovat testy",

@@ -10,11 +10,13 @@ type Example = {
   actual: Reading
   origin?: { id: string; step: number }
 }
-type Check = {
+export type RuleRef = {
   kind: "fact" | "arc" | "track"
   id: string
   eventId: string
   expected: Reading
+}
+type Check = RuleRef & {
   passed: number
   failed: number
   failure?: Example
@@ -49,18 +51,8 @@ type Owner = {
   events: Map<string, Anchor>
 }
 
-export function suiteRules(
-  p: Project,
-  index: TestIndex,
-  tests: StoryTest[],
-  results: RunResult[],
-  checks: Check[],
-  t: Translate,
-) {
-  // Example indices refer to the ordered run, independent of the current
-  // selection and of the order in which saved tests appear on screen.
-  const byId = new Map(tests.map((test) => [test.testId, test]))
-  const ordered = results.map((result) => byId.get(result.testId)!)
+export const ruleKey = ({ kind, id, eventId }: RuleRef) => JSON.stringify([kind, id, eventId])
+export function ruleIndex(p: Project, index: TestIndex, t: Translate) {
   const entries = new Map(p.world?.entries.map((e) => [e.id, e.name]))
   const owners: Record<Check["kind"], Map<string, Owner>> = {
     arc: new Map(),
@@ -100,32 +92,60 @@ export function suiteRules(
     const position = [scene, at.line ? t("line") + " " + at.line : at.turn].filter(Boolean).join(" · ")
     return { ...at, order: ref?.index ?? Infinity, position }
   }
+  return (rule: RuleRef) => {
+    const { id, eventId, kind } = rule
+    const owner = owners[kind].get(id)!
+    const at = locate(owner.events.get(eventId)!)
+    const subject = owner.subject ?? (at.person && index.cast.get(at.person)) ?? ""
+    const value = (v: Reading) =>
+      typeof v === "boolean"
+        ? t(v ? "keKnows" : "keUnaware")
+        : typeof v === "number"
+          ? level(v)
+          : owner.states!.get(v)!
+
+    return {
+      name: owner.name,
+      at,
+      subject,
+      expected: value(rule.expected),
+      value,
+      origin: (id: string) => locate(owner.events.get(id)!),
+    }
+  }
+}
+
+export function suiteRules(
+  p: Project,
+  index: TestIndex,
+  tests: StoryTest[],
+  results: RunResult[],
+  checks: Check[],
+  t: Translate,
+) {
+  // Example indices refer to the ordered run, independent of the current
+  // selection and of the order in which saved tests appear on screen.
+  const byId = new Map(tests.map((test) => [test.testId, test]))
+  const ordered = results.map((result) => byId.get(result.testId)!)
+  const lookup = ruleIndex(p, index, t)
   return checks
     .map((check) => {
-      const { id, eventId, kind, passed, failed } = check
-      const owner = owners[kind].get(id)!
-      const at = locate(owner.events.get(eventId)!)
-      const subject = owner.subject ?? (at.person && index.cast.get(at.person)) ?? ""
-      const value = (v: Reading) =>
-        typeof v === "boolean"
-          ? t(v ? "keKnows" : "keUnaware")
-          : typeof v === "number"
-            ? level(v)
-            : owner.states!.get(v)!
+      const { passed, failed } = check
+      const { name, at, subject, expected, value, origin } = lookup(check)
       const example = (e?: Example) =>
         e && {
           test: ordered[e.test],
           step: e.step,
           actual: value(e.actual),
-          origin: e.origin && { ...locate(owner.events.get(e.origin.id)!), step: e.origin.step },
+          origin: e.origin && { ...origin(e.origin.id), step: e.origin.step },
         }
       return {
-        key: JSON.stringify([kind, id, eventId]),
+        key: ruleKey(check),
         check,
-        name: owner.name,
+        name,
         subject,
         at,
-        expected: value(check.expected),
+        expected,
         failure: example(check.failure),
         success: example(check.success),
         flags: {

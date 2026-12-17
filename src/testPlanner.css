@@ -317,9 +317,42 @@
   align-self: flex-start;
   margin-top: 2px;
 }
+.tcv-rule > div {
+  min-width: 0;
+}
+.tcv-rule .tcv-source {
+  max-width: 100%;
+  min-height: 26px;
+  height: auto;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--accent-line);
+  padding: 3px 2px;
+}
+.tcv-rule > div > small b {
+  color: var(--foreground);
+}
+.tcv-rule small {
+  display: block;
+}
+.tcv-outcome {
+  font-weight: 540;
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.tcv-outcome[data-kind="met"],
+.tcv-guards [data-kind="met"] :is(svg, strong),
 .tcv-guards [data-kind="allowed"] :is(svg, strong) {
   color: var(--tcv-good);
 }
+.tcv-outcome[data-kind="mismatch"],
+.tcv-guards [data-kind="mismatch"] :is(svg, strong),
 .tcv-guards [data-kind="denied"] :is(svg, strong) {
   color: var(--tcv-alert);
 }

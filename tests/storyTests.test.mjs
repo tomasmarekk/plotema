@@ -22,7 +22,14 @@ import {
   versionOf,
 } from "../src/storyTests.ts"
 
-import { projectSelection, proposedRoute, targetsByVisit, testNames, routeScenes } from "../src/testPlan.ts"
+import {
+  projectSelection,
+  proposedRoute,
+  targetsByVisit,
+  testNames,
+  routeScenes,
+  focusRule,
+} from "../src/testPlan.ts"
 
 const project = example()
 const index = testIndex(project)
@@ -420,4 +427,27 @@ test("continuity keeps the requested test order, repeated visits and stable IDs 
   assert.match(csv, /"'=Radio"/)
   assert.match(csv, /"'=Desk"/)
   assert.doesNotMatch(csv, /Confidential|Internal|Production memo|Ledger/)
+})
+
+test("pin the relevant rule and repeat visit without suggesting a different rule for a covered case", () => {
+  const shared = { eventId: "key", kind: "arc", id: "faith", expected: 4 }
+  const plan = {
+    focus: "continuity",
+    targets: [
+      { kind: "met", rule: { ...shared, kind: "track" } },
+      { kind: "met", rule: { ...shared, id: "other" } },
+      { kind: "mismatch", rule: shared },
+    ],
+    rows: [
+      { hits: [0], visits: [2] },
+      { hits: [0, 2], visits: [3, 7] },
+    ],
+  }
+  assert.deepEqual(focusRule(plan, JSON.stringify(["arc", "faith", "key"])), {
+    active: 1,
+    visit: 7,
+    target: 2,
+  })
+  assert.deepEqual(focusRule(plan, JSON.stringify(["arc", "other", "key"])), { active: -1 })
+  assert.deepEqual(focusRule({ ...plan, focus: "scenes" }, "unrelated"), { active: 0 })
 })

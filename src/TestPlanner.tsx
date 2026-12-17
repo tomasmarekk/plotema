@@ -16,10 +16,12 @@ import {
   Plus,
   RefreshCw,
   Route,
+  ShieldCheck,
   X,
 } from "lucide-react"
 import { call } from "./api"
-import { failure, useT, type Key } from "./i18n"
+import { ruleIndex, ruleKey, ruleKinds } from "./suiteContinuity"
+import { failure, useT, type Key, type Translate } from "./i18n"
 import { sceneLabel, type Project } from "./model"
 import { Bar } from "./Panels"
 import { Field, Icon, SelectionMark } from "./ui"
@@ -28,6 +30,8 @@ import { WorldSearch } from "./WorldLinks"
 import { outcomes, type TestIndex, type StoryTest, type Run, type TestPlay } from "./storyTests"
 import {
   focuses,
+  focusRule,
+  type Target,
   targetStates,
   projectSelection,
   testNames,
@@ -46,14 +50,34 @@ type Props = {
   index: TestIndex
   reference: { id: string; revision: number }
   tests: StoryTest[]
+  initial: { continuity?: boolean; rule?: string }
   playing: boolean
   launch: (play: TestPlay) => void
   close: () => void
   complete: (tests: StoryTest[], run: Run) => void
 }
-const labels = { choices: "choices", scenes: "scenes", endings: "endings", guards: "tcvGuards" } as const
-const icons = { choices: GitBranch, scenes: MapPin, endings: Flag, guards: LockKeyhole }
-const targetLabels = { scene: "scene", taken: "qaTaken", allowed: "qaAllowed", denied: "qaDenied" } as const
+const labels = {
+  choices: "choices",
+  scenes: "scenes",
+  endings: "endings",
+  guards: "tcvGuards",
+  continuity: "continuity",
+} as const
+const icons = {
+  choices: GitBranch,
+  scenes: MapPin,
+  endings: Flag,
+  guards: LockKeyhole,
+  continuity: ShieldCheck,
+}
+const targetLabels = {
+  scene: "scene",
+  taken: "qaTaken",
+  allowed: "qaAllowed",
+  denied: "qaDenied",
+  met: "rplMatch",
+  mismatch: "rplMismatch",
+} as const
 const statusIcons = { covered: CircleCheck, added: Plus, remaining: Circle, missing: CircleDashed }
 function label(state: TargetState, complete: boolean): Key {
   return state === "covered"
@@ -68,6 +92,7 @@ function label(state: TargetState, complete: boolean): Key {
 }
 type Draft = {
   plan: TestPlan
+  requested?: string
   names: string[]
   selected: Set<number>
   active: number
@@ -77,33 +102,84 @@ type Draft = {
 }
 type Selection = ReturnType<typeof projectSelection>
 
+type Description = {
+  title: string
+  caption: string
+  search: string[]
+  rule?: string
+  expected?: string
+  subject?: string
+  unplaced?: boolean
+  slot: number
+  format?: (value: string | number | boolean) => string
+  origin?: (id: string) => { position: string }
+  location?: string
+}
+type Descriptions = Map<Target, Description>
+
+function describePlan(plan: TestPlan | undefined, project: Project, index: TestIndex, t: Translate) {
+  const rows: Descriptions = new Map()
+  if (!plan) return rows
+  const lookup = plan.focus === "continuity" ? ruleIndex(project, index, t) : undefined
+  for (const [slot, target] of plan.targets.entries()) {
+    if (target.rule) {
+      const { name, at, subject, expected, value, origin } = lookup!(target.rule)
+      const category = t(ruleKinds[target.rule.kind])
+      rows.set(target, {
+        title: name,
+        slot,
+        format: value,
+        origin,
+        location: at.line ? t("line") + " " + at.line : at.turn,
+        caption: at.position,
+        subject,
+        expected,
+        rule: ruleKey(target.rule),
+        unplaced: !at.scene,
+        search: [category, target.rule.id, target.rule.eventId, subject, expected, at.position],
+      })
+    } else {
+      const { title, scene } = describeTarget(index, target, t("continue"))
+      const caption =
+        target.kind === "scene"
+          ? scene.heading || t("scene")
+          : scene.title + " · " + t(target.kind === "taken" ? "objChoice" : targetLabels[target.kind])
+      rows.set(target, { slot, title, caption, search: [scene.title, target.id] })
+    }
+  }
+  return rows
+}
+
 function Targets({
   draft,
   selection,
-  index,
+  descriptions,
+  requested,
   inspect,
 }: {
   draft: Draft
   selection: Selection
-  index: TestIndex
+  descriptions: Descriptions
+  requested?: string
   inspect: (i: number, at: number, slot: number) => void
 }) {
   const t = useT()
   const { plan, active } = draft
   const [scope, filter] = useState<TargetState | "all">("all")
   const [query, search] = useState("")
+  const [only, setOnly] = useState(requested)
   const rows = useMemo(
-    () =>
-      plan.targets.map((target, slot) => ({ slot, target, ...describeTarget(index, target, t("continue")) })),
-    [plan, index, t],
+    () => plan.targets.map((target) => ({ target, ...descriptions.get(target)! })),
+    [plan, descriptions],
   )
-  const term = query.toLowerCase().trim()
+  const term = query.toLocaleLowerCase().trim()
   const visible = rows.filter(
-    ({ target, slot, scene, title }) =>
+    ({ target, slot, title, search, rule }) =>
+      (!only || rule === only) &&
       (scope === "all" || selection.states[slot] === scope) &&
       (!term ||
-        [scene.title, title, target.id, t(targetLabels[target.kind])].some((text) =>
-          text.toLowerCase().includes(term),
+        [...search, title, t(targetLabels[target.kind])].some((text) =>
+          text.toLocaleLowerCase().includes(term),
         )),
   )
   return (
@@ -114,8 +190,16 @@ function Targets({
             {t("qaCoverage")} · {visible.length}
           </strong>
           <span className="spacer" />
-          {scope !== "all" && (
-            <Button variant="ghost" size="sm" onPress={() => filter("all")}>
+          {(only || scope !== "all") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onPress={() => {
+                filter("all")
+                setOnly(undefined)
+                search("")
+              }}
+            >
               {t("all")} · {rows.length}
             </Button>
           )}
@@ -131,7 +215,10 @@ function Targets({
                 data-state={state}
                 aria-pressed={scope === state}
                 aria-label={t(label(state, plan.complete))}
-                onPress={() => filter(state === scope ? "all" : state)}
+                onPress={() => {
+                  setOnly(undefined)
+                  filter(state === scope ? "all" : state)
+                }}
               >
                 <Mark />
                 <span>{t(label(state, plan.complete))}</span>
@@ -140,12 +227,19 @@ function Targets({
             )
           })}
         </div>
-        <WorldSearch value={query} update={search} label={t("plPrompt")} />
+        <WorldSearch
+          value={query}
+          update={(q) => {
+            setOnly(undefined)
+            search(q)
+          }}
+          label={t(plan.focus === "continuity" ? "pvFind" : "plPrompt")}
+        />
       </div>
-      <div className="tcv-scroll" key={scope + query}>
+      <div className="tcv-scroll" key={JSON.stringify([scope, query, only])}>
         {!visible.length && <p className="tcv-empty">{t("noResults")}</p>}
         <Windowed items={visible} size={30} label={t("qaCoverage")}>
-          {({ target, slot, scene, title }) => {
+          {({ target, slot, caption, title, subject, expected, unplaced }) => {
             const state = selection.states[slot],
               Mark = statusIcons[state]
             const paths = selection.owners[slot]
@@ -153,14 +247,22 @@ function Targets({
               <div className="tcv-target" key={slot} data-state={state} data-current={paths.includes(active)}>
                 <Mark size={16} aria-label={t(label(state, plan.complete))} />
                 <div>
-                  <small>
-                    {target.kind === "scene"
-                      ? scene.heading || t("scene")
-                      : scene.title +
-                        " · " +
-                        t(target.kind === "taken" ? "objChoice" : targetLabels[target.kind])}
-                  </small>
+                  <small>{caption}</small>
                   <strong dir="auto">{title}</strong>
+                  {target.rule && (
+                    <>
+                      <small>
+                        <bdi>{subject}</bdi> · {t("qaExpected")} {expected}
+                      </small>
+                      <div className="tcv-outcome" data-kind={target.kind}>
+                        {target.kind === "met" ? <CircleCheck /> : <CircleAlert />}
+                        {t(targetLabels[target.kind])}
+                        {unplaced
+                          ? null
+                          : state === "missing" && <small> · {t(label(state, plan.complete))}</small>}
+                      </div>
+                    </>
+                  )}
                   {paths.length > 0 ? (
                     <div className="tcv-links">
                       {paths.map((i) => (
@@ -199,16 +301,39 @@ function PathDetail({
   start,
   rename,
   launch,
+  descriptions,
 }: {
   draft: Draft
   index: TestIndex
   start: string
+  descriptions: Descriptions
   rename: (s: string) => void
   launch: Props["launch"]
 }) {
   const t = useT()
   const { plan, names, active } = draft
   const row = plan.rows[active]
+  if (!row && active < 0) {
+    const relevant = plan.targets.filter((t) => descriptions.get(t)?.rule === draft.requested)
+    const found = relevant.filter((t) => t.found)
+    return (
+      <div className="tcv-empty">
+        <ShieldCheck />
+        <h2>{relevant.length ? descriptions.get(relevant[0])?.title : t("tcvNone")}</h2>
+        <p>
+          {t(
+            !plan.complete
+              ? "qaBudget"
+              : !found.length
+                ? "qaNoPath"
+                : found.every((t) => t.covered)
+                  ? "rplExisting"
+                  : "tcvOutside",
+          )}
+        </p>
+      </div>
+    )
+  }
   if (!row)
     return (
       <div className="tcv-empty">
@@ -264,7 +389,7 @@ function PathDetail({
                   }
                 }}
               >
-                <span className="tcv-step" data-new={hits.some((t) => t.kind === "scene")}>
+                <span className="tcv-step" data-new={hits.some((t) => t.kind === "scene" || t.rule)}>
                   {step + 1}
                 </span>
                 <div className="tcv-stop">
@@ -277,7 +402,7 @@ function PathDetail({
                   {plan.focus === "guards" && !!hits.length && (
                     <div className="tcv-guards">
                       <Windowed
-                        items={hits}
+                        items={hits.filter((hit) => "id" in hit)}
                         size={8}
                         initialIndex={
                           draft.target === undefined ? 0 : hits.indexOf(plan.targets[draft.target])
@@ -296,6 +421,61 @@ function PathDetail({
                             <bdi>{index.choices.get(hit.id)?.choice.label || t("continue")}</bdi>
                           </div>
                         )}
+                      </Windowed>
+                    </div>
+                  )}
+                  {plan.focus === "continuity" && !!hits.length && (
+                    <div className="tcv-guards">
+                      <Windowed
+                        items={hits}
+                        size={8}
+                        initialIndex={
+                          draft.target === undefined ? 0 : hits.indexOf(plan.targets[draft.target])
+                        }
+                        label={t("continuity")}
+                      >
+                        {(hit) => {
+                          const info = descriptions.get(hit)!
+                          const issue = row.mismatches?.[info.slot]
+                          const from = issue?.origin
+                          return (
+                            <div
+                              className="tcv-rule"
+                              data-kind={hit.kind}
+                              key={info.rule + hit.kind}
+                              data-match={draft.target !== undefined && plan.targets[draft.target] === hit}
+                            >
+                              {hit.kind === "mismatch" ? <CircleAlert /> : <CircleCheck />}
+                              <div>
+                                <strong>{t(targetLabels[hit.kind])}</strong> · <bdi>{info.title}</bdi>
+                                <small>
+                                  {info.subject} · {info.location} · {t("qaExpected")} {info.expected}
+                                  {issue && (
+                                    <>
+                                      {" "}
+                                      · {t("qaActual")} <b>{info.format!(issue.actual)}</b>
+                                    </>
+                                  )}
+                                </small>
+                                {issue &&
+                                  (from ? (
+                                    <Button
+                                      className="tcv-source"
+                                      size="sm"
+                                      variant="ghost"
+                                      onPress={() => play(from.step)}
+                                    >
+                                      <Play />
+                                      {t("caVia")} · {t("cpStep")} {from.step + 1} ·{" "}
+                                      {info.origin!(from.id).position}
+                                    </Button>
+                                  ) : (
+                                    <small>{t("wctInitial")}</small>
+                                  ))}
+                              </div>
+                            </div>
+                          )
+                        }}
                       </Windowed>
                     </div>
                   )}
@@ -323,16 +503,27 @@ function PathDetail({
   )
 }
 
-export function TestPlanner({ project, index, reference, tests, launch, playing, close, complete }: Props) {
+export function TestPlanner({
+  project,
+  index,
+  reference,
+  tests,
+  launch,
+  playing,
+  close,
+  complete,
+  initial,
+}: Props) {
   const t = useT()
   const start = project.startSceneId || project.scenes[0].id
-  const [focus, set] = useState<Focus>("choices")
+  const [focus, set] = useState<Focus>(initial.continuity ? "continuity" : "choices")
   const [drafts, keep] = useState<Partial<Record<Focus, Draft>>>({})
   const [error, warn] = useState<unknown>()
   const [saving, wait] = useState(false)
   const [retry, refresh] = useState(0)
   const draft = drafts[focus]
   const plan = draft?.plan
+  const descriptions = useMemo(() => describePlan(plan, project, index, t), [plan, project, index, t])
   const summary = useMemo(
     () => (draft ? projectSelection(draft.plan, draft.selected, draft.names) : undefined),
     [draft],
@@ -357,7 +548,8 @@ export function TestPlanner({ project, index, reference, tests, launch, playing,
             [focus]: {
               plan,
               names: testNames(plan, index, start, tests),
-              active: 0,
+              requested: initial.rule,
+              ...focusRule(plan, initial.rule),
               selected: new Set<number>(),
             },
           }))
@@ -368,7 +560,7 @@ export function TestPlanner({ project, index, reference, tests, launch, playing,
     return () => {
       live = false
     }
-  }, [draft, reference, focus, retry, tests, index, start])
+  }, [draft, reference, focus, retry, tests, index, start, initial.rule])
   async function save() {
     if (disabled || !summary || !plan) return
     wait(true)
@@ -472,6 +664,7 @@ export function TestPlanner({ project, index, reference, tests, launch, playing,
                       {t("tcvCovered")} · {summary.totals.covered} <b> + {summary.totals.added}</b>
                     </small>
                     {focus === "guards" && <p>{t("tcvEach")}</p>}
+                    {focus === "continuity" && <p>{t(plan.targets.length ? "rplHint" : "acEmpty")}</p>}
                     {!plan.complete && (
                       <p className="tcv-warning">
                         <CircleAlert size={15} /> {t("cxPartial")}
@@ -509,7 +702,11 @@ export function TestPlanner({ project, index, reference, tests, launch, playing,
                             const next = new Set(draft.selected)
                             if (checked) next.add(i)
                             else next.delete(i)
-                            update({ selected: next, active: i, visit: undefined, target: undefined })
+                            update(
+                              draft.active === i
+                                ? { selected: next }
+                                : { selected: next, active: i, visit: undefined, target: undefined },
+                            )
                           }}
                         />
                         <Button
@@ -545,14 +742,19 @@ export function TestPlanner({ project, index, reference, tests, launch, playing,
                 </aside>
                 <PathDetail
                   key={focus + draft.active + "/" + draft.visit + "/" + draft.jump}
-                  {...{ draft, index, start, launch }}
+                  {...{ draft, index, start, launch, descriptions }}
                   rename={(value) => {
                     const names = draft.names.slice()
                     names[draft.active] = value
                     update({ names })
                   }}
                 />
-                <Targets key={focus} {...{ draft, index, inspect }} selection={summary} />
+                <Targets
+                  key={focus}
+                  {...{ draft, descriptions, inspect }}
+                  requested={focus === "continuity" ? initial.rule : undefined}
+                  selection={summary}
+                />
               </div>
             ) : (
               !error && (

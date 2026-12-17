@@ -1027,3 +1027,107 @@ test("audit incomplete routes without exporting a partial report and return to t
   await button(warning, "View test").click()
   await expect(page.locator(".qt-heading h2")).toHaveText("Radio")
 })
+
+test("plan a missing continuity outcome, preview the failing visit and save the reviewed route", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page, example())
+  const saved = await record(page, p, "Radio", [p.scenes[0].choices[0].id, p.scenes[1].choices[0].id])
+  await tab(page, "Story tests").click()
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-summary")).toContainText("Passed 1")
+  await tab(page, "Continuity").click()
+  const item = page.locator(".qt-item").filter({ hasText: /Trust in the caller.*Footsteps Below/ })
+  await item.getByRole("button").click()
+  await button(page, "Plan paths for this rule").click()
+  const sheet = page.getByRole("dialog", { name: "Plan tests" })
+  const targets = sheet.locator(".tcv-target")
+  await expect(targets).toHaveCount(2)
+  await expect(targets.locator(".tcv-outcome")).toHaveText(["Rule met", "Mismatch"])
+  const visit = sheet.locator('.tcv-visit[data-focus="true"]')
+  await expect(visit.locator("h3")).toHaveText("Footsteps Below")
+  await expect(visit.locator('[data-match="true"]')).toContainText("Trust in the caller")
+  await expect(visit.locator('[data-match="true"]')).toContainText("Mismatch")
+  await expect(button(sheet, "Add tests")).toBeDisabled()
+  await expect(visit.locator('[data-match="true"]')).toContainText("Actual -4")
+  await expect(visit.locator(".tcv-source").filter({ hasText: "The Logbook" })).toHaveCount(1)
+  await shot(page, "plan-focus")
+  await visit.locator(".tcv-source").filter({ hasText: "The Logbook" }).click()
+  await expect(page.locator(".player h1")).toHaveText("The Logbook")
+  await button(page, "Back to tests").click()
+  const active = sheet.locator(".tcv-row").filter({ has: page.locator('[aria-current="true"]') })
+  await active.locator(".checkbox__control").click()
+  await sheet.getByRole("textbox", { name: "Test name" }).fill("Trust after reading the logbook")
+  await expect(targets.locator('[aria-label="New coverage"]')).toHaveCount(1)
+  await visit.getByRole("button", { name: /Replay to this step/ }).click()
+  await expect(page.locator(".player h1")).toHaveText("Footsteps Below")
+  await button(page, "Back to tests").click()
+  await expect(sheet.getByRole("textbox", { name: "Test name" })).toHaveValue(
+    "Trust after reading the logbook",
+  )
+  await button(sheet, "Add tests").click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.locator(".qt-summary")).toContainText("2 / 2")
+  await expect(page.locator(".ac-overview strong")).toHaveText(["+4", "1", "1"])
+  await expect(page.locator(".ac-example bdi")).toHaveText(["Trust after reading the logbook", "Radio"])
+  const updated = await cases(page, p)
+  expect(updated).toHaveLength(2)
+  expect(updated).toContainEqual(saved)
+  expect(await invoke(page, "get", { id: p.id })).toEqual(p)
+})
+
+test("plan continuity from an empty suite and inspect world checks on a narrow screen", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = example()
+  const s = p.scenes
+  p.worldTracks = [
+    {
+      id: "coins",
+      entryId: "bus-fare",
+      title: "Custody",
+      initial: "desk",
+      notes: "",
+      states: [
+        { id: "desk", label: "In the drawer" },
+        { id: "coat", label: "In Mara’s coat" },
+      ],
+      events: [
+        { id: "take", blockId: s[1].blocks[1].id, next: "coat", note: "" },
+        { id: "handoff", blockId: s[3].blocks[1].id, expected: "coat", note: "Private prop notes" },
+        { id: "later", expected: "desk", note: "" },
+      ],
+    },
+  ]
+  const story = await enter(page, p)
+  await tab(page, "Story tests").click()
+  await button(page, "Plan tests").click()
+  const sheet = page.getByRole("dialog", { name: "Plan tests" })
+  await sheet.getByRole("tab", { name: "Continuity", exact: true }).click()
+  const find = sheet.getByRole("textbox", { name: "Find a character, fact or object" })
+  await find.fill("In Mara’s coat")
+  await expect(sheet.locator(".tcv-target")).toHaveCount(2)
+  await expect(sheet).not.toContainText("Private prop notes")
+  await sheet.locator(".tcv-target").filter({ hasText: "Mismatch" }).getByRole("button").first().click()
+  const visit = sheet.locator('.tcv-visit[data-focus="true"]')
+  await expect(visit.locator('[data-match="true"]')).toContainText("Line 2")
+  await expect(visit.locator('[data-match="true"]')).toContainText("In Mara’s coat")
+  await expect(visit.locator('[data-match="true"]')).toContainText("Actual In the drawer")
+  await find.clear()
+  await shot(page, "plan-all")
+  await page.setViewportSize({ width: 390, height: 850 })
+  await find.scrollIntoViewIfNeeded()
+  await sheet.locator(".world-search label svg").first().click()
+  await expect(find).toBeFocused()
+  await find.fill("later")
+  await expect(sheet.locator(".tcv-target")).toContainText("Unplaced")
+  await expect
+    .poll(() => sheet.locator(".tcv-layout").evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1)
+  await button(sheet, "Close").click()
+  expect(await cases(page, story)).toHaveLength(0)
+})

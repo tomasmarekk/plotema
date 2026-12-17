@@ -8,6 +8,7 @@ import {
   CircleDashed,
   Download,
   GitCompareArrows,
+  Route,
   Pencil,
   Play,
   ShieldCheck,
@@ -41,12 +42,13 @@ type Props = {
   data: SuiteContinuity
   write: (test: StoryTest, at: number, character?: string, block?: string) => void
   launch: (test: TestPlay) => void
+  suggest: (rule: string) => void
   inspect: (test: StoryTest) => void
   compare: (left: StoryTest, right: StoryTest, steps: [number, number], name: string) => void
 }
-type Actions = Pick<Props, "write" | "launch" | "inspect" | "compare">
+type Actions = Pick<Props, "write" | "launch" | "inspect" | "compare" | "suggest">
 
-function RuleDetail({ rule, write, launch, inspect, compare }: Actions & { rule: Rule }) {
+function RuleDetail({ rule, write, launch, inspect, compare, suggest }: Actions & { rule: Rule }) {
   const t = useT()
   const { check, at, subject, name, success, failure: issue } = rule
   const open = (test: StoryTest, step: number, place: typeof at) =>
@@ -61,6 +63,12 @@ function RuleDetail({ rule, write, launch, inspect, compare }: Actions & { rule:
           <h2 dir="auto">{name}</h2>
           <p>{at.position}</p>
         </div>
+        {at.scene && !(issue && success) && (
+          <Button size="sm" variant="secondary" onPress={() => suggest(rule.key)}>
+            <Route />
+            {t("rplFind")}
+          </Button>
+        )}
         {issue && success && (
           <Button
             size="sm"

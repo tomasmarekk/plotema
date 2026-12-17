@@ -45,7 +45,7 @@ pub struct Store(pub(super) Connection, ScriptCache);
 struct ScriptCache {
     edits: RefCell<incremental::Cache>,
     text: RefCell<scenes::directory::TextIndex>,
-    discussion_and_access_rows: Cell<u64>,
+    non_script_rows: Cell<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,15 +95,15 @@ impl Store {
     }
 
     fn script_changes(&self) -> u64 {
-        self.0.total_changes() - self.1.discussion_and_access_rows.get()
+        self.0.total_changes() - self.1.non_script_rows.get()
     }
 
     // SQLite's total_changes includes trigger and foreign key side effects.
-    // Exclude only the direct row counts returned by execute for review and
-    // membership statements. Both counters include rolled-back statements.
+    // Exclude only direct row counts returned by execute for reviews,
+    // membership and story tests. Both counters include rolled-back statements.
     // Neither the text index nor a verified script holds permission decisions.
-    pub(super) fn record_discussion_or_access_rows(&self, count: usize) {
-        let rows = &self.1.discussion_and_access_rows;
+    pub(super) fn record_non_script_rows(&self, count: usize) {
+        let rows = &self.1.non_script_rows;
         rows.set(rows.get() + count as u64);
     }
 
@@ -111,7 +111,7 @@ impl Store {
         if self.0.execute(sql, params)? != 1 {
             return Err(Error::CorruptReview);
         }
-        self.record_discussion_or_access_rows(1);
+        self.record_non_script_rows(1);
         Ok(())
     }
 

@@ -331,7 +331,7 @@ impl Store {
         {
             return Err(crate::Error::Corrupt);
         }
-        self.record_discussion_or_access_rows(changed);
+        self.record_non_script_rows(changed);
         Ok(saved)
     }
 }

@@ -801,6 +801,60 @@ fn discussions_preserve_prepared_edits_verified_saves_and_script_search() {
 }
 
 #[test]
+fn story_test_writes_reuse_verified_routes_and_search_but_not_after_trigger_changes() {
+    use super::scenes::GROUP_READS;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = paged_writer(&dir.path().join("draft.sqlite3"));
+    let query = json!({"id":"coast","text":true,"query":"wait"});
+    assert_eq!(
+        store.call("scriptPage", query.clone()).unwrap()["matches"],
+        129
+    );
+    let save = json!({"id":"coast","revision":1,"name":"Opening","notes":"",
+        "route":{"start":"s0","initial":[],"initialValues":{},"path":[]}});
+    let saved = store.call("storyTestSave", save.clone()).unwrap();
+    let select = |test: &Value| {
+        json!({"id":"coast","revision":1,
+        "tests":[{"testId":test["testId"],"version":test["version"]}]})
+    };
+    GROUP_READS.set(0);
+    let report = store.call("storyTestRun", select(&saved)).unwrap();
+    assert_eq!(report["results"][0]["passed"], true);
+    assert_eq!(
+        GROUP_READS.get(),
+        0,
+        "saving a test discarded the verified script"
+    );
+    let updated = store
+        .call(
+            "storyTestUpdate",
+            json!({"id":"coast","revision":1,
+        "testId":saved["testId"],"version":1,"recapture":true,"name":"Pier","notes":""}),
+        )
+        .unwrap();
+    store.call("storyTestRun", select(&updated)).unwrap();
+    store
+        .call(
+            "storyTestDelete",
+            json!({"id":"coast","revision":1,
+        "testId":saved["testId"],"version":2}),
+        )
+        .unwrap();
+    assert_eq!(store.call("scriptPage", query).unwrap()["matches"], 129);
+    assert_eq!(GROUP_READS.get(), 0, "updating a test reloaded the script");
+    store.0.execute_batch(
+        "CREATE TEMP TRIGGER change_script AFTER INSERT ON story_tests
+         BEGIN UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions); END;"
+    ).unwrap();
+    let case = store.call("storyTestSave", save).unwrap();
+    assert_eq!(GROUP_READS.get(), 0);
+    assert!(matches!(
+        store.call("storyTestRun", select(&case)),
+        Err(Error::Corrupt)
+    ));
+}
+
+#[test]
 fn review_writes_cannot_mask_changes_to_the_script() {
     let dir = tempfile::tempdir().unwrap();
     const DAMAGE: &str = "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions)";

@@ -215,7 +215,8 @@ fn check_budget(count: usize, steps: usize, observations: usize, bytes: usize) -
     Ok(())
 }
 
-fn write(db: &Connection, id: &str, case: Case) -> Result<Value> {
+fn write(store: &Store, id: &str, case: Case) -> Result<Value> {
+    let db = &store.0;
     let entry = &case.entry;
     let baseline = &entry.baseline;
     baseline.validate()?;
@@ -233,11 +234,11 @@ fn write(db: &Connection, id: &str, case: Case) -> Result<Value> {
         observed as usize + baseline.observations(),
         bytes as usize + encoded.len(),
     )?;
-    persist(db, id, &case, &encoded)?;
+    store.record_non_script_rows(persist(db, id, &case, &encoded)?);
     Ok(case.summary())
 }
 
-fn persist(db: &Connection, id: &str, case: &Case, encoded: &str) -> Result<()> {
+fn persist(db: &Connection, id: &str, case: &Case, encoded: &str) -> Result<usize> {
     let entry = &case.entry;
     let baseline = &entry.baseline;
     let changed = db.execute(
@@ -256,19 +257,21 @@ fn persist(db: &Connection, id: &str, case: &Case, encoded: &str) -> Result<()> 
     if changed != 1 {
         return Err(Conflict);
     }
-    if let Some(source) = case.source_revision {
+    let sources = if let Some(source) = case.source_revision {
         db.execute(
             "INSERT INTO story_test_sources(project_id,test_id,source_revision) VALUES (?1,?2,?3)
              ON CONFLICT(project_id,test_id) DO UPDATE SET source_revision=excluded.source_revision",
             params![id, entry.test_id, source],
-        )?;
+        )?
     } else if case.version > 1 {
         db.execute(
             "DELETE FROM story_test_sources WHERE project_id=?1 AND test_id=?2",
             params![id, entry.test_id],
-        )?;
-    }
-    Ok(())
+        )?
+    } else {
+        0
+    };
+    Ok(changed + sources)
 }
 
 fn row(row: &rusqlite::Row<'_>) -> Result<Case> {
@@ -495,7 +498,7 @@ impl Store {
                     baseline,
                 };
                 write(
-                    db,
+                    self,
                     &id,
                     Case {
                         entry,
@@ -524,7 +527,7 @@ impl Store {
                     case.author = author(caller);
                 }
                 case.version += 1;
-                write(db, &id, case)
+                write(self, &id, case)
             }
             "storyTestDelete" => {
                 let key: Key = parse(payload)?;
@@ -536,6 +539,7 @@ impl Store {
                 if changed != 1 {
                     return Err(Conflict);
                 }
+                self.record_non_script_rows(changed);
                 Ok(Value::Null)
             }
             "storyTestRun" => {

@@ -181,19 +181,36 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
   })
   useEffect(() => {
     let active = true
-    prepareScriptEdit(id, revision)
-    void call<Context>("scriptChoiceContext", { id, revision, sceneId, position, choiceId })
-      .then((value) => {
+    let timer: number | undefined
+    // Adding a choice needs only the variables. Existing links can require
+    // a cold dependency check. Release the workspace between batches.
+    if (!choiceId) prepareScriptEdit(id, revision)
+    async function load(attempt: number) {
+      try {
+        const value = await call<Context | { pending: true }>("scriptChoiceContext", {
+          id,
+          revision,
+          sceneId,
+          position,
+          choiceId,
+          background: !!choiceId && attempt < 20,
+        })
         if (!active) return
+        if ("pending" in value) {
+          timer = window.setTimeout(() => void load(attempt + 1), Math.min(250, 80 + 40 * attempt))
+          return
+        }
         receive(value)
         select(value.target)
         describe(value.prior ?? [])
-      })
-      .catch((e) => {
+      } catch (e) {
         if (active) fail(e)
-      })
+      }
+    }
+    void load(0)
     return () => {
       active = false
+      window.clearTimeout(timer)
     }
   }, [id, revision, sceneId, position, choiceId, attempt])
 

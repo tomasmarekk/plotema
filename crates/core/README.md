@@ -18,7 +18,7 @@ Use `placeScriptScene` with the exact current revision to change paged script or
 {"id":"story","revision":3,"anchorId":"pier","before":true,"change":{"move":"deck"}}
 ```
 
-Editors use `scriptChoiceContext` with a `scriptScene` location to load project variables. Include `choiceId` for the destination, earlier choices in the rule and a usage summary. The summary includes the first beat and objective stage that reference the choice, plus the total dependent choice count and up to eight examples.
+Editors use `scriptChoiceContext` with a `scriptScene` location to load project variables. Include `choiceId` for the destination, earlier choices in the rule and a usage summary. The summary includes the first beat and objective stage that reference the choice, plus the total dependent choice count and up to eight examples. For an existing choice, send `"background":true` to let others read the workspace during initial verification. On `{"pending":true}`, retry the same request after a short delay. Each call rechecks permissions and the revision. Omit `background` for synchronous completion.
 
 Use `saveScriptChoice` with the same location and a single `change`. For `add` or `update`, send the final zero-based `index` and all editable fields. Include `once`, `logic` and `prior` in `fields` to retain those rules. An update also requires the existing choice ID. The store assigns new IDs and preserves existing translations, returning approved translations to review when the wording or destination changes. For `remove`, send only `kind` and the choice ID in `change`. Remove references from prior-choice rules, beats and objective stages first. The response includes `choiceId`, the saved scene, speaker names and its current position.
 

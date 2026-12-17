@@ -27,6 +27,8 @@ struct Context {
     scene_id: String,
     position: usize,
     choice_id: Option<String>,
+    #[serde(default)]
+    background: bool,
 }
 
 #[derive(Deserialize)]
@@ -123,6 +125,7 @@ impl Store {
             position,
             scene_id,
             choice_id,
+            background,
         } = parse(payload)?;
         let location = SceneRequest {
             id: id.clone(),
@@ -143,6 +146,16 @@ impl Store {
             let mut context = json!({"variables":project.variables.as_deref().unwrap_or_default()});
             if let Some(key) = choice_id {
                 let choice = scene.choices.iter().find(|c| c.id == key).ok_or(NotFound)?;
+                if background
+                    && self.prepare_paged_check(
+                        id.clone(),
+                        revision,
+                        &head,
+                        paged::PREPARE_BYTES,
+                    )?
+                {
+                    return Ok(json!({"pending":true}));
+                }
                 let verified = self.verified_paged(&id, revision, &head)?;
                 let directory = Directory::open(&self.0, &id, revision, &head.blob)?;
                 let mut pages = HashMap::new();

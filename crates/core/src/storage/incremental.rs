@@ -1,5 +1,5 @@
 //! A fully validated, canonical revision gives us a proof of the invariants
-//! outside the edited scenes. Keep only IDs, positions and sizes for one head.
+//! outside the edited scenes. Keep the validation index for a single head.
 //! Never deserialize this proof from the workspace or accept it from a caller.
 mod branches;
 
@@ -47,7 +47,7 @@ impl Stamp {
 }
 
 // One speculative job per store. Only an explicit editor request starts it.
-// A read, search or client-supplied revision can never install a proof.
+// A client-supplied revision alone can never install a proof.
 #[derive(Default)]
 pub(super) struct Cache {
     verified: Option<Verified>,
@@ -388,18 +388,35 @@ impl Store {
         if !paged::is_paged(&head.blob) {
             return Ok(Value::Null);
         }
+        self.prepare_paged_check(id, revision, &head, limit)?;
+        Ok(Value::Null)
+    }
+
+    // A read can return control to the caller while verification needs more
+    // batches. Only a writer or a synchronous request should join a live job.
+    pub(super) fn prepare_paged_check(
+        &self,
+        id: String,
+        revision: i64,
+        head: &SavedHead,
+        limit: usize,
+    ) -> Result<bool> {
         let stamp = Stamp::read(self, &head.blob)?;
         let mut cache = self.1.edits.borrow_mut();
         if cache
             .verified
             .as_ref()
             .is_some_and(|v| v.project == id && v.revision == revision && v.stamp == stamp)
-            || cache.pending.as_ref().is_some_and(|p| {
-                !p.job.is_finished()
-                    || (p.project == id && p.revision == revision && p.stamp == stamp)
-            })
         {
-            return Ok(Value::Null);
+            return Ok(false);
+        }
+        if let Some(pending) = &cache.pending {
+            if !pending.job.is_finished() {
+                return Ok(true);
+            }
+            if pending.project == id && pending.revision == revision && pending.stamp == stamp {
+                return Ok(false);
+            }
         }
         cache.pending = None;
         if let Some(snapshot) = paged::Snapshot::capture(&self.0, &id, &head.blob, limit)? {
@@ -420,9 +437,10 @@ impl Store {
                     saving,
                     job,
                 });
+                return Ok(true);
             }
         }
-        Ok(Value::Null)
+        Ok(false)
     }
 
     pub(super) fn remember(&self, project: &Project, blob: &[u8], size: usize) -> Result<()> {

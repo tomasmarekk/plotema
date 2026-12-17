@@ -1404,3 +1404,67 @@ fn objective_triggers_and_flag_syntax_protect_paged_choices() {
     }
     assert_eq!(export(&store), rows);
 }
+
+#[test]
+fn background_choice_reads_release_the_workspace_and_recheck_the_requested_revision() {
+    use std::time::{Duration, Instant};
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("context.sqlite3");
+    // Small projects take the synchronous path. Include enough scenes to
+    // exercise the same background check used for production scripts.
+    let mut rows = story();
+    for i in 2..129 {
+        let mut extra = rows[2].clone();
+        extra["id"] = json!(format!("scene{i}"));
+        extra["blocks"][0]["id"] = json!(format!("line{i}"));
+        rows.push(extra);
+    }
+    rows[0]["sceneCount"] = json!(129);
+    Store::open(&path)
+        .unwrap()
+        .import_paged(stream(&rows))
+        .unwrap();
+    let mut store = Store::open(&path).unwrap();
+    let request = json!({"id":"harbor","revision":1,"sceneId":"pier","position":0,
+        "choiceId":"c","background":true});
+    assert_eq!(
+        store.call("scriptChoiceContext", request.clone()).unwrap(),
+        json!({"pending":true})
+    );
+    let page = store
+        .call("scriptPage", json!({"id":"harbor","revision":1}))
+        .unwrap();
+    assert_eq!(page["rows"][1]["title"], "The inn");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let result = loop {
+        let context = store.call("scriptChoiceContext", request.clone()).unwrap();
+        if context["pending"] != true {
+            break context;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(result["target"]["id"], "inn");
+    assert_eq!(
+        store.call("scriptChoiceContext", request.clone()).unwrap(),
+        result
+    );
+    // If another writer publishes a revision while the dialog is open, the
+    // original location can no longer stand in for the current dependencies.
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.call("scriptChoiceContext", request.clone()).unwrap(),
+        json!({"pending":true})
+    );
+    store
+        .call(
+            "saveParagraph",
+            json!({"id":"harbor","revision":1,"sceneId":"pier","position":0,
+        "lineId":"one","text":"Wait for me."}),
+        )
+        .unwrap();
+    assert!(matches!(
+        store.call("scriptChoiceContext", request),
+        Err(Error::Conflict)
+    ));
+}

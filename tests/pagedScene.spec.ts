@@ -1139,6 +1139,44 @@ test.describe("paged choices", () => {
     await shot(page, "choice-german")
   })
 
+  test("keep typing while dependencies load and stop checking when the choice closes", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    let deferred = true
+    let polls = 0
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      if (action !== "scriptChoiceContext") return route.continue()
+      expect(payload).toMatchObject({ ...location, revision: 1, choiceId: "board" })
+      polls++
+      if (deferred && payload.background) return route.fulfill({ json: { pending: true } })
+      return route.continue()
+    })
+    const edit = dialog(page)
+    await button(page, "Edit choice · Take the ferry").click()
+    await expect.poll(() => polls).toBeGreaterThan(1)
+    await expect(button(edit, "Delete")).toBeDisabled()
+    await button(edit, "Cancel").click()
+    await expect(edit).toHaveCount(0)
+    const stopped = polls
+    await page.waitForTimeout(420)
+    expect(polls).toBe(stopped)
+    await button(page, "Edit choice · Take the ferry").click()
+    const text = edit.getByLabel("Choice text")
+    const words = "Follow the signal.\n" + "The shoreline is almost hidden in the rain. ".repeat(7).trim()
+    await text.fill(words)
+    await expect(button(edit, "Save")).toBeDisabled()
+    deferred = false
+    await expect(button(edit, "Save")).toBeEnabled()
+    await expect(text).toHaveValue(words)
+    await text.press("Control+Enter")
+    await expect(edit).toHaveCount(0)
+    expect((await read(page, 2)).scene.choices[0].label).toBe(words)
+  })
+
   test("keep a conflicting branch draft for export and leave the peer edit intact", async ({
     page,
     signIn,

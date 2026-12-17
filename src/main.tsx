@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core"
+import type { DraftList } from "./draftJournal"
 import { createRoot } from "react-dom/client"
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
 import { Button, Link, Spinner, Input, Label, TextField, I18nProvider } from "@heroui/react"
@@ -14,6 +16,7 @@ import type { Project } from "./model"
 import "./style.css"
 import "./workspace.css"
 
+const DraftRecovery = lazy(() => import("./DraftRecovery"))
 const ManagedStudio = lazy(() => import("./ManagedStudio").then((m) => ({ default: m.ManagedStudio })))
 const Reviewer = lazy(() => import("./Reviewer").then((m) => ({ default: m.Reviewer })))
 
@@ -71,6 +74,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     [error, fail] = useState<unknown>()
   const [key, reset] = useState(0)
   const [recovery, showRecovery] = useState(false)
+  const [drafts, showDrafts] = useState(false)
   const [initialScene, seedScene] = useState<string>()
   const [initialReview, seedReview] = useState<import("./WritingInbox").ReviewOrigin>()
   const open = (
@@ -104,8 +108,19 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         !s.managed &&
         s.user?.role !== "reviewer" &&
         (!sameUser || initial === undefined)
-      )
-        load(await initialProject())
+      ) {
+        const first = await initialProject()
+        if (desktop) {
+          try {
+            const list = await invoke<DraftList>("draft_recovery", { request: { kind: "list" } })
+            showDrafts(!!list.entries.length || !!list.damaged)
+          } catch {
+            // Recovery storage may be unavailable while ordinary saving works.
+            showDrafts(true)
+          }
+        }
+        load(first)
+      }
     } catch (err) {
       fail(err)
     }
@@ -150,6 +165,16 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
             )}
           </Suspense>
         </div>
+      ) : desktop && drafts ? (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <DraftRecovery
+            close={() => showDrafts(false)}
+            open={(project) => {
+              showDrafts(false)
+              open(project)
+            }}
+          />
+        </Suspense>
       ) : initial ? (
         <div className="studio" inert={!!locked}>
           <Workspace

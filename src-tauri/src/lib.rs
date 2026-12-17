@@ -35,8 +35,10 @@ async fn call(
     action: String,
     payload: Value,
 ) -> Result<Value, Failure> {
-    let loaded = matches!(action.as_str(), "save" | "restore" | "unarchive")
-        || (action == "get" && payload.get("revision").is_none());
+    let loaded = matches!(
+        action.as_str(),
+        "save" | "restore" | "unarchive" | "mergeApply"
+    ) || (action == "get" && payload.get("revision").is_none());
     let store = Arc::clone(store.inner());
     let backups = Arc::clone(backups.inner());
     let response = tauri::async_runtime::spawn_blocking(move || {

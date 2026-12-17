@@ -1,0 +1,61 @@
+.dr-editor .merge-bar strong {
+  white-space: normal;
+}
+.dr-editor .merge-bottom {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dr-editor .merge-page {
+  overflow-wrap: anywhere;
+}
+.dr-list {
+  padding: 5px 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.dr-list [role="option"] {
+  padding: 11px 12px;
+  align-items: flex-start;
+  gap: 6px;
+}
+.dr-list [aria-selected="true"] {
+  background: var(--merge-tint);
+}
+.dr-list strong,
+.dr-list small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dr-list small {
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.dr-hint {
+  margin: 20px 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--accent-line);
+  color: var(--foreground);
+  line-height: 1.6;
+  background: var(--merge-tint);
+}
+.dr-hint svg {
+  display: inline;
+  vertical-align: text-bottom;
+}
+@media (max-width: 780px) {
+  .dr-editor .merge-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .dr-editor .merge-queue {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    max-height: 29vh;
+    border-bottom: var(--hair);
+    border-right: none;
+  }
+  .dr-list [role="option"] {
+    padding: 6px 10px;
+  }
+}

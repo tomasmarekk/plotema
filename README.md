@@ -1694,6 +1694,18 @@ Open **Version history** to see who saved a revision, when it was saved and what
 
 Use the separate **Restore** action at the bottom of a project comparison to bring back the entire selected snapshot. It creates a new revision and keeps the intervening versions. If another writer saves first, reopen the project to compare against the new head. The workspace database holds history and checkpoints. Back it up to preserve them.
 
+### Recovering a desktop draft
+
+After an unexpected exit, the desktop app offers **Recover drafts** on the next launch. Select a project and time to compare the last local edits with the revision you were editing. **Decide later** leaves the draft on this computer. Reopen it from **File → Recover drafts**.
+
+- Choose **Save as new revision** to keep the edits in the original project's history. If the project has changed, choose **Review changes** to compare and merge the two versions.
+- Choose **Save a copy** for a separate project, or **JSON** to keep the draft as a file. An invalid draft may need repair before it can be imported.
+- If the edits already appear in history, **Delete local draft** removes the recovery file after confirmation. It leaves saved revisions in place.
+
+While you edit, Plotema periodically writes pending project changes to the `Drafts` folder beside `workspace.sqlite3`. A scene edit can depend on the original revision in that database. Keep the two together. Draft files can contain **unencrypted manuscript text**. Protect the workspace directory and any JSON copies. Workspace backups and project exports exclude pending recovery files.
+
+A crash can still lose the latest keystrokes or text in a form you have yet to apply. If a recovery warning appears, check free space and folder permissions. Wait for **Saved** before closing. Browser sessions do not create desktop recovery files.
+
 ### Retrying after a connection failure
 
 If the browser loses its connection while saving, keep the tab open. Reconnect and choose **Try again** in the save alert. Plotema checks whether the server already saved that exact draft. If it did, only subsequent edits need saving. When the server is still on the original revision, the editor can send your current draft. If the saved content has changed independently, choose **Review changes** to compare both versions. Wait for **Saved** before closing the tab. Closing or reloading it can discard unconfirmed edits.

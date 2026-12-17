@@ -14,13 +14,14 @@ import {
 } from "lucide-react"
 import { importBundle } from "./media"
 import ScreenplayReview from "./ScreenplayExchange"
-import { call } from "./api"
+import { call, desktop } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
 import { example, exampleId } from "./example"
 import { failure, useT } from "./i18n"
 import { asCopy, type Project, type Summary } from "./model"
 import { Icon, Popup } from "./ui"
 
+const DraftRecovery = lazy(() => import("./DraftRecovery"))
 const TwineImport = lazy(() => import("./TwineImport"))
 const SheetImport = lazy(() => import("./SheetImport"))
 const InboxDialog = lazy(() => import("./WritingInbox"))
@@ -62,7 +63,7 @@ export function Library({
   active?: Project
 }) {
   const t = useT()
-  const [dialog, set] = useState<"new" | "import" | "backup" | Summary>()
+  const [dialog, set] = useState<"new" | "import" | "backup" | "drafts" | Summary>()
   const [archived, toggle] = useState(false)
   const [list, setList] = useState<Summary[]>()
   const [error, setError] = useState<unknown>()
@@ -92,6 +93,12 @@ export function Library({
       setPending(false)
     }
   }
+  if (dialog === "drafts")
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        <DraftRecovery close={() => set(undefined)} open={open} />
+      </Suspense>
+    )
   if (dialog === "backup") return <BackupAccess close={() => set(undefined)} />
   if (dialog === "new")
     return <NewProject shared={shared} active={active} save={save} close={() => set(undefined)} />
@@ -130,6 +137,11 @@ export function Library({
           <Button variant="tertiary" onPress={inbox}>
             <Inbox />
             {t("ibTitle")}
+          </Button>
+        )}
+        {desktop && !active && (
+          <Button variant="tertiary" onPress={() => set("drafts")}>
+            {t("drTitle")}
           </Button>
         )}
         <BackupButton run={() => set("backup")} />

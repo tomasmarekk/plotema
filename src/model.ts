@@ -669,6 +669,8 @@ export function removeScene(project: Project, id: string) {
   }
 }
 export function asCopy(project: Project, title: string) {
+  // A translated copy suffix can put an otherwise valid title over the byte limit.
+  if (title.startsWith(project.title + " – ") && !validTitle(title)) title = project.title
   return { ...project, id: uid(), revision: 0, updatedAt: 0, title }
 }
 

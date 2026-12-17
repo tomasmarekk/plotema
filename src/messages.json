@@ -11,6 +11,160 @@
     "ko": "한국어"
   },
   "ui": {
+    "drTitle": {
+      "en": "Recover drafts",
+      "cs": "Obnovit koncepty",
+      "de": "Entwürfe wiederherstellen",
+      "es": "Recuperar borradores",
+      "fr": "Récupérer les brouillons",
+      "pt-BR": "Recuperar rascunhos",
+      "zh-CN": "恢复草稿",
+      "ja": "下書きを復元",
+      "ko": "초안 복구"
+    },
+    "drLocal": {
+      "en": "Local drafts",
+      "cs": "Místní koncepty",
+      "de": "Lokale Entwürfe",
+      "es": "Borradores locales",
+      "fr": "Brouillons locaux",
+      "pt-BR": "Rascunhos locais",
+      "zh-CN": "本地草稿",
+      "ja": "ローカルの下書き",
+      "ko": "로컬 초안"
+    },
+    "drLater": {
+      "en": "Decide later",
+      "cs": "Rozhodnout později",
+      "de": "Später entscheiden",
+      "es": "Decidir más tarde",
+      "fr": "Décider plus tard",
+      "pt-BR": "Decidir depois",
+      "zh-CN": "稍后决定",
+      "ja": "後で決める",
+      "ko": "나중에 결정"
+    },
+    "drEmpty": {
+      "en": "No drafts need recovery.",
+      "cs": "Žádné koncepty k obnovení.",
+      "de": "Keine Entwürfe zur Wiederherstellung.",
+      "es": "No hay borradores que recuperar.",
+      "fr": "Aucun brouillon à récupérer.",
+      "pt-BR": "Não há rascunhos a recuperar.",
+      "zh-CN": "没有需要恢复的草稿。",
+      "ja": "復元する下書きはありません。",
+      "ko": "복구할 초안이 없습니다."
+    },
+    "drRestore": {
+      "en": "Save as new revision",
+      "cs": "Uložit jako novou revizi",
+      "de": "Als neue Version speichern",
+      "es": "Guardar como nueva revisión",
+      "fr": "Enregistrer une nouvelle révision",
+      "pt-BR": "Salvar como nova revisão",
+      "zh-CN": "保存为新修订版本",
+      "ja": "新しい版として保存",
+      "ko": "새 버전으로 저장"
+    },
+    "drDiscard": {
+      "en": "Delete local draft",
+      "cs": "Smazat místní koncept",
+      "de": "Lokalen Entwurf löschen",
+      "es": "Eliminar borrador local",
+      "fr": "Supprimer le brouillon local",
+      "pt-BR": "Excluir rascunho local",
+      "zh-CN": "删除本地草稿",
+      "ja": "ローカルの下書きを削除",
+      "ko": "로컬 초안 삭제"
+    },
+    "drDiscardHint": {
+      "en": "This permanently deletes the local draft. Saved project revisions will stay intact.",
+      "cs": "Místní koncept se trvale smaže. Uložené revize projektu zůstanou zachovány.",
+      "de": "Der lokale Entwurf wird endgültig gelöscht. Gespeicherte Projektversionen bleiben erhalten.",
+      "es": "El borrador local se eliminará para siempre. Se conservarán las revisiones guardadas.",
+      "fr": "Ce brouillon local sera définitivement supprimé. Les révisions enregistrées seront conservées.",
+      "pt-BR": "O rascunho local será excluído permanentemente. As revisões salvas serão mantidas.",
+      "zh-CN": "这将永久删除本地草稿。已保存的项目版本将保留。",
+      "ja": "この下書きは完全に削除されます。保存済みの版は残ります。",
+      "ko": "로컬 초안이 영구 삭제됩니다. 저장한 프로젝트 버전은 유지됩니다."
+    },
+    "drHint": {
+      "en": "Compare your last local edits with the saved revision. Save a new revision or work on a separate copy.",
+      "cs": "Porovnej poslední místní úpravy s uloženou revizí. Ulož novou revizi nebo pracuj na samostatné kopii.",
+      "de": "Vergleiche deine letzten Änderungen mit der gespeicherten Version. Speichere eine neue Version oder eine eigene Kopie.",
+      "es": "Compara los cambios locales con la revisión guardada. Guarda una revisión nueva o trabaja en una copia.",
+      "fr": "Comparez vos modifications locales à la révision enregistrée. Créez une révision ou travaillez sur une copie.",
+      "pt-BR": "Compare as alterações locais com a revisão salva. Salve uma nova revisão ou trabalhe em uma cópia.",
+      "zh-CN": "对照已保存的版本检查本地更改。可保存为新版本，也可单独保存副本。",
+      "ja": "保存済みの版とローカルでの編集内容を比較し、新しい版または別のコピーとして保存できます。",
+      "ko": "마지막 로컬 편집 내용과 저장된 버전을 비교하세요. 새 버전 또는 별도 사본으로 저장할 수 있습니다."
+    },
+    "drNewer": {
+      "en": "The project has newer edits. Review both versions before merging, or save a copy.",
+      "cs": "Projekt obsahuje novější úpravy. Před sloučením zkontroluj obě verze nebo ulož kopii.",
+      "de": "Es gibt neuere Änderungen am Projekt. Prüfe beide Versionen vor dem Zusammenführen oder speichere eine Kopie.",
+      "es": "Hay cambios más recientes. Revisa ambas versiones antes de combinarlas o guarda una copia.",
+      "fr": "Le projet a été modifié depuis. Comparez les versions avant de les fusionner ou enregistrez une copie.",
+      "pt-BR": "Há alterações mais recentes no projeto. Revise as duas versões antes de mesclar ou salve uma cópia.",
+      "zh-CN": "项目有更新。合并前请检查两个版本，或保存副本。",
+      "ja": "プロジェクトに新しい変更があります。統合前に両方の版を確認するか、コピーを保存してください。",
+      "ko": "프로젝트에 최신 편집 내용이 있습니다. 병합 전에 두 버전을 검토하거나 사본을 저장하세요."
+    },
+    "drSaved": {
+      "en": "These edits already exist in the project history. You can delete this local draft.",
+      "cs": "Tyto úpravy už jsou v historii projektu. Místní koncept můžeš smazat.",
+      "de": "Diese Änderungen sind bereits im Versionsverlauf. Du kannst diesen lokalen Entwurf löschen.",
+      "es": "Estos cambios ya están en el historial del proyecto. Puedes eliminar el borrador local.",
+      "fr": "Ces modifications figurent déjà dans l’historique du projet. Vous pouvez supprimer le brouillon local.",
+      "pt-BR": "As alterações já constam no histórico. Você pode excluir o rascunho local.",
+      "zh-CN": "项目历史中已包含这些更改。可以删除本地草稿。",
+      "ja": "編集内容はすでに履歴にあります。この下書きは削除できます。",
+      "ko": "이미 프로젝트 기록에 있는 변경 사항입니다. 로컬 초안을 삭제해도 됩니다."
+    },
+    "drInvalid": {
+      "en": "A draft or its original revision could not be verified. The files were left in the Drafts folder.",
+      "cs": "Koncept nebo původní revizi se nepodařilo ověřit. Soubory zůstaly ve složce Drafts.",
+      "de": "Ein Entwurf oder seine Ausgangsversion konnte nicht geprüft werden. Die Dateien bleiben in Drafts.",
+      "es": "No se pudo verificar un borrador o su revisión original. Los archivos se conservaron en Drafts.",
+      "fr": "Impossible de vérifier un brouillon ou sa révision d’origine. Les fichiers restent dans le dossier Drafts.",
+      "pt-BR": "Não foi possível verificar um rascunho ou a revisão original. Os arquivos continuam na pasta Drafts.",
+      "zh-CN": "无法验证草稿或原始版本。文件仍保留在 Drafts 文件夹中。",
+      "ja": "下書きまたは元の版を検証できませんでした。ファイルは Drafts フォルダに残っています。",
+      "ko": "초안 또는 원본 버전을 확인할 수 없습니다. 파일은 Drafts 폴더에 남아 있습니다."
+    },
+    "drExport": {
+      "en": "This draft cannot be saved as a project. Export its JSON before deleting it.",
+      "cs": "Koncept nelze uložit jako projekt. Před smazáním jej exportuj do JSON.",
+      "de": "Dieser Entwurf lässt sich nicht als Projekt speichern. Exportiere ihn vor dem Löschen als JSON.",
+      "es": "Este borrador no se puede guardar como proyecto. Exporta el JSON antes de eliminarlo.",
+      "fr": "Ce brouillon ne peut pas être enregistré comme projet. Exportez-le en JSON avant de le supprimer.",
+      "pt-BR": "Não é possível salvar este rascunho como projeto. Exporte o JSON antes de excluí-lo.",
+      "zh-CN": "此草稿无法保存为项目。删除前请导出 JSON。",
+      "ja": "プロジェクトとして保存できません。削除前に JSON を書き出してください。",
+      "ko": "프로젝트로 저장할 수 없습니다. 삭제하기 전에 JSON을 내보내세요."
+    },
+    "drUnavailable": {
+      "en": "Local draft recovery is unavailable. Check disk space and permissions. Wait for Saved before closing.",
+      "cs": "Místní obnova není k dispozici. Zkontroluj místo na disku a oprávnění. Před zavřením počkej na uložení.",
+      "de": "Lokale Wiederherstellung nicht verfügbar. Prüfe Speicherplatz und Berechtigungen. Warte vor dem Schließen auf die Speicherung.",
+      "es": "La recuperación local no está disponible. Revisa el espacio y los permisos. Espera a que se guarde antes de cerrar.",
+      "fr": "Récupération locale indisponible. Vérifiez l’espace disque et les droits. Attendez la fin de l’enregistrement avant de fermer.",
+      "pt-BR": "Recuperação local indisponível. Verifique o espaço em disco e as permissões. Aguarde a conclusão do salvamento antes de fechar.",
+      "zh-CN": "本地恢复不可用。请检查磁盘空间和权限，等待保存完成后再关闭。",
+      "ja": "ローカル復元を利用できません。空き容量と権限を確認し、保存が終わってから閉じてください。",
+      "ko": "로컬 복구를 사용할 수 없습니다. 디스크 공간과 권한을 확인하고 저장 후 닫으세요."
+    },
+    "drRetained": {
+      "en": "Your changes were saved. The local draft could not be removed. You can review it again later.",
+      "cs": "Změny jsou uložené. Místní koncept se nepodařilo odstranit. Můžeš ho později zkontrolovat.",
+      "de": "Änderungen gespeichert. Der lokale Entwurf konnte nicht entfernt werden und bleibt zur Prüfung verfügbar.",
+      "es": "Se guardaron los cambios. No se pudo eliminar el borrador local. Podrás revisarlo después.",
+      "fr": "Modifications enregistrées. Le brouillon local n’a pas pu être supprimé. Vous pourrez le consulter plus tard.",
+      "pt-BR": "As alterações foram salvas. Não foi possível remover o rascunho local. Você pode revisá-lo depois.",
+      "zh-CN": "更改已保存。无法移除本地草稿，稍后可再次检查。",
+      "ja": "変更は保存されました。下書きを削除できなかったため、後で再確認できます。",
+      "ko": "변경 내용은 저장됐습니다. 로컬 초안은 삭제되지 않아 나중에 검토할 수 있습니다."
+    },
     "ckCompare": {
       "en": "Compare with",
       "cs": "Porovnat s",

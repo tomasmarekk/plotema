@@ -190,6 +190,7 @@ const ResponseDesk = lazy(() => import("./ResponseDesk"))
 const DialoguePass = lazy(() => import("./DialoguePass"))
 const CastNames = lazy(() => import("./CastNames"))
 const WordReview = lazy(() => import("./WordReview").then((m) => ({ default: m.WordReview })))
+const DraftRecovery = lazy(() => import("./DraftRecovery"))
 const DraftCompare = lazy(() => import("./DraftCompare"))
 const PasteScript = lazy(() => import("./PasteScript").then((m) => ({ default: m.PasteScript })))
 const GridPaste = lazy(() => import("./GridPaste"))
@@ -217,6 +218,7 @@ type Dialog =
   | "ptSave"
   | "library"
   | "backupTitle"
+  | "drTitle"
   | "wlibOpen"
   | "wlTitle"
   | "sroTitle"
@@ -231,6 +233,7 @@ type Dialog =
   | "projectAccess"
   | "leaveReviews"
   | "leaveForNew"
+  | "leaveForDrafts"
   | "newScene"
   | "renameProject"
   | "rename"
@@ -370,6 +373,8 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     applyOrder,
     applyMerge,
     error,
+    journalProblem,
+    retireDraft,
     state,
     quit,
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
@@ -779,6 +784,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         "ptSave",
         "discard",
         "backupTitle",
+        "drTitle",
         "wlTitle",
         "sroTitle",
         "ibTitle",
@@ -849,6 +855,10 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       case "wlTitle":
         if (page !== "dialogue") switchPage("dialogue")
         setDialog("wlTitle")
+        break
+      case "drTitle":
+        if (desktop && !unsentText(reviews, t)) afterSave(key)
+        else if (desktop) setDialog("leaveForDrafts")
         break
       case "backupTitle":
         if (desktop) setDialog(key)
@@ -1589,7 +1599,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   )
   const showBottom = bottom && !focused && page === "script" && !(split && stacked)
   const words = useMemo(() => scene.blocks.reduce((n, b) => n + estimatedWords(b), 0), [scene.blocks])
-  const report = issue || error || (sets.unavailable && { code: "vsLocal" })
+  const report = issue || error || (journalProblem && { code: "drUnavailable" }) || (sets.unavailable && { code: "vsLocal" })
   const canMerge = (error as { code?: string })?.code === "conflict" && project.revision > 0
   const item = (id: Key, icon?: React.ReactNode, disabled = false): Item => ({
     id,
@@ -1622,7 +1632,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       [
         item("newProject", <FilePlus2 />),
         item("library", <FolderOpen />),
-        ...(desktop ? [item("backupTitle", <HardDrive />)] : []),
+        ...(desktop ? [item("drTitle", <FileDiff />), item("backupTitle", <HardDrive />)] : []),
         ...(managed?.access === "owner" ? [item("projectAccess", <UserRoundCog />)] : []),
         item("save", <Save />),
         item("ptSave", <FilePlus2 />),
@@ -1861,13 +1871,13 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                   size="sm"
                   variant={canMerge ? "secondary" : "primary"}
                   onPress={() =>
-                    void task(async () =>
-                      open(
-                        await call<Project>("save", {
-                          project: asCopy(project, title + " – " + t("copyTitle")),
-                        }),
-                      ),
-                    )
+                    void task(async () => {
+                      const saved = await call<Project>("save", {
+                        project: asCopy(project, title + " – " + t("copyTitle")),
+                      })
+                      await retireDraft()
+                      open(saved)
+                    })
                   }
                 >
                   {t("copy")}
@@ -2735,15 +2745,16 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
           close={() => play(undefined)}
         />
       )}
-      {(dialog === "leaveReviews" || dialog === "leaveForNew") && (
+      {(dialog === "leaveReviews" || dialog === "leaveForNew" || dialog === "leaveForDrafts") && (
         <Popup
-          title={t(dialog === "leaveForNew" ? "newProject" : "projects")}
+          title={t(dialog === "leaveForNew" ? "newProject" : dialog === "leaveForDrafts" ? "drTitle" : "projects")}
           button={t("open")}
           danger
           close={close}
           submit={async () => {
             await flush()
             if (dialog === "leaveForNew") setDialog("newProject")
+            else if (dialog === "leaveForDrafts") setDialog("drTitle")
             else open(null)
           }}
         >
@@ -2775,6 +2786,11 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
               else openTarget("entry", "")
             }}
           />
+        </Suspense>
+      )}
+      {dialog === "drTitle" && desktop && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <DraftRecovery close={close} open={open} />
         </Suspense>
       )}
       {dialog === "backupTitle" && <BackupAccess close={close} flush={flush} />}
@@ -3296,7 +3312,11 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
           close={close}
           button={t("latest")}
           danger
-          submit={async () => open(await call<Project>("get", { id }))}
+          submit={async () => {
+            const latest = await call<Project>("get", { id })
+            await retireDraft()
+            open(latest)
+          }}
         >
           {t("discard")}
         </Popup>

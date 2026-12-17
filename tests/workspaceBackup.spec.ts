@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
+import type { Project } from "../src/model"
 
 test.use({ trace: "off", screenshot: "off", video: "off" })
 const title = "Workspace backups"
@@ -72,6 +73,27 @@ async function desktop(page: Page, mode: "ready" | "damaged" | "copy" = "ready")
               if (!res.ok) throw await res.json()
               return res.json()
             }
+            if (command === "draft_recovery") {
+              const { kind, token } = args.request as { kind: string; token?: string }
+              const rows = JSON.parse(sessionStorage.getItem("draftFixture") ?? "[]") as {
+                row: { token: string }
+                project: Project
+                latest: number
+              }[]
+              if (kind === "list") return { entries: rows.map((d) => d.row), damaged: 0 }
+              if (kind === "inspect") {
+                const found = rows.find((r) => r.row.token === token)
+                if (!found) throw { code: "drInvalid" }
+                const latest = Number(sessionStorage.getItem("draftHead")) || found.latest
+                return { ...found, latest, valid: true, saved: false }
+              }
+              if (kind === "discard") {
+                sessionStorage.setItem("draftFixture", JSON.stringify(rows.filter((d) => d.row.token !== token)))
+                return null
+              }
+              if (kind === "write" || kind === "clear") return null
+              throw Error(kind)
+            }
             if (command !== "workspace_backup") throw Error(command)
             const request = args.request as { kind: string; minutes: number; keep: number; digest?: string }
             const log = JSON.parse(sessionStorage.getItem("requests") ?? "[]")
@@ -130,6 +152,7 @@ test("browser sessions cannot request a workspace snapshot", async ({ page, sign
   await button(page, "File").click()
   await expect(page.getByRole("menuitem", { name: "Projects", exact: true })).toBeVisible()
   await expect(menu(page)).toHaveCount(0)
+  await expect(page.getByRole("menuitem", { name: "Recover drafts" })).toHaveCount(0)
   await expect(page.getByRole("menuitem", { name: "Quit Plotema" })).toHaveCount(0)
   const response = await page.evaluate(async (username) => {
     const r = await fetch("/api/call", {
@@ -306,4 +329,122 @@ test("desktop Command-comma opens settings without passing the key to the editor
   await page.keyboard.press("Escape")
   await expect(settings).toHaveCount(0)
   await expect(line).toHaveValue(original)
+})
+
+const draftTitle = "Recover drafts"
+const draftText = "A ferry crosses the breakwater in silence."
+
+async function persisted<T>(page: Page, action: string, payload: object): Promise<T> {
+  const origin = new URL(page.url()).origin
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(response.status()).toBe(200)
+  return response.json()
+}
+
+async function recoverable(page: Page, newer = false, multiple = false) {
+  await button(page, "File").waitFor()
+  const [summary] = await persisted<{ id: string }[]>(page, "list", {})
+  const original = await persisted<Project>(page, "get", { id: summary.id })
+  const head = structuredClone(original)
+  head.scenes[1].notes = "A second writer was here."
+  const latest = newer ? await persisted<Project>(page, "save", { project: head }) : original
+  const fixtures = (multiple ? [draftText, "There is no ferry."] : [draftText]).map((text, i) => {
+    const project = structuredClone(original)
+    project.scenes[0].blocks[0].text = text
+    const { id, title, revision } = original
+    return {
+      row: { token: String(i), title, id, revision, time: 1761412345678 - i * 600000, digest },
+      project,
+      latest: latest.revision,
+    }
+  })
+  await page.evaluate((rows) => sessionStorage.setItem("draftFixture", JSON.stringify(rows)), fixtures)
+  await desktop(page)
+  const recovery = page.getByRole("dialog", { name: draftTitle, exact: true })
+  await expect(recovery).toContainText(draftText)
+  return { recovery, latest, original }
+}
+
+test("postpone a local draft and recover the reviewed wording from File without changing history in advance", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { recovery, original } = await recoverable(page)
+  const line = page.locator(".manuscript .paragraph textarea").first()
+  await expect(recovery).toContainText(original.scenes[0].blocks[0].text)
+  if (process.env.PLOTEMA_DRAFT_SHOTS) {
+    await page.screenshot({ path: process.env.PLOTEMA_DRAFT_SHOTS + "/draft.png", animations: "disabled" })
+  }
+  await button(recovery, "Decide later").click()
+  await expect(line).toHaveValue(original.scenes[0].blocks[0].text)
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: draftTitle, exact: true }).click()
+  await expect(recovery).toContainText(draftText)
+  expect(await persisted(page, "get", { id: original.id })).toEqual(original)
+  await button(recovery, "Save as new revision").click()
+  await expect(line).toHaveValue(draftText)
+  await page.reload()
+  await expect(line).toHaveValue(draftText)
+  const result = await persisted<Project>(page, "get", { id: original.id })
+  expect(result.revision).toBe(original.revision + 1)
+  expect(await persisted(page, "get", { id: original.id, revision: original.revision })).toEqual(original)
+})
+
+test("a newer revision requires a reviewed merge and keeps both writers' changes", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { recovery, latest } = await recoverable(page, true)
+  await expect(button(recovery, "Save as new revision")).toHaveCount(0)
+  await button(recovery, "Review changes").click()
+  const merge = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  await expect(merge).toContainText(draftText)
+  await button(merge, "Save merge").click()
+  await expect(page.locator(".manuscript .paragraph textarea").first()).toHaveValue(draftText)
+  const saved = await persisted<Project>(page, "get", { id: latest.id })
+  expect(saved.scenes[1]).toEqual(latest.scenes[1])
+  expect(saved.revision).toBe(latest.revision + 1)
+})
+
+test("choose between two drafts, cancel deletion, then save the remaining one as a separate project", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { recovery, original } = await recoverable(page, false, true)
+  await page.setViewportSize({ width: 700, height: 700 })
+  const rows = recovery.getByRole("option")
+  await expect(rows).toHaveCount(2)
+  await rows.nth(1).click()
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true")
+  if (process.env.PLOTEMA_DRAFT_SHOTS) {
+    await page.screenshot({ path: process.env.PLOTEMA_DRAFT_SHOTS + "/narrow.png", animations: "disabled" })
+  }
+  await expect(recovery).toContainText("There is no ferry.")
+  await button(recovery, "Delete local draft").click()
+  const warning = page.getByRole("dialog", { name: "Delete local draft", exact: true })
+  await button(warning, "Cancel").click()
+  await expect(rows).toHaveCount(2)
+  await button(recovery, "Delete local draft").click()
+  await button(warning, "Delete").click()
+  await expect(rows).toHaveCount(1)
+  await expect(recovery).toContainText(draftText)
+  await button(recovery, "Save a copy").click()
+  await expect(page.locator(".manuscript .paragraph textarea").first()).toHaveValue(draftText)
+  expect(await persisted(page, "get", { id: original.id })).toEqual(original)
+  expect(await persisted(page, "list", {})).toHaveLength(2)
+})
+
+test("a concurrent save during preview rechecks the selected draft without overwriting either writer", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { recovery, original } = await recoverable(page, false, true)
+  await recovery.getByRole("option").nth(1).click()
+  await expect(recovery).toContainText("There is no ferry.")
+  const peer = structuredClone(original)
+  peer.scenes[1].notes = "Leave the anchor scene intact."
+  const head = await persisted<Project>(page, "save", { project: peer })
+  await page.evaluate((rev) => sessionStorage.setItem("draftHead", String(rev)), head.revision)
+  await button(recovery, "Save as new revision").click()
+  // The native reader will now report the newer head on inspection.
+  await expect(button(recovery, "Review changes")).toBeVisible()
+  await expect(recovery).toContainText("There is no ferry.")
+  await expect(recovery).toContainText("Original · #" + original.revision)
+  await expect(recovery.getByRole("option")).toHaveCount(2)
+  expect(await persisted(page, "get", { id: original.id })).toEqual(head)
 })

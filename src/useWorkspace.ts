@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { acknowledgeSave, confirmsSave, localEdit, sceneChanges, workspaceChange } from "./workspaceChange"
 import { call, desktop } from "./api"
+import { invoke } from "@tauri-apps/api/core"
+import { draftJournal } from "./draftJournal"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
@@ -70,6 +72,10 @@ export function useWorkspace(
   const [error, setError] = useState<unknown>(null)
   const current = useRef(view)
   const persisted = useRef(initial)
+  const [journalProblem, warn] = useState(false)
+  const [journal] = useState(() =>
+    desktop ? draftJournal((request) => invoke("draft_recovery", { request }), warn) : undefined,
+  )
   const unconfirmed = useRef<typeof view | null>(null)
   const pending = useRef<Promise<Project> | null>(null)
   const applying = useRef(false)
@@ -86,12 +92,14 @@ export function useWorkspace(
     pending.current = (async () => {
       try {
         type SaveReceipt = Pick<Project, "id" | "revision" | "updatedAt">
-        const accept = (snapshot: typeof view, saved: SaveReceipt) => {
+        const accept = async (snapshot: typeof view, saved: SaveReceipt) => {
           // Keep edits made while either the save or the recovery read was in flight.
           persisted.current = acknowledgeSave(snapshot, saved).project
           dirty.current = current.current !== snapshot
           current.current = acknowledgeSave(current.current, saved)
           render(current.current)
+          if (dirty.current) journal?.capture(persisted.current, current.current.project)
+          else await journal?.clear()
         }
         const sent = unconfirmed.current
         if (sent) {
@@ -99,18 +107,19 @@ export function useWorkspace(
           // submitting another draft. A failed read must remain retryable.
           const head = await call<Project>("get", { id: sent.project.id })
           unconfirmed.current = null
-          if (confirmsSave(sent.project, head)) accept(sent, head)
+          if (confirmsSave(sent.project, head)) await accept(sent, head)
           else if (head.id !== sent.project.id || head.revision !== sent.project.revision)
             throw { code: "conflict" }
         }
         while (dirty.current) {
           const snapshot = current.current
           const changes = sceneChanges(persisted.current, snapshot.project)
+          if (journal) void journal.commit()
           try {
             const saved = changes
               ? await call<SaveReceipt>("saveScenes", changes)
               : await call<Project>("save", { project: snapshot.project })
-            accept(snapshot, saved)
+            await accept(snapshot, saved)
           } catch (error) {
             if (!desktop && error instanceof Error) unconfirmed.current = snapshot
             throw error
@@ -128,10 +137,11 @@ export function useWorkspace(
       }
     })()
     return pending.current
-  }, [])
+  }, [journal])
   const saveLater = (next: typeof view) => {
     dirty.current = true
     current.current = next
+    journal?.capture(persisted.current, next.project)
     render(next)
     setState("unsaved")
     clearTimeout(timer.current)
@@ -185,6 +195,7 @@ export function useWorkspace(
         persisted.current = saved
         unconfirmed.current = null
         dirty.current = false
+        await journal?.clear()
         render(current.current)
         setError(null)
         setState("saved")
@@ -429,6 +440,8 @@ export function useWorkspace(
     canRedo: !!future.current.length,
     state,
     error,
+    journalProblem,
+    retireDraft: () => journal?.clear(),
     quit,
     flush,
   }

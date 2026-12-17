@@ -390,6 +390,26 @@ fn write_choice(window: &WebviewWindow) {
             json!(LOCAL)
         )
     ));
+    click(window, ".pc-dialog [role=tab]:nth-child(2)");
+    click(window, ".pc-body button[aria-label='Add condition']");
+    wait(
+        window,
+        "Boolean(document.querySelector('.dialog-form input[type=text]'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const input = document.querySelector('.dialog-form input[type=text]')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Daylight")
+        input.dispatchEvent(new Event("input", {bubbles:true}))
+        return true
+    })()"#
+    ));
+    click(window, ".dialog-form button[type=submit]");
+    wait(
+        window,
+        "document.querySelector('.rule-test')?.textContent.includes('Daylight') === true",
+    );
     click(window, ".pc-dialog .modal__footer button:last-child");
     wait(
         window,
@@ -900,8 +920,26 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 let head = db.paged_scene_at("coast", Some(2), 0, "s0").unwrap();
                 let key = head["scene"]["choices"][0]["id"].as_str().unwrap();
                 assert!(!key.is_empty());
+                let context = db
+                    .call(
+                        "scriptChoiceContext",
+                        json!({
+                            "id":"coast","revision":2,"position":0,"sceneId":"s0","choiceId":key
+                        }),
+                    )
+                    .unwrap();
+                let variable = context["variables"][0]["id"].as_str().unwrap();
+                assert!(!variable.is_empty());
+                assert_eq!(
+                    context["variables"],
+                    json!([{
+                        "name":"Daylight", "id":variable, "description":"", "kind":"number",
+                        "initial":0,"min":0,"max":100
+                    }])
+                );
                 expected[0]["choices"] = json!([{
-                    "id":key, "target":"s95", "label":LOCAL, "condition":"", "effect":""
+                    "id":key, "target":"s95", "label":LOCAL, "condition":"", "effect":"",
+                    "logic":{"mode":"all","tests":[{"variable":variable,"op":"eq","value":0}],"effects":[]}
                 }]);
             } else if stage == "writing" {
                 let inserted = db

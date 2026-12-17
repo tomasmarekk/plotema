@@ -142,7 +142,10 @@ test("a previous saved revision can supply an approved translation after a rewri
   await button(desk, "Quality checks").click()
   const form = modal(page)
   const prior = form.getByRole("combobox", { name: "Include a saved revision" })
+  // Search as soon as the revision list mounts. A late default label must
+  // never appear before the first query in a newly focused field.
   await prior.fill("#1")
+  await expect(prior).toHaveValue("#1")
   await page.getByRole("option").filter({ hasText: "#1 · Long watch" }).click()
   await button(form, "Run checks").click()
   await expect(desk.locator(".lz-prior")).toContainText("Encore.")

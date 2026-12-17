@@ -65,6 +65,7 @@ export function Lookup({
       fullWidth
       items={items}
       value={selected || null}
+      defaultInputValue={selected ? items.find((item) => item.id === selected)?.label : undefined}
       allowsEmptyCollection
       isDisabled={!rows.length}
       onChange={(v) => {

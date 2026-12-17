@@ -338,6 +338,70 @@ fn write_character(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn transfer_story_test(window: &WebviewWindow) {
+    // Use a second workspace, as another author would, and send only its
+    // exported suite through the WebView's file input.
+    let mut input = Vec::new();
+    Store::open("workspace.sqlite3")
+        .unwrap()
+        .export_paged("coast", Some(2), &mut input)
+        .unwrap();
+    let mut peer = Store::open(":memory:").unwrap();
+    peer.import_paged(input.as_slice()).unwrap();
+    let saved = peer
+        .call(
+            "storyTestSave",
+            json!({
+                "id":"coast","revision":1,"name":"Morning watch","notes":"Private reminder",
+                "route":{"start":"s95","path":[],"initial":[],"initialValues":{}}
+            }),
+        )
+        .unwrap();
+    let suite = peer
+        .call(
+            "storyTestExport",
+            json!({
+                "id":"coast","revision":1,
+                "tests":[{"testId":saved["testId"],"version":saved["version"]}]
+            }),
+        )
+        .unwrap();
+    click(
+        window,
+        ".script-tests button[aria-label='Import test suite']",
+    );
+    wait(
+        window,
+        "Boolean(document.querySelector('.qs-dialog input[type=file]'))",
+    );
+    assert!(evaluate(
+        window,
+        &format!(
+            r#"(() => {{
+        const field = document.querySelector('.qs-dialog input[type=file]')
+        const files = new DataTransfer()
+        files.items.add(new File([{suite}], 'Peer.tests.json', {{type:'application/json'}}))
+        field.files = files.files
+        field.dispatchEvent(new Event('change', {{bubbles:true}}))
+        return true
+    }})()"#
+        )
+    ));
+    wait(
+        window,
+        "document.querySelector('.qs-row')?.textContent.includes('Morning watch') === true",
+    );
+    click(window, ".qs-dialog .modal__footer button:last-child");
+    wait(
+        window,
+        "document.querySelector('.st-detail h2')?.textContent === 'Morning watch'",
+    );
+    wait(
+        window,
+        "document.querySelector('.st-counts strong')?.textContent === '2 / 2'",
+    );
+}
+
 fn write_choice(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".pg-choices > .row:first-child button");
@@ -469,6 +533,7 @@ fn write_choice(window: &WebviewWindow) {
         window,
         "document.querySelector('.st-detail .st-good')?.textContent === 'Passed'",
     );
+    transfer_story_test(window);
     click(window, ".script-tests button[aria-label='Close']");
     wait(window, "!document.querySelector('.script-tests')");
     click(window, ".script-playback button[aria-label='Back']");
@@ -986,21 +1051,31 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 let tests = db
                     .call("storyTestList", json!({"id":"coast","revision":2}))
                     .unwrap();
-                assert_eq!(tests.as_array().unwrap().len(), 1);
-                let saved = &tests[0];
-                assert_eq!(saved["name"], "Night crossing");
+                let tests = tests.as_array().unwrap();
+                assert_eq!(tests.len(), 2);
+                let imported = tests.iter().find(|t| t["name"] == "Morning watch").unwrap();
+                assert_eq!(imported["sourceRevision"], 1);
+                assert_eq!(imported["revision"], 2);
+                assert_eq!(imported["notes"], "");
+                let saved = tests
+                    .iter()
+                    .find(|t| t["name"] == "Night crossing")
+                    .unwrap();
                 assert_eq!(saved["route"]["path"], json!([key]));
                 let report = db
                     .call(
                         "storyTestRun",
                         json!({
                             "id":"coast","revision":2,
-                            "tests":[{"testId":saved["testId"],"version":saved["version"]}]
+                            "tests":[{"testId":saved["testId"],"version":saved["version"]},
+                                {"testId":imported["testId"],"version":imported["version"]}]
                         }),
                     )
                     .unwrap();
                 assert_eq!(report["results"][0]["passed"], true);
                 assert_eq!(report["results"][0]["sceneId"], "s95");
+                assert_eq!(report["results"][1]["passed"], true);
+                assert_eq!(report["results"][1]["sceneId"], "s95");
                 assert_eq!(report["script"]["scenes"], 96);
                 expected[0]["choices"] = json!([{
                     "id":key, "target":"s95", "label":LOCAL, "condition":"", "effect":"",

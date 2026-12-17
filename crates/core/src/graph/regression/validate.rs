@@ -80,6 +80,16 @@ impl Baseline {
 
     pub(crate) fn validate(&self) -> Result<()> {
         self.route.validate()?;
+        if let Some(turn) = &self.turn
+            && (turn.step > self.route.path.len()
+                || !id(&turn.character_id)
+                || !id(&turn.arc_id)
+                || !id(&turn.point_id)
+                || !(-5..=5).contains(&turn.arrival)
+                || !(-5..=5).contains(&turn.after))
+        {
+            return Err(Invalid("Invalid story test turning point"));
+        }
         if let Some(trace) = &self.journal {
             let mut closed = HashSet::new();
             let mut stages = HashSet::new();

@@ -1,7 +1,10 @@
-use super::Observed;
 use super::{
     Baseline, Cursor, Engine, HashSet, Invalid, Menu, Project, Result, SUITE_CASES,
     SUITE_OBSERVATIONS, SUITE_STEPS, Serialize, Value, json,
+};
+use super::{
+    Observed, TurnCheck,
+    turn::{Levels, Watch},
 };
 use plotema_runtime::journal::{Journal, Timeline};
 
@@ -13,7 +16,9 @@ pub(super) struct Difference {
     expected: String,
     actual: String,
     #[serde(rename = "objectiveId", skip_serializing_if = "Option::is_none")]
-    objective_id: Option<String>,
+    objective_id: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn: Option<Box<TurnCheck>>,
 }
 
 pub(super) fn difference(
@@ -30,7 +35,37 @@ pub(super) fn difference(
         expected: expected.to_string(),
         actual: actual.to_string(),
         objective_id: None,
+        turn: None,
     }
+}
+
+fn turn_difference(check: &TurnCheck, levels: Option<&Levels>) -> Option<Difference> {
+    let mut change = match levels {
+        None => difference(
+            check.step,
+            "arcTurn",
+            &check.arc_id,
+            &check.point_id,
+            "missing",
+        ),
+        Some(actual) if check.arrival != actual.arrival => difference(
+            check.step,
+            "arcArrival",
+            &check.arc_id,
+            check.arrival,
+            actual.arrival,
+        ),
+        Some(actual) if check.after != actual.after => difference(
+            check.step,
+            "arcAfter",
+            &check.arc_id,
+            check.after,
+            actual.after,
+        ),
+        _ => return None,
+    };
+    change.turn = Some(Box::new(check.clone()));
+    Some(change)
 }
 
 fn journal_difference(
@@ -108,7 +143,7 @@ fn journal_difference(
             ),
             (None, None) => unreachable!(),
         };
-        change.objective_id = Some(objective.to_owned());
+        change.objective_id = Some(objective.into());
         return Some(change);
     }
     None
@@ -123,6 +158,8 @@ pub(super) struct Outcome<'a> {
     status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     first: Option<Difference>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn: Option<Levels>,
 }
 
 #[derive(Default)]
@@ -305,12 +342,15 @@ impl<'a> Engine<'a> {
                     scene_id,
                     status: "invalid",
                     first: Some(error),
+                    turn: None,
                 });
             }
         };
         let mut first = None;
         let mut steps = 0;
         let mut offset = 0;
+        let mut watch = Watch::for_test(self.project, baseline);
+        let mut turn = None;
         let mut progress = baseline
             .journal
             .as_ref()
@@ -328,6 +368,18 @@ impl<'a> Engine<'a> {
                     && let Some((trace, timeline)) = &progress
                 {
                     first = journal_difference(steps, trace, timeline, &mut offset);
+                }
+            }
+            // Keep observing after an earlier difference. Writers must be
+            // able to see what a full recapture would actually accept.
+            if let Some(check) = &baseline.turn {
+                if steps == check.step {
+                    turn = watch.take().and_then(|w| w.finish(&scene.id));
+                    if first.is_none() {
+                        first = turn_difference(check, turn.as_ref());
+                    }
+                } else if let Some(w) = &mut watch {
+                    w.visit(steps, &scene.id);
                 }
             }
             // A mismatch is not a stop condition. Still count every choice
@@ -350,6 +402,7 @@ impl<'a> Engine<'a> {
                     scene_id: &scene.id,
                     status: menu.status(),
                     first,
+                    turn,
                 });
             }
         }

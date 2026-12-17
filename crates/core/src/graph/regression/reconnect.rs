@@ -169,6 +169,9 @@ impl<'a> Planner<'a> {
             if !self.retime(baseline, &offsets, original)? {
                 return Ok(Vec::new());
             }
+            if let Some(turn) = &mut baseline.turn {
+                turn.step = offsets[turn.step].1;
+            }
             baseline.frames = frames;
             baseline.menus = menus;
             baseline.route.path = path;

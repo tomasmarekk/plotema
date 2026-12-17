@@ -7,9 +7,11 @@ pub(crate) mod planner;
 pub(crate) mod reconnect;
 #[cfg(test)]
 mod tests;
+mod turn;
 mod validate;
 
 pub(crate) use compare::{journeys, trace};
+pub(crate) use turn::{TurnCheck, TurnTarget};
 
 use super::{Graph, Invalid, Project, Result, Rule, SearchBudget, State};
 use crate::model::MAX_ID_BYTES;
@@ -46,6 +48,8 @@ pub(crate) struct Baseline {
     // Absent on old captures. An empty trace explicitly tracks that nothing fired.
     #[serde(skip_serializing_if = "Option::is_none")]
     journal: Option<Vec<Observed>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn: Option<TurnCheck>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -391,6 +395,7 @@ fn try_capture(
         route,
         frames,
         menus,
+        turn: None,
         journal: (!journal.objectives().is_empty()).then(|| {
             timeline
                 .entries("")

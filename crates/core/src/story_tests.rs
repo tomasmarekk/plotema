@@ -110,6 +110,9 @@ impl Case {
         if let Some(revision) = self.source_revision {
             summary["sourceRevision"] = json!(revision);
         }
+        if let Some(check) = e.baseline.turn() {
+            summary["turn"] = json!(check);
+        }
         summary
     }
 }
@@ -120,6 +123,8 @@ struct Save {
     name: String,
     notes: String,
     route: Route,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn: Option<regression::TurnTarget>,
 }
 
 #[derive(Deserialize)]
@@ -455,9 +460,18 @@ impl Store {
                 planner::process(db, &snapshot()?, action, payload, caller)
             }
             "storyTestSave" => {
-                let Save { name, notes, route } = named(payload)?;
+                let Save {
+                    name,
+                    notes,
+                    route,
+                    turn,
+                } = named(payload)?;
                 let (name, notes) = metadata(name, notes)?;
-                let baseline = regression::capture(&snapshot()?, route)?;
+                let project = snapshot()?;
+                let mut baseline = regression::capture(&project, route)?;
+                if let Some(target) = turn {
+                    baseline.check_turn(&project, target)?;
+                }
                 let entry = Entry {
                     test_id: Uuid::new_v4().to_string(),
                     name,
@@ -487,8 +501,7 @@ impl Store {
                 let mut case = lookup(db, &id, &Key { test_id, version })?;
                 (case.entry.name, case.notes) = metadata(name, notes)?;
                 if recapture {
-                    case.entry.baseline =
-                        regression::capture(&snapshot()?, case.entry.baseline.route().clone())?;
+                    case.entry.baseline = case.entry.baseline.recapture(&snapshot()?)?;
                     case.entry.revision = revision;
                     case.source_revision = None;
                     case.author = author(caller);

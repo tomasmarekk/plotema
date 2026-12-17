@@ -81,6 +81,7 @@
 !crates/core/src/graph/regression/planner.rs
 !crates/core/src/graph/regression/reconnect.rs
 !crates/core/src/graph/regression/tests.rs
+!crates/core/src/graph/regression/turn.rs
 !crates/core/src/graph/regression/validate.rs
 !crates/core/src/graph/script_path.rs
 !crates/core/src/graph/topics.rs

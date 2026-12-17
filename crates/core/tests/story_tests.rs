@@ -51,6 +51,232 @@ fn impact(draft: &Value) -> Value {
     json!({"id":"p","revision":draft["revision"],"draft":draft})
 }
 
+fn arc_project() -> Value {
+    let mut p = project("p");
+    p["characters"] = json!([
+        {"id":"a","name":"Conductor","description":"","color":"#112233"},
+        {"id":"b","name":"Driver","description":"","color":"#331122"}
+    ]);
+    p["characterArcs"] = json!([{"id":"trust","characterId":"a","title":"Guarded hope",
+    "initial":0,"description":"","low":"","high":"","points":[
+        {"id":"first","sceneId":"start","title":"A suspicion","motivation":"Private motive","action":"","outcome":"","value":-4},
+        {"id":"last","sceneId":"finish","title":"Relief","motivation":"","action":"","outcome":"","value":2,"expected":4}
+    ]}]);
+    p
+}
+
+fn checkpoint(expected: bool) -> Value {
+    let mut req = create();
+    req["turn"] = json!({"step":1,"arcId":"trust","pointId":"last","useExpected":expected});
+    req
+}
+
+#[test]
+fn authored_and_observed_arrivals_remain_independent_across_edits_and_transfers() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project": arc_project()})).unwrap();
+    let intent = db.call("storyTestSave", checkpoint(true)).unwrap();
+    let actual = db.call("storyTestSave", checkpoint(false)).unwrap();
+    let old = db.call("storyTestSave", create()).unwrap();
+    assert!(old.get("turn").is_none());
+    assert_eq!(
+        intent["turn"],
+        json!({"step":1,"arcId":"trust","pointId":"last","characterId":"a","arrival":4,"after":2})
+    );
+    assert_eq!(actual["turn"]["arrival"], -4);
+    let req = json!({"id":"p","revision":1,"tests":[key(&intent),key(&actual),key(&old)]});
+    let suite: Value = serde_json::from_str(
+        db.call("storyTestExport", req.clone())
+            .unwrap()
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    for private in ["Private motive", "Conductor", "Guarded hope", "Relief"] {
+        assert!(!suite.to_string().contains(private));
+    }
+    let run = db.call("storyTestRun", req).unwrap();
+    let result = &run["results"][0];
+    assert_eq!(result["first"]["code"], "arcArrival");
+    assert_eq!(result["first"]["turn"], intent["turn"]);
+    assert_eq!(result["first"]["at"], 1);
+    assert_eq!(result["first"]["expected"], "4");
+    assert_eq!(result["first"]["actual"], "-4");
+    assert_eq!(
+        result["turn"],
+        json!({"arrival":-4,"after":2,"sourceStep":0})
+    );
+    assert_eq!(run["results"][1]["passed"], true);
+    assert_eq!(run["results"][2]["passed"], true);
+    assert_eq!(run["results"][2].get("turn"), None);
+
+    p["characterArcs"][0]["points"][1]["expected"] = json!(-4);
+    p["characterArcs"][0]["points"][0]["value"] = json!(4);
+    let impact = db.call("storyTestImpact", impact(&p)).unwrap();
+    assert_eq!(impact[2]["draft"]["passed"], true);
+    assert_eq!(impact[1]["draft"]["first"]["actual"], "4");
+    assert_eq!(impact[0]["draft"]["passed"], true);
+    let mut other = Store::open(":memory:").unwrap();
+    p["revision"] = json!(0);
+    let saved = other.call("save", json!({"project":p})).unwrap();
+    let report = preview(&mut other, &suite);
+    let imported = other
+        .call(
+            "storyTestImport",
+            import_request(&suite, &report, &[0, 1, 2]),
+        )
+        .unwrap();
+    let imported_case = |i: usize| {
+        imported["tests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["testId"] == imported["run"]["results"][i]["testId"])
+            .unwrap()
+    };
+    assert_eq!(imported_case(0)["turn"], intent["turn"]);
+    assert_eq!(imported_case(1)["turn"], actual["turn"]);
+    assert!(imported_case(2).get("turn").is_none());
+    assert_eq!(run_story_tests(saved, suite).unwrap()["failed"], 1);
+    let item = imported_case(1);
+    let renamed = other.call("storyTestUpdate", edit(1, item, false)).unwrap();
+    assert_eq!(renamed["turn"], actual["turn"]);
+    let accepted = other
+        .call("storyTestUpdate", edit(1, &renamed, true))
+        .unwrap();
+    assert_eq!(accepted["turn"], intent["turn"]);
+    assert_eq!(
+        other.call("storyTestRun", select(1, &accepted)).unwrap()["results"][0]["passed"],
+        true
+    );
+}
+
+#[test]
+fn a_turn_uses_the_selected_visit_including_entry_and_repeated_scenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = arc_project();
+    p["scenes"][1]["choices"] =
+        json!([{"id":"again","label":"Return","target":"start","condition":"","effect":""}]);
+    let mut saved = db.call("save", json!({"project":p})).unwrap();
+    let mut request = checkpoint(false);
+    request["route"]["path"] = json!(["go", "again", "go"]);
+    request["turn"]["pointId"] = json!("first");
+    request["turn"]["step"] = json!(0);
+    let initial = db.call("storyTestSave", request.clone()).unwrap();
+    request["turn"]["step"] = json!(2);
+    let second = db.call("storyTestSave", request).unwrap();
+    assert_eq!(initial["turn"]["arrival"], 0);
+    assert_eq!(second["turn"]["arrival"], 2);
+    saved["characterArcs"][0]["points"][1]["value"] = json!(-5);
+    db.call("save", json!({"project":saved})).unwrap();
+    let first = db.call("storyTestRun", select(2, &initial)).unwrap();
+    assert_eq!(first["results"][0]["passed"], true);
+    assert_eq!(first["results"][0]["turn"], json!({"arrival":0,"after":-4}));
+    let next = db.call("storyTestRun", select(2, &second)).unwrap();
+    assert_eq!(next["results"][0]["first"]["at"], 2);
+    assert_eq!(
+        next["results"][0]["turn"],
+        json!({"arrival":-5,"after":-4,"sourceStep":1})
+    );
+    assert_eq!(next["results"][0]["steps"], 3);
+}
+
+#[test]
+fn a_checkpoint_requires_the_same_person_point_and_scene_even_on_recapture() {
+    let mut db = Store::open(":memory:").unwrap();
+    let saved = db.call("save", json!({"project":arc_project()})).unwrap();
+    let case = db.call("storyTestSave", checkpoint(false)).unwrap();
+    let suite = export(&mut db, 1, &case);
+    let mut p = saved.clone();
+    p["characterArcs"][0]["points"][1]["value"] = json!(-1);
+    let run = run_story_tests(p.clone(), suite.clone()).unwrap();
+    assert_eq!(run["results"][0]["first"]["code"], "arcAfter");
+    p["scenes"][0]["choices"][0]["effect"] = json!("different");
+    let run = run_story_tests(p, suite.clone()).unwrap();
+    assert_eq!(run["results"][0]["first"]["code"], "flag");
+    assert_eq!(run["results"][0]["turn"]["after"], -1);
+    for (i, (field, value)) in [
+        ("/characterArcs/0/characterId", "b"),
+        ("/characterArcs/0/points/1/id", "replacement"),
+        ("/characterArcs/0/points/1/sceneId", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = saved.clone();
+        *p.pointer_mut(field).unwrap() = json!(value);
+        p["revision"] = json!(i + 1);
+        db.call("save", json!({"project":p})).unwrap();
+        let rev = i as i64 + 2;
+        let report = db.call("storyTestRun", select(rev, &case)).unwrap();
+        assert_eq!(report["results"][0]["first"]["code"], "arcTurn");
+        assert!(report["results"][0].get("turn").is_none());
+        assert!(db.call("storyTestUpdate", edit(rev, &case, true)).is_err());
+        assert_eq!(db.call("storyTestList", head(rev)).unwrap()[0], case);
+    }
+}
+
+#[test]
+fn checkpoints_reject_forged_levels_invalid_visits_and_malformed_suites() {
+    let mut db = Store::open(":memory:").unwrap();
+    let saved = db.call("save", json!({"project":arc_project()})).unwrap();
+    for (field, value) in [
+        ("step", json!(2)),
+        ("step", json!(0)),
+        ("arcId", json!("unknown")),
+        ("pointId", json!("first")),
+        ("arrival", json!(3)),
+        ("after", json!(4)),
+        ("useExpected", Value::Null),
+    ] {
+        let mut req = checkpoint(false);
+        req["turn"][field] = value;
+        assert!(db.call("storyTestSave", req).is_err(), "{field}");
+    }
+    let mut req = checkpoint(true);
+    req["turn"]["step"] = json!(0);
+    req["turn"]["pointId"] = json!("first");
+    assert!(db.call("storyTestSave", req).is_err());
+    let case = db.call("storyTestSave", checkpoint(false)).unwrap();
+    let suite = export(&mut db, 1, &case);
+    for (field, value) in [
+        ("step", json!(2)),
+        ("arrival", json!(-6)),
+        ("after", json!(6)),
+        ("arcId", json!("")),
+        ("pointId", json!("wrong type")),
+        ("characterId", json!("!")),
+    ] {
+        let mut bad = suite.clone();
+        bad["tests"][0]["baseline"]["turn"][field] = value;
+        assert!(run_story_tests(saved.clone(), bad).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn an_inserted_scene_retimes_the_checkpoint_without_accepting_a_changed_arrival() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":arc_project()})).unwrap();
+    let case = db.call("storyTestSave", checkpoint(false)).unwrap();
+    detour(&mut p, 0, "extra", "keep-going");
+    p["characterArcs"][0]["points"].as_array_mut().unwrap().push(json!({"id":"added","sceneId":"extra","title":"A change","motivation":"","action":"","outcome":"","value":3}));
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    let bad = db.call(PREVIEW_LINKS, select(2, &case)).unwrap();
+    assert!(bad[0]["stamp"].is_null());
+    assert_eq!(bad[0]["result"]["first"]["code"], "arcArrival");
+    assert_eq!(bad[0]["result"]["first"]["at"], 2);
+    p["characterArcs"][0]["points"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    db.call("save", json!({"project":p})).unwrap();
+    let req = select(3, &case);
+    let good = db.call(PREVIEW_LINKS, req.clone()).unwrap();
+    let fixed = db.call(APPLY_LINKS, approve(req, &good)).unwrap();
+    assert_eq!(fixed["tests"][0]["turn"]["step"], 2);
+    assert_eq!(fixed["run"]["results"][0]["passed"], true);
+}
+
 #[test]
 fn impact_replays_the_same_recordings_against_the_head_and_the_draft_without_writes() {
     let mut db = Store::open(":memory:").unwrap();

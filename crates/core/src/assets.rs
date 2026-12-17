@@ -190,11 +190,32 @@ impl Store {
             )
             .optional()?
             .ok_or(Error::MissingAsset)?;
-        if data.len() > MAX_FILE || !signature(&mime, &data) || hash_of(&data) != hash {
-            return Err(Error::CorruptMedia);
-        }
+        verify_bytes(hash, &mime, &data)?;
         Ok((mime, data))
     }
+}
+
+fn verify_bytes(hash: &str, mime: &str, data: &[u8]) -> Result<()> {
+    if data.len() > MAX_FILE || !signature(mime, data) || hash_of(data) != hash {
+        return Err(Error::CorruptMedia);
+    }
+    Ok(())
+}
+
+// Only run during backup inspection or one-time enrollment. Read each
+// stored file once, even if hundreds of revisions reference the same hash.
+// A damaged file can still have the expected length and a valid signature.
+pub(super) fn verify_library(db: &Connection) -> Result<()> {
+    let mut files =
+        db.prepare("SELECT hash, mime, CASE WHEN length(data) <= ?1 THEN data END FROM media")?;
+    let mut rows = files.query([MAX_FILE as i64])?;
+    while let Some(row) = rows.next()? {
+        let hash = row.get_ref(0)?.as_str().map_err(|_| Error::CorruptMedia)?;
+        let mime = row.get_ref(1)?.as_str().map_err(|_| Error::CorruptMedia)?;
+        let data = row.get_ref(2)?.as_blob().map_err(|_| Error::CorruptMedia)?;
+        verify_bytes(hash, mime, data)?;
+    }
+    Ok(())
 }
 
 // Check within the revision transaction. SQLite can answer length(BLOB) without

@@ -341,3 +341,92 @@ fn enrollment_includes_media_used_only_by_a_large_historical_snapshot() {
         "not_found"
     );
 }
+
+fn history_with_media(path: &std::path::Path, shared: bool) -> (Store, Value) {
+    let mut store = Store::open(path).unwrap();
+    let file = store.call("putAsset", image()).unwrap();
+    let mut p = attach(project("studio"), file.clone());
+    if shared {
+        p["scenes"][0]["notes"] = json!("Water rising. ".repeat(21_000));
+    }
+    let mut saved = store.call("save", json!({"project":p})).unwrap();
+    saved["assets"] = json!([]);
+    saved["scenes"][0]["notes"] = json!("");
+    store.call("save", json!({"project":saved})).unwrap();
+    (store, json!({"hash":file["hash"]}))
+}
+
+fn damage_byte(db: &Connection) {
+    let mut bytes: Vec<u8> = db
+        .query_row("SELECT data FROM media", [], |r| r.get(0))
+        .unwrap();
+    bytes[24] ^= 1; // Preserve both length and the PNG signature.
+    assert_eq!(db.execute("UPDATE media SET data=?1", [bytes]).unwrap(), 1);
+}
+
+#[test]
+fn damaged_media_cannot_replace_a_good_backup_and_an_older_copy_recovers_the_bytes() {
+    use plotema_core::backup;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("studio.db");
+    let good = dir.path().join("good.plotema-backup");
+    let bad = dir.path().join("bad.plotema-backup");
+    let copy = dir.path().join("copy.db");
+    let (mut db, key) = history_with_media(&path, true);
+    let report = backup::create(&path, &good).unwrap();
+    damage_byte(&Connection::open(&path).unwrap());
+    assert!(matches!(
+        db.call("getAsset", key.clone()),
+        Err(Error::CorruptMedia)
+    ));
+    assert!(matches!(
+        backup::create(&path, &bad),
+        Err(backup::BackupError::Invalid)
+    ));
+    assert!(!bad.exists());
+    backup::restore(&good, &copy, Some(&report.sha256), false).unwrap();
+    assert_eq!(
+        Store::open(copy)
+            .unwrap()
+            .call("getAsset", key.clone())
+            .unwrap(),
+        image()
+    );
+    assert!(matches!(db.call("getAsset", key), Err(Error::CorruptMedia)));
+}
+
+#[test]
+fn missing_historical_media_blocks_backup_and_enrollment_even_for_an_empty_media_table() {
+    for shared in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio.db");
+        let (mut db, _) = history_with_media(&path, shared);
+        let disk = Connection::open(&path).unwrap();
+        disk.execute("DELETE FROM media", []).unwrap();
+        let archive = dir.path().join("incomplete.plotema-backup");
+        assert!(plotema_core::backup::create(&path, &archive).is_err());
+        assert!(!archive.exists());
+        assert!(db.enable_project_access().is_err());
+        assert!(!db.is_managed().unwrap());
+    }
+}
+
+#[test]
+fn damaged_media_aborts_enrollment_without_leaving_partial_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("studio.db");
+    let (mut db, _) = history_with_media(&path, false);
+    let disk = Connection::open(path).unwrap();
+    damage_byte(&disk);
+    assert!(matches!(
+        db.enable_project_access(),
+        Err(Error::CorruptMedia)
+    ));
+    assert!(!db.is_managed().unwrap());
+    assert_eq!(
+        disk.query_row("SELECT COUNT(*) FROM project_media", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}

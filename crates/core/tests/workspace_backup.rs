@@ -431,6 +431,8 @@ fn fresh_digest_does_not_hide_wrong_schema_foreign_keys_or_unusable_heads() {
         "UPDATE projects SET archived=-1",
         "UPDATE revisions SET title='Other'",
         "UPDATE revisions SET document=x'010203'",
+        // An unused upload can still be shared with another project later.
+        "INSERT INTO media VALUES(lower(hex(zeroblob(32))), 'image/jpeg', x'FFD8FFDA')",
         "PRAGMA foreign_keys=OFF; INSERT INTO project_members VALUES('absent','person','editor')",
         "INSERT INTO project_access(project_id,version) VALUES('p',1)",
     ] {

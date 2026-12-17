@@ -282,7 +282,11 @@ fn inspect(image: &Path, created_at: u64, sha256: String) -> Result<Report> {
     {
         return Err(BackupError::Invalid);
     }
-    crate::storage::scenes::verify_history(db).map_err(|_| BackupError::Invalid)?;
+    crate::assets::verify_library(db).map_err(|_| BackupError::Invalid)?;
+    crate::storage::scenes::visit_verified_revisions(db, false, |_, files| {
+        crate::assets::require_files(db, files)
+    })
+    .map_err(|_| BackupError::Invalid)?;
     let mut heads = db.prepare(
         "SELECT p.id, p.revision, p.archived, r.title, r.updated_at, length(r.document),
                 (SELECT max(revision) FROM revisions WHERE id=p.id)

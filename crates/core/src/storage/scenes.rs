@@ -5,6 +5,7 @@
 use crate::{
     Error::Corrupt,
     Result,
+    assets::Asset,
     model::{Character, MAX_BYTES, MAX_SCENES, Scene},
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
@@ -258,22 +259,26 @@ pub(super) fn pack(
     Ok(blob)
 }
 
-// An older revision can be the only remaining reference to a scene.
-// Authenticate it before publishing a backup, even when the head is inline.
-// Cache only verified lengths, scoped to a single project and bounded by
-// a fixed number of keys. Heads receive full validation in backup::inspect.
-pub(crate) fn verify_history(db: &Connection) -> Result<()> {
+// A past revision can be the last reference to a scene or file. Read just
+// the metadata and authenticate each shared scene once per bounded cache.
+// Backup inspection validates heads separately. Enrollment needs every row.
+pub(crate) fn visit_verified_revisions(
+    db: &Connection,
+    include_heads: bool,
+    mut visit: impl FnMut(&str, &[Asset]) -> Result<()>,
+) -> Result<()> {
     #[derive(Deserialize)]
     struct Identity {
         id: String,
         revision: i64,
+        assets: Option<Vec<Asset>>,
     }
     let mut query = db.prepare(
         "SELECT r.id, r.revision, r.document FROM revisions r
-         JOIN projects p ON p.id=r.id WHERE r.revision<>p.revision
+         JOIN projects p ON p.id=r.id WHERE ?1 OR r.revision<>p.revision
          ORDER BY r.id, r.revision",
     )?;
-    let mut rows = query.query([])?;
+    let mut rows = query.query([include_heads])?;
     let mut project = String::new();
     let mut cache = HashMap::new();
     while let Some(row) = rows.next()? {
@@ -295,8 +300,10 @@ pub(crate) fn verify_history(db: &Connection) -> Result<()> {
         if identity.id != id || identity.revision != row.get::<_, i64>(1)? {
             return Err(Corrupt);
         }
-        let Some(manifest) = manifest else { continue };
-        manifest.visit(db, id, &mut cache, |_| Ok(true))?;
+        if let Some(manifest) = manifest {
+            manifest.visit(db, id, &mut cache, |_| Ok(true))?;
+        }
+        visit(id, identity.assets.as_deref().unwrap_or_default())?;
     }
     Ok(())
 }

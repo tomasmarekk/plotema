@@ -1907,11 +1907,13 @@ On desktop, open **File → Workspace backups** or use **Workspace backups** in 
 
 **Before upgrading**, make and check a backup with your current version. Opening an older workspace adds any missing tables for project templates, script collections, character views and assignment history. Use the updated backup tools for the migrated workspace and any backups made from it. Keep the earlier backup if you need to return to the previous version.
 
+If the workspace contains missing or damaged media, a new backup or a first switch to managed project access can fail. Keep the original workspace intact. Verify an earlier backup and restore it to a separate location before comparing projects and retrieving missing material.
+
 ### Make and check a backup
 
 1. Choose **Back up now**. Give the backup a new filename. The default name uses UTC. Existing files are never replaced.
 2. Review the date, size and counts in the confirmation. Save the SHA-256 value separately if you need to identify the original snapshot later. It covers the archive header fields and database image, so a checksum over the entire file will differ.
-3. Use **Check a backup** to verify a file again. Compare the digest against your own record. The check covers the archive, database integrity and current project heads. It cannot prove who made the backup. Rehearse a restore and check important older revisions and recordings too.
+3. Use **Check a backup** to verify a file again. Compare the digest against your own record. Plotema checks the archive, database integrity, current project heads and file references in earlier revisions. It checks each stored media file against its format signature and SHA-256 digest. These checks cannot establish who made the backup or confirm that a recording plays correctly. Rehearse a restore and check important older revisions and recordings too.
 
 ### Schedule automatic copies
 

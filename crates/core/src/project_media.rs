@@ -2,13 +2,12 @@
 //! The caller holds the transaction across authorization and the corresponding
 //! file read, upload or revision write.
 use crate::{
-    Account, Error, Result, Role, access,
+    Account, Result, Role, access,
     assets::{self, Asset},
     model::Project,
     storage::scenes,
 };
 use rusqlite::{Connection, params};
-use serde::Deserialize;
 
 pub(super) fn init(db: &Connection) -> Result<()> {
     db.execute_batch(
@@ -26,35 +25,13 @@ pub(super) fn init(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-// Use a narrow projection during the one-time migration. Older revisions can
-// contain large scripts, so keep only one decompressed document at a time.
-#[derive(Deserialize)]
-struct LegacyMedia {
-    id: String,
-    revision: i64,
-    assets: Option<Vec<Asset>>,
-}
-
 pub(super) fn enable(db: &Connection) -> Result<()> {
-    if !db.prepare("SELECT 1 FROM media LIMIT 1")?.exists([])? {
-        return Ok(());
-    }
-    let mut query = db.prepare("SELECT id, revision, document FROM revisions")?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
-        let compressed = row.get_ref(2)?.as_blob().map_err(|_| Error::Corrupt)?;
-        let id = row.get_ref(0)?.as_str().map_err(|_| Error::Corrupt)?;
-        let document = scenes::unpack(db, id, compressed)?;
-        let revision: LegacyMedia =
-            serde_json::from_slice(&document.data).map_err(|_| Error::Corrupt)?;
-        if revision.id != id || revision.revision != row.get::<_, i64>(1)? {
-            return Err(Error::Corrupt);
-        }
-        let files = revision.assets.as_deref().unwrap_or_default();
+    assets::verify_library(db)?;
+    // Even an empty media table can mean the last referenced file was lost.
+    scenes::visit_verified_revisions(db, true, |id, files| {
         assets::require_files(db, files)?;
-        index(db, &revision.id, files)?;
-    }
-    Ok(())
+        index(db, id, files)
+    })
 }
 
 // Every historical revision is recoverable. Removing a reference from the

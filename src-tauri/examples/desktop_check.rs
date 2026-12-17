@@ -266,6 +266,47 @@ fn write_scene(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn copy_script(window: &WebviewWindow) {
+    click(
+        window,
+        ".library-item button[aria-label='Duplicate · The coast']",
+    );
+    wait(window, "Boolean(document.querySelector('.sf-size'))");
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const name = document.querySelector(".sf-dialog input[type=text]")
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(name, "Second watch")
+        name.dispatchEvent(new Event("input", {bubbles:true}))
+        return true
+    })()"#
+    ));
+    click(window, ".dialog-form:has(.sf-dialog) button[type=submit]");
+    wait(
+        window,
+        "document.querySelector('.pg-head strong')?.textContent === 'Second watch'",
+    );
+    wait(
+        window,
+        "document.querySelector('.read-chapter')?.textContent.includes('Watch 0, signal 0.') === true",
+    );
+    click(window, ".pg-head button[aria-label=Projects]");
+    wait(
+        window,
+        "document.querySelectorAll('.library-item').length === 2",
+    );
+    click(
+        window,
+        ".library-item:has([aria-label='Duplicate · The coast']) button[aria-label=Archive]",
+    );
+    click(window, ".dialog-form button[type=submit]");
+    wait(
+        window,
+        "document.querySelectorAll('.library-item').length === 1 && Boolean(document.querySelector('.library-item [aria-label=\"Duplicate · Second watch\"]'))",
+    );
+    window.close().unwrap();
+}
+
 fn write_character(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".pg-head .pg-cast");
@@ -473,6 +514,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
         recover_scene(&window, stage);
         return;
     }
+    if stage == "copy-script" {
+        copy_script(&window);
+        return;
+    }
     if stage == "character" {
         write_character(&window);
         return;
@@ -624,6 +669,7 @@ fn child(stage: String) {
             | "writing"
             | "choice"
             | "character"
+            | "copy-script"
             | "scene-interrupt"
             | "scene-keep"
             | "scene-resume"
@@ -687,6 +733,7 @@ fn main() {
     check_workspace(true, &["writing"]);
     check_workspace(true, &["choice"]);
     check_workspace(true, &["character"]);
+    check_workspace(true, &["copy-script"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
     check_workspace(true, &["scene-interrupt", "scene-moved"]);
@@ -705,7 +752,12 @@ fn check_workspace(large: bool, stages: &[&str]) {
             dir.path(),
             matches!(
                 stages,
-                ["paged"] | ["writing"] | ["choice"] | ["character"] | ["scene-interrupt", ..]
+                ["paged"]
+                    | ["writing"]
+                    | ["choice"]
+                    | ["character"]
+                    | ["copy-script"]
+                    | ["scene-interrupt", ..]
             ),
         )
     });
@@ -806,6 +858,29 @@ fn check_workspace(large: bool, stages: &[&str]) {
             assert_eq!(head["revision"], revision);
             assert_eq!(head["scene"], expected);
             println!("Passed {stage}, verified paged revision {revision}");
+            continue;
+        }
+        if stage == "copy-script" {
+            let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
+            let archived = db.call("list", json!({"archived":true})).unwrap();
+            let list = db.call("list", json!({})).unwrap();
+            assert_eq!(archived.as_array().unwrap().len(), 1);
+            assert_eq!(archived[0]["id"], "coast");
+            assert_eq!(archived[0]["revision"], 2);
+            assert_eq!(list.as_array().unwrap().len(), 1);
+            assert_eq!(list[0]["title"], "Second watch");
+            let id = list[0]["id"].as_str().unwrap();
+            assert_ne!(id, "coast");
+            let mut bytes = Vec::new();
+            assert_eq!(db.export_paged(id, Some(1), &mut bytes).unwrap(), 96);
+            let rows: Vec<Value> = std::str::from_utf8(&bytes)
+                .unwrap()
+                .lines()
+                .skip(1)
+                .map(|s| serde_json::from_str(s).unwrap())
+                .collect();
+            assert_eq!(Value::Array(rows), original.as_ref().unwrap()["scenes"]);
+            println!("Passed copy-script, verified all 96 scenes and the archived original");
             continue;
         }
         if matches!(stage, "paged" | "writing" | "choice" | "character") {

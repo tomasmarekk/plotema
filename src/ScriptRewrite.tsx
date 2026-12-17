@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react"
-import { Button, Checkbox, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
+import { Button, Checkbox, Kbd, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
 import { Check, Save } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Scene } from "./model"
+import { keys } from "./shortcuts"
 
 type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
 export type SavedParagraph = { id: string; revision: number; updatedAt: number; scene: Scene }
+
+// React Aria filters aria-keyshortcuts from Button props. Expose the
+// shortcuts on the actual button without changing its accessible name.
+function saveShortcuts(button: HTMLButtonElement | null) {
+  button?.setAttribute("aria-keyshortcuts", "Control+S Meta+S Control+Enter Meta+Enter")
+}
 
 export function ScriptRewrite({
   id,
@@ -104,6 +111,7 @@ export function ScriptRewrite({
   }
   return (
     <Modal.Backdrop
+      className="pg-rewrite-layer"
       isOpen
       isDismissable={false}
       isKeyboardDismissDisabled={busy}
@@ -143,11 +151,10 @@ export function ScriptRewrite({
                 )}
               </section>
             )}
-            <TextField fullWidth isReadOnly={busy || confirm} value={text} onChange={set}>
+            <TextField autoFocus fullWidth isReadOnly={busy || confirm} value={text} onChange={set}>
               <Label>{t("bdScript")}</Label>
               <TextArea
                 rows={5}
-                autoFocus
                 onKeyDown={(event) => {
                   if (
                     !confirm &&
@@ -191,7 +198,7 @@ export function ScriptRewrite({
                 <Button variant="ghost" isDisabled={busy} onPress={close}>
                   {t("cancel")}
                 </Button>
-                <Button onPress={() => void submit()} isDisabled={disabled}>
+                <Button ref={saveShortcuts} onPress={() => void submit()} isDisabled={disabled}>
                   {busy ? (
                     <Spinner size="sm" />
                   ) : latest && line.text === text ? (
@@ -200,6 +207,9 @@ export function ScriptRewrite({
                     <Save size={15} />
                   )}
                   {t(latest && line.text === text ? "latest" : "accessSave")}
+                  <Kbd variant="light" aria-hidden="true">
+                    {keys.save}
+                  </Kbd>
                 </Button>
               </>
             )}

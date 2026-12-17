@@ -307,6 +307,20 @@
 .pg-scroll .read-page {
   padding-inline-end: max(44px, min(4vw, 52px));
 }
+/* Paragraph correction is a repeated typing action. Place the input at its
+   final size and position before the first keystroke. */
+.pg-rewrite-layer.modal__backdrop[data-entering],
+.pg-rewrite-layer .modal__container[data-entering] {
+  animation: none;
+}
+.pg-rewrite .button .kbd {
+  height: auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font-size: 11px;
+}
 .pg-rewrite.modal__dialog {
   width: min(560px, 100%);
   background: var(--panel);

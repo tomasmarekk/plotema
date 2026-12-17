@@ -712,10 +712,16 @@ fn script_labels(
             }
         }
     }
+    // Use the scene at the recorded visit even if the author has since
+    // moved the point. Submitting a search must not require the whole script.
+    let checked: HashSet<_> = tests
+        .iter()
+        .flat_map(|test| test.baseline.checked_scene_ids())
+        .collect();
     let titles: BTreeMap<_, _> = project
         .scenes
         .iter()
-        .filter(|s| ids.contains(s.id.as_str()))
+        .filter(|s| ids.contains(s.id.as_str()) || checked.contains(s.id.as_str()))
         .map(|s| (&s.id, &s.title))
         .collect();
     let prompts: BTreeMap<_, _> = project

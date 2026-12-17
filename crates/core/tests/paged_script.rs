@@ -2439,6 +2439,8 @@ fn capture_preview_checks_the_path_and_shares_only_the_visited_turns() {
         );
         let head = json!({"id":"harbor","revision":1});
         assert_eq!(db.call("storyTestList", head).unwrap(), json!([]));
+        // The checked scene is neither the start nor the end.
+        route["route"]["path"] = json!(["c", "back", "c", "back"]);
         route["turns"] = json!([
             {"step":3,"arcId":"trust","pointId":"confide","useExpected":false},
             {"step":1,"arcId":"trust","pointId":"confide","useExpected":true}
@@ -2449,6 +2451,17 @@ fn capture_preview_checks_the_path_and_shares_only_the_visited_turns() {
         assert_eq!(saved["turns"][0]["arrival"], 0);
         assert_eq!(saved["turns"][1]["arrival"], 3);
     }
+    let saved = paged
+        .call("storyTestList", json!({"id":"harbor","revision":1}))
+        .unwrap();
+    let report = paged
+        .call(
+            "storyTestRun",
+            json!({"id":"harbor","revision":1,
+        "tests":[{"testId":saved[0]["testId"],"version":1}]}),
+        )
+        .unwrap();
+    assert_eq!(report["script"]["titles"]["inn"], "The inn");
     assert_eq!(export(&paged), rows);
 }
 

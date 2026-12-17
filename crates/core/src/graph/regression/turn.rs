@@ -121,6 +121,13 @@ impl Baseline {
         self.turn.as_ref().map_or(&self.turns, std::slice::from_ref)
     }
 
+    pub(crate) fn checked_scene_ids(&self) -> impl Iterator<Item = &str> {
+        self.checks()
+            .iter()
+            .filter_map(|check| self.frames.get(check.step))
+            .map(|frame| frame.scene_id.as_str())
+    }
+
     pub(crate) fn check_turns(
         &mut self,
         project: &Project,

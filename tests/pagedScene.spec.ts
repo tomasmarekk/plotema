@@ -778,3 +778,39 @@ test("stop after one queue retry and never repeat a paragraph save on an ambiguo
   await expect(line).toHaveValue("Hold your fire.")
   expect((await read(page, 2)).scene.blocks[1].text).toBe("Hold your fire.")
 })
+
+test("fit long translated tabs and keep the search icon out of the input at narrow widths", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await page.evaluate(() =>
+    localStorage.setItem("preferences", JSON.stringify({ language: "fr", theme: "light" })),
+  )
+  await page.setViewportSize({ width: 960, height: 640 })
+  await page.reload()
+  await button(page, "Salt Line").click()
+  const tab = page.getByRole("tab", { name: "Commentaires" })
+  await tab.click()
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [960, 320]) {
+    if (width === 320) {
+      await page.setViewportSize({ width, height: 680 })
+      await page.locator(".pg-toggle").click()
+    }
+    await expect(tab).toBeVisible()
+    const box = await page.locator(".pg-body aside").evaluate((el) => {
+      const icon = el.querySelector(".search-field__group svg")!.getBoundingClientRect()
+      const input = el.querySelector(".search-field__group input")!.getBoundingClientRect()
+      const tabs = [...el.querySelectorAll('[role="tab"],[role="tablist"]')]
+      return {
+        width: icon.width,
+        gap: input.left - icon.right,
+        clipped: tabs.filter((t) => t.scrollWidth > t.clientWidth + 1).length,
+      }
+    })
+    expect(box.width).toBeGreaterThanOrEqual(12)
+    expect(box.gap).toBeGreaterThanOrEqual(-1)
+    expect(box.clipped).toBe(0)
+  }
+})

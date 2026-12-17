@@ -108,7 +108,7 @@ export function ScriptThreads({
       >
         <SearchField.Group>
           <SearchField.SearchIcon />
-          <SearchField.Input maxLength={160} placeholder={t("noteSearch")} />
+          <SearchField.Input maxLength={160} title={t("noteSearch")} placeholder={t("noteSearch")} />
           <SearchField.ClearButton aria-label={t("clear")} />
         </SearchField.Group>
       </SearchField>

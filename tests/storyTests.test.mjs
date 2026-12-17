@@ -9,7 +9,10 @@ import {
   differenceText,
   reasons,
   playableSteps,
+  routeArrivals,
+  routePoints,
   routeTo,
+  turnName,
   testFilter,
   testIndex,
   versionOf,
@@ -19,6 +22,50 @@ import { projectSelection, proposedRoute, targetsByVisit, testNames, routeScenes
 
 const project = example()
 const index = testIndex(project)
+test("route points share repeated visits, include speaking and silent turns and apply a zero exit", () => {
+  const p = example()
+  const arc = p.characterArcs[0]
+  const second = p.characterArcs[1]
+  const trail = ["watch", "answer", "stairs", "watch", "log", "stairs"]
+  const rows = routePoints(p, trail)
+  const found = rows.filter((item) => item.point.sceneId === "stairs")
+  assert.equal(found.length, 3)
+  assert.deepEqual(found[0].visits, [2, 5])
+  assert.equal(found[0].visits, found[1].visits)
+  assert.equal(found[0].visits, found[2].visits)
+  assert.equal(rows[0].arc, arc)
+  assert.equal(rows[1].arc, second)
+  assert.ok(rows.every((v) => v.point.sceneId && trail.includes(v.point.sceneId)))
+  assert.deepEqual(routeArrivals(arc, trail), [-2, 1, 4, 2, 1, -4])
+  arc.points.find((v) => v.sceneId === "log").value = 0
+  assert.equal(routeArrivals(arc, trail)[5], 0)
+})
+
+test("turn labels resolve IDs within their arc and never borrow another owner's words", () => {
+  const turn = { characterId: "mara", arcId: "faith", pointId: "key", arrival: 4, after: 2, step: 2 }
+  const d = { turn, key: "faith", code: "arcArrival", expected: "4", actual: "-4" }
+  assert.deepEqual(
+    differenceText(d, index, (k) => k),
+    {
+      subject: "Mara Vale · Trust in the caller · Ida has heard him too",
+      expected: "+4",
+      actual: "-4",
+    },
+  )
+  assert.equal(turnName({ ...turn, characterId: "missing" }, index), "missing · faith · key")
+  const missing = differenceText(
+    { ...d, code: "arcTurn", expected: "key", actual: "missing" },
+    index,
+    (k) => k,
+  )
+  assert.equal(missing.expected, "key")
+  assert.equal(missing.actual, "removed")
+  const changed = { ...full, turn }
+  assert.deepEqual(testFilter([changed, other], new Map(), "all", "Ida has heard him", index), [changed])
+  const failed = { status: "playing", passed: false, steps: 2 }
+  assert.equal(canAccept(changed, failed), false)
+  assert.equal(canAccept(changed, { ...failed, turn: { arrival: 0, after: 2 } }), true)
+})
 test("the test path names prior prompts and uses the interface fallback for an unlabeled choice", () => {
   const story = example()
   const [first, second] = story.scenes[0].choices

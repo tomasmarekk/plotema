@@ -69,6 +69,122 @@ async function capture(page: Page, name: string) {
   await button(dialog, "View test").click()
   await expect(page.locator(".qt-heading h2")).toHaveText(name)
 }
+
+async function reviewTest(page: Page, name: string) {
+  await tab(page, "Characters").click()
+  await button(page, "Character arcs").click()
+  await button(page, "Review all arcs").click()
+  await button(page.locator(".arc-check-right"), "Save as test").click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.locator(".capture-turn")).toContainText("Ida has heard him too")
+  await dialog.getByRole("textbox", { name: "Test name" }).fill(name)
+  return dialog
+}
+
+test("an arc review can save a failing plan and open the earlier visit behind the difference", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page, example())
+  const dialog = await reviewTest(page, "Trust after the logbook")
+  await expect(dialog.getByRole("radio", { name: /Use the planned arrival/ })).toBeChecked()
+  await expect(dialog).toContainText("This path will fail")
+  await shot(page, "plan")
+  await button(dialog, "Save test").click()
+  await button(dialog, "View test").click()
+  await button(page, "Run test").click()
+  await expect(page.locator(".qt-outcome")).toContainText("Arrival level differs")
+  await expect(page.locator(".qt-levels b")).toHaveText(["+4", "+2", "-4", "+2"])
+  await shot(page, "levels")
+  const [test] = await cases(page, p)
+  expect(test.route.start).toBe("")
+  expect(test.scenes).toEqual(["watch", "log", "stairs"])
+  expect(test.turn).toEqual({
+    arcId: "faith",
+    pointId: "key",
+    characterId: "mara",
+    step: 2,
+    arrival: 4,
+    after: 2,
+  })
+  await button(page, "Last change · Step 1 · The Logbook").click()
+  await expect(page.locator(".flow-index")).toHaveText("2 / 3")
+  await expect(page.locator(".cast-context")).toContainText("+1 → -4")
+  p.characterArcs![0].points.find((pt) => pt.id === "warning")!.value = 4
+  const fixed = await invoke(page, "save", { project: p })
+  await open(page, fixed)
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-outcome")).toContainText("Passed")
+  await expect(page.locator(".qt-levels b")).toHaveText(["+4", "+2", "+4", "+2"])
+  expect(await cases(page, fixed)).toEqual([test])
+})
+
+test("keeping a path's actual arrival tracks its exit through an explicit recapture and a removed point", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await enter(page, example())
+  const dialog = await reviewTest(page, "Archive branch")
+  await dialog.getByText(/Keep this path’s arrival/).click()
+  await expect(dialog).not.toContainText("This path will fail")
+  await button(dialog, "Save test").click()
+  await button(dialog, "View test").click()
+  await button(page, "Run test").click()
+  await expect(page.locator(".qt-outcome")).toContainText("Passed")
+  p.characterArcs![0].points.find((pt) => pt.id === "key")!.value = -3
+  const next = await invoke(page, "save", { project: p })
+  await open(page, next)
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-outcome")).toContainText("Level after the scene differs")
+  await button(page, "Accept new result").click()
+  await expect(dialog.locator(".qt-replace")).toContainText("+2 → -3")
+  await button(dialog, "Accept new result").click()
+  await expect(page.locator(".qt-baseline")).toContainText("Revision 2")
+  await button(page, "Run test").click()
+  await expect(page.locator(".qt-outcome")).toContainText("Passed")
+  const [saved] = await cases(page, next)
+  expect(saved.turn).toMatchObject({ step: 2, arrival: -4, after: -3 })
+  next.characterArcs![0].points = next.characterArcs![0].points.filter((pt) => pt.id !== "key")
+  const cut = await invoke(page, "save", { project: next })
+  await open(page, cut)
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-outcome")).toContainText("Turning point missing")
+  await expect(button(page, "Accept new result")).toHaveCount(0)
+})
+
+test("a player can check a middle visit on a loop without trimming the rest of the route", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = example()
+  p.scenes[1].choices[0].target = "watch"
+  p.scenes[1].choices[0].label = "Call again"
+  const saved = await enter(page, p)
+  await button(page, "Play").click()
+  for (const label of ["Answer the call", "Call again", "Check the logbook"])
+    await button(page.locator(".player"), label).click()
+  await button(page, "Save as test").click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("textbox", { name: "Test name" }).fill("Second watch")
+  await page.setViewportSize({ width: 390, height: 780 })
+  await button(dialog, "Check a turning point").click()
+  await dialog.locator(".search-field__input").fill("A familiar voice")
+  await dialog.getByRole("button", { name: /Trust in the caller · A familiar voice/ }).click()
+  await expect(button(dialog, "Visit 1 · -2 → +1")).toBeVisible()
+  await button(dialog, "Visit 3 · +4 → +1").click()
+  await expect(dialog.locator(".capture-turn")).toContainText("Visit 3")
+  await button(dialog, "Save test").click()
+  await button(dialog, "View test").click()
+  await button(page, "Run test").click()
+  await expect(page.locator(".qt-outcome")).toContainText("Passed")
+  await expect(page.locator(".qt-levels b")).toHaveText(["+4", "+1", "+4", "+1"])
+  const [item] = await cases(page, saved)
+  expect(item.scenes).toEqual(["watch", "answer", "watch", "log"])
+  expect(item.turn).toMatchObject({ step: 2, arrival: 4, after: 1 })
+})
 test("capture a run, replay its choices and generate an untested branch from coverage", async ({
   page,
   signIn,

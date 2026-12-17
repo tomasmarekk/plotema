@@ -1,5 +1,6 @@
 import type { Key, Translate } from "./i18n"
-import type { Choice, Project, Scene } from "./model"
+import type { ArcPoint, CharacterArc, Choice, Project, Scene } from "./model"
+import { level } from "./characterArc.ts"
 import { choiceNames, validValue, valueLabel, variableIndex } from "./stateModel.ts"
 
 export type TestRoute = {
@@ -10,6 +11,53 @@ export type TestRoute = {
 }
 export type TestPlay = { name: string; route: TestRoute; stageId?: string }
 type Outcome = "playing" | "blocked" | "ending"
+export type TurnCheck = {
+  characterId: string
+  arcId: string
+  pointId: string
+  step: number
+  arrival: number
+  after: number
+}
+export type TurnReading = Pick<TurnCheck, "arrival" | "after"> & {
+  sourceStep?: number
+}
+export type VisitTarget = Pick<TurnCheck, "arcId" | "pointId" | "step">
+export type RoutePoint = {
+  arc: CharacterArc
+  point: ArcPoint
+  visits: number[]
+}
+
+// A single scene may contain thousands of points and be visited thousands
+// of times. Share its step indices instead of expanding every combination.
+export function routePoints(project: Project, trail: string[]) {
+  const scenes = new Map<string, number[]>()
+  trail.forEach((id, step) => {
+    const visits = scenes.get(id)
+    if (visits) visits.push(step)
+    else scenes.set(id, [step])
+  })
+  const points: RoutePoint[] = []
+  for (const arc of project.characterArcs ?? []) {
+    for (const point of arc.points) {
+      const visits = point.sceneId && scenes.get(point.sceneId)
+      if (visits) points.push({ arc, point, visits })
+    }
+  }
+  return points.sort((a, b) => b.visits.at(-1)! - a.visits.at(-1)!)
+}
+
+export function routeArrivals(arc: CharacterArc, trail: string[]) {
+  const values = new Map(arc.points.map((p) => [p.sceneId, p.value]))
+  let score = arc.initial
+  return trail.map((scene) => {
+    const before = score
+    score = values.get(scene) ?? score
+    return before
+  })
+}
+
 export type StoryTest = {
   testId: string
   name: string
@@ -21,6 +69,7 @@ export type StoryTest = {
   route: TestRoute
   scenes: string[]
   status: Outcome
+  turn?: TurnCheck
 }
 export const reasons = {
   start: "qaStart",
@@ -35,6 +84,9 @@ export const reasons = {
   status: "qaStatus",
   journal: "objChanged",
   journalOrder: "objOrderChange",
+  arcArrival: "qtArrivalChanged",
+  arcAfter: "qtAfterChanged",
+  arcTurn: "qtTurnMissing",
 } as const satisfies Record<string, Key>
 export type Difference = {
   at: number
@@ -43,6 +95,7 @@ export type Difference = {
   expected: string
   actual: string
   objectiveId?: string
+  turn?: TurnCheck
 }
 export type RunResult = {
   testId: string
@@ -51,6 +104,7 @@ export type RunResult = {
   sceneId: string
   status: Outcome | "invalid"
   first?: Difference
+  turn?: TurnReading
 }
 export type Coverage = {
   scenes: string[]
@@ -101,15 +155,32 @@ export function testIndex(project: Project, fallback = "Continue") {
     variables: variableIndex(project.variables),
     objectives,
     stages,
+    cast: new Map(project.characters?.map((c) => [c.id, c.name])),
+    arcs: new Map(project.characterArcs?.map((a) => [a.id, a])),
   }
 }
 
 export type TestIndex = ReturnType<typeof testIndex>
 
+export function turnName(turn: TurnCheck, index: TestIndex) {
+  const arc = index.arcs.get(turn.arcId)
+  const owner = index.cast.get(turn.characterId) || turn.characterId
+  const matched = arc?.characterId === turn.characterId ? arc : undefined
+  const point = matched?.points.find((p) => p.id === turn.pointId)
+  return [owner, matched?.title || turn.arcId, point?.title || turn.pointId].join(" · ")
+}
+
 // Resolve IDs in the current revision. A renamed or removed record must
 // never pick up the label of an unrelated row at the same position.
 export function differenceText(d: Difference, index: TestIndex, t: Translate) {
   const { key, code } = d
+  if (d.turn) {
+    return {
+      subject: turnName(d.turn, index),
+      expected: code === "arcTurn" ? d.turn.pointId : level(Number(d.expected)),
+      actual: code === "arcTurn" ? t("removed") : level(Number(d.actual)),
+    }
+  }
   if (code === "journal" || code === "journalOrder") {
     const stage = index.stages.get(key)
     const goal = d.objectiveId ?? stage?.objectiveId
@@ -181,7 +252,12 @@ export function playableSteps(test: StoryTest, result?: RunResult) {
   return result?.steps ?? test.route.path.length
 }
 export function canAccept(test: StoryTest, result?: RunResult) {
-  return !!result && !result.passed && playableSteps(test, result) === test.route.path.length
+  return (
+    !!result &&
+    !result.passed &&
+    playableSteps(test, result) === test.route.path.length &&
+    (!test.turn || !!result.turn)
+  )
 }
 export function testFilter(
   items: StoryTest[],
@@ -198,6 +274,10 @@ export function testFilter(
     return (
       !term ||
       [test.name, test.notes, test.author, test.testId].some(match) ||
+      (test.turn &&
+        [test.turn.characterId, test.turn.arcId, test.turn.pointId, turnName(test.turn, index)].some(
+          match,
+        )) ||
       test.scenes.some((id) => match(id) || match(index.scenes.get(id)?.scene.title ?? "")) ||
       test.route.path.some((id) => match(id) || match(index.choices.get(id)?.choice.label ?? ""))
     )

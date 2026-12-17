@@ -208,6 +208,72 @@
 .capture-step span small {
   display: block;
 }
+.capture-turn {
+  background: var(--panel);
+  border: var(--edge);
+  border-radius: 9px;
+  padding: 11px 13px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.capture-turn .row > strong {
+  flex: 1;
+  min-width: 0;
+}
+.capture-turn .turn-warn {
+  color: color-mix(in srgb, var(--warning) 68%, var(--foreground));
+}
+.capture-turn .radio-group {
+  gap: 7px;
+  margin-block: 3px;
+}
+.capture-turn .radio .label {
+  font-size: 12.5px;
+}
+.capture-turn .turn-pair {
+  white-space: nowrap;
+}
+.capture-turn .search-field,
+.capture-turn .search-field__input {
+  min-width: 0;
+  width: 100%;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+.capture-turn .search-field__group {
+  height: 32px;
+  border-radius: 7px;
+}
+.turn-pick > .button {
+  display: flex;
+  gap: 7px;
+  border-radius: 7px;
+  min-width: 0;
+  text-align: start;
+  padding-block: 6px;
+  justify-content: space-between;
+}
+.turn-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  line-height: 1.38;
+}
+.turn-choice small {
+  font-size: 11px;
+}
+.turn-pick > .button > small {
+  flex-shrink: 0;
+}
+.turn-pick .play-pages {
+  flex-direction: row;
+  gap: 8px;
+  justify-content: space-between;
+}
+.turn-pick .pagination__summary {
+  width: auto;
+}
 .capture-share {
   display: flex;
   align-items: center;

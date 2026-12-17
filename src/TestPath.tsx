@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleDashed,
   CirclePlay,
+  ChartSpline,
   Flag,
   FlaskConical,
   FilePenLine,
@@ -20,6 +21,7 @@ import {
   TriangleAlert,
 } from "lucide-react"
 import { useT } from "./i18n"
+import { level } from "./characterArc"
 import { sceneLabel, type Choice } from "./model"
 import { choiceLabels, validValue, valueLabel } from "./stateModel"
 import { Windowed } from "./Windowed"
@@ -31,6 +33,7 @@ import {
   outcomes,
   playableSteps,
   reasons,
+  turnName,
   type RunResult,
   type StoryTest,
   type TestIndex,
@@ -43,7 +46,7 @@ type Props = {
   busy: boolean
   check: () => void
   replay: (step: number) => void
-  write: () => void
+  write: (step?: number, person?: string) => void
   go: (scene: string) => void
   edit: (scene: string, choice: Choice) => void
   ask: (task: "qaEdit" | "qaUpdate" | "qaDelete") => void
@@ -77,6 +80,20 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
     }),
   ]
   const hint = d ? Math.min(d.at, Math.max(0, count)) : 0
+  const turn = test.turn
+  const source = result?.passed || d?.turn ? result?.turn?.sourceStep : undefined
+  const turnLink = (at: number, label: string) => {
+    const scene = index.scenes.get(test.scenes[at])?.scene
+    if (!scene || !turn || !index.cast.has(turn.characterId)) return null
+    return (
+      <Button variant="ghost" size="sm" isDisabled={busy} onPress={() => write(at, turn.characterId)}>
+        <FilePenLine />
+        <span className="ellipsis">
+          {label} · {t("qaStep")} {at} · {scene.title}
+        </span>
+      </Button>
+    )
+  }
   return (
     <>
       <header className="qt-line qt-heading">
@@ -102,7 +119,7 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
           <Icon
             label={t("rpEdit")}
             disabled={busy || !test.scenes.some((id) => index.scenes.has(id))}
-            run={write}
+            run={() => write()}
           >
             <FilePenLine />
           </Icon>
@@ -176,6 +193,37 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
             </Windowed>
           </section>
         )}
+        {turn && (
+          <section className="qt-turn" aria-label={t("qtCheck")}>
+            <div className="qt-line">
+              <ChartSpline />
+              <h3>{turnName(turn, index)}</h3>
+            </div>
+            <div className="qt-levels">
+              <span />
+              <small>{t("caArrival")}</small>
+              <small>{t("caAfter")}</small>
+              <small>{t("qaExpected")}</small>
+              <b>{level(turn.arrival)}</b>
+              <b>{level(turn.after)}</b>
+              {result?.turn && (
+                <>
+                  <small>{t("qaActual")}</small>
+                  <b className={turn.arrival !== result.turn.arrival ? "qt-bad" : ""}>
+                    {level(result.turn.arrival)}
+                  </b>
+                  <b className={turn.after !== result.turn.after ? "qt-bad" : ""}>
+                    {level(result.turn.after)}
+                  </b>
+                </>
+              )}
+            </div>
+            <div className="qt-line">
+              {turnLink(turn.step, t("relTurn"))}
+              {source !== undefined && turnLink(source, t("caVia"))}
+            </div>
+          </section>
+        )}
         <div
           className="qt-outcome"
           role="status"
@@ -210,23 +258,25 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
                 </div>
                 <div className="qt-line qt-why">
                   <strong>{t(reasons[d.code])}</strong>
-                  {diff.subject && <bdi title={d.key}>{diff.subject}</bdi>}
+                  {diff.subject && !d.turn && <bdi title={d.key}>{diff.subject}</bdi>}
                   {target && (
                     <Icon label={t("editChoice")} run={() => edit(target.scene.id, target.choice)}>
                       <Pencil />
                     </Icon>
                   )}
                 </div>
-                <div className="qt-values">
-                  <div>
-                    <small>{t("qaExpected")}</small>
-                    <bdi>{diff.expected}</bdi>
+                {!d.turn && (
+                  <div className="qt-values">
+                    <div>
+                      <small>{t("qaExpected")}</small>
+                      <bdi>{diff.expected}</bdi>
+                    </div>
+                    <div>
+                      <small>{t("qaActual")}</small>
+                      <bdi>{diff.actual}</bdi>
+                    </div>
                   </div>
-                  <div>
-                    <small>{t("qaActual")}</small>
-                    <bdi>{diff.actual}</bdi>
-                  </div>
-                </div>
+                )}
                 {(partial || result.status === "invalid") && (
                   <div className="qt-line">
                     <TriangleAlert />
@@ -262,7 +312,7 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
             label={t("qaTrace")}
             items={test.scenes}
             size={32}
-            initialIndex={d?.at ?? 0}
+            initialIndex={d?.at ?? turn?.step ?? 0}
           >
             {(id, i) => {
               const scene = index.scenes.get(id)

@@ -107,6 +107,7 @@ interface Props {
   undo: () => void
   panel?: string
   initialArc?: string
+  viewTest: (id: string) => void
   showStory: (id: string) => void
   initialNetwork?: { peer: string; edit: RelationshipEdit }
   sceneId: string

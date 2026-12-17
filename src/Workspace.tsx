@@ -2154,6 +2154,13 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                       <Cast
                         session={castSheet}
                         initialArc={arcSeed}
+                        viewTest={(id) => {
+                          focusTest(({ serial }) => ({
+                            id,
+                            serial: serial + 1,
+                          }))
+                          switchPage("storyTests")
+                        }}
                         writeArc={(path, person, visit) => editPath(path, visit, person)}
                         collections={(character) => afterSave({ kind: "collections", seed: { character } })}
                         showStory={showStory}

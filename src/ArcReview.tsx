@@ -10,6 +10,7 @@ import {
   FilePenLine,
   GitBranch,
   ListFilter,
+  ListChecks,
   Pencil,
   Play,
   RefreshCw,
@@ -19,6 +20,8 @@ import { call, download } from "./api"
 import { failure, useT } from "./i18n"
 import { type CharacterArc, type Project } from "./model"
 import { type ScriptPath } from "./scriptPathModel"
+import type { Frame } from "./PlayState"
+import { CaptureTest, type Capture } from "./CaptureTest"
 import { arcSequence, deleteArc, level, sceneName, updateArc } from "./characterArc"
 import {
   type ReviewReport,
@@ -36,6 +39,9 @@ import "./arc-review.css"
 
 interface Props {
   project: Project
+  flush: () => Promise<Project>
+  viewTest: (id: string) => void
+  savedTest: () => void
   change: (p: Project) => void
   close: () => void
   write: (path: ScriptPath, person: string, visit: number) => void
@@ -44,7 +50,17 @@ interface Props {
 }
 type Selection = { key: string; score?: number }
 type Filter = "all" | ReviewRow["status"]
-export function ArcReview({ project, change, close, write, launch, follow }: Props) {
+export function ArcReview({
+  project,
+  flush,
+  viewTest,
+  savedTest,
+  change,
+  close,
+  write,
+  launch,
+  follow,
+}: Props) {
   const t = useT()
   const [scope, focus] = useState<string>()
   const arcId = project.characterArcs?.find((a) => a.id === scope)?.id
@@ -71,6 +87,42 @@ export function ArcReview({ project, change, close, write, launch, follow }: Pro
   const [filter, show] = useState<Filter>("all")
   const [selected, pick] = useState<Selection>()
   const [draft, edit] = useState<ArcDraft>()
+  const [capture, record] = useState<Capture>()
+  const [preparing, prepare] = useState(false)
+  const [problem, warn] = useState<unknown>()
+  async function saveTest() {
+    if (!path || !row || preparing) return
+    prepare(true)
+    warn(undefined)
+    // The review always starts at the project's entry. Do not pin today's
+    // first scene as a custom start, or a later entry change would go unseen.
+    const route = { ...path.route, start: "" }
+    try {
+      const frame = await call<Frame>("play", {
+        project,
+        path: route.path,
+        start: path.route.start,
+        initial: [],
+      })
+      const via = project.scenes.find((scene) => scene.id === frame.trail.at(-2))
+      const title = [row.arc.title, via?.title, row.scene?.title].filter(Boolean).join(" · ")
+      record({
+        project,
+        route,
+        frame,
+        turn: {
+          arcId: row.arc.id,
+          pointId: row.point.id,
+          step: route.path.length,
+        },
+        name: [...title].slice(0, 120).join(""),
+      })
+    } catch (e) {
+      warn(e)
+    } finally {
+      prepare(false)
+    }
+  }
   const matches = useMemo(() => reviewMatches(rows, query), [rows, query])
   const list = useMemo(
     () => (filter === "all" ? matches : matches.filter((r) => r.status === filter)),
@@ -170,6 +222,7 @@ export function ArcReview({ project, change, close, write, launch, follow }: Pro
         </Icon>
       </header>
       {exportError != null && <p role="alert">{failure(t, exportError)}</p>}
+      {problem != null && <p role="alert">{failure(t, problem)}</p>}
       {error ? (
         <p role="alert">
           {failure(t, error)}{" "}
@@ -292,6 +345,8 @@ export function ArcReview({ project, change, close, write, launch, follow }: Pro
               {row && (
                 <Evidence
                   {...actions}
+                  saveTest={saveTest}
+                  preparing={preparing}
                   project={project}
                   row={row}
                   path={path}
@@ -313,6 +368,16 @@ export function ArcReview({ project, change, close, write, launch, follow }: Pro
             </section>
           </div>
         </>
+      )}
+      {capture && (
+        <CaptureTest
+          capture={capture}
+          current={project}
+          flush={flush}
+          view={viewTest}
+          savedTest={savedTest}
+          close={() => record(undefined)}
+        />
       )}
       {draft?.kind === "point" && (
         <ArcEditor
@@ -336,6 +401,8 @@ export function ArcReview({ project, change, close, write, launch, follow }: Pro
 
 function Evidence({
   project,
+  saveTest,
+  preparing,
   row,
   path,
   score,
@@ -347,6 +414,8 @@ function Evidence({
   follow,
 }: Pick<Props, "project" | "write" | "launch" | "follow"> & {
   row: ReviewRow
+  saveTest: () => void
+  preparing: boolean
   path?: ScriptPath
   score?: number
   choose: (score: number) => void
@@ -430,6 +499,10 @@ function Evidence({
             <Button variant="secondary" size="sm" onPress={() => launch(path.route.path, path.name)}>
               <Play />
               {t("ctLaunch")}
+            </Button>
+            <Button variant="secondary" size="sm" isDisabled={preparing} onPress={saveTest}>
+              {preparing ? <Spinner size="sm" /> : <ListChecks />}
+              {t("qaCapture")}
             </Button>
             <Button variant="ghost" size="sm" onPress={() => follow(arc, path)}>
               <GitBranch />

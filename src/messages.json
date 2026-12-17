@@ -19063,6 +19063,105 @@
       "ja": "テストを選択",
       "ko": "테스트 선택"
     },
+    "qtCheck": {
+      "en": "Check a turning point",
+      "cs": "Zkontrolovat zlomový bod",
+      "de": "Wendepunkt prüfen",
+      "es": "Comprobar un punto de inflexión",
+      "fr": "Vérifier un tournant",
+      "pt-BR": "Verificar um ponto de virada",
+      "zh-CN": "检查转折点",
+      "ja": "転機を確認",
+      "ko": "전환점 확인"
+    },
+    "qtPickVisit": {
+      "en": "Choose a visit",
+      "cs": "Vyberte návštěvu",
+      "de": "Besuch auswählen",
+      "es": "Elegir una visita",
+      "fr": "Choisir un passage",
+      "pt-BR": "Escolher uma visita",
+      "zh-CN": "选择一次到访",
+      "ja": "訪問を選択",
+      "ko": "방문 선택"
+    },
+    "qtRemove": {
+      "en": "Remove the check from this test",
+      "cs": "Odebrat kontrolu z testu",
+      "de": "Prüfung aus diesem Test entfernen",
+      "es": "Quitar la comprobación de esta prueba",
+      "fr": "Retirer cette vérification du test",
+      "pt-BR": "Remover a verificação deste teste",
+      "zh-CN": "从此测试中移除检查",
+      "ja": "このテストから確認項目を外す",
+      "ko": "이 테스트에서 검사 제거"
+    },
+    "qtIntent": {
+      "en": "Use the planned arrival",
+      "cs": "Použít plánovanou hodnotu při vstupu",
+      "de": "Geplanten Eingangswert verwenden",
+      "es": "Usar el nivel de entrada previsto",
+      "fr": "Utiliser le niveau d’arrivée prévu",
+      "pt-BR": "Usar o nível de chegada previsto",
+      "zh-CN": "使用预设的进入值",
+      "ja": "予定の到着時レベルを使用",
+      "ko": "계획한 진입 값 사용"
+    },
+    "qtObserved": {
+      "en": "Keep this path’s arrival",
+      "cs": "Zachovat hodnotu při vstupu z této cesty",
+      "de": "Eingangswert dieses Pfads beibehalten",
+      "es": "Conservar el nivel de entrada de esta ruta",
+      "fr": "Conserver le niveau d’arrivée de ce parcours",
+      "pt-BR": "Manter o nível de chegada desta rota",
+      "zh-CN": "保留此路径的进入值",
+      "ja": "この経路の到着時レベルを保持",
+      "ko": "이 경로의 진입 값 유지"
+    },
+    "qtWillFail": {
+      "en": "This path will fail the test until the arrival matches the plan.",
+      "cs": "Test neprojde, dokud hodnota při vstupu nebude odpovídat plánu.",
+      "de": "Der Test schlägt fehl, bis der Eingangswert dem Plan entspricht.",
+      "es": "La prueba fallará hasta que el nivel de entrada coincida con el previsto.",
+      "fr": "Le test échouera tant que le niveau d’arrivée ne correspondra pas au niveau prévu.",
+      "pt-BR": "O teste falhará até que o nível de chegada seja o previsto.",
+      "zh-CN": "此路径的进入值与预设值一致后，测试才能通过。",
+      "ja": "到着時のレベルが予定と一致するまでテストは失敗します。",
+      "ko": "진입 값이 계획과 일치할 때까지 테스트에 실패합니다."
+    },
+    "qtArrivalChanged": {
+      "en": "Arrival level differs",
+      "cs": "Hodnota při vstupu se liší",
+      "de": "Eingangswert weicht ab",
+      "es": "El nivel de entrada es diferente",
+      "fr": "Le niveau d’arrivée diffère",
+      "pt-BR": "O nível de chegada é diferente",
+      "zh-CN": "进入值不符",
+      "ja": "到着時のレベルが異なります",
+      "ko": "진입 값이 다릅니다"
+    },
+    "qtAfterChanged": {
+      "en": "Level after the scene differs",
+      "cs": "Hodnota po scéně se liší",
+      "de": "Wert nach der Szene weicht ab",
+      "es": "El nivel tras la escena es diferente",
+      "fr": "Le niveau après la scène diffère",
+      "pt-BR": "O nível após a cena é diferente",
+      "zh-CN": "场景结束后的值不符",
+      "ja": "シーン後のレベルが異なります",
+      "ko": "장면 이후 값이 다릅니다"
+    },
+    "qtTurnMissing": {
+      "en": "Turning point missing for this character and scene",
+      "cs": "U této postavy a scény chybí zlomový bod",
+      "de": "Wendepunkt für diese Figur und Szene fehlt",
+      "es": "Falta el punto de inflexión de este personaje en esta escena",
+      "fr": "Ce tournant manque pour ce personnage dans cette scène",
+      "pt-BR": "Falta o ponto de virada deste personagem nesta cena",
+      "zh-CN": "此角色在该场景中缺少转折点",
+      "ja": "この人物とシーンに対応する転機がありません",
+      "ko": "이 인물과 장면에 해당하는 전환점이 없습니다"
+    },
     "qaCapture": {
       "en": "Save as test",
       "cs": "Uložit jako test",

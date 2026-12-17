@@ -298,6 +298,32 @@
   font-weight: 600;
   color: var(--foreground);
 }
+.qt-turn {
+  margin-top: 16px;
+  padding: 0 2px;
+  display: grid;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.qt-turn .qt-line:last-child {
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+.qt-turn .button {
+  max-width: 100%;
+  min-width: 0;
+}
+.qt-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px 9px;
+  align-items: baseline;
+  max-width: 500px;
+}
+.qt-levels b {
+  font-size: 14px;
+  font-weight: 600;
+}
 .qt-outcome {
   border-block: var(--qt-line);
   padding: 14px 0;

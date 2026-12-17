@@ -1,16 +1,55 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Button, Disclosure, Form, Input, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
-import { ArrowDown, ArrowUpRight, CircleCheck, ListChecks, RotateCw, Users } from "lucide-react"
+import {
+  Button,
+  Disclosure,
+  Form,
+  Input,
+  Label,
+  Modal,
+  Radio,
+  RadioGroup,
+  SearchField,
+  Spinner,
+  TextArea,
+  TextField,
+} from "@heroui/react"
+import {
+  ArrowDown,
+  ArrowUpRight,
+  ChartSpline,
+  CircleCheck,
+  ListChecks,
+  RotateCw,
+  Users,
+  X,
+} from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project } from "./model"
 import type { Frame } from "./PlayState"
 import { valueLabel } from "./stateModel"
-import { outcomes, testIndex, type StoryTest, type TestRoute } from "./storyTests"
+import {
+  outcomes,
+  routeArrivals,
+  routePoints,
+  testIndex,
+  type RoutePoint,
+  type StoryTest,
+  type TestRoute,
+  type VisitTarget,
+} from "./storyTests"
+import { level } from "./characterArc"
+import { fold } from "./navigation"
 import { Windowed } from "./Windowed"
 import "./captureTest.css"
 
-export type Capture = { project: Project; route: TestRoute; frame: Frame }
+export type Capture = {
+  project: Project
+  route: TestRoute
+  frame: Frame
+  turn?: VisitTarget
+  name?: string
+}
 type Props = {
   capture: Capture
   current: Project
@@ -24,7 +63,12 @@ type Props = {
 // Any change to the actual playable script requires a fresh capture.
 function matches(a: Project, b: Project) {
   return (
-    a.id === b.id && a.scenes === b.scenes && a.variables === b.variables && a.startSceneId === b.startSceneId
+    a.id === b.id &&
+    a.scenes === b.scenes &&
+    a.variables === b.variables &&
+    a.startSceneId === b.startSceneId &&
+    a.characterArcs === b.characterArcs &&
+    a.objectives === b.objectives
   )
 }
 
@@ -118,11 +162,130 @@ function Summary({ project, route, frame }: Capture) {
   )
 }
 
+function TurnPicker({
+  capture,
+  items,
+  select,
+  close,
+}: {
+  capture: Capture
+  items: RoutePoint[]
+  select: (target: VisitTarget) => void
+  close: () => void
+}) {
+  const t = useT()
+  const [query, search] = useState("")
+  const [repeated, choose] = useState<RoutePoint>()
+  const { project, frame } = capture
+  const people = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project])
+  const scenes = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project])
+  const term = fold(query.trim())
+  const label = ({ arc, point }: RoutePoint) =>
+    [people.get(arc.characterId), arc.title, point.title, scenes.get(point.sceneId!)].join(" · ")
+  const filtered = term ? items.filter((item) => fold(label(item)).includes(term)) : items
+  const pick = ({ arc, point }: RoutePoint, step: number) =>
+    select({ arcId: arc.id, pointId: point.id, step })
+  const levels = useMemo(() => (repeated ? routeArrivals(repeated.arc, frame.trail) : []), [repeated, frame])
+  return (
+    <section className="capture-turn turn-pick">
+      <div className="row spread">
+        <strong>{t(repeated ? "qtPickVisit" : "qtCheck")}</strong>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onPress={() => (repeated ? choose(undefined) : close())}
+        >
+          {t(repeated ? "back" : "cancel")}
+        </Button>
+      </div>
+      {repeated ? (
+        <>
+          <small>{label(repeated)}</small>
+          <Windowed items={repeated.visits} size={5} label={t("qtPickVisit")} last>
+            {(step) => (
+              <Button
+                type="button"
+                key={step}
+                size="sm"
+                variant="secondary"
+                onPress={() => pick(repeated, step)}
+              >
+                {t("cpStep")} {step + 1} · {level(levels[step])} → {level(repeated.point.value)}
+              </Button>
+            )}
+          </Windowed>
+        </>
+      ) : (
+        <>
+          <SearchField aria-label={t("arFindPoint")} value={query} onChange={search}>
+            <SearchField.Group>
+              <SearchField.SearchIcon />
+              <SearchField.Input
+                placeholder={t("arFindPoint")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault()
+                }}
+              />
+              <SearchField.ClearButton aria-label={t("clear")} />
+            </SearchField.Group>
+          </SearchField>
+          <Windowed key={term} items={filtered} size={5} label={t("relTurns")}>
+            {(item) => (
+              <Button
+                type="button"
+                key={JSON.stringify([item.arc.id, item.point.id])}
+                aria-label={label(item)}
+                size="sm"
+                variant="secondary"
+                onPress={() => (item.visits.length > 1 ? choose(item) : pick(item, item.visits[0]))}
+              >
+                <span className="turn-choice" title={label(item)}>
+                  <strong className="ellipsis">{item.point.title}</strong>
+                  <small className="ellipsis">
+                    {people.get(item.arc.characterId)} · {item.arc.title}
+                  </small>
+                  <small className="ellipsis">{scenes.get(item.point.sceneId!)}</small>
+                </span>
+                <small>
+                  {item.visits.length > 1
+                    ? "×" + item.visits.length
+                    : t("cpStep") + " " + (item.visits[0] + 1)}
+                </small>
+              </Button>
+            )}
+          </Windowed>
+          {!filtered.length && <small>{t("noResults")}</small>}
+        </>
+      )}
+    </section>
+  )
+}
+
 export function CaptureTest({ capture, current, flush, savedTest, view, close }: Props) {
   const t = useT()
   const { project, route } = capture
-  const [name, rename] = useState(""),
+  const [name, rename] = useState(capture.name ?? ""),
     [notes, note] = useState("")
+  const [picking, showPicker] = useState(false)
+  const [target, select] = useState(capture.turn)
+  const [preferIntent, prefer] = useState(true)
+  const points = useMemo(() => routePoints(project, capture.frame.trail), [project, capture.frame])
+  const item = useMemo(
+    () =>
+      target &&
+      points.find(
+        (p) => p.arc.id === target.arcId && p.point.id === target.pointId && p.visits.includes(target.step),
+      ),
+    [points, target],
+  )
+  const arrival = useMemo(
+    () => item && target && routeArrivals(item.arc, capture.frame.trail)[target.step],
+    [item, target, capture.frame],
+  )
+  const expected = item?.point.expected
+  const differs = expected !== undefined && expected !== arrival
+  const useExpected = differs && preferIntent
   const [baseline, setBaseline] = useState<Project>()
   const [problem, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
@@ -160,7 +323,8 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
     (problem as Failure)?.code === "conflict" ||
     !matches(project, current) ||
     (!!baseline && (!matches(project, baseline) || current.revision > baseline.revision))
-  const disabled = !baseline || conflict || tooLarge || badName || badNotes || busy
+  const disabled =
+    !baseline || conflict || tooLarge || badName || badNotes || busy || picking || (!!target && !item)
   async function submit() {
     if (disabled || saving.current || !baseline || saved) return
     saving.current = true
@@ -173,6 +337,7 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
         name: title,
         notes,
         route,
+        ...(target && { turn: { ...target, useExpected } }),
       })
       finish(test)
       savedTest?.(test.testId)
@@ -183,10 +348,90 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
       setBusy(false)
     }
   }
+  const turn = picking ? (
+    <TurnPicker
+      capture={capture}
+      items={points}
+      close={() => showPicker(false)}
+      select={(v) => {
+        prefer(true)
+        select(v)
+        showPicker(false)
+      }}
+    />
+  ) : item && target && arrival !== undefined ? (
+    <section className="capture-turn">
+      <div className="row">
+        <ChartSpline size={16} />
+        <strong>
+          {project.characters.find((c) => c.id === item.arc.characterId)?.name} · {item.arc.title}
+        </strong>
+        {!saved && (
+          <Button
+            isIconOnly
+            aria-label={t("qtRemove")}
+            type="button"
+            variant="ghost"
+            size="sm"
+            isDisabled={busy}
+            onPress={() => select(undefined)}
+          >
+            <X size={15} />
+          </Button>
+        )}
+      </div>
+      <small>
+        {t("cpStep")} {target.step + 1} · {project.scenes.find((s) => s.id === item.point.sceneId)?.title} ·{" "}
+        {item.point.title}
+      </small>
+      {differs && !saved ? (
+        <RadioGroup
+          aria-label={t("caArrival")}
+          value={useExpected ? "intent" : "seen"}
+          isDisabled={busy}
+          onChange={(v) => prefer(v === "intent")}
+        >
+          {(["intent", "seen"] as const).map((id) => (
+            <Radio key={id} value={id}>
+              <Radio.Content>
+                <Radio.Control>
+                  <Radio.Indicator />
+                </Radio.Control>
+                <Label>
+                  {t(id === "intent" ? "qtIntent" : "qtObserved")} ·{" "}
+                  <span className="turn-pair">
+                    {level(id === "intent" ? expected : arrival)} → {level(item.point.value)}
+                  </span>
+                </Label>
+              </Radio.Content>
+            </Radio>
+          ))}
+        </RadioGroup>
+      ) : (
+        <strong>
+          {t("caArrival")} {level(useExpected ? expected : arrival)} → {t("caAfter")}{" "}
+          {level(item.point.value)}
+        </strong>
+      )}
+      {useExpected && (
+        <small className="turn-warn" role="status">
+          {t("qtWillFail")}
+        </small>
+      )}
+    </section>
+  ) : (
+    !saved &&
+    !!points.length && (
+      <Button type="button" size="sm" variant="secondary" isDisabled={busy} onPress={() => showPicker(true)}>
+        <ChartSpline size={15} />
+        {t("qtCheck")}
+      </Button>
+    )
+  )
   return (
     <Modal.Backdrop
       isOpen
-      isDismissable={!busy && ((!name && !notes) || !!saved)}
+      isDismissable={!busy && ((!name && !notes && !target && !picking) || !!saved)}
       isKeyboardDismissDisabled={busy}
       onOpenChange={(open) => {
         if (!open && !busy) close()
@@ -203,6 +448,7 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
             <>
               <Modal.Body>
                 <strong dir="auto">{saved.name}</strong>
+                {turn}
                 <Summary {...capture} />
               </Modal.Body>
               <Modal.Footer>
@@ -248,6 +494,7 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
                   <TextArea rows={3} dir="auto" aria-label={t("qaNotes")} />
                 </TextField>
                 {badNotes && <p role="alert">{t("qaNotesHint")}</p>}
+                {turn}
                 <Summary {...capture} />
                 <small className="capture-share">
                   <Users size={14} />

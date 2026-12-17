@@ -52,6 +52,7 @@ interface Props {
   writeArc: (path: import("./scriptPathModel").ScriptPath, person: string, visit: number) => void
   launch: (path: string[], name: string) => void
   replay: (test: TestPlay) => void
+  viewTest: (id: string) => void
   close: () => void
 }
 type Dialog = "review" | "choose" | "compare" | "paths" | "csv"
@@ -137,6 +138,7 @@ export function ArcDesk({
   showStory,
   launch,
   writeArc,
+  viewTest,
   replay,
 }: Props) {
   const t = useT()
@@ -228,6 +230,9 @@ export function ArcDesk({
     return (
       <ArcReview
         project={project}
+        flush={flush}
+        viewTest={viewTest}
+        savedTest={refresh}
         change={change}
         close={dismiss}
         launch={launch}

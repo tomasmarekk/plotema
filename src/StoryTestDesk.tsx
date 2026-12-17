@@ -28,6 +28,7 @@ import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import ComparePaths from "./ComparePaths"
 import { TestPath } from "./TestPath"
+import { level } from "./characterArc"
 import { TestPlanner } from "./TestPlanner"
 import { TestCoverage } from "./TestCoverage"
 import { SuiteImport } from "./SuiteImport"
@@ -51,7 +52,7 @@ type Props = {
   selected: string
   select: (id: string) => void
   launch: (test?: TestPlay) => void
-  write: (test: StoryTest, at: number) => void
+  write: (test: StoryTest, at: number, character?: string) => void
   go: (id: string) => void
   edit: (scene: string, choice: Choice) => void
 }
@@ -61,11 +62,13 @@ const filters = ["all", "qaFailed", "qaPassed", "qaIdle"] as const
 
 function TestForm({
   action,
+  result,
   reference,
   close,
   changed,
 }: {
   action: Selection
+  result?: RunResult
   reference: { id: string; revision: number }
   close: () => void
   changed: (value: StoryTest | null) => void
@@ -116,6 +119,19 @@ function TestForm({
               {test.sourceRevision ? t("qsOrigin") : t("revision")} {test.sourceRevision ?? test.revision}
               {" → "}
               {t("revision")} {reference.revision}
+            </div>
+          )}
+          {task === "qaUpdate" && test.turn && result?.turn && (
+            <div className="qt-replace">
+              <strong>
+                {t("relTurn")} · {t("qaStep")} {test.turn.step}
+              </strong>
+              <div>
+                {t("caArrival")}　{level(test.turn.arrival)} → {level(result.turn.arrival)}
+              </div>
+              <div>
+                {t("caAfter")}　{level(test.turn.after)} → {level(result.turn.after)}
+              </div>
             </div>
           )}
           <p>{t(remove ? "qaRemove" : "qaReplace")}</p>
@@ -478,10 +494,12 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
                               {item.name}
                             </b>
                             <small className="ellipsis">
-                              {t("qaSteps")} · {item.route.path.length}　
+                              {t("qaSteps")} · {item.route.path.length} ·{" "}
                               {item.sourceRevision ? t("qsOrigin") : t("revision")}{" "}
                               {item.sourceRevision ?? item.revision}
                               {customStart(item) ? " · " + t("qaManual") : ""}
+                              {item.turn &&
+                                " · " + (index.cast.get(item.turn.characterId) || item.turn.characterId)}
                             </small>
                           </span>
                         </Button>
@@ -499,7 +517,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
                     </Button>
                   </div>
                   <TestPath
-                    write={() => write(current, 0)}
+                    write={(step = 0, person) => write(current, step, person)}
                     test={current}
                     result={results.get(current.testId)}
                     index={index}
@@ -534,7 +552,14 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
           )}
         </>
       )}
-      {action && <TestForm {...{ action, reference }} close={() => ask(undefined)} changed={update} />}
+      {action && (
+        <TestForm
+          {...{ action, reference }}
+          result={results.get(action.test.testId)}
+          close={() => ask(undefined)}
+          changed={update}
+        />
+      )}
       {repair && (
         <ReconnectPaths
           {...{ index, reference, exportSuite, playing }}

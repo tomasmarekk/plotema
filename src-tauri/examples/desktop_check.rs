@@ -68,6 +68,65 @@ fn edit(window: &WebviewWindow, value: &str) {
     assert!(evaluate(window, &js), "Could not edit the manuscript");
 }
 
+fn click(window: &WebviewWindow, selector: &str) {
+    let button = format!("document.querySelector({})", json!(selector));
+    wait(window, &format!("Boolean({button}) && !{button}.disabled"));
+    assert!(evaluate(window, &format!("({button}.click(), true)")));
+}
+
+fn browse(window: &WebviewWindow) {
+    click(window, "button.project-select");
+    wait(window, "Boolean(document.querySelector('[role=menuitem]'))");
+    assert!(evaluate(
+        window,
+        r#"(() => {
+            const projects = [...document.querySelectorAll('[role=menuitem]')]
+              .find(item => item.textContent.trim() === 'Projects')
+            if (!projects) return false
+            projects.click()
+            return true
+        })()"#
+    ));
+    click(window, "button[aria-label^='Read script']");
+    wait(
+        window,
+        &format!(
+            "document.querySelector('.script-browser .read-chapter')?.textContent.includes({}) === true",
+            json!(SAVED)
+        ),
+    );
+    if evaluate(
+        window,
+        "Boolean(document.querySelector('.script-browser button[aria-label=\"Next page of scenes\"]:enabled'))",
+    ) {
+        click(
+            window,
+            ".script-browser button[aria-label='Next page of scenes']",
+        );
+        wait(
+            window,
+            "document.querySelector('.script-browser .read-chapter')?.textContent.includes('Watch 40, signal 0.') === true",
+        );
+    } else {
+        click(window, ".script-browser button[aria-label='Next scene']");
+        wait(
+            window,
+            "document.querySelector('.script-browser [aria-selected=true] .pg-num')?.textContent === '02'",
+        );
+    }
+    click(
+        window,
+        ".script-browser button[aria-label='Open scene in script']",
+    );
+    wait(
+        window,
+        &format!(
+            "!document.querySelector('.script-browser') && Boolean({LINE}?.value) && {LINE}.value !== {}",
+            json!(SAVED)
+        ),
+    );
+}
+
 fn exercise(window: WebviewWindow, stage: &str) {
     if stage == "recover" {
         wait(
@@ -126,6 +185,11 @@ fn exercise(window: WebviewWindow, stage: &str) {
         ),
         "Saved line missing after restart"
     );
+    if stage == "browse" {
+        browse(&window);
+        window.close().unwrap();
+        return;
+    }
     if stage == "interrupt" {
         edit(&window, RECOVERED);
         // The parent terminates this process once the local draft is durable.
@@ -166,7 +230,7 @@ fn child(stage: String) {
     let dir = env::current_dir().unwrap();
     assert!(matches!(
         stage.as_str(),
-        "edit" | "quit" | "interrupt" | "recover" | "conflict" | "unavailable"
+        "edit" | "quit" | "browse" | "interrupt" | "recover" | "conflict" | "unavailable"
     ));
     assert_eq!(
         fs::canonicalize(&dir).unwrap(),
@@ -211,7 +275,7 @@ fn main() {
     if let Some(stage) = env::args().nth(1) {
         return child(stage);
     }
-    let stages = ["edit", "quit", "interrupt", "recover", "conflict"];
+    let stages = ["edit", "quit", "browse", "interrupt", "recover", "conflict"];
     for large in [false, true] {
         check_workspace(large, &stages);
     }

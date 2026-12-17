@@ -1339,7 +1339,7 @@ Open **Play**, make a decision and choose **Save as test**. Give the run a name 
 
 The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
 
-### Testing a character at a specific visit
+### Checking character arcs along a path
 
 In *The Last Signal*, Mara leaves **Footsteps Below** at +2 whether she took the call or read the logbook. A check of the exit alone would miss two different starting attitudes.
 
@@ -1348,7 +1348,16 @@ In *The Last Signal*, Mara leaves **Footsteps Below** at +2 whether she took the
 3. **Turning point** opens the exact visit in the script. **Last change** opens the earlier visit that supplied the arrival level, with Mara pinned in the inspector. If the level comes from the start of the arc, there is no earlier change.
 4. Revise the script or the character arc and run the same test again. Changing the planned value in the arc editor leaves the test's original numbers intact. **Accept new result** replaces the recorded route observations and both levels with the replayed values. Review the numbers before confirming. A missing or reassigned point requires restoring the point or recording a replacement test.
 
-For a longer path, play it yourself and choose **Save as test → Check a turning point**. Search for the character, arc, point or scene. When a scene repeats, choose one visit by its position and scores. The opening visit corresponds to step 0 in **Story tests**. Decisions after the selected visit still run. Each test can check one turning point. Omit the check for a regular path test.
+#### Following several characters together
+
+Play a path and choose **Save as test → Check a turning point**. You can also add checks to a test started in **Review all arcs**. Each check belongs to one visit. The first visit corresponds to step 0 in **Story tests**.
+
+1. Search for a character, arc, point or scene. Choose one visit or use **Check all matches** to add every matching visit across pages. For a repeated scene, open a point to compare its arrivals and choose a single visit or **Check all visits**. Adding more checks preserves earlier choices.
+2. For a full route, clear the search and choose **Check all turning points**. On the logbook route to **Footsteps Below** this gives seven checks across Mara's two arcs and Ida's secret. Decide separately whether Mara's trust should match the plan while the other arcs keep their observed values.
+3. Run the test. The first differing check opens automatically. Select **Differences only** to focus on changes, then select any row to inspect its levels and open the relevant visit. **Missing** means the recorded check no longer resolves at that step. **Not reached** means playback stopped before the visit.
+4. Before using **Accept new result**, review the changed levels together. Accepting replaces the observations for the entire path, including planned arrivals that differed. If any check is missing or unreachable, the original test stays intact.
+
+A test can include up to 2,048 visits to turning points, subject to the test size limit. Split larger selections by character or arc. Omit all checks to test the path alone.
 
 ### Planning tests for untested branches
 

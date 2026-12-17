@@ -82,7 +82,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
 | `castPresence` | `id`, `revision`, optional `test` containing `testId` and `version` | Ordered scene visits, per-scene credits and optional test outcome |
-| `storyTestSave` | `id`, `revision`, `name`, `notes`, `route`, optional `turn` | New test captured from the saved script |
+| `storyTestSave` | `id`, `revision`, `name`, `notes`, `route`, optional `turn` or `turns` | New test captured from the saved script |
 | `storyTestUpdate` | `id`, `revision`, `testId`, `version`, `name`, `notes`, boolean `recapture` | Updated test, optionally with a new expectation for the same route |
 | `storyTestDelete` | `id`, `revision`, `testId`, `version` | Null |
 | `storyTestRun` | `id`, `revision`, `tests` | Ordered results and observed coverage |
@@ -1129,7 +1129,14 @@ A route contains `start` (an empty string follows the current project start), `i
 
 To check one character turning point, include `turn` with `arcId`, `pointId`, zero-based `step` and boolean `useExpected` in `storyTestSave`. The starting visit is step 0. A point ID is local to its arc. The point must be placed in the scene reached at that step. With `useExpected: true` the point must define an expected arrival. This can create an immediately failing test. With `false` the engine takes the last earlier exit on this route, falling back to the arc's initial value. The selected point supplies the exit in both modes.
 
-The summary and portable baseline store `turn` with `characterId`, `arcId`, `pointId`, `step`, `arrival` and `after`. Both scores are integers from −5 through +5. Replay returns actual `turn.arrival` and `turn.after` when it reaches the same point, plus `turn.sourceStep` if a previous visit supplied the arrival. The first difference can report `arcArrival`, `arcAfter` or `arcTurn` (missing, moved or reassigned point), with the recorded check in `first.turn`. Earlier route differences retain priority. Reconnection moves the step to the original scene's new position. Recapture takes both actual scores and requires the same owner and point in the same scene at that step. Tests without a check keep the original wire format.
+For multiple checks, send `turns` as an array of 1–2,048 such targets. Omit `turn` when using the array. An arc can appear once per step. A loop may revisit the same point, and several arcs may share a step. The engine reads all arrivals at a visit before applying any exits. Each arc tracks its own state through intermediate visits, including points without checks.
+
+The summary and portable baseline store each check with `characterId`, `arcId`, `pointId`, `step`, `arrival` and `after`. Both scores are integers from −5 through +5.
+
+- Tests without character checks retain the original route format. A single check uses `turn` even if supplied as a one-element array. Replay returns actual `turn.arrival` and `turn.after` when it reaches the same point, plus `turn.sourceStep` if a previous visit supplied the arrival.
+- Two or more checks use `turns` ordered by ascending step, then arc ID. Each replay result has a parallel `turns` array of readings with the same fields as a single reading. A missing, moved, reassigned or unreached check occupies its original slot with `null`. A step beyond the result's `steps` or any step with status `invalid` was never reached.
+- The first difference can report `arcArrival`, `arcAfter` or `arcTurn` with the recorded check in `first.turn`. Earlier route differences keep priority. Replay continues to collect all readings along the playable path.
+- Reconnection moves each check to the original scene's new position. Recapture takes all actual scores together and requires every original owner and point in the same scene at the recorded step. A failed recapture leaves the complete test unchanged.
 
 The returned test record contains `testId`, `name`, `notes`, `author`, `revision`, `version`, `route`, the ordered `scenes` array and the final `status`. Its revision identifies the local script at capture or import. The version counts changes to this test. The author is the last person to capture or import the expectation. Imported records include the original entry's `sourceRevision` until a local recapture. Renaming a test leaves these fields unchanged. Exports use the local revision and exclude workspace attribution.
 

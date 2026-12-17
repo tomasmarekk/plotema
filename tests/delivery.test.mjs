@@ -148,3 +148,23 @@ test("route imports accept only the matching package, its languages and a bounde
   ]) await assert.rejects(read(patch), /invalid/)
   await assert.rejects(readRoute({ size: 16 * 1024 * 1024 + 1 }, sha256, []), /invalid/)
 })
+
+test("feedback files preserve alternate visits and reject untrusted fields or excessive work", async () => {
+  const sha256 = "a".repeat(64)
+  const note = {
+    tag: "problem", kind: "line", target: "l1", body: "🎥".repeat(2000), path: ["a"], locale: "fr",
+  }
+  const route = { format: "plotema-playtest-2", sha256, locale: "", path: ["b"], notes: [note] }
+  const read = (changes) => readRoute(new File([JSON.stringify({ ...route, ...changes })], "test.json"), sha256, ["fr"])
+  assert.deepEqual(await read({}), route)
+  for (const patch of [
+    { format: "plotema-playtest-1" }, { notes: null }, { notes: [] }, { notes: [null] },
+    { notes: Array(129).fill(note) }, { notes: Array(10).fill({ ...note, path: Array(10001).fill("a") }) },
+    { notes: Array(32).fill({ ...note, path: Array(600).fill("a".repeat(128)) }) },
+  ]) await assert.rejects(read(patch), /invalid/)
+  for (const patch of [
+    { target: "a b" }, { locale: "de" }, { path: ["#"] }, { kind: "other" }, { tag: "__proto__" },
+    { body: "" }, { body: " " }, { body: "x".repeat(2001) }, { body: "\ud800" }, { context: {} },
+    { author: "Impersonation" }, { flags: [] },
+  ]) await assert.rejects(read({ notes: [{ ...note, ...patch }] }), /invalid/)
+})

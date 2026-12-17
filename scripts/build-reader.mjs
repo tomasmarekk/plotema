@@ -74,6 +74,7 @@ const sources = [
   "package.json",
   "package-lock.json",
   "scripts/build-reader.mjs",
+  "src/reader/Feedback.tsx",
   "src/reader/main.tsx",
   "src/reader/reader.css",
   "src/reader/offline.ts",

@@ -50,6 +50,7 @@ import type { NavigationMode } from "./Navigator"
 import type { ObjectiveFocus } from "./objectiveModel"
 import { withChoice } from "./choicePathModel"
 import type { BuildOptions } from "./deliveryModel"
+import type { ReturnedPlaytest } from "./PlaytestFeedback"
 import type { TestPlay } from "./storyTests"
 import { useScriptPath } from "./useScriptPath"
 import { fromScene, type ScriptPath } from "./scriptPathModel"
@@ -383,6 +384,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   const [selection, select] = useState(opening.sceneId)
   const [eventId, selectEvent] = useState("")
   const [deliveryOptions, configureDelivery] = useState<BuildOptions>()
+  const [playtest, keepPlaytest] = useState<ReturnedPlaytest>()
   const [eventScene, seedEvent] = useState(false)
   const [eventLink, linkEvents] = useState<EventLink>()
   const [objectiveFocus, setObjectiveFocus] = useState<ObjectiveFocus>({})
@@ -2075,6 +2077,16 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                         state={state}
                         history={lineHistory}
                         settings={deliveryOptions}
+                        playtest={playtest}
+                        keepPlaytest={keepPlaytest}
+                        draft={
+                          reviews.draft || reviews.busy
+                            ? undefined
+                            : (target, body) => {
+                                showPassage(target)
+                                reviews.start(target, body)
+                              }
+                        }
                         update={configureDelivery}
                       />
                     ) : page === "conversations" ? (

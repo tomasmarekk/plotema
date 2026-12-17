@@ -27,6 +27,7 @@ import { Icon, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { RuntimeStrings } from "./RuntimeStrings"
 import { RuntimeTest } from "./RuntimeTest"
+import type { ReturnedPlaytest, StartDiscussion } from "./PlaytestFeedback"
 import { BuildReport } from "./BuildReport"
 import { runtimeLocales } from "./runtimeText"
 import {
@@ -52,6 +53,9 @@ type Props = {
   history: (lineId: string, locale?: string) => void
   flush: () => Promise<Project>
   state: "saved" | "saving" | "unsaved"
+  playtest?: ReturnedPlaytest
+  keepPlaytest: (playtest?: ReturnedPlaytest) => void
+  draft?: StartDiscussion
   settings?: BuildOptions
   update: (options: BuildOptions) => void
 }
@@ -117,6 +121,9 @@ export function Delivery({
   go,
   history,
   settings,
+  playtest,
+  keepPlaytest,
+  draft,
   update,
   flush,
   state,
@@ -427,7 +434,8 @@ export function Delivery({
               <RuntimeTest
                 key={report.sha256}
                 sha256={report.sha256}
-                {...{ project, index, options, go, localize }}
+                playtest={playtest?.sha256 === report.sha256 ? playtest : undefined}
+                {...{ project, index, options, go, localize, keepPlaytest, draft }}
                 initial={locale}
               />
             )

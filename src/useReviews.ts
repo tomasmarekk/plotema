@@ -166,12 +166,12 @@ export function useReviews({
     [items, filter, sceneId, author, user],
   )
   const current = items.find((r) => r.thread.id === selected)
-  function start(target: ReviewTarget) {
+  function start(target: ReviewTarget, body = "") {
     const anchor = snapshot(project, target)
     if (!anchor) return
     report(null)
     reveal?.()
-    compose({ anchor, body: "", assignee: "", priority: "normal" })
+    compose({ anchor, body, assignee: "", priority: "normal" })
   }
   function show(target: ReviewTarget) {
     const matches = threads.filter(

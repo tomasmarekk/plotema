@@ -14,7 +14,8 @@ import {
   Upload,
 } from "lucide-react"
 import { call } from "./api"
-import { readRoute } from "./reader/offline"
+import { readRoute, type Context, type Note } from "./reader/offline"
+import { PlaytestFeedback, type ReturnedPlaytest, type StartDiscussion } from "./PlaytestFeedback"
 import { useT, failure } from "./i18n"
 import { Icon, Menu, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
@@ -33,7 +34,13 @@ export function RuntimeTest({
   sha256,
   go,
   localize,
+  playtest,
+  keepPlaytest,
+  draft,
 }: {
+  playtest?: ReturnedPlaytest
+  keepPlaytest: (playtest?: ReturnedPlaytest) => void
+  draft?: StartDiscussion
   project: Project
   index: DeliveryIndex
   options: BuildOptions
@@ -43,8 +50,10 @@ export function RuntimeTest({
   localize: (locale: string, id: string) => void
 }) {
   const t = useT(),
-    [locale, set] = useState(options.locales.includes(initial.toLowerCase()) ? initial.toLowerCase() : "")
-  const [path, travel] = useState<string[]>([]),
+    [locale, set] = useState(
+      playtest?.locale ?? (options.locales.includes(initial.toLowerCase()) ? initial.toLowerCase() : ""),
+    )
+  const [path, travel] = useState<string[]>(playtest?.path ?? []),
     [conditions, show] = useState(true)
   const input = useRef<HTMLInputElement>(null)
   const [file, selectFile] = useState<File>()
@@ -68,15 +77,46 @@ export function RuntimeTest({
   )
   const active = index.scenes.get(trail.at(-1)!)!
   const back = (n: number) => travel(path.slice(0, n))
+  const selected = playtest?.notes.find((n) => n.path === path && n.locale === locale)
+  const focus = useRef<HTMLDivElement>(null)
+  const requestFocus = useRef(false)
+  const [visitNumber, markVisit] = useState(0)
+  const [reportNumber, markReport] = useState(0)
+  function replay(visit: Pick<Note, "path" | "locale">) {
+    warn("")
+    set(visit.locale)
+    travel(visit.path)
+    // Revisiting the same note must also restore its page after manual paging.
+    requestFocus.current = true
+    markVisit((n) => n + 1)
+  }
+  useEffect(() => {
+    if (!requestFocus.current || !step) return
+    const container = focus.current
+    const mark = container?.querySelector("[data-note]") ?? container?.querySelector("h2")
+    mark?.scrollIntoView({ block: "center" })
+    requestFocus.current = false
+  }, [step, visitNumber])
   // Never show an untrusted route in the inspector. Replay into a separate
   // result, and leave the current path intact on failure or renewed navigation.
   useEffect(() => {
     if (!file) return
     let active = true
     readRoute(file, sha256, options.locales)
-      .then(async ({ path, locale }) => {
-        const step = await call<Step>("runtimePlay", { project, options, path, locale })
+      .then(async ({ path, locale, notes }) => {
+        const feedback = notes ? { sha256, notes } : undefined
+        const step = await call<Step & { contexts?: Context[] }>("runtimePlay", {
+          project,
+          options,
+          path,
+          locale,
+          feedback,
+        })
+        const contexts = step.contexts
+        if (notes && contexts?.length !== notes.length) throw Error("invalid")
         if (active) {
+          markReport((n) => n + 1)
+          keepPlaytest(notes && contexts ? { sha256, path, locale, notes, contexts } : undefined)
           display({ path, locale, retry, step })
           set(locale)
           travel(path)
@@ -91,7 +131,7 @@ export function RuntimeTest({
     return () => {
       active = false
     }
-  }, [file, project, options, sha256, retry, t])
+  }, [file, project, options, sha256, retry, t, keepPlaytest])
   useEffect(() => {
     if (valid) return
     let active = true
@@ -131,7 +171,7 @@ export function RuntimeTest({
             <ArrowUpRight />
           </Icon>
         </div>
-        <div className="dl-transcript" key={path.length}>
+        <div className="dl-transcript" ref={focus} key={path.length + "-" + visitNumber}>
           <div>
             <div className="dl-row">
               <small>
@@ -139,7 +179,7 @@ export function RuntimeTest({
               </small>
               <code className="ellipsis">{active.scene.id}</code>
             </div>
-            <h2>{active.scene.title}</h2>
+            <h2 data-note={selected?.kind === "scene" || undefined}>{active.scene.title}</h2>
             {valid && result.error ? (
               <p role="alert">
                 {failure(t, result.error)}
@@ -150,12 +190,21 @@ export function RuntimeTest({
             ) : (
               <>
                 {!step.lines.length && <p>{t("rtNoSpeech")}</p>}
-                <Windowed label={t("lines")} items={step.lines} size={80}>
+                <Windowed
+                  label={t("lines")}
+                  items={step.lines}
+                  size={80}
+                  initialIndex={step.lines.findIndex((l) => l.id === selected?.target)}
+                >
                   {(line) => {
                     const speaker = index.cast.get(line.speaker),
                       listener = index.cast.get(line.listener ?? "")
                     return (
-                      <div className="dl-cue" key={line.id}>
+                      <div
+                        className="dl-cue"
+                        key={line.id}
+                        data-note={(selected?.kind === "line" && line.id === selected.target) || undefined}
+                      >
                         <time title={line.id}>{cueTime(line.startMs)}</time>
                         <div>
                           <b>
@@ -197,7 +246,12 @@ export function RuntimeTest({
                   ) : (
                     <h3>{t("choices")}</h3>
                   )}
-                  <Windowed label={t("choices")} size={36} items={step.choices}>
+                  <Windowed
+                    label={t("choices")}
+                    size={36}
+                    items={step.choices}
+                    initialIndex={step.choices.findIndex((c) => c.id === selected?.target)}
+                  >
                     {(choice) => {
                       const source = index.choices.get(choice.id)!
                       const locked = !ready.has(choice.id)
@@ -217,7 +271,14 @@ export function RuntimeTest({
                       )
                       const caption = choice.text || t("continue")
                       return (
-                        <div key={choice.id} data-choice={choice.id} className="dl-option">
+                        <div
+                          key={choice.id}
+                          data-choice={choice.id}
+                          className="dl-option"
+                          data-note={
+                            (selected?.kind === "choice" && choice.id === selected.target) || undefined
+                          }
+                        >
                           <div className="dl-row">
                             <Button
                               variant="secondary"
@@ -325,6 +386,16 @@ export function RuntimeTest({
             )}
           </Windowed>
         </section>
+        {playtest && (
+          <PlaytestFeedback
+            key={reportNumber}
+            report={playtest}
+            revision={project.revision}
+            active={selected}
+            replay={replay}
+            draft={draft}
+          />
+        )}
         {!!step && (
           <>
             <PathChoices scene={active.scene} history={history} rewind={back} />

@@ -17,6 +17,24 @@ export const labels = [
   "revision",
   "revSource",
   "choices",
+  "rdFeedback",
+  "rdHint",
+  "rdQuestion",
+  "rdProblem",
+  "rdHighlight",
+  "rdCapacity",
+  "rdReplace",
+  "rdRemove",
+  "rdVisit",
+  "noteAdd",
+  "noteBody",
+  "scene",
+  "line",
+  "objChoice",
+  "cancel",
+  "delete",
+  "edit",
+  "save",
   "rdSave",
   "rdLoad",
   "rdInvalid",
@@ -55,22 +73,69 @@ export function makeReader(bundle: Bundle, data: Payload) {
 </html>`
 }
 
-export type Route = { format: "plotema-playtest-1"; sha256: string; path: string[]; locale: string }
+export const reactions = {
+  comment: "noteBody",
+  question: "rdQuestion",
+  problem: "rdProblem",
+  highlight: "rdHighlight",
+} as const
+export type Reaction = keyof typeof reactions
+export type Anchor = { kind: "scene" | "line" | "choice"; target: string }
+export type Annotation = Anchor & { tag: Reaction; body: string }
+export type Context = { sceneId: string; title: string; excerpt: string; fallback: boolean }
+type Visit = { path: string[]; locale: string }
+export type Note = Visit & Annotation
+export type Route = Visit & { sha256: string } & (
+    { format: "plotema-playtest-1"; notes?: never } | { format: "plotema-playtest-2"; notes: Note[] }
+  )
+const validId = (id: unknown) => typeof id === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(id)
+function validVisit(value: Visit, locales: string[]) {
+  return (
+    Array.isArray(value.path) &&
+    value.path.length <= 100000 &&
+    value.path.every(validId) &&
+    typeof value.locale === "string" &&
+    (!value.locale || locales.includes(value.locale))
+  )
+}
+function validNotes(notes: Note[], locales: string[]) {
+  if (!Array.isArray(notes) || !notes.length || notes.length > 128) return false
+  let steps = 0
+  for (const n of notes) {
+    if (
+      !n ||
+      Object.keys(n).length !== 6 ||
+      !validVisit(n, locales) ||
+      !validId(n.target) ||
+      !["scene", "line", "choice"].includes(n.kind) ||
+      typeof n.tag !== "string" ||
+      !Object.hasOwn(reactions, n.tag) ||
+      typeof n.body !== "string" ||
+      !n.body.trim() ||
+      n.body.length > 4000 ||
+      Array.from(n.body).length > 2000 ||
+      /[\uD800-\uDFFF]/u.test(n.body)
+    )
+      return false
+    steps += n.path.length
+    if (steps > 100000) return false
+  }
+  return new TextEncoder().encode(JSON.stringify(notes)).length <= 2 * 1024 * 1024
+}
 export async function readRoute(file: File, sha256: string, locales: string[]): Promise<Route> {
   if (file.size > 16 * 1024 * 1024) throw Error("invalid")
   const data = JSON.parse(await file.text())
   if (
     !data ||
-    data.format !== "plotema-playtest-1" ||
     typeof data.sha256 !== "string" ||
-    Object.keys(data).length !== 4 ||
-    !Array.isArray(data.path) ||
-    data.path.length > 100000 ||
-    !data.path.every((id: unknown) => typeof id === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(id)) ||
-    typeof data.locale !== "string"
+    !validVisit(data, locales) ||
+    (data.format === "plotema-playtest-1"
+      ? Object.keys(data).length !== 4
+      : data.format !== "plotema-playtest-2" ||
+        Object.keys(data).length !== 5 ||
+        !validNotes(data.notes, locales))
   )
     throw Error("invalid")
   if (data.sha256 !== sha256) throw Error("mismatch")
-  if (data.locale !== "" && !locales.includes(data.locale)) throw Error("invalid")
   return data
 }

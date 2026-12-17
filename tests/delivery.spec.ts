@@ -324,3 +324,250 @@ test("offline reading supports translated choices, journal history, theme and th
     await ctx.close()
   }
 })
+
+test("return feedback on a different branch and draft a discussion on its exact choice", async ({
+  page,
+  signIn,
+  browser,
+}, info) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.objectives![0].published = true
+  project.scenes[3].choices[0].translations = { fr: { text: "Interroger Eli", status: "final" } }
+  const saved = await enter(page, project)
+  await button(page.locator(".dl-tags"), "fr").click()
+  await page.getByTitle("Fall back to source text").click()
+  const local = info.outputPath("comments.html")
+  await writeFile(local, await download(page, "Download HTML"))
+  const ctx = await browser.newContext({ offline: true, viewport: { width: 1360, height: 930 } })
+  const reader = await ctx.newPage()
+  const dialog = reader.getByRole("dialog")
+  const side = reader.getByRole("complementary", { name: "Feedback" })
+  const errors: string[] = []
+  reader.on("pageerror", (error) => errors.push(error.message))
+  const body = "Why would Mara trust Eli after the storm?"
+  const file = (buffer: Buffer) => ({ name: "test.json", mimeType: "application/json", buffer })
+  try {
+    await reader.goto(pathToFileURL(local).href)
+    await button(reader, "Answer the call").click()
+    await button(reader, "Continue").click()
+    await button(reader, "Language").click()
+    await reader.getByRole("menuitem", { name: /français/i }).click()
+    await expect(button(reader, "Interroger Eli")).toBeVisible()
+    await button(reader, "Feedback").click()
+    await button(reader, "Add comment · Choice 1").click()
+    await button(dialog, "Question").click()
+    const field = dialog.getByRole("textbox")
+    await field.fill(body)
+    await field.press("1")
+    await expect(field).toHaveValue(body + "1")
+    await field.press("Backspace")
+    await button(dialog, "Save").click()
+    await expect(side).toContainText(body)
+    await shot(reader, "feedback")
+    await button(reader, "Back").click()
+    await button(reader, "Back").click()
+    await button(reader, "Language").click()
+    await reader.getByRole("menuitem", { name: "Source text" }).click()
+    await button(reader, "Check the logbook").click()
+    await button(reader, "Continue").click()
+    await expect(button(reader, "Show Ida the page")).toBeVisible()
+    await button(reader, "Feedback").click()
+    await button(reader, "Add comment · Line 1").click()
+    await field.fill("I like the callback to the page.")
+    await field.press("Control+Enter")
+    await expect(side.locator("section")).toHaveCount(2)
+    const result = await download(reader, "Save route")
+    const route = JSON.parse(result.toString())
+    expect(route.format).toBe("plotema-playtest-2")
+    expect(route.locale).toBe("")
+    expect(route.notes[0]).toEqual({
+      body,
+      kind: "choice",
+      tag: "question",
+      target: saved.scenes[3].choices[0].id,
+      locale: "fr",
+      path: [saved.scenes[0].choices[0].id, saved.scenes[1].choices[0].id],
+    })
+    expect(route.notes[1].path).toEqual(route.path)
+    expect(route.notes[1].kind).toBe("line")
+    await reader.reload()
+    await reader.locator("input[type=file]").setInputFiles(file(result))
+    await expect(side).toContainText(body)
+    await button(side, "Replay visit").first().click()
+    await expect(reader.locator("[data-feedback-focus]")).toContainText("Interroger Eli")
+    await expect(button(reader, "Show Ida the page")).toHaveCount(0)
+    const forged = structuredClone(route)
+    forged.notes[0].path = route.path
+    const wrong = file(Buffer.from(JSON.stringify(forged)))
+    await reader.locator("input[type=file]").setInputFiles(wrong)
+    await expect(reader.getByRole("alert")).toContainText("Cannot read")
+    await expect(reader.locator("[data-feedback-focus]")).toContainText("Interroger Eli")
+    await button(page, "Run test").click()
+    const upload = page.locator(".dl-debug input[type=file]")
+    await upload.setInputFiles(file(result))
+    const panel = page.locator(".dl-feedback")
+    const items = panel.locator(".dl-feedback-item")
+    await expect(items).toHaveCount(2)
+    await expect(button(page, "Show Ida the page")).toBeEnabled()
+    await panel.getByRole("textbox").fill("storm")
+    await expect(items).toHaveCount(1)
+    await button(items, "Replay visit").click()
+    await expect(page.locator(".dl-transcript [data-note]")).toContainText("Interroger Eli")
+    await expect(button(page, "Show Ida the page")).toBeDisabled()
+    await shot(page, "feedback-author")
+    await upload.setInputFiles(wrong)
+    await expect(page.locator(".dl-debug [role=alert]")).toContainText("Cannot read")
+    await expect(items).toContainText(body)
+    await button(panel, "Return to saved route").click()
+    await expect(button(page, "Show Ida the page")).toBeEnabled()
+    await button(items, "Draft comment").click()
+    const draft = page.getByRole("dialog")
+    await expect(draft.getByLabel("Comment", { exact: true })).toHaveValue(
+      /Interroger Eli.*\n\nWhy would Mara/s,
+    )
+    await expect(draft).toContainText("Ask Eli about the light")
+    await button(draft, "Add comment").click()
+    await expect(page.locator(".review-panel")).toContainText(body)
+    await tab(page, "Delivery").click()
+    await button(page, "Run test").click()
+    await expect(items).toHaveCount(2)
+    await expect(button(page, "Show Ida the page")).toBeEnabled()
+    expect((await invoke(page, "get", { id: saved.id })).revision).toBe(saved.revision)
+    expect(errors).toEqual([])
+  } finally {
+    await ctx.close()
+  }
+})
+
+test("a reader can revise feedback after rewinding, protect unsaved notes and remove the final one", async ({
+  page,
+  signIn,
+  browser,
+}, info) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.objectives![0].published = true
+  const saved = await enter(page, project)
+  const local = info.outputPath("feedback.html")
+  await writeFile(local, await download(page, "Download HTML"))
+  const ctx = await browser.newContext({ offline: true, viewport: { width: 320, height: 690 } })
+  const reader = await ctx.newPage()
+  const dialog = reader.getByRole("dialog")
+  const panel = reader.getByRole("complementary", { name: "Feedback" })
+  const field = dialog.getByRole("textbox")
+  const fits = () => reader.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  try {
+    await reader.goto(pathToFileURL(local).href)
+    const original = await download(reader, "Save route")
+    const load = () =>
+      reader
+        .locator("input[type=file]")
+        .setInputFiles({ name: "original.json", mimeType: "application/json", buffer: original })
+    await button(reader, "Settings").click()
+    await reader.getByRole("menuitem", { name: "Light", exact: true }).click()
+    await button(reader, "Answer the call").click()
+    await button(reader, "Feedback").click()
+    await button(reader, "Add comment · Scene").click()
+    await button(dialog, "Highlight").click()
+    await expect(button(dialog, "Save")).toBeDisabled()
+    await field.fill("x".repeat(2001))
+    await expect(button(dialog, "Save")).toBeDisabled()
+    await field.fill("This works.")
+    await shot(reader, "feedback-mobile-form")
+    expect(await fits()).toBe(true)
+    await button(dialog, "Save").click()
+    await expect(panel).toContainText("This works.")
+    await button(reader, "Back").click()
+    await button(reader, "Feedback").click()
+    await button(panel, "Edit").click()
+    await expect(dialog).toContainText("A Familiar Voice")
+    await expect(button(dialog, "Highlight")).toHaveAttribute("aria-pressed", "true")
+    await field.fill("The voice on the radio gave me chills.")
+    await button(dialog, "Save").click()
+    await expect(panel).toContainText("The voice on the radio gave me chills.")
+    await load()
+    await expect(dialog).toContainText("unsaved feedback")
+    await button(dialog, "Cancel").click()
+    await expect(panel).toContainText("The voice on the radio gave me chills.")
+    expect(await fits()).toBe(true)
+    await shot(reader, "feedback-mobile")
+    const updated = JSON.parse((await download(reader, "Save route")).toString())
+    expect(updated.path).toEqual([])
+    expect(updated.notes).toEqual([
+      {
+        kind: "scene",
+        target: saved.scenes[1].id,
+        body: "The voice on the radio gave me chills.",
+        tag: "highlight",
+        path: [saved.scenes[0].choices[0].id],
+        locale: "",
+      },
+    ])
+    await button(panel, "Replay visit").click()
+    await expect(reader.locator("h1")).toHaveText("A Familiar Voice")
+    await button(reader, "Feedback").click()
+    await button(panel, "Delete").click()
+    await button(dialog, "Cancel").click()
+    await button(panel, "Delete").click()
+    await button(dialog, "Delete").click()
+    await expect(panel.locator("section")).toHaveCount(0)
+    await load()
+    await button(dialog, "Load route").click()
+    await expect(reader.locator("h1")).toHaveText("The Night Watch")
+    expect(await download(reader, "Save route")).toEqual(original)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test("replaying a note returns to its page in a long scene and a new report resets the filters", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const scene = project.scenes[0]
+  scene.blocks = Array.from({ length: 170 }, (_, i) => ({
+    id: "signal-" + i,
+    kind: "dialogue" as const,
+    speaker: project.characters[0].id,
+    text: "Signal " + i,
+  }))
+  await enter(page, project)
+  const sha256 = await page.locator(".dl-hash code").textContent()
+  await button(page, "Run test").click()
+  const upload = page.locator(".dl-debug input[type=file]")
+  const load = (body: string) =>
+    upload.setInputFiles({
+      name: "notes.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: "plotema-playtest-2",
+          sha256,
+          path: [],
+          locale: "",
+          notes: [{ kind: "line", target: "signal-162", tag: "problem", body, path: [], locale: "" }],
+        }),
+      ),
+    })
+  await load("The transmission cuts short.")
+  const panel = page.locator(".dl-feedback")
+  const current = page.locator(".dl-cue[data-note]")
+  await panel.getByRole("textbox").fill("cuts")
+  await button(panel, "Replay visit").click()
+  await expect(current).toContainText("Signal 162")
+  await expect(current).toBeInViewport()
+  await page
+    .locator(".dl-transcript .play-pages")
+    .first()
+    .getByRole("button", { name: /81–160/ })
+    .click()
+  await expect(page.locator(".dl-cue").first()).toContainText("Signal 80")
+  await button(panel, "Replay visit").click()
+  await expect(current).toBeInViewport()
+  await load("This needs a pause.")
+  await expect(panel.getByRole("textbox")).toHaveValue("")
+  await expect(panel).toContainText("This needs a pause.")
+})

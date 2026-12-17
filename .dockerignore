@@ -511,6 +511,7 @@
 !src/PictureStrip.tsx
 !src/PlanOptions.tsx
 !src/PlayState.tsx
+!src/PlaytestFeedback.tsx
 !src/PresenceDesk.tsx
 !src/PresenceDetail.tsx
 !src/PresenceForms.tsx
@@ -823,6 +824,7 @@
 !src/projectChanges.ts
 !src/projectTemplates.css
 !src/projectTemplates.ts
+!src/reader/Feedback.tsx
 !src/reader/main.tsx
 !src/reader/offline.ts
 !src/reader/reader.css

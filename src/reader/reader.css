@@ -63,7 +63,7 @@ h2,
   scroll-margin-top: 76px;
 }
 @media (min-width: 891px) {
-  header:has(+ .page[data-journal]) .reader-actions {
+  header:has(+ .page[data-panel]) .reader-actions {
     width: min(100% - 22px, 1092px);
   }
 }
@@ -101,7 +101,7 @@ h2,
   width: min(100% - 44px, 690px);
   margin: clamp(34px, 7vh, 90px) auto 48px;
 }
-.page[data-journal] {
+.page[data-panel] {
   width: min(100% - 44px, 1070px);
   display: grid;
   grid-template-columns: minmax(0, 690px) minmax(250px, 1fr);
@@ -273,7 +273,7 @@ footer span:last-child {
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 890px) {
-  .page[data-journal] {
+  .page[data-panel] {
     width: min(100% - 44px, 690px);
     display: block;
   }
@@ -312,12 +312,130 @@ footer span:last-child {
     font-size: 15px;
   }
   .page,
-  .page[data-journal] {
+  .page[data-panel] {
     width: calc(100% - 36px);
   }
 }
 @media (max-height: 430px) {
   header {
     position: static;
+  }
+}
+.reader-actions [data-dirty]::after {
+  content: "";
+  position: absolute;
+  inset: 5px 5px auto auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.rd-notes h2 {
+  z-index: 1;
+}
+.rd-notes h3,
+.rd-actions,
+.rd-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rd-actions {
+  flex-wrap: wrap;
+}
+.rd-form {
+  overflow-wrap: anywhere;
+}
+.rd-form .rd-actions {
+  margin: 15px 0 12px;
+}
+.rd-form textarea {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+}
+.rd-count {
+  display: block;
+  color: var(--sub);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.rd-count[data-over],
+.rd-notes [data-tag="problem"] h3 svg {
+  color: var(--danger);
+}
+.rd-notes [data-tag="highlight"] h3 svg {
+  color: var(--success);
+}
+.rd-notes section {
+  padding: 17px 0;
+}
+.rd-intro {
+  margin: 6px 0 17px;
+}
+.rd-intro p {
+  color: var(--sub);
+  font-size: 13px;
+  margin-top: 11px;
+}
+.rd-quote {
+  margin: 5px 0 10px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.rd-quote blockquote {
+  margin-top: 7px;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 10px;
+  white-space: pre-wrap;
+}
+.rd-form blockquote {
+  max-height: 110px;
+  overflow: auto;
+}
+.rd-notes .rd-actions {
+  margin-top: 12px;
+}
+.rd-notes .button {
+  min-width: 0;
+  max-width: 100%;
+}
+.rd-notes .rd-actions .button:first-child {
+  margin-right: auto;
+}
+.rd-choice .option {
+  flex: 1;
+  min-width: 0;
+}
+.rd-bubble {
+  color: var(--sub);
+}
+.page[data-panel="feedback"] .script > div {
+  position: relative;
+  padding-right: 42px;
+}
+.script .rd-bubble {
+  position: absolute;
+  top: -2px;
+  right: 0;
+}
+[data-feedback-focus] {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+  border-radius: 6px;
+  scroll-margin-top: 74px;
+}
+@media (max-width: 890px) {
+  .rd-notes {
+    max-height: 42dvh;
+  }
+}
+@media (max-width: 400px) {
+  .reader-actions .button {
+    padding: 0 5px;
+    gap: 4px;
+  }
+  .reader-actions strong {
+    min-width: 0;
   }
 }

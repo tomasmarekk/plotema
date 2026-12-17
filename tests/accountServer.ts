@@ -64,7 +64,7 @@ export const test = base.extend<{
       const env = { ...process.env }
       for (const key of Object.keys(env)) if (key.startsWith("PLOTEMA_")) delete env[key]
       const binary = resolve(
-        "target",
+        process.env.CARGO_TARGET_DIR || "target",
         "release",
         process.platform === "win32" ? "plotema-server.exe" : "plotema-server",
       )

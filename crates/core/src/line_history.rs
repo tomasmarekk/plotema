@@ -38,6 +38,22 @@ pub(super) fn init(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn record_added_scene(tx: &Connection, id: &str, scene: &Scene) -> Result<()> {
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO line_history_events (id,line_id,revision,flags,locales)
+         VALUES (?1,?2,1,?3,?4)",
+    )?;
+    for (line_id, line) in changes::additions(scene) {
+        let (flags, locales) = delta(None, Some(&line), false)?;
+        let keys = (!locales.is_empty())
+            .then(|| serde_json::to_string(&locales))
+            .transpose()
+            .map_err(|_| Corrupt)?;
+        insert.execute(params![id, line_id, flags, keys])?;
+    }
+    Ok(())
+}
+
 pub(super) fn record(tx: &Connection, project: &Project, previous: Option<&Project>) -> Result<()> {
     if previous.map_or(project.revision != 1, |p| {
         p.id != project.id || p.revision.checked_add(1) != Some(project.revision)

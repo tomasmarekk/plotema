@@ -20,13 +20,14 @@ RUN node scripts/build-reader.mjs --prebuilt && npm run build:ui
 FROM rust:1-bookworm AS server
 WORKDIR /build
 COPY . .
-RUN cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-backup
+RUN cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-backup --bin plotema-script
 
 FROM debian:bookworm-slim
 WORKDIR /app
 RUN install -d -o 10001 -g 10001 -m 0700 /data /auth /backups
 COPY --from=server /build/target/release/plotema-server /usr/local/bin/plotema-server
 COPY --from=server /build/target/release/plotema-backup /usr/local/bin/plotema-backup
+COPY --from=server /build/target/release/plotema-script /usr/local/bin/plotema-script
 COPY --from=source /build/target/source.tar.gz ./
 COPY --from=web /build/dist ./dist
 ENV PLOTEMA_SOURCE=/app/source.tar.gz PLOTEMA_BIND=0.0.0.0:8787 PLOTEMA_DB=/data/plotema.sqlite3 PLOTEMA_PASSWORD_HASH_FILE=/auth/workspace.phc

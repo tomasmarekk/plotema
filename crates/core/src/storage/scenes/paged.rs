@@ -1,0 +1,305 @@
+//! Version two keeps exactly one scene per digest. A script may contain
+//! millions of translated lines. Check the translations one scene at a time,
+//! retaining only the source script for cross-scene and story bible rules.
+use super::{INSERT, LOOKUP, Manifest, create_table, directory, encode_manifest, put_group};
+use crate::{
+    Caller,
+    Error::{Conflict, Corrupt, Invalid},
+    Result, Store, line_history,
+    model::{PAGED_LINES, PAGED_SCENES, Project, Scene, valid_id, validate_translations},
+    storage::{Commit, decode},
+};
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    io::{BufRead, Read, Write},
+};
+
+pub(crate) const MAGIC: &[u8; 8] = b"PLTSCN\0\x02";
+pub(in crate::storage) const SCENE: usize = 4 * 1024 * 1024;
+pub(in crate::storage) const METADATA: usize = 4 * 1024 * 1024;
+pub(in crate::storage) const TOTAL: usize = 1024 * 1024 * 1024;
+pub(in crate::storage) const SOURCE: usize = 128 * 1024 * 1024;
+const FORMAT: &str = "plotema-script/1";
+
+pub(crate) struct Checked {
+    pub project: Project,
+    pub size: usize,
+    pub source: usize,
+    lines: usize,
+}
+
+fn without_translations(scene: &mut Scene) -> Result<usize> {
+    for meta in scene.blocks.iter_mut().filter_map(|b| b.meta.as_mut()) {
+        validate_translations(meta.translations.take().as_ref())?;
+    }
+    for choice in &mut scene.choices {
+        validate_translations(choice.translations.take().as_ref())?;
+    }
+    Ok(serde_json::to_vec(scene).map_err(|_| Corrupt)?.len())
+}
+
+pub(in crate::storage) fn source_size(scene: &Scene) -> Result<usize> {
+    without_translations(&mut scene.clone())
+}
+
+impl Checked {
+    fn new(project: Project, size: usize) -> Result<Self> {
+        if size > METADATA || !project.scenes.is_empty() {
+            return Err(Invalid(
+                "Expected up to 4 MiB of project metadata and an empty scenes array",
+            ));
+        }
+        Ok(Self {
+            project,
+            size,
+            source: 0,
+            lines: 0,
+        })
+    }
+
+    fn push(&mut self, mut scene: Scene, bytes: usize) -> Result<()> {
+        self.lines += scene.blocks.len() + scene.choices.len();
+        if self.lines > PAGED_LINES {
+            return Err(Invalid("Paged script exceeds 400,000 blocks and choices"));
+        }
+        self.size += bytes + usize::from(!self.project.scenes.is_empty());
+        if bytes > SCENE || self.size > TOTAL {
+            return Err(Invalid(
+                "Paged script exceeds 1 GiB or one scene exceeds 4 MiB",
+            ));
+        }
+        self.source += without_translations(&mut scene)?;
+        if self.source > SOURCE {
+            return Err(Invalid("Scene data without translations exceeds 128 MiB"));
+        }
+        self.project.scenes.push(scene);
+        Ok(())
+    }
+}
+
+// Return a projection suitable for validation only. Never expose this as a
+// complete project, serialize it into a new revision, or export it as content.
+pub(crate) fn verify(
+    db: &Connection,
+    id: &str,
+    revision: i64,
+    blob: &[u8],
+    mut emit: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Checked> {
+    let manifest = Manifest::open(blob)?.filter(|m| m.paged).ok_or(Corrupt)?;
+    let (prefix, suffix) = manifest.metadata();
+    let metadata = [prefix, suffix].concat();
+    let project = decode(id, revision, &metadata)?;
+    if project.encoded()? != metadata {
+        return Err(Corrupt);
+    }
+    let mut checked = Checked::new(project, metadata.len()).map_err(|_| Corrupt)?;
+    manifest.visit(db, id, &mut HashMap::new(), |_, data| {
+        let scene: Scene = serde_json::from_slice(data).map_err(|_| Corrupt)?;
+        if serde_json::to_vec(&scene).map_err(|_| Corrupt)? != data {
+            return Err(Corrupt);
+        }
+        checked.push(scene, data.len()).map_err(|_| Corrupt)?;
+        emit(data)?;
+        Ok(false)
+    })?;
+    checked.project.validate_paged().map_err(|_| Corrupt)?;
+    directory::verify_pages(db, &checked.project, blob)?;
+    Ok(checked)
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Header {
+    format: String,
+    scene_count: usize,
+    project: Project,
+}
+
+fn record<T: serde::de::DeserializeOwned>(input: &mut impl BufRead, max: usize) -> Result<T> {
+    let mut bytes = Vec::new();
+    input
+        .take(max as u64 + 3)
+        .read_until(b'\n', &mut bytes)
+        .map_err(|_| Invalid("Could not read the script file"))?;
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    if bytes.len() > max {
+        return Err(Invalid("A script record exceeds the size limit"));
+    }
+    serde_json::from_slice(&bytes).map_err(|_| Invalid("Missing or invalid script record"))
+}
+
+fn start_manifest(metadata: &[u8], count: usize) -> Result<Vec<u8>> {
+    #[derive(Deserialize)]
+    struct Fields<'a> {
+        #[serde(borrow)]
+        scenes: &'a RawValue,
+    }
+    let fields: Fields<'_> = serde_json::from_slice(metadata).map_err(|_| Corrupt)?;
+    if fields.scenes.get() != "[]" {
+        return Err(Corrupt);
+    }
+    let prefix = fields
+        .scenes
+        .get()
+        .as_ptr()
+        .addr()
+        .checked_sub(metadata.as_ptr().addr())
+        .ok_or(Corrupt)?
+        + 1;
+    let mut body = Vec::with_capacity(8 + count * 32 + metadata.len());
+    body.extend_from_slice(&(prefix as u32).to_le_bytes());
+    body.extend_from_slice(&(count as u32).to_le_bytes());
+    Ok(body)
+}
+
+impl Store {
+    /// Import a versioned JSON Lines script as a new project. Operator access
+    /// is local only. Existing projects and managed workspaces are protected.
+    pub fn import_paged(&mut self, mut input: impl BufRead) -> Result<String> {
+        let Header {
+            format,
+            scene_count,
+            mut project,
+        } = record(&mut input, METADATA + 1024)?;
+        if format != FORMAT
+            || !(1..=PAGED_SCENES).contains(&scene_count)
+            || project.revision != 0
+            || project.updated_at != 0
+            || !project.scenes.is_empty()
+        {
+            return Err(Invalid("Invalid paged script header"));
+        }
+        valid_id(&project.id)?;
+        let tx = self.begin("save")?;
+        self.require_unmanaged()?;
+        if self.load_head(&project.id, 0, Commit::Save)?.is_some() {
+            return Err(Conflict);
+        }
+        self.require_media(&project, Caller::Desktop)?;
+        self.advance(&mut project)?;
+        let metadata = project.encoded()?;
+        let mut checked = Checked::new(project, metadata.len())?;
+        let id = checked.project.id.clone();
+        let mut body = start_manifest(&metadata, scene_count)?;
+        create_table(&tx)?;
+        self.publish_head(&checked.project, Commit::Save)?;
+        // Anchor the foreign keys for the per-scene history. The placeholder
+        // cannot become visible outside this transaction.
+        self.record_revision(&checked.project, None, Commit::Save, Caller::Desktop, &[])?;
+        {
+            let mut query = tx.prepare_cached(LOOKUP)?;
+            let mut insert = tx.prepare_cached(INSERT)?;
+            for _ in 0..scene_count {
+                let scene: Scene = record(&mut input, SCENE)?;
+                let data = serde_json::to_vec(&scene).map_err(|_| Invalid("Invalid scene"))?;
+                let key = Sha256::digest(&data).into();
+                line_history::record_added_scene(&tx, &id, &scene)?;
+                checked.push(scene, data.len())?;
+                put_group(&mut query, &mut insert, &id, &key, &data)?;
+                body.extend_from_slice(&key);
+            }
+        }
+        if !input
+            .fill_buf()
+            .map_err(|_| Invalid("Could not read the script file"))?
+            .is_empty()
+        {
+            return Err(Invalid("Unexpected data after the last scene"));
+        }
+        checked.project.validate_paged()?;
+        body.extend_from_slice(&metadata);
+        let blob = encode_manifest(&body, true);
+        directory::publish(&tx, &checked.project, &blob, &vec![1; scene_count])?;
+        if tx.execute(
+            "UPDATE revisions SET document=?2 WHERE id=?1 AND revision=1 AND length(document)=0",
+            params![id, blob],
+        )? != 1
+        {
+            return Err(Corrupt);
+        }
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Stream the active head of a regular or a paged script. Callers should
+    /// publish the output file only after this method and flushing succeed.
+    pub fn export_paged(
+        &self,
+        id: &str,
+        expected: Option<i64>,
+        mut output: impl Write,
+    ) -> Result<usize> {
+        valid_id(id)?;
+        let tx = self.begin("get")?;
+        self.require_unmanaged()?;
+        let (revision, blob) = self.revision_bytes(id, None, true)?;
+        if expected.is_some_and(|r| r != revision) {
+            return Err(Conflict);
+        }
+        let error = || Invalid("Could not write the script file");
+        let mut row = |data: &[u8]| -> Result<()> {
+            output
+                .write_all(data)
+                .and_then(|_| output.write_all(b"\n"))
+                .map_err(|_| error())
+        };
+        let paged = blob.starts_with(MAGIC);
+        let (mut project, count) = if paged {
+            let manifest = Manifest::open(&blob)?.ok_or(Corrupt)?;
+            let (prefix, suffix) = manifest.metadata();
+            (
+                decode(id, revision, &[prefix, suffix].concat())?,
+                manifest.count,
+            )
+        } else {
+            let project = self.snapshot(id, None, true)?;
+            let count = project.scenes.len();
+            (project, count)
+        };
+        self.require_media(&project, Caller::Desktop)?;
+        let scenes = std::mem::take(&mut project.scenes);
+        project.revision = 0;
+        project.updated_at = 0;
+        if !paged && project.encoded()?.len() + 12 > METADATA {
+            return Err(Invalid("Paged script metadata exceeds 4 MiB"));
+        }
+        let header = Header {
+            format: FORMAT.to_owned(),
+            scene_count: count,
+            project,
+        };
+        row(&serde_json::to_vec(&header).map_err(|_| Corrupt)?)?;
+        if paged {
+            verify(&tx, id, revision, &blob, row)?;
+        } else {
+            for scene in scenes {
+                let data = serde_json::to_vec(&scene).map_err(|_| Corrupt)?;
+                if data.len() > SCENE {
+                    return Err(Invalid("A scene exceeds 4 MiB"));
+                }
+                row(&data)?;
+            }
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
+    pub(crate) fn inspect_head(&self, id: &str, revision: i64) -> Result<Project> {
+        let (_, blob) = self.revision_bytes(id, None, false)?;
+        if blob.starts_with(MAGIC) {
+            Ok(verify(&self.0, id, revision, &blob, |_| Ok(()))?.project)
+        } else {
+            self.snapshot(id, None, false)
+        }
+    }
+}

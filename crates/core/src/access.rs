@@ -193,7 +193,7 @@ impl Store {
             return Err(Forbidden);
         }
         let mut query = self.0.prepare(
-            "SELECT p.id, p.revision, r.title, r.updated_at, a.owner, m.access
+            "SELECT p.id, p.revision, r.title, r.updated_at, a.owner, m.access, substr(r.document,1,8)
              FROM projects p JOIN revisions r USING (id, revision)
              LEFT JOIN project_access a ON p.id = a.project_id
              LEFT JOIN project_members m ON m.project_id = p.id AND m.username = ?2
@@ -211,13 +211,17 @@ impl Store {
                 continue;
             };
             if !archived || access == Access::Owner {
-                result.push(json!({
+                let mut info = json!({
                     "id":row.get::<_,String>(0)?,
                     "revision":row.get::<_,i64>(1)?,
                     "title":row.get::<_,String>(2)?,
                     "updatedAt":row.get::<_,i64>(3)?,
                     "access":access,
-                }));
+                });
+                if row.get::<_, Vec<u8>>(6)? == crate::storage::scenes::paged::MAGIC {
+                    info["paged"] = json!(true);
+                }
+                result.push(info);
             }
         }
         Ok(Value::Array(result))

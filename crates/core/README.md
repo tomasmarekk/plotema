@@ -2,6 +2,28 @@
 
 The Tauri application and the self-hosted server use the same Rust commands. Desktop workspaces use `Store::call(action, payload)`. Shared-password and workspace-wide account servers use `Store::workspace_call(account, action, payload)` with the authenticated account or `None` for a shared password. Servers with project permissions use `Store::managed_call(actor, accounts, action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. For projects with media, use the `.plotema` bundle in the application to transfer the referenced files alongside Plotema JSON.
 
+## Paged scripts
+
+A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. Use `saveParagraph` with the observed revision, scene position, scene ID and line ID. The active revision stays authoritative. A stale write returns a conflict. The full-project commands, including `get` and `openProject`, cannot materialize this format. A local scene replacement through `saveScenes` must supply one scene and preserve the dependencies required by incremental validation.
+
+Use `plotema-script` for local transfer. The tool runs on the database host and refuses managed workspaces. To start a managed production, import before enabling project permissions. The workspace must already contain every referenced media file. A full workspace backup also carries history, permissions and media.
+
+```sh
+cargo build --release --locked -p plotema-core --bin plotema-script
+plotema-script export ferry --database source.sqlite3 --output ferry.jsonl
+plotema-script import ferry.jsonl --database destination.sqlite3
+```
+
+A UTF-8 file has one JSON object per line. Use LF or CRLF, with an optional final newline and no extra records. The first record contains the project with an empty scene list and zeroed revision and timestamp. Each subsequent record is a complete scene, including its choices and translations. The count is required to detect a truncated transfer. The following file illustrates a choice that points forward.
+
+```jsonl
+{"format":"plotema-script/1","sceneCount":2,"project":{"id":"ferry","title":"Night ferry","revision":0,"updatedAt":0,"scenes":[],"characters":[]}}
+{"id":"quay","title":"At the quay","heading":"","synopsis":"","notes":"","status":"draft","blocks":[{"id":"horn","kind":"action","speaker":"","text":"The ferry sounds its horn."}],"choices":[{"id":"board","label":"Board the ferry","condition":"","effect":"","target":"deck"}]}
+{"id":"deck","title":"On deck","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]}
+```
+
+Import creates revision 1 in one transaction. Project IDs must be new. A duplicate identity, broken reference, missing scene or failed media check cancels the entire import. Export preserves the active content and stable IDs. It refuses existing destinations. The compact project may occupy up to 1 GiB with 20,000 scenes, 400,000 blocks and choices combined, 4 MiB of project metadata and 4 MiB per scene. Scene records excluding paragraph and choice translations have a combined budget of 128 MiB. Keep each input scene line within 4 MiB, including whitespace. The first edit may scan all records to validate the base. A paged project requires a version of Plotema that understands this storage format. Keep a backup before migrating a workspace.
+
 ## Command contract
 
 The payload and result are JSON values. See [the Rust model](src/model.rs) for field types and [the integration tests](tests/workflows.rs) for runnable examples.

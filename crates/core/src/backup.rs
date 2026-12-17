@@ -312,7 +312,7 @@ fn inspect(image: &Path, created_at: u64, sha256: String) -> Result<Report> {
             return Err(BackupError::Invalid);
         }
         let project = store
-            .snapshot(id, None, false)
+            .inspect_head(id, revision)
             .map_err(|_| BackupError::Invalid)?;
         crate::assets::require_files(db, project.assets.as_deref().unwrap_or_default())
             .map_err(|_| BackupError::Invalid)?;

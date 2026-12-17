@@ -3,13 +3,13 @@
 //! Never deserialize this proof from the workspace or accept it from a caller.
 use super::{
     Commit, SavedHead, Store,
-    scenes::{self, directory::Batch},
+    scenes::{self, directory::Batch, paged},
 };
 use crate::{
     Caller,
     Error::{Corrupt, Invalid},
     Result,
-    model::{MAX_BYTES, MAX_LINES, Project, Scene},
+    model::{MAX_BYTES, MAX_LINES, PAGED_LINES, Project, Scene},
     production::Schema,
 };
 use rusqlite::Connection;
@@ -42,6 +42,8 @@ pub(super) struct Verified {
     project: String,
     revision: i64,
     size: usize,
+    // Only paged snapshots have a separate translation-free budget.
+    source: Option<usize>,
     positions: HashMap<String, usize>,
     lines: HashSet<String>,
 }
@@ -134,8 +136,15 @@ impl Verified {
             .checked_sub(previous.len())
             .ok_or(Corrupt)?
             + lines.len()
-            > MAX_LINES
+            > if self.source.is_some() {
+                PAGED_LINES
+            } else {
+                MAX_LINES
+            }
         {
+            if self.source.is_some() {
+                return Err(Invalid("Paged script exceeds 400,000 blocks and choices"));
+            }
             return Err(Invalid("Project exceeds 100,000 blocks and choices"));
         }
         if lines
@@ -150,11 +159,26 @@ impl Verified {
 
 impl Store {
     pub(super) fn remember(&self, project: &Project, blob: &[u8], size: usize) -> Result<()> {
+        self.cache_proof(project, blob, size, None)
+    }
+
+    pub(super) fn remember_paged(&self, checked: &paged::Checked, blob: &[u8]) -> Result<()> {
+        self.cache_proof(&checked.project, blob, checked.size, Some(checked.source))
+    }
+
+    fn cache_proof(
+        &self,
+        project: &Project,
+        blob: &[u8],
+        size: usize,
+        source: Option<usize>,
+    ) -> Result<()> {
         self.1.replace(Some(Verified {
             stamp: Stamp::read(&self.0, blob)?,
             project: project.id.clone(),
             revision: project.revision,
             size,
+            source,
             positions: project
                 .scenes
                 .iter()
@@ -211,13 +235,17 @@ impl Store {
         let unchanged = base.size.checked_sub(old.len()).ok_or(Corrupt)?;
         let size = |data: &[u8]| -> Result<usize> {
             let bytes = unchanged + data.len();
-            if bytes > MAX_BYTES {
+            if base.source.is_some() {
+                if bytes > paged::TOTAL {
+                    return Err(Invalid("Paged script exceeds 1 GiB"));
+                }
+            } else if bytes > MAX_BYTES {
                 return Err(Invalid("Project exceeds 8 MiB"));
             }
             Ok(bytes)
         };
         let proposed = after.encoded()?;
-        if size(&proposed)? < scenes::THRESHOLD {
+        if size(&proposed)? < scenes::THRESHOLD && base.source.is_none() {
             return Ok(Attempt::Full);
         }
         self.require_media(&after, caller)?;
@@ -232,12 +260,31 @@ impl Store {
         self.advance(&mut after)?;
         let data = after.encoded()?;
         let total = size(&data)?;
+        let source = if let Some(original) = base.source {
+            let ([old], [new]) = (before.scenes.as_slice(), after.scenes.as_slice()) else {
+                return Err(Corrupt);
+            };
+            if serde_json::to_vec(new).map_err(|_| Corrupt)?.len() > paged::SCENE {
+                return Err(Invalid("A scene exceeds 4 MiB"));
+            }
+            let next = original
+                .checked_sub(paged::source_size(old)?)
+                .ok_or(Corrupt)?
+                + paged::source_size(new)?;
+            if next > paged::SOURCE {
+                return Err(Invalid("Scene data without translations exceeds 128 MiB"));
+            }
+            Some(next)
+        } else {
+            None
+        };
         self.publish_head(&after, Commit::Save)?;
         let blob = batch.publish(db, &after, &data)?;
         self.record_revision(&after, Some(&before), Commit::Save, caller, &blob)?;
         base.stamp = Stamp::read(db, &blob)?;
         base.revision = after.revision;
         base.size = total;
+        base.source = source;
         for line in ids(&before) {
             base.lines.remove(line);
         }

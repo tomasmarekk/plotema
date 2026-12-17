@@ -29,6 +29,7 @@
 !crates/core/src/bin/common/mod.rs
 !crates/core/src/bin/plotema-backup.rs
 !crates/core/src/bin/plotema-build.rs
+!crates/core/src/bin/plotema-script.rs
 !crates/core/src/bin/plotema-test.rs
 !crates/core/src/bookmarks.rs
 !crates/core/src/breakdown.rs
@@ -207,6 +208,7 @@
 !crates/core/src/storage/scenes/directory/edit.rs
 !crates/core/src/storage/scenes/directory/paragraph.rs
 !crates/core/src/storage/scenes/directory/text.rs
+!crates/core/src/storage/scenes/paged.rs
 !crates/core/src/storage/scenes/reconcile.rs
 !crates/core/src/storage/tests.rs
 !crates/core/src/story_tests.rs
@@ -275,6 +277,7 @@
 !crates/core/tests/objectives.rs
 !crates/core/tests/outline.rs
 !crates/core/tests/pacing.rs
+!crates/core/tests/paged_script.rs
 !crates/core/tests/pagination.rs
 !crates/core/tests/passage.rs
 !crates/core/tests/paste.rs

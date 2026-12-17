@@ -4,11 +4,14 @@
 mod edit;
 mod paragraph;
 mod text;
-use super::{GROUP_LIMIT, Key, LOOKUP, MAGIC, Manifest, read_scene};
+use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};
 use crate::{
     Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{MAX_BYTES, MAX_LINES, MAX_SCENES, Project, Scene, Status, valid_id},
+    model::{
+        MAX_BYTES, MAX_LINES, MAX_SCENES, PAGED_LINES, PAGED_SCENES, Project, Scene, Status,
+        valid_id,
+    },
     parse,
 };
 pub(in crate::storage) use edit::Batch;
@@ -38,7 +41,7 @@ pub(crate) fn create_table(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct Entry {
     id: String,
     title: String,
@@ -168,7 +171,12 @@ fn header(db: &Connection, table: &str, id: &str, blob: &[u8]) -> Result<Option<
         return Ok(None);
     }
     let h: Header = serde_json::from_slice(&data).map_err(|_| Corrupt)?;
-    if !(1..=MAX_SCENES).contains(&h.count) || h.pages.len() != h.count.div_ceil(PAGE) {
+    let max = if blob.starts_with(paged::MAGIC) {
+        PAGED_SCENES
+    } else {
+        MAX_SCENES
+    };
+    if !(1..=max).contains(&h.count) || h.pages.len() != h.count.div_ceil(PAGE) {
         return Err(Corrupt);
     }
     Ok(Some(h))
@@ -183,6 +191,24 @@ pub(super) fn decode_group(bytes: &[u8]) -> Result<Vec<Scene>> {
     Ok(scenes)
 }
 
+pub(super) fn verify_pages(db: &Connection, project: &Project, blob: &[u8]) -> Result<()> {
+    let directory = Directory::open(db, &project.id, project.revision, blob)?;
+    if directory.count() != project.scenes.len() {
+        return Err(Corrupt);
+    }
+    for (page, chunk) in project.scenes.chunks(PAGE).enumerate() {
+        let stored = directory.page(db, &project.id, page)?;
+        if chunk
+            .iter()
+            .enumerate()
+            .any(|(i, s)| stored[i] != Entry::new(s, page * PAGE + i, 0))
+        {
+            return Err(Corrupt);
+        }
+    }
+    Ok(())
+}
+
 enum Directory {
     Inline(Box<Project>),
     Shared {
@@ -194,12 +220,11 @@ enum Directory {
 
 impl Directory {
     fn open(db: &Connection, id: &str, revision: i64, blob: &[u8]) -> Result<Self> {
-        let Some(payload) = blob.strip_prefix(MAGIC) else {
+        let Some(manifest) = Manifest::open(blob)? else {
             let project = super::super::decode(id, revision, &super::inflate(blob, MAX_BYTES)?)?;
             project.validate().map_err(|_| Corrupt)?;
             return Ok(Self::Inline(Box::new(project)));
         };
-        let manifest = Manifest::read(payload)?;
         if db
             .prepare_cached("SELECT 1 FROM main.sqlite_schema WHERE name='script_directory'")?
             .exists([])?
@@ -210,6 +235,9 @@ impl Directory {
                 header,
                 manifest,
             });
+        }
+        if manifest.paged {
+            return Err(Corrupt);
         }
         // Older workspaces get a single disposable directory on this connection.
         // Never migrate an old revision or take a main-database write lock on read.
@@ -326,9 +354,14 @@ impl Store {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
         let paragraphs = req.text && !req.query.trim().is_empty();
-        if req.query.chars().count() > 160
-            || req.offset >= if paragraphs { MAX_LINES } else { MAX_SCENES }
-            || !req.offset.is_multiple_of(PAGE)
+        let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
+        let max = match (blob.starts_with(paged::MAGIC), paragraphs) {
+            (true, true) => PAGED_LINES,
+            (true, false) => PAGED_SCENES,
+            (false, true) => MAX_LINES,
+            (false, false) => MAX_SCENES,
+        };
+        if req.query.chars().count() > 160 || req.offset >= max || !req.offset.is_multiple_of(PAGE)
         {
             return Err(Invalid("Invalid script page or filter"));
         }
@@ -338,7 +371,6 @@ impl Store {
                 return Err(Invalid("Cannot locate a scene inside a filtered page"));
             }
         }
-        let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
         if req.revision.is_some_and(|expected| expected != revision) {
             return Err(Conflict);
         }
@@ -458,7 +490,12 @@ impl Store {
                 }
                 let key = manifest.keys().nth(item.group).ok_or(Corrupt)?;
                 let mut lookup = db.prepare_cached(LOOKUP)?;
-                let bytes = read_scene(&mut lookup, &req.id, key, MAX_BYTES)?.ok_or(Corrupt)?;
+                let limit = if manifest.paged {
+                    paged::SCENE
+                } else {
+                    MAX_BYTES
+                };
+                let bytes = read_scene(&mut lookup, &req.id, key, limit)?.ok_or(Corrupt)?;
                 let scenes = decode_group(&bytes)?;
                 let scene = scenes.get(item.member).ok_or(Corrupt)?;
                 if scene.id != item.id {

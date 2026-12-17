@@ -1,7 +1,7 @@
 //! Rebuild just the affected compression groups and directory pages. The
 //! manifest format and the ordering of the groups do not change on a patch.
 use super::super::{
-    INSERT, LOOKUP, MAGIC, Manifest, Parts, encode_manifest, put_group, read_scene,
+    INSERT, LOOKUP, Manifest, Parts, encode_manifest, paged, put_group, read_scene,
 };
 use super::{
     Directory, Entry, Header, Key, PAGE, TABLE, binding, decode_group, header, upsert, write_page,
@@ -45,7 +45,7 @@ impl Batch {
         if header.count != positions.len() {
             return Err(Corrupt);
         }
-        let manifest = Manifest::read(blob.strip_prefix(MAGIC).ok_or(Corrupt)?)?;
+        let manifest = Manifest::open(blob)?.ok_or(Corrupt)?;
         let directory = Directory::Shared {
             table: TABLE,
             header,
@@ -162,7 +162,10 @@ impl Batch {
         body[..4].copy_from_slice(&(prefix as u32).to_le_bytes());
         body.extend_from_slice(&data[..prefix]);
         body.extend_from_slice(&data[end..]);
-        let blob = encode_manifest(&body);
+        if self.manifest.paged && prefix + data.len() - end > paged::METADATA {
+            return Err(crate::Error::Invalid("Paged script metadata exceeds 4 MiB"));
+        }
+        let blob = encode_manifest(&body, self.manifest.paged);
         let mut put = upsert(db, TABLE)?;
         for (page, mut entries) in self.pages {
             for item in &mut entries {

@@ -154,6 +154,11 @@ pub(super) fn index(project: &Project) -> Index<'_> {
     collect(&project.characters, &project.scenes, None)
 }
 
+pub(super) fn additions(scene: &Scene) -> Index<'_> {
+    // A creation event stores just the ID, added flag and locale keys.
+    collect(&[], std::slice::from_ref(scene), None)
+}
+
 pub(super) fn projection(characters: &[Character], scenes: &[Scene], id: &str) -> Result<Value> {
     collect(characters, scenes, Some(id))
         .get(id)

@@ -4,7 +4,7 @@ use super::{Directory, Key, PAGE, PageRequest};
 use crate::{
     Error::Corrupt,
     Result,
-    model::{MAX_LINES, Scene, Status},
+    model::{MAX_LINES, PAGED_LINES, Scene, Status},
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -68,8 +68,12 @@ impl Passage {
 
     fn prepare(&mut self) {
         for line in &mut self.blocks {
-            line.text = line.text.nfc().collect();
-            line.folded = fold(&line.text);
+            if line.text.is_ascii() {
+                line.folded = line.text.to_ascii_lowercase();
+            } else {
+                line.text = line.text.nfc().collect();
+                line.folded = fold(&line.text);
+            }
         }
     }
 }
@@ -169,8 +173,12 @@ impl TextIndex {
                 order
             }
         };
+        let limit = match directory {
+            Directory::Shared { manifest, .. } if manifest.paged => PAGED_LINES,
+            _ => MAX_LINES,
+        };
         if scenes.len() != directory.count()
-            || scenes.iter().map(|s| s.blocks.len()).sum::<usize>() > MAX_LINES
+            || scenes.iter().map(|s| s.blocks.len()).sum::<usize>() > limit
         {
             return Err(Corrupt);
         }

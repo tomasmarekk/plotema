@@ -135,17 +135,21 @@ impl Store {
 
     pub(super) fn list(&self, archived: bool) -> Result<Value> {
         let mut query = self.0.prepare(
-            "SELECT id, revision, title, updated_at
+            "SELECT id, revision, title, updated_at, substr(document,1,8)
              FROM projects JOIN revisions USING (id, revision)
              WHERE archived = ?1 ORDER BY updated_at DESC, title, id",
         )?;
         let rows = query.query_map([archived], |row| {
-            Ok(json!({
+            let mut info = json!({
                 "id": row.get::<_, String>(0)?,
                 "revision": row.get::<_, i64>(1)?,
                 "title": row.get::<_, String>(2)?,
                 "updatedAt": row.get::<_, i64>(3)?,
-            }))
+            });
+            if row.get::<_, Vec<u8>>(4)? == scenes::paged::MAGIC {
+                info["paged"] = json!(true);
+            }
+            Ok(info)
         })?;
         Ok(Value::Array(rows.collect::<rusqlite::Result<_>>()?))
     }
@@ -238,6 +242,14 @@ impl Store {
         let head = self
             .load_head(&input.id, revision, Commit::Save)?
             .ok_or(Error::NotFound)?;
+        let paged = head.blob.starts_with(scenes::paged::MAGIC);
+        if paged && (revision != input.revision || input.scenes.len() != 1) {
+            return Err(if revision != input.revision {
+                Error::Conflict
+            } else {
+                Error::Invalid("Save one scene at a time in a paged script")
+            });
+        }
         let mut changes = HashMap::with_capacity(input.scenes.len());
         for scene in input.scenes {
             if changes.insert(scene.id.clone(), scene).is_some() {
@@ -270,6 +282,19 @@ impl Store {
             Attempt::Unverified => true,
             Attempt::Full => false,
         };
+        if paged {
+            if cold {
+                let checked =
+                    scenes::paged::verify(&self.0, &input.id, revision, &head.blob, |_| Ok(()))?;
+                self.remember_paged(&checked, &head.blob)?;
+                if let Attempt::Saved(saved) = patch()? {
+                    return Ok(receipt(saved));
+                }
+            }
+            return Err(Error::Invalid(
+                "This change requires the full script editor",
+            ));
+        }
         let current = self.unpack_head(&input.id, &head)?;
         let (mut project, canonical) = verified_snapshot(&input.id, revision, &current.document)?;
         // A first edit from the reader has no prior full-project read. Use

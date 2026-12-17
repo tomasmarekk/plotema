@@ -26,6 +26,9 @@ pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_ID_BYTES: usize = 128;
 pub const MAX_SCENES: usize = 10_000;
 pub const MAX_LINES: usize = 100_000;
+// Paged scripts are never accepted by the single-document APIs.
+pub(crate) const PAGED_SCENES: usize = 20_000;
+pub(crate) const PAGED_LINES: usize = 400_000;
 pub(crate) const MAX_GROUPS: usize = 10_000;
 pub(crate) const MAX_GROUP_DEPTH: usize = 12;
 
@@ -214,7 +217,7 @@ pub struct Scene {
     pub pin: Option<Pin>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Draft,
@@ -504,10 +507,21 @@ impl Project {
     }
 
     pub(crate) fn validate_contents(&self) -> Result<Schedule<'_>> {
+        self.validate_script(false)
+    }
+
+    pub(crate) fn validate_paged(&self) -> Result<()> {
+        self.validate_script(true).map(drop)
+    }
+
+    fn validate_script(&self, paged: bool) -> Result<Schedule<'_>> {
         if self.revision < 0 {
             return Err(Invalid("Invalid revision"));
         }
-        if self.scenes.is_empty() || self.scenes.len() > MAX_SCENES {
+        if paged && !(1..=PAGED_SCENES).contains(&self.scenes.len()) {
+            return Err(Invalid("A paged script needs 1 to 20,000 scenes"));
+        }
+        if !paged && (self.scenes.is_empty() || self.scenes.len() > MAX_SCENES) {
             return Err(Invalid("A project must have between 1 and 10,000 scenes"));
         }
         if self
@@ -515,8 +529,11 @@ impl Project {
             .iter()
             .map(|s| s.blocks.len() + s.choices.len())
             .sum::<usize>()
-            > MAX_LINES
+            > if paged { PAGED_LINES } else { MAX_LINES }
         {
+            if paged {
+                return Err(Invalid("Paged script exceeds 400,000 blocks and choices"));
+            }
             return Err(Invalid("Project exceeds 100,000 blocks and choices"));
         }
         check_name(&self.title)?;

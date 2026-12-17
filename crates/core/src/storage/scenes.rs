@@ -6,7 +6,7 @@ use crate::{
     Error::Corrupt,
     Result,
     assets::Asset,
-    model::{Character, MAX_BYTES, MAX_SCENES, Scene},
+    model::{Character, MAX_BYTES, MAX_SCENES, PAGED_SCENES, Scene},
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
 use rusqlite::{Connection, params};
@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) mod directory;
+pub(crate) mod paged;
 pub(super) mod reconcile;
 
 type Key = [u8; 32];
@@ -83,13 +84,25 @@ const LOOKUP: &str = "SELECT content FROM scene_versions WHERE project_id=?1 AND
 // Its first two little-endian u32s are the JSON prefix length and
 // group count, followed by the keys, the JSON prefix and the JSON suffix.
 struct Manifest {
+    paged: bool,
     prefix: usize,
     count: usize,
     bytes: Vec<u8>,
 }
 
 impl Manifest {
+    fn open(blob: &[u8]) -> Result<Option<Self>> {
+        if let Some(payload) = blob.strip_prefix(paged::MAGIC) {
+            return Self::parse(payload, true).map(Some);
+        }
+        blob.strip_prefix(MAGIC).map(Self::read).transpose()
+    }
+
     fn read(blob: &[u8]) -> Result<Self> {
+        Self::parse(blob, false)
+    }
+
+    fn parse(blob: &[u8], paged: bool) -> Result<Self> {
         let (checksum, compressed) = blob.split_at_checked(32).ok_or(Corrupt)?;
         if compressed.len() > COMPRESSED_LIMIT || Sha256::digest(compressed).as_slice() != checksum
         {
@@ -99,15 +112,19 @@ impl Manifest {
         let header = bytes.first_chunk::<8>().ok_or(Corrupt)?;
         let prefix = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         let count = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
-        if !(1..=MAX_SCENES).contains(&count) {
+        if !(1..=if paged { PAGED_SCENES } else { MAX_SCENES }).contains(&count) {
             return Err(Corrupt);
         }
         let metadata = bytes.get(8 + count * 32..).ok_or(Corrupt)?;
         let (left, right) = metadata.split_at_checked(prefix).ok_or(Corrupt)?;
-        if !left.ends_with(b"[") || !right.starts_with(b"]") {
+        if !left.ends_with(b"[")
+            || !right.starts_with(b"]")
+            || (paged && metadata.len() > paged::METADATA)
+        {
             return Err(Corrupt);
         }
         Ok(Self {
+            paged,
             prefix,
             count,
             bytes,
@@ -126,7 +143,7 @@ impl Manifest {
         let mut seen = HashSet::with_capacity(self.count);
         let mut lookup = db.prepare_cached(LOOKUP)?;
         let (prefix, suffix) = self.metadata();
-        let mut remaining = MAX_BYTES
+        let mut remaining = (if self.paged { paged::TOTAL } else { MAX_BYTES })
             .checked_sub(prefix.len() + suffix.len() + self.count - 1)
             .ok_or(Corrupt)?;
         for key in self.keys() {
@@ -136,7 +153,12 @@ impl Manifest {
             let size = if let Some(size) = cache.get(key) {
                 *size
             } else {
-                let bytes = read_scene(&mut lookup, id, key, remaining)?.ok_or(Corrupt)?;
+                let limit = if self.paged {
+                    remaining.min(paged::SCENE)
+                } else {
+                    remaining
+                };
+                let bytes = read_scene(&mut lookup, id, key, limit)?.ok_or(Corrupt)?;
                 if inspect(key, &bytes)? {
                     if cache.len() >= 2 * MAX_SCENES {
                         cache.clear();
@@ -145,6 +167,9 @@ impl Manifest {
                 }
                 bytes.len()
             };
+            if self.paged && size > paged::SCENE {
+                return Err(Corrupt);
+            }
             remaining = remaining.checked_sub(size).ok_or(Corrupt)?;
         }
         Ok(())
@@ -163,6 +188,11 @@ impl Manifest {
 }
 
 pub(crate) fn unpack(db: &Connection, id: &str, blob: &[u8]) -> Result<Document> {
+    if blob.starts_with(paged::MAGIC) {
+        return Err(crate::Error::Invalid(
+            "Open this project in the paged script reader",
+        ));
+    }
     let Some(payload) = blob.strip_prefix(MAGIC) else {
         return Ok(Document {
             data: inflate(blob, MAX_BYTES)?,
@@ -203,10 +233,10 @@ pub(super) fn grouped(blob: &[u8]) -> bool {
     blob.starts_with(MAGIC)
 }
 
-fn encode_manifest(body: &[u8]) -> Vec<u8> {
+fn encode_manifest(body: &[u8], paged: bool) -> Vec<u8> {
     let compressed = compress_to_vec_zlib(body, 3);
     let mut blob = Vec::with_capacity(40 + compressed.len());
-    blob.extend_from_slice(MAGIC);
+    blob.extend_from_slice(if paged { paged::MAGIC } else { MAGIC });
     blob.extend_from_slice(&Sha256::digest(&compressed));
     blob.extend_from_slice(&compressed);
     blob
@@ -288,7 +318,7 @@ pub(super) fn pack(
     body[4..8].copy_from_slice(&groups.to_le_bytes());
     body.extend_from_slice(&data[..prefix]);
     body.extend_from_slice(&data[end..]);
-    let blob = encode_manifest(&body);
+    let blob = encode_manifest(&body, false);
     directory::publish(db, project, &blob, &lengths)?;
     Ok(blob)
 }
@@ -322,7 +352,7 @@ pub(crate) fn visit_verified_revisions(
             id.clone_into(&mut project);
         }
         let blob = row.get_ref(2)?.as_blob().map_err(|_| Corrupt)?;
-        let manifest = blob.strip_prefix(MAGIC).map(Manifest::read).transpose()?;
+        let manifest = Manifest::open(blob)?;
         let metadata = if let Some(m) = &manifest {
             let (prefix, suffix) = m.metadata();
             [prefix, suffix].concat()
@@ -387,8 +417,7 @@ impl<'a> LineReader<'a> {
             }
             Ok(absent)
         };
-        let characters = if let Some(payload) = blob.strip_prefix(MAGIC) {
-            let manifest = Manifest::read(payload)?;
+        let characters = if let Some(manifest) = Manifest::open(&blob)? {
             let (prefix, suffix) = manifest.metadata();
             let metadata = super::decode(self.id, revision, &[prefix, suffix].concat())?;
             if !metadata.scenes.is_empty() {

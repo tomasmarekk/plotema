@@ -557,6 +557,7 @@
 !src/SheetImport.tsx
 !src/SheetResult.tsx
 !src/SheetSearch.tsx
+!src/ShortcutGuide.tsx
 !src/ShotEditor.tsx
 !src/ShotViews.tsx
 !src/SidesBuilder.tsx
@@ -850,6 +851,7 @@
 !src/sessionRecovery.ts
 !src/sheetImport.css
 !src/sheetModel.ts
+!src/shortcut-guide.css
 !src/shortcuts.ts
 !src/shot-editor.css
 !src/shotModel.ts

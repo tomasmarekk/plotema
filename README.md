@@ -1721,6 +1721,8 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 
 In the desktop editor, **File → Quit Plotema** and closing the window both wait for pending project edits to save. If another window has saved a newer revision, the editor stays open so you can resolve the conflict or save a copy. Apply changes in open forms before quitting. Forced termination can still lose edits.
 
+Open **Tools → Keyboard shortcuts** to search by command, category or key combination. For example, enter `Ctrl+H` on Windows or Linux, or `Cmd+Shift+F` on macOS, to find **Replace**.
+
 On macOS, use Command (⌘) for Ctrl and Option (⌥) for Alt unless a separate shortcut is listed. ⇧ means Shift. Some browsers reserve shortcuts. The menus provide equivalent actions. Settings include dark and light appearance, writing font and size, and interface language. The default is English. Interface language and dialogue translation are independent.
 
 ## Architecture and checks

@@ -1,4 +1,4 @@
-import { ListBox } from "@heroui/react"
+import { Kbd, ListBox } from "@heroui/react"
 import { useId, useLayoutEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 import { BookOpen, CornerDownLeft, MapPin, UserRound, Clapperboard, Bookmark, ArrowRight } from "lucide-react"
@@ -130,7 +130,7 @@ export function SuggestionList({ input, caret, cursor, rows, accept, dismiss }: 
                   <span className="ellipsis wc-spelling" title={word.text} dir="auto">
                     {word.text}
                   </span>
-                  {word.term?.shortcut && <kbd className="ellipsis">{word.term.shortcut}</kbd>}
+                  {word.term?.shortcut && <Kbd variant="light" className="ellipsis">{word.term.shortcut}</Kbd>}
                   <small className="ellipsis">{detail}</small>
                   {cursor === i && <CornerDownLeft size={13} aria-label={t("wcInsert")} />}
                 </ListBox.Item>

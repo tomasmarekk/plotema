@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Button, Modal, Input, TextField, Tabs } from "@heroui/react"
+import { Kbd, Button, Modal, Input, TextField, Tabs } from "@heroui/react"
 import {
   ArrowRight,
   ArrowUpRight,
@@ -258,7 +258,7 @@ export function Navigator({
           {!tile && row.detail && <small>{row.detail}</small>}
         </span>
         {tile && page && counts[page] !== undefined && <small>{counts[page]}</small>}
-        {row.command && bindings[row.command] && <kbd>{bindings[row.command]}</kbd>}
+        {row.command && bindings[row.command] && <Kbd variant="light">{bindings[row.command]}</Kbd>}
         {!tile && <ArrowUpRight className="nav-enter" />}
       </Button>
     )
@@ -388,7 +388,7 @@ export function Navigator({
               <Button variant="ghost" size="sm" aria-label={t(add)} onPress={() => mark(target)}>
                 {add === "bookmarkEdit" ? <BookmarkCheck /> : <BookmarkPlus />}
                 <span>{t(add)}</span>
-                <kbd>{accelerator("D")}</kbd>
+                <Kbd variant="light">{accelerator("D")}</Kbd>
               </Button>
             ) : (
               here && (

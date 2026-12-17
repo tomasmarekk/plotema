@@ -97,6 +97,11 @@ button.tool:hover,
 :is(input, textarea):focus-visible {
   outline-offset: 1px;
 }
+.kbd--light {
+  padding: 0;
+  word-spacing: normal;
+  height: auto;
+}
 kbd {
   font: 500 11px/1.6 var(--font-sans);
   color: var(--muted);

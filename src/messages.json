@@ -45342,6 +45342,28 @@
       "ja": "Enter ↓   Tab →   Shift+Enter ↵",
       "ko": "Enter ↓   Tab →   Shift+Enter ↵"
     },
+    "shortcutSearch": {
+      "en": "Search commands or keys",
+      "cs": "Hledat příkazy nebo klávesy",
+      "de": "Befehle oder Tasten suchen",
+      "es": "Buscar comandos o teclas",
+      "fr": "Rechercher une commande ou une touche",
+      "pt-BR": "Buscar comandos ou teclas",
+      "zh-CN": "搜索命令或按键",
+      "ja": "コマンドやキーを検索",
+      "ko": "명령 또는 키 검색"
+    },
+    "shortcutOutline": {
+      "en": "Toggle outline outside script text",
+      "cs": "Přepnout osnovu mimo text scénáře",
+      "de": "Gliederung außerhalb des Drehbuchtexts umschalten",
+      "es": "Alternar esquema fuera del texto del guion",
+      "fr": "Afficher le plan hors du texte du scénario",
+      "pt-BR": "Alternar estrutura fora do texto do roteiro",
+      "zh-CN": "在剧本文本外切换大纲",
+      "ja": "脚本本文の外でアウトラインを切り替え",
+      "ko": "대본 본문 밖에서 개요 전환"
+    },
     "ptDraft": {
       "en": "Discard the opening scene you wrote for this project?",
       "cs": "Zahodit rozepsanou úvodní scénu tohoto projektu?",

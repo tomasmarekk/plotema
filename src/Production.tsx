@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react"
-import { Button, Input, Pagination, Table, TextArea, Spinner } from "@heroui/react"
+import { Kbd, Button, Input, Pagination, Table, TextArea, Spinner } from "@heroui/react"
 import {
   Upload,
   History,
@@ -1059,7 +1059,7 @@ function DialogueTable({
             </Pagination>
             {!compact && (
               <span className="pg-hint">
-                <kbd>F2</kbd> {l("editHint")} <kbd>{accelerator("↵")}</kbd> {l("open")}
+                <Kbd variant="light">F2</Kbd> {l("editHint")} <Kbd variant="light">{accelerator("↵")}</Kbd> {l("open")}
               </span>
             )}
           </Table.Footer>

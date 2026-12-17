@@ -1,4 +1,4 @@
-import { Button, Dropdown, Tabs } from "@heroui/react"
+import { Kbd, Button, Dropdown, Tabs } from "@heroui/react"
 import {
   Check,
   ChevronDown,
@@ -252,7 +252,7 @@ export function ViewBar({
         <Button className="nav-switch" size="sm" variant="ghost" aria-label={t("navPalette")} onPress={go}>
           <LayoutGrid />
           <span>{t("navGo")}</span>
-          <kbd>{keys.navPalette}</kbd>
+          <Kbd variant="light">{keys.navPalette}</Kbd>
         </Button>
         <div className="vs-controls">
           {tools.map(({ id, icon, label, disabled, className }) => (

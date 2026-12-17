@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Button, Tooltip } from "@heroui/react"
 import { Columns2, Unlink2, Link2Off, ArrowDown } from "lucide-react"
-import { mac } from "./shortcuts"
+import { accelerator, mac } from "./shortcuts"
 import type { Block } from "./model"
 import { desktop } from "./api"
 import { useT } from "./i18n"
@@ -10,7 +10,7 @@ import { Popup } from "./ui"
 import "./dual-dialogue.css"
 
 const nativeMac = desktop && mac
-export const dualShortcut = nativeMac ? "⌘ + D" : "Ctrl + Alt + D"
+export const dualShortcut = nativeMac ? accelerator("D") : mac ? "⌃⌥D" : "Ctrl Alt D"
 
 export function readingRows(blocks: Block[], rows: ReactNode[]) {
   const { paired } = dualLayout(blocks)

@@ -1,5 +1,5 @@
 import { createContext, useContext, useId } from "react"
-import { Button, Tooltip } from "@heroui/react"
+import { Kbd, Button, Tooltip } from "@heroui/react"
 import { Layers2 } from "lucide-react"
 import { keys } from "./shortcuts"
 import { useT } from "./i18n"
@@ -82,7 +82,7 @@ export function AlternateButton(props: Props) {
     <Tooltip delay={400}>
       {button}
       <Tooltip.Content>
-        {hint} <kbd>{keys.altTitle}</kbd>
+        {hint} <Kbd variant="light">{keys.altTitle}</Kbd>
       </Tooltip.Content>
     </Tooltip>
   )

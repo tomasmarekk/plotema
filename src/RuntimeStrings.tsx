@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Button, Label, Pagination, Table, TextArea } from "@heroui/react"
+import { Kbd, Button, Label, Pagination, Table, TextArea } from "@heroui/react"
 import {
   ArrowDown,
   ArrowUp,
@@ -532,7 +532,7 @@ function TranslationDesk({ project, change, locale, setLocale, go, focus, histor
                 onPress={() => activate(next, true)}
               >
                 <span className="ellipsis">{t("rsNext")}</span>
-                <kbd>{accelerator("↵")}</kbd>
+                <Kbd variant="light">{accelerator("↵")}</Kbd>
                 <ArrowDown />
               </Button>
             </footer>

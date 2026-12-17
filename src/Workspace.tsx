@@ -77,7 +77,7 @@ import {
   lazy,
   Suspense,
 } from "react"
-import { Button, Spinner, Tooltip } from "@heroui/react"
+import { Kbd, Button, Spinner, Tooltip } from "@heroui/react"
 import {
   ClipboardList,
   PackageOpen,
@@ -115,9 +115,9 @@ import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
 import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { call, desktop, download } from "./api"
-import { accelerator, commandKey, keys, mac, matchesShortcut } from "./shortcuts"
+import { commandKey, keys, mac, matchesShortcut } from "./shortcuts"
 import { Language, useT, failure, type Key } from "./i18n"
-import { dualShortcut } from "./DualRow"
+import { ShortcutGuide } from "./ShortcutGuide"
 import {
   addScene,
   makeScene,
@@ -1722,7 +1722,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
             >
               <Search />
               <span>{t("projectSearch")}</span>
-              <kbd>{keys.search}</kbd>
+              <Kbd variant="light">{keys.search}</Kbd>
             </Button>
             <div className="row nav-stars">
               <Icon label={t("bookmarks")} run={() => markHere()}>
@@ -3114,51 +3114,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         </Suspense>
       )}
       {dialog === "checks" && <Checks project={project} {...checkActions} close={close} />}
-      {dialog === "shortcuts" && (
-        <Popup title={t("shortcuts")} close={close}>
-          {[
-            [t("enterHint"), "Enter"],
-            [t("tabHint"), "Tab"],
-            [t("lineHint"), mac ? "⇧Enter" : "Shift + Enter"],
-            [t("block"), accelerator("1–4")],
-            [t("wcPrompt"), keys.wcPrompt],
-            [t("bold"), accelerator("B")],
-            [t("italic"), accelerator("I")],
-            [t("underline"), accelerator("U")],
-            [t("navPalette"), keys.navPalette],
-            [t("navCommands"), keys.navCommands],
-            [t("navBack"), keys.navBack],
-            [t("navForward"), keys.navForward],
-            [t("navBookmarkHere"), keys.navBookmarkHere],
-            [t("refToggle"), keys.refToggle],
-            [t("refAlongside"), keys.navPalette + " → " + keys.current],
-            [t("cbBeats"), accelerator("Enter", "Shift")],
-            [t("altTitle"), keys.altTitle],
-            [t("pasteScript"), keys.pasteScript],
-            [t("pgSelect"), mac ? "⌥⇧↑ / ↓" : "Alt + Shift + ↑ / ↓"],
-            [t("dualTitle"), dualShortcut],
-            [t("pgMove"), mac ? "⌥↑ / ↓" : "Alt + ↑ / ↓"],
-            [t("cutRemove"), keys.cutRemove],
-            [t("cutTitle"), keys.cutTitle],
-            [t("bdTagLine"), keys.bdTagLine],
-            [t("noteAdd"), keys.noteAdd],
-            [t("spkQuick"), "F2"],
-            [t("projectSearch"), keys.search + " / " + accelerator("F")],
-            [t("replace"), keys.replace],
-            [t("dock"), keys.dock],
-            [t("save"), keys.save],
-            ...(desktop ? [[t("settings"), keys.settings], [t("quitApp"), keys.quitApp]] : []),
-            [t("current"), keys.current],
-            [t("undo"), keys.undo],
-            [t("redo"), keys.redo],
-          ].map(([label, key]) => (
-            <div key={key} className="row spread">
-              {label}
-              <kbd>{key}</kbd>
-            </div>
-          ))}
-        </Popup>
-      )}
+      {dialog === "shortcuts" && <ShortcutGuide close={close} />}
       {(dialog === "newScene" || (typeof dialog === "object" && dialog.kind === "addToStory")) &&
         (scenes.length >= sceneLimit ? (
           <Popup title={t("newScene")} close={close}>

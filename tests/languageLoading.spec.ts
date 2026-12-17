@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { expect, test, type Page } from "@playwright/test"
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
@@ -39,9 +40,11 @@ test("a late pack cannot replace the last selection or remount an open editor", 
   await button(page, "Sign in").click()
   await button(page, "File").click()
   await page.getByRole("menuitem", { name: "New project" }).click()
-  await page.getByRole("dialog").getByLabel("Title").fill("Language switching")
+  // Other browser projects may have opened an earlier draft on the same server.
+  const title = "Language switching " + randomUUID().slice(0, 8)
+  await page.getByRole("dialog").getByLabel("Title").fill(title)
   await button(page, "Create").click()
-  await expect(page.locator(".project-select")).toContainText("Language switching")
+  await expect(page.locator(".project-select")).toContainText(title)
   const paragraph = page.locator(".manuscript .paragraph textarea").first()
   const original = await paragraph.elementHandle()
   await paragraph.fill("The door opens.")

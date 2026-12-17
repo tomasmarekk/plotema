@@ -729,6 +729,7 @@ Choose **Characters → Character arcs → Review all arcs**. The review checks 
 1. In *The Last Signal*, select **Footsteps Below** under **Trust in the caller**. The detail opens on **Ida has heard him too**. The expected trust level is +4. Select −4 to trace the decision to check the logbook. Select +4 to see how answering the call changes the same scene.
 2. Choose **Replay path** to try that route or **Follow a path** to see it on the arc chart. **Edit path in script** pins the character and opens the selected visit. The arrow on an earlier step goes straight to that visit and keeps the rest of the route.
 3. Select the pencil to revise a turning point. The check runs again after you save or undo. Search by character, arc, scene, turning point or ID. Use the arrow keys, Page Up, Page Down, Home and End to move through the filtered list.
+4. To keep an example for later drafts, choose **Save as test**. Select the [arrival you want to check](#testing-a-character-at-a-specific-visit), then save. The test follows the project's opening scene even if you change the entry later.
 
 | Status | Meaning |
 | --- | --- |
@@ -1337,6 +1338,17 @@ Open **Play**, make a decision and choose **Save as test**. Give the run a name 
 **Coverage** describes the latest run. A visited scene can contain choices that no test has taken. **Seen both ways** finds choices observed both available and locked. Select **Untested choices** or **Unvisited scenes** in the filter and use **Find playable path** to search from the project's normal start. For a choice, the suggested path includes the decision itself. Save it as a new test to keep it. The search reports an exhausted budget separately from an unreachable target. An explicit starting scene, initial flag or variable override can exercise states outside normal play.
 
 The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
+
+### Testing a character at a specific visit
+
+In *The Last Signal*, Mara leaves **Footsteps Below** at +2 whether she took the call or read the logbook. A check of the exit alone would miss two different starting attitudes.
+
+1. In **Characters → Character arcs → Review all arcs**, choose **Trust in the caller → Footsteps Below**. Select −4 and choose **Save as test**.
+2. For a rewrite, choose **Use the planned arrival**. This records the author's +4 and the exit of +2. **View test → Run test** shows the difference immediately. If the colder response is deliberate on this branch, choose **Keep this path’s arrival** when saving to protect −4 and +2 instead.
+3. **Turning point** opens the exact visit in the script. **Last change** opens the earlier visit that supplied the arrival level, with Mara pinned in the inspector. If the level comes from the start of the arc, there is no earlier change.
+4. Revise the script or the character arc and run the same test again. Changing the planned value in the arc editor leaves the test's original numbers intact. **Accept new result** replaces the recorded route observations and both levels with the replayed values. Review the numbers before confirming. A missing or reassigned point requires restoring the point or recording a replacement test.
+
+For a longer path, play it yourself and choose **Save as test → Check a turning point**. Search for the character, arc, point or scene. When a scene repeats, choose one visit by its position and scores. The opening visit corresponds to step 0 in **Story tests**. Decisions after the selected visit still run. Each test can check one turning point. Omit the check for a regular path test.
 
 ### Planning tests for untested branches
 

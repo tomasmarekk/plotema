@@ -82,7 +82,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
 | `castPresence` | `id`, `revision`, optional `test` containing `testId` and `version` | Ordered scene visits, per-scene credits and optional test outcome |
-| `storyTestSave` | `id`, `revision`, `name`, `notes`, `route` | New test captured from the saved script |
+| `storyTestSave` | `id`, `revision`, `name`, `notes`, `route`, optional `turn` | New test captured from the saved script |
 | `storyTestUpdate` | `id`, `revision`, `testId`, `version`, `name`, `notes`, boolean `recapture` | Updated test, optionally with a new expectation for the same route |
 | `storyTestDelete` | `id`, `revision`, `testId`, `version` | Null |
 | `storyTestRun` | `id`, `revision`, `tests` | Ordered results and observed coverage |
@@ -1126,6 +1126,10 @@ Use `storyTestPlan` with a focus of `choices`, `scenes`, `endings` or `guards`. 
 - Save with the same focus, revision, `stamp` and distinct `picks` of `{index,name}`, where index is zero-based in `rows`. The server recomputes the plan, checks all suite versions and captures full expectations in one transaction. A stale plan returns `conflict`. This operation leaves existing cases and the script revision unchanged.
 
 A route contains `start` (an empty string follows the current project start), `initial` (positive flag names), `initialValues` (integer variable overrides by ID) and `path` (ordered choice IDs). Saving computes the expectation from the stored script. An explicit start is preserved even if the project's normal entry changes.
+
+To check one character turning point, include `turn` with `arcId`, `pointId`, zero-based `step` and boolean `useExpected` in `storyTestSave`. The starting visit is step 0. A point ID is local to its arc. The point must be placed in the scene reached at that step. With `useExpected: true` the point must define an expected arrival. This can create an immediately failing test. With `false` the engine takes the last earlier exit on this route, falling back to the arc's initial value. The selected point supplies the exit in both modes.
+
+The summary and portable baseline store `turn` with `characterId`, `arcId`, `pointId`, `step`, `arrival` and `after`. Both scores are integers from −5 through +5. Replay returns actual `turn.arrival` and `turn.after` when it reaches the same point, plus `turn.sourceStep` if a previous visit supplied the arrival. The first difference can report `arcArrival`, `arcAfter` or `arcTurn` (missing, moved or reassigned point), with the recorded check in `first.turn`. Earlier route differences retain priority. Reconnection moves the step to the original scene's new position. Recapture takes both actual scores and requires the same owner and point in the same scene at that step. Tests without a check keep the original wire format.
 
 The returned test record contains `testId`, `name`, `notes`, `author`, `revision`, `version`, `route`, the ordered `scenes` array and the final `status`. Its revision identifies the local script at capture or import. The version counts changes to this test. The author is the last person to capture or import the expectation. Imported records include the original entry's `sourceRevision` until a local recapture. Renaming a test leaves these fields unchanged. Exports use the local revision and exclude workspace attribution.
 

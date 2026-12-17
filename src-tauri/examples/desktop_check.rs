@@ -197,7 +197,80 @@ fn correct_paragraph(window: &WebviewWindow, paged: bool) {
     window.close().unwrap();
 }
 
+fn write_scene(window: &WebviewWindow) {
+    click(window, ".library-item button.project-row");
+    click(window, ".script-browser button[aria-label='Edit scene']");
+    const LINE: &str = "document.querySelector('.scene-writer .paragraph textarea')";
+    wait(window, &format!("Boolean({LINE}?.value)"));
+    assert!(evaluate(
+        window,
+        &format!(
+            r#"(() => {{
+        const field = {LINE}
+        field.focus()
+        field.setSelectionRange(field.value.length,field.value.length)
+        field.dispatchEvent(new KeyboardEvent("keydown",{{key:"Enter",bubbles:true,cancelable:true}}))
+        return true
+    }})()"#
+        )
+    ));
+    wait(
+        window,
+        "document.querySelector('.scene-writer textarea[aria-label=\"Action 2\"]')?.value === ''",
+    );
+    assert!(evaluate(
+        window,
+        &format!(
+            r#"(() => {{
+        const input=document.querySelector('.scene-writer textarea[aria-label="Action 2"]')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,{})
+        input.dispatchEvent(new Event("input",{{bubbles:true}}))
+        return true
+    }})()"#,
+            json!(LOCAL)
+        )
+    ));
+    wait(
+        window,
+        "document.querySelector('.sw-state')?.textContent === 'Unsaved changes'",
+    );
+    window.close().unwrap();
+    click(
+        window,
+        "[role='dialog'][aria-label='Unsaved changes'] .modal__footer button:first-of-type",
+    );
+    wait(
+        window,
+        "!document.querySelector('[role=dialog][aria-label=\"Unsaved changes\"]')",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const field=document.querySelector('.scene-writer textarea[aria-label="Action 2"]')
+        field.dispatchEvent(new KeyboardEvent("keydown",{key:"s",ctrlKey:true,bubbles:true,cancelable:true}))
+        return true
+    })()"#
+    ));
+    wait(
+        window,
+        "document.querySelector('.sw-head small')?.textContent === 'Revision 2'",
+    );
+    click(window, ".sw-head button[aria-label='Read script']");
+    wait(
+        window,
+        &format!(
+            "document.querySelector('.script-browser .read-chapter')?.textContent.includes({}) === true",
+            json!(LOCAL)
+        ),
+    );
+    window.close().unwrap();
+}
+
 fn exercise(window: WebviewWindow, stage: &str) {
+    if stage == "writing" {
+        write_scene(&window);
+        return;
+    }
     if stage == "paged" {
         correct_paragraph(&window, true);
         return;
@@ -334,6 +407,7 @@ fn child(stage: String) {
             | "parallel"
             | "paragraph"
             | "paged"
+            | "writing"
             | "unavailable"
     ));
     assert_eq!(
@@ -389,6 +463,7 @@ fn main() {
     }
     check_workspace(true, &["paragraph"]);
     check_workspace(true, &["paged"]);
+    check_workspace(true, &["writing"]);
     check_workspace(false, &["unavailable"]);
 }
 
@@ -399,7 +474,8 @@ fn check_workspace(large: bool, stages: &[&str]) {
         .prefix("plotema-desktop-")
         .tempdir()
         .unwrap();
-    let original = large.then(|| seed_script(dir.path(), stages == ["paged"]));
+    let original =
+        large.then(|| seed_script(dir.path(), matches!(stages, ["paged"] | ["writing"])));
     for &stage in stages {
         fs::write(dir.path().join(".desktop-check"), stage).unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
@@ -449,12 +525,27 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 assert!(pending().is_none(), "Stale local draft after {stage}");
             }
         }
-        if stage == "paged" {
+        if matches!(stage, "paged" | "writing") {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let mut output = Vec::new();
             assert_eq!(db.export_paged("coast", Some(2), &mut output).unwrap(), 96);
             let mut expected = original.as_ref().unwrap()["scenes"].clone();
-            expected[40]["blocks"][0]["text"] = json!(LOCAL);
+            if stage == "writing" {
+                let inserted = db
+                    .call(
+                        "scriptScene",
+                        json!({"id":"coast","revision":2,"position":0,"sceneId":"s0"}),
+                    )
+                    .unwrap();
+                let id = inserted["scene"]["blocks"][1]["id"].as_str().unwrap();
+                assert!(!id.is_empty());
+                expected[0]["blocks"].as_array_mut().unwrap().insert(
+                    1,
+                    json!({"id":id,"text":LOCAL,"kind":"action","speaker":""}),
+                );
+            } else {
+                expected[40]["blocks"][0]["text"] = json!(LOCAL);
+            }
             let actual: Vec<Value> = std::str::from_utf8(&output)
                 .unwrap()
                 .lines()
@@ -463,7 +554,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 .collect();
             assert_eq!(Value::Array(actual), expected);
             assert!(db.call("get", json!({"id":"coast"})).is_err());
-            println!("Passed paged reader close and correction across 96 scenes");
+            println!("Passed {stage} close and save across 96 scenes");
             continue;
         }
         let (mut store, saved) = project(dir.path());

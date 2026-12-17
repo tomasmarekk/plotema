@@ -1952,6 +1952,68 @@ test.describe("paged cast navigation", () => {
       .map((line) => JSON.stringify(line))
       .join("\n"),
   })
+  test.describe("sparse development across three scene pages", () => {
+    const placed = [0, 8, 16, 24, 32, 40, 45, 48, 56, 85]
+    const points = placed.map((index) => ({
+      id: "turn" + index,
+      sceneId: "scene" + index,
+      title: "Watch " + index,
+      value: index === 45 ? -5 : 1,
+      expected: index === 0 ? 0 : 1,
+      motivation: index === 85 ? "Look for the red lantern" : "",
+      action: "",
+      outcome: "",
+    }))
+    const arc = {
+      id: "patience",
+      characterId: "actor85",
+      title: "Patience",
+      low: "",
+      high: "",
+      initial: 0,
+      description: "",
+      points: [...points, { ...points[0], id: "later", title: "Later watch", sceneId: undefined }].reverse(),
+    }
+    test.use({
+      pagedScript: [
+        {
+          ...header,
+          sceneCount: scenes.length,
+          project: { ...header.project, characters: people, characterArcs: [arc] },
+        },
+        ...scenes.map((scene, i) =>
+          i === 45 ? { ...scene, productionNumber: "46B", omitted: true } : scene,
+        ),
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    })
+    test("keep absolute scene numbers, skip omitted turns and follow a filtered note", async ({
+      page,
+      signIn,
+    }) => {
+      await signIn(page, "admin")
+      await button(page, "Salt Line").click()
+      await button(page, "Characters").click()
+      const panel = page.locator(".sk-catalog")
+      await panel.getByRole("tab", { name: "Character arcs" }).click()
+      const sheet = panel.locator(".sk-arcs")
+      await expect(sheet.locator(".sk-turn-name").first()).toContainText("Watch 0")
+      await expect(sheet.getByRole("button", { name: /At the quay 48 · Watch 48/ })).toHaveAccessibleName(
+        /49 · At the quay 48 · Watch 48 · \+1 → \+1$/,
+      )
+      await button(sheet, "Turning points · 9–11").click()
+      await expect(sheet.locator(".sk-turn-name")).toHaveCount(3)
+      await expect(sheet.locator(".sk-turn-name").first()).toContainText("86 · At the quay 85")
+      await expect(sheet.getByText("Unplaced", { exact: true })).toBeVisible()
+      await expect(sheet.getByText("Omitted · #46B · At the quay 45")).toBeVisible()
+      await sheet.getByRole("searchbox").fill("red lantern")
+      await expect(sheet.locator(".sk-turn-name")).toHaveCount(1)
+      await button(sheet, "Open scene · 86 · At the quay 85").click()
+      await expect(page.locator(".read-chapter")).toContainText("Actor 85 arrived.")
+    })
+  })
+
   test("keep the current speaker in view and jump to a later page of appearances", async ({
     page,
     signIn,

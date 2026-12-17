@@ -338,6 +338,50 @@ fn write_character(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn write_arc(window: &WebviewWindow) {
+    click(window, ".library-item button.project-row");
+    click(window, ".pg-head .pg-cast");
+    wait(
+        window,
+        "Boolean(document.querySelector('.sk-details input'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const tab = [...document.querySelectorAll('.sk-tabs [role=tab]')]
+            .find(el => el.textContent.trim() === 'Character arcs')
+        if (!tab) return false
+        tab.click()
+        return true
+    })()"#
+    ));
+    click(window, ".sk-turn button[aria-label^='Edit turning point']");
+    wait(
+        window,
+        "Boolean(document.querySelector('.ca-edit textarea'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const field = document.querySelector('.ca-edit textarea')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field, 'The watch has ended.')
+        field.dispatchEvent(new Event('input', {bubbles:true}))
+        return true
+    })()"#
+    ));
+    click(window, ".dialog-form:has(.ca-edit) button[type=submit]");
+    wait(
+        window,
+        "document.querySelector('.sk-turn-notes')?.textContent.includes('The watch has ended.') === true",
+    );
+    click(window, ".sk-turn button[aria-label^='Open scene']");
+    wait(
+        window,
+        "document.querySelector('.read-chapter')?.textContent.includes('Watch 95, signal 0.') === true",
+    );
+    window.close().unwrap();
+}
+
 fn transfer_story_test(window: &WebviewWindow) {
     // Use a second workspace, as another author would, and send only its
     // exported suite through the WebView's file input.
@@ -659,6 +703,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
         copy_script(&window);
         return;
     }
+    if stage == "arc" {
+        write_arc(&window);
+        return;
+    }
     if stage == "character" {
         write_character(&window);
         return;
@@ -810,6 +858,7 @@ fn child(stage: String) {
             | "writing"
             | "choice"
             | "character"
+            | "arc"
             | "copy-script"
             | "scene-interrupt"
             | "scene-keep"
@@ -874,6 +923,7 @@ fn main() {
     check_workspace(true, &["writing"]);
     check_workspace(true, &["choice"]);
     check_workspace(true, &["character"]);
+    check_workspace(true, &["arc"]);
     check_workspace(true, &["copy-script"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
@@ -897,10 +947,11 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     | ["writing"]
                     | ["choice"]
                     | ["character"]
+                    | ["arc"]
                     | ["copy-script"]
                     | ["scene-interrupt", ..]
             ),
-            stages == ["choice"],
+            matches!(stages, ["choice"] | ["arc"]),
         )
     });
     for &stage in stages {
@@ -1025,7 +1076,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
             println!("Passed copy-script, verified all 96 scenes and the archived original");
             continue;
         }
-        if matches!(stage, "paged" | "writing" | "choice" | "character") {
+        if matches!(stage, "paged" | "writing" | "choice" | "character" | "arc") {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let mut output = Vec::new();
             assert_eq!(db.export_paged("coast", Some(2), &mut output).unwrap(), 96);
@@ -1038,6 +1089,17 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 assert_eq!(people.len(), 1);
                 assert_eq!(people[0]["name"], "Elias Reed");
                 assert!(!people[0]["id"].as_str().unwrap().is_empty());
+            } else if stage == "arc" {
+                let sheet = db
+                    .call(
+                        "scriptCharacterArcs",
+                        json!({"id":"coast","revision":2,"characterId":"lee"}),
+                    )
+                    .unwrap();
+                let mut arcs = original.as_ref().unwrap()["characterArcs"].clone();
+                arcs[0]["points"][0]["motivation"] = json!("The watch has ended.");
+                assert_eq!(sheet["arcs"], arcs);
+                assert_eq!(sheet["scenes"][0]["position"], 95);
             } else if stage == "choice" {
                 let head = db.paged_scene_at("coast", Some(2), 0, "s0").unwrap();
                 let key = head["scene"]["choices"][0]["id"].as_str().unwrap();

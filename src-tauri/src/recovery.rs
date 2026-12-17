@@ -27,6 +27,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 pub(super) enum Action {
     Write { token: String, draft: Draft },
     Clear { token: String },
+    Release { token: String },
+    Resume { token: String, digest: String },
     List,
     Inspect { token: String, digest: String },
     Discard { token: String, digest: String },
@@ -47,6 +49,90 @@ pub(super) struct Draft {
 enum Change {
     Scenes(Vec<Value>),
     Project(Value),
+    Script(Box<Script>),
+}
+
+// Paged drafts store only the fields the scene writer owns. Never duplicate
+// production metadata or translation tracks on each keystroke.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    position: usize,
+    active: String,
+    scene: Page,
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+struct Page {
+    id: String,
+    title: String,
+    heading: String,
+    synopsis: String,
+    notes: String,
+    blocks: Vec<Paragraph>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+struct Paragraph {
+    id: String,
+    kind: String,
+    text: String,
+    speaker: String,
+}
+
+impl Script {
+    fn valid(&self) -> bool {
+        let mut ids = std::collections::HashSet::new();
+        !self.scene.id.is_empty()
+            && self.scene.blocks.iter().all(|b| {
+                !b.id.is_empty()
+                    && ids.insert(&b.id)
+                    && matches!(
+                        b.kind.as_str(),
+                        "action" | "dialogue" | "parenthetical" | "transition"
+                    )
+            })
+    }
+
+    fn inspect(&self, store: &mut Store, draft: &Draft) -> Value {
+        // If the original workspace was replaced or restored to an older
+        // snapshot, still offer a standalone export. Never graft the local
+        // edits onto a different project that happens to have the same ID.
+        let unavailable = || json!({"script":self, "saved":false});
+        let mut read = |rev| {
+            store
+                .paged_scene_at(&draft.id, rev, self.position, &self.scene.id)
+                .ok()
+        };
+        let Some(base) = read(Some(draft.revision)) else {
+            return unavailable();
+        };
+        if base["updatedAt"] != draft.updated_at
+            || base["projectTitle"] != draft.title
+            || base["scene"]["omitted"] == true
+        {
+            return unavailable();
+        }
+        let Some(latest) = read(None) else {
+            return unavailable();
+        };
+        let Some(head) = latest["revision"].as_i64() else {
+            return unavailable();
+        };
+        if head < draft.revision || latest["scene"]["omitted"] == true {
+            return unavailable();
+        }
+        // A durable save may have lost its receipt and another author
+        // may already have advanced the head. Only compare editable fields
+        // since a save can legitimately invalidate production approvals.
+        let matches = |value: &Value| {
+            serde_json::from_value::<Page>(value["scene"].clone()).is_ok_and(|p| p == self.scene)
+        };
+        let saved = matches(&latest)
+            || (head > draft.revision + 1
+                && read(Some(draft.revision + 1)).as_ref().is_some_and(matches));
+        json!({"script":self,"base":base,"latest":latest,"saved":saved})
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -76,6 +162,7 @@ impl Draft {
             {
                 Ok(())
             }
+            Change::Script(script) if script.valid() => Ok(()),
             Change::Scenes(scenes) if !scenes.is_empty() && scenes.len() <= 10_000 => Ok(()),
             _ => Err(INVALID),
         }
@@ -83,6 +170,9 @@ impl Draft {
 
     fn inspect(self, store: &mut Store) -> Result<Value> {
         self.check()?;
+        if let Change::Script(script) = &self.change {
+            return Ok(script.inspect(store, &self));
+        }
         let mut base = store
             .call("get", json!({"id":self.id,"revision":self.revision}))
             .map_err(|_| INVALID)?;
@@ -90,6 +180,7 @@ impl Draft {
             return Err(INVALID);
         }
         let project = match self.change {
+            Change::Script(_) => unreachable!(),
             Change::Project(project) => project,
             Change::Scenes(edits) => {
                 if base["title"] != self.title {
@@ -318,9 +409,14 @@ impl Journal {
                     }
                 };
                 match self.read(token) {
-                    Ok((e, digest)) => entries
-                        .push(json!({"token":token,"digest":digest,"time":e.time,
-                        "id":e.draft.id,"title":e.draft.title,"revision":e.draft.revision})),
+                    Ok((e, digest)) => {
+                        let mut row = json!({"token":token,"digest":digest,"time":e.time,
+                            "id":e.draft.id,"title":e.draft.title,"revision":e.draft.revision});
+                        if let Change::Script(script) = e.draft.change {
+                            row["sceneTitle"] = json!(script.scene.title);
+                        }
+                        entries.push(row);
+                    }
                     Err(_) => damaged += 1,
                 }
             }
@@ -336,8 +432,15 @@ impl Journal {
         match action {
             Action::Write { token, draft } => self.write(token, draft)?,
             Action::Clear { token } => self.clear(&token)?,
+            Action::Release { token } => {
+                self.active.remove(&token);
+            }
             Action::List => return self.list(),
             Action::Inspect {
+                ref token,
+                ref digest,
+            }
+            | Action::Resume {
                 ref token,
                 ref digest,
             }
@@ -352,6 +455,20 @@ impl Journal {
                 let (entry, stamp) = self.read(token)?;
                 if stamp != *digest {
                     return Err(INVALID);
+                }
+                if matches!(action, Action::Resume { .. }) {
+                    if !matches!(entry.draft.change, Change::Script(_)) {
+                        return Err(INVALID);
+                    }
+                    let view = entry.draft.inspect(store)?;
+                    if view["base"].is_null() || view["saved"] == true {
+                        return Err(INVALID);
+                    }
+                    // Transfer the OS lock without a gap. While editing,
+                    // neither another instance nor this recovery list may
+                    // reopen or discard the same file.
+                    self.active.insert(token.clone(), guard);
+                    return Ok(view);
                 }
                 if matches!(action, Action::Inspect { .. }) {
                     return entry.draft.inspect(store);
@@ -499,6 +616,114 @@ mod tests {
         let reader = Journal::new(dir.path());
         assert_eq!(reader.list().unwrap(), json!({"entries":[],"damaged":1}));
         assert!(path.exists());
+    }
+
+    fn paged(dir: &Path) -> (Store, Value, Journal, String) {
+        let (source, _, journal, token) = setup(dir);
+        let mut data = Vec::new();
+        source.export_paged("p", Some(1), &mut data).unwrap();
+        let mut store = Store::open(":memory:").unwrap();
+        store.import_paged(data.as_slice()).unwrap();
+        let base = store.paged_scene_at("p", Some(1), 0, "s").unwrap();
+        let packet = json!({"id":"p","title":"Low water","revision":1,"updatedAt":base["updatedAt"],
+        "change":{"script":{"position":0,"active":"b","scene":{
+            "id":"s","title":"Ferry","heading":"","notes":"","synopsis":"",
+            "blocks":[{"id":"b","kind":"action","speaker":"","text":"A new draft."}]
+        }}}});
+        (store, packet, journal, token)
+    }
+
+    #[test]
+    fn paged_resume_verifies_the_stamp_and_holds_an_exclusive_lock_until_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, packet, mut writer, token) = paged(dir.path());
+        let write = |v: Value| Action::Write {
+            token: token.clone(),
+            draft: serde_json::from_value(v).unwrap(),
+        };
+        writer.run(&mut db, write(packet.clone())).unwrap();
+        drop(writer);
+        let mut owner = Journal::new(dir.path());
+        let mut other = Journal::new(dir.path());
+        let row = owner.list().unwrap()["entries"][0].clone();
+        assert_eq!(row["sceneTitle"], "Ferry");
+        let mut stale = row.clone();
+        stale["digest"] = json!("incorrect");
+        assert!(owner.run(&mut db, action(&stale, "resume")).is_err());
+        let view = owner.run(&mut db, action(&row, "resume")).unwrap();
+        assert_eq!(view["saved"], false);
+        assert_eq!(
+            view["base"]["scene"]["blocks"][0]["text"],
+            "The horn sounds."
+        );
+        assert_eq!(view["script"]["scene"]["blocks"][0]["text"], "A new draft.");
+        assert_eq!(other.list().unwrap()["entries"], json!([]));
+        for op in ["resume", "discard", "inspect"] {
+            assert!(other.run(&mut db, action(&row, op)).is_err());
+        }
+        let mut next = packet;
+        next["change"]["script"]["scene"]["title"] = json!("");
+        next["change"]["script"]["scene"]["notes"] = json!("Wait until dawn.");
+        owner.run(&mut db, write(next)).unwrap();
+        owner
+            .run(
+                &mut db,
+                Action::Release {
+                    token: token.clone(),
+                },
+            )
+            .unwrap();
+        assert!(other.run(&mut db, action(&row, "discard")).is_err());
+        let row = other.list().unwrap()["entries"][0].clone();
+        let resumed = other.run(&mut db, action(&row, "resume")).unwrap();
+        assert_eq!(resumed["script"]["scene"]["title"], "");
+        assert_eq!(resumed["script"]["scene"]["notes"], "Wait until dawn.");
+        other.run(&mut db, Action::Clear { token }).unwrap();
+        assert_eq!(fs::read_dir(dir.path().join("Drafts")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn paged_recovery_detects_a_lost_receipt_after_a_later_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, packet, mut writer, token) = paged(dir.path());
+        writer
+            .write(token, serde_json::from_value(packet.clone()).unwrap())
+            .unwrap();
+        drop(writer);
+        for (rev, text) in [(1, "A new draft."), (2, "Later edit.")] {
+            db.call(
+                "saveParagraph",
+                json!({"id":"p","sceneId":"s","revision":rev,
+                "position":0,"lineId":"b","text":text}),
+            )
+            .unwrap();
+        }
+        let mut reader = Journal::new(dir.path());
+        let row = reader.list().unwrap()["entries"][0].clone();
+        let view = reader.run(&mut db, action(&row, "inspect")).unwrap();
+        assert_eq!(view["saved"], true);
+        assert_eq!(view["latest"]["revision"], 3);
+        assert!(reader.run(&mut db, action(&row, "resume")).is_err());
+        let mut different = packet.clone();
+        different["change"]["script"]["scene"]["notes"] = json!("Still unsaved.");
+        let conflict = serde_json::from_value::<Draft>(different)
+            .unwrap()
+            .inspect(&mut db)
+            .unwrap();
+        assert_eq!(conflict["saved"], false);
+        assert_eq!(
+            conflict["latest"]["scene"]["blocks"][0]["text"],
+            "Later edit."
+        );
+        let mut replaced = packet;
+        replaced["updatedAt"] = json!(1);
+        let view = serde_json::from_value::<Draft>(replaced)
+            .unwrap()
+            .inspect(&mut db)
+            .unwrap();
+        assert!(view["base"].is_null());
+        assert_eq!(view["script"]["scene"]["blocks"][0]["text"], "A new draft.");
+        assert_eq!(db.call("list", json!({})).unwrap()[0]["revision"], 3);
     }
 
     #[test]

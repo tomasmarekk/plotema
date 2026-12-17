@@ -1,6 +1,7 @@
 pub(crate) mod arc_paths;
 pub(crate) mod choice_paths;
 pub(crate) mod continuity;
+mod continuity_suite;
 mod guarded;
 pub(crate) mod knowledge;
 pub(crate) mod lead_ins;

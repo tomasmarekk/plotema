@@ -2186,3 +2186,38 @@ fn selection_is_bounded_and_a_failed_second_write_preserves_the_suite() {
     assert_eq!(next["rows"][0]["path"], json!(["go-2"]));
     assert_eq!(next["rows"][15]["path"], json!(["go-17"]));
 }
+
+#[test]
+fn cli_continuity_can_fail_a_green_suite_without_changing_its_recording() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":arc_project()})).unwrap();
+    let case = db.call("storyTestSave", create()).unwrap();
+    let suite = export(&mut db, 1, &case);
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("story.json");
+    let cases = temp.path().join("checks.json");
+    fs::write(&file, p.to_string()).unwrap();
+    fs::write(&cases, suite.to_string()).unwrap();
+    let command = || {
+        let mut cmd = cli();
+        cmd.arg(&file).arg("--suite").arg(&cases);
+        cmd
+    };
+    let plain = report(command().output().unwrap(), 0);
+    assert!(plain.get("continuity").is_none());
+    let audited = report(command().arg("--continuity").output().unwrap(), 1);
+    assert_eq!(audited["passed"], 1);
+    assert_eq!(audited["results"], plain["results"]);
+    assert_eq!(audited["continuity"]["failed"], 1);
+    assert!(!audited.to_string().contains("Private motive"));
+    p["characterArcs"][0]["points"][1]["expected"] = json!(-4);
+    fs::write(&file, p.to_string()).unwrap();
+    let audited = report(command().arg("--continuity").output().unwrap(), 0);
+    assert_eq!(audited["continuity"]["passed"], 1);
+    for flags in [vec!["--continuity", "--continuity"], vec!["--extra"]] {
+        assert_eq!(
+            command().args(flags).output().unwrap().status.code(),
+            Some(2)
+        );
+    }
+}

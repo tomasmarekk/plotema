@@ -36,14 +36,14 @@ fn select<'a>(project: &'a Project, filter: Option<&str>) -> Result<&'a [Track]>
     }
 }
 
-struct Placed<'a> {
-    scene: usize,
+pub(super) struct Placed<'a> {
+    pub(super) scene: usize,
     block: usize,
-    index: usize,
+    pub(super) index: usize,
     event: &'a Event,
 }
 
-fn ordered<'a>(
+pub(super) fn ordered<'a>(
     track: &'a Track,
     project: &Project,
     places: &Places,
@@ -66,7 +66,7 @@ fn ordered<'a>(
     placed
 }
 
-fn apply<'a>(event: &'a Event, state: &mut &'a str) -> bool {
+pub(super) fn apply<'a>(event: &'a Event, state: &mut &'a str) -> bool {
     let passed = event.expected.as_deref().is_none_or(|id| id == *state);
     if let Some(next) = &event.next {
         *state = next;

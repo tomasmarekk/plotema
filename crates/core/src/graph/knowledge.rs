@@ -53,17 +53,17 @@ fn select<'a>(project: &'a Project, filter: Option<&str>) -> Result<&'a [Fact]> 
     }
 }
 
-struct Action {
-    scene: usize,
+pub(super) struct Action {
+    pub(super) scene: usize,
     block: usize,
-    index: usize,
+    pub(super) index: usize,
     kind: Kind,
-    actor: u128,
+    pub(super) actor: u128,
     recipient: u128,
 }
 
 impl Action {
-    fn apply(&self, known: &mut u128) -> bool {
+    pub(super) fn apply(&self, known: &mut u128) -> bool {
         let knows = *known & self.actor != 0;
         match self.kind {
             Kind::Knows => return knows,
@@ -77,14 +77,14 @@ impl Action {
     }
 }
 
-struct Plan<'a> {
+pub(super) struct Plan<'a> {
     cast: Vec<&'a str>,
-    initial: u128,
-    actions: Vec<Action>,
+    pub(super) initial: u128,
+    pub(super) actions: Vec<Action>,
 }
 
 impl<'a> Plan<'a> {
-    fn new(fact: &'a Fact, places: &Places, project: &Project, mode: Reading) -> Self {
+    pub(super) fn new(fact: &'a Fact, places: &Places, project: &Project, mode: Reading) -> Self {
         let mut cast: Vec<_> = fact.initial.iter().map(String::as_str).collect();
         for event in &fact.events {
             cast.push(&event.character_id);

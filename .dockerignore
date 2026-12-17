@@ -71,6 +71,7 @@
 !crates/core/src/graph/choice_paths.rs
 !crates/core/src/graph/choice_paths/diagnosis.rs
 !crates/core/src/graph/continuity.rs
+!crates/core/src/graph/continuity_suite.rs
 !crates/core/src/graph/guarded.rs
 !crates/core/src/graph/knowledge.rs
 !crates/core/src/graph/knowledge/snapshot.rs

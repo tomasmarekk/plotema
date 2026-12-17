@@ -530,8 +530,13 @@ impl Store {
                 Ok(Value::Null)
             }
             "storyTestRun" => {
+                let continuity = fields
+                    .remove("continuity")
+                    .map(parse::<bool>)
+                    .transpose()?
+                    .unwrap_or(false);
                 let tests = select(db, &id, named(payload)?)?;
-                run(&snapshot()?, &tests, false)
+                run_with(&snapshot()?, &tests, false, continuity)
             }
             "storyTestExport" => {
                 let tests = select(db, &id, named(payload)?)?;
@@ -567,8 +572,16 @@ impl Store {
 }
 
 fn run(project: &Project, tests: &[Entry], offline: bool) -> Result<Value> {
+    run_with(project, tests, offline, false)
+}
+
+fn run_with(project: &Project, tests: &[Entry], offline: bool, continuity: bool) -> Result<Value> {
     let baselines = tests.iter().map(|t| &t.baseline).collect::<Vec<_>>();
-    let mut report = regression::replay(project, &baselines)?;
+    let mut report = if continuity {
+        regression::audit(project, &baselines)?
+    } else {
+        regression::replay(project, &baselines)?
+    };
     let results = report["results"]
         .as_array_mut()
         .filter(|v| v.len() == tests.len())
@@ -609,6 +622,15 @@ fn run(project: &Project, tests: &[Entry], offline: bool) -> Result<Value> {
 /// Replay an exported suite against an editable project without a workspace.
 /// A newer revision may legitimately remove a recorded scene or a choice.
 pub fn run_story_tests(project: Value, suite: Value) -> Result<Value> {
+    offline_run(project, suite, false)
+}
+
+/// Include the current draft's editorial checks alongside the recorded outcomes.
+pub fn audit_story_tests(project: Value, suite: Value) -> Result<Value> {
+    offline_run(project, suite, true)
+}
+
+fn offline_run(project: Value, suite: Value, continuity: bool) -> Result<Value> {
     let project: Project = parse(project)?;
     project.validate()?;
     let suite: Suite = named(suite)?;
@@ -616,7 +638,7 @@ pub fn run_story_tests(project: Value, suite: Value) -> Result<Value> {
         return Err(Invalid("Expected a story test suite for this project"));
     }
     check_suite(&suite)?;
-    run(&project, &suite.tests, true)
+    run_with(&project, &suite.tests, true, continuity)
 }
 
 fn check_suite(suite: &Suite) -> Result<()> {

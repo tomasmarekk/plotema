@@ -1156,3 +1156,153 @@ fn a_redirect_never_exposes_an_unverified_visit_or_the_fallback_menu_as_that_vis
         json!([{"iris":{"changes":[0]}}])
     );
 }
+
+fn audit_cases(db: &mut Store, p: &Value, routes: &[&[&str]]) -> (Value, Value) {
+    let saved = call(db, "save", json!({"project":p}));
+    let mut tests = Vec::new();
+    for (i, path) in routes.iter().enumerate() {
+        let case = call(
+            db,
+            "storyTestSave",
+            json!({"id":saved["id"],"revision":1,"name":format!("Path {i}"),"notes":"",
+            "route":{"start":"","initial":[],"initialValues":{},"path":path}}),
+        );
+        tests.push(json!({"testId":case["testId"],"version":case["version"]}));
+    }
+    (
+        saved,
+        json!({"id":p["id"],"revision":1,"tests":tests,"continuity":true}),
+    )
+}
+
+fn check<'a>(report: &'a Value, id: &str) -> &'a Value {
+    report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["eventId"] == id)
+        .unwrap()
+}
+
+#[test]
+fn compare_saved_routes_without_accepting_an_editorial_mismatch_as_a_regression() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = visiting()["project"].take();
+    p["facts"][0]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"future","kind":"unaware","characterId":"iris"}));
+    let (saved, mut request) = audit_cases(&mut db, &p, &[&["turn", "cross"], &["bypass"]]);
+    let report = call(&mut db, "storyTestRun", request.clone());
+    assert!(
+        report["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["passed"] == true)
+    );
+    let data = &report["continuity"];
+    assert_eq!(data["complete"], true);
+    assert_eq!(data["through"], json!([2, 1]));
+    // Six checks on the detour, then the same-line inspection on both visits.
+    assert_eq!(data["passed"], 8);
+    assert_eq!(data["failed"], 4);
+    assert_eq!(data["untested"], 1);
+    assert_eq!(check(data, "future")["failed"], 0);
+    assert_eq!(
+        check(data, "ship")["success"],
+        json!({"test":0,"step":2,"actual":4,"origin":{"id":"take","step":1}})
+    );
+    assert_eq!(
+        check(data, "ship")["failure"],
+        json!({"test":1,"step":1,"actual":-2})
+    );
+    assert_eq!(check(data, "check")["success"]["origin"]["id"], "share");
+    assert_eq!(check(data, "relay")["failure"]["actual"], false);
+    assert_eq!(check(data, "pack")["success"]["origin"]["id"], "collect");
+    assert_eq!(check(data, "pack")["failure"]["actual"], "rack");
+    assert_eq!(check(data, "inspect")["passed"], 2);
+    assert_eq!(
+        check(data, "inspect")["success"]["origin"],
+        json!({"id":"pack","step":2})
+    );
+    assert!(!data.to_string().contains("Private"));
+    request.as_object_mut().unwrap().remove("continuity");
+    let plain = call(&mut db, "storyTestRun", request.clone());
+    assert!(plain.get("continuity").is_none());
+    assert_eq!(plain["results"], report["results"]);
+    assert_eq!(plain["coverage"], report["coverage"]);
+    let suite: Value = serde_json::from_str(
+        call(&mut db, "storyTestExport", request.clone())
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        plotema_core::audit_story_tests(saved, suite).unwrap()["continuity"],
+        *data
+    );
+    request["continuity"] = json!("yes");
+    reject(&mut db, "storyTestRun", request);
+}
+
+#[test]
+fn a_loop_can_supply_both_witnesses_and_a_redirect_cannot_silently_replace_them() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = visiting()["project"].take();
+    p["scenes"][2]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"again","target":"counter","label":"Again","condition":"","effect":""}));
+    let (mut saved, mut req) = audit_cases(&mut db, &p, &[&["turn", "again", "cross"]]);
+    let result = call(&mut db, "storyTestRun", req.clone());
+    let pickup = check(&result["continuity"], "collect");
+    assert_eq!(
+        pickup["success"],
+        json!({"test":0,"step":1,"actual":"rack"})
+    );
+    assert_eq!(
+        pickup["failure"],
+        json!({"test":0,"step":2,"actual":"pocket","origin":{"id":"collect","step":1}})
+    );
+    assert_eq!(
+        check(&result["continuity"], "check")["success"]["origin"]["step"],
+        1
+    );
+    saved["scenes"][2]["choices"][1]["target"] = json!("mail");
+    call(&mut db, "save", json!({"project":saved}));
+    assert!(db.call("storyTestRun", req.clone()).is_err());
+    req["revision"] = json!(2);
+    let rerun = call(&mut db, "storyTestRun", req.clone());
+    let data = &rerun["continuity"];
+    assert_eq!(data["complete"], false);
+    assert_eq!(data["through"], json!([1]));
+    assert_eq!(check(data, "collect")["passed"], 1);
+    assert_eq!(check(data, "collect")["failed"], 0);
+    assert_eq!(check(data, "pack")["passed"], 0);
+    assert_eq!(check(data, "pack")["failed"], 0);
+    req["tests"][0]["version"] = json!(2);
+    assert!(db.call("storyTestRun", req).is_err());
+}
+
+#[test]
+fn an_expensive_suite_keeps_the_route_result_but_publishes_no_partial_rule_counts() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"wait_here","target":"hall","label":"Wait","condition":"","effect":""}));
+    p["worldTracks"][0]["events"] = Value::Array(
+        (0..1000)
+            .map(|i| json!({"id":format!("look{i}"),"expected":"rack","blockId":"wait","note":""}))
+            .collect(),
+    );
+    let (_, req) = audit_cases(&mut db, &p, &[&vec!["wait_here"; 2000]]);
+    let result = call(&mut db, "storyTestRun", req);
+    assert_eq!(result["results"][0]["passed"], true);
+    assert_eq!(
+        result["continuity"],
+        json!({"limited":true,"complete":false})
+    );
+}

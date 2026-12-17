@@ -498,6 +498,30 @@ fn evaluate_with<'a>(
     Ok((results, coverage))
 }
 
+// A regression run may exercise a new destination after a redirect.
+// Only the matching prefix can be opened on the recorded path.
+pub(crate) fn audit(project: &Project, baselines: &[&Baseline]) -> Result<Value> {
+    let mut visits = vec![Vec::new(); baselines.len()];
+    let mut stopped = vec![false; baselines.len()];
+    let (results, coverage) = evaluate_with(project, baselines, |test, scene| {
+        if stopped[test] {
+            return;
+        }
+        let path = &mut visits[test];
+        if baselines[test].frames[path.len()].scene_id == project.scenes[scene].id {
+            path.push(scene);
+        } else {
+            stopped[test] = true;
+        }
+    })?;
+    let complete = visits
+        .iter()
+        .zip(baselines)
+        .all(|(v, b)| v.len() == b.frames.len());
+    let continuity = crate::graph::continuity_suite::report(project, &visits, complete);
+    Ok(json!({"results":results,"coverage":coverage.ordered(project),"continuity":continuity}))
+}
+
 pub(super) fn replay(project: &Project, baselines: &[&Baseline]) -> Result<Value> {
     let (results, coverage) = evaluate(project, baselines)?;
     Ok(json!({"results":results,"coverage":coverage.ordered(project)}))

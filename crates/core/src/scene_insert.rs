@@ -48,21 +48,24 @@ struct Draft {
     copy: Option<variant::Extras>,
 }
 
-fn place(items: &mut Vec<OutlineItem>, anchor: &str, before: bool, scenes: &[Scene]) -> bool {
+pub(crate) fn place<'a>(
+    items: &mut Vec<OutlineItem>,
+    anchor: &str,
+    before: bool,
+    ids: impl Iterator<Item = &'a str> + Clone,
+) -> bool {
     for (index, item) in items.iter_mut().enumerate() {
         match item {
             OutlineItem::Scene { id } if id == anchor => {
                 let at = index + usize::from(!before);
                 items.splice(
                     at..at,
-                    scenes
-                        .iter()
-                        .map(|s| OutlineItem::Scene { id: s.id.clone() }),
+                    ids.map(|id| OutlineItem::Scene { id: id.to_owned() }),
                 );
                 return true;
             }
             OutlineItem::Group { children, .. } => {
-                if place(children, anchor, before, scenes) {
+                if place(children, anchor, before, ids.clone()) {
                     return true;
                 }
             }
@@ -87,7 +90,12 @@ impl Project {
             scene.section = anchor.section.clone();
         }
         if let Some(tree) = &mut self.outline
-            && !place(tree, &anchor.id, before, &scenes)
+            && !place(
+                tree,
+                &anchor.id,
+                before,
+                scenes.iter().map(|s| s.id.as_str()),
+            )
         {
             return Err(Invalid("Destination missing from outline"));
         }
@@ -138,6 +146,11 @@ fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
     scene.synopsis = synopsis;
     scene.choices.push(onward(target));
     Ok(scene)
+}
+
+pub(crate) fn blank_scene(title: String, heading: String) -> Result<Scene> {
+    let first = opening(String::new(), &heading, String::new())?;
+    Ok(draft_scene(new_id(), title, heading, first))
 }
 
 fn draft_scene(id: String, title: String, heading: String, opening: Block) -> Scene {

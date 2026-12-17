@@ -697,6 +697,30 @@ mod tests {
     }
 
     #[test]
+    fn moved_scene_recovery_keeps_the_base_and_locates_the_latest_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, packet, mut writer, token) = paged(dir.path());
+        writer
+            .write(token, serde_json::from_value(packet).unwrap())
+            .unwrap();
+        drop(writer);
+        db.call(
+            "placeScriptScene",
+            json!({"id":"p","revision":1,"anchorId":"s",
+            "before":true,"change":{"insert":{"title":"Prologue"}}}),
+        )
+        .unwrap();
+        let mut owner = Journal::new(dir.path());
+        let row = owner.list().unwrap()["entries"][0].clone();
+        let view = owner.run(&mut db, action(&row, "resume")).unwrap();
+        assert_eq!(view["base"]["position"], 0);
+        assert_eq!(view["latest"]["position"], 1);
+        assert_eq!(view["latest"]["scene"]["id"], "s");
+        assert_eq!(view["script"]["scene"]["blocks"][0]["text"], "A new draft.");
+        assert_eq!(view["saved"], false);
+    }
+
+    #[test]
     fn paged_recovery_detects_a_lost_receipt_after_a_later_revision() {
         let dir = tempfile::tempdir().unwrap();
         let (mut db, packet, mut writer, token) = paged(dir.path());

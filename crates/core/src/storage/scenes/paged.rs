@@ -267,7 +267,7 @@ fn record<T: serde::de::DeserializeOwned>(input: &mut impl BufRead, max: usize) 
     serde_json::from_slice(&bytes).map_err(|_| Invalid("Missing or invalid script record"))
 }
 
-fn start_manifest(metadata: &[u8], count: usize) -> Result<Vec<u8>> {
+pub(super) fn start_manifest(metadata: &[u8], count: usize) -> Result<Vec<u8>> {
     #[derive(Deserialize)]
     struct Fields<'a> {
         #[serde(borrow)]

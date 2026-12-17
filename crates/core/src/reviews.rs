@@ -495,7 +495,13 @@ impl Store {
         let mut response = json!({"revision": state.revision, "version": state.version});
         if request.since != Some(state.version) {
             if let Some(query) = request.overview {
-                response["overview"] = query.page(&self.0, &request.id)?;
+                let mut page = query.page(&self.0, &request.id)?;
+                self.locate_threads(
+                    &request.id,
+                    state.revision,
+                    page["rows"].as_array_mut().ok_or(CorruptReview)?,
+                )?;
+                response["overview"] = page;
             } else {
                 response["threads"] =
                     list_threads(&self.0, &request.id, request.scene_id.as_deref())?;

@@ -123,14 +123,14 @@ struct Request {
     revision: i64,
 }
 
-struct Verified {
+pub(super) struct Verified {
     stamp: Stamp,
     project: String,
     revision: i64,
     size: usize,
     // Only paged snapshots have a separate translation-free budget.
     source: Option<usize>,
-    positions: HashMap<String, usize>,
+    pub(super) positions: HashMap<String, usize>,
     lines: HashSet<String>,
 }
 
@@ -184,6 +184,35 @@ pub(super) fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
 }
 
 impl Verified {
+    // Reordering never changes an existing scene. Only a freshly created
+    // action paragraph can add bytes or identities to the verified head.
+    pub(super) fn ordered(
+        &mut self,
+        store: &Store,
+        blob: &[u8],
+        delta: &Project,
+        old_metadata: usize,
+        new_metadata: usize,
+        added: usize,
+    ) -> Result<()> {
+        let size = self.size.checked_sub(old_metadata).ok_or(Corrupt)?
+            + new_metadata
+            + added
+            + usize::from(added != 0);
+        let source = self.source.ok_or(Corrupt)? + added;
+        if size > paged::TOTAL || source > paged::SOURCE {
+            return Err(Invalid(
+                "Paged script exceeds the script or source size limit",
+            ));
+        }
+        self.stamp = Stamp::read(store, blob)?;
+        self.revision = delta.revision;
+        self.size = size;
+        self.source = Some(source);
+        self.lines.extend(ids(delta).map(str::to_owned));
+        Ok(())
+    }
+
     fn new(project: &Project, stamp: Stamp, size: usize, source: Option<usize>) -> Self {
         let count = project
             .scenes
@@ -208,7 +237,7 @@ impl Verified {
         }
     }
 
-    fn validate(&self, before: &Project, after: &Project) -> Result<bool> {
+    pub(super) fn validate(&self, before: &Project, after: &Project) -> Result<bool> {
         let anchors =
             before.storylines.is_some() || before.facts.is_some() || before.world_tracks.is_some();
         if before
@@ -405,15 +434,12 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn try_scene_save(
+    pub(super) fn verified_base(
         &self,
         id: &str,
         revision: i64,
         head: &SavedHead,
-        changes: &HashMap<String, Scene>,
-        caller: Caller<'_>,
-        reconciling: bool,
-    ) -> Result<Attempt> {
+    ) -> Result<Option<std::cell::RefMut<'_, Verified>>> {
         let db = &self.0;
         let mut guard = self.1.edits.borrow_mut();
         // Compare the head and both connection counters inside the immediate
@@ -437,17 +463,33 @@ impl Store {
                 PreparationResult::Prefix(scan) => {
                     proof(scan.read_remaining(db, id, |_| Ok(()))?, stamp.clone())
                 }
-                PreparationResult::Stale => return Ok(Attempt::Unverified),
+                PreparationResult::Stale => return Ok(None),
             };
             pages.check(db, id, revision, &head.blob)?;
             guard.verified = Some(verified);
         }
-        let Some(base) = guard.verified.as_mut() else {
-            return Ok(Attempt::Unverified);
+        let Some(base) = guard.verified.as_ref() else {
+            return Ok(None);
         };
         if base.project != id || base.revision != revision || base.stamp != stamp {
-            return Ok(Attempt::Unverified);
+            return Ok(None);
         }
+        Ok(std::cell::RefMut::filter_map(guard, |cache| cache.verified.as_mut()).ok())
+    }
+
+    pub(super) fn try_scene_save(
+        &self,
+        id: &str,
+        revision: i64,
+        head: &SavedHead,
+        changes: &HashMap<String, Scene>,
+        caller: Caller<'_>,
+        reconciling: bool,
+    ) -> Result<Attempt> {
+        let db = &self.0;
+        let Some(mut base) = self.verified_base(id, revision, head)? else {
+            return Ok(Attempt::Unverified);
+        };
         if changes.keys().any(|s| !base.positions.contains_key(s)) {
             return Err(Invalid("Unknown scene in save"));
         }

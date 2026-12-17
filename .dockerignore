@@ -209,6 +209,7 @@
 !crates/core/src/storage/scenes/directory/edit.rs
 !crates/core/src/storage/scenes/directory/paragraph.rs
 !crates/core/src/storage/scenes/directory/screenplay_edit.rs
+!crates/core/src/storage/scenes/directory/structure.rs
 !crates/core/src/storage/scenes/directory/text.rs
 !crates/core/src/storage/scenes/paged.rs
 !crates/core/src/storage/scenes/paged/scan.rs

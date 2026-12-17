@@ -4,6 +4,7 @@
 mod edit;
 mod paragraph;
 mod screenplay_edit;
+mod structure;
 mod text;
 use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};
 use crate::{
@@ -301,6 +302,16 @@ impl Directory {
         })
     }
 
+    fn locate(&self, db: &Connection, id: &str, target: &str) -> Result<usize> {
+        for page in 0..self.count().div_ceil(PAGE) {
+            let entries = self.page(db, id, page)?;
+            if let Some(i) = entries.iter().position(|e| e.id == target) {
+                return Ok(page * PAGE + i);
+            }
+        }
+        Err(NotFound)
+    }
+
     fn count(&self) -> usize {
         match self {
             Self::Inline(p) => p.scenes.len(),
@@ -375,6 +386,38 @@ fn result(scene: &Scene, project: &Project) -> Value {
 }
 
 impl Store {
+    // Leave the signed-off anchor in history untouched. Only the navigation
+    // coordinates in the current overview follow the live scene order.
+    pub(crate) fn locate_threads(&self, id: &str, revision: i64, rows: &mut [Value]) -> Result<()> {
+        if !rows.iter().any(|row| row["position"].is_number()) {
+            return Ok(());
+        }
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        let directory = Directory::open(&self.0, id, revision, &blob)?;
+        let mut targets: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, row) in rows.iter().enumerate() {
+            if row["position"].is_number() {
+                targets
+                    .entry(row["sceneId"].as_str().ok_or(Corrupt)?.into())
+                    .or_default()
+                    .push(i);
+            }
+        }
+        for page in 0..directory.count().div_ceil(PAGE) {
+            for (i, entry) in directory.page(&self.0, id, page)?.iter().enumerate() {
+                if let Some(indices) = targets.remove(&entry.id) {
+                    for index in indices {
+                        rows[index]["position"] = json!(page * PAGE + i);
+                    }
+                }
+            }
+            if targets.is_empty() {
+                return Ok(());
+            }
+        }
+        Err(Corrupt)
+    }
+
     pub(crate) fn script_page(&self, payload: Value) -> Result<Value> {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
@@ -497,10 +540,19 @@ impl Store {
         self.require_unmanaged()?;
         valid_id(id)?;
         valid_id(scene_id)?;
+        let current = revision.is_none();
         let (revision, blob) = self.revision_bytes(id, revision, true)?;
         let manifest = Manifest::open(&self.0, id, &blob)?
             .filter(|m| m.paged)
             .ok_or(NotFound)?;
+        // The checkpoint's original position must match exactly. Only the
+        // latest head can use the live directory to follow a moved scene.
+        let position = if current {
+            let directory = Directory::open(&self.0, id, revision, &blob)?;
+            directory.locate(&self.0, id, scene_id)?
+        } else {
+            position
+        };
         if position >= manifest.count {
             return Err(NotFound);
         }
@@ -513,6 +565,7 @@ impl Store {
         let value = self.read_member(&req, &manifest, position, 0, |scene, project| {
             let mut content = result(scene, project);
             content["projectTitle"] = json!(project.title);
+            content["position"] = json!(position);
             content
         })?;
         tx.commit()?;
@@ -598,7 +651,7 @@ impl Store {
             let Directory::Shared { manifest, .. } = &directory else {
                 return Err(Conflict);
             };
-            super::reconcile::paged_scene(
+            req.position = super::reconcile::paged_scene(
                 self,
                 &req.id,
                 req.position,
@@ -651,6 +704,7 @@ impl Store {
         )?;
         if base != req.revision {
             saved["reconciledFrom"] = json!(base);
+            saved["position"] = json!(req.position);
         }
         req.revision = saved["revision"].as_i64().ok_or(Corrupt)?;
         Ok(saved)

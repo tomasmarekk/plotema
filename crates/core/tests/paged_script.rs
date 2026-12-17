@@ -196,7 +196,12 @@ fn local_transfer_never_bypasses_managed_workspace_access() {
         store.managed_call(&users[1], &users, "saveParagraph", edit()),
         Err(Error::Forbidden)
     ));
-    for action in ["saveScriptScene", "scriptCast", "prepareScriptEdit"] {
+    for action in [
+        "saveScriptScene",
+        "placeScriptScene",
+        "scriptCast",
+        "prepareScriptEdit",
+    ] {
         assert!(matches!(
             store.managed_call(&users[1], &users, action, draft()),
             Err(Error::Forbidden)
@@ -876,6 +881,10 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
         assert_eq!(run(i, "scriptScene", location.clone()).unwrap(), current);
         for (action, data) in [
             ("saveScriptScene", draft()),
+            (
+                "placeScriptScene",
+                placement(1, "inn", false, json!({"move":"pier"})),
+            ),
             ("saveParagraph", edit()),
             ("scriptCast", location.clone()),
             ("reviewUpdate", page.clone()),
@@ -988,4 +997,181 @@ fn review_overview_pages_searches_replies_and_does_not_download_threads() {
     ] {
         assert!(store.call("reviewList", request).is_err());
     }
+}
+
+fn placement(revision: i64, anchor: &str, before: bool, change: Value) -> Value {
+    json!({"id":"harbor","revision":revision,"anchorId":anchor,"before":before,"change":change})
+}
+
+#[test]
+fn arranging_scenes_keeps_immutable_content_and_outline_membership_across_pages() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    let mut script = long_script(83);
+    script[1]["productionNumber"] = json!("12B");
+    script[1]["section"] = json!("Fog");
+    let leaves: Vec<_> = script
+        .iter()
+        .skip(1)
+        .map(|s| json!({"type":"scene","id":s["id"]}))
+        .collect();
+    script[0]["project"]["outline"] = json!([
+        {"type":"group","id":"act1","title":"Arrival","summary":"","kind":"act","children":leaves[..40]},
+        {"type":"group","id":"act2","title":"Crossing","summary":"","kind":"act","children":[
+           {"type":"group","id":"ch2","title":"Night","summary":"","kind":"chapter","children":leaves[40..]}
+        ]}
+    ]);
+    store.import_paged(stream(&script)).unwrap();
+    store.call("reviewCreate", comment()).unwrap();
+    let overview = json!({"id":"harbor","overview":{"status":"all","offset":0,"query":""}});
+    let add = placement(
+        1,
+        "pier",
+        true,
+        json!({"insert":{"title":"  Low water  ","heading":"EXT. SEA - DAY","productionNumber":"12A"}}),
+    );
+    let first = store.call("placeScriptScene", add.clone()).unwrap();
+    assert_eq!(first["position"], 0);
+    assert_eq!(first["revision"], 2);
+    assert!(matches!(
+        store.call("placeScriptScene", add),
+        Err(Error::Conflict)
+    ));
+    let rows = export(&store);
+    assert_eq!(rows[0]["project"]["startSceneId"], "pier");
+    assert_eq!(rows[1]["title"], "Low water");
+    assert_eq!(rows[1]["section"], "Fog");
+    assert_eq!(rows[1]["blocks"][0]["kind"], "action");
+    assert_eq!(rows[1]["id"], first["sceneId"]);
+    assert_eq!(&rows[2..], &script[1..]);
+    let moved = store
+        .call(
+            "placeScriptScene",
+            placement(2, "extra-82", false, json!({"move":"pier"})),
+        )
+        .unwrap();
+    assert_eq!(moved["position"], 83);
+    assert_eq!(moved["revision"], 3);
+    let rows = export(&store);
+    assert_eq!(rows[84], script[1]);
+    assert_eq!(
+        rows[0]["project"]["outline"][1]["children"][0]["children"][43]["id"],
+        "pier"
+    );
+    assert_eq!(
+        rows[0]["project"]["outline"][0]["children"][0]["id"],
+        first["sceneId"]
+    );
+    assert_eq!(&rows[2..84], &script[2..]);
+    let db = Connection::open(&path).unwrap();
+    let count = |q| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(count("SELECT count(*) FROM scene_versions"), 84);
+    assert_eq!(
+        count("SELECT count(*) FROM line_history_events WHERE revision>1"),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM revision_provenance WHERE operation='create' AND revision=1"),
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM revision_provenance WHERE operation='save' AND revision IN (2,3)"
+        ),
+        2
+    );
+    assert_eq!(
+        store.call("reviewList", overview.clone()).unwrap()["overview"]["rows"][0]["position"],
+        83
+    );
+    store.call("reviewCreate", comment()).unwrap();
+    assert_eq!(
+        store.call("reviewList", overview).unwrap()["overview"]["rows"][1]["position"],
+        83
+    );
+    let anchor = store
+        .call("reviewList", json!({"id":"harbor","sceneId":"pier"}))
+        .unwrap();
+    assert_eq!(anchor["threads"][0]["anchor"]["position"], 0);
+    assert_eq!(
+        store.paged_scene_at("harbor", None, 0, "pier").unwrap()["position"],
+        83
+    );
+    assert!(store.paged_scene_at("harbor", Some(1), 83, "pier").is_err());
+    let mut peer = draft();
+    peer["reconcile"] = json!(true);
+    let receipt = store.call("saveScriptScene", peer).unwrap();
+    assert_eq!(receipt["position"], 83);
+    assert_eq!(receipt["reconciledFrom"], 1);
+    let mut stale = edit();
+    stale["reconcile"] = json!(true);
+    assert!(matches!(
+        store.call("saveParagraph", stale),
+        Err(Error::Conflict)
+    ));
+    let page = store
+        .call(
+            "scriptPage",
+            json!({"id":"harbor","query":"Wait here","text":true}),
+        )
+        .unwrap();
+    assert_eq!(page["rows"][0]["position"], 83);
+    let after = export(&store);
+    assert_eq!(after[84]["title"], "Outgoing tide");
+    assert_eq!(after[84]["blocks"], script[1]["blocks"]);
+    assert_eq!(after[84]["choices"], script[1]["choices"]);
+    let mut copy = Store::open(":memory:").unwrap();
+    copy.import_paged(stream(&after)).unwrap();
+    assert_eq!(export(&copy), after);
+}
+
+#[test]
+fn scene_placement_rejects_ambiguous_requests_and_invalidates_a_stale_proof() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    let mut script = story();
+    script[1]["productionNumber"] = json!("4b");
+    script[0]["project"]["startSceneId"] = json!("inn");
+    store.import_paged(stream(&script)).unwrap();
+    for change in [
+        json!({"move":"missing"}),
+        json!({"move":"inn"}),
+        json!({"insert":{"title":" "}}),
+        json!({"insert":{"title":"Night","id":"x"}}),
+        json!({"insert":{"title":"Night","productionNumber":"4B"}}),
+        json!({"insert":{"title":"Night","productionNumber":"*"}}),
+        json!({"insert":{"title":"Night"},"move":"pier"}),
+    ] {
+        assert!(
+            store
+                .call("placeScriptScene", placement(1, "inn", true, change))
+                .is_err()
+        );
+    }
+    let same = store
+        .call(
+            "placeScriptScene",
+            placement(1, "inn", true, json!({"move":"pier"})),
+        )
+        .unwrap();
+    assert_eq!(same["revision"], 1);
+    assert_eq!(export(&store), script);
+    let request = placement(1, "pier", true, json!({"move":"inn"}));
+    let saved = store.call("placeScriptScene", request).unwrap();
+    assert_eq!(saved["position"], 0);
+    assert_eq!(export(&store)[0]["project"]["startSceneId"], "inn");
+    let db = Connection::open(&path).unwrap();
+    db.execute("UPDATE scene_versions SET content=x'00'", [])
+        .unwrap();
+    assert!(
+        store
+            .call(
+                "placeScriptScene",
+                placement(2, "inn", true, json!({"insert":{"title":"Late"}}))
+            )
+            .is_err()
+    );
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
 }

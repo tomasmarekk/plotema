@@ -142,16 +142,16 @@ pub enum GroupKind {
 
 // Scene IDs are already unique. Matching the leaves against one iterator
 // checks both their order and coverage without building a second scene list.
-fn check_outline<'a>(
+pub(crate) fn check_outline<'a>(
     items: &'a [OutlineItem],
     depth: usize,
     groups: &mut HashSet<&'a str>,
-    remaining: &mut std::slice::Iter<'_, Scene>,
+    remaining: &mut impl Iterator<Item = &'a str>,
 ) -> Result<()> {
     for item in items {
         match item {
             OutlineItem::Scene { id } => {
-                if remaining.next().is_none_or(|scene| scene.id != *id) {
+                if remaining.next() != Some(id.as_str()) {
                     return Err(Invalid(
                         "Outline must list every scene once in script order",
                     ));
@@ -564,9 +564,9 @@ impl Project {
             return Err(Invalid("Unknown start scene"));
         }
         if let Some(items) = &self.outline {
-            let mut remaining = self.scenes.iter();
+            let mut remaining = self.scenes.iter().map(|s| s.id.as_str());
             check_outline(items, 0, &mut HashSet::new(), &mut remaining)?;
-            if remaining.len() != 0 {
+            if remaining.next().is_some() {
                 return Err(Invalid(
                     "Outline must list every scene once in script order",
                 ));

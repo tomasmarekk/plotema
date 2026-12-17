@@ -164,17 +164,35 @@ pub(super) fn paged_scene(
     base: i64,
     revision: i64,
     head: &Manifest,
-) -> Result<()> {
+) -> Result<usize> {
     let original = original_document(store, id, base, revision)?;
     let before = Manifest::open(&store.0, id, &original)?
         .filter(|m| m.paged)
         .ok_or(Conflict)?;
-    if !head.paged
-        || before.count != head.count
-        || position >= head.count
-        || before.keys().nth(position) != head.keys().nth(position)
-    {
+    if !head.paged {
         return Err(Conflict);
     }
-    check_metadata(metadata(id, base, &before)?, metadata(id, revision, head)?)
+    let original = before.keys().nth(position).ok_or(Conflict)?;
+    let current = head
+        .keys()
+        .position(|key| key == original)
+        .ok_or(Conflict)?;
+    let mut prior = metadata(id, base, &before)?;
+    let latest = metadata(id, revision, head)?;
+    // Reordering can make the old implicit start explicit. Verify that the
+    // same scene still starts the story before accepting that transition.
+    if prior.start_scene_id.is_none() && latest.start_scene_id.is_some() {
+        let key = before.keys().next().ok_or(Corrupt)?;
+        let mut query = store.0.prepare_cached(LOOKUP)?;
+        let data = read_scene(&mut query, id, key, super::paged::SCENE)?.ok_or(Corrupt)?;
+        let first: Scene = serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+        prior.start_scene_id = Some(first.id);
+    }
+    // The ordered outline is maintained jointly with the scene directory.
+    // Neither a paragraph nor a scene draft can write outline metadata.
+    prior.outline = None;
+    let mut latest = latest;
+    latest.outline = None;
+    check_metadata(prior, latest)?;
+    Ok(current)
 }

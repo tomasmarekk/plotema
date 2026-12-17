@@ -273,7 +273,7 @@ fn snapshot(source: &Path, image: &Path, allow_managed: bool) -> Result<()> {
 }
 
 fn inspect(image: &Path, created_at: u64, sha256: String) -> Result<Report> {
-    let store = Store(reader(image)?);
+    let store = Store::from_connection(reader(image)?);
     let db = &store.0;
     schema(db)?;
     let number = |sql: &str| -> Result<u64> {

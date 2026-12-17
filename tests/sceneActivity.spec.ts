@@ -356,3 +356,58 @@ test("keep an unconfirmed edit through a second outage and retry against the ori
   expect(saved.revision).toBe(p.revision + 1)
   expect(saved.scenes[0].blocks[0].text).toBe("Keep the ticket.")
 })
+
+test("rewriting an approved line in a large screenplay updates the reader, recording and translation", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const draft = project()
+  const line = draft.scenes[0].blocks[0]
+  line.meta = {
+    status: "final",
+    voice: "recorded",
+    translations: { fr: { text: "Un autre train ?", status: "final" } },
+  }
+  for (let i = 0; i < 96; i++) {
+    const scene = makeScene("Stop " + (i + 1))
+    scene.notes = "Wait for the green signal. ".repeat(128)
+    draft.scenes.push(scene)
+  }
+  const p = await save(page, draft)
+  await open(page, p)
+  const writes: string[] = []
+  page.on("request", (r) => {
+    if (r.method() !== "POST" || !r.url().endsWith("/api/call")) return
+    const { action } = r.postDataJSON()
+    if (action === "saveScenes" || action === "save") writes.push(action)
+  })
+  const input = page.locator("#b-" + line.id)
+  const edited = "Do we have time to catch the last train?"
+  await input.fill(edited)
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  expect(writes).toEqual(["saveScenes"])
+  const selected = await api<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id: p.id,
+    revision: p.revision + 1,
+    position: 0,
+    sceneId: p.scenes[0].id,
+  })
+  expect(selected.scene.blocks[0]).toMatchObject({
+    id: line.id,
+    text: edited,
+    meta: {
+      voice: "pickup",
+      status: "review",
+      translations: { fr: { text: "Un autre train ?", status: "review" } },
+    },
+  })
+  const head = await api<Project>(page, "get", { id: p.id })
+  expect(head.scenes[0]).toEqual(selected.scene)
+  expect(head.scenes.slice(1)).toEqual(p.scenes.slice(1))
+  await button(page, "Projects").click()
+  await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
+  await button(page, "Read script · " + p.title).click()
+  await expect(page.locator(".script-browser .read-chapter")).toContainText(edited)
+})

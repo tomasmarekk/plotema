@@ -1,6 +1,7 @@
 //! Paged access to the current script. The directory is a derived projection,
 //! never a source of revisions or authorization. Positions locate a group in
 //! the authenticated manifest. A scene ID must also match inside that group.
+mod edit;
 use super::{GROUP_LIMIT, Key, LOOKUP, MAGIC, Manifest, read_scene};
 use crate::{
     Error::{Conflict, Corrupt, Invalid, NotFound},
@@ -8,6 +9,7 @@ use crate::{
     model::{MAX_BYTES, MAX_SCENES, Project, Scene, Status, valid_id},
     parse,
 };
+pub(in crate::storage) use edit::Batch;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -87,25 +89,39 @@ fn binding(id: &str, manifest: &[u8], header: &[u8]) -> Key {
         .into()
 }
 
-// The small header binds page hashes to a specific project and immutable
-// manifest. Only pages whose contents changed need to be rewritten.
-fn write(db: &Connection, table: &str, id: &str, blob: &[u8], entries: &[Entry]) -> Result<Header> {
-    let mut put = db.prepare_cached(&format!(
+fn upsert<'a>(db: &'a Connection, table: &str) -> Result<rusqlite::CachedStatement<'a>> {
+    Ok(db.prepare_cached(&format!(
         "INSERT INTO {table}(project_id,page,binding,contents) VALUES(?1,?2,?3,?4)
          ON CONFLICT(project_id,page) DO UPDATE SET binding=excluded.binding,contents=excluded.contents
          WHERE binding IS NOT excluded.binding OR contents IS NOT excluded.contents"
-    ))?;
+    ))?)
+}
+
+fn write_page(
+    put: &mut rusqlite::Statement<'_>,
+    id: &str,
+    page: usize,
+    entries: &[Entry],
+) -> Result<Key> {
+    let data = serde_json::to_vec(entries).map_err(|_| Corrupt)?;
+    if data.len() > PAGE_BYTES {
+        return Err(Corrupt);
+    }
+    let key = Sha256::digest(&data).into();
+    put.execute(params![id, page as i64, None::<Key>, data])?;
+    Ok(key)
+}
+
+// The small header binds page hashes to a specific project and immutable
+// manifest. Only pages whose contents changed need to be rewritten.
+fn write(db: &Connection, table: &str, id: &str, blob: &[u8], entries: &[Entry]) -> Result<Header> {
+    let mut put = upsert(db, table)?;
     let mut header = Header {
         count: entries.len(),
         pages: Vec::new(),
     };
     for (page, chunk) in entries.chunks(PAGE).enumerate() {
-        let data = serde_json::to_vec(chunk).map_err(|_| Corrupt)?;
-        if data.len() > PAGE_BYTES {
-            return Err(Corrupt);
-        }
-        header.pages.push(Sha256::digest(&data).into());
-        put.execute(params![id, page as i64, None::<Key>, data])?;
+        header.pages.push(write_page(&mut put, id, page, chunk)?);
     }
     let data = serde_json::to_vec(&header).map_err(|_| Corrupt)?;
     put.execute(params![id, -1, binding(id, blob, &data), data])?;

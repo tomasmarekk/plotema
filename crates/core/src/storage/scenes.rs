@@ -19,7 +19,7 @@ pub(crate) mod directory;
 
 type Key = [u8; 32];
 const MAGIC: &[u8; 8] = b"PLTSCN\0\x01";
-const THRESHOLD: usize = 256 * 1024;
+pub(super) const THRESHOLD: usize = 256 * 1024;
 // A graph can have thousands of short nodes. Give neighboring small
 // scenes one digest and compression window to keep the manifest small.
 const SHORT_SCENE: usize = 1024;
@@ -51,6 +51,11 @@ fn inflate(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
     decompress_to_vec_zlib_with_limit(bytes, limit).map_err(|_| Corrupt)
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static GROUP_READS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
+}
+
 fn read_scene(
     stmt: &mut rusqlite::Statement<'_>,
     id: &str,
@@ -62,6 +67,8 @@ fn read_scene(
         return Ok(None);
     };
     let bytes = row.get_ref(0)?.as_blob().map_err(|_| Corrupt)?;
+    #[cfg(test)]
+    GROUP_READS.with(|reads| reads.set(reads.get() + 1));
     let data = inflate(bytes, limit)?;
     if Sha256::digest(&data).as_slice() != key {
         return Err(Corrupt);
@@ -191,6 +198,35 @@ struct Parts<'a> {
     scenes: Vec<&'a RawValue>,
 }
 
+pub(super) fn grouped(blob: &[u8]) -> bool {
+    blob.starts_with(MAGIC)
+}
+
+fn encode_manifest(body: &[u8]) -> Vec<u8> {
+    let compressed = compress_to_vec_zlib(body, 3);
+    let mut blob = Vec::with_capacity(40 + compressed.len());
+    blob.extend_from_slice(MAGIC);
+    blob.extend_from_slice(&Sha256::digest(&compressed));
+    blob.extend_from_slice(&compressed);
+    blob
+}
+
+fn put_group(
+    query: &mut rusqlite::Statement<'_>,
+    insert: &mut rusqlite::Statement<'_>,
+    id: &str,
+    key: &Key,
+    scene: &[u8],
+) -> Result<()> {
+    // A revert can reuse an older version absent from the current head.
+    if read_scene(query, id, key, scene.len())?.is_none() {
+        insert.execute(params![id, key, compress_to_vec_zlib(scene, 3)])?;
+    }
+    Ok(())
+}
+
+const INSERT: &str = "INSERT INTO scene_versions(project_id,digest,content) VALUES (?1,?2,?3)";
+
 pub(super) fn pack(
     db: &Connection,
     project: &crate::model::Project,
@@ -218,9 +254,7 @@ pub(super) fn pack(
     body.extend_from_slice(&[0; 4]);
     create_table(db)?;
     let mut query = db.prepare_cached(LOOKUP)?;
-    let mut insert = db.prepare_cached(
-        "INSERT INTO scene_versions(project_id,digest,content) VALUES (?1,?2,?3)",
-    )?;
+    let mut insert = db.prepare_cached(INSERT)?;
     let mut scenes = parts.scenes.as_slice();
     let mut groups = 0u32;
     let mut lengths = Vec::new();
@@ -248,19 +282,12 @@ pub(super) fn pack(
         if verified.contains(&key) {
             continue;
         }
-        // A revert can reuse an older version absent from the current head.
-        if read_scene(&mut query, id, &key, scene.len())?.is_none() {
-            insert.execute(params![id, key, compress_to_vec_zlib(scene, 3)])?;
-        }
+        put_group(&mut query, &mut insert, id, &key, scene)?;
     }
     body[4..8].copy_from_slice(&groups.to_le_bytes());
     body.extend_from_slice(&data[..prefix]);
     body.extend_from_slice(&data[end..]);
-    let compressed = compress_to_vec_zlib(&body, 3);
-    let mut blob = Vec::with_capacity(40 + compressed.len());
-    blob.extend_from_slice(MAGIC);
-    blob.extend_from_slice(&Sha256::digest(&compressed));
-    blob.extend_from_slice(&compressed);
+    let blob = encode_manifest(&body);
     directory::publish(db, project, &blob, &lengths)?;
     Ok(blob)
 }

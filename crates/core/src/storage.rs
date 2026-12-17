@@ -6,11 +6,17 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{cell::RefCell, collections::HashMap, path::Path, time::Duration};
 
+mod incremental;
 pub(crate) mod scenes;
 #[cfg(test)]
 mod tests;
+
+struct SavedHead {
+    updated_at: i64,
+    blob: Vec<u8>,
+}
 
 struct Head {
     updated_at: i64,
@@ -25,7 +31,10 @@ pub(super) struct SceneSave {
     scenes: Vec<Scene>,
 }
 
-pub struct Store(pub(super) Connection);
+pub struct Store(
+    pub(super) Connection,
+    RefCell<Option<incremental::Verified>>,
+);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Commit {
@@ -50,6 +59,10 @@ fn decode(id: &str, revision: i64, data: &[u8]) -> Result<Project> {
 }
 
 impl Store {
+    pub(crate) fn from_connection(db: Connection) -> Self {
+        Self(db, RefCell::default())
+    }
+
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
@@ -94,7 +107,7 @@ impl Store {
         recording::init(&db)?;
         access::init(&db)?;
         project_media::init(&db)?;
-        Ok(Self(db))
+        Ok(Self::from_connection(db))
     }
 
     pub(super) fn list(&self, archived: bool) -> Result<Value> {
@@ -173,7 +186,14 @@ impl Store {
         let (stored_revision, bytes) = self.revision_bytes(id, revision, active_only)?;
         let document = scenes::unpack(&self.0, id, &bytes)?;
         let project = decode(id, stored_revision, &document.data)?;
-        project.validate().map_err(|_| Error::Corrupt)?;
+        project.validate_contents().map_err(|_| Error::Corrupt)?;
+        let encoded = project.encoded().map_err(|_| Error::Corrupt)?;
+        if encoded.len() > MAX_BYTES {
+            return Err(Error::Corrupt);
+        }
+        if revision.is_none() && !document.keys.is_empty() && encoded == document.data {
+            self.remember(&project, &bytes, encoded.len())?;
+        }
         Ok(project)
     }
 
@@ -184,17 +204,23 @@ impl Store {
         if input.revision < 1 || input.scenes.is_empty() {
             return Err(Error::Invalid("Expected a revision and changed scenes"));
         }
-        let current = self
-            .save_head(&input.id, input.revision, Commit::Save)?
+        let head = self
+            .load_head(&input.id, input.revision, Commit::Save)?
             .ok_or(Error::NotFound)?;
-        let mut project = decode(&input.id, input.revision, &current.document.data)?;
-        project.validate().map_err(|_| Error::Corrupt)?;
         let mut changes = HashMap::with_capacity(input.scenes.len());
         for scene in input.scenes {
             if changes.insert(scene.id.clone(), scene).is_some() {
                 return Err(Error::Invalid("Duplicate scene in save"));
             }
         }
+        if let Some(receipt) =
+            self.try_scene_save(&input.id, input.revision, &head, &changes, caller)?
+        {
+            return Ok(receipt);
+        }
+        let current = self.unpack_head(&input.id, head)?;
+        let mut project = decode(&input.id, input.revision, &current.document.data)?;
+        project.validate().map_err(|_| Error::Corrupt)?;
         for scene in &mut project.scenes {
             if let Some(next) = changes.remove(&scene.id) {
                 *scene = next;
@@ -223,6 +249,19 @@ impl Store {
     // revision before decoding a potentially large document. Scene edits
     // and complete saves both reuse this verified base until commit.
     fn save_head(&self, id: &str, revision: i64, mode: Commit) -> Result<Option<Head>> {
+        self.load_head(id, revision, mode)?
+            .map(|head| self.unpack_head(id, head))
+            .transpose()
+    }
+
+    fn unpack_head(&self, id: &str, head: SavedHead) -> Result<Head> {
+        Ok(Head {
+            updated_at: head.updated_at,
+            document: scenes::unpack(&self.0, id, &head.blob)?,
+        })
+    }
+
+    fn load_head(&self, id: &str, revision: i64, mode: Commit) -> Result<Option<SavedHead>> {
         let mut stmt = self.0.prepare_cached(
             "SELECT revision, archived, updated_at, document
              FROM projects JOIN revisions USING (id, revision) WHERE id = ?1",
@@ -240,9 +279,9 @@ impl Store {
             return Err(Error::Conflict);
         }
         let bytes = row.get_ref(3)?.as_blob().map_err(|_| Error::Corrupt)?;
-        Ok(Some(Head {
+        Ok(Some(SavedHead {
             updated_at: row.get(2)?,
-            document: scenes::unpack(&self.0, id, bytes)?,
+            blob: bytes.to_vec(),
         }))
     }
 
@@ -254,16 +293,7 @@ impl Store {
         current: Option<Head>,
     ) -> Result<Project> {
         let tx = &self.0;
-        if let Caller::Managed(actor) = caller {
-            for asset in project.assets.as_deref().unwrap_or_default() {
-                if !project_media::allowed(tx, actor, &asset.hash)? {
-                    return Err(Error::Invalid(
-                        "Media is missing or does not match the project",
-                    ));
-                }
-            }
-        }
-        assets::require_files(tx, project.assets.as_deref().unwrap_or_default())?;
+        self.require_media(&project, caller)?;
         let (previous, verified) = if let Some(head) = current {
             project.updated_at = head.updated_at;
             if matches!(mode, Commit::Save | Commit::Merge(_) | Commit::Recording(_))
@@ -283,22 +313,65 @@ impl Store {
         {
             crate::merge::approvals::on_save(previous, &mut project);
         }
-        project.revision += 1;
-        project.updated_at = tx.query_row(
-            "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)",
-            [],
-            |r| r.get(0),
-        )?;
+        self.advance(&mut project)?;
         let data = project.encoded()?;
         if data.len() > MAX_BYTES {
             return Err(Error::Invalid("Project exceeds 8 MiB"));
         }
+        self.publish_head(&project, mode)?;
+        let bytes = scenes::pack(tx, &project, &data, &verified)?;
+        self.record_revision(&project, previous.as_ref(), mode, caller, &bytes)?;
+        if mode == Commit::Save && scenes::grouped(&bytes) {
+            project.validate_contents()?;
+            self.remember(&project, &bytes, data.len())?;
+        }
+        Ok(project)
+    }
+
+    fn advance(&self, project: &mut Project) -> Result<()> {
+        project.revision = project.revision.checked_add(1).ok_or(Error::Corrupt)?;
+        project.updated_at = self.0.query_row(
+            "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(())
+    }
+
+    fn require_media(&self, project: &Project, caller: Caller<'_>) -> Result<()> {
+        let tx = &self.0;
+        if let Caller::Managed(actor) = caller {
+            for asset in project.assets.as_deref().unwrap_or_default() {
+                if !project_media::allowed(tx, actor, &asset.hash)? {
+                    return Err(Error::Invalid(
+                        "Media is missing or does not match the project",
+                    ));
+                }
+            }
+        }
+        assets::require_files(tx, project.assets.as_deref().unwrap_or_default())?;
+        Ok(())
+    }
+
+    fn publish_head(&self, project: &Project, mode: Commit) -> Result<()> {
+        let tx = &self.0;
         tx.execute(
             "INSERT INTO projects(id, revision, archived) VALUES (?1, ?2, ?3)
              ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, archived = excluded.archived",
             params![project.id, project.revision, mode == Commit::Archive]
         )?;
-        let bytes = scenes::pack(tx, &project, &data, &verified)?;
+        Ok(())
+    }
+
+    fn record_revision(
+        &self,
+        project: &Project,
+        previous: Option<&Project>,
+        mode: Commit,
+        caller: Caller<'_>,
+        bytes: &[u8],
+    ) -> Result<()> {
+        let tx = &self.0;
         tx.execute(
             "INSERT INTO revisions(id, revision, title, updated_at, document)
              VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -310,14 +383,14 @@ impl Store {
                 bytes
             ],
         )?;
-        history::record(tx, &project, mode, caller)?;
-        line_history::record(tx, &project, previous.as_ref())?;
+        history::record(tx, project, mode, caller)?;
+        line_history::record(tx, project, previous)?;
         if let Caller::Managed(actor) = caller {
             if project.revision == 1 {
                 access::create_owner(tx, actor, &project.id)?;
             }
-            project_media::record(tx, &project)?;
+            project_media::record(tx, project)?;
         }
-        Ok(project)
+        Ok(())
     }
 }

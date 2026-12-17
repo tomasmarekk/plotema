@@ -429,12 +429,81 @@ pub(super) fn validate_translations(
     Ok(())
 }
 
+impl Scene {
+    pub(crate) fn validate_title(&self) -> Result<()> {
+        check_name(&self.title)?;
+        if self
+            .section
+            .as_ref()
+            .is_some_and(|s| s.len() > 1024 || s.contains(char::is_control))
+        {
+            return Err(Invalid(
+                "Section names must be single-line and at most 1024 bytes",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_lines<'a>(
+        &'a self,
+        lines: &mut HashSet<&'a str>,
+        speakers: &HashSet<&str>,
+        schema: &Schema<'_>,
+        variables: &crate::logic::Variables<'_>,
+        known_scene: impl Fn(&str) -> bool,
+    ) -> Result<()> {
+        for block in &self.blocks {
+            check_id(lines, &block.id)?;
+            crate::emphasis::validate(&block.text, &block.emphasis)?;
+            if let Some(suffix) = &block.cue_extension
+                && (block.kind != Kind::Dialogue || !crate::screenplay::valid_extension(suffix))
+            {
+                return Err(Invalid("Invalid dialogue cue extension"));
+            }
+            if let Some(left) = &block.dual_with {
+                valid_id(left)?;
+                if left == &block.id {
+                    return Err(Invalid("A dialogue cannot be paired with itself"));
+                }
+            }
+            if !block.speaker.is_empty() && !speakers.contains(block.speaker.as_str()) {
+                return Err(Invalid("Unknown character"));
+            }
+            if let Some(meta) = &block.meta {
+                meta.validate(speakers)?;
+                if let Some(values) = &meta.values {
+                    schema.validate(values)?;
+                }
+            }
+        }
+        for choice in &self.choices {
+            check_id(lines, &choice.id)?;
+            if !known_scene(&choice.target) {
+                return Err(Invalid("Unknown scene target"));
+            }
+            if let Some(logic) = &choice.logic {
+                logic.validate(variables)?;
+            }
+            validate_translations(choice.translations.as_ref())?;
+        }
+        Ok(())
+    }
+}
+
 impl Project {
     pub fn validate(&self) -> Result<()> {
         self.validate_with_schedule().map(drop)
     }
 
     pub(super) fn validate_with_schedule(&self) -> Result<Schedule<'_>> {
+        let schedule = self.validate_contents()?;
+        if self.encoded()?.len() > MAX_BYTES {
+            return Err(Invalid("Project exceeds 8 MiB"));
+        }
+        Ok(schedule)
+    }
+
+    pub(crate) fn validate_contents(&self) -> Result<Schedule<'_>> {
         if self.revision < 0 {
             return Err(Invalid("Invalid revision"));
         }
@@ -463,16 +532,7 @@ impl Project {
         }
         for scene in &self.scenes {
             check_id(&mut scenes, &scene.id)?;
-            check_name(&scene.title)?;
-            if scene
-                .section
-                .as_ref()
-                .is_some_and(|s| s.len() > 1024 || s.contains(char::is_control))
-            {
-                return Err(Invalid(
-                    "Section names must be single-line and at most 1024 bytes",
-                ));
-            }
+            scene.validate_title()?;
         }
         if self
             .start_scene_id
@@ -500,40 +560,9 @@ impl Project {
             world.validate(self)?;
         }
         for scene in &self.scenes {
-            for block in &scene.blocks {
-                check_id(&mut lines, &block.id)?;
-                crate::emphasis::validate(&block.text, &block.emphasis)?;
-                if let Some(suffix) = &block.cue_extension
-                    && (block.kind != Kind::Dialogue || !crate::screenplay::valid_extension(suffix))
-                {
-                    return Err(Invalid("Invalid dialogue cue extension"));
-                }
-                if let Some(left) = &block.dual_with {
-                    valid_id(left)?;
-                    if left == &block.id {
-                        return Err(Invalid("A dialogue cannot be paired with itself"));
-                    }
-                }
-                if !block.speaker.is_empty() && !speakers.contains(block.speaker.as_str()) {
-                    return Err(Invalid("Unknown character"));
-                }
-                if let Some(meta) = &block.meta {
-                    meta.validate(&speakers)?;
-                    if let Some(values) = &meta.values {
-                        schema.validate(values)?;
-                    }
-                }
-            }
-            for choice in &scene.choices {
-                check_id(&mut lines, &choice.id)?;
-                if !scenes.contains(choice.target.as_str()) {
-                    return Err(Invalid("Unknown scene target"));
-                }
-                if let Some(logic) = &choice.logic {
-                    logic.validate(&variables)?;
-                }
-                validate_translations(choice.translations.as_ref())?;
-            }
+            scene.validate_lines(&mut lines, &speakers, &schema, &variables, |id| {
+                scenes.contains(id)
+            })?;
         }
         self.validate_objectives(&speakers, &scenes)?;
         self.validate_glossary()?;
@@ -541,9 +570,6 @@ impl Project {
         self.validate_facts(&speakers)?;
         self.validate_world_tracks()?;
         self.validate_breakdown()?;
-        if self.encoded()?.len() > MAX_BYTES {
-            return Err(Invalid("Project exceeds 8 MiB"));
-        }
         Ok(schedule)
     }
 

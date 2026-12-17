@@ -1,0 +1,233 @@
+//! A fully validated, canonical revision gives us a proof of the invariants
+//! outside the edited scenes. Keep only IDs, positions and sizes for one head.
+//! Never deserialize this proof from the workspace or accept it from a caller.
+use super::{
+    Commit, SavedHead, Store,
+    scenes::{self, directory::Batch},
+};
+use crate::{
+    Caller,
+    Error::{Corrupt, Invalid},
+    Result,
+    model::{MAX_BYTES, MAX_LINES, Project, Scene},
+    production::Schema,
+};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+
+#[derive(PartialEq)]
+struct Stamp {
+    manifest: [u8; 32],
+    local: u64,
+    external: i64,
+}
+
+impl Stamp {
+    fn read(db: &Connection, blob: &[u8]) -> Result<Self> {
+        // Called inside the transaction containing the head read or write.
+        // total_changes includes this connection's own mutations, while
+        // data_version observes commits by other connections to the same DB.
+        Ok(Self {
+            manifest: Sha256::digest(blob).into(),
+            local: db.total_changes(),
+            external: db.pragma_query_value(None, "data_version", |r| r.get(0))?,
+        })
+    }
+}
+
+pub(super) struct Verified {
+    stamp: Stamp,
+    project: String,
+    revision: i64,
+    size: usize,
+    positions: HashMap<String, usize>,
+    lines: HashSet<String>,
+}
+
+fn ids(project: &Project) -> impl Iterator<Item = &str> {
+    project.scenes.iter().flat_map(|scene| {
+        scene
+            .blocks
+            .iter()
+            .map(|b| b.id.as_str())
+            .chain(scene.choices.iter().map(|c| c.id.as_str()))
+    })
+}
+
+fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
+    // Changes to the global numbering, maps, story bible, picture track
+    // or choice identities and dependencies require whole-project validation.
+    if old.id != new.id
+        || old.production_number != new.production_number
+        || old.omitted != new.omitted
+        || old.shots != new.shots
+        || old.storyline_ids != new.storyline_ids
+        || old.cast_ids != new.cast_ids
+        || old.location_id != new.location_id
+        || old.floor_id != new.floor_id
+        || old.asset_ids != new.asset_ids
+        || old.pin != new.pin
+        || old.choices.len() != new.choices.len()
+        || old
+            .choices
+            .iter()
+            .zip(&new.choices)
+            .any(|(a, b)| a.id != b.id || a.prior != b.prior)
+    {
+        return false;
+    }
+    // Removing or moving a paragraph can leave beats, facts or world events
+    // dangling. A new paragraph cannot invalidate an existing anchor.
+    if anchors {
+        let kept: HashSet<_> = new.blocks.iter().map(|b| &b.id).collect();
+        if old.blocks.iter().any(|b| !kept.contains(&b.id)) {
+            return false;
+        }
+    }
+    true
+}
+
+impl Verified {
+    fn validate(&self, before: &Project, after: &Project) -> Result<bool> {
+        let anchors =
+            before.storylines.is_some() || before.facts.is_some() || before.world_tracks.is_some();
+        if before
+            .scenes
+            .iter()
+            .zip(&after.scenes)
+            .any(|(a, b)| !local_change(a, b, anchors))
+        {
+            return Ok(false);
+        }
+        let previous: HashSet<_> = ids(before).collect();
+        let mut lines = HashSet::new();
+        let speakers = after.characters.iter().map(|c| c.id.as_str()).collect();
+        let schema = Schema::new(after.line_fields.as_deref().unwrap_or_default())?;
+        let variables = after.variables();
+        let audio = after
+            .assets
+            .iter()
+            .flatten()
+            .filter(|f| f.mime.starts_with("audio/"))
+            .map(|f| f.id.as_str())
+            .collect();
+        for scene in &after.scenes {
+            scene.validate_title()?;
+            for timing in scene.blocks.iter().filter_map(|b| b.timing.as_ref()) {
+                timing.validate(&audio)?;
+            }
+            scene.validate_lines(&mut lines, &speakers, &schema, &variables, |id| {
+                self.positions.contains_key(id)
+            })?;
+        }
+        if self
+            .lines
+            .len()
+            .checked_sub(previous.len())
+            .ok_or(Corrupt)?
+            + lines.len()
+            > MAX_LINES
+        {
+            return Err(Invalid("Project exceeds 100,000 blocks and choices"));
+        }
+        if lines
+            .difference(&previous)
+            .any(|id| self.lines.contains(*id))
+        {
+            return Err(Invalid("Duplicate ID"));
+        }
+        Ok(true)
+    }
+}
+
+impl Store {
+    pub(super) fn remember(&self, project: &Project, blob: &[u8], size: usize) -> Result<()> {
+        self.1.replace(Some(Verified {
+            stamp: Stamp::read(&self.0, blob)?,
+            project: project.id.clone(),
+            revision: project.revision,
+            size,
+            positions: project
+                .scenes
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.id.clone(), i))
+                .collect(),
+            lines: ids(project).map(str::to_owned).collect(),
+        }));
+        Ok(())
+    }
+
+    pub(super) fn try_scene_save(
+        &self,
+        id: &str,
+        revision: i64,
+        head: &SavedHead,
+        changes: &HashMap<String, Scene>,
+        caller: Caller<'_>,
+    ) -> Result<Option<Value>> {
+        let db = &self.0;
+        let mut guard = self.1.borrow_mut();
+        let Some(base) = guard.as_mut() else {
+            return Ok(None);
+        };
+        if base.project != id
+            || base.revision != revision
+            || base.stamp != Stamp::read(db, &head.blob)?
+        {
+            return Ok(None);
+        }
+        if changes.keys().any(|s| !base.positions.contains_key(s)) {
+            return Err(Invalid("Unknown scene in save"));
+        }
+        let Some((batch, before, mut after)) =
+            Batch::load(db, id, revision, &head.blob, &base.positions, changes)?
+        else {
+            return Ok(None);
+        };
+        if before.updated_at != head.updated_at || !base.validate(&before, &after)? {
+            return Ok(None);
+        }
+        // Both partial encodings include the same metadata and the commas
+        // between the selected scenes. Their difference is exact even for
+        // nonadjacent groups, escaped text and revision counter rollover.
+        let old = before.encoded()?;
+        let unchanged = base.size.checked_sub(old.len()).ok_or(Corrupt)?;
+        let size = |data: &[u8]| -> Result<usize> {
+            let bytes = unchanged + data.len();
+            if bytes > MAX_BYTES {
+                return Err(Invalid("Project exceeds 8 MiB"));
+            }
+            Ok(bytes)
+        };
+        let proposed = after.encoded()?;
+        if size(&proposed)? < scenes::THRESHOLD {
+            return Ok(None);
+        }
+        self.require_media(&after, caller)?;
+        let receipt = |project: &Project| json!({"id":id,"revision":project.revision,"updatedAt":project.updated_at});
+        if proposed == old {
+            return Ok(Some(receipt(&before)));
+        }
+
+        // All moved identities are confined to this batch. Line history and
+        // approval checks see both ends of every move, and the full cast.
+        crate::merge::approvals::on_save(&before, &mut after);
+        self.advance(&mut after)?;
+        let data = after.encoded()?;
+        let total = size(&data)?;
+        self.publish_head(&after, Commit::Save)?;
+        let blob = batch.publish(db, &after, &data)?;
+        self.record_revision(&after, Some(&before), Commit::Save, caller, &blob)?;
+        base.stamp = Stamp::read(db, &blob)?;
+        base.revision = after.revision;
+        base.size = total;
+        for line in ids(&before) {
+            base.lines.remove(line);
+        }
+        base.lines.extend(ids(&after).map(str::to_owned));
+        Ok(Some(receipt(&after)))
+    }
+}

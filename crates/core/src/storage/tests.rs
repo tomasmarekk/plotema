@@ -68,3 +68,259 @@ fn exhausted_database_rolls_back_first_shared_save_and_a_later_scene_edit() {
         assert_eq!(current["scenes"][0], changed);
     }
 }
+
+fn script() -> Value {
+    let scenes:Vec<_>=(0..97).map(|i|json!({
+        "id":format!("s{i}"),"title":format!("Station {i}"),
+        "status":"draft","heading":"","synopsis":"",
+        "notes": if i==96 { "x".repeat(300_000) } else { String::new() },
+        "blocks":[{"id":format!("b{i}"),"kind":"dialogue","text":"The train is here.","speaker":"lee",
+            "meta":{"translations":{"fr":{"text":"Le train est là.","status":"final"}}}}],
+        "choices":[{"id":format!("c{i}"),"target":"s0","label":"Return to port","condition":"","effect":""}]
+    })).collect();
+    json!({"id":"p","revision":0,"updatedAt":0,"title":"The night train","scenes":scenes,
+        "characters":[{"id":"lee","name":"Lee","description":"","color":"#227799"}]})
+}
+
+fn start(store: &mut Store) -> Value {
+    store.call("save", json!({"project":script()})).unwrap()
+}
+
+fn apply(store: &mut Store, revision: i64, scenes: Vec<Value>) -> crate::Result<Value> {
+    store.call(
+        "saveScenes",
+        json!({"id":"p","revision":revision,"scenes":scenes}),
+    )
+}
+
+fn event_log(store: &Store) -> Vec<(String, i64, i64, Option<String>)> {
+    store.0.prepare("SELECT line_id,revision,flags,locales FROM line_history_events ORDER BY revision,line_id").unwrap()
+        .query_map([],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap()
+        .collect::<rusqlite::Result<_>>().unwrap()
+}
+
+#[test]
+fn disjoint_scene_edits_match_full_saves_without_reading_other_groups() {
+    let mut quick = Store::open(":memory:").unwrap();
+    let mut full = Store::open(":memory:").unwrap();
+    let original = start(&mut quick);
+    let mut project = start(&mut full);
+    for rev in 1..=10 {
+        let a = &mut project["scenes"][39];
+        a["title"] = json!(format!("Departure {rev}"));
+        a["blocks"][0]["text"] = json!(format!("Where is the \"last\" train? 🚂 {rev}"));
+        if rev == 1 {
+            let moved = a["blocks"].as_array_mut().unwrap().remove(0);
+            a["blocks"] = json!([{"id":"signal","kind":"action","text":"A whistle.","speaker":""}]);
+            project["scenes"][83]["blocks"]
+                .as_array_mut()
+                .unwrap()
+                .push(moved);
+        }
+        project["scenes"][83]["choices"][0]["target"] = json!(format!("s{rev}"));
+        project["scenes"][40]["notes"] = json!(format!("Sound cue {rev}"));
+        let changes = [83, 39, 40].map(|i| project["scenes"][i].clone()).to_vec();
+        super::scenes::GROUP_READS.set(0);
+        let ack = apply(&mut quick, rev, changes).unwrap();
+        // Scenes 39 and 40 share a group but fall on different directory pages.
+        assert_eq!(super::scenes::GROUP_READS.get(), 2);
+        assert_eq!(ack["revision"], rev + 1);
+        project = full.call("save", json!({"project":project})).unwrap();
+        let mut actual = quick
+            .call("get", json!({"id":"p","revision":rev+1}))
+            .unwrap();
+        assert_eq!(actual["updatedAt"], ack["updatedAt"]);
+        actual["updatedAt"] = project["updatedAt"].clone();
+        assert_eq!(actual, project);
+        let row = quick
+            .call("scriptPage", json!({"id":"p","query":"Departure"}))
+            .unwrap();
+        assert_eq!(row["rows"][0]["title"], project["scenes"][39]["title"]);
+        assert_eq!(row["rows"][0]["position"], 39);
+    }
+    assert_eq!(
+        project["scenes"][83]["blocks"][1]["meta"]["translations"]["fr"]["status"],
+        "review"
+    );
+    assert_eq!(event_log(&quick), event_log(&full));
+    assert_eq!(
+        quick.call("get", json!({"id":"p","revision":1})).unwrap(),
+        original
+    );
+    let noop = apply(&mut quick, 11, vec![project["scenes"][40].clone()]).unwrap();
+    assert_eq!(noop["revision"], 11);
+}
+
+#[test]
+fn incremental_validation_checks_global_ids_timing_and_cross_scene_links() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = start(&mut store);
+    let scene = &p["scenes"][42];
+    for (path, value) in [
+        ("/blocks/0/id", json!("c70")),
+        ("/blocks/0/speaker", json!("ghost")),
+        ("/choices/0/target", json!("ghost")),
+        ("/title", json!("\n")),
+        ("/blocks/0/meta", json!({"listener":"ghost"})),
+        (
+            "/blocks/0/meta",
+            json!({"translations":{"en":{"text":"Hello","status":"draft"},"EN":{"text":"Hi","status":"draft"}}}),
+        ),
+        (
+            "/choices/0",
+            json!({"id":"c42","label":"Elsewhere","target":"s1","condition":"","effect":"","prior":{"mode":"all","tests":[{"choice":"unknown","taken":true}]}}),
+        ),
+    ] {
+        let mut changed = scene.clone();
+        *changed.pointer_mut(path).unwrap() = value;
+        assert!(
+            matches!(apply(&mut store, 1, vec![changed]), Err(Error::Invalid(_))),
+            "{path}"
+        );
+    }
+    let mut timed = scene.clone();
+    timed["blocks"][0]["timing"] = json!({"audioId":"ghost"});
+    assert!(matches!(
+        apply(&mut store, 1, vec![timed]),
+        Err(Error::Invalid(_))
+    ));
+    let mut edited = scene.clone();
+    edited["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind":"action","id":"added","speaker":"","text":"Wait."}));
+    assert_eq!(
+        apply(&mut store, 1, vec![edited.clone()]).unwrap()["revision"],
+        2
+    );
+    let mut other = p["scenes"][70].clone();
+    other["blocks"][0]["id"] = json!("added");
+    assert!(matches!(
+        apply(&mut store, 2, vec![other.clone()]),
+        Err(Error::Invalid(_))
+    ));
+    apply(&mut store, 2, vec![scene.clone()]).unwrap();
+    assert_eq!(apply(&mut store, 3, vec![other]).unwrap()["revision"], 4);
+}
+
+#[test]
+fn anchor_removal_and_number_changes_are_validated_against_the_complete_script() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = script();
+    p["facts"] = json!([{"id":"f","title":"Ticket found","notes":"","initial":[],
+        "events":[{"id":"e","kind":"learn","blockId":"b3","characterId":"lee"}]}]);
+    p["scenes"][58]["productionNumber"] = json!("81A");
+    let p = store.call("save", json!({"project":p})).unwrap();
+    let mut next = p["scenes"][3].clone();
+    next["blocks"] = json!([]);
+    assert!(matches!(
+        apply(&mut store, 1, vec![next]),
+        Err(Error::Invalid(_))
+    ));
+    let mut next = p["scenes"][3].clone();
+    next["productionNumber"] = json!("81a");
+    assert!(matches!(
+        apply(&mut store, 1, vec![next]),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), p);
+}
+
+#[test]
+fn database_changes_invalidate_a_verified_head_even_when_its_revision_is_unchanged() {
+    let directory = tempfile::tempdir().unwrap();
+    for external in [false, true] {
+        let path = directory.path().join(format!("writer-{external}.sqlite3"));
+        let mut store = Store::open(&path).unwrap();
+        let p = start(&mut store);
+        let break_group = "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions)";
+        if external {
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute(break_group, [])
+                .unwrap();
+        } else {
+            store.0.execute(break_group, []).unwrap();
+        }
+        let mut edit = p["scenes"][0].clone();
+        edit["notes"] = json!("A second whistle.");
+        assert!(matches!(
+            apply(&mut store, 1, vec![edit]),
+            Err(Error::Corrupt)
+        ));
+        assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    }
+}
+
+#[test]
+fn approval_changes_and_revision_digits_count_towards_the_full_size_limit() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = start(&mut store);
+    for revision in 1..9 {
+        p["scenes"][1]["title"] = json!(format!("Track {revision}"));
+        apply(&mut store, revision, vec![p["scenes"][1].clone()]).unwrap();
+    }
+    p = store.call("get", json!({"id":"p"})).unwrap();
+    assert_eq!(p["revision"], 9);
+    p["scenes"][1]["blocks"][0]["text"] = json!("\nThe doors close. 🚆");
+    let room = crate::model::MAX_BYTES - serde_json::to_vec(&p).unwrap().len();
+    // 9 -> 10 and final -> review add exactly two bytes after validation.
+    p["scenes"][1]["notes"] = json!("v".repeat(room - 1));
+    assert!(matches!(
+        apply(&mut store, 9, vec![p["scenes"][1].clone()]),
+        Err(Error::Invalid("Project exceeds 8 MiB"))
+    ));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 9);
+    p["scenes"][1]["notes"] = json!("v".repeat(room - 2));
+    apply(&mut store, 9, vec![p["scenes"][1].clone()]).unwrap();
+    let head = store.call("get", json!({"id":"p"})).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&head).unwrap().len(),
+        crate::model::MAX_BYTES
+    );
+    assert_eq!(
+        head["scenes"][1]["blocks"][0]["meta"]["translations"]["fr"]["status"],
+        "review"
+    );
+}
+
+#[test]
+fn failure_after_directory_update_rolls_back_the_new_groups_and_all_revision_indexes() {
+    let mut store = Store::open(":memory:").unwrap();
+    store
+        .0
+        .execute_batch(
+            "CREATE TRIGGER reject_line AFTER INSERT ON line_history_events
+        WHEN NEW.revision=2 BEGIN SELECT RAISE(ABORT,'test'); END;",
+        )
+        .unwrap();
+    let p = start(&mut store);
+    let groups = |store: &Store| {
+        store
+            .0
+            .query_row("SELECT count(*) FROM scene_versions", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    let before = groups(&store);
+    let events = event_log(&store);
+    let mut changed = p["scenes"][0].clone();
+    changed["title"] = json!("Another pier");
+    changed["blocks"][0]["text"] = json!("Step back from the platform.");
+    super::scenes::GROUP_READS.set(0);
+    assert!(matches!(
+        apply(&mut store, 1, vec![changed.clone()]),
+        Err(Error::Database(_))
+    ));
+    assert_eq!(super::scenes::GROUP_READS.get(), 1);
+    assert_eq!(event_log(&store), events);
+    assert_eq!(groups(&store), before);
+    let page = store
+        .call("scriptPage", json!({"id":"p","revision":1}))
+        .unwrap();
+    assert_eq!(page["rows"][0]["title"], p["scenes"][0]["title"]);
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), p);
+    store.0.execute_batch("DROP TRIGGER reject_line").unwrap();
+    assert_eq!(apply(&mut store, 1, vec![changed]).unwrap()["revision"], 2);
+}

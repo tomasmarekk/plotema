@@ -201,8 +201,10 @@
 !crates/core/src/sides.rs
 !crates/core/src/spreadsheet.rs
 !crates/core/src/storage.rs
+!crates/core/src/storage/incremental.rs
 !crates/core/src/storage/scenes.rs
 !crates/core/src/storage/scenes/directory.rs
+!crates/core/src/storage/scenes/directory/edit.rs
 !crates/core/src/storage/tests.rs
 !crates/core/src/story_tests.rs
 !crates/core/src/story_tests/echoes.rs

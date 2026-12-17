@@ -343,6 +343,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     contentId,
     received,
     markSeen,
+    receiveParagraph,
     change,
     undo,
     canUndo,
@@ -2806,6 +2807,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       {dialog === "backupTitle" && <BackupAccess close={close} flush={flush} />}
       {dialog === "library" && (
         <Library
+          updated={receiveParagraph}
           shared={!desktop && !settings.user}
           active={project}
           open={(p, to) => {

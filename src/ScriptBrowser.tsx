@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import { Button, ListBox, Modal, Pagination, SearchField, Spinner } from "@heroui/react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -15,6 +15,7 @@ import { call } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, Opened } from "./projectAccess"
+import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
 import { Icon, Menu, StatusIcon } from "./ui"
 import "./script-browser.css"
@@ -22,6 +23,11 @@ import "./script-browser.css"
 type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
   position: number
   number: string | null
+  line?: {
+    id: string
+    index: number
+    excerpt: { before: string; match: string; after: string; left: boolean; right: boolean }
+  }
 }
 type Page = {
   revision: number
@@ -34,6 +40,8 @@ type Page = {
 }
 type Place = {
   query: string
+  text?: boolean
+  focus?: string
   status?: Status
   offset: number
   locate?: string
@@ -43,24 +51,33 @@ type Content = { revision: number; scene: Scene; speakers: Record<string, string
 type Props = {
   entry: Summary
   managed?: boolean
+  updated?: (previous: number, saved: SavedParagraph) => void
   close: () => void
   open: (project: Project, sceneId: string, access: Access) => void
+}
+
+function rowId(row: Row) {
+  return row.line?.id ?? row.id
 }
 
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
-export default function ScriptBrowser({ entry, managed, open, close }: Props) {
+export default function ScriptBrowser({ entry, managed, open, close, updated }: Props) {
   const t = useT()
   const id = entry.id
   const revision = useRef<number | undefined>(undefined)
   const [place, setPlace] = useState(start)
+  const [textScope, setTextScope] = useState(false)
   const [trail, remember] = useState<Place[]>([])
   const [page, setPage] = useState<Page>()
   const [index, select] = useState(0)
   const [content, show] = useState<Content>()
+  const committed = useRef<Content | undefined>(undefined)
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
+  const [editing, rewrite] = useState<string>()
+  const sheet = useRef<HTMLDivElement>(null)
   const [listOnly, list] = useState(false)
   const sidebar = useRef<HTMLElement>(null)
   const mounted = useRef(true)
@@ -74,16 +91,18 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
   function visit(next: Place) {
     setPage(undefined)
     show(undefined)
+    setTextScope(!!next.text)
     setPlace(next)
   }
-  function filter(query: string, status?: Status) {
+  function filter(query: string, status?: Status, text = textScope) {
     remember([])
-    visit({ query, status, offset: 0 })
+    visit({ query, status, text, offset: 0 })
   }
   function turn(direction: number, index = 0) {
     if (!page) return
     visit({
       query: place.query,
+      text: textScope,
       status: place.status,
       offset: page.offset + direction * page.pageSize,
       index,
@@ -97,7 +116,10 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
   }
   function follow(target: string) {
     if (!page || !target) return
-    remember([...trail.slice(-31), { query: place.query, status: place.status, offset: page.offset, index }])
+    remember([
+      ...trail.slice(-31),
+      { query: place.query, text: textScope, status: place.status, offset: page.offset, index },
+    ])
     visit({ ...start, locate: target })
   }
   function back() {
@@ -117,15 +139,24 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
   // replace a newer selection, even if the requests finish out of order.
   useEffect(() => {
     let active = true
-    const { query, status, offset, locate } = place
+    const { query, text, status, offset, locate } = place
     const timer = window.setTimeout(
       () => {
-        void call<Page>("scriptPage", { id, revision: revision.current, query, status, offset, locate })
+        void call<Page>("scriptPage", { id, revision: revision.current, query, text, status, offset, locate })
           .then((next) => {
             if (!active) return
             revision.current = next.revision
+            // Returning from a correction can leave the last page empty.
+            if (offset && !next.rows.length) {
+              visit({
+                ...place,
+                offset: Math.floor(Math.max(0, next.matches - 1) / next.pageSize) * next.pageSize,
+                index: 0,
+              })
+              return
+            }
             const row = locate ? next.rows.findIndex((r) => r.id === locate) : (place.index ?? 0)
-            select(Math.max(0, row))
+            select(Math.max(0, Math.min(row, next.rows.length - 1)))
             setPage(next)
           })
           .catch((error) => {
@@ -140,15 +171,23 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
     }
   }, [id, place])
   const row = page?.rows[index]
+  const sceneId = row?.id
+  const position = row?.position
   useEffect(() => {
-    if (!row || !page) return
+    if (!sceneId || position === undefined || !page) return
+    const cached = committed.current
+    committed.current = undefined
+    if (cached?.revision === page.revision && cached.scene.id === sceneId) {
+      show(cached)
+      return
+    }
     let active = true
     show(undefined)
     void call<Content>("scriptScene", {
       id,
       revision: page.revision,
-      position: row.position,
-      sceneId: row.id,
+      position,
+      sceneId,
     })
       .then((result) => {
         if (active) show(result)
@@ -159,13 +198,29 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
     return () => {
       active = false
     }
-  }, [id, page, row])
+  }, [id, page, sceneId, position])
   useEffect(() => {
     if (row) sidebar.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" })
   }, [row, listOnly])
 
   const current =
     content && content.revision === page?.revision && content.scene.id === row?.id ? content : undefined
+  const focus = row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
+  useLayoutEffect(() => {
+    if (current && focus && !listOnly) {
+      sheet.current?.querySelector('[data-current-line="true"]')?.scrollIntoView({ block: "center" })
+    }
+  }, [current, focus, listOnly])
+
+  function saved(previous: number, receipt: SavedParagraph, speakers: Content["speakers"]) {
+    committed.current = { revision: receipt.revision, scene: receipt.scene, speakers }
+    updated?.(previous, receipt)
+    revision.current = receipt.revision
+    rewrite(undefined)
+    if (row?.line || place.query || place.status) remember([...trail.slice(-31), { ...place, index }])
+    visit({ ...start, locate: receipt.scene.id, focus: editing })
+  }
+
   async function edit() {
     if (!current || busy) return
     wait(true)
@@ -195,9 +250,9 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy}
+      isKeyboardDismissDisabled={busy || !!editing}
       onOpenChange={(visible) => {
-        if (!visible && !busy) close()
+        if (!visible && !busy && !editing) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -240,20 +295,44 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
           ) : (
             <div className="pg-body" data-list={listOnly}>
               <aside ref={sidebar}>
+                <Tabs
+                  className="pg-scope"
+                  selectedKey={textScope ? "bdScript" : "scenes"}
+                  onSelectionChange={(value) => {
+                    const text = value === "bdScript"
+                    // Empty modes share the same directory, selection and loaded scene.
+                    if (!place.query.trim()) setTextScope(text)
+                    else filter(place.query, place.status, text)
+                  }}
+                >
+                  <Tabs.ListContainer>
+                    <Tabs.List aria-label={t("search")}>
+                      {(["scenes", "bdScript"] as const).map((key) => (
+                        <Tabs.Tab isDisabled={busy} id={key} key={key}>
+                          {t(key)}
+                          <Tabs.Indicator />
+                        </Tabs.Tab>
+                      ))}
+                    </Tabs.List>
+                  </Tabs.ListContainer>
+                </Tabs>
                 <SearchField
-                  aria-label={t("spSearch")}
+                  aria-label={t(textScope ? "findQuery" : "spSearch")}
                   isDisabled={busy}
                   value={place.query}
                   onChange={(q) => filter(q, place.status)}
                 >
                   <SearchField.Group>
                     <SearchField.SearchIcon />
-                    <SearchField.Input maxLength={160} placeholder={t("spSearch")} />
+                    <SearchField.Input
+                      maxLength={160}
+                      placeholder={t(textScope ? "findQuery" : "spSearch")}
+                    />
                     <SearchField.ClearButton aria-label={t("clear")} />
                   </SearchField.Group>
                 </SearchField>
                 <div className="row pg-filters">
-                  <strong>{t("scenes")}</strong>
+                  <strong>{t(textScope && place.query.trim() ? "pgHits" : "scenes")}</strong>
                   <div className="spacer" />
                   <Menu
                     label={t("status")}
@@ -276,18 +355,26 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
                     className="pg-list"
                     selectionMode="single"
                     disallowEmptySelection
-                    selectedKeys={row ? [row.id] : []}
+                    selectedKeys={row ? [rowId(row)] : []}
                     onSelectionChange={(keys) => {
                       if (busy || keys === "all" || !keys.size) return
-                      const next = page.rows.findIndex((r) => keys.has(r.id))
+                      const next = page.rows.findIndex((r) => keys.has(rowId(r)))
                       if (next >= 0) select(next)
                     }}
                   >
                     {page.rows.map((r, i) => (
                       <ListBox.Item
-                        key={r.id}
-                        id={r.id}
-                        textValue={r.title}
+                        key={rowId(r)}
+                        id={rowId(r)}
+                        textValue={
+                          r.line
+                            ? [
+                                r.title,
+                                r.line.index + 1,
+                                r.line.excerpt.before + r.line.excerpt.match + r.line.excerpt.after,
+                              ].join(" · ")
+                            : r.title
+                        }
                         isDisabled={busy}
                         onPress={() => {
                           select(i)
@@ -298,8 +385,21 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
                           {sceneLabel({ productionNumber: r.number ?? undefined }, r.position)}
                         </span>
                         <span className="pg-title">
-                          <strong className="ellipsis">{r.omitted ? t("spOmitted") : r.title}</strong>
-                          {r.heading && !r.omitted && <small className="ellipsis">{r.heading}</small>}
+                          <strong className="ellipsis">
+                            {r.line && <span className="pg-line-no">¶ {r.line.index + 1}</span>}
+                            {r.omitted ? t("spOmitted") : r.title}
+                          </strong>
+                          {r.line ? (
+                            <small className="pg-excerpt">
+                              {r.line.excerpt.left && "…"}
+                              {r.line.excerpt.before}
+                              <mark>{r.line.excerpt.match}</mark>
+                              {r.line.excerpt.after}
+                              {r.line.excerpt.right && "…"}
+                            </small>
+                          ) : (
+                            r.heading && !r.omitted && <small className="ellipsis">{r.heading}</small>
+                          )}
                         </span>
                         <StatusIcon status={r.status} />
                       </ListBox.Item>
@@ -352,21 +452,28 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
                   <span className="spacer" />
                   <Icon
                     disabled={busy || !page || page.offset + index === 0}
-                    label={t("previous")}
+                    label={t(row?.line ? "findPrev" : "previous")}
                     run={() => step(-1)}
                   >
                     <ChevronLeft />
                   </Icon>
                   <Icon
                     disabled={busy || !page || page.offset + index + 1 >= page.matches}
-                    label={t("next")}
+                    label={t(row?.line ? "findNext" : "next")}
                     run={() => step(1)}
                   >
                     <ChevronRight />
                   </Icon>
                 </div>
                 {current && row ? (
-                  <div key={row.id} className="pg-scroll" tabIndex={0} role="region" aria-label={row.title}>
+                  <div
+                    ref={sheet}
+                    key={row.id}
+                    className="pg-scroll"
+                    tabIndex={0}
+                    role="region"
+                    aria-label={row.title}
+                  >
                     <div className="read-page">
                       {!row.omitted && current.scene.synopsis.trim() && (
                         <div className="pg-synopsis">
@@ -380,6 +487,8 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
                         cast={new Map(Object.entries(current.speakers))}
                         numbered={false}
                         visits={false}
+                        focus={focus}
+                        edit={busy ? undefined : rewrite}
                       />
                       {!row.omitted && !current.scene.blocks.length && <small>{t("emptyScene")}</small>}
                       {!row.omitted && !!current.scene.choices.length && (
@@ -407,6 +516,16 @@ export default function ScriptBrowser({ entry, managed, open, close }: Props) {
                 )}
               </div>
             </div>
+          )}
+          {editing && current && row && (
+            <ScriptRewrite
+              id={id}
+              position={row.position}
+              current={current}
+              lineId={editing}
+              cancel={() => rewrite(undefined)}
+              saved={saved}
+            />
           )}
         </Modal.Dialog>
       </Modal.Container>

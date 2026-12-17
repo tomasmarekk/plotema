@@ -1,0 +1,211 @@
+import { useEffect, useState } from "react"
+import { Button, Checkbox, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
+import { Check, Save } from "lucide-react"
+import { call, type Failure } from "./api"
+import { failure, useT } from "./i18n"
+import type { Scene } from "./model"
+
+type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
+export type SavedParagraph = { id: string; revision: number; updatedAt: number; scene: Scene }
+
+export function ScriptRewrite({
+  id,
+  position,
+  current,
+  lineId,
+  cancel,
+  saved,
+}: {
+  id: string
+  position: number
+  current: Content
+  lineId: string
+  cancel: () => void
+  saved: (previous: number, receipt: SavedParagraph, speakers: Content["speakers"]) => void
+}) {
+  const t = useT()
+  const original = current.scene.blocks.find((b) => b.id === lineId)!
+  const [text, set] = useState(original.text)
+  const [latest, compare] = useState<Content & { position: number }>()
+  const [approved, allow] = useState(false)
+  const [confirm, ask] = useState(false)
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState<unknown>()
+  const base = latest ?? { ...current, position }
+  const index = base.scene.blocks.findIndex((b) => b.id === lineId)
+  const line = base.scene.blocks[index]
+  const dirty = text !== original.text
+  const changed = !!latest && line.text !== original.text && line.text !== text
+  const disabled = busy || !dirty || (changed && !approved)
+  const sceneId = current.scene.id
+  useEffect(() => {
+    if (!dirty && !busy) return
+    const guard = (event: Event) => {
+      event.preventDefault()
+      if (event.type === "plotema:before-close" && !busy) ask(true)
+    }
+    window.addEventListener("beforeunload", guard)
+    window.addEventListener("plotema:before-close", guard)
+    return () => {
+      window.removeEventListener("beforeunload", guard)
+      window.removeEventListener("plotema:before-close", guard)
+    }
+  }, [dirty, busy])
+
+  function close() {
+    if (busy) return
+    if (dirty) ask(true)
+    else cancel()
+  }
+
+  async function submit() {
+    if (disabled) return
+    wait(true)
+    fail(undefined)
+    try {
+      const receipt = await call<SavedParagraph>("saveParagraph", {
+        id,
+        revision: base.revision,
+        sceneId,
+        position: base.position,
+        lineId,
+        text,
+      })
+      saved(base.revision, receipt, base.speakers)
+    } catch (e) {
+      if ((e as Failure)?.code !== "conflict") {
+        fail(e)
+        return
+      }
+      allow(false)
+      // A new revision can reorder scenes. Compare by both immutable IDs and
+      // never target a neighbouring line when the original was removed.
+      try {
+        const page = await call<{ revision: number; rows: { id: string; position: number }[] }>(
+          "scriptPage",
+          { id, locate: sceneId },
+        )
+        const row = page.rows.find((r) => r.id === sceneId)
+        if (!row) throw e
+        const content = await call<Content>("scriptScene", {
+          id,
+          revision: page.revision,
+          position: row.position,
+          sceneId,
+        })
+        if (content.scene.omitted || !content.scene.blocks.some((b) => b.id === lineId)) throw e
+        compare({ ...content, position: row.position })
+      } catch (problem) {
+        fail(problem)
+      }
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <Modal.Backdrop
+      isOpen
+      isDismissable={false}
+      isKeyboardDismissDisabled={busy}
+      onOpenChange={(v) => {
+        if (!v) {
+          if (confirm) ask(false)
+          else close()
+        }
+      }}
+    >
+      <Modal.Container placement="center" size="lg" scroll="inside">
+        <Modal.Dialog className="pg-rewrite" aria-label={t("pgRewrite")}>
+          <Modal.Header>
+            <Modal.Heading>{t("pgRewrite")}</Modal.Heading>
+            <small>
+              {t("revision")} {base.revision}
+            </small>
+          </Modal.Header>
+          <Modal.Body>
+            <div className="pg-at">
+              <strong>{base.scene.title}</strong>
+              <span>
+                {base.speakers[line.speaker] || t(line.kind)} · {index + 1}
+              </span>
+            </div>
+            {latest && (
+              <section className="pg-compare" role="status">
+                <strong>
+                  {t("notePresent")} · #{latest.revision}
+                </strong>
+                <p>{line.text}</p>
+                {changed && (
+                  <>
+                    <strong>{t("noteOriginal")}</strong>
+                    <p>{original.text}</p>
+                  </>
+                )}
+              </section>
+            )}
+            <TextField fullWidth isReadOnly={busy || confirm} value={text} onChange={set}>
+              <Label>{t("bdScript")}</Label>
+              <TextArea
+                rows={5}
+                autoFocus
+                onKeyDown={(event) => {
+                  if (
+                    !confirm &&
+                    !event.nativeEvent.isComposing &&
+                    (event.ctrlKey || event.metaKey) &&
+                    ["s", "enter"].includes(event.key.toLowerCase())
+                  ) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    if (!event.repeat) void submit()
+                  }
+                }}
+              />
+            </TextField>
+            {confirm ? (
+              <strong role="alert">{t("unsaved")}</strong>
+            ) : changed ? (
+              <Checkbox slot={null} isSelected={approved} onChange={allow} isDisabled={busy}>
+                <Checkbox.Content>
+                  <Checkbox.Control>
+                    <Checkbox.Indicator />
+                  </Checkbox.Control>
+                  <Label>{t("pgReplaceLatest")}</Label>
+                </Checkbox.Content>
+              </Checkbox>
+            ) : (
+              <small>{t("pgReviewNote")}</small>
+            )}
+            {!!error && <p role="alert">{failure(t, error)}</p>}
+          </Modal.Body>
+          <Modal.Footer>
+            {confirm ? (
+              <>
+                <Button variant="danger-soft" onPress={cancel}>
+                  {t("recDrop")}
+                </Button>
+                <Button onPress={() => ask(false)}>{t("wcKeep")}</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" isDisabled={busy} onPress={close}>
+                  {t("cancel")}
+                </Button>
+                <Button onPress={() => void submit()} isDisabled={disabled}>
+                  {busy ? (
+                    <Spinner size="sm" />
+                  ) : latest && line.text === text ? (
+                    <Check size={15} />
+                  ) : (
+                    <Save size={15} />
+                  )}
+                  {t(latest && line.text === text ? "latest" : "accessSave")}
+                </Button>
+              </>
+            )}
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}

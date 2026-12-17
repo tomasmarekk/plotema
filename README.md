@@ -137,6 +137,17 @@ In **The Last Signal**, select part of Eli's first radio call. Press **Ctrl+G**,
 
 A reference can show up to 256 related records and 64 linked files. Use the main editors for larger collections. On macOS, use Command in place of Ctrl.
 
+## Finding and correcting a paragraph from Projects
+
+Choose the book icon (**Read script**) beside an active project. The reader requests a page of up to 40 entries and the selected scene. You can follow a choice and use **Back** to return to the list you were reading.
+
+- **Scenes** finds titles, headings, IDs and scene numbers. The heading filter covers the first 256 characters.
+- **Script text** finds literal words and phrases in the original paragraphs of non-omitted scenes. Each matching paragraph appears once in script order. The paragraph number follows the ¶ symbol. Select a result to read it in context. Use **Next match** and **Previous match** to move between paragraphs. Both tabs support filtering by scene status.
+- Choose the pencil next to a paragraph to change its wording. **Save changes** or **Ctrl+Enter** (**Command+Enter** on macOS) saves the correction as a script revision. **Back** returns to your search with updated results. A changed line or preceding parenthetical can reopen approvals and flag a recording for pickup.
+- If someone saves while you are editing, compare the current paragraph with your draft. Replacing newer wording requires confirmation. If the paragraph moved out of the scene or was removed, copy your draft before discarding it and loading the latest script. Closing the correction with unsaved text offers **Keep editing** and **Discard**.
+
+Use **Open scene in script** for structural edits, speaker changes and the full project tools. The reader does not download a whole project for a correction. The first search scans the script on the host and subsequent searches reuse unchanged groups of paragraphs. The first write after a restart can still require full validation on the host.
+
 ## Writing across scenes
 
 To revise a transition, open **Script view** beside the scene number or on the bar above the manuscript. You can also choose **View → Script view**, open **Settings** or press **Ctrl+Shift+P** and search for `Script view`.

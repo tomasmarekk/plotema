@@ -313,6 +313,37 @@ export function useWorkspace(
   const acceptSuggestion = (revision: number, data: Record<string, unknown>) =>
     applyRevision("reviewUpdate", revision, data)
 
+  // A library correction can target the project open behind the reader.
+  // Only install it on its exact clean base. A newer local draft or a gap
+  // in the revision history must go through the ordinary comparison flow.
+  function receiveParagraph(previous: number, receipt: import("./ScriptRewrite").SavedParagraph) {
+    const head = current.current.project
+    if (
+      head.id !== receipt.id ||
+      head.revision !== previous ||
+      receipt.revision !== previous + 1 ||
+      pending.current ||
+      dirty.current ||
+      applying.current
+    )
+      return
+    const index = head.scenes.findIndex((s) => s.id === receipt.scene.id)
+    if (index < 0) return
+    const next = {
+      ...head,
+      revision: receipt.revision,
+      updatedAt: receipt.updatedAt,
+      scenes: head.scenes.slice(),
+    }
+    next.scenes[index] = receipt.scene
+    past.current = [...past.current.slice(-79), head]
+    last.current.key = ""
+    future.current = []
+    persisted.current = next
+    current.current = localEdit(next)
+    render(current.current)
+  }
+
   // A review can outlive the revision on screen. Reload only an unchanged
   // workspace, even if an autosave or a keystroke arrives during the fetch.
   async function loadLatest(expected?: number) {
@@ -403,6 +434,7 @@ export function useWorkspace(
   const quit = useCallback(
     async function requestClose(confirmed = false) {
       if (!desktop || !mounted.current || closing.current) return
+      if (!window.dispatchEvent(new Event("plotema:before-close", { cancelable: true }))) return
       closing.current = true
       try {
         finishCell()
@@ -462,6 +494,7 @@ export function useWorkspace(
       ),
     change,
     applyMerge,
+    receiveParagraph,
     applyRecording,
     applyAudio,
     saveCut,

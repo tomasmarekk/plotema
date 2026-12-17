@@ -580,6 +580,7 @@
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
 !src/ScriptBrowser.tsx
+!src/ScriptRewrite.tsx
 !src/ScriptEditions.tsx
 !src/ScriptEmphasis.tsx
 !src/ScriptFlow.tsx

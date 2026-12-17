@@ -66,7 +66,9 @@ export function Library({
   active,
   shared,
   inbox,
+  updated,
 }: {
+  updated?: ComponentProps<typeof Browser>["updated"]
   inbox?: () => void
   shared: boolean
   open: (p: Project | null, sceneId?: string) => void
@@ -105,7 +107,22 @@ export function Library({
       setPending(false)
     }
   }
-  if (preview) return <ScriptPreview entry={preview} close={() => read(undefined)} open={open} />
+  if (preview)
+    return (
+      <ScriptPreview
+        entry={preview}
+        close={() => read(undefined)}
+        open={open}
+        updated={(previous, saved) => {
+          updated?.(previous, saved)
+          setList((rows) =>
+            rows?.map((p) =>
+              p.id === saved.id ? { ...p, revision: saved.revision, updatedAt: saved.updatedAt } : p,
+            ),
+          )
+        }}
+      />
+    )
   if (dialog === "drafts")
     return (
       <Suspense fallback={<Spinner aria-label={t("loading")} />}>

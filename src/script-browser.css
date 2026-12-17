@@ -231,3 +231,193 @@
     padding: 8px;
   }
 }
+
+.pg-scope {
+  margin: 0 14px 12px;
+  flex: none;
+}
+.pg-scope .tabs__list,
+.pg-scope .tabs__list-container {
+  width: 100%;
+}
+.pg-scope .tabs__tab {
+  flex: 1;
+  font-size: 12px;
+}
+.pg-line-no {
+  float: inline-end;
+  margin-inline-start: 6px;
+  color: var(--secondary-text);
+  font-size: 11px;
+  font-weight: 480;
+  font-variant-numeric: tabular-nums;
+}
+.pg-title .pg-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--secondary-text);
+  font: 400 12px/1.45 var(--font-sans);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pg-excerpt mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-line) 20%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.pg-scroll .read-block {
+  position: relative;
+  min-height: 1.25em;
+}
+.pg-scroll .read-block[data-current-line] {
+  background: var(--pg-select);
+  box-shadow: 0 0 0 4px var(--pg-select);
+  border-radius: 3px;
+}
+.pg-scroll .pg-edit-paragraph {
+  position: absolute;
+  inset-inline-end: -36px;
+  inset-block-start: -3px;
+  border-radius: 6px;
+  min-width: 26px;
+  width: 26px;
+  height: 26px;
+  color: var(--secondary-text);
+}
+.pg-edit-paragraph:hover,
+.read-block[data-current-line] .pg-edit-paragraph {
+  color: var(--accent-line);
+}
+@media (hover: hover) {
+  .pg-scroll .read-block:not(:focus-within, :hover, [data-current-line]) .pg-edit-paragraph:not(:hover) {
+    opacity: 0;
+  }
+  .pg-scroll .read-block::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 100%;
+    width: 10px;
+    inset-block: 0;
+  }
+}
+.pg-scroll .read-page {
+  padding-inline-end: max(44px, min(4vw, 52px));
+}
+.pg-rewrite.modal__dialog {
+  width: min(560px, 100%);
+  background: var(--panel);
+  color: var(--foreground);
+  font: 440 13px/1.5 var(--font-sans);
+  border: var(--hair);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.pg-rewrite .modal__header,
+.pg-rewrite .modal__footer,
+.pg-rewrite .pg-at {
+  display: flex;
+  align-items: center;
+  flex-flow: row wrap;
+  gap: 8px;
+}
+.pg-rewrite .modal__header,
+.pg-rewrite .modal__footer {
+  padding: 14px 20px;
+  flex: none;
+  background: var(--rail);
+}
+.pg-rewrite .modal__header {
+  border-bottom: var(--hair);
+}
+.pg-rewrite .modal__heading {
+  font-size: 16px;
+  margin-inline-end: auto;
+}
+.pg-rewrite .modal__body {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 18px 20px;
+  gap: 15px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.pg-rewrite .modal__body > * {
+  flex: none;
+}
+.pg-rewrite .pg-at {
+  justify-content: space-between;
+}
+.pg-rewrite small,
+.pg-rewrite .pg-at span {
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.pg-rewrite .modal__footer {
+  justify-content: flex-end;
+  border-top: var(--hair);
+}
+.pg-rewrite .button {
+  min-height: 35px;
+  height: auto;
+  font-size: 13px;
+  max-width: 100%;
+  white-space: normal;
+}
+.pg-rewrite textarea {
+  background: var(--paper);
+  font: 16px/1.5 var(--script);
+  color: var(--foreground);
+  min-height: 108px;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+.pg-compare {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.pg-compare p {
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--accent-line);
+  background: var(--rail);
+  border-radius: 2px 6px 6px 2px;
+  white-space: pre-wrap;
+  font: 15px/1.4 var(--script);
+  color: var(--foreground);
+}
+.pg-compare p + strong {
+  margin-top: 4px;
+}
+.pg-compare p:last-of-type:not(:first-of-type) {
+  color: var(--secondary-text);
+  border-color: var(--secondary-text);
+}
+.pg-rewrite .checkbox__content {
+  align-items: flex-start;
+}
+.pg-rewrite .label {
+  line-height: 1.45;
+}
+@media (max-width: 420px) {
+  .pg-rewrite .modal__body {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+  .pg-rewrite .modal__header,
+  .pg-rewrite .modal__footer {
+    padding: 11px 16px;
+  }
+  .pg-tools > span:not(.ellipsis, .spacer) {
+    display: none;
+  }
+}
+.pg-rewrite [role="alert"] {
+  color: var(--danger);
+}

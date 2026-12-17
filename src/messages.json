@@ -11,6 +11,50 @@
     "ko": "한국어"
   },
   "ui": {
+    "pgHits": {
+      "en": "Matching paragraphs",
+      "cs": "Nalezené odstavce",
+      "de": "Gefundene Absätze",
+      "es": "Párrafos encontrados",
+      "fr": "Paragraphes trouvés",
+      "pt-BR": "Parágrafos encontrados",
+      "zh-CN": "匹配的段落",
+      "ja": "一致する段落",
+      "ko": "일치하는 단락"
+    },
+    "pgRewrite": {
+      "en": "Edit paragraph",
+      "cs": "Upravit odstavec",
+      "de": "Absatz bearbeiten",
+      "es": "Editar párrafo",
+      "fr": "Modifier le paragraphe",
+      "pt-BR": "Editar parágrafo",
+      "zh-CN": "编辑段落",
+      "ja": "段落を編集",
+      "ko": "단락 편집"
+    },
+    "pgReplaceLatest": {
+      "en": "Replace the current paragraph with my wording",
+      "cs": "Nahradit aktuální odstavec mým zněním",
+      "de": "Aktuellen Absatz durch meine Fassung ersetzen",
+      "es": "Reemplazar el párrafo actual por mi versión",
+      "fr": "Remplacer le paragraphe actuel par ma version",
+      "pt-BR": "Substituir o parágrafo atual pela minha versão",
+      "zh-CN": "用我的版本替换当前段落",
+      "ja": "現在の段落を自分の文面で置き換える",
+      "ko": "현재 단락을 내 문안으로 교체"
+    },
+    "pgReviewNote": {
+      "en": "Changing the wording can flag translations for review and recorded lines for pickup.",
+      "cs": "Změna textu může vyžádat kontrolu překladů a opětovné nahrání replik.",
+      "de": "Textänderungen können eine Prüfung von Übersetzungen und Nachaufnahmen erfordern.",
+      "es": "Cambiar el texto puede requerir revisar las traducciones y volver a grabar las líneas.",
+      "fr": "La modification du texte peut nécessiter une révision des traductions et de nouvelles prises.",
+      "pt-BR": "Alterar o texto pode exigir revisão das traduções e regravação das falas.",
+      "zh-CN": "修改措辞可能需要复核翻译并补录台词。",
+      "ja": "文面の変更により、翻訳の確認やセリフの再収録が必要になる場合があります。",
+      "ko": "문구를 변경하면 번역 검토나 대사 재녹음이 필요할 수 있습니다."
+    },
     "pgBrowse": {
       "en": "Read script",
       "cs": "Číst scénář",

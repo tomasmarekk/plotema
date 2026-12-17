@@ -45221,6 +45221,127 @@
       "ja": "この場所のシーン",
       "ko": "이 장소의 장면"
     },
+    "stTable": {
+      "en": "Scene table",
+      "cs": "Tabulka scén",
+      "de": "Szenentabelle",
+      "es": "Tabla de escenas",
+      "fr": "Tableau des scènes",
+      "pt-BR": "Tabela de cenas",
+      "zh-CN": "场景表",
+      "ja": "シーン表",
+      "ko": "장면 표"
+    },
+    "stRange": {
+      "en": "The pasted rows extend past the last matching scene.",
+      "cs": "Vložené řádky přesahují poslední odpovídající scénu.",
+      "de": "Die eingefügten Zeilen reichen über die letzte passende Szene hinaus.",
+      "es": "Las filas pegadas superan la última escena coincidente.",
+      "fr": "Les lignes collées dépassent la dernière scène correspondante.",
+      "pt-BR": "As linhas coladas ultrapassam a última cena correspondente.",
+      "zh-CN": "粘贴的行超出了最后一个匹配的场景。",
+      "ja": "貼り付ける行が検索結果の最後のシーンを超えています。",
+      "ko": "붙여넣을 행이 마지막 일치 장면을 넘어갑니다."
+    },
+    "stSame": {
+      "en": "No cells would change.",
+      "cs": "Žádná buňka se nezmění.",
+      "de": "Keine Zelle würde geändert.",
+      "es": "No cambiaría ninguna celda.",
+      "fr": "Aucune cellule ne changerait.",
+      "pt-BR": "Nenhuma célula seria alterada.",
+      "zh-CN": "没有单元格需要更改。",
+      "ja": "変更されるセルはありません。",
+      "ko": "변경될 셀이 없습니다."
+    },
+    "stLimit": {
+      "en": "A project can contain up to 10,000 scenes.",
+      "cs": "Projekt může obsahovat nejvýše 10 000 scén.",
+      "de": "Ein Projekt kann bis zu 10.000 Szenen enthalten.",
+      "es": "Un proyecto puede contener hasta 10 000 escenas.",
+      "fr": "Un projet peut contenir jusqu’à 10 000 scènes.",
+      "pt-BR": "Um projeto pode ter até 10.000 cenas.",
+      "zh-CN": "一个项目最多可包含 10,000 个场景。",
+      "ja": "プロジェクトには最大10,000シーンを登録できます。",
+      "ko": "프로젝트당 최대 10,000개의 장면을 추가할 수 있습니다."
+    },
+    "stAdd": {
+      "en": "Append scenes",
+      "cs": "Přidat scény",
+      "de": "Szenen anhängen",
+      "es": "Añadir escenas",
+      "fr": "Ajouter des scènes",
+      "pt-BR": "Acrescentar cenas",
+      "zh-CN": "追加场景",
+      "ja": "シーンを追加",
+      "ko": "장면 추가"
+    },
+    "stEnd": {
+      "en": "Add one scene per row at the end of this group. Each row needs a name. Existing choices stay unchanged.",
+      "cs": "Každý řádek přidá na konec skupiny jednu scénu. Název je povinný. Stávající volby zůstanou zachovány.",
+      "de": "Hänge pro Zeile eine Szene an die Gruppe an. Jede Zeile braucht einen Namen. Bestehende Entscheidungen bleiben erhalten.",
+      "es": "Añade una escena por fila al final del grupo. Cada fila necesita un nombre. Se conservan las opciones existentes.",
+      "fr": "Chaque ligne ajoute une scène à la fin du groupe. Le nom est obligatoire. Les choix existants restent intacts.",
+      "pt-BR": "Adicione uma cena por linha ao final do grupo. Cada linha precisa de um nome. As escolhas existentes permanecem iguais.",
+      "zh-CN": "每行在组末尾添加一个场景。每行必须填写名称。已有选项保持不变。",
+      "ja": "グループの末尾に1行につき1シーンを追加します。各行に名前が必要です。既存の選択肢は変わりません。",
+      "ko": "그룹 끝에 행마다 장면을 추가합니다. 각 행에 이름이 필요하며 기존 선택지는 유지됩니다."
+    },
+    "stSkip": {
+      "en": "Keep existing values for blank cells",
+      "cs": "U prázdných buněk zachovat původní hodnoty",
+      "de": "Bei leeren Zellen vorhandene Werte behalten",
+      "es": "Conservar los valores de las celdas vacías",
+      "fr": "Conserver les valeurs des cellules vides",
+      "pt-BR": "Manter os valores existentes nas células vazias",
+      "zh-CN": "空白单元格保留原值",
+      "ja": "空白セルの既存の値を保持",
+      "ko": "빈 셀의 기존 값 유지"
+    },
+    "stClear": {
+      "en": "Cells to clear",
+      "cs": "Buňky k vymazání",
+      "de": "Zu leerende Zellen",
+      "es": "Celdas que se borrarán",
+      "fr": "Cellules à vider",
+      "pt-BR": "Células a limpar",
+      "zh-CN": "要清空的单元格",
+      "ja": "消去するセル",
+      "ko": "지울 셀"
+    },
+    "stExisting": {
+      "en": "Update scenes",
+      "cs": "Aktualizovat scény",
+      "de": "Szenen aktualisieren",
+      "es": "Actualizar escenas",
+      "fr": "Mettre à jour les scènes",
+      "pt-BR": "Atualizar cenas",
+      "zh-CN": "更新场景",
+      "ja": "シーンを更新",
+      "ko": "장면 업데이트"
+    },
+    "stHelp": {
+      "en": "Paste tab-separated columns. Rows follow the filtered order across pages. A blank row skips one scene.",
+      "cs": "Vložte sloupce oddělené tabulátory. Řádky se řídí filtrovaným pořadím napříč stránkami. Prázdný řádek přeskočí jednu scénu.",
+      "de": "Füge tabgetrennte Spalten ein. Die Zeilen folgen der gefilterten Reihenfolge über alle Seiten hinweg. Eine Leerzeile überspringt eine Szene.",
+      "es": "Pega columnas separadas por tabulaciones. Las filas siguen el orden filtrado entre páginas. Una fila vacía omite una escena.",
+      "fr": "Collez des colonnes séparées par des tabulations. Les lignes suivent l’ordre filtré sur toutes les pages. Une ligne vide saute une scène.",
+      "pt-BR": "Cole colunas separadas por tabulação. As linhas seguem a ordem filtrada em todas as páginas. Uma linha vazia pula uma cena.",
+      "zh-CN": "粘贴制表符分隔的列。各行按照筛选后的顺序跨页匹配。空行跳过一个场景。",
+      "ja": "タブ区切りの列を貼り付けます。ページをまたいで絞り込み後の順序で適用します。空行は1シーン飛ばします。",
+      "ko": "탭으로 구분된 열을 붙여넣으세요. 모든 페이지의 필터 결과 순서를 따르며 빈 행은 한 장면을 건너뜁니다."
+    },
+    "stControls": {
+      "en": "Enter ↓   Tab →   Shift+Enter ↵",
+      "cs": "Enter ↓   Tab →   Shift+Enter ↵",
+      "de": "Enter ↓   Tab →   Umschalt+Enter ↵",
+      "es": "Intro ↓   Tab →   Mayús+Intro ↵",
+      "fr": "Entrée ↓   Tab →   Maj+Entrée ↵",
+      "pt-BR": "Enter ↓   Tab →   Shift+Enter ↵",
+      "zh-CN": "回车 ↓   Tab →   Shift+回车 ↵",
+      "ja": "Enter ↓   Tab →   Shift+Enter ↵",
+      "ko": "Enter ↓   Tab →   Shift+Enter ↵"
+    },
     "ptDraft": {
       "en": "Discard the opening scene you wrote for this project?",
       "cs": "Zahodit rozepsanou úvodní scénu tohoto projektu?",

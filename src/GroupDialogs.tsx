@@ -36,18 +36,22 @@ export type OutlineDialog =
   | { mode: "editGroup" | "ungroup"; group: OutlineGroup }
   | { mode: "moveTo"; item: OutlineItem }
 
-function GroupField({
+export function GroupField({
+  label,
+  root,
   choices,
   value,
   select,
 }: {
+  root?: string
+  label?: string
   choices: GroupEntry[]
   value: string
   select: (id: string) => void
 }) {
   const t = useT()
   const items = [
-    { id: "+", name: t("groupRoot") },
+    { id: "+", name: root ?? t("groupRoot") },
     ...choices.map(({ group, path }) => ({ id: group.id, name: path.join(" / ") })),
   ]
   return (
@@ -59,7 +63,7 @@ function GroupField({
         if (v !== null) select(v === "+" ? "" : String(v))
       }}
     >
-      <Label>{t("parentGroup")}</Label>
+      <Label>{label ?? t("parentGroup")}</Label>
       <ComboBox.InputGroup>
         <Input />
         <ComboBox.Trigger>

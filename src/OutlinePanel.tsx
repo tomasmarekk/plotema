@@ -1,4 +1,5 @@
 import {
+  lazy,
   memo,
   useCallback,
   useContext,
@@ -41,6 +42,7 @@ import {
   Plus,
   Search,
   Ungroup,
+  Table2,
   Workflow,
   X,
 } from "lucide-react"
@@ -66,6 +68,8 @@ import {
 import type { OutlineDialog } from "./GroupDialogs"
 import "./outline.css"
 
+const SceneTable = lazy(() => import("./SceneTable"))
+
 export type OutlineActions = {
   edit: (dialog: OutlineDialog) => void
   map: (id: string) => void
@@ -79,6 +83,7 @@ type Props = OutlineActions & {
   project: Project
   scene: Scene
   change: ScriptProps["change"]
+  flush: () => Promise<Project>
   choose: (id: string) => void
   actions: (id: string) => void
   character: ScriptProps["character"]
@@ -421,6 +426,8 @@ export function Outline(props: Props) {
     edit,
   } = props
   const t = useT()
+  const [table, openTable] = useState<string>()
+  const editing = table !== undefined
   const [query, filter] = useState(""),
     [status, setStatus] = useState("all")
   const [details, show] = useState(() => innerWidth > 850)
@@ -460,7 +467,10 @@ export function Outline(props: Props) {
     [project, tree, closed, matches, query],
   )
   useLayoutEffect(() => () => drag.current?.(), [rows, project])
-  const stats = useMemo(() => (wide ? metrics(project, tree) : null), [project, tree, wide])
+  const stats = useMemo(
+    () => (wide && !editing ? metrics(project, tree) : null),
+    [project, tree, wide, editing],
+  )
   const nav = useRef<HTMLElement>(null)
   const [offset, scroll] = useState(0),
     [height, resize] = useState(800)
@@ -479,12 +489,14 @@ export function Outline(props: Props) {
     setStatus("all")
   }
   useLayoutEffect(() => {
+    if (editing) return
     const node = nav.current!
     const ro = new ResizeObserver(() => resize(node.clientHeight))
     ro.observe(node)
     return () => ro.disconnect()
-  }, [])
+  }, [editing])
   useLayoutEffect(() => {
+    if (editing) return
     const node = nav.current!
     if (selectedIndex >= 0) {
       if (selectedIndex * row < node.scrollTop) node.scrollTop = selectedIndex * row
@@ -492,7 +504,7 @@ export function Outline(props: Props) {
         node.scrollTop = (selectedIndex + 1) * row - node.clientHeight
     } else if (filtered) node.scrollTop = 0
     scroll(node.scrollTop)
-  }, [selectedIndex, query, status, filtered, row])
+  }, [selectedIndex, query, status, filtered, row, editing])
   // Reveal the same selection after a move, even if its new parent was closed.
   // A deliberate collapse without a change of ancestry stays collapsed.
   const path = useMemo(() => {
@@ -505,6 +517,7 @@ export function Outline(props: Props) {
   const ancestry = path.join("/")
   const prev = useRef({ activeKey, ancestry, tree })
   useEffect(() => {
+    if (editing) return
     const prior = prev.current
     prev.current = { activeKey, ancestry, tree }
     if (
@@ -519,7 +532,7 @@ export function Outline(props: Props) {
         for (const id of path) next.delete(id)
         return next
       })
-  }, [activeKey, selectedIndex, ancestry, tree, path])
+  }, [activeKey, selectedIndex, ancestry, tree, path, editing])
 
   function activate(n: OutlineItem) {
     if (n.type === "group") selectGroup(n.id)
@@ -912,6 +925,24 @@ export function Outline(props: Props) {
         </div>
       </aside>
     )
+  if (table !== undefined)
+    return (
+      <SceneTable
+        project={project}
+        scene={scene}
+        choose={choose}
+        go={props.go}
+        change={change}
+        groups={entries}
+        scope={table}
+        group={openTable}
+        matches={matches}
+        search={searchTools}
+        clear={clear}
+        flush={props.flush}
+        close={() => openTable(undefined)}
+      />
+    )
   const current = rows[selectedIndex]
   return (
     <section className="structure-view">
@@ -939,6 +970,10 @@ export function Outline(props: Props) {
           {t("newScene")}
         </Button>
         {collapse}
+        <Button size="sm" variant="ghost" onPress={() => openTable(selectedGroup?.group.id ?? "")}>
+          <Table2 />
+          {t("stTable")}
+        </Button>
         <span className="spacer" />
         {searchTools}
         <Icon label={t("toggleInspector")} className={details ? "chosen" : ""} run={() => show(!details)}>

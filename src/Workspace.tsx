@@ -1329,6 +1329,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   }
   const hierarchy = {
     alongside,
+    flush,
     project,
     scene,
     change,

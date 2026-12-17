@@ -545,6 +545,7 @@ export function search(project: Project, query: string, t?: Translate) {
   const names = choiceNames(project, t)
   const match = (str: string) => str.toLocaleLowerCase().includes(q)
   const speakers = new Set(project.characters.filter((c) => match(c.name)).map((c) => c.id))
+  const places = new Set(project.locations?.filter((p) => match(p.name)).map((p) => p.id))
   const grouped = new Set<string>()
   for (const event of project.events ?? []) {
     if (event.sceneId && [event.title, event.description, event.branch].some(match))
@@ -568,6 +569,8 @@ export function search(project: Project, query: string, t?: Translate) {
   return project.scenes.filter(
     (s) =>
       grouped.has(s.id) ||
+      s.castIds?.some((id) => speakers.has(id)) ||
+      (!!s.locationId && places.has(s.locationId)) ||
       [
         s.title,
         s.productionNumber ?? "",

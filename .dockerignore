@@ -540,6 +540,8 @@
 !src/SceneBrief.tsx
 !src/SceneCards.tsx
 !src/SceneReviews.tsx
+!src/SceneTable.tsx
+!src/SceneTablePaste.tsx
 !src/SceneTiming.tsx
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
@@ -831,6 +833,8 @@
 !src/sceneInsert.ts
 !src/sceneReview.ts
 !src/sceneSplit.ts
+!src/sceneTable.css
+!src/sceneTableModel.ts
 !src/sceneTiming.css
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
@@ -1089,6 +1093,8 @@
 !tests/sceneReviews.test.mjs
 !tests/sceneSplit.spec.ts
 !tests/sceneSplit.test.mjs
+!tests/sceneTable.spec.ts
+!tests/sceneTable.test.mjs
 !tests/screenplay.spec.ts
 !tests/screenplaySetup.test.mjs
 !tests/scriptBeats.spec.ts

@@ -1,10 +1,10 @@
 use std::{
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{DefaultBodyLimit, Request, State, rejection::JsonRejection},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
@@ -14,13 +14,40 @@ use axum::{
 use plotema_core::{Account, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::{sync::Semaphore, task::spawn_blocking};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    task::spawn_blocking,
+    time::timeout,
+};
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::{
     auth::{Actor, Cookie, Credentials, Sessions},
     config::Config,
 };
+
+// Wait for a bounded time before extracting JSON. Pending requests do not
+// hold parsed projects or blocking threads. Semaphore admission is FIFO.
+struct CallSlots {
+    active: Arc<Semaphore>,
+    waiting: Semaphore,
+    deadline: Duration,
+}
+
+impl CallSlots {
+    async fn enter(&self) -> Option<OwnedSemaphorePermit> {
+        if let Ok(slot) = self.active.clone().try_acquire_owned() {
+            return Some(slot);
+        }
+        let _waiting = self.waiting.try_acquire().ok()?;
+        timeout(self.deadline, self.active.clone().acquire_owned())
+            .await
+            .ok()?
+            .ok()
+    }
+}
+
+type CallSlot = Extension<Arc<OwnedSemaphorePermit>>;
 
 struct Workspace {
     origin: String,
@@ -30,7 +57,7 @@ struct Workspace {
     source_available: bool,
     sessions: Mutex<Sessions>,
     login_slots: Arc<Semaphore>,
-    call_slots: Semaphore,
+    call_slots: CallSlots,
     store: Mutex<Store>,
 }
 
@@ -55,7 +82,11 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
         source_available: config.source.is_some(),
         sessions: Mutex::default(),
         login_slots: Arc::new(Semaphore::new(2)),
-        call_slots: Semaphore::new(8),
+        call_slots: CallSlots {
+            active: Arc::new(Semaphore::new(8)),
+            waiting: Semaphore::new(24),
+            deadline: Duration::from_secs(2),
+        },
         store: Mutex::new(store),
     });
 
@@ -163,18 +194,23 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
     response
 }
 
-async fn authenticate(State(app): State<App>, request: Request, next: Next) -> Response {
+async fn authenticate(State(app): State<App>, mut request: Request, next: Next) -> Response {
     if app.actor(request.headers()).is_none() {
         return unauthorized();
     }
-    // Bound the number of large project requests waiting for the shared store.
-    let Ok(_slot) = app.call_slots.try_acquire() else {
+    let Some(slot) = app.call_slots.enter().await else {
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage",
             "Workspace busy. Retry shortly",
         );
     };
+    // Admission can outlive the original session. Check again before
+    // reading the body and after taking the store lock in call().
+    if app.actor(request.headers()).is_none() {
+        return unauthorized();
+    }
+    request.extensions_mut().insert(Arc::new(slot));
     next.run(request).await
 }
 
@@ -297,6 +333,7 @@ struct Call {
 // keys. Escaping 16 MiB of UTF-8 JSON inside a JSON string can double its size.
 async fn import_suite(
     app: State<App>,
+    slot: CallSlot,
     headers: HeaderMap,
     input: Result<Json<Call>, JsonRejection>,
 ) -> Response {
@@ -312,11 +349,12 @@ async fn import_suite(
             "Expected a story test import",
         );
     }
-    call(app, headers, input).await
+    call(app, slot, headers, input).await
 }
 
 async fn call(
     State(app): State<App>,
+    slot: CallSlot,
     headers: HeaderMap,
     input: Result<Json<Call>, JsonRejection>,
 ) -> Response {
@@ -325,6 +363,8 @@ async fn call(
         Err(rejection) => return invalid_json(rejection),
     };
     spawn_blocking(move || {
+        // An HTTP client can leave while its write is still running.
+        let _slot = slot;
         let mut store = app.store.lock().unwrap();
         // Check the token again after reading the body and waiting for the store.
         let Some(actor) = app.actor(&headers) else {
@@ -404,5 +444,56 @@ fn response(result: Result<Value, plotema_core::Error>) -> Response {
             };
             error(status, err.code(), &err.to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod capacity {
+    use super::*;
+
+    fn single(deadline: Duration) -> CallSlots {
+        CallSlots {
+            active: Arc::new(Semaphore::new(1)),
+            waiting: Semaphore::new(1),
+            deadline,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_waiting_request_gets_the_released_slot_and_overflow_is_refused() {
+        let slots = single(Duration::from_secs(5));
+        let first = slots.enter().await.unwrap();
+        let next = slots.enter();
+        tokio::pin!(next);
+        tokio::select! {
+            biased;
+            _ = &mut next => panic!("must wait for the active request"),
+            _ = std::future::ready(()) => {}
+        }
+        assert_eq!(slots.waiting.available_permits(), 0);
+        assert!(slots.enter().await.is_none());
+        drop(first);
+        let second = next.await.unwrap();
+        assert_eq!(slots.waiting.available_permits(), 1);
+        assert_eq!(slots.active.available_permits(), 0);
+        drop(second);
+        assert_eq!(slots.active.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn cancellation_and_timeout_release_queue_capacity_without_stealing_the_active_slot() {
+        let slots = single(Duration::from_millis(15));
+        let busy = slots.enter().await.unwrap();
+        tokio::select! {
+            biased;
+            _ = slots.enter() => panic!("busy"),
+            _ = std::future::ready(()) => {}
+        }
+        assert_eq!(slots.waiting.available_permits(), 1);
+        assert!(slots.enter().await.is_none());
+        assert_eq!(slots.waiting.available_permits(), 1);
+        assert_eq!(slots.active.available_permits(), 0);
+        drop(busy);
+        assert!(slots.enter().await.is_some());
     }
 }

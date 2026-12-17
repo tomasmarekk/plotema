@@ -1,22 +1,31 @@
 import { Button, Tooltip } from "@heroui/react"
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
 import { TriangleAlert } from "lucide-react"
-import { level, sceneName, type ArcVisit } from "./characterArc"
+import { level, sceneName, type ArcScene, type ArcVisit } from "./characterArc"
 import { sceneLabel } from "./model"
 import { useT } from "./i18n"
 
-type Props = {
-  rows: ArcVisit[]
-  peer?: ArcVisit[]
+type Props<V extends ArcVisit<ArcScene>> = {
+  rows: V[]
+  peer?: V[]
   peerName?: string
   position: number
   move: (i: number) => void
-  edit: (v: ArcVisit) => void
+  edit: (v: V) => void
   zoom: number
   path: boolean
 }
 const y = (n: number) => 50 - n * 8
-export function ArcChart({ rows, peer, peerName, position, move, edit, zoom, path }: Props) {
+export function ArcChart<V extends ArcVisit<ArcScene>>({
+  rows,
+  peer,
+  peerName,
+  position,
+  move,
+  edit,
+  zoom,
+  path,
+}: Props<V>) {
   const t = useT(),
     fill = useId()
   const ref = useRef<HTMLDivElement>(null)
@@ -41,13 +50,13 @@ export function ArcChart({ rows, peer, peerName, position, move, edit, zoom, pat
   const visible = rows.slice(left, left + count)
   const span = 100 / (visible.length + 0.5)
   const x = (i: number) => (i + 1) * span
-  function coordinates(data: ArcVisit[]) {
+  function coordinates(data: V[]) {
     let points = "0," + y(data[left].before)
     for (let i = 0; i < visible.length; i++) points += " " + x(i) + "," + y(data[left + i].after)
     return points + " 100," + y(data[left + visible.length - 1].after)
   }
   const points = coordinates(rows)
-  function key(e: KeyboardEvent, v: ArcVisit) {
+  function key(e: KeyboardEvent, v: V) {
     const at = v.step
     const destination: Record<string, number> = {
       ArrowLeft: at - 1,

@@ -11,6 +11,7 @@ export type SceneRow = {
   title: string
   position: number
   number: string | null
+  omitted?: boolean
 }
 export type ScenePage = {
   revision: number

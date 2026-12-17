@@ -532,3 +532,12 @@ test("competing orders, scene placements and deletion conflicts identify the tur
   })
   assert.match(refs.latest, /Delegation.*Offer the helm/)
 })
+
+test("a character sheet uses project-wide limits while still allowing edits at capacity", () => {
+  const { project, arc, point } = fixture()
+  const sheet = { ...project, arcCount: 2000, pointCount: 50000 }
+  assert.equal(arcIssue(sheet, arc), undefined)
+  assert.equal(arcIssue(sheet, arc, point), undefined)
+  assert.equal(arcIssue(sheet, { ...arc, id: "new" }), "caFull")
+  assert.equal(arcIssue(sheet, arc, { ...point, id: "new", sceneId: "bell" }), "caFull")
+})

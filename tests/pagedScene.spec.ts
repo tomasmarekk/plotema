@@ -1520,6 +1520,203 @@ test.describe("paged cast", () => {
     await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("Daniel")
     return panel
   }
+  test("write a character arc across scenes without losing the profile draft", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const panel = await profile(page)
+    const dialog = (name: string) => page.getByRole("dialog", { name, exact: true })
+    await panel.getByLabel("Story role").fill("Watch officer")
+    await tab(page, "Character arcs").click()
+    await button(panel, "New character arc").click()
+    const arc = dialog("New character arc")
+    await arc.getByLabel("Arc name").fill("Trust in the crew")
+    await arc.getByLabel("Low end").fill("Suspicion")
+    await arc.getByLabel("High end").fill("Loyalty")
+    await arc.getByRole("slider").press("Home")
+    await button(arc, "Create").click()
+
+    const turn = dialog("Add turning point")
+    await button(panel, "Add turning point").click()
+    await turn.getByLabel("Title", { exact: true }).fill("Answers the radio")
+    await turn.getByRole("slider").press("End")
+    await turn.getByRole("checkbox").press("Space")
+    await button(turn, "Create").click()
+    const timeline = panel.getByRole("group", { name: "Arc timeline" })
+    await expect(timeline.getByRole("button")).toHaveAccessibleName(/Answers the radio · -5 → \+5/)
+    await button(panel, "Add turning point").click()
+    await turn.getByLabel("Title", { exact: true }).fill("Hands over the key")
+    await turn.getByLabel("Motivation").fill("The last crossing")
+    await button(turn, "Unplaced").click()
+    const picker = dialog("Turning point placement")
+    await picker.getByRole("option", { name: /A borrowed signal/ }).click()
+    await expect(button(turn, "Create")).toBeDisabled()
+    await expect(turn.getByRole("alert")).toContainText("already has a turning point")
+    await turn.getByRole("button", { name: /A borrowed signal/ }).click()
+    await picker.getByLabel("Find a scene, heading or number").fill("deck")
+    await picker.getByRole("option", { name: /On deck/ }).click()
+    await expect(turn.getByRole("slider")).toHaveValue("5")
+    await turn.getByRole("slider").press("Home")
+    await turn.getByRole("checkbox").press("Space")
+    await button(turn, "Create").click()
+    await expect(timeline.getByRole("button")).toHaveCount(2)
+    const data = await api(page, "scriptCharacterArcs", { id: "salt", revision: 4, characterId: "dan" })
+    expect(data.arcs[0].points).toMatchObject([
+      { sceneId: "quay", value: 5, expected: -5 },
+      { sceneId: "deck", motivation: "The last crossing", value: -5, expected: 5 },
+    ])
+    const roster = await api(page, "scriptCharacters", { id: "salt", revision: 4 })
+    expect(roster.characters[0].profile).toBeUndefined()
+    await tab(page, "Profile").click()
+    await expect(panel.getByLabel("Story role")).toHaveValue("Watch officer")
+    await button(panel, "Save").click()
+    await expect(panel.getByText("Revision 5", { exact: true })).toBeVisible()
+    await tab(page, "Character arcs").click()
+    await expect(timeline.getByRole("button")).toHaveCount(2)
+    await timeline.getByRole("button").last().click()
+    await expect(panel.locator(".sk-turn-notes")).toContainText("The last crossing")
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/arcs.png", animations: "disabled" })
+    await panel.getByRole("button", { name: /Open scene · .*On deck/ }).click()
+    await expect(panel).toHaveCount(0)
+    await expect(page.locator(".read-chapter")).toContainText("On deck")
+  })
+
+  async function seedArc(page: Page) {
+    const change = (revision: number, change: object) =>
+      api(page, "saveScriptArc", { id: "salt", revision, characterId: "dan", change })
+    const { arcId } = await change(1, {
+      kind: "arc",
+      title: "Trust",
+      description: "Private purpose",
+      low: "",
+      high: "",
+      initial: -1,
+    })
+    const { pointId } = await change(2, {
+      kind: "point",
+      arcId,
+      sceneId: "deck",
+      title: "Testimony",
+      motivation: "Private motivation",
+      action: "Take the key",
+      outcome: "Reconciliation",
+      expected: 1,
+      value: 4,
+    })
+    await page.reload()
+    const panel = await profile(page)
+    await tab(page, "Character arcs").click()
+    return { arcId, pointId, panel }
+  }
+
+  test("edit, unlink and remove a turn and its arc on a narrow screen", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const { panel, pointId } = await seedArc(page)
+    await expect(panel.getByLabel("Unexpected arrival", { exact: true })).toBeVisible()
+    for (const width of [768, 390, 320]) {
+      await page.setViewportSize({ width, height: 690 })
+      await expect
+        .poll(() => panel.locator(".sk-details").evaluate((el) => el.scrollWidth - el.clientWidth))
+        .toBe(0)
+    }
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({
+        path: process.env.PLOTEMA_PAGE_SHOTS + "/arc-narrow.png",
+        animations: "disabled",
+      })
+    await button(panel, "Edit turning point · Testimony").click()
+    const turn = page.getByRole("dialog", { name: "Edit turning point" })
+    await button(turn, "Unlink scene").click()
+    await turn.getByLabel("Title", { exact: true }).fill("Private confession")
+    await button(turn, "Save").click()
+    await expect(panel.locator(".sk-turn")).toContainText("Unplaced")
+    const request = { id: "salt", revision: 4, characterId: "dan" }
+    const result = await api(page, "scriptCharacterArcs", request)
+    expect(result.arcs[0].points[0]).toMatchObject({
+      id: pointId,
+      motivation: "Private motivation",
+      expected: 1,
+    })
+    expect(result.scenes).toEqual([])
+    await button(panel, "Edit turning point · Private confession").click()
+    await button(turn, "Delete turning point").click()
+    await button(page.getByRole("dialog", { name: "Delete turning point" }), "Delete").click()
+    await expect(panel.locator(".sk-turn")).toHaveCount(0)
+    await button(panel, "Edit character arc").click()
+    await button(page.getByRole("dialog", { name: "Edit character arc" }), "Delete character arc").click()
+    await button(page.getByRole("dialog", { name: "Delete character arc" }), "Delete").click()
+    await expect(panel.locator(".sk-arc-empty")).toBeVisible()
+    expect((await api(page, "scriptCharacterArcs", { ...request, revision: 6 })).arcs).toEqual([])
+  })
+
+  test("retain only the author's changed turn fields after a revision conflict", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const { panel, arcId, pointId } = await seedArc(page)
+    await button(panel, "Edit turning point · Testimony").click()
+    const turn = page.getByRole("dialog", { name: "Edit turning point" })
+    await turn.getByLabel("Consequence").fill("A new account of the night")
+    await api(page, "saveParagraph", { ...location, revision: 3, lineId: "start", text: "New opening." })
+    await button(turn, "Save").click()
+    await expect(button(turn, "Save")).toBeDisabled()
+    await expect(turn.getByLabel("Consequence")).toHaveValue("A new account of the night")
+    const download = page.waitForEvent("download")
+    await button(turn, "Export").click()
+    const copy = JSON.parse(await readFile(await (await download).path(), "utf8"))
+    expect(copy).toEqual({
+      id: "salt",
+      revision: 3,
+      characterId: "dan",
+      kind: "point",
+      arcId,
+      pointId,
+      fields: { outcome: "A new account of the night" },
+    })
+    await button(turn, "Cancel").click()
+    await button(page.getByRole("dialog", { name: "Discard unsaved field changes?" }), "Discard").click()
+    await button(panel, "Load latest").click()
+    await expect(page.locator(".read-chapter")).toContainText("New opening.")
+  })
+
+  test("recover both local drafts without copying unchanged character notes after access is withdrawn", async ({
+    page,
+    browser,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const { arcId, pointId } = await seedArc(page)
+    await grant(page, "editor")
+    const author = await browser.newPage()
+    try {
+      await signIn(author, "editor")
+      const panel = await profile(author)
+      await panel.getByLabel("Story role").fill("Officer")
+      await tab(author, "Character arcs").click()
+      await button(panel, "Edit turning point · Testimony").click()
+      const turn = author.getByRole("dialog", { name: "Edit turning point" })
+      await turn.getByLabel("Decision or action").fill("Tell the captain")
+      const closing = await author.evaluate(() =>
+        window.dispatchEvent(new Event("plotema:before-close", { cancelable: true })),
+      )
+      expect(closing).toBe(false)
+      await button(author.getByRole("dialog", { name: "Discard unsaved field changes?" }), "Cancel").click()
+      await expect(turn.getByLabel("Decision or action")).toHaveValue("Tell the captain")
+      await grant(page, "editor", false)
+      await author.bringToFront()
+      await author.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      const download = author.waitForEvent("download")
+      await button(author, "Download draft").click()
+      const patch = JSON.parse(await readFile(await (await download).path(), "utf8"))
+      const base = { id: "salt", revision: 3, characterId: "dan" }
+      expect(patch).toEqual({
+        character: { ...base, fields: { profile: { role: "Officer" } } },
+        arc: { ...base, kind: "point", arcId, pointId, fields: { action: "Tell the captain" } },
+      })
+      await expect(panel).toHaveCount(0)
+      expect((await api(page, "scriptCharacterArcs", base)).arcs[0].points[0].action).toBe("Take the key")
+    } finally {
+      await author.close()
+    }
+  })
+
   test("attach a portrait, direct an actor and find the original dialogue after reopening", async ({
     page,
     signIn,

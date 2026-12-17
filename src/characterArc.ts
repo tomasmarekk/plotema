@@ -4,8 +4,15 @@ import { castCell } from "./castModel.ts"
 
 export type Arrival = { value: number; path: string[]; fromSceneId?: string }
 export type Arrivals = { states: Arrival[]; truncated: boolean }
-export type ArcVisit = {
-  scene: Scene
+export type ArcScene = Pick<Scene, "id" | "title" | "productionNumber" | "omitted"> & { heading?: string }
+export type ArcSource = Pick<Project, "characters" | "characterArcs"> & {
+  scenes: ArcScene[]
+  storylines?: Pick<NonNullable<Project["storylines"]>[number], "id" | "title" | "color">[]
+  arcCount?: number
+  pointCount?: number
+}
+export type ArcVisit<S extends ArcScene = Scene> = {
+  scene: S
   index: number
   step: number
   visit: number
@@ -15,19 +22,24 @@ export type ArcVisit = {
   source?: ArcPoint
   mismatch: boolean
 }
-export type ArcSequence = { rows: ArcVisit[]; outside: ArcPoint[]; changes: number[]; issues: number[] }
+export type ArcSequence<S extends ArcScene = Scene> = {
+  rows: ArcVisit<S>[]
+  outside: ArcPoint[]
+  changes: number[]
+  issues: number[]
+}
 export const level = (n: number) => (n > 0 ? "+" + n : String(n))
-export const sceneName = (s: Scene, i: number) => sceneLabel(s, i) + " · " + s.title
-export function arcSequence(
-  project: Project,
+export const sceneName = (s: ArcScene, i: number) => sceneLabel(s, i) + " · " + s.title
+export function arcSequence<S extends ArcScene>(
+  project: { scenes: S[] },
   arc: CharacterArc,
   visits?: string[],
   omitted = false,
-): ArcSequence {
+): ArcSequence<S> {
   const scenes = new Map(project.scenes.map((scene, index) => [scene.id, { scene, index }]))
   const placed = new Map(arc.points.filter((p) => p.sceneId).map((p) => [p.sceneId, p]))
   const seen = new Map<string, number>()
-  const rows: ArcVisit[] = [],
+  const rows: ArcVisit<S>[] = [],
     changes: number[] = [],
     issues: number[] = []
   let source: ArcPoint | undefined
@@ -58,12 +70,12 @@ const fits = (s: string, n: number) =>
   encoder.encode(s).length <= n
 const label = (s: string, n: number) => fits(s, n) && !/[\r\n\t\u2028\u2029]/u.test(s)
 const valid = (n: number) => Number.isInteger(n) && n >= -5 && n <= 5
-export function arcIssue(project: Project, a: CharacterArc, p?: ArcPoint): Key | undefined {
+export function arcIssue(project: ArcSource, a: CharacterArc, p?: ArcPoint): Key | undefined {
   const list = project.characterArcs ?? []
   const title = (p ?? a).title
   if (!title.trim() || !label(title, 512)) return "caValidation"
   if (!p) {
-    if (list.length >= 2000 && !list.some((row) => row.id === a.id)) return "caFull"
+    if ((project.arcCount ?? list.length) >= 2000 && !list.some((row) => row.id === a.id)) return "caFull"
     if (!fits(a.description, 16384) || !label(a.low, 128) || !label(a.high, 128) || !valid(a.initial))
       return "caValidation"
     if (
@@ -75,7 +87,8 @@ export function arcIssue(project: Project, a: CharacterArc, p?: ArcPoint): Key |
   }
   if (
     !a.points.some((v) => v.id === p.id) &&
-    (a.points.length >= 10000 || list.reduce((total, row) => total + row.points.length, 0) >= 50000)
+    (a.points.length >= 10000 ||
+      (project.pointCount ?? list.reduce((total, row) => total + row.points.length, 0)) >= 50000)
   )
     return "caFull"
   if (

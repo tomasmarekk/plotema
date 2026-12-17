@@ -806,6 +806,7 @@ export default function ScriptBrowser({
               <ScriptCast
                 id={id}
                 revision={current.revision}
+                current={row}
                 initial={current.scene.blocks.find((b) => b.speaker)?.speaker}
                 unsentEdits={unsentEdits}
                 saved={(r) =>

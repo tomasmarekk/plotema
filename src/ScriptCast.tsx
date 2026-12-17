@@ -15,6 +15,7 @@ import {
 import {
   ArrowUpRight,
   BookOpen,
+  ChartSpline,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -36,25 +37,30 @@ import { failure, useT, type Key } from "./i18n"
 import { palette, type Character, type CharacterProfile, type Asset, type Project } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SceneRow } from "./SceneLookup"
+import ScriptArcs from "./ScriptArcs"
+import type { ArcBackup } from "./ArcEditor"
 import { Icon, Popup } from "./ui"
 import "./script-cast.css"
 
 type Roster = Pick<Project, "id" | "title" | "revision" | "updatedAt" | "characters"> & { assets: Asset[] }
 type Receipt = Pick<Project, "id" | "revision" | "updatedAt"> & { character: Character }
 type Destination = { scene: SceneRow; first?: string; lines: number; listening: number; listed: boolean }
+type Target = Pick<Destination, "scene" | "first">
 type Appearances = { rows: Destination[]; total: number; lines: number; listening: number; pageSize: number }
 type Props = {
   id: string
   revision: number
   initial?: string
+  current?: SceneRow
   create?: string
   unsentEdits?: UnsentEdits
   saved: (r: Receipt) => void
-  close: (reload: boolean, target?: Destination) => void
+  close: (reload: boolean, target?: Target) => void
 }
 const tabs = [
   ["castProfile", UserRound],
   ["castBiography", BookOpen],
+  ["caTitle", ChartSpline],
   ["castVoice", Mic],
   ["assets", Images],
   ["castAppearances", ListTree],
@@ -282,10 +288,18 @@ function RosterList({
   )
 }
 
-type Intent =
-  { kind: "close" } | { kind: "choose"; person: Character } | { kind: "visit"; target: Destination }
+type Intent = { kind: "close" } | { kind: "choose"; person: Character } | { kind: "visit"; target: Target }
 
-export default function ScriptCast({ id, revision, initial, create, unsentEdits, saved, close }: Props) {
+export default function ScriptCast({
+  id,
+  revision,
+  current,
+  initial,
+  create,
+  unsentEdits,
+  saved,
+  close,
+}: Props) {
   const t = useT()
   const assigning = create !== undefined
   const [book, receive] = useState<Roster>()
@@ -298,6 +312,7 @@ export default function ScriptCast({ id, revision, initial, create, unsentEdits,
   const [intent, ask] = useState<Intent>()
   const [listOnly, list] = useState(false)
   const [stored, mark] = useState(false)
+  const [arcBackup] = useState<ArcBackup>({})
   const [defaultNew, origin] = useState<Character>()
   const base = draft?.id ? book?.characters.find((c) => c.id === draft.id) : defaultNew
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(base)
@@ -362,10 +377,10 @@ export default function ScriptCast({ id, revision, initial, create, unsentEdits,
   }
 
   useLayoutEffect(() => {
-    if (!dirty && !busy) return
     function guard(e: Event) {
+      if (!dirty && !busy && !arcBackup.current) return
       e.preventDefault()
-      if (!busy && e.type === "plotema:before-close") ask({ kind: "close" })
+      if (!busy && !arcBackup.current && e.type === "plotema:before-close") ask({ kind: "close" })
     }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
@@ -373,7 +388,7 @@ export default function ScriptCast({ id, revision, initial, create, unsentEdits,
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, busy])
+  }, [dirty, busy, arcBackup])
 
   // Do not include unrelated biographies, file contents or the source script
   // in a draft kept by a writer whose access has just been withdrawn.
@@ -391,10 +406,21 @@ export default function ScriptCast({ id, revision, initial, create, unsentEdits,
     return { id, revision: book.revision, characterId: draft.id || undefined, fields }
   }
   useLayoutEffect(() => {
-    if (!unsentEdits || (!dirty && !(assigning && draft?.name))) return
+    const profileChanged = dirty || !!(assigning && draft?.name)
+    if (!unsentEdits || (!profileChanged && tab !== "caTitle")) return
     const scene = unsentEdits.current
-    unsentEdits.current = () =>
-      JSON.stringify({ ...(scene ? { scene: JSON.parse(scene()) } : {}), character: changes() }, null, 2)
+    unsentEdits.current = () => {
+      if (!profileChanged && !arcBackup.current) return scene?.() ?? ""
+      return JSON.stringify(
+        {
+          ...(scene ? { scene: JSON.parse(scene()) } : {}),
+          character: profileChanged ? changes() : undefined,
+          arc: arcBackup.current,
+        },
+        null,
+        2,
+      )
+    }
     return () => {
       unsentEdits.current = scene
     }
@@ -538,6 +564,7 @@ export default function ScriptCast({ id, revision, initial, create, unsentEdits,
                     <Tabs.List aria-label={t("character")}>
                       {tabs
                         .filter(([key]) => key !== "castAppearances" || !!draft.id)
+                        .filter(([key]) => key !== "caTitle" || (!!current && !!draft.id && !assigning))
                         .map(([key, Symbol]) => (
                           <Tabs.Tab key={key} id={key}>
                             <Symbol size={14} aria-hidden />
@@ -665,6 +692,25 @@ export default function ScriptCast({ id, revision, initial, create, unsentEdits,
                         }}
                       />
                     </>
+                  )}
+                  {tab === "caTitle" && current && base && (!issue || stale) && (
+                    <ScriptArcs
+                      id={id}
+                      revision={book.revision}
+                      character={base}
+                      current={current}
+                      backup={arcBackup}
+                      stale={stale}
+                      busy={busy}
+                      wait={wait}
+                      fail={fail}
+                      visit={(scene) => request({ kind: "visit", target: { scene } })}
+                      saved={({ revision, updatedAt }) => {
+                        receive({ ...book, revision, updatedAt })
+                        mark(true)
+                        saved({ id, revision, updatedAt, character: base })
+                      }}
+                    />
                   )}
                   {tab === "castAppearances" && !issue && (
                     <AppearancesList

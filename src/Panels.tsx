@@ -175,7 +175,7 @@ export function Properties({
       <div className="property-scroll" key={inspecting ? "cast" : "details"}>
         {people ? (
           <CastInspector
-            {...{ project, scene, people, ordered, path, pinnedCast, pinCast }}
+            {...{ project, scene, block, people, ordered, path, pinnedCast, pinCast }}
             selected={active}
             go={props.go}
             change={props.change}

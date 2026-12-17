@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Button, Input, Label, Popover, TextField } from "@heroui/react"
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Button, Input, Label, Popover, Tabs, TextField } from "@heroui/react"
 import { ArrowUpRight, ChevronDown, Pin, PinOff, Route, Users } from "lucide-react"
 import { Portrait } from "./CastPortrait"
 import { AtScene } from "./RelationshipContext"
@@ -9,15 +9,18 @@ import { patchCharacter, patchProfile } from "./castModel"
 import { castAppearances, castHistory, type scenePeople, type CastPath } from "./castContext"
 import { InspectorArcs } from "./InspectorArcs"
 import { useT } from "./i18n"
-import { sceneLabel, type Character, type Project, type Scene } from "./model"
+import { sceneLabel, type Block, type Character, type Project, type Scene } from "./model"
 import { Icon, WritingArea } from "./ui"
 import { Windowed } from "./Windowed"
 import "./cast.css"
 import "./cast-context.css"
 
+const CastKnowledge = lazy(() => import("./CastKnowledge"))
+
 interface Props {
   project: Project
   scene: Scene
+  block?: Block
   people: ReturnType<typeof scenePeople>
   ordered: Character[]
   selected?: Character
@@ -33,6 +36,7 @@ interface Props {
 export function CastInspector(props: Props) {
   const { project, scene, people, ordered, selected: c, pinnedCast, pinCast, open, path } = props
   const t = useT()
+  const [knowledge, inspect] = useState(false)
   const [choosing, choose] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
@@ -54,7 +58,7 @@ export function CastInspector(props: Props) {
   useLayoutEffect(() => {
     const container = root.current?.closest(".property-scroll")
     if (container) container.scrollTop = 0
-  }, [c?.id, scene.id, path?.at])
+  }, [c?.id, scene.id, path?.at, knowledge])
   if (!c)
     return (
       <div ref={root} className="inspector cast-context ci-empty">
@@ -108,7 +112,29 @@ export function CastInspector(props: Props) {
           <ArrowUpRight />
         </Icon>
       </header>
-      <Details key={c.id} {...props} person={c} />
+      <Tabs
+        className="ci-mode"
+        selectedKey={knowledge ? "knowledge" : "castProfile"}
+        onSelectionChange={(key) => inspect(key === "knowledge")}
+      >
+        <Tabs.ListContainer>
+          <Tabs.List aria-label={t("character") + " · " + c.name}>
+            {(["castProfile", "knowledge"] as const).map((id) => (
+              <Tabs.Tab id={id} key={id}>
+                {t(id)}
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        </Tabs.ListContainer>
+      </Tabs>
+      {knowledge ? (
+        <Suspense fallback={<small role="status">{t("loading")}</small>}>
+          <CastKnowledge {...props} person={c} />
+        </Suspense>
+      ) : (
+        <Details key={c.id} {...props} person={c} />
+      )}
     </div>
   )
 }

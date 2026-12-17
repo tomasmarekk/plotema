@@ -715,6 +715,10 @@ Open **Knowledge** or use **Ctrl+G** to find a fact. In a fresh copy of *The Las
 
 ### Adding a disclosure
 
+To compare two people while writing, select a paragraph in **Script** and open **Character → Knowledge**. The panel follows the speaker and listener. Choose **Compare with** to keep another character in view, or pin the first person to follow them across scenes. Switch between **Before** and **After** to check both sides of the current paragraph. **Differences only** shows facts just one of the two people knows at that moment.
+
+Select a **Learned** or **Forgotten** link to go to the last change on that reading. **Return to line** restores the previous visit, text selection and comparison. A fact known from the start has no source line. To tell the other person, choose **Add disclosure**. The suggested sender is the person who knows the fact after all existing events on that line. Check the participants and order before saving. The plus beside a fact opens the full event editor.
+
 Choose **New fact**, give it a title and select everyone who knows it at the start. In the script, place the cursor on a paragraph, open **Knowledge at this line** and choose **Add event here** beside the fact. A speaker and listener can suggest participants. Only the events you save affect the reading.
 
 | Event | Effect at this point in the script |

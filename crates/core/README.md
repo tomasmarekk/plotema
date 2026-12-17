@@ -14,6 +14,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `projectAccess` | `id` | Current `version`, `owner`, `members` and public `accounts` for a managed project owner |
 | `updateProjectAccess` | `id`, access `version`, `owner`, complete `members` array | Updated permissions in the same shape as `projectAccess` |
 | `save` | `project` | Saved project with server-assigned revision and Unix timestamp in milliseconds |
+| `knowledgeAt` | `project`, `mode` (outline or paths), `blockId`, optional route fields and `factId`. Select one of `characterId`, `eventId` (requires a fact) or `perspectiveIds` (one or two distinct characters). | Per-fact `rows` with holders before and after the line and ordered event results. Each requested perspective has a `sources` entry with its last actual change before and after, when present, as an event ID and zero-based visit step. |
 | `cardStats` | Active project `id`, `revision` | Array of per-scene timing, word and dialogue counts |
 | `cardReport` | `id`, `revision`, report options and optional `order` and `sceneIds` | HTML treatment, printable cards or CSV as `{content,count}` |
 | `cardApply` | `id`, `revision`, complete `order` | Saved project in the new editorial order |

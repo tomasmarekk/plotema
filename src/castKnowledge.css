@@ -1,0 +1,205 @@
+.ck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-block: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ck :is(.label, .input, .button) {
+  font-size: 12px;
+}
+.ck .button {
+  min-width: 0;
+  height: auto;
+  min-height: 26px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  gap: 5px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.ck .button.tool {
+  min-width: 25px;
+  width: 25px;
+  padding: 4px;
+  flex: none;
+}
+.ck svg.lucide {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ck-line,
+.ck-count,
+.ck-compare,
+.ck-title,
+.ck-person > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ck :is(.ck-line, p, small) {
+  color: var(--secondary-text);
+}
+.ck p {
+  margin: 0;
+}
+.ck-line strong,
+.ck-person strong,
+.ck-count .button,
+.ck-title .tool {
+  margin-left: auto;
+}
+.ck-compare {
+  align-items: flex-end;
+  gap: 4px;
+}
+.ck-compare :is(.re-lookup, .combo-box, .combo-box__input-group) {
+  min-width: 0;
+  flex: 1;
+}
+.ck-compare .tool {
+  margin-block-end: 4px;
+}
+.ck-compare .input {
+  height: 32px;
+  background: var(--surface-secondary);
+  border-radius: 7px;
+}
+.ck-moment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.ck-moment .button {
+  width: 100%;
+  color: var(--secondary-text);
+  border-bottom: 2px solid var(--separator);
+  border-radius: 5px 5px 0 0;
+}
+.ck-moment .button[aria-pressed="true"] {
+  color: var(--accent-line);
+  border-bottom-color: currentColor;
+  background: color-mix(in srgb, var(--accent-line) 8%, transparent);
+}
+.ck .search-field {
+  width: 100%;
+  min-width: 0;
+}
+.ck .search-field__group {
+  min-width: 0;
+  min-height: 31px;
+  height: 31px;
+  border-radius: 7px;
+  padding-inline: 9px;
+  gap: 7px;
+  background: var(--surface-secondary);
+}
+.ck .search-field__input {
+  font-size: 12px;
+  min-width: 0;
+  padding-inline-start: 0;
+  text-overflow: ellipsis;
+}
+.ck .search-field__search-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ck .checkbox__control {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+}
+.ck-count .button,
+.ck .ck-tell,
+.ck .ck-return {
+  color: var(--accent-line);
+}
+.ck-count {
+  margin-bottom: -5px;
+}
+.ck article {
+  border-top: var(--hair);
+  padding-top: 11px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.ck-title {
+  align-items: flex-start;
+}
+.ck-title strong {
+  padding-block: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.ck-person {
+  padding: 3px 0;
+}
+.ck-person strong {
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 54%;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--secondary-text);
+}
+.ck-person[data-known="true"] strong {
+  color: var(--accent-line);
+}
+.ck-person[data-known="false"] strong svg {
+  width: 9px;
+  height: 9px;
+  margin-right: 2px;
+}
+.ck-person small {
+  font-size: 11.5px;
+}
+.ck .ck-source {
+  justify-content: start;
+  font-size: 11.5px;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 0;
+  text-align: start;
+  color: var(--secondary-text);
+}
+.ck .ck-source span:nth-child(2) {
+  margin-left: auto;
+}
+.ck .ck-source:is(:hover, :focus-visible) {
+  color: var(--accent-line);
+}
+.ck .ck-tell,
+.ck .ck-return {
+  justify-self: start;
+  margin-left: -5px;
+}
+.ck-events {
+  background: var(--surface-secondary);
+  border-radius: 7px;
+  padding: 3px;
+}
+.ck-events .button {
+  justify-content: start;
+  width: 100%;
+  text-align: start;
+  font-size: 11.5px;
+}
+.ck-events p {
+  padding: 2px 7px 6px;
+  font-size: 11.5px;
+}
+.ck-events [data-passed="false"] svg,
+.ck [role="alert"] {
+  color: var(--warning);
+}
+.ck-events [data-passed="true"] svg {
+  color: var(--success);
+}

@@ -417,6 +417,7 @@
 !src/CastCopyFields.tsx
 !src/CastCopyPanels.tsx
 !src/CastInspector.tsx
+!src/CastKnowledge.tsx
 !src/CastMerge.tsx
 !src/CastMergeReview.tsx
 !src/CastNames.tsx
@@ -694,6 +695,8 @@
 !src/cast-names.css
 !src/cast.css
 !src/castContext.ts
+!src/castKnowledge.css
+!src/castKnowledgeModel.ts
 !src/castCopy.css
 !src/castCopyModel.ts
 !src/castMerge.css
@@ -1007,6 +1010,8 @@
 !tests/cast.test.mjs
 !tests/castContext.spec.ts
 !tests/castContext.test.mjs
+!tests/castKnowledge.spec.ts
+!tests/castKnowledge.test.mjs
 !tests/castCopy.spec.ts
 !tests/castCopyModel.test.mjs
 !tests/castMerge.spec.ts

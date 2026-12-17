@@ -11,6 +11,72 @@
     "ko": "한국어"
   },
   "ui": {
+    "ckCompare": {
+      "en": "Compare with",
+      "cs": "Porovnat s",
+      "de": "Vergleichen mit",
+      "es": "Comparar con",
+      "fr": "Comparer avec",
+      "pt-BR": "Comparar com",
+      "zh-CN": "对比角色",
+      "ja": "比較する相手",
+      "ko": "비교 대상"
+    },
+    "ckAuto": {
+      "en": "Follow the conversation",
+      "cs": "Sledovat rozhovor",
+      "de": "Gespräch folgen",
+      "es": "Seguir la conversación",
+      "fr": "Suivre la conversation",
+      "pt-BR": "Seguir a conversa",
+      "zh-CN": "跟随对话",
+      "ja": "会話に合わせる",
+      "ko": "대화 따라가기"
+    },
+    "ckGaps": {
+      "en": "Differences only",
+      "cs": "Jen rozdíly",
+      "de": "Nur Unterschiede",
+      "es": "Solo diferencias",
+      "fr": "Différences uniquement",
+      "pt-BR": "Só diferenças",
+      "zh-CN": "仅显示差异",
+      "ja": "違いのみ",
+      "ko": "차이만 보기"
+    },
+    "ckTell": {
+      "en": "Add disclosure",
+      "cs": "Přidat sdělení",
+      "de": "Weitergabe hinzufügen",
+      "es": "Añadir revelación",
+      "fr": "Ajouter une révélation",
+      "pt-BR": "Adicionar revelação",
+      "zh-CN": "添加告知事件",
+      "ja": "伝えるイベントを追加",
+      "ko": "전달 추가"
+    },
+    "ckReturn": {
+      "en": "Return to line",
+      "cs": "Zpět na řádek",
+      "de": "Zurück zur Zeile",
+      "es": "Volver a la línea",
+      "fr": "Revenir à la ligne",
+      "pt-BR": "Voltar à linha",
+      "zh-CN": "返回原行",
+      "ja": "元の行に戻る",
+      "ko": "원래 줄로 돌아가기"
+    },
+    "ckAlike": {
+      "en": "Both characters know the same facts here.",
+      "cs": "Obě postavy tu vědí totéž.",
+      "de": "Beide Figuren wissen hier dasselbe.",
+      "es": "Ambos personajes saben lo mismo aquí.",
+      "fr": "Les deux personnages savent la même chose ici.",
+      "pt-BR": "Aqui, os dois personagens sabem as mesmas coisas.",
+      "zh-CN": "两位角色此时掌握的信息相同。",
+      "ja": "ここでは二人が知っている事実は同じです。",
+      "ko": "여기서는 두 인물이 아는 사실이 같습니다."
+    },
     "btcReturn": {
       "en": "Back to beat coverage",
       "cs": "Zpět na pokrytí bodů děje",

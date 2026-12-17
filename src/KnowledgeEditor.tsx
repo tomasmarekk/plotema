@@ -155,6 +155,7 @@ export function KnowledgeEditor({
   value,
   blockId,
   person,
+  suggestion,
   save,
   remove,
   close,
@@ -164,6 +165,7 @@ export function KnowledgeEditor({
   value?: KnowledgeEvent
   blockId?: string
   person?: string
+  suggestion?: Pick<KnowledgeEvent, "kind" | "characterId" | "recipientId">
   save: (next: Fact, event: KnowledgeEvent) => void
   remove: () => void
   close: () => void
@@ -175,9 +177,9 @@ export function KnowledgeEditor({
   const [anchorId, anchor] = useState((value ? value.blockId : blockId) ?? "")
   const current = index.byId.get(anchorId)
   const pair = knowledgePair(current?.block, person)
-  const [actor, setActor] = useState(value?.characterId ?? pair.sender)
-  const [recipient, setRecipient] = useState(value?.recipientId ?? pair.recipient)
-  const [kind, type] = useState<KnowledgeEvent["kind"]>(value?.kind ?? "learn")
+  const [actor, setActor] = useState(value?.characterId ?? suggestion?.characterId ?? pair.sender)
+  const [recipient, setRecipient] = useState(value?.recipientId ?? suggestion?.recipientId ?? pair.recipient)
+  const [kind, type] = useState<KnowledgeEvent["kind"]>(value?.kind ?? suggestion?.kind ?? "learn")
   const [scene, scope] = useState(current?.scene.id ?? "")
   const [query, search] = useState("")
   const inputRef = useRef<HTMLInputElement>(null)

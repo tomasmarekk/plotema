@@ -1,4 +1,14 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import {
+  lazy,
+  Suspense,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react"
 import { Button, Kbd, Modal, Spinner } from "@heroui/react"
 import {
   AlignLeft,
@@ -47,6 +57,8 @@ import { keys } from "./shortcuts"
 import { Field, Icon, Menu, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
 import "./scene-writer.css"
+
+const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Receipt = SavedParagraph & Content
 type Person = Pick<Character, "id" | "name" | "color"> & { aliases: string }
@@ -109,6 +121,7 @@ export default function SceneWriter({
   )
   const [refresh, reload] = useState(false)
   const [picking, pick] = useState<{ anchor: HTMLElement; index: number }>()
+  const [creating, create] = useState<{ name: string; line: string }>()
   const [cast, setCast] = useState<Map<string, Character>>()
   const [castError, report] = useState<unknown>()
   const [attempt, retry] = useState(0)
@@ -177,7 +190,7 @@ export default function SceneWriter({
     if (!dirty && !saving && !closing) return
     function guard(e: Event) {
       e.preventDefault()
-      if (e.type === "plotema:before-close" && !saving && !remote && !closing) ask("exit")
+      if (e.type === "plotema:before-close" && !saving && !remote && !closing && !creating) ask("exit")
     }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
@@ -185,7 +198,7 @@ export default function SceneWriter({
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, saving, remote, closing])
+  }, [dirty, saving, remote, closing, creating])
 
   function go(id: string, offset?: number) {
     caret.current = { id, offset }
@@ -298,7 +311,7 @@ export default function SceneWriter({
   })
   useLayoutEffect(() => {
     const target = caret.current
-    if (!target || locked || picking) return
+    if (!target || locked || picking || creating) return
     caret.current = undefined
     const input = document.getElementById("scene-write-" + target.id)
     if (!(input instanceof HTMLTextAreaElement)) return
@@ -369,7 +382,7 @@ export default function SceneWriter({
     close(saved, active, refresh)
   }
   function dismiss() {
-    if (saving || picking || closing) return
+    if (saving || picking || closing || creating) return
     if (confirm) ask(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
@@ -412,7 +425,7 @@ export default function SceneWriter({
       className="scene-writer-layer"
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={saving || !!picking}
+      isKeyboardDismissDisabled={saving || !!picking || !!creating}
       onOpenChange={(open) => {
         if (!open) dismiss()
       }}
@@ -679,9 +692,43 @@ export default function SceneWriter({
               )}
             </div>
           </div>
+          {creating && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptCast
+                id={id}
+                revision={revision}
+                create={creating.name}
+                unsentEdits={unsentEdits}
+                close={(refresh) => {
+                  create(undefined)
+                  if (refresh) reload(true)
+                  go(creating.line)
+                }}
+                saved={(r) => {
+                  const next = { ...base, id, revision: r.revision, updatedAt: r.updatedAt }
+                  setBase(next)
+                  acknowledge(next)
+                  setCast((old) => new Map(old).set(r.character.id, r.character))
+                  updateRoster({ revision: r.revision, position })
+                  create(undefined)
+                  const at = blocks.findIndex((b) => b.id === creating.line)
+                  if (at >= 0) replace(at, { ...blocks[at], speaker: r.character.id })
+                  go(creating.line)
+                }}
+              />
+            </Suspense>
+          )}
           {picking && cast && (
             <SpeakerPicker
               pending
+              create={
+                saving
+                  ? undefined
+                  : (name) => {
+                      create({ name, line: blocks[picking.index].id })
+                      pick(undefined)
+                    }
+              }
               scene={scene}
               index={picking.index}
               anchor={picking.anchor}

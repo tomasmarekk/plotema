@@ -458,6 +458,7 @@ test("reviewers discuss a paged line with its editor without gaining write acces
     await button(reader, "Salt Line").click()
     await expect(reader.locator(".read-chapter")).toContainText("Is anyone still out there?")
     await expect(button(reader, "Edit scene")).toHaveCount(0)
+    await expect(button(reader, "Characters")).toHaveCount(0)
     await expect(button(reader, "Script order")).toHaveCount(0)
     await expect(button(reader, "Add choice")).toHaveCount(0)
     await expect(button(reader, "Edit choice · Take the ferry")).toHaveCount(0)
@@ -668,7 +669,7 @@ test("a paged review keeps the unsent comment when the quote changes and access 
   }
 })
 
-for (const mode of ["scene", "paragraph", "choice"]) {
+for (const mode of ["scene", "paragraph", "choice", "new speaker"]) {
   test(
     "revocation preserves unsent text from the " + mode + " editor",
     async ({ page, browser, signIn }) => {
@@ -682,9 +683,17 @@ for (const mode of ["scene", "paragraph", "choice"]) {
         if (mode === "choice") {
           await button(writerPage, "Edit choice · Take the ferry").click()
           await writerPage.getByLabel("Choice text").fill(mine)
-        } else if (mode === "scene") {
+        } else if (mode === "scene" || mode === "new speaker") {
           await button(writerPage, "Edit scene").click()
-          await writer(writerPage).getByLabel("Dialogue 2", { exact: true }).fill(mine)
+          const line = writer(writerPage).getByLabel("Dialogue 2", { exact: true })
+          await line.fill(mine)
+          if (mode === "new speaker") {
+            await line.press("F2")
+            const search = writerPage.getByLabel("Find a speaker by name, alias or ID")
+            await search.fill("The other captain")
+            await search.press("Enter")
+            await writerPage.locator(".sk-catalog").getByLabel("Story role").fill("Relief skipper")
+          }
         } else {
           await button(writerPage.locator(".read-chapter"), "Edit paragraph · 2").click()
           await writerPage
@@ -701,12 +710,20 @@ for (const mode of ["scene", "paragraph", "choice"]) {
         const download = writerPage.waitForEvent("download")
         await keep.click()
         const local = await readFile(await (await download).path(), "utf8")
-        const patch = JSON.parse(local)
+        const saved = JSON.parse(local)
+        const patch = mode === "new speaker" ? saved.scene : saved
+        if (mode === "new speaker") {
+          expect(saved.character).toMatchObject({
+            id: "salt",
+            revision: 1,
+            fields: { name: "The other captain", profile: { role: "Relief skipper" } },
+          })
+        }
         expect(patch).toMatchObject({ ...location, revision: 1 })
         if (mode === "choice") {
           expect(patch.change).toEqual({ kind: "update", id: "board", fields: { label: mine } })
         } else {
-          expect(patch.changes).toEqual([{ id: "radio", text: mine, ...(mode === "scene" ? { line: 2 } : {}) }])
+          expect(patch.changes).toEqual([{ id: "radio", text: mine, ...(mode === "paragraph" ? {} : { line: 2 }) }])
         }
         expect(local).not.toMatch(/Daniel|Is anyone|static|harbour|recorded|translations|camera|Take the ferry|deck/)
         await expect(button(writerPage, "Salt Line")).toHaveCount(0)
@@ -1209,5 +1226,272 @@ test.describe("paged choices", () => {
     await expect(page.locator(".read-chapter")).toContainText("The ferry has left.")
     await expect(button(page, "Take the ferry")).toBeVisible()
     expect((await read(page, 2)).scene.choices[0].translations.de.status).toBe("final")
+  })
+})
+
+test.describe("paged cast", () => {
+  const catalog = (page: Page) => page.locator(".sk-catalog")
+  const tab = (page: Page, name: string) => catalog(page).getByRole("tab", { name, exact: true })
+  async function profile(page: Page) {
+    await button(page, "Salt Line").click()
+    await button(page, "Characters").click()
+    const panel = catalog(page)
+    await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("Daniel")
+    return panel
+  }
+  test("attach a portrait, direct an actor and find the original dialogue after reopening", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const panel = await profile(page)
+    await panel.getByLabel("Name", { exact: true }).fill("Daniel West")
+    await panel.getByLabel("Story role").fill("Lighthouse keeper")
+    await panel.getByLabel("Aliases").fill("Dan, Keeper")
+    await button(panel, "Add").click()
+    await panel.getByLabel("Name 1").fill("Call sign")
+    await panel.getByLabel("Value 1").fill("Delta")
+    await tab(page, "Biography").click()
+    await panel.getByLabel("Backstory").fill("He trained the last crew to sail.")
+    await tab(page, "Voice").click()
+    await panel.getByLabel("Voice actor").fill("Alex West")
+    await panel.getByLabel("Voice and delivery").fill("Low and clipped.")
+    await tab(page, "Assets").click()
+    await button(panel, "Add files").click()
+    const add = page.getByRole("dialog", { name: "Add files" })
+    await add.getByLabel("Choose file").setInputFiles({
+      name: "keeper.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    })
+    await button(add, "Add · 1").click()
+    await expect(panel.locator(".asset-entry")).toContainText("keeper.png")
+    await button(panel, "Save").click()
+    await expect(panel.getByText("Revision 2", { exact: true })).toBeVisible()
+    const book = await api(page, "scriptCharacters", { id: "salt", revision: 2 })
+    expect(book.assets).toHaveLength(1)
+    expect(book.characters[0]).toMatchObject({
+      id: "dan",
+      name: "Daniel West",
+      profile: {
+        aliases: "Dan, Keeper",
+        role: "Lighthouse keeper",
+        fields: [{ name: "Call sign", value: "Delta" }],
+        backstory: "He trained the last crew to sail.",
+        actor: "Alex West",
+        voice: "Low and clipped.",
+        portrait: book.assets[0].id,
+        assetIds: [book.assets[0].id],
+      },
+    })
+    await page.reload()
+    await button(page, "Salt Line").click()
+    await button(page, "Characters").click()
+    await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("Daniel West")
+    await expect
+      .poll(() => panel.locator(".sk-identity img").evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(1)
+    if (process.env.PLOTEMA_PAGE_SHOTS) {
+      await page.mouse.move(1, 1)
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/cast.png", animations: "disabled" })
+    }
+    await tab(page, "Appearances").click()
+    await panel.getByRole("option").filter({ hasText: "A borrowed signal" }).click()
+    await expect(panel).toHaveCount(0)
+    await expect(page.locator(".read-chapter")).toContainText(/Daniel West/i)
+  })
+
+  test("create a speaker from F2 and undo the assignment independently of the scene text", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const dialog = writer(page)
+    const line = dialog.getByLabel("Dialogue 2", { exact: true })
+    await line.fill("Did you hear the bell?")
+    await line.press("F2")
+    const search = page.getByLabel("Find a speaker by name, alias or ID")
+    await search.fill("Beatrice")
+    await search.press("Enter")
+    const panel = catalog(page)
+    await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("Beatrice")
+    await panel.getByLabel("Aliases").fill("Bea")
+    await button(panel, "Save and assign").click()
+    await expect(button(dialog, "Beatrice")).toBeVisible()
+    await expect(line).toHaveValue("Did you hear the bell?")
+    expect((await read(page, 2)).scene.blocks[1]).toMatchObject({
+      speaker: "dan",
+      text: "Is anyone still out there?",
+    })
+    const { characters } = await api(page, "scriptCharacters", { id: "salt", revision: 2 })
+    expect(characters[2]).toMatchObject({ name: "Beatrice", profile: { aliases: "Bea" } })
+    await line.press("Control+z")
+    await expect(button(dialog, "Daniel")).toBeVisible()
+    await expect(line).toHaveValue("Did you hear the bell?")
+    await line.press("Control+y")
+    await expect(button(dialog, "Beatrice")).toBeVisible()
+    await line.press("Control+s")
+    await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+    expect((await read(page, 3)).scene.blocks[1]).toMatchObject({
+      speaker: characters[2].id,
+      text: "Did you hear the bell?",
+      meta: { voice: "pickup" },
+    })
+  })
+
+  test("keep profile actions, search and the last tab reachable on narrow screens", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const panel = await profile(page)
+    async function fits() {
+      await expect
+        .poll(() =>
+          panel.evaluate((dialog) => {
+            const area = dialog.getBoundingClientRect()
+            const actions = dialog.querySelector(".sk-footer")!.getBoundingClientRect()
+            return (
+              area.left >= 0 &&
+              area.right <= innerWidth + 1 &&
+              area.top >= -1 &&
+              area.bottom <= innerHeight + 1 &&
+              actions.height > 0 &&
+              Array.from(dialog.querySelectorAll(".sk-footer button")).every((element) => {
+                const button = element.getBoundingClientRect()
+                return (
+                  button.bottom <= actions.bottom && button.left >= area.left && button.right <= area.right
+                )
+              }) &&
+              actions.bottom <= area.bottom + 1 &&
+              actions.right <= area.right + 1 &&
+              dialog.scrollWidth <= dialog.clientWidth + 1 &&
+              dialog.scrollHeight <= dialog.clientHeight + 1
+            )
+          }),
+        )
+        .toBe(true)
+    }
+    await fits()
+    for (const width of [1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 640 })
+      await fits()
+    }
+    await button(panel, "Toggle character list").click()
+    const search = panel.getByRole("searchbox")
+    await search.fill("Reed")
+    const icon = panel.locator(".search-field__group > svg").first()
+    await expect(icon).toBeVisible()
+    expect(
+      await icon.evaluate((i) => {
+        const r = i.getBoundingClientRect(),
+          area = i.parentElement!.getBoundingClientRect()
+        return (
+          r.left > area.left &&
+          r.right < area.right &&
+          r.top > area.top &&
+          r.bottom < area.bottom &&
+          r.width >= 12
+        )
+      }),
+    ).toBe(true)
+    await panel.getByRole("option").filter({ hasText: "Mara" }).click()
+    await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("Mara")
+    await tab(page, "Appearances").click()
+    await expect(panel.locator(".sk-details .sk-empty")).toBeVisible()
+    await fits()
+    await expect
+      .poll(() =>
+        panel.locator(".tabs__list-container").evaluate((container) => {
+          const strip = container.querySelector(".tabs__list-container__scroller")!.getBoundingClientRect()
+          return Array.from(container.querySelectorAll("button"))
+            .filter((button) => button.className.includes("__scroll-") && button.offsetWidth)
+            .every((button) => {
+              const rect = button.getBoundingClientRect()
+              return rect.right <= strip.left + 1 || rect.left >= strip.right - 1
+            })
+        }),
+      )
+      .toBe(true)
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/narrow.png", animations: "disabled" })
+  })
+
+  test("preserve a conflicting profile edit as an isolated draft", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const panel = await profile(page)
+    await panel.getByLabel("Story role").fill("Keeper")
+    await api(page, "saveParagraph", {
+      ...location,
+      revision: 1,
+      lineId: "start",
+      text: "A different opening.",
+    })
+    await panel.getByLabel("Story role").press("Control+s")
+    await expect(panel.getByRole("alert")).toContainText("Export your edits")
+    await expect(button(panel, "Save")).toBeDisabled()
+    const download = page.waitForEvent("download")
+    await button(panel, "Export").click()
+    const copy = JSON.parse(await readFile(await (await download).path(), "utf8"))
+    expect(copy).toEqual({
+      id: "salt",
+      revision: 1,
+      characterId: "dan",
+      fields: { profile: { role: "Keeper" } },
+    })
+    await button(panel, "Load latest").click()
+    await button(page.getByRole("dialog", { name: "Unsaved changes" }), "Discard").click()
+    await expect(page.locator(".read-chapter")).toContainText("A different opening.")
+  })
+})
+
+test.describe("paged cast navigation", () => {
+  const [header, quay] = script.split("\n").map((line) => JSON.parse(line))
+  const people = Array.from({ length: 86 }, (_, i) => ({
+    id: "actor" + i,
+    name: "Actor " + i,
+    description: "",
+    color: "#22aa88",
+  }))
+  const scenes = people.map((person, index) => ({
+    ...quay,
+    id: "scene" + index,
+    title: "At the quay " + index,
+    choices: [],
+    blocks: [
+      { id: "block" + index, kind: "dialogue", speaker: people[85].id, text: person.name + " arrived." },
+    ],
+  }))
+  test.use({
+    pagedScript: [
+      { ...header, sceneCount: scenes.length, project: { ...header.project, characters: people } },
+      ...scenes,
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  })
+  test("keep the current speaker in view and jump to a later page of appearances", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Characters").click()
+    const panel = page.locator(".sk-catalog")
+    await expect(panel.locator(".sk-list [data-current=true]")).toContainText("Actor 85")
+    await button(panel, "Previous page of matches").click()
+    await expect(panel.locator(".sk-list [role=option]")).toHaveCount(40)
+    await panel.getByRole("tab", { name: "Appearances" }).click()
+    await expect(panel.locator(".sk-credits [role=option]")).toHaveCount(40)
+    await button(panel, "Next page of scenes").click()
+    await expect(panel.locator(".sk-details .sk-page")).toContainText("41–80 / 86")
+    await button(panel, "Next page of scenes").click()
+    await expect(panel.locator(".sk-credits [role=option]")).toHaveCount(6)
+    await panel.locator(".sk-credits").getByText("At the quay 85").click()
+    await expect(page.locator(".read-chapter")).toContainText("Actor 85 arrived.")
   })
 })

@@ -595,6 +595,8 @@
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
 !src/ScriptBrowser.tsx
+!src/ScriptCast.tsx
+!src/script-cast.css
 !src/ScriptChoice.tsx
 !src/script-choice.css
 !src/ScriptPlacement.tsx

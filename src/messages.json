@@ -11,6 +11,61 @@
     "ko": "한국어"
   },
   "ui": {
+    "pgNewSpeaker": {
+      "en": "Save and assign",
+      "cs": "Uložit a přiřadit",
+      "de": "Speichern und zuweisen",
+      "es": "Guardar y asignar",
+      "fr": "Enregistrer et attribuer",
+      "pt-BR": "Salvar e atribuir",
+      "zh-CN": "保存并分配",
+      "ja": "保存して割り当て",
+      "ko": "저장 후 지정"
+    },
+    "pgPersonNote": {
+      "en": "This saves the character in the project. Save the scene separately to keep the speaker change.",
+      "cs": "Postava se uloží do projektu. Změnu mluvčího uložte zvlášť se scénou.",
+      "de": "Die Figur wird im Projekt gespeichert. Speichere die Szene separat, um den Sprecherwechsel zu übernehmen.",
+      "es": "Se guardará el personaje en el proyecto. Guarda la escena por separado para conservar el cambio de hablante.",
+      "fr": "Le personnage sera enregistré dans le projet. Enregistrez la scène séparément pour conserver le changement de locuteur.",
+      "pt-BR": "O personagem será salvo no projeto. Salve a cena separadamente para manter a mudança de falante.",
+      "zh-CN": "角色将保存到项目中。请另行保存场景以保留说话人更改。",
+      "ja": "キャラクターはプロジェクトに保存されます。話者の変更を残すにはシーンも保存してください。",
+      "ko": "캐릭터는 프로젝트에 저장됩니다. 화자 변경을 유지하려면 장면도 따로 저장하세요."
+    },
+    "pgPersonLost": {
+      "en": "The project changed. Export your edits before closing and reopen the profile to compare.",
+      "cs": "Projekt se změnil. Před zavřením exportujte změny a znovu otevřete profil pro porovnání.",
+      "de": "Das Projekt wurde geändert. Exportiere deine Änderungen und öffne das Profil zum Vergleichen erneut.",
+      "es": "El proyecto cambió. Exporta los cambios antes de cerrar y vuelve a abrir el perfil para compararlos.",
+      "fr": "Le projet a changé. Exportez vos modifications avant de fermer et rouvrez la fiche pour comparer.",
+      "pt-BR": "O projeto mudou. Exporte suas alterações antes de fechar e reabra o perfil para comparar.",
+      "zh-CN": "项目已更改。关闭前请导出修改，然后重新打开角色资料进行比较。",
+      "ja": "プロジェクトが変更されました。閉じる前に編集内容を書き出し、プロフィールを開き直して比較してください。",
+      "ko": "프로젝트가 변경되었습니다. 닫기 전에 수정 내용을 내보내고 프로필을 다시 열어 비교하세요."
+    },
+    "pgSameName": {
+      "en": "A character already uses this name. Check the aliases before creating a separate role.",
+      "cs": "Toto jméno už má jiná postava. Před vytvořením další role zkontrolujte přezdívky.",
+      "de": "Der Name wird bereits verwendet. Prüfe vor dem Anlegen einer weiteren Figur die Aliasnamen.",
+      "es": "Ya hay un personaje con este nombre. Comprueba los alias antes de crear otro papel.",
+      "fr": "Un personnage porte déjà ce nom. Vérifiez les alias avant de créer un autre rôle.",
+      "pt-BR": "Já há um personagem com este nome. Verifique os apelidos antes de criar outro papel.",
+      "zh-CN": "已有角色使用此名称。创建新角色前请检查别名。",
+      "ja": "同名のキャラクターがいます。別の役を作成する前に別名を確認してください。",
+      "ko": "같은 이름의 캐릭터가 있습니다. 별개의 역할을 만들기 전에 별칭을 확인하세요."
+    },
+    "pgNoAppearances": {
+      "en": "No scenes list this character as a speaker, listener or cast member.",
+      "cs": "Postava zatím v žádné scéně nemluví, neposlouchá ani není v obsazení.",
+      "de": "Die Figur ist in keiner Szene als Sprecher, Zuhörer oder Besetzung aufgeführt.",
+      "es": "Ninguna escena incluye a este personaje como hablante, oyente o parte del reparto.",
+      "fr": "Ce personnage ne figure dans aucune scène comme locuteur, interlocuteur ou membre de la distribution.",
+      "pt-BR": "Nenhuma cena inclui este personagem como falante, ouvinte ou integrante do elenco.",
+      "zh-CN": "尚无场景将此角色列为说话人、听者或出场角色。",
+      "ja": "このキャラクターが話者、聞き手、出演者として登録されたシーンはありません。",
+      "ko": "이 캐릭터가 화자, 청자 또는 출연자로 등장하는 장면이 없습니다."
+    },
     "pgChoiceCut": {
       "en": "Delete this choice and its translations? The destination scene stays in the script.",
       "cs": "Smazat tuto volbu i její překlady? Cílová scéna ve scénáři zůstane.",

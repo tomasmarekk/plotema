@@ -615,10 +615,12 @@
   flex: 1;
 }
 @media (max-width: 1020px) {
+  .pg-head .pg-cast span,
   .pg-head .pg-arrange span,
   .pg-head .pg-arrange svg:last-child {
     display: none;
   }
+  .pg-head .pg-cast,
   .pg-head .pg-arrange {
     min-width: 32px;
     padding-inline: 6px;

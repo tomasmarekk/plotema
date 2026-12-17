@@ -16,6 +16,7 @@ import {
   PanelLeft,
   Pencil,
   Undo2,
+  UsersRound,
 } from "lucide-react"
 import { call, desktop, latestScene, prepareScriptEdit, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
@@ -79,6 +80,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const ScriptCast = lazy(() => import("./ScriptCast"))
 const ScriptChoice = lazy(() => import("./ScriptChoice"))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
 
@@ -107,6 +109,7 @@ export default function ScriptBrowser({
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
+  const [characters, showCast] = useState(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
   const placed = useRef<{ sceneId: string; previous: number; insert: boolean } | undefined>(undefined)
@@ -368,9 +371,12 @@ export default function ScriptBrowser({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!editing || writing || !!placing || !!branch || exporting}
+      isKeyboardDismissDisabled={
+        busy || !!editing || writing || !!placing || !!branch || characters || exporting
+      }
       onOpenChange={(visible) => {
-        if (!visible && !busy && !editing && !writing && !placing && !branch && !exporting) close()
+        if (!visible && !busy && !editing && !writing && !placing && !branch && !characters && !exporting)
+          close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -396,6 +402,19 @@ export default function ScriptBrowser({
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
                 <Download />
               </Icon>
+            )}
+            {!issue && canBranch && (
+              <Button
+                className="pg-cast"
+                size="sm"
+                variant="ghost"
+                aria-label={t("characters")}
+                isDisabled={busy || !current}
+                onPress={() => showCast(true)}
+              >
+                <UsersRound size={15} />
+                <span>{t("characters")}</span>
+              </Button>
             )}
             {!issue && entry.paged && !readOnly && (
               <Menu
@@ -755,6 +774,32 @@ export default function ScriptBrowser({
               </strong>
               <p>{t("pgTransfer")}</p>
             </Popup>
+          )}
+          {characters && current && row && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptCast
+                id={id}
+                revision={current.revision}
+                initial={current.scene.blocks.find((b) => b.speaker)?.speaker}
+                unsentEdits={unsentEdits}
+                saved={(r) =>
+                  updated?.(r.revision - 1, {
+                    id,
+                    revision: r.revision,
+                    updatedAt: r.updatedAt,
+                    scene: current.scene,
+                  })
+                }
+                close={(reload, target) => {
+                  showCast(false)
+                  if (!reload) return
+                  if (target) remember([...trail.slice(-31), { ...place, index }])
+                  list(false)
+                  revision.current = undefined
+                  visit({ ...start, locate: target?.scene.id ?? current.scene.id, focus: target?.first })
+                }}
+              />
+            </Suspense>
           )}
           {branch && current && row && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>

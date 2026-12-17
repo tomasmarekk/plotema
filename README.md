@@ -164,6 +164,12 @@ Use **Script order** to insert or move a scene. Editors can do this in the deskt
 
 Choose **Edit scene** to write several paragraphs in one revision. Enter splits a line or adds the next one. Shift+Enter keeps a line break in the same paragraph. Tab cycles paragraph types. On dialogue, use F2 to search the cast by name, alias or ID. Use Alt+Up or Alt+Down to move the current paragraph. Change the title, synopsis and notes in **Scene details**. Save with Ctrl+S or Command+S and keep writing. Removing saved paragraphs requires confirmation before saving. This also removes their production data from the current revision and clears local undo history.
 
+Open **Characters** to edit the cast. The profile opens on the first speaker in the current scene when available. Find another character by name, alias, role, occupation, actor or ID. Use **New character** to add someone. The profile can include custom fields, a biography, voice direction and attached images or audio. In **Assets**, use the star to set the portrait. Save the profile before switching characters.
+
+- **Appearances** lists scenes in script order. It includes speaking parts, listeners and characters listed in the scene cast. Select a scene to jump to the first relevant paragraph or to the scene itself for a nonspeaking appearance.
+- While writing dialogue, press **F2**, type a name and choose **New character**. **Save and assign** adds the character to the project immediately. The speaker change belongs to your scene draft. Undo can revert that assignment while keeping the new profile. Save the scene to publish the line.
+- If another author saves first, use **Export** to keep your profile edits and **Load latest** to return to the script. Compare the changes before reapplying them. The exported draft contains field values and file references. Use a workspace backup to preserve the files themselves.
+
 On desktop, choose **Keep local draft** when leaving an unfinished scene. Reopen it from [Recover drafts](#recovering-a-desktop-draft). The quick pencil dialog only saves a correction when you submit it.
 
 If another author saves a different scene first, you can still save yours. **Other scenes updated** confirms that your save includes those changes. Returning to the reader loads the latest scene list.
@@ -181,7 +187,7 @@ At the end of a scene, choose **Add choice** or use the pencil beside an existin
 - Changing the text or destination sends approved translations back for review. Deleting a choice removes its translations and leaves the destination scene intact. **Used by** identifies dependencies that must be removed first. A reference from a beat or objective stage requires editing the original project.
 - If someone else edits the same scene, use **Export** to keep a text file of your changes before loading the new version. Reapply them manually. The choice dialog warns before closing an unsaved edit. Desktop draft recovery covers the scene writer only in this format.
 
-A new scene starts without choices. The full screenplay editor, replacement suggestions, cast and variable creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+A new scene starts without choices. The full screenplay editor, replacement suggestions, character relationships, variable creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 

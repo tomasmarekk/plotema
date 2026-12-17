@@ -63,7 +63,9 @@ export async function uploadMedia(project: Project, files: File[]) {
     if (!attached.includes(item.id)) attached.push(item.id)
   }
   const next = { ...project, assets }
-  await call("validate", { project: next })
+  // The paged cast holds only a metadata projection. Its attachment list
+  // is checked against the actual revision in saveScriptCharacter.
+  if (!project.paged) await call("validate", { project: next })
   return { next, attached }
 }
 

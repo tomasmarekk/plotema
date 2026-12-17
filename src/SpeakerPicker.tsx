@@ -98,7 +98,8 @@ export function SpeakerPicker({
   // Action keys use punctuation outside the project's identifier alphabet.
   const ids = rows.map((r) => r.person.id)
   if (results.length > rows.length) ids.push(">")
-  ids.push(create ? "+" : ":")
+  if (create) ids.push("+")
+  if (!create || pending) ids.push(":")
   if (current && profile) ids.push("!")
   const active = ids[Math.min(cursor, ids.length - 1)]
   const candidate = cast.get(active)
@@ -261,7 +262,7 @@ export function SpeakerPicker({
                   {t("spkMore")}
                 </Menu.Item>
               )}
-              {create ? (
+              {create && (
                 <Menu.Item
                   id="+"
                   className="speaker-new"
@@ -273,7 +274,8 @@ export function SpeakerPicker({
                   {t("newCharacter")}
                   {name && <small className="ellipsis">{name}</small>}
                 </Menu.Item>
-              ) : (
+              )}
+              {(!create || pending) && (
                 <Menu.Item id=":" data-cursor={active === ":"} textValue={t("psNone")}>
                   {t("psNone")}
                 </Menu.Item>

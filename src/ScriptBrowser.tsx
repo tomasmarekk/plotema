@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Layers3,
   ListOrdered,
   MessagesSquare,
   MoveVertical,
@@ -81,6 +82,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 const ScriptChoice = lazy(() => import("./ScriptChoice"))
@@ -112,6 +114,7 @@ export default function ScriptBrowser({
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
   const [playing, play] = useState(false)
+  const [planning, plan] = useState(false)
   const [characters, showCast] = useState(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
@@ -375,7 +378,7 @@ export default function ScriptBrowser({
       isOpen
       isDismissable={false}
       isKeyboardDismissDisabled={
-        busy || !!editing || writing || !!placing || !!branch || playing || characters || exporting
+        busy || !!editing || writing || !!placing || !!branch || playing || characters || planning || exporting
       }
       onOpenChange={(visible) => {
         if (
@@ -387,6 +390,7 @@ export default function ScriptBrowser({
           !branch &&
           !playing &&
           !characters &&
+          !planning &&
           !exporting
         )
           close()
@@ -440,6 +444,19 @@ export default function ScriptBrowser({
               >
                 <UsersRound size={15} />
                 <span>{t("characters")}</span>
+              </Button>
+            )}
+            {!issue && canBranch && (
+              <Button
+                className="pg-plan"
+                size="sm"
+                variant="ghost"
+                aria-label={t("storylines")}
+                isDisabled={busy || !current}
+                onPress={() => plan(true)}
+              >
+                <Layers3 size={15} />
+                <span>{t("storylines")}</span>
               </Button>
             )}
             {!issue && entry.paged && !readOnly && (
@@ -800,6 +817,38 @@ export default function ScriptBrowser({
               </strong>
               <p>{t("pgTransfer")}</p>
             </Popup>
+          )}
+          {planning && current && row && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptStorylines
+                id={id}
+                title={page?.title ?? entry.title}
+                current={row}
+                revision={current.revision}
+                unsentEdits={unsentEdits}
+                saved={(r) =>
+                  updated?.(r.revision - 1, {
+                    id,
+                    revision: r.revision,
+                    updatedAt: r.updatedAt,
+                    scene: current.scene,
+                  })
+                }
+                close={(reload, target) => {
+                  plan(false)
+                  if (!reload) return
+                  if (target) remember([...trail.slice(-31), { ...place, index }])
+                  list(false)
+                  revision.current = undefined
+                  visit({
+                    ...start,
+                    locate: target?.scene.id ?? current.scene.id,
+                    focus: target?.anchor?.kind === "line" ? target.anchor.id : undefined,
+                    choice: target?.anchor?.kind === "choice" ? target.anchor.id : undefined,
+                  })
+                }}
+              />
+            </Suspense>
           )}
           {characters && current && row && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>

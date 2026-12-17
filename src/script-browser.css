@@ -614,12 +614,14 @@
 .pg-destinations span.ellipsis {
   flex: 1;
 }
-@media (max-width: 1020px) {
+@media (max-width: 1180px) {
+  .pg-head .pg-plan span,
   .pg-head .pg-cast span,
   .pg-head .pg-arrange span,
   .pg-head .pg-arrange svg:last-child {
     display: none;
   }
+  .pg-head .pg-plan,
   .pg-head .pg-cast,
   .pg-head .pg-arrange {
     min-width: 32px;
@@ -635,7 +637,7 @@
   }
 }
 
-@media (max-width: 1150px) {
+@media (max-width: 1260px) {
   .pg-head .pg-play span {
     display: none;
   }

@@ -171,6 +171,15 @@ Use **Script order** to insert or move a scene. Editors can do this in the deskt
 
 Choose **Edit scene** to write several paragraphs in one revision. Enter splits a line or adds the next one. Shift+Enter keeps a line break in the same paragraph. Tab cycles paragraph types. On dialogue, use F2 to search the cast by name, alias or ID. Use Alt+Up or Alt+Down to move the current paragraph. Change the title, synopsis and notes in **Scene details**. Save with Ctrl+S or Command+S and keep writing. Removing saved paragraphs requires confirmation before saving. This also removes their production data from the current revision and clears local undo history.
 
+Open **Storylines** in the script toolbar to plan a thread across scenes. On a narrow screen, the panel button opens the list of storylines. If a storyline already touches the current scene, the planner opens the first such storyline.
+
+1. Choose **New storyline** and enter a title, synopsis, status and color. Select **Add beat** to write a single event, or **Paste outline** to add several at once. Paste one title per line or copy two columns from a spreadsheet for titles and descriptions. Fix any flagged row before adding the batch.
+2. Use **Current scene** in the beat form to link the scene you are reading. **Link scene** lets you find a different scene by number, title or heading. Under **When this beat happens**, select a paragraph or choice to mark a precise moment. **Unlink scene** returns the beat to the unplaced list and clears that anchor.
+3. Choose **Beat order** to follow the outline. Edit **Position** to place a beat earlier or later without changing the order of scenes or the playback choices. **Script order** shows placed beats in scene order followed by unplaced ideas. **Current scene** and **Unplaced** narrow the list.
+4. Use **Linked scenes** to see each scene once, including direct links without beats. Select a scene on a beat to jump to the linked paragraph or decision. Choose **Back** in the reader to return to your previous position.
+
+Each save checks the current project revision. If another writer saved first, export the draft before loading the new revision. Existing setups and payoffs stay attached to their beats. Use the full editor to change those rules. A beat required by a payoff stays protected, and only an empty storyline without references can be deleted.
+
 Open **Characters** to edit the cast. The profile opens on the first speaker in the current scene when available. Find another character by name, alias, role, occupation, actor or ID. Use **New character** to add someone. The profile can include custom fields, a biography, voice direction and attached images or audio. In **Assets**, use the star to set the portrait. Save the profile before switching characters.
 
 - **Appearances** lists scenes in script order. It includes speaking parts, listeners and characters listed in the scene cast. Select a scene to jump to the first relevant paragraph or to the scene itself for a nonspeaking appearance.

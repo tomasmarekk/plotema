@@ -9,9 +9,12 @@ import {
   ListChecks,
   Waypoints,
   PenLine,
+  Users,
+  MapPin,
 } from "lucide-react"
 import { type Key, useT } from "./i18n"
 import { Field } from "./ui"
+import { OpeningCast, type OpeningCastProps } from "./OpeningCast"
 import { Windowed } from "./Windowed"
 import { number } from "./model"
 import {
@@ -199,16 +202,18 @@ function Fields({ items }: { items: TemplateField[] }) {
 
 export const firstScene = { name: "", heading: "", synopsis: "", action: "" }
 type Opening = typeof firstScene
-type View = "outline" | "choices" | "storylines" | "wtFields" | "wrFirst"
+type View = "outline" | "choices" | "storylines" | "wtFields" | "wrFirst" | "ptPeople"
 export function TemplatePreview({
   template,
   write,
   opening,
+  cast,
   startWriting,
 }: {
   template: Template
   write?: (draft: Opening) => void
   opening: Opening
+  cast?: OpeningCastProps
   startWriting: boolean
 }) {
   const t = useT()
@@ -229,11 +234,15 @@ export function TemplatePreview({
     ([id, , n]) => n > 0 || (id === "wtFields" && template.worldTemplates.length > 0),
   )
   const view =
-    (selected === "wrFirst" && write) || visible.some(([id]) => id === selected) ? selected : "outline"
+    (selected === "wrFirst" && write) ||
+    (selected === "ptPeople" && cast) ||
+    visible.some(([id]) => id === selected)
+      ? selected
+      : "outline"
   const title = (i: number) => (
     <span className="pt-node">
       <small>{number(i)}</small>
-      <bdi>{scenes[i]}</bdi>
+      <bdi>{cast?.scenes[i].title ?? scenes[i]}</bdi>
     </span>
   )
   return (
@@ -257,6 +266,18 @@ export function TemplatePreview({
             {Object.values(opening).some(Boolean) && <i />}
           </Button>
         )}
+        {cast && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={view === "ptPeople"}
+            onPress={() => select("ptPeople")}
+          >
+            <Users />
+            {t("ptPeople")}
+            {!!cast.profiles.length && <small>{cast.profiles.length}</small>}
+          </Button>
+        )}
       </div>
       <div className="pt-paper" key={view}>
         {template.start !== 0 && view !== "choices" && (
@@ -266,6 +287,7 @@ export function TemplatePreview({
             {title(template.start)}
           </div>
         )}
+        {view === "ptPeople" && cast && <OpeningCast {...cast} />}
         {view === "wrFirst" && write && (
           <div className="pt-opening">
             <div className="pt-heading">
@@ -318,7 +340,19 @@ export function TemplatePreview({
                   </>
                 ) : (
                   <>
-                    {title(index)}
+                    <div className="pt-scene-summary">
+                      {title(index)}
+                      {cast && !!cast.profiles.length && (
+                        <div className="pt-credits">
+                          {cast.credits.get(cast.scenes[index].key)?.map((p) => (
+                            <small key={p.id}>
+                              {p.kind === "character" ? <i style={{ background: p.color }} /> : <MapPin />}
+                              <bdi>{p.name}</bdi>
+                            </small>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     {(template.links.length > 0 || template.start !== 0) && template.start === index && (
                       <Flag size={14} aria-label={t("ptStart")} />
                     )}

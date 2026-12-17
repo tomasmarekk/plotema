@@ -478,6 +478,7 @@
 !src/ObjectiveEditor.tsx
 !src/ObjectiveJournal.tsx
 !src/ObjectiveTranslations.tsx
+!src/OpeningCast.tsx
 !src/OutlinePanel.tsx
 !src/PagePreview.tsx
 !src/Panels.tsx
@@ -757,6 +758,8 @@
 !src/objectiveForm.ts
 !src/objectiveModel.ts
 !src/objectives.css
+!src/openingCast.css
+!src/openingPlan.ts
 !src/outline.css
 !src/outline.ts
 !src/pacingModel.ts
@@ -1030,6 +1033,7 @@
 !tests/objectives.spec.ts
 !tests/objectives.test.mjs
 !tests/officeCopy.ts
+!tests/openingPlan.test.mjs
 !tests/outline.test.mjs
 !tests/pacingModel.test.mjs
 !tests/pageProof.test.mjs

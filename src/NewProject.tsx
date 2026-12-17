@@ -26,7 +26,8 @@ import {
   X,
 } from "lucide-react"
 import { call } from "./api"
-import { type Project, type Summary } from "./model"
+import { type Project, type Summary, uid } from "./model"
+import { type DraftProfile, copyDraftLinks, draftScenes, populateDraft, sceneCredits } from "./openingPlan"
 import type { Entry } from "./projectAccess"
 import { failure, useT } from "./i18n"
 import { Field, Icon, Popup } from "./ui"
@@ -54,7 +55,7 @@ type Selection =
   | { kind: "builtin"; key: Starter }
   | { kind: "source" }
   | { kind: "library"; id: string }
-  | { kind: "file"; template: Template }
+  | { kind: "file"; template: Template; id: string }
 type Props = {
   close: () => void
   active?: Summary
@@ -82,6 +83,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
   const [query, search] = useState("")
   const [step, detail] = useState(false)
   const [opening, write] = useState(firstScene)
+  const [profiles, setProfiles] = useState<DraftProfile[]>([])
   const [discard, ask] = useState(false)
   const [task, act] = useState<Task>()
   const [busy, wait] = useState(false)
@@ -133,6 +135,18 @@ export default function NewProject({ save, close, active, shared = false }: Prop
     return from ? copied.data : loaded.data?.template
   }, [selection, builtin, values, sequence, from, copied.data, loaded.data, sceneLabel])
   const current = loaded.data
+  const scope = builtin
+    ? "starter:" + builtin
+    : from
+      ? "source:" + source?.id + ":" + source?.revision + ":" + options.outline
+      : selection.kind === "file"
+        ? "file:" + selection.id
+        : "library:" + current?.id + ":" + current?.version
+  const scenes = useMemo(
+    () => (template ? draftScenes(template, scope, opening.name) : []),
+    [template, scope, opening.name],
+  )
+  const credits = useMemo(() => sceneCredits(profiles, scenes), [profiles, scenes])
   const withData = !!template && !busy && !task
   const eligible =
     withData && validTitle(title) && (!opening.name.trim() || validTitle(opening.name.trim())) && !!save
@@ -154,7 +168,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
   }
   function cancel() {
     if (pending.current) return
-    if (Object.values(opening).some(Boolean)) ask(true)
+    if (profiles.length || Object.values(opening).some(Boolean)) ask(true)
     else close()
   }
   async function run(action: () => Promise<void>) {
@@ -182,7 +196,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
       first.heading = opening.heading
       first.synopsis = opening.synopsis
       first.blocks[0].text = opening.action
-      await save(project)
+      await save(populateDraft(project, profiles, scenes))
     })
   }
   function readFile(file: File) {
@@ -191,7 +205,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
       const text = await file.text()
       try {
         const data = await call<Template>("templateImport", { text })
-        select({ kind: "file", template: data })
+        select({ kind: "file", template: data, id: uid() })
       } catch (e) {
         if ((e as { code: string })?.code === "invalid") throw { code: "ptFileError" }
         throw e
@@ -207,6 +221,10 @@ export default function NewProject({ save, close, active, shared = false }: Prop
       return
     }
     if (item) {
+      if (profiles.length) {
+        const next = draftScenes(item.template, "library:" + item.id + ":" + item.version, opening.name)
+        setProfiles(copyDraftLinks(profiles, scenes, next))
+      }
       select({ kind: "library", id: item.id })
       inform(t("ptSavedHint"))
     } else {
@@ -410,6 +428,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
                     template={template}
                     write={save ? write : undefined}
                     opening={opening}
+                    cast={save ? { profiles, update: setProfiles, scenes, ...credits } : undefined}
                     startWriting={builtin === "blank"}
                   />
                 </>
@@ -471,7 +490,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
           </div>
           {discard && (
             <Popup title={t("unsaved")} close={() => ask(false)} submit={close} button={t("recDrop")} danger>
-              <p>{t("ptDraft")}</p>
+              <p>{t(profiles.length ? "ptPeopleDiscard" : "ptDraft")}</p>
             </Popup>
           )}
           {task && template && (

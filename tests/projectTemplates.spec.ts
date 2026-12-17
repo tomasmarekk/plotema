@@ -247,3 +247,142 @@ test("the new project dialog keeps its title and actions visible on a compact sc
   expect(p.scenes.every((s) => s.choices.length === 0)).toBe(true)
   expect(p.lineFields?.map((f) => f.name)).toEqual(["Music cue", "Microphone direction"])
 })
+
+async function addProfile(desk: Locator, kind: "character" | "location", name: string, role = "") {
+  const label = "New " + kind
+  await button(desk, label).click()
+  const form = modal(desk.page(), label)
+  await form.getByLabel("Name").fill(name)
+  if (role) await form.getByLabel("Story role").fill(role)
+  await form.getByLabel("Description").fill(name + " notes")
+  await button(form, "Add").click()
+  await expect(form).toHaveCount(0)
+}
+test("cast and location links follow the chosen outline and remain outside library and export data", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  const cast = desk.getByRole("button", { name: /^Cast & locations/ })
+  await desk.getByLabel("Scene name").fill("A late train")
+  await button(desk, "Series").click()
+  await cast.click()
+  await addProfile(desk, "character", "June", "Driver")
+  const sceneList = desk.locator(".pt-scene-list")
+  await sceneList.getByText("A late train").click()
+  await desk.getByLabel("Filter scenes").fill("Episode 2")
+  await desk.getByText("Select matches · 5", { exact: true }).click()
+  await expect(sceneList.getByRole("checkbox", { checked: true })).toHaveCount(5)
+  await addProfile(desk, "character", "Oren")
+  await addProfile(desk, "location", "Clock tower")
+  await sceneList.getByText("A late train").click()
+  await button(desk, "Cancel").click()
+  await button(modal(page, "Unsaved changes"), "Cancel").click()
+  await button(desk, "Blank project").click()
+  await cast.click()
+  await expect(button(desk, "June")).toBeVisible()
+  await expect(sceneList.getByRole("checkbox")).not.toBeChecked()
+  await button(desk, "Series").click()
+  const first = desk.locator(".pt-tree").filter({ hasText: "A late train" })
+  await expect(first).toContainText("Clock tower")
+  await expect(first).toContainText("June")
+  const data = await exported(page, desk)
+  const library = await saveTemplate(page, desk, "Two voices")
+  expect(library.template).toEqual({ ...data, name: "Two voices" })
+  for (const value of ["June", "Driver", "Oren", "Clock tower", "A late train"])
+    expect(JSON.stringify(data)).not.toContain(value)
+  await expect(first).toContainText("June")
+  const p = await created(page, "Last train")
+  expect(p.characters).toMatchObject([
+    { name: "June", description: "June notes", profile: { role: "Driver" } },
+    { name: "Oren" },
+  ])
+  expect(p.locations).toMatchObject([{ name: "Clock tower", description: "Clock tower notes" }])
+  expect(p.scenes[0].locationId).toBe(p.locations![0].id)
+  expect(p.scenes.filter((s) => s.locationId)).toHaveLength(1)
+  expect(p.scenes.map((s) => s.castIds ?? [])).toEqual(
+    p.scenes.map((_, i) => (i === 0 || (i >= 5 && i < 10) ? [p.characters[0].id] : [])),
+  )
+  expect(p.scenes.flatMap((s) => s.blocks).filter((b) => b.kind === "dialogue")).toEqual([])
+})
+
+test("bulk location changes require review and keep assignments outside the filter", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  await button(desk, "Novel").click()
+  await desk.getByRole("textbox", { name: "Chapters", exact: true }).fill("30")
+  await desk.getByRole("textbox", { name: "Chapters", exact: true }).press("Tab")
+  await button(desk, "Cast & locations").click()
+  await addProfile(desk, "character", "Noor")
+  await desk.getByLabel("Filter scenes").fill("Scene 1")
+  await desk.getByText("Select matches · 30", { exact: true }).click()
+  await addProfile(desk, "location", "Harbour")
+  await desk.getByText("Select matches · 60", { exact: true }).click()
+  await addProfile(desk, "location", "Yard")
+  await desk.getByLabel("Filter scenes").fill("Chapter 3")
+  const assign = desk.getByText("Select matches · 2", { exact: true })
+  await assign.click()
+  const change = modal(page, "Replace assigned locations?")
+  await expect(change).toContainText("Harbour")
+  await button(change, "Cancel").click()
+  await expect(desk.locator(".pt-scene-list").getByRole("checkbox", { checked: true })).toHaveCount(0)
+  await assign.click()
+  await button(change, "Replace").click()
+  await expect(desk.locator(".pt-scene-list").getByRole("checkbox", { checked: true })).toHaveCount(2)
+  await button(desk, "Edit").click()
+  const edit = modal(page, "Edit location")
+  await edit.getByLabel("Name").fill(" HARBOUR ")
+  await expect(button(edit, "Save")).toBeDisabled()
+  await edit.getByLabel("Name").fill("Courtyard")
+  await button(edit, "Save").click()
+  const p = await created(page, "After sunset")
+  expect(p.scenes.map((s) => s.castIds ?? [])).toEqual(
+    p.scenes.map((_, i) => (i % 2 === 0 ? [p.characters[0].id] : [])),
+  )
+  expect(p.locations?.map((l) => l.name)).toEqual(["Harbour", "Courtyard"])
+  expect(p.scenes.map((s) => s.locationId)).toEqual(
+    p.scenes.map((_, i) => p.locations![[4, 5].includes(i) ? 1 : 0].id),
+  )
+})
+
+test("a small screen can plan a silent role, delete a location and use the cast in the editor", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await page.setViewportSize({ width: 390, height: 780 })
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  await button(desk, "Blank project").click()
+  await button(desk, "Cast & locations").click()
+  await addProfile(desk, "character", "June", "Driver")
+  await desk.locator(".pt-scene-list .checkbox").click()
+  await addProfile(desk, "character", "Oren")
+  await addProfile(desk, "location", "Sidings")
+  await desk.locator(".pt-scene-list .checkbox").click()
+  await expect(button(desk, "June")).toBeInViewport()
+  await expect(button(desk, "Sidings")).toBeInViewport()
+  await button(desk, "Delete").click()
+  await button(modal(page, "Delete · Sidings"), "Delete").click()
+  await expect(button(desk, "Sidings")).toHaveCount(0)
+  await button(desk, "Cancel").click()
+  await button(modal(page, "Unsaved changes"), "Cancel").click()
+  await page.setViewportSize({ width: 1366, height: 840 })
+  const p = await created(page, "Late arrival")
+  expect(p.scenes[0].castIds).toEqual([p.characters[0].id])
+  expect(p.scenes[0].locationId).toBeUndefined()
+  expect(p.locations ?? []).toHaveLength(0)
+  const line = page.locator(".manuscript .paragraph textarea").first()
+  await line.press("Control+2")
+  await line.press("F2")
+  const picker = modal(page, "Change speaker")
+  await expect(picker.getByRole("menuitem").first()).toContainText("June")
+  await picker.getByRole("menuitem", { name: "Oren" }).click()
+  await expect(button(page, "Choose speaker 1")).toHaveText("Oren")
+})

@@ -1,0 +1,244 @@
+.pt-welcome {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px 18px;
+  gap: 9px;
+}
+.pt-welcome > svg {
+  color: var(--pt-ink);
+  margin-bottom: 6px;
+}
+.pt-welcome strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.pt-welcome p {
+  max-width: 38ch;
+  font-size: 13px;
+}
+.pt-welcome .pt-row {
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 9px 0;
+}
+.pt-welcome small {
+  max-width: 62ch;
+  margin-top: 12px;
+}
+.pt-roster {
+  display: grid;
+  grid-template-columns: minmax(158px, 30%) minmax(0, 1fr);
+  grid-template-rows: minmax(225px, 1fr) auto;
+  height: 100%;
+  min-height: 310px;
+}
+.pt-paper:has(.pt-roster),
+.pt-paper:has(.pt-welcome) {
+  min-height: min(320px, 47vh);
+}
+.pt-directory {
+  border-right: var(--hair);
+  padding: 6px 8px;
+  overflow: auto;
+  background: var(--pt-wash);
+}
+.pt-directory section + section {
+  margin-top: 10px;
+  padding-top: 7px;
+  border-top: var(--hair);
+}
+.pt-directory section > .pt-row {
+  padding-left: 6px;
+}
+.pt-directory .pt-entry.button:not(.tool) {
+  overflow-wrap: anywhere;
+  width: 100%;
+  text-align: left;
+  font-weight: 500;
+  padding: 5px 8px;
+  gap: 9px;
+}
+.pt-directory .pt-entry i,
+.pt-credits i {
+  flex: none;
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+}
+.pt-presence {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 0 0;
+}
+.pt-bio,
+.pt-match {
+  padding: 0 14px 10px;
+}
+.pt-bio {
+  overflow: auto;
+  flex: none;
+  max-height: 31%;
+  border-bottom: var(--hair);
+}
+.pt-bio strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.pt-bio .pt-row {
+  gap: 4px;
+}
+.pt-bio .pt-row > svg {
+  margin-right: 3px;
+  flex: none;
+  color: var(--pt-ink);
+}
+.pt-bio bdi {
+  display: block;
+  color: var(--pt-ink);
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+.pt-bio p {
+  white-space: pre-wrap;
+}
+.pt-match {
+  padding-block: 10px 7px;
+}
+.pt-match .pt-row + .pt-row {
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+.pt-match .world-search {
+  flex: 1 1 125px;
+  min-width: 0;
+}
+.pt-match .checkbox {
+  max-width: 100%;
+}
+.pt-match .checkbox .label {
+  font-size: 12px;
+  white-space: normal;
+}
+.pt-scene-list {
+  min-height: 65px;
+  overflow: auto;
+  padding: 0 7px 10px;
+}
+.pt-scene-list > p {
+  padding: 5px 9px;
+}
+.pt-scene-list .checkbox {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+  border-radius: 7px;
+  padding: 7px;
+}
+.pt-scene-list .checkbox[data-selected="true"] {
+  background: var(--pt-tint);
+}
+.pt-scene-list .checkbox[data-hovered="true"] {
+  background: var(--pt-wash);
+}
+.pt-scene-list .checkbox__content {
+  width: 100%;
+  min-width: 0;
+}
+.pt-scene-list .checkbox__control {
+  flex: none;
+}
+.pt-scene-list .label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  white-space: normal;
+}
+.pt-scene-list .label > small:first-child {
+  font: 500 12px var(--script);
+  color: var(--muted);
+}
+.pt-scene-list .label > span {
+  flex: 1;
+  min-width: 0;
+}
+.pt-scene-list .label > span > small {
+  display: block;
+}
+.pt-scene-list .label .pt-row {
+  max-width: 44%;
+  gap: 4px;
+}
+.pt-scene-list .label svg {
+  flex: none;
+}
+.pt-privacy {
+  border-top: var(--hair);
+  grid-column: 1/-1;
+  padding: 9px 14px;
+}
+.pt-scene-summary {
+  display: grid;
+  min-width: 0;
+}
+.pt-credits,
+.pt-credits small {
+  display: flex;
+  align-items: center;
+}
+.pt-credits {
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 5px 0 0 24px;
+}
+.pt-credits:empty {
+  display: none;
+}
+.pt-credits small {
+  min-width: 0;
+  gap: 5px;
+}
+.pt-credits small svg {
+  flex: none;
+  color: var(--pt-ink);
+}
+.pt-paper:has(.pt-roster),
+.pt-paper:has(.pt-welcome) {
+  container: cast-plan / inline-size;
+}
+@container cast-plan (width < 510px) {
+  .pt-roster {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 320px auto;
+  }
+  .pt-directory {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    max-height: 140px;
+    border-right: none;
+    border-bottom: var(--hair);
+  }
+  .pt-directory section + section {
+    margin: 0;
+    padding: 0;
+    border-top: 0;
+  }
+  .pt-presence {
+    padding-top: 4px;
+  }
+  .pt-welcome .pt-row {
+    flex-direction: column;
+  }
+}

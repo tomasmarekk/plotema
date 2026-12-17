@@ -45111,6 +45111,116 @@
       "ja": "冒頭のト書き",
       "ko": "첫 지문"
     },
+    "ptPeople": {
+      "en": "Cast & locations",
+      "cs": "Postavy a lokace",
+      "de": "Figuren und Orte",
+      "es": "Personajes y lugares",
+      "fr": "Personnages et lieux",
+      "pt-BR": "Personagens e locais",
+      "zh-CN": "角色和地点",
+      "ja": "登場人物と場所",
+      "ko": "인물과 장소"
+    },
+    "ptPeopleStart": {
+      "en": "Who appears in this story?",
+      "cs": "Kdo v příběhu vystupuje?",
+      "de": "Wer tritt in der Geschichte auf?",
+      "es": "¿Quién aparece en la historia?",
+      "fr": "Qui apparaît dans cette histoire ?",
+      "pt-BR": "Quem aparece nesta história?",
+      "zh-CN": "故事里有哪些角色？",
+      "ja": "この物語に登場するのは誰ですか？",
+      "ko": "이 이야기에 누가 등장하나요?"
+    },
+    "ptPeopleIntro": {
+      "en": "Add characters and locations now. You can link them to scenes before writing any dialogue.",
+      "cs": "Založte postavy a lokace. Ke scénám je můžete přiřadit ještě před napsáním dialogu.",
+      "de": "Lege Figuren und Orte an. Du kannst sie schon vor dem ersten Dialog mit Szenen verknüpfen.",
+      "es": "Añade personajes y lugares. Puedes vincularlos a escenas antes de escribir los diálogos.",
+      "fr": "Ajoutez des personnages et des lieux. Vous pouvez les associer aux scènes avant même d’écrire les dialogues.",
+      "pt-BR": "Adicione personagens e locais. Você pode vinculá-los às cenas antes de escrever os diálogos.",
+      "zh-CN": "先添加角色和地点。即使还没写对白，也可以将其关联到场景。",
+      "ja": "登場人物と場所を追加しましょう。台詞を書く前にシーンに関連付けられます。",
+      "ko": "인물과 장소를 추가하세요. 대사를 쓰기 전에도 장면에 연결할 수 있습니다."
+    },
+    "ptPrivateProfiles": {
+      "en": "Profiles stay in this draft when you switch templates. Scene links follow each outline. Neither is included in saved or exported templates.",
+      "cs": "Při změně šablony zůstanou profily v návrhu. Každá osnova má své vazby na scény. Do uložených ani exportovaných šablon se profily ani vazby nepřenesou.",
+      "de": "Profile bleiben beim Vorlagenwechsel im Entwurf. Jede Gliederung hat eigene Szenenverknüpfungen. Gespeicherte oder exportierte Vorlagen enthalten beides nicht.",
+      "es": "Los perfiles se conservan al cambiar de plantilla. Cada esquema tiene sus propios vínculos a escenas. Las plantillas guardadas o exportadas no incluyen estos datos.",
+      "fr": "Les fiches restent dans le brouillon quand vous changez de modèle. Les liens aux scènes sont propres à chaque plan. Les modèles enregistrés ou exportés excluent ces données.",
+      "pt-BR": "Os perfis ficam no rascunho ao trocar de modelo. Cada estrutura tem seus próprios vínculos de cenas. Os modelos salvos ou exportados não incluem esses dados.",
+      "zh-CN": "切换模板时会保留草稿中的资料。各大纲分别记录与场景的关联。保存或导出的模板不含这些资料和关联。",
+      "ja": "テンプレートを切り替えてもプロフィールは下書きに残ります。シーンの関連付けはアウトラインごとに保持されます。どちらもテンプレートの保存や書き出しには含まれません。",
+      "ko": "템플릿을 바꿔도 프로필은 초안에 남습니다. 장면 연결은 개요별로 유지됩니다. 저장하거나 내보낸 템플릿에는 둘 다 포함되지 않습니다."
+    },
+    "ptPeopleDiscard": {
+      "en": "Discard the profiles, scene links and first scene in this draft?",
+      "cs": "Zahodit profily, vazby na scény i první scénu tohoto návrhu?",
+      "de": "Profile, Szenenverknüpfungen und erste Szene dieses Entwurfs verwerfen?",
+      "es": "¿Descartar los perfiles, los vínculos a escenas y la primera escena del borrador?",
+      "fr": "Abandonner les fiches, les liens aux scènes et la première scène de ce brouillon ?",
+      "pt-BR": "Descartar os perfis, os vínculos com cenas e a primeira cena do rascunho?",
+      "zh-CN": "放弃草稿中的资料、场景关联和首场戏吗？",
+      "ja": "下書きのプロフィール、シーンの関連付け、最初のシーンを破棄しますか？",
+      "ko": "이 초안의 프로필, 장면 연결, 첫 장면을 버릴까요?"
+    },
+    "ptPeopleDelete": {
+      "en": "Remove this profile and its scene links from every outline in this draft?",
+      "cs": "Odebrat profil i všechny jeho vazby na scény ze všech osnov v tomto návrhu?",
+      "de": "Dieses Profil samt Szenenverknüpfungen aus allen Gliederungen des Entwurfs entfernen?",
+      "es": "¿Eliminar el perfil y sus vínculos a escenas de todos los esquemas del borrador?",
+      "fr": "Supprimer cette fiche et ses liens aux scènes de tous les plans du brouillon ?",
+      "pt-BR": "Remover este perfil e seus vínculos com cenas de todas as estruturas do rascunho?",
+      "zh-CN": "从草稿的所有大纲中移除此资料及其场景关联吗？",
+      "ja": "この下書きのすべてのアウトラインから、このプロフィールとシーンの関連付けを削除しますか？",
+      "ko": "초안의 모든 개요에서 이 프로필과 장면 연결을 삭제할까요?"
+    },
+    "ptPlaceChange": {
+      "en": "Replace assigned locations?",
+      "cs": "Nahradit přiřazené lokace?",
+      "de": "Zugewiesene Orte ersetzen?",
+      "es": "¿Reemplazar los lugares asignados?",
+      "fr": "Remplacer les lieux attribués ?",
+      "pt-BR": "Substituir os locais atribuídos?",
+      "zh-CN": "替换已分配的地点吗？",
+      "ja": "割り当てた場所を置き換えますか？",
+      "ko": "지정된 장소를 바꿀까요?"
+    },
+    "ptPlaceEdit": {
+      "en": "Edit location",
+      "cs": "Upravit lokaci",
+      "de": "Ort bearbeiten",
+      "es": "Editar lugar",
+      "fr": "Modifier le lieu",
+      "pt-BR": "Editar local",
+      "zh-CN": "编辑地点",
+      "ja": "場所を編集",
+      "ko": "장소 편집"
+    },
+    "ptAppear": {
+      "en": "Appears in",
+      "cs": "Vystupuje ve scénách",
+      "de": "Auftritte",
+      "es": "Aparece en",
+      "fr": "Apparaît dans",
+      "pt-BR": "Aparece em",
+      "zh-CN": "出场场景",
+      "ja": "登場シーン",
+      "ko": "등장 장면"
+    },
+    "ptSetIn": {
+      "en": "Scenes at this location",
+      "cs": "Scény v této lokaci",
+      "de": "Szenen an diesem Ort",
+      "es": "Escenas en este lugar",
+      "fr": "Scènes dans ce lieu",
+      "pt-BR": "Cenas neste local",
+      "zh-CN": "此地点的场景",
+      "ja": "この場所のシーン",
+      "ko": "이 장소의 장면"
+    },
     "ptDraft": {
       "en": "Discard the opening scene you wrote for this project?",
       "cs": "Zahodit rozepsanou úvodní scénu tohoto projektu?",

@@ -5,9 +5,11 @@ import { desktop } from "./api"
 import { dualShortcut } from "./DualRow"
 import { useT, type Key } from "./i18n"
 import { accelerator, keys, mac } from "./shortcuts"
+import { destinations } from "./WritingKeySettings"
+import { paragraphKinds, identifyKeys, type WritingKeys } from "./writingKeys"
 import "./shortcut-guide.css"
 
-type Row = [Key, string]
+type Row = [Key, string, Key?]
 type Group = [Key, LucideIcon, Row[]]
 
 const groups: Group[] = [
@@ -96,18 +98,29 @@ function tokens(value: string) {
     .filter(Boolean)
 }
 
-export function ShortcutGuide({ close }: { close: () => void }) {
+export function ShortcutGuide({ close, writingKeys }: { close: () => void; writingKeys: WritingKeys }) {
   const t = useT()
   const [query, search] = useState("")
   const scroll = useRef<HTMLDivElement>(null)
   const terms = tokens(query)
+  function describe([label, , kind]: Row) {
+    return kind ? t(kind) + " → " + t(label) : t(label)
+  }
+  function rowsFor(rows: Row[]) {
+    if (identifyKeys(writingKeys) === "plotema") return rows
+    return rows.flatMap<Row>((row) => {
+      const stroke = row[0] === "enterHint" ? "enter" : row[0] === "tabHint" ? "tab" : undefined
+      if (!stroke) return [row]
+      return paragraphKinds.map((kind): Row => [destinations[writingKeys[kind][stroke]], row[1], kind])
+    })
+  }
   const results = groups
     .map(([heading, Icon, items]) => ({
       heading,
       Icon,
-      rows: items.filter(([label, value]) => {
-        const words = plain(t(heading) + " " + t(label))
-        const buttons = tokens(value)
+      rows: rowsFor(items).filter((row) => {
+        const words = plain(t(heading) + " " + describe(row))
+        const buttons = tokens(row[1])
         return terms.every(
           (term) =>
             buttons.includes(term) || ((terms.length === 1 || term.length > 1) && words.includes(term)),
@@ -156,11 +169,11 @@ export function ShortcutGuide({ close }: { close: () => void }) {
                   {t(heading)}
                 </h3>
                 <dl>
-                  {rows.map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{t(label)}</dt>
+                  {rows.map((row) => (
+                    <div key={row.join("/")}>
+                      <dt>{describe(row)}</dt>
                       <dd>
-                        <Kbd>{value}</Kbd>
+                        <Kbd>{row[1]}</Kbd>
                       </dd>
                     </div>
                   ))}

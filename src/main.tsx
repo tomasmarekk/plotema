@@ -4,6 +4,7 @@ import { Button, Link, Spinner, Input, Label, TextField, I18nProvider } from "@h
 import { bindSession, desktop, login, logout, session, type Session, type Failure } from "./api"
 import { Language, Messages, failure, languages, useLanguage, useT } from "./i18n"
 import { preferences, type Preferences } from "./dialogs"
+import { readWritingKeys } from "./writingKeys"
 import { BackupAccess, BackupButton } from "./BackupAccess"
 import { Library } from "./Library"
 import { Workspace } from "./Workspace"
@@ -192,6 +193,8 @@ function App() {
       if (!["all", "headings", "manual"].includes(saved.writing)) saved.writing = preferences.writing
       if (!["scene", "group", "all"].includes(saved.scriptView)) saved.scriptView = preferences.scriptView
       if (!["off", "upper", "middle"].includes(saved.typewriter)) saved.typewriter = preferences.typewriter
+      saved.writingKeys = readWritingKeys(saved.writingKeys)
+      saved.keyHints = saved.keyHints === true
       saved.resume = saved.resume === true
       return saved
     } catch {

@@ -23,6 +23,9 @@ import { readingOrder, relevantLine, type ReadingControls } from "./collectionMo
 import { flowScope, type ScriptView } from "./scriptFlowModel"
 import { useTypewriter } from "./useTypewriter"
 import type { Preferences } from "./dialogs"
+import { NextSpeaker, type PendingCue } from "./NextSpeaker"
+import { nextParagraph, paragraphKinds, type ParagraphEdit, type WritingKeys } from "./writingKeys"
+import { KeyHints } from "./WritingKeySettings"
 import { WorldReferences } from "./WorldLinks"
 import { setSceneFloor, setSceneLocation } from "./floorModel"
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
@@ -97,7 +100,7 @@ import {
 } from "./model"
 import "./script-path.css"
 
-const kinds: Kind[] = ["action", "dialogue", "parenthetical", "transition"]
+const kinds = paragraphKinds
 const symbols = {
   action: AlignLeft,
   dialogue: MessageSquare,
@@ -146,6 +149,14 @@ export type ScriptProps = {
   character: (c?: Character, blockId?: string, attach?: boolean, initialName?: string) => void
   go: (id: string, block?: string) => void
 }
+function focusLine(id: string, offset?: number) {
+  const input = document.getElementById("b-" + id)
+  if (!(input instanceof HTMLTextAreaElement) || !input.closest(".manuscript")) return
+  input.focus()
+  const pos = offset ?? input.value.length
+  input.setSelectionRange(pos, pos)
+}
+
 function useScenePath(project: Project, scene: Scene) {
   const { outline } = project
   return useMemo(() => (outline ? pathToScene(outline, scene.id) : []), [outline, scene.id])
@@ -178,6 +189,9 @@ export function Script({
   passageFocus,
   writing,
   typewriter,
+  writingKeys,
+  keyHints,
+  configureKeys,
   collections,
   path: route,
   beginPath,
@@ -192,6 +206,9 @@ export function Script({
   passageFocus: PassageFocus
   writing: string
   typewriter: Preferences["typewriter"]
+  writingKeys: WritingKeys
+  keyHints: boolean
+  configureKeys: () => void
   collections: ReadingControls
   path?: PathControls
   beginPath: () => void
@@ -266,20 +283,29 @@ export function Script({
     picker?.sceneId === scene.id
       ? blocks.findIndex((b) => b.id === picker.blockId && b.kind === "dialogue")
       : -1
+  const [nextCue, askSpeaker] = useState<PendingCue>()
+  // A save acknowledgement keeps block identities. A replacement scene,
+  // undo or external edit must not let an old cue replace the new text.
+  useLayoutEffect(() => {
+    if (nextCue && (nextCue.source.id !== scene.id || nextCue.source.blocks !== blocks)) askSpeaker(undefined)
+  }, [scene.id, blocks, nextCue])
   const [cut, split] = useState("")
   const path = useScenePath(project, scene)
   const sceneNumber = t("scene") + " " + sceneLabel(scene, index)
   const current = blocks.find((b) => b.id === active) ?? blocks[0]
   const kind = current?.kind ?? "action",
     Symbol = symbols[kind]
-  const focus = (id: string, offset?: number) =>
-    requestAnimationFrame(() => {
-      const input = document.getElementById("b-" + id) as HTMLTextAreaElement | null
-      if (!input?.closest(".manuscript")) return
-      input.focus()
-      const pos = offset ?? input.value.length
-      input.setSelectionRange(pos, pos)
-    })
+  const focus = (id: string, offset?: number) => requestAnimationFrame(() => focusLine(id, offset))
+  // A fast typist can send the next character before the next animation
+  // frame. Move to inserted lines in the commit that mounts their textarea.
+  const pendingCaret = useRef<{ id: string; offset: number } | null>(null)
+  useLayoutEffect(() => {
+    const target = pendingCaret.current
+    pendingCaret.current = null
+    // The speaker popover may still keep the editor inert until React
+    // finishes unmounting it. Focus after cleanup but before another key.
+    if (target) queueMicrotask(() => focusLine(target.id, target.offset))
+  }, [active, blocks, nextCue])
   const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus, cuts })
   const dual = useDualDialogue(blocks, set, focus, patch)
   const formatting = useScriptEmphasis(current, patch, scene.id)
@@ -291,7 +317,7 @@ export function Script({
     update,
     active: current,
     complete: formatting.complete,
-    disabled: !!(passage.range || picker || cut || unplace),
+    disabled: !!(passage.range || picker || nextCue || cut || unplace),
   })
   const currentIndex = blocks.indexOf(current)
   const pairing = pairChange(dual.layout, currentIndex)
@@ -351,9 +377,18 @@ export function Script({
       if (from.emphasis) b.emphasis = clip(from.emphasis, from.text.length - right.length, from.text.length)
     }
     next.splice(at + 1, 0, b)
-    update({ blocks: next })
-    set(b.id)
-    focus(b.id, 0)
+    writeParagraph({ blocks: next, active: b, offset: 0 })
+  }
+  function writeParagraph(edit: ParagraphEdit, created?: Character) {
+    if (created) {
+      change({
+        ...project,
+        characters: [...project.characters, created],
+        scenes: project.scenes.map((s) => (s === scene ? { ...s, blocks: edit.blocks } : s)),
+      })
+    } else if (edit.blocks !== blocks) update({ blocks: edit.blocks })
+    pendingCaret.current = { id: edit.active.id, offset: edit.offset }
+    set(edit.active.id)
   }
   function remove(i: number, confirmed = false) {
     if (!blocks[i]) return
@@ -435,6 +470,25 @@ export function Script({
     if (formatting.shortcut(e) || passage.keys(e, i) || dual.shortcut(e, i)) return
     if (continuous && edge(e, i)) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
+    if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const stroke = e.key === "Tab" ? "tab" : "enter"
+      const action = writingKeys[b.kind][stroke]
+      if (action === "cycle") {
+        e.preventDefault()
+        changeKind(b, kinds[(kinds.indexOf(b.kind) + 1) % kinds.length])
+        return
+      }
+      const plan = nextParagraph(scene, i, cast, action, stroke, start, end)
+      if (plan) {
+        e.preventDefault()
+        // The picker mounts before this event reaches the document. Don't
+        // let its focus scope process the same Tab a second time.
+        e.stopPropagation()
+        if (action === "speaker") askSpeaker({ source: scene, plan, anchor: e.currentTarget, offset: start })
+        else writeParagraph(plan)
+        return
+      }
+    }
     if (
       b.kind === "dialogue" &&
       !e.shiftKey &&
@@ -463,9 +517,6 @@ export function Script({
             ? "dialogue"
             : "action"
       insert(i, next, b.text.slice(0, start), b.text.slice(end))
-    } else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-      e.preventDefault()
-      changeKind(b, kinds[(kinds.indexOf(b.kind) + 1) % kinds.length])
     } else if (e.key === "Backspace" && !b.text && blocks.length > 1) {
       e.preventDefault()
       remove(i)
@@ -791,6 +842,22 @@ export function Script({
         <Branches
           {...{ lineHistory, scene, project, change, choice, go, update, character, showBeats, marks }}
         />
+        {nextCue && nextCue.source.id === scene.id && nextCue.source.blocks === blocks && (
+          <NextSpeaker
+            project={project}
+            pending={nextCue}
+            cast={cast}
+            cancel={() => {
+              askSpeaker(undefined)
+              pendingCaret.current = { id: nextCue.anchor.id.slice(2), offset: nextCue.offset }
+            }}
+            commit={(speaker, created) => {
+              askSpeaker(undefined)
+              const { plan } = nextCue
+              writeParagraph({ ...plan, blocks: recastLine(plan.blocks, plan.active.id, speaker) }, created)
+            }}
+          />
+        )}
         {picker && cueIndex >= 0 && (
           <SpeakerPicker
             key={picker.blockId}
@@ -1031,6 +1098,9 @@ export function Script({
           )
         }}
       </ScriptFlow>
+      {keyHints && current && !passage.range && (
+        <KeyHints keys={writingKeys} kind={current.kind} open={configureKeys} />
+      )}
     </section>
   )
 }

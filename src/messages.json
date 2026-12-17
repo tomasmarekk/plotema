@@ -11,6 +11,94 @@
     "ko": "한국어"
   },
   "ui": {
+    "wkTitle": {
+      "en": "Writing keys",
+      "cs": "Klávesy pro psaní",
+      "de": "Schreibtasten",
+      "es": "Teclas de escritura",
+      "fr": "Touches de rédaction",
+      "pt-BR": "Teclas de escrita",
+      "zh-CN": "写作按键",
+      "ja": "執筆用キー",
+      "ko": "집필 키 설정"
+    },
+    "wkReply": {
+      "en": "Suggest speaker",
+      "cs": "Navrhnout mluvčího",
+      "de": "Sprecher vorschlagen",
+      "es": "Sugerir hablante",
+      "fr": "Suggérer un rôle",
+      "pt-BR": "Sugerir personagem",
+      "zh-CN": "建议说话人",
+      "ja": "話者を提案",
+      "ko": "화자 제안"
+    },
+    "wkDirection": {
+      "en": "Insert direction",
+      "cs": "Vložit poznámku k replice",
+      "de": "Anweisung einfügen",
+      "es": "Insertar acotación",
+      "fr": "Insérer une didascalie",
+      "pt-BR": "Inserir rubrica",
+      "zh-CN": "插入表演提示",
+      "ja": "ト書きを挿入",
+      "ko": "지문 삽입"
+    },
+    "wkCycle": {
+      "en": "Cycle types",
+      "cs": "Střídat typy",
+      "de": "Typ wechseln",
+      "es": "Cambiar de tipo",
+      "fr": "Changer de type",
+      "pt-BR": "Alternar tipos",
+      "zh-CN": "切换段落类型",
+      "ja": "種類を切り替え",
+      "ko": "유형 전환"
+    },
+    "wkFocus": {
+      "en": "Move focus",
+      "cs": "Přesunout fokus",
+      "de": "Fokus verschieben",
+      "es": "Mover el foco",
+      "fr": "Déplacer le focus",
+      "pt-BR": "Mover foco",
+      "zh-CN": "移动焦点",
+      "ja": "フォーカスを移動",
+      "ko": "포커스 이동"
+    },
+    "wkHint": {
+      "en": "Choose what happens at the end of each paragraph. Tab can turn a blank action into dialogue. These settings apply to all projects on this device.",
+      "cs": "Vyber, co se stane na konci každého odstavce. Tab může z prázdné akce vytvořit repliku. Nastavení platí pro všechny projekty na tomto zařízení.",
+      "de": "Lege fest, was am Absatzende passiert. Tab kann eine leere Aktion in Dialog umwandeln. Gilt für alle Projekte auf diesem Gerät.",
+      "es": "Elige qué ocurre al final de cada párrafo. Tab puede convertir una acción vacía en diálogo. Se aplica a todos los proyectos del dispositivo.",
+      "fr": "Définissez le comportement en fin de paragraphe. Tab peut convertir une action vide en dialogue. Ce réglage concerne tous les projets de cet appareil.",
+      "pt-BR": "Escolha o que acontece no fim de cada parágrafo. Tab pode transformar uma ação vazia em diálogo. Vale para todos os projetos neste dispositivo.",
+      "zh-CN": "选择在各类段落末尾按键时的操作。Tab 可将空白动作段落转为对白。设置适用于此设备上的所有项目。",
+      "ja": "段落の末尾でキーを押したときの動作を選べます。Tab で空のアクションをセリフに変更できます。この端末上の全プロジェクトに適用されます。",
+      "ko": "문단 끝에서 키를 누를 때의 동작을 선택하세요. Tab으로 빈 행동 문단을 대사로 바꿀 수 있습니다. 이 기기의 모든 프로젝트에 적용됩니다."
+    },
+    "wkDirectionHint": {
+      "en": "A direction keeps the same speaker. Assign it to Tab to insert one in the middle of a speech.",
+      "cs": "Poznámka zachová mluvčího. Přiřaď ji ke klávese Tab a vložíš ji i doprostřed repliky.",
+      "de": "Eine Anweisung behält den Sprecher bei. Mit Tab lässt sie sich auch mitten im Dialog einfügen.",
+      "es": "La acotación conserva al hablante. Asígnala a Tab para insertarla en medio de una intervención.",
+      "fr": "La didascalie conserve le même rôle. Associez-la à Tab pour l’insérer au milieu d’une réplique.",
+      "pt-BR": "A rubrica mantém o personagem. Atribua a função a Tab para inseri-la no meio de uma fala.",
+      "zh-CN": "插入表演提示会保留当前说话人。将其分配给 Tab 即可在对白中间插入提示。",
+      "ja": "ト書きを入れても話者は変わりません。Tab に割り当てるとセリフの途中にも挿入できます。",
+      "ko": "지문을 삽입해도 화자는 바뀌지 않습니다. Tab에 지정하면 대사 중간에도 지문을 넣을 수 있습니다."
+    },
+    "wkShow": {
+      "en": "Show key hints below the script",
+      "cs": "Zobrazit nápovědu ke klávesám pod scénářem",
+      "de": "Tastenhinweise unter dem Skript anzeigen",
+      "es": "Mostrar las teclas debajo del guion",
+      "fr": "Afficher les touches sous le scénario",
+      "pt-BR": "Mostrar dicas de teclas abaixo do roteiro",
+      "zh-CN": "在剧本下方显示按键提示",
+      "ja": "脚本の下にキーのヒントを表示",
+      "ko": "대본 아래에 키 힌트 표시"
+    },
     "rqTasks": {
       "en": "Assignments",
       "cs": "Úkoly",

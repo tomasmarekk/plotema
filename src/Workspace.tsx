@@ -12,6 +12,7 @@ import { useAlternateCounts } from "./useAlternateCounts"
 import { closeReference, emptyReferences, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import {
   HardDrive,
+  Keyboard as KeyboardIcon,
   LogOut,
   ChartNoAxesColumn,
   Target as TargetIcon,
@@ -133,6 +134,7 @@ import {
 import { Icon, Popup, Menu, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
 import { CharacterDialog, ExportDialog, NameDialog, ScriptSettings, Settings } from "./dialogs"
+import { WritingKeySettings } from "./WritingKeySettings"
 import { Library, NewProject, WritingInbox } from "./Library"
 import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
@@ -223,6 +225,7 @@ type Dialog =
   | { kind: "assignments"; ids: string[] }
   | "wgtTitle"
   | "swLayout"
+  | "wkTitle"
   | { kind: "collections"; seed?: CollectionSeed }
   | "projectAccess"
   | "leaveReviews"
@@ -819,6 +822,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         afterSave({ kind: "responses" })
         break
       case "liTitle":
+      case "wkTitle":
       case "swLayout":
         setDialog(key)
         break
@@ -1657,6 +1661,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         item("navPalette", <LayoutGrid />),
         item("vsEdit", <SlidersHorizontal />),
         item("swLayout", <BookOpen />),
+        item("wkTitle", <KeyboardIcon />),
         item("clTitle", <LibraryBig />),
         item("refToggle", <Columns2 />),
         item("refAlongside", <Columns2 />, !here),
@@ -1992,6 +1997,9 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                           }}
                           setView={(scriptView) => settings.set({ ...settings.prefs, scriptView })}
                           writing={settings.prefs.writing}
+                          writingKeys={settings.prefs.writingKeys}
+                          keyHints={settings.prefs.keyHints}
+                          configureKeys={() => setDialog("wkTitle")}
                           typewriter={settings.prefs.typewriter}
                           {...scriptProps}
                           cuts={{ named: !!managed, save: saveCut, open: showCuts }}
@@ -2902,6 +2910,14 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
           />
         </Suspense>
       )}
+      {dialog === "wkTitle" && (
+        <WritingKeySettings
+          writingKeys={settings.prefs.writingKeys}
+          keyHints={settings.prefs.keyHints}
+          save={(values) => settings.set({ ...settings.prefs, ...values })}
+          close={close}
+        />
+      )}
       {dialog === "swLayout" && (
         <Popup title={t("swLayout")} close={close}>
           <ScriptSettings {...settings} detail />
@@ -3150,7 +3166,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         </Suspense>
       )}
       {dialog === "checks" && <Checks project={project} {...checkActions} close={close} />}
-      {dialog === "shortcuts" && <ShortcutGuide close={close} />}
+      {dialog === "shortcuts" && <ShortcutGuide close={close} writingKeys={settings.prefs.writingKeys} />}
       {(dialog === "newScene" || (typeof dialog === "object" && dialog.kind === "addToStory")) &&
         (scenes.length >= sceneLimit ? (
           <Popup title={t("newScene")} close={close}>

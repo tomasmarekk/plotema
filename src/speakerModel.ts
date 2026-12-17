@@ -33,7 +33,7 @@ export function speakerAfter(scene: Scene, at: number, cast: Cast): string {
   return last
 }
 
-export type SpeakerGroup = "spkRecent" | "sceneCast" | "spkOther"
+export type SpeakerGroup = "spkRecent" | "sceneCast" | "spkOther" | "sgSuggestions"
 
 // Build the sorted roster once per open picker, never for every paragraph.
 export function speakerRoster(scene: Scene, at: number, cast: Cast) {

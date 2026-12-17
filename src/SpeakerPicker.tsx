@@ -6,18 +6,23 @@ import { useT } from "./i18n"
 import { matchSpeakers, speakerRoster, type SpeakerGroup } from "./speakerModel"
 import "./speaker-picker.css"
 
-interface Props {
+type Props = {
   scene: Scene
   index: number
   cast: ReadonlyMap<string, Character>
   anchor: HTMLElement
   cancel: () => void
   choose: (speaker: string) => void
-  paired: boolean
-  extend: (value?: string) => void
   create: (initialName: string) => void
-  profile: (person: Character) => void
-}
+} & (
+  | { pending: true; paired?: never; extend?: never; profile?: never }
+  | {
+      pending?: false
+      paired: boolean
+      extend: (value?: string) => void
+      profile: (person: Character) => void
+    }
+)
 
 const pageSize = 32
 const sections: SpeakerGroup[] = ["spkRecent", "sceneCast", "spkOther"]
@@ -33,6 +38,7 @@ export function SpeakerPicker({
   extend,
   create,
   profile,
+  pending,
 }: Props) {
   const t = useT()
   const triggerRef = useMemo(() => ({ current: anchor }), [anchor])
@@ -41,7 +47,7 @@ export function SpeakerPicker({
   const [query, search] = useState("")
   const [limit, more] = useState(pageSize)
   const [cursor, move] = useState(0)
-  const current = cast.get(scene.blocks[index].speaker)
+  const current = pending ? undefined : cast.get(scene.blocks[index].speaker)
   const extension = scene.blocks[index].cueExtension
   const placements = new Map([
     ["none", t("ceNone")],
@@ -55,7 +61,17 @@ export function SpeakerPicker({
   ])
   // Keep the notation of an imported cue, including multiple extensions.
   if (extension && !placements.has(extension)) placements.set(extension, extension)
-  const roster = useMemo(() => speakerRoster(scene, index, cast), [scene, index, cast])
+  const roster = useMemo(() => {
+    const rows = speakerRoster(scene, index, cast)
+    if (pending) {
+      const suggested = rows.findIndex((r) => r.person.id === scene.blocks[index].speaker)
+      if (suggested >= 0) {
+        const [row] = rows.splice(suggested, 1)
+        rows.unshift({ ...row, group: "sgSuggestions" })
+      }
+    }
+    return rows
+  }, [scene, index, cast, pending])
   const results = useMemo(() => matchSpeakers(roster, query), [roster, query])
   const rows = results.slice(0, limit)
   const name = query.trim()
@@ -78,7 +94,7 @@ export function SpeakerPicker({
       // The menu restores its own item focus at the end of a press.
       requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
     } else if (id === "+") create(name)
-    else if (id === "!" && current) profile(current)
+    else if (id === "!" && current && profile) profile(current)
     else if (cast.has(id)) choose(id)
   }
   function key(e: KeyboardEvent<HTMLInputElement>) {
@@ -173,7 +189,7 @@ export function SpeakerPicker({
             <Menu aria-label={t("speaker")} onAction={(id) => run(String(id))}>
               {name
                 ? rows.map(option)
-                : sections.map((section) => {
+                : (pending ? (["sgSuggestions", ...sections] as const) : sections).map((section) => {
                     const batch = rows.filter((r) => r.group === section)
                     return batch.length > 0 ? (
                       <Menu.Section key={section} aria-label={t(section)}>
@@ -209,7 +225,7 @@ export function SpeakerPicker({
               )}
             </Menu>
           </div>
-          {(current || extension) && (
+          {!pending && (current || extension) && (
             <div className="speaker-delivery">
               <Select
                 fullWidth

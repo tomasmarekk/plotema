@@ -1,5 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react"
 import { keys } from "./shortcuts"
+import { keyProfiles, type WritingKeys } from "./writingKeys"
+import { WritingKeyButton } from "./WritingKeySettings"
 import { anchoredNames } from "./beatAnchors"
 import "./writing-options.css"
 import {
@@ -520,6 +522,8 @@ export const preferences = {
   size: "medium",
   font: "mono",
   writing: "all",
+  writingKeys: keyProfiles.plotema as WritingKeys,
+  keyHints: false,
   scriptView: "scene" as "scene" | "group" | "all",
   typewriter: "off" as "off" | "upper" | "middle",
   resume: false,
@@ -553,6 +557,7 @@ export function ScriptSettings({
         />
         {detail && <small>{t("swTypeHint")}</small>}
       </div>
+      <WritingKeyButton writingKeys={prefs.writingKeys} keyHints={prefs.keyHints} save={(values) => set({ ...prefs, ...values })} />
       <div className="writing-resume">
         <SelectionMark
           caption

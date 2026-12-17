@@ -338,6 +338,47 @@ fn write_character(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn write_relationship(window: &WebviewWindow) {
+    click(window, ".library-item button.project-row");
+    click(window, ".pg-head .pg-cast");
+    wait(
+        window,
+        "Boolean(document.querySelector('.sk-details input'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const tab = [...document.querySelectorAll('.sk-tabs [role=tab]')]
+            .find(el => el.textContent.trim() === 'Relationships')
+        if (!tab) return false
+        tab.click()
+        return true
+    })()"#
+    ));
+    click(window, ".sr-add button");
+    wait(
+        window,
+        "Boolean(document.querySelector('.re-fields input'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const field = document.querySelector('.re-fields input')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field, 'An uneasy truce')
+        field.dispatchEvent(new Event('input', {bubbles:true}))
+        return true
+    })()"#
+    ));
+    click(window, ".re-foot button:last-child");
+    wait(
+        window,
+        "document.querySelector('.sr-state')?.textContent.includes('An uneasy truce') === true",
+    );
+    click(window, ".sr-event .sr-scene");
+    wait(window, "!document.querySelector('.sk-catalog')");
+    window.close().unwrap();
+}
+
 fn write_arc(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".pg-head .pg-cast");
@@ -726,6 +767,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
         write_arc(&window);
         return;
     }
+    if stage == "relationship" {
+        write_relationship(&window);
+        return;
+    }
     if stage == "character" {
         write_character(&window);
         return;
@@ -878,6 +923,7 @@ fn child(stage: String) {
             | "choice"
             | "character"
             | "arc"
+            | "relationship"
             | "copy-script"
             | "scene-interrupt"
             | "scene-keep"
@@ -943,6 +989,7 @@ fn main() {
     check_workspace(true, &["choice"]);
     check_workspace(true, &["character"]);
     check_workspace(true, &["arc"]);
+    check_workspace(true, &["relationship"]);
     check_workspace(true, &["copy-script"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
@@ -967,10 +1014,12 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     | ["choice"]
                     | ["character"]
                     | ["arc"]
+                    | ["relationship"]
                     | ["copy-script"]
                     | ["scene-interrupt", ..]
             ),
             matches!(stages, ["choice"] | ["arc"]),
+            matches!(stages, ["relationship"]),
         )
     });
     for &stage in stages {
@@ -1107,7 +1156,10 @@ fn check_workspace(large: bool, stages: &[&str]) {
             println!("Passed copy-script, verified all 96 scenes and the archived original");
             continue;
         }
-        if matches!(stage, "paged" | "writing" | "choice" | "character" | "arc") {
+        if matches!(
+            stage,
+            "paged" | "writing" | "choice" | "character" | "arc" | "relationship"
+        ) {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let mut output = Vec::new();
             assert_eq!(db.export_paged("coast", Some(2), &mut output).unwrap(), 96);
@@ -1120,6 +1172,18 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 assert_eq!(people.len(), 1);
                 assert_eq!(people[0]["name"], "Elias Reed");
                 assert!(!people[0]["id"].as_str().unwrap().is_empty());
+            } else if stage == "relationship" {
+                let sheet = db
+                    .call(
+                        "scriptRelationships",
+                        json!({"id":"coast","revision":2,"characterId":"kit","peerId":"lee"}),
+                    )
+                    .unwrap();
+                let link = &sheet["relationships"][0];
+                assert_eq!(link["from"], "lee");
+                assert_eq!(link["turns"][0]["label"], "An uneasy truce");
+                assert_eq!(link["turns"][0]["sceneId"], "s0");
+                assert_eq!(sheet["scenes"][0]["position"], 0);
             } else if stage == "arc" {
                 let sheet = db
                     .call(
@@ -1256,7 +1320,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
 
 // Exercise the shared scene format in the actual WebView. The default
 // welcome project above also covers first launch and inline storage.
-fn seed_script(dir: &Path, paged: bool, with_turn: bool) -> Value {
+fn seed_script(dir: &Path, paged: bool, with_turn: bool, with_relationship: bool) -> Value {
     let scenes: Vec<_> = (0..96)
         .map(|i| {
             let blocks: Vec<_> = (0..24)
@@ -1279,6 +1343,14 @@ fn seed_script(dir: &Path, paged: bool, with_turn: bool) -> Value {
         "id": "coast", "revision": 0, "updatedAt": 0,
         "title": "The coast", "characters": [], "scenes": scenes
     });
+    if with_relationship {
+        script["characters"] = json!([
+            {"id":"lee","name":"Lee","color":"#225588","description":""},
+            {"id":"kit","name":"Kit","color":"#aa5599","description":""}
+        ]);
+        script["relationships"] =
+            json!([{"id":"link","from":"lee","to":"kit","label":"Rivals","description":""}]);
+    }
     if with_turn {
         script["characters"] =
             json!([{"id":"lee","name":"Lee","description":"","color":"#225588"}]);

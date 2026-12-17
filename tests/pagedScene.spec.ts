@@ -1520,6 +1520,227 @@ test.describe("paged cast", () => {
     await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("Daniel")
     return panel
   }
+  test.describe("shared scenes", () => {
+    const [header, quay, deck] = script.split("\n").map((line) => JSON.parse(line))
+    quay.blocks[1].meta.listener = "mara"
+    deck.castIds = ["dan", "mara"]
+    test.use({ pagedScript: [header, quay, deck].map((item) => JSON.stringify(item)).join("\n") })
+
+    test("find a listener and visit a silent appearance before defining a relationship", async ({
+      page,
+      signIn,
+    }) => {
+      await signIn(page, "admin")
+      const panel = await profile(page)
+      await tab(page, "Relationships").click()
+      const shared = panel.getByRole("listbox", { name: "Shared scenes" })
+      await expect(shared.getByRole("option")).toHaveCount(2)
+      await expect(shared.getByRole("option").first()).toContainText("A borrowed signal")
+      await shared.getByRole("option", { name: /On deck/ }).click()
+      await expect(page.locator(".read-chapter")).toContainText("On deck")
+      const data = await api(page, "scriptRelationships", { id: "salt", revision: 1, characterId: "mara" })
+      expect(data.peers).toEqual([{ id: "dan", shared: 2, links: 0 }])
+      expect(data.relationships).toEqual([])
+    })
+  })
+
+  test("place relationship changes from either profile and preserve unsaved cast notes", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const panel = await profile(page)
+    const dialog = (name: string) => page.getByRole("dialog", { name, exact: true })
+    await panel.getByLabel("Story role").fill("Harbour master")
+    await tab(page, "Relationships").click()
+    await button(panel, "New relationship").click()
+    const link = dialog("New relationship")
+    await button(link, "Reverse direction").click()
+    await link.getByLabel("Relationship", { exact: true }).fill("Protects")
+    await link.getByLabel("Description").fill("A promise to his father.")
+    await link.getByRole("radio", { name: "Warm" }).click()
+    await button(link, "Save").click()
+    await expect(panel.getByText("Revision 2", { exact: true })).toBeVisible()
+    await expect(panel.locator(".sr-person").first()).toHaveText(/Mara/)
+    await button(panel, "Add turning point").click()
+    const turn = dialog("Add turning point")
+    await turn.getByLabel("Turning point", { exact: true }).fill("Suspects a lie")
+    await turn.getByRole("radio", { name: "Tense" }).click()
+    await button(turn, "Save").click()
+    await expect(panel.locator(".sr-state")).toContainText("Suspects a lie")
+    await button(panel, "Add turning point").click()
+    await button(turn, "Unplaced").click()
+    const picker = dialog("Turning point placement")
+    await expect(picker.getByRole("option", { name: /A borrowed signal/ })).toBeDisabled()
+    await picker.getByLabel("Find a scene, heading or number").fill("deck")
+    await picker.getByRole("option", { name: /On deck/ }).click()
+    await turn.getByLabel("Turning point", { exact: true }).fill("Reconciles")
+    await button(turn, "Save").click()
+    await expect(panel.getByText("Revision 4", { exact: true })).toBeVisible()
+    await expect(panel.locator(".sr-state")).toContainText("Suspects a lie")
+    const data = await api(page, "scriptRelationships", {
+      id: "salt",
+      revision: 4,
+      characterId: "mara",
+      peerId: "dan",
+    })
+    expect(data.relationships).toMatchObject([
+      {
+        from: "mara",
+        to: "dan",
+        tone: "warm",
+        turns: [
+          { sceneId: "quay", label: "Suspects a lie", tone: "tense" },
+          { sceneId: "deck", label: "Reconciles" },
+        ],
+      },
+    ])
+    await tab(page, "Profile").click()
+    await expect(panel.getByLabel("Story role")).toHaveValue("Harbour master")
+    await button(panel, "Save").click()
+    await expect(panel.getByText("Revision 5", { exact: true })).toBeVisible()
+    await tab(page, "Relationships").click()
+    await panel.getByRole("button", { name: /On deck/ }).click()
+    await expect(page.locator(".read-chapter")).toContainText("On deck")
+    await button(page, "Characters").click()
+    await tab(page, "Relationships").click()
+    await expect(panel.locator(".sr-state")).toContainText("Reconciles")
+    for (const width of [768, 390, 320]) {
+      await page.setViewportSize({ width, height: 690 })
+      await expect
+        .poll(() => panel.locator(".sk-details").evaluate((el) => el.scrollWidth - el.clientWidth))
+        .toBe(0)
+    }
+    await button(panel, "Edit turning point · Reconciles").click()
+    const edit = dialog("Edit turning point")
+    await button(edit, "Clear · Scene").click()
+    await button(edit, "Save").click()
+    await expect(panel.locator(".sr-timeline")).toContainText("Unplaced")
+    await expect(panel.locator(".sr-state")).toContainText("Suspects a lie")
+    await button(panel, "Edit turning point · Reconciles").click()
+    await button(edit, "Delete turning point").click()
+    await button(dialog("Delete turning point"), "Delete").click()
+    await expect(panel.locator(".sr-timeline")).not.toContainText("Reconciles")
+    await button(panel, "Edit relationship").click()
+    await button(dialog("Edit relationship"), "Delete relationship").click()
+    await button(dialog("Delete relationship"), "Delete").click()
+    await expect(panel.getByText("Revision 8", { exact: true })).toBeVisible()
+    expect(
+      (await api(page, "scriptRelationships", { id: "salt", revision: 8, characterId: "dan" })).relationships,
+    ).toEqual([])
+    expect((await read(page, 8)).scene.blocks[1].meta.translations.de.status).toBe("final")
+  })
+
+  test("keep a relationship draft through a failed save and a competing revision", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const panel = await profile(page)
+    await tab(page, "Relationships").click()
+    await button(panel, "New relationship").click()
+    const edit = page.getByRole("dialog", { name: "New relationship", exact: true })
+    await edit.getByLabel("Relationship", { exact: true }).fill("Protects")
+    const description = edit.getByLabel("Description")
+    await description.fill("An unsigned agreement.")
+    expect(
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
+    ).toBe(false)
+    await page.keyboard.press("Escape")
+    await button(page.getByRole("dialog", { name: "Unsaved changes" }), "Cancel").click()
+    let release!: () => void
+    const pending = new Promise<void>((done) => {
+      release = done
+    })
+    let held = false
+    await page.route("**/api/call", async (route) => {
+      if (held || route.request().postDataJSON()?.action !== "saveScriptRelationship") return route.continue()
+      held = true
+      await pending
+      await route.abort("failed")
+    })
+    try {
+      await button(edit, "Save").click()
+      await expect.poll(() => held).toBe(true)
+      await page.keyboard.press("Escape")
+      await expect(edit).toBeVisible()
+      await expect(button(edit, "Saving…")).toBeDisabled()
+    } finally {
+      release()
+    }
+    await expect(edit.getByRole("alert")).toBeVisible()
+    await expect(description).toHaveValue("An unsigned agreement.")
+    await api(page, "saveParagraph", {
+      ...location,
+      revision: 1,
+      lineId: "start",
+      text: "The ship leaves the port.",
+    })
+    await button(edit, "Save").click()
+    await expect(button(edit, "Save")).toBeDisabled()
+    const download = page.waitForEvent("download")
+    await button(edit, "Export").click()
+    const raw = await readFile(await (await download).path(), "utf8")
+    expect(JSON.parse(raw).fields).toEqual({ label: "Protects", description: "An unsigned agreement." })
+    expect(raw).not.toContain("Captain, Reed")
+    expect(
+      (await api(page, "scriptRelationships", { id: "salt", revision: 2, characterId: "dan" })).relationships,
+    ).toEqual([])
+    expect((await read(page, 2)).scene.blocks[0].text).toBe("The ship leaves the port.")
+  })
+
+  test("recover a local relationship edit after access is withdrawn while choosing a scene", async ({
+    page,
+    browser,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const pair = { id: "salt", characterId: "dan", peerId: "mara" }
+    const { relationshipId } = await api(page, "saveScriptRelationship", {
+      ...pair,
+      revision: 1,
+      change: { kind: "relationship", reverse: false, label: "Shipmates", description: "A secret pact." },
+    })
+    const { turnId } = await api(page, "saveScriptRelationship", {
+      ...pair,
+      revision: 2,
+      change: { kind: "turn", relationshipId, sceneId: "quay", label: "Trust", description: "Old notes" },
+    })
+    await grant(page, "editor")
+    const author = await browser.newPage()
+    try {
+      await signIn(author, "editor")
+      const panel = await profile(author)
+      await panel.getByLabel("Story role").fill("Officer")
+      await tab(author, "Relationships").click()
+      await button(panel, "Edit turning point · Trust").click()
+      const turn = author.getByRole("dialog", { name: "Edit turning point", exact: true })
+      await turn.getByLabel("Description").fill("He returns the keys.")
+      await turn.getByRole("button", { name: /A borrowed signal/ }).click()
+      await expect(author.getByRole("dialog", { name: "Turning point placement" })).toBeVisible()
+      await grant(page, "editor", false)
+      await author.bringToFront()
+      await author.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      const download = author.waitForEvent("download")
+      await button(author, "Download draft").click()
+      const draft = JSON.parse(await readFile(await (await download).path(), "utf8"))
+      expect(draft).toEqual({
+        character: { id: "salt", revision: 3, characterId: "dan", fields: { profile: { role: "Officer" } } },
+        relationship: {
+          id: "salt",
+          revision: 3,
+          edit: { kind: "turn", relationshipId, id: turnId },
+          fields: { description: "He returns the keys." },
+        },
+      })
+      await expect(panel).toHaveCount(0)
+      const stored = await api(page, "scriptRelationships", { ...pair, revision: 3 })
+      expect(stored.relationships[0].turns[0].description).toBe("Old notes")
+    } finally {
+      await author.close()
+    }
+  })
+
   test("write a character arc across scenes without losing the profile draft", async ({ page, signIn }) => {
     await signIn(page, "admin")
     const panel = await profile(page)

@@ -988,3 +988,110 @@ fn origin_requires_a_specific_fact_and_an_event_on_the_selected_paragraph() {
         }),
     );
 }
+
+#[test]
+fn perspectives_follow_both_sources_and_replay_other_people_once() {
+    let mut p = sample();
+    p["scenes"][2] = scene("exit", &["talk", "end"], &[("again", "exit")]);
+    p["facts"][0]["initial"] = json!(["c"]);
+    p["facts"][0]["events"].as_array_mut().unwrap().extend([
+        json!({"id":"lose","kind":"forget","characterId":"a","blockId":"talk"}),
+        json!({"id":"relay","kind":"tell","characterId":"c","recipientId":"a","blockId":"talk"}),
+        json!({"id":"repeat","kind":"tell","characterId":"c","recipientId":"a","blockId":"talk"}),
+        json!({"id":"reset","kind":"forget","characterId":"b","blockId":"end"}),
+    ]);
+    let mut db = Store::open(":memory:").unwrap();
+    let mut trace = |path: &[&str]| {
+        let result = db
+            .call(
+                "knowledgeAt",
+                json!({
+                    "project":p,"mode":"paths","path":path,"blockId":"talk",
+                    "perspectiveIds":["b","a"],"factId":"lock"
+                }),
+            )
+            .unwrap();
+        result["rows"][0].clone()
+    };
+    let direct = trace(&["direct"]);
+    assert_eq!(direct["events"][0]["passed"], false);
+    assert_eq!(direct["before"], json!([]));
+    assert_eq!(direct["after"], json!(["a"]));
+    assert_eq!(
+        direct["sources"],
+        json!([
+            {"characterId":"b"},
+            {"characterId":"a","after":{"eventId":"relay","step":1}}
+        ])
+    );
+    let first = trace(&["look", "out"]);
+    assert_eq!(first["before"], json!(["a"]));
+    assert_eq!(first["after"], json!(["a", "b"]));
+    assert!(first.get("origin").is_none());
+    assert_eq!(
+        first["sources"],
+        json!([
+            {"characterId":"b","after":{"eventId":"tell","step":2}},
+            {"characterId":"a","before":{"eventId":"learn","step":1},"after":{"eventId":"relay","step":2}}
+        ])
+    );
+    let second = trace(&["look", "out", "again"]);
+    assert_eq!(
+        second["sources"],
+        json!([
+            {"characterId":"b","before":{"eventId":"reset","step":2},"after":{"eventId":"tell","step":3}},
+            {"characterId":"a","before":{"eventId":"relay","step":2},"after":{"eventId":"relay","step":3}}
+        ])
+    );
+}
+
+#[test]
+fn single_perspective_skips_omitted_scenes_and_keeps_initial_knowledge() {
+    let mut p = sample();
+    p["scenes"][1]["productionNumber"] = json!("2");
+    p["scenes"][1]["omitted"] = json!(true);
+    p["facts"].as_array_mut().unwrap().push(json!({
+        "id":"other","title":"Other","notes":"","initial":["a","b"],"events":[]
+    }));
+    let result = Store::open(":memory:")
+        .unwrap()
+        .call(
+            "knowledgeAt",
+            json!({
+                "project":p,"mode":"outline","blockId":"talk","perspectiveIds":["a"]
+            }),
+        )
+        .unwrap();
+    assert_eq!(result["rows"][0]["before"], json!([]));
+    assert_eq!(result["rows"][0]["events"][0]["passed"], false);
+    assert_eq!(result["rows"][1]["after"], json!(["a"]));
+    for row in result["rows"].as_array().unwrap() {
+        assert_eq!(row["sources"], json!([{"characterId":"a"}]));
+    }
+}
+
+#[test]
+fn reject_invalid_or_ambiguous_perspectives() {
+    for ids in [
+        json!([]),
+        json!(["a", "a"]),
+        json!(["a", "b", "c"]),
+        json!(["b", "missing"]),
+    ] {
+        invalid(
+            "knowledgeAt",
+            json!({
+                "project":sample(),"mode":"outline","blockId":"talk","perspectiveIds":ids
+            }),
+        );
+    }
+    for (key, id) in [("eventId", "tell"), ("characterId", "b")] {
+        invalid(
+            "knowledgeAt",
+            json!({
+                "project":sample(),"mode":"outline","blockId":"talk","perspectiveIds":["a"],
+                "factId":"lock",key:id
+            }),
+        );
+    }
+}

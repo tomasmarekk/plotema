@@ -20,6 +20,7 @@ pub(crate) struct Request {
     fact_id: Option<String>,
     event_id: Option<String>,
     character_id: Option<String>,
+    perspective_ids: Option<Vec<String>>,
     #[serde(default)]
     path: Vec<String>,
     start: Option<String>,
@@ -41,18 +42,21 @@ impl<'a> Plan<'a> {
 
 // A character can have a different bit position in every fact. Track only
 // the last real transition for that person, including losing the fact.
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct Trace {
     subject: u128,
     last: Option<(usize, usize)>,
 }
 
 impl Trace {
-    fn apply(&mut self, action: &Action, mask: &mut u128, step: usize) -> bool {
+    fn apply(pair: &mut [Trace; 2], action: &Action, mask: &mut u128, step: usize) -> bool {
         let before = *mask;
         let passed = action.apply(mask);
-        if (before ^ *mask) & self.subject != 0 {
-            self.last = Some((action.index, step));
+        let changed = before ^ *mask;
+        for trace in pair {
+            if changed & trace.subject != 0 {
+                trace.last = Some((action.index, step));
+            }
         }
         passed
     }
@@ -79,19 +83,31 @@ pub(crate) fn at(request: Request) -> Result<Value> {
         .iter()
         .map(|f| Plan::new(f, &places, project, request.mode))
         .collect();
-    let mut traces = vec![Trace::default(); plans.len()];
-    let stop = if let Some(person) = request.character_id.as_deref() {
+    let mut traces = vec![[Trace::default(); 2]; plans.len()];
+    let perspectives = request.perspective_ids.as_deref();
+    if let Some(ids) = perspectives
+        && (!matches!(ids.len(), 1..=2)
+            || (ids.len() == 2 && ids[0] == ids[1])
+            || request.character_id.is_some()
+            || request.event_id.is_some())
+    {
+        return Err(Invalid("Select one or two distinct knowledge perspectives"));
+    }
+    let subjects = perspectives.or_else(|| request.character_id.as_ref().map(std::slice::from_ref));
+    let stop = if let Some(ids) = subjects {
         if request.event_id.is_some() {
             return Err(Invalid(
                 "Select a character or an event for knowledge tracing",
             ));
         }
-        if !project.characters.iter().any(|c| c.id == person) {
-            return Err(Invalid("Unknown character for knowledge tracing"));
-        }
-        for (plan, trace) in plans.iter().zip(&mut traces) {
-            if let Ok(bit) = plan.cast.binary_search(&person) {
-                trace.subject = 1u128 << bit;
+        for (index, id) in ids.iter().enumerate() {
+            if !project.characters.iter().any(|c| c.id == *id) {
+                return Err(Invalid("Unknown character for knowledge tracing"));
+            }
+            for (plan, pair) in plans.iter().zip(&mut traces) {
+                if let Ok(bit) = plan.cast.binary_search(&id.as_str()) {
+                    pair[index].subject = 1u128 << bit;
+                }
             }
         }
         None
@@ -104,7 +120,7 @@ pub(crate) fn at(request: Request) -> Result<Value> {
             .iter()
             .find(|a| a.scene == scene && a.block == block && facts[0].events[a.index].id == *id)
             .ok_or(Invalid("Unknown event for this fact and paragraph"))?;
-        traces[0].subject = target.actor;
+        traces[0][0].subject = target.actor;
         Some(target.index)
     } else {
         None
@@ -127,39 +143,54 @@ pub(crate) fn at(request: Request) -> Result<Value> {
             .checked_sub(actions.len())
             .ok_or(Invalid("Knowledge replay exceeds the event limit"))?;
         for &(i, action) in actions {
-            traces[i].apply(action, &mut masks[i], visit);
+            Trace::apply(&mut traces[i], action, &mut masks[i], visit);
         }
     }
     let mut rows = Vec::new();
     let mut bytes = 16;
     for (i, plan) in plans.iter().enumerate() {
-        let trace = &mut traces[i];
+        let pair = &mut traces[i];
         let mut current = plan.actions.iter().filter(|a| a.scene == scene).peekable();
         while let Some(action) = current.next_if(|a| a.block < block) {
-            trace.apply(action, &mut masks[i], step);
+            Trace::apply(pair, action, &mut masks[i], step);
         }
-        // A character view projects the holders onto one person, but the
-        // full cast still participates in every disclosure and assertion.
-        let visible = if request.character_id.is_some() {
-            trace.subject
+        // Only project the result. A third party can still disclose a fact.
+        let visible = if subjects.is_some() {
+            pair[0].subject | pair[1].subject
         } else {
             u128::MAX
         };
         let before = plan.holders(masks[i] & visible);
+        let entered = *pair;
+        let mut origin = entered[0].last;
         let mut events = Vec::new();
         for action in current.take_while(|a| a.block == block) {
             // A character's source is read before this paragraph. An
             // event's source includes earlier operations on this line.
-            if stop.is_none() || stop == Some(action.index) {
-                trace.subject = 0;
+            if stop == Some(action.index) {
+                origin = pair[0].last;
             }
-            let passed = trace.apply(action, &mut masks[i], step);
+            let passed = Trace::apply(pair, action, &mut masks[i], step);
             events.push(json!({"eventId":facts[i].events[action.index].id,"passed":passed}));
         }
         let after = plan.holders(masks[i] & visible);
         let mut row = json!({"factId":facts[i].id,"before":before,"after":after,"events":events});
-        if let Some((index, visit)) = trace.last {
-            row["origin"] = json!({"eventId":facts[i].events[index].id,"step":visit});
+        let source = |(index, visit): (usize, usize)| json!({"eventId":facts[i].events[index].id,"step":visit});
+        if let Some(ids) = perspectives {
+            let mut sources = Vec::with_capacity(ids.len());
+            for (index, id) in ids.iter().enumerate() {
+                let mut entry = json!({"characterId":id});
+                if let Some(last) = entered[index].last {
+                    entry["before"] = source(last);
+                }
+                if let Some(last) = pair[index].last {
+                    entry["after"] = source(last);
+                }
+                sources.push(entry);
+            }
+            row["sources"] = Value::Array(sources);
+        } else if let Some(last) = origin {
+            row["origin"] = source(last);
         }
         bytes += 1 + serde_json::to_vec(&row)
             .map_err(|_| Invalid("Cannot encode character knowledge"))?

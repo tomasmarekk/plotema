@@ -1,4 +1,4 @@
-import type { Block, Scene } from "./model.ts"
+import type { Block, Choice, Scene } from "./model.ts"
 import { reword } from "./emphasis.ts"
 
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
@@ -32,6 +32,26 @@ export function scenePayload(id: string, position: number, revision: number, bas
 // Keep an export callback while the editor is open. Only compute a diff if
 // access is lost, without retaining a second copy on every keystroke.
 export type UnsentEdits = { current: (() => string) | undefined }
+
+export type ChoiceFields = Omit<Choice, "id" | "translations">
+
+// A revoked editor can keep their own edits. Do not export unchanged text,
+// rules or production data from the original choice.
+export function choiceEdits(base: Choice | undefined, draft: ChoiceFields, at: number, index: number) {
+  const changes: Record<string, unknown> = {}
+  for (const key of ["label", "target", "condition", "effect", "once", "logic", "prior"] as const) {
+    const old = key === "once" ? base?.once || undefined : base?.[key]
+    if (JSON.stringify(old) !== JSON.stringify(draft[key])) {
+      changes[key] = draft[key] ?? (key === "once" ? false : null)
+    }
+  }
+  return {
+    kind: base ? "update" : "add",
+    id: base?.id,
+    index: !base || index !== at ? index : undefined,
+    fields: changes,
+  }
+}
 
 export function sceneEdits(id: string, position: number, revision: number, base: Scene, draft: Scene) {
   const original = new Map(base.blocks.map((block) => [block.id, block]))

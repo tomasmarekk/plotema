@@ -585,6 +585,7 @@
 !src/SceneBrief.tsx
 !src/SceneCards.tsx
 !src/SceneReviews.tsx
+!src/SceneLookup.tsx
 !src/SceneTable.tsx
 !src/SceneTablePaste.tsx
 !src/SceneTiming.tsx
@@ -592,6 +593,8 @@
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
 !src/ScriptBrowser.tsx
+!src/ScriptChoice.tsx
+!src/script-choice.css
 !src/ScriptPlacement.tsx
 !src/ScriptThreads.tsx
 !src/ScriptRewrite.tsx

@@ -1,0 +1,154 @@
+.pc-dialog .modal__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-bottom: 12px;
+}
+.pc-source {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--secondary-text);
+}
+.pc-dialog .tabs__list-container {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.pc-dialog .tabs__tab {
+  flex: 1 0 auto;
+  width: auto;
+  min-width: max-content;
+  font-size: 13px;
+  white-space: nowrap;
+  padding-inline: 13px;
+}
+.pc-dialog .fields {
+  padding-block: 8px 18px;
+}
+.pc-body,
+.pc-target,
+.pc-impact,
+.pc-problem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+  flex: none;
+}
+.pc-body {
+  gap: 16px;
+}
+.pc-body textarea {
+  min-height: 66px;
+  max-height: 25vh;
+  resize: vertical;
+}
+.pc-body strong {
+  font-weight: 560;
+}
+.pc-body small,
+.pc-dialog .fields > small {
+  color: var(--secondary-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pc-target .button {
+  width: 100%;
+  justify-content: start;
+  gap: 9px;
+  font-size: 13px;
+}
+.pc-target svg {
+  flex: none;
+}
+.pc-target svg:last-child {
+  margin-inline-start: auto;
+}
+.pc-order {
+  font-variant-numeric: tabular-nums;
+}
+.pc-previous,
+.pc-dialog .modal__footer {
+  flex-wrap: wrap;
+}
+.pc-flags,
+.pc-test {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pc-test {
+  border-top: var(--hair);
+  padding-top: 12px;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(112px, 32%) auto;
+}
+.pc-test small {
+  display: block;
+  margin-top: 3px;
+}
+.pc-impact,
+.pc-test,
+.pc-problem {
+  overflow-wrap: anywhere;
+}
+.pc-impact {
+  padding: 12px 14px;
+  border: var(--hair);
+  border-radius: var(--radius);
+  gap: 5px;
+}
+.pc-dialog [role="alert"] {
+  color: var(--danger);
+  font-size: 13px;
+}
+.pc-problem .button {
+  justify-self: start;
+}
+@media (max-width: 540px) {
+  .pc-dialog.modal__dialog {
+    padding-inline: 16px;
+  }
+  .pc-dialog .tabs__list {
+    width: 100%;
+  }
+  .pc-dialog .tabs__tab {
+    min-width: min-content;
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 32px;
+    padding: 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+  .pc-dialog .modal__footer {
+    gap: 6px;
+  }
+  .pc-dialog .modal__footer .button {
+    min-width: 32px;
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .pc-previous .button {
+    max-width: 100%;
+    min-height: 32px;
+    height: auto;
+    padding-block: 6px;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .pc-previous .button svg {
+    flex: none;
+  }
+  .pc-test {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pc-test > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .pc-flags {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

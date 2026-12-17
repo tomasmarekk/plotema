@@ -19,7 +19,7 @@ import {
 } from "lucide-react"
 import { call, desktop, latestScene, prepareScriptEdit, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
-import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
+import { sceneLabel, type Choice, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import SceneWriter from "./SceneWriter"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
@@ -52,6 +52,7 @@ type Place = {
   query: string
   text?: boolean
   focus?: string
+  choice?: string
   status?: Status
   offset: number
   locate?: string
@@ -78,6 +79,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const ScriptChoice = lazy(() => import("./ScriptChoice"))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
 
 export default function ScriptBrowser({
@@ -105,6 +107,7 @@ export default function ScriptBrowser({
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
+  const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
   const placed = useRef<{ sceneId: string; previous: number; insert: boolean } | undefined>(undefined)
   const [threadMode, setThreadMode] = useState(false)
@@ -257,9 +260,23 @@ export default function ScriptBrowser({
     if (current && focus && !listOnly) {
       sheet.current?.querySelector('[data-current-line="true"]')?.scrollIntoView({ block: "center" })
     }
-  }, [current, focus, listOnly])
+    if (current && place.choice && row?.id === place.locate && !listOnly) {
+      const choices = sheet.current?.querySelector(".pg-choices")
+      const selected = choices?.querySelector('[data-selected-choice="true"]')
+      const destination = selected ?? choices
+      destination?.scrollIntoView({ block: "nearest" })
+    }
+  }, [current, focus, listOnly, place, row?.id])
 
-  function saved(previous: number, receipt: SavedParagraph, speakers: Content["speakers"], target = editing) {
+  const canBranch = entry.paged && !readOnly
+
+  function saved(
+    previous: number,
+    receipt: SavedParagraph,
+    speakers: Content["speakers"],
+    target = editing,
+    choice?: string,
+  ) {
     committed.current = {
       revision: receipt.revision,
       updatedAt: receipt.updatedAt,
@@ -273,7 +290,7 @@ export default function ScriptBrowser({
     setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
     rewrite(undefined)
     if (row?.line || place.query || place.status) remember([...trail.slice(-31), { ...place, index }])
-    visit({ ...start, locate: receipt.scene.id, focus: target })
+    visit({ ...start, locate: receipt.scene.id, focus: target, choice })
   }
 
   async function edit() {
@@ -351,9 +368,9 @@ export default function ScriptBrowser({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!editing || writing || !!placing || exporting}
+      isKeyboardDismissDisabled={busy || !!editing || writing || !!placing || !!branch || exporting}
       onOpenChange={(visible) => {
-        if (!visible && !busy && !editing && !writing && !placing && !exporting) close()
+        if (!visible && !busy && !editing && !writing && !placing && !branch && !exporting) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -668,19 +685,46 @@ export default function ScriptBrowser({
                         edit={busy || readOnly ? undefined : rewrite}
                       />
                       {!row.omitted && !current.scene.blocks.length && <small>{t("emptyScene")}</small>}
-                      {!row.omitted && !!current.scene.choices.length && (
+                      {!row.omitted && (canBranch || !!current.scene.choices.length) && (
                         <div className="pg-choices">
-                          <strong>{t("choices")}</strong>
+                          <div className="row">
+                            <strong>{t("choices")}</strong>
+                            {canBranch && (
+                              <>
+                                <span className="spacer" />
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  isDisabled={busy}
+                                  onPress={() => editBranch({})}
+                                >
+                                  <Plus size={14} />
+                                  {t("newChoice")}
+                                </Button>
+                              </>
+                            )}
+                          </div>
                           {current.scene.choices.map((c) => (
-                            <Button
-                              key={c.id}
-                              variant="secondary"
-                              isDisabled={busy || !c.target}
-                              onPress={() => follow(c.target)}
-                            >
-                              {c.label || t(c.target ? "next" : "end")}
-                              <ArrowUpRight size={16} />
-                            </Button>
+                            <div className="row" key={c.id} data-selected-choice={c.id === place.choice}>
+                              <Button
+                                variant="secondary"
+                                className="pg-follow"
+                                isDisabled={busy || !c.target}
+                                onPress={() => follow(c.target)}
+                              >
+                                {c.label || t(c.target ? "next" : "end")}
+                                <ArrowUpRight size={16} />
+                              </Button>
+                              {canBranch && (
+                                <Icon
+                                  label={t("editChoice") + " · " + (c.label || t("continue"))}
+                                  disabled={busy}
+                                  run={() => editBranch({ choice: c })}
+                                >
+                                  <Pencil />
+                                </Icon>
+                              )}
+                            </div>
                           ))}
                         </div>
                       )}
@@ -711,6 +755,28 @@ export default function ScriptBrowser({
               </strong>
               <p>{t("pgTransfer")}</p>
             </Popup>
+          )}
+          {branch && current && row && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptChoice
+                id={id}
+                position={row.position}
+                current={current}
+                choice={branch.choice}
+                unsentEdits={unsentEdits}
+                close={(reload) => {
+                  editBranch(undefined)
+                  if (reload) {
+                    revision.current = undefined
+                    visit({ ...start, locate: current.scene.id, choice: branch.choice?.id })
+                  }
+                }}
+                saved={(receipt) => {
+                  editBranch(undefined)
+                  saved(current.revision, receipt, receipt.speakers, undefined, receipt.choiceId)
+                }}
+              />
+            </Suspense>
           )}
           {placing && current && row && (
             <ScriptPlacement

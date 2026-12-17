@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react"
+import { ListBox, SearchField, Spinner } from "@heroui/react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
+import { Check } from "lucide-react"
+import { call } from "./api"
+import { useT } from "./i18n"
+import { Icon } from "./ui"
+
+export type SceneRow = {
+  id: string
+  title: string
+  position: number
+  number: string | null
+}
+export type ScenePage = {
+  revision: number
+  rows: SceneRow[]
+  offset: number
+  pageSize: number
+  matches: number
+}
+
+export function SceneLookup({
+  id,
+  revision,
+  start,
+  selected,
+  exclude,
+  pick,
+  fail,
+  label,
+}: {
+  id: string
+  revision: number
+  start: string
+  selected?: string
+  exclude?: string
+  label?: string
+  pick: (row: SceneRow) => void
+  fail: (error: unknown) => void
+}) {
+  const t = useT()
+  const [request, search] = useState<{ query: string; offset?: number }>({
+    query: "",
+  })
+  const [page, show] = useState<ScenePage>()
+
+  useEffect(() => {
+    let live = true
+    const { query, offset } = request
+    const timer = window.setTimeout(
+      () => {
+        void call<ScenePage>("scriptPage", {
+          id,
+          revision,
+          query,
+          offset,
+          locate: !query && offset === undefined ? start : undefined,
+        })
+          .then((result) => {
+            if (live) show(result)
+          })
+          .catch((error) => {
+            if (live) fail(error)
+          })
+      },
+      query && !offset ? 160 : 0,
+    )
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [request, id, revision, start, fail])
+
+  function find(query: string, offset?: number) {
+    show(undefined)
+    search({ query, offset })
+  }
+
+  return (
+    <>
+      <SearchField
+        aria-label={t("spSearch")}
+        value={request.query}
+        onChange={(query) => find(query)}
+        autoFocus
+      >
+        <SearchField.Group>
+          <SearchField.SearchIcon />
+          <SearchField.Input maxLength={160} placeholder={t("spSearch")} />
+          <SearchField.ClearButton aria-label={t("clear")} />
+        </SearchField.Group>
+      </SearchField>
+      {page?.rows.length ? (
+        <ListBox
+          className="pg-destinations"
+          aria-label={label ?? t("pgTo")}
+          onAction={(key) => {
+            const next = page.rows.find((r) => r.id === key)
+            if (next && next.id !== exclude) pick(next)
+          }}
+        >
+          {page.rows.map((item) => (
+            <ListBox.Item
+              key={item.id}
+              id={item.id}
+              textValue={item.title}
+              isDisabled={item.id === exclude}
+              aria-current={item.id === selected || undefined}
+            >
+              <small>{item.position + 1}</small>
+              <span className="ellipsis">{item.title}</span>
+              {item.number && <small>{item.number}</small>}
+              {item.id === selected && <Check size={14} aria-hidden />}
+            </ListBox.Item>
+          ))}
+        </ListBox>
+      ) : (
+        <div className="pg-destination-empty">
+          {page ? t("noResults") : <Spinner aria-label={t("loading")} size="sm" />}
+        </div>
+      )}
+      <div className="row">
+        <small>{label ?? t("pgChoosePlace")}</small>
+        <span className="spacer" />
+        {page && page.matches > page.pageSize && (
+          <>
+            <small>
+              {page.offset + 1}–{page.offset + page.rows.length} / {page.matches}
+            </small>
+            <Icon
+              label={t("readerPrevPage")}
+              disabled={!page.offset}
+              run={() => find(request.query, page.offset - page.pageSize)}
+            >
+              <ChevronLeft />
+            </Icon>
+            <Icon
+              label={t("readerNextPage")}
+              disabled={page.offset + page.pageSize >= page.matches}
+              run={() => find(request.query, page.offset + page.pageSize)}
+            >
+              <ChevronRight />
+            </Icon>
+          </>
+        )}
+      </div>
+    </>
+  )
+}

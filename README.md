@@ -174,7 +174,14 @@ Use the **Comments** tab next to **Scenes** and **Script text** to search across
 
 Choose **Comments** above a paged scene to discuss the scene, a paragraph or a choice. Select words in a paragraph and press **Ctrl+Alt+M** to quote them. Reviewers can read the script, comment and reply. Editors can also assign, prioritize, resolve and reattach threads. If the scene changes, refresh it and check your selection before sending.
 
-Paged projects support writing, inserting and moving scenes, and following existing branches. A new scene starts without choices. The full screenplay editor, changes to branch connections, replacement suggestions, cast creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+At the end of a scene, choose **Add choice** or use the pencil beside an existing choice. Select **Destination scene** to find a scene by title, heading, ID, position or production number. The arrows change the order of the choices. Use **Save**, Ctrl+S or Command+S to store one choice. Select its text in the reader to follow the link. The reader lets you inspect every path regardless of the conditions.
+
+- **Rules** sets flag requirements and effects. Projects with existing variables also support conditions and effects on those variables.
+- **Previous choices** lets you require that another choice was taken or skipped. Pick the scene first and then the choice. You can combine up to 32 checks. Use **Use once per playthrough** on the first tab to prevent a second use.
+- Changing the text or destination sends approved translations back for review. Deleting a choice removes its translations and leaves the destination scene intact. **Used by** identifies dependencies that must be removed first. A reference from a beat or objective stage requires editing the original project.
+- If someone else edits the same scene, use **Export** to keep a text file of your changes before loading the new version. Reapply them manually. The choice dialog warns before closing an unsaved edit. Desktop draft recovery covers the scene writer only in this format.
+
+A new scene starts without choices. The full screenplay editor, replacement suggestions, cast and variable creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 

@@ -1,24 +1,12 @@
 import { useEffect, useState } from "react"
-import { Button, ListBox, SearchField, Spinner, Tabs } from "@heroui/react"
-import { ChevronLeft, ChevronRight, Search } from "lucide-react"
+import { Button, Tabs } from "@heroui/react"
+import { Search } from "lucide-react"
 import { call, prepareScriptEdit, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { validSceneNumber } from "./screenplaySetup"
-import { Field, Icon, Popup } from "./ui"
+import { Field, Popup } from "./ui"
+import { SceneLookup, type SceneRow as Row, type ScenePage as Page } from "./SceneLookup"
 
-type Row = {
-  id: string
-  title: string
-  position: number
-  number: string | null
-}
-type Page = {
-  revision: number
-  rows: Row[]
-  offset: number
-  pageSize: number
-  matches: number
-}
 export type Placement = "insert" | "move"
 type Receipt = { sceneId: string; revision: number }
 type Props = {
@@ -49,48 +37,11 @@ export function ScriptPlacement({ id, revision, row, mode, close, done }: Props)
   const [base, pin] = useState({ revision, row })
   const [anchor, select] = useState<Row | undefined>(adding ? row : undefined)
   const [choosing, choose] = useState(!adding)
-  const [request, search] = useState<{ query: string; offset?: number }>({
-    query: "",
-  })
-  const [page, show] = useState<Page>()
   const [issue, fail] = useState<unknown>()
   const [loading, wait] = useState(false)
   const stale = (issue as Failure)?.code === "conflict"
 
   useEffect(() => prepareScriptEdit(id, base.revision), [id, base.revision])
-  useEffect(() => {
-    if (!choosing) return
-    let live = true
-    const { query, offset } = request
-    const timer = window.setTimeout(
-      () => {
-        void call<Page>("scriptPage", {
-          id,
-          revision: base.revision,
-          query,
-          offset,
-          locate: !query && offset === undefined ? (anchor?.id ?? row.id) : undefined,
-        })
-          .then((result) => {
-            if (live) show(result)
-          })
-          .catch((error) => {
-            if (live) fail(error)
-          })
-      },
-      query && !offset ? 160 : 0,
-    )
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-  }, [choosing, request, id, row.id, anchor, base.revision])
-
-  function find(query: string, offset?: number) {
-    show(undefined)
-    search({ query, offset })
-  }
-
   async function refresh() {
     wait(true)
     try {
@@ -100,7 +51,6 @@ export function ScriptPlacement({ id, revision, row, mode, close, done }: Props)
       pin({ revision: next.revision, row: source })
       select(adding ? source : undefined)
       choose(!adding)
-      find("")
       fail(undefined)
     } catch (error) {
       fail(error)
@@ -197,76 +147,18 @@ export function ScriptPlacement({ id, revision, row, mode, close, done }: Props)
           </Tabs>
         </div>
         {choosing && !issue ? (
-          <>
-            <SearchField
-              aria-label={t("spSearch")}
-              value={request.query}
-              onChange={(query) => find(query)}
-              autoFocus
-            >
-              <SearchField.Group>
-                <SearchField.SearchIcon />
-                <SearchField.Input maxLength={160} placeholder={t("spSearch")} />
-                <SearchField.ClearButton aria-label={t("clear")} />
-              </SearchField.Group>
-            </SearchField>
-            {page?.rows.length ? (
-              <ListBox
-                className="pg-destinations"
-                aria-label={t("pgTo")}
-                selectionMode="single"
-                selectedKeys={anchor ? [anchor.id] : []}
-                onAction={(key) => {
-                  const next = page.rows.find((r) => r.id === key)
-                  if (!next || (!adding && next.id === row.id)) return
-                  select(next)
-                  choose(false)
-                }}
-              >
-                {page.rows.map((item) => (
-                  <ListBox.Item
-                    key={item.id}
-                    id={item.id}
-                    textValue={item.title}
-                    isDisabled={!adding && item.id === row.id}
-                  >
-                    <small>{item.position + 1}</small>
-                    <span className="ellipsis">{item.title}</span>
-                    {item.number && <small>{item.number}</small>}
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            ) : (
-              <div className="pg-destination-empty">
-                {page ? t("noResults") : <Spinner aria-label={t("loading")} size="sm" />}
-              </div>
-            )}
-            <div className="row">
-              <small>{t("pgChoosePlace")}</small>
-              <span className="spacer" />
-              {page && page.matches > page.pageSize && (
-                <>
-                  <small>
-                    {page.offset + 1}–{page.offset + page.rows.length} / {page.matches}
-                  </small>
-                  <Icon
-                    label={t("readerPrevPage")}
-                    disabled={!page.offset}
-                    run={() => find(request.query, page.offset - page.pageSize)}
-                  >
-                    <ChevronLeft />
-                  </Icon>
-                  <Icon
-                    label={t("readerNextPage")}
-                    disabled={page.offset + page.pageSize >= page.matches}
-                    run={() => find(request.query, page.offset + page.pageSize)}
-                  >
-                    <ChevronRight />
-                  </Icon>
-                </>
-              )}
-            </div>
-          </>
+          <SceneLookup
+            id={id}
+            revision={base.revision}
+            start={anchor?.id ?? row.id}
+            selected={anchor?.id}
+            exclude={adding ? undefined : row.id}
+            fail={fail}
+            pick={(next) => {
+              select(next)
+              choose(false)
+            }}
+          />
         ) : (
           target && (
             <>
@@ -279,15 +171,7 @@ export function ScriptPlacement({ id, revision, row, mode, close, done }: Props)
                   </li>
                 ))}
               </ol>
-              <Button
-                variant="ghost"
-                size="sm"
-                isDisabled={loading || !!issue}
-                onPress={() => {
-                  find("")
-                  choose(true)
-                }}
-              >
+              <Button variant="ghost" size="sm" isDisabled={loading || !!issue} onPress={() => choose(true)}>
                 <Search size={14} />
                 {t("pgChangePlace")}
               </Button>

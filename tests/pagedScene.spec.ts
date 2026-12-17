@@ -459,6 +459,8 @@ test("reviewers discuss a paged line with its editor without gaining write acces
     await expect(reader.locator(".read-chapter")).toContainText("Is anyone still out there?")
     await expect(button(reader, "Edit scene")).toHaveCount(0)
     await expect(button(reader, "Script order")).toHaveCount(0)
+    await expect(button(reader, "Add choice")).toHaveCount(0)
+    await expect(button(reader, "Edit choice · Take the ferry")).toHaveCount(0)
     await expect(reader.locator(".pg-edit-paragraph")).toHaveCount(0)
     await button(reader, "Comments").click()
     const panel = reader.locator(".review-panel")
@@ -666,9 +668,9 @@ test("a paged review keeps the unsent comment when the quote changes and access 
   }
 })
 
-for (const whole of [true, false]) {
+for (const mode of ["scene", "paragraph", "choice"]) {
   test(
-    "revocation preserves unsent text from the " + (whole ? "scene editor" : "paragraph editor"),
+    "revocation preserves unsent text from the " + mode + " editor",
     async ({ page, browser, signIn }) => {
       await signIn(page, "admin")
       await grant(page, "editor")
@@ -677,7 +679,10 @@ for (const whole of [true, false]) {
         await signIn(writerPage, "editor")
         await button(writerPage, "Salt Line").click()
         const mine = "The captain will hear you."
-        if (whole) {
+        if (mode === "choice") {
+          await button(writerPage, "Edit choice · Take the ferry").click()
+          await writerPage.getByLabel("Choice text").fill(mine)
+        } else if (mode === "scene") {
           await button(writerPage, "Edit scene").click()
           await writer(writerPage).getByLabel("Dialogue 2", { exact: true }).fill(mine)
         } else {
@@ -698,11 +703,17 @@ for (const whole of [true, false]) {
         const local = await readFile(await (await download).path(), "utf8")
         const patch = JSON.parse(local)
         expect(patch).toMatchObject({ ...location, revision: 1 })
-        expect(patch.changes).toEqual([{ id: "radio", text: mine, ...(whole ? { line: 2 } : {}) }])
-        expect(local).not.toMatch(/Daniel|Is anyone|static|harbour|recorded|translations|camera/)
+        if (mode === "choice") {
+          expect(patch.change).toEqual({ kind: "update", id: "board", fields: { label: mine } })
+        } else {
+          expect(patch.changes).toEqual([{ id: "radio", text: mine, ...(mode === "scene" ? { line: 2 } : {}) }])
+        }
+        expect(local).not.toMatch(/Daniel|Is anyone|static|harbour|recorded|translations|camera|Take the ferry|deck/)
         await expect(button(writerPage, "Salt Line")).toHaveCount(0)
         await expect(writerPage.locator(".read-chapter")).toHaveCount(0)
-        expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+        const { scene } = await read(page, 1)
+        expect(scene.blocks[1].text).toBe("Is anyone still out there?")
+        expect(scene.choices[0]).toMatchObject({ id: "board", label: "Take the ferry", target: "deck" })
       } finally {
         await writerPage.close()
       }
@@ -978,4 +989,187 @@ test("a draft follows its scene through a move and compares a second move with c
   await button(dialog, "Save").click()
   await expect(dialog.getByText("Revision 7", { exact: true })).toBeVisible()
   expect((await read(page, 7)).scene.blocks[1].text).toBe("A third signal?")
+})
+
+test.describe("paged choices", () => {
+  const rows = script.split("\n").map((line) => JSON.parse(line))
+  rows[0].project.variables = [{ id: "lamp", name: "Light", description: "", kind: "switch", initial: 0 }]
+  rows[1].choices[0].translations = { de: { text: "Die Fähre nehmen", status: "final" } }
+  test.use({ pagedScript: rows.map((row) => JSON.stringify(row)).join("\n") })
+  const dialog = (page: Page, name = "Edit choice") => page.getByRole("dialog", { name, exact: true })
+  async function destination(page: Page, scene: string) {
+    await button(page, "Destination scene").click()
+    const picker = dialog(page, "Destination scene")
+    await picker.getByRole("searchbox").fill(scene)
+    await picker.getByRole("option").filter({ hasText: scene }).click()
+    await expect(picker).toHaveCount(0)
+  }
+  async function shot(page: Page, file: string) {
+    if (!process.env.PLOTEMA_PAGE_SHOTS) return
+    await page.mouse.move(1, 1)
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/" + file + ".png",
+      animations: "disabled",
+    })
+  }
+  test("connect scenes, set rules and protect a previous choice across a loop", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Take the ferry").click()
+    await expect(page.locator(".read-chapter")).toContainText("On deck")
+    await button(page, "Add choice").click()
+    const add = dialog(page, "Add choice")
+    await add.getByLabel("Choice text").fill("Signal the quay")
+    await expect(button(add, "Save")).toBeDisabled()
+    await destination(page, "borrowed")
+    await add.getByText("Use once per playthrough").click()
+    await add.getByRole("tab", { name: "Rules" }).click()
+    await add.getByLabel("Requires", { exact: true }).fill("bad flag")
+    await expect(button(add, "Save")).toBeDisabled()
+    await add.getByLabel("Requires", { exact: true }).fill("radio")
+    await add.getByLabel("Sets", { exact: true }).fill("!fog")
+    await button(add, "Add condition").click()
+    await button(add, "Add effect").click()
+    await shot(page, "choice-rules")
+    await add.getByRole("tab", { name: "Previous choices" }).click()
+    await button(add, "Add previous choice").click()
+    const prior = dialog(page, "Add previous choice")
+    await prior.getByRole("option").filter({ hasText: "A borrowed signal" }).click()
+    await prior.getByRole("option").filter({ hasText: "Take the ferry" }).click()
+    await expect(add.locator(".pc-test")).toContainText("Take the ferry")
+    await shot(page, "choice-previous")
+    await button(add, "Save").click()
+    await button(page, "Signal the quay").click()
+    const scene = (await api(page, "scriptScene", { ...location, position: 1, sceneId: "deck", revision: 2 }))
+      .scene
+    expect(scene.choices[0]).toMatchObject({
+      target: "quay",
+      label: "Signal the quay",
+      once: true,
+      condition: "radio",
+      effect: "!fog",
+      prior: { mode: "all", tests: [{ choice: "board", taken: true }] },
+      logic: { tests: [{ variable: "lamp" }], effects: [{ variable: "lamp" }] },
+    })
+    await button(page, "Edit choice · Take the ferry").click()
+    const edit = dialog(page)
+    await expect(edit.locator(".pc-impact")).toContainText("Signal the quay")
+    await expect(button(edit, "Delete")).toBeDisabled()
+    await shot(page, "choice-guard")
+    await button(edit, "Cancel").click()
+    await button(page, "Take the ferry").click()
+    await button(page, "Edit choice · Signal the quay").click()
+    await button(edit, "Delete").click()
+    await button(dialog(page, "Delete"), "Delete").click()
+    await expect(dialog(page, "Delete")).toHaveCount(0)
+    await expect(edit).toHaveCount(0)
+    expect(
+      (await api(page, "scriptScene", { ...location, position: 1, sceneId: "deck", revision: 3 })).scene
+        .choices,
+    ).toEqual([])
+  })
+
+  test("retarget and sort a translated choice in a narrow light workspace", async ({ page, signIn }) => {
+    await page.addInitScript(() => localStorage.setItem("preferences", JSON.stringify({ theme: "light" })))
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Add choice").click()
+    const add = dialog(page, "Add choice")
+    await page.setViewportSize({ width: 390, height: 720 })
+    await add.getByLabel("Choice text").fill("Stay here")
+    await destination(page, "borrowed")
+    await button(add, "Move up").click()
+    await expect(add.locator(".pc-order")).toContainText("1 / 2")
+    const tabs = add.locator(".tabs__list-container__scroller")
+    expect(await tabs.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await shot(page, "choice-narrow")
+    await button(add, "Save").click()
+    await expect(page.locator(".pg-follow")).toHaveText(["Stay here", "Take the ferry"])
+    await button(page, "Edit choice · Take the ferry").click()
+    const edit = dialog(page)
+    await expect(button(edit, "Destination scene")).toContainText("On deck")
+    await destination(page, "borrowed")
+    await expect(edit.getByRole("status")).toContainText("approved translations")
+    await button(edit, "Move up").click()
+    await edit.getByLabel("Choice text").fill("Find the captain")
+    for (const name of ["Choice", "Previous choices", "Rules"]) {
+      await edit.getByRole("tab", { name, exact: true }).click()
+      const overflow = await edit.evaluate((el) =>
+        [el, ...el.querySelectorAll(".modal__body,.pc-body,.modal__header,.modal__footer")].map(
+          (n) => n.scrollWidth - n.clientWidth,
+        ),
+      )
+      expect(Math.max(...overflow)).toBeLessThanOrEqual(1)
+    }
+    await button(edit, "Save").click()
+    await expect(page.locator(".pg-follow")).toHaveText(["Find the captain", "Stay here"])
+    expect((await read(page, 3)).scene.choices[0]).toMatchObject({
+      id: "board",
+      target: "quay",
+      translations: { de: { text: "Die Fähre nehmen", status: "review" } },
+    })
+  })
+
+  test("keep translated branch tabs and actions readable at 320 pixels", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await page.evaluate(() =>
+      localStorage.setItem("preferences", JSON.stringify({ language: "de", theme: "light" })),
+    )
+    await page.reload()
+    await button(page, "Salt Line").click()
+    await button(page, "Option bearbeiten · Take the ferry").click()
+    const edit = dialog(page, "Option bearbeiten")
+    await page.setViewportSize({ width: 320, height: 700 })
+    await edit.getByRole("tab", { name: "Frühere Entscheidungen" }).click()
+    await expect(button(edit, "Frühere Entscheidung hinzufügen")).toBeEnabled()
+    await page.evaluate(() => document.fonts.ready)
+    const layout = await edit.evaluate((el) => {
+      const fields = el.querySelectorAll(".pc-body, .pc-previous, .modal__body, .tabs__list-container__scroller")
+      const lines = Array.from(el.querySelectorAll("[role=tab]")).map((tab) => {
+        const range = document.createRange()
+        range.selectNodeContents(tab.firstChild!)
+        return range.getClientRects().length
+      })
+      return { overflow: Math.max(...Array.from(fields, (node) => node.scrollWidth - node.clientWidth)), lines }
+    })
+    expect(layout.overflow).toBeLessThanOrEqual(1)
+    expect(layout.lines.slice(0, 2)).toEqual([1, 1])
+    expect(layout.lines[2]).toBeLessThanOrEqual(2)
+    await shot(page, "choice-german")
+  })
+
+  test("keep a conflicting branch draft for export and leave the peer edit intact", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Edit choice · Take the ferry").click()
+    const edit = dialog(page)
+    await edit.getByLabel("Choice text").fill("Follow the signal")
+    expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false)
+    await page.keyboard.press("Escape")
+    await button(dialog(page, "Unsaved changes"), "Cancel").click()
+    await expect(edit.getByLabel("Choice text")).toHaveValue("Follow the signal")
+    await expect(button(edit, "Save")).toBeEnabled()
+    await api(page, "saveParagraph", {
+      ...location,
+      revision: 1,
+      lineId: "start",
+      text: "The ferry has left.",
+    })
+    await edit.getByLabel("Choice text").press("Control+s")
+    await expect(edit.getByRole("alert")).toContainText("Export your draft")
+    await expect(button(edit, "Save")).toBeDisabled()
+    const download = page.waitForEvent("download")
+    await button(edit, "Export").click()
+    const copy = JSON.parse(await readFile(await (await download).path(), "utf8"))
+    expect(copy.change).toMatchObject({ kind: "update", id: "board", fields: { label: "Follow the signal" } })
+    await button(edit, "Load latest").click()
+    await button(dialog(page, "Unsaved changes"), "Discard").click()
+    await expect(page.locator(".read-chapter")).toContainText("The ferry has left.")
+    await expect(button(page, "Take the ferry")).toBeVisible()
+    expect((await read(page, 2)).scene.choices[0].translations.de.status).toBe("final")
+  })
 })

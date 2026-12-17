@@ -63,7 +63,10 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
     : request<T>(
         path,
         { action, payload, username: actor },
-        action === "saveParagraph" || action === "saveScriptScene" || action === "placeScriptScene",
+        action === "saveParagraph" ||
+          action === "saveScriptScene" ||
+          action === "placeScriptScene" ||
+          action === "saveScriptChoice",
       )
 }
 

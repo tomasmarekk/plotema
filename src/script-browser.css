@@ -173,8 +173,9 @@
   padding-top: 18px;
   grid-template-columns: minmax(0, 1fr);
 }
-.pg-choices button {
-  width: 100%;
+.pg-choices .pg-follow {
+  flex: 1;
+  min-width: 0;
   justify-content: space-between;
   text-align: start;
   white-space: normal;

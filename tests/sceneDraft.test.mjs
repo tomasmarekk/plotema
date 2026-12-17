@@ -4,6 +4,7 @@ import { makeBlock, makeScene } from "../src/model.ts"
 import {
   begin,
   change,
+  choiceEdits,
   compareDraft,
   draftImpact,
   sameDraft,
@@ -149,4 +150,31 @@ test("an interrupted writing session exports only changed fields and structural 
   )
   assert.deepEqual(patch.removed, [saved.blocks[0].id])
   assert.doesNotMatch(JSON.stringify(patch), /Come in|Hier\.|recorded|into the radio|The crossing/)
+})
+
+test("choice draft exports omit unchanged context and distinguish removed rules from untouched ones", () => {
+  const original = {
+    id: "leave",
+    label: "Board the ferry",
+    condition: "ticket",
+    effect: "aboard",
+    target: "deck",
+    once: true,
+    prior: { mode: "all", tests: [{ choice: "pay", taken: true }] },
+    translations: { es: { text: "Subir al ferry", status: "final" } },
+  }
+  const draft = { ...original, condition: "pass", prior: undefined, once: undefined }
+  const exported = JSON.parse(JSON.stringify(choiceEdits(original, draft, 0, 1)))
+  assert.deepEqual(exported, {
+    kind: "update",
+    id: "leave",
+    index: 1,
+    fields: { condition: "pass", prior: null, once: false },
+  })
+  assert.deepEqual(choiceEdits(undefined, draft, 0, 0).fields, {
+    condition: "pass",
+    effect: "aboard",
+    label: "Board the ferry",
+    target: "deck",
+  })
 })

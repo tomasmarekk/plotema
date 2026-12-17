@@ -1091,6 +1091,31 @@ Both operations validate the supplied draft, require editing access and leave th
 
 `pacingCsv` requires a known storyline and a complete, nonempty sequence. CSV positions are one-based. `position` follows visit order and `script_position` follows project order. `start_ms` is the sum of earlier visit durations. `linked` reports coverage for this visit and `beats` counts the selected storyline's beats placed in the scene.
 
+## Scene sequences
+
+Editors can call `beatSequencePreview` with `id`, `revision` and `sequence`. For example, the following sequence places an unassigned beat and a new beat in the same scene, then continues to the original destination.
+
+```json
+{
+  "anchorId": "port",
+  "before": false,
+  "route": { "kind": "through", "choiceId": "ferry", "targetId": "bank" },
+  "scenes": [{
+    "title": "The broken seal",
+    "heading": "INT. WHEELHOUSE - NIGHT",
+    "synopsis": "Nora recognises the handwriting.",
+    "beats": [
+      { "kind": "existing", "id": "letter" },
+      { "kind": "new", "storyId": "trust", "title": "The promise", "description": "Nora promised to stay." }
+    ]
+  }]
+}
+```
+
+A `script` route leaves the graph alone. An `extend` route requires an ending. Both take only `kind`. Connected routes require `before: false`. Each scene needs a nonempty list of beats. Existing beats must be unplaced and distinct within the entire request. The service appends new beats to their storylines in request order and deduplicates each scene's direct storyline links.
+
+The preview returns `draft`, `tests` and `stamp`. For a connected sequence, `tests` contains the before and after journeys from the same suite. For script order alone the array is empty. Send the same request with the returned `stamp` to `beatSequenceApply`. The stamp covers the project revision, complete sequence and any test versions reviewed. A conflict requires a fresh preview. Apply returns the saved project. Only IDs in the saved project are permanent.
+
 ## Scene lead-ins
 
 `sceneLeadIns` takes a validated draft `project` and a destination `sceneId`. It requires editor access and makes no changes. The analyzer starts at the story entry with the default values. It uses the playback rules for flags, variables, previously taken choices and once-only links.

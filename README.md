@@ -535,6 +535,24 @@ For example, to keep a recording session under a word limit, choose **Spoken wor
 
 Targets are personal to the workspace login by default. People using one desktop workspace or a shared password share that identity. **Share with project editors** lets collaborators open and copy a target. Only its author can change or delete it. Workspace backups include targets. They stay outside script history and portable project files.
 
+## Building scenes from an outline
+
+In **Storylines**, choose a storyline on the scene board or in **Beat order**, then select **Build scenes**. For example, a crossing and a broken promise can share a scene even if they belong to different storylines.
+
+1. **Unplaced** lists beats without a scene. Choose another storyline or **All storylines**, search by title, description or ID, and add beats in the order you want. **Add all matches** includes the other pages. Each existing beat can appear only once.
+2. **Paste outline** adds new beats to the selected storyline. Paste one title per line or copy two columns from a spreadsheet, with titles first and synopses second. Choose **Add**. Blank lines are ignored. A missing title or extra column stops the entire paste and identifies the row to fix. Use single-line cells.
+3. Move scenes up or down in **Sequence**. Choose **Join previous scene** to combine the selected scene with its predecessor. The first beat supplies the scene title and heading. Edit each contribution to the synopsis separately. Use the split icon next to a beat to restore it as a separate scene immediately below. The original beats keep their wording, order and setup links.
+4. Pick a scene and insert before or after it in the same outline group. **Keep choices unchanged** leaves the playable story and its opening scene intact. For a playable sequence, insert after a scene and choose one of the following options.
+
+| Playback option | Effect |
+| --- | --- |
+| Extend this ending | The ending continues through the sequence. The last new scene becomes an ending. |
+| Insert on a choice | Only the selected choice enters the sequence. The last scene continues to its previous destination. Conditions and effects stay on the original choice. |
+
+**Review sequence** shows the scene order, combined synopses and route. For a connected sequence, choose **Compare tests** to inspect saved paths against both drafts. A changed choice can send approved translations back for review. If someone changes the tests during review, check the new results before saving.
+
+**Create scenes** saves the sequence in one revision and opens its first scene. Each scene starts with a blank action paragraph. New beat descriptions and synopses stay out of the script body. Use the dialog's undo and redo buttons while arranging cards. After saving, one workspace **Undo** restores the previous script, beat assignments and choices. The saved tests keep their original expectations. Use [Reconnect paths](#testing-a-story-after-a-rewrite) to review any changed steps.
+
 ## Comparing storylines and moving scene links
 
 Open **Storylines → Compare** and choose a storyline on each side. For example, to find scenes where the investigation overlaps a character’s return, set those as A and B and choose **Both**. **A only** and **B only** show where the threads diverge. **Neither** can include scenes belonging to other storylines. With one storyline, choose **Linked** or **Unlinked**.

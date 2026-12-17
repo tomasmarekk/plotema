@@ -270,6 +270,8 @@ impl Store {
             | "placeScriptScene"
             | "saveScriptChoice"
             | "saveScriptCharacter"
+            | "copyScript"
+            | "createPagedScript"
             | "mergeApply"
             | "archive"
             | "unarchive"
@@ -367,6 +369,9 @@ impl Store {
             "scriptCast" => self.script_cast(payload),
             "scriptCharacters" => self.script_characters(payload),
             "scriptAppearances" => self.script_appearances(payload),
+            "scriptCopyInfo" => self.script_copy_info(payload),
+            "createPagedScript" => self.create_paged_script(payload, caller),
+            "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
             "scriptChoiceContext" => self.script_choice_context(payload),
             "saveScriptChoice" => self.save_script_choice(payload, caller),
@@ -481,6 +486,16 @@ impl Store {
             "restore" | "archive" | "unarchive" => {
                 let request: Reference = parse(payload)?;
                 let revision = request.revision.ok_or(Error::Invalid("Missing revision"))?;
+                if action != "restore" {
+                    let mode = if action == "archive" {
+                        Commit::Archive
+                    } else {
+                        Commit::Unarchive
+                    };
+                    if let Some(saved) = self.archive_paged(&request.id, revision, mode, caller)? {
+                        return Ok(saved);
+                    }
+                }
                 let mut project = self.read(
                     &request.id,
                     if action == "restore" {

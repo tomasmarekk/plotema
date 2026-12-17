@@ -196,6 +196,10 @@ pub(super) fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
 }
 
 impl Verified {
+    pub(super) fn dimensions(&self) -> (usize, usize) {
+        (self.size, self.lines.len())
+    }
+
     // Reordering never changes an existing scene. Only a freshly created
     // action paragraph can add bytes or identities to the verified head.
     pub(super) fn ordered(

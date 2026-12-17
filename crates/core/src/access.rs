@@ -525,6 +525,7 @@ impl Store {
         // Never authorize one ID and dispatch another. The work commands take
         // their identity from the project, all references use the outer ID.
         let work = match action {
+            "createPagedScript" => true,
             "save" | "validate" | "analyze" | "play" | "export" | "translations" | "worldCsv"
             | "assetLinks" | "mergePreview" | "mergeApply" | "lineReport" | "paginate"
             | "screenplayPdf" | "sceneTiming" | "subtitles" | "tableRead" | "chronology"
@@ -543,6 +544,8 @@ impl Store {
             | "scriptCharacters"
             | "scriptAppearances"
             | "saveScriptCharacter"
+            | "scriptCopyInfo"
+            | "copyScript"
             | "prepareScriptEdit"
             | "saveScriptScene"
             | "placeScriptScene"
@@ -771,6 +774,8 @@ impl Store {
             | "scriptCharacters"
             | "scriptAppearances"
             | "saveScriptCharacter"
+            | "scriptCopyInfo"
+            | "copyScript"
             | "prepareScriptEdit"
             | "saveScriptScene"
             | "placeScriptScene"

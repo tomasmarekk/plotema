@@ -4,6 +4,7 @@
 mod characters;
 mod choices;
 mod edit;
+mod library;
 mod paragraph;
 mod screenplay_edit;
 mod structure;

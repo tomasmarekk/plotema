@@ -1,7 +1,7 @@
 //! Character metadata can change independently of immutable scene records.
 //! The command never accepts the directory, an existing asset, or a new ID
 //! for an existing character from the caller.
-use super::{Directory, PAGE, TABLE, binding, upsert};
+use super::{Directory, PAGE, library};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
@@ -11,12 +11,8 @@ use crate::{
     line_history,
     model::{Character, Project, check_color, check_id, check_name, valid_id},
     parse,
-    storage::{
-        Commit, SavedHead, decode,
-        scenes::{encode_manifest, paged},
-    },
+    storage::{Commit, SavedHead, decode, scenes::paged},
 };
-use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -100,19 +96,7 @@ impl Store {
         let head = self
             .load_head(id, revision, Commit::Save)?
             .ok_or(NotFound)?;
-        if !paged::is_paged(&head.blob) {
-            return Err(Invalid("Expected a paged script"));
-        }
-        let directory = Directory::open(&self.0, id, revision, &head.blob)?;
-        let Directory::Shared { manifest, .. } = &directory else {
-            return Err(Corrupt);
-        };
-        let (prefix, suffix) = manifest.metadata();
-        let data = [prefix, suffix].concat();
-        let project = decode(id, revision, &data)?;
-        if !project.scenes.is_empty() || project.updated_at != head.updated_at {
-            return Err(Corrupt);
-        }
+        let (directory, project, data) = library::metadata(&self.0, id, revision, &head)?;
         Ok((head, directory, project, data))
     }
 
@@ -231,26 +215,14 @@ impl Store {
         }
         self.advance(&mut next)?;
         let encoded = next.encoded()?;
-        if encoded.len() > paged::METADATA {
-            return Err(Invalid("Paged script metadata exceeds 4 MiB"));
-        }
-        // Every page remains byte-identical. Only bind the directory header
-        // to the new manifest. Earlier revisions retain their original cast.
         let Directory::Shared {
             manifest, header, ..
         } = directory
         else {
             return Err(Corrupt);
         };
-        let mut body = paged::start_manifest(&encoded, manifest.count)?;
-        for scene in manifest.keys() {
-            body.extend_from_slice(scene);
-        }
-        body.extend_from_slice(&encoded);
         let db = &self.0;
-        let blob = encode_manifest(db, &id, &body, true)?;
-        let bytes = serde_json::to_vec(&header).map_err(|_| Corrupt)?;
-        upsert(db, TABLE)?.execute(params![id, -1, binding(&id, &blob, &bytes), bytes])?;
+        let blob = library::rebind(db, &id, &encoded, &manifest, &header)?;
         self.publish_head(&next, Commit::Save)?;
         self.record_revision(&next, Some(&previous), Commit::Save, caller, &blob)?;
         if renamed {

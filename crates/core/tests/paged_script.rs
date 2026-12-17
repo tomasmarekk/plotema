@@ -1607,3 +1607,272 @@ fn paged_profiles_reject_foreign_media_overwrites_and_dangling_portraits() {
     assert_eq!(before, export(&store));
     assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
 }
+
+fn duplicate(id: &str, revision: i64, paged: bool, title: &str) -> Value {
+    json!({"id":id,"revision":revision,"paged":paged,"title":title})
+}
+
+#[test]
+fn library_copies_preserve_dialogue_translations_and_links_without_copying_history() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("workspace.db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    store.call("reviewCreate", comment()).unwrap();
+    store.call("saveParagraph", edit()).unwrap();
+    let mut snapshot = export(&store);
+    let source = json!({"id":"harbor","revision":2});
+    let preview = store.call("scriptCopyInfo", source.clone()).unwrap();
+    assert_eq!(preview["scenes"], 2);
+    assert_eq!(preview["entries"], 3);
+    let original_title = snapshot[0]["project"]["title"].clone();
+    let mut id = String::from("harbor");
+    let mut revision = 2;
+    for (paged, title) in [
+        (true, "Night watch"),
+        (false, "Harbour \"A\""),
+        (false, "Harbour B"),
+        (true, "夜景"),
+    ] {
+        let request = duplicate(&id, revision, paged, title);
+        let info = store
+            .call("scriptCopyInfo", json!({"id":id,"revision":revision}))
+            .unwrap();
+        let result = store.call("copyScript", request).unwrap();
+        assert_ne!(result["id"], id);
+        assert_eq!(result["revision"], 1);
+        assert_eq!(result["paged"], paged);
+        id = result["id"].as_str().unwrap().to_owned();
+        revision = 1;
+        let mut bytes = Vec::new();
+        store.export_paged(&id, Some(1), &mut bytes).unwrap();
+        snapshot[0]["project"]["id"] = json!(id);
+        snapshot[0]["project"]["title"] = json!(title);
+        let actual = String::from_utf8(bytes)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect::<Vec<Value>>();
+        assert_eq!(snapshot, actual);
+        assert_eq!(
+            store.call("reviewList", json!({"id":id})).unwrap()["threads"],
+            json!([])
+        );
+        let history = store
+            .call("lineHistory", json!({"id":id,"revision":1,"lineId":"one"}))
+            .unwrap();
+        assert_eq!(history["entries"].as_array().unwrap().len(), 1);
+        if !paged {
+            let project = store.call("get", json!({"id":id})).unwrap();
+            assert_eq!(
+                info["bytes"].as_u64().unwrap() as usize + serde_json::to_vec(title).unwrap().len()
+                    - 2,
+                serde_json::to_vec(&project).unwrap().len()
+            );
+        }
+    }
+    assert_eq!(export(&store)[0]["project"]["title"], original_title);
+    let archive = store.call("archive", source).unwrap();
+    assert_eq!(archive["revision"], 3);
+    assert_eq!(archive["paged"], true);
+    assert_eq!(
+        store.call("list", json!({"archived":true})).unwrap(),
+        json!([archive])
+    );
+    assert!(
+        store
+            .call("copyScript", duplicate("harbor", 3, true, "Hidden"))
+            .is_err()
+    );
+    assert!(store.export_paged("harbor", None, Vec::new()).is_err());
+    drop(store);
+    let file = tmp.path().join("backup");
+    let copy = tmp.path().join("restored.db");
+    let report = backup::create(&path, &file).unwrap();
+    backup::restore(&file, &copy, Some(&report.sha256), false).unwrap();
+    let mut restored = Store::open(copy).unwrap();
+    let live = restored
+        .call("unarchive", json!({"id":"harbor","revision":3}))
+        .unwrap();
+    assert_eq!(live["revision"], 4);
+    snapshot[0]["project"]["title"] = original_title;
+    snapshot[0]["project"]["id"] = json!("harbor");
+    assert_eq!(export(&restored), snapshot);
+    assert_eq!(
+        restored.call("reviewList", json!({"id":"harbor"})).unwrap()["threads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let mut save = edit();
+    save["revision"] = json!(4);
+    save["text"] = json!("Try again.");
+    assert_eq!(restored.call("saveParagraph", save).unwrap()["revision"], 5);
+}
+
+#[test]
+fn library_copy_is_atomic_and_binds_the_source_revision() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("source.db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let db = Connection::open(&path).unwrap();
+    for action in ["scriptCopyInfo", "copyScript", "archive"] {
+        let request = if action == "copyScript" {
+            duplicate("harbor", 2, true, "Stale")
+        } else {
+            json!({"id":"harbor","revision":2})
+        };
+        assert!(matches!(store.call(action, request), Err(Error::Conflict)));
+    }
+    db.execute_batch("CREATE TRIGGER stop_copy BEFORE INSERT ON scene_versions
+    WHEN NEW.project_id!='harbor' AND (SELECT count(*) FROM scene_versions WHERE project_id=NEW.project_id)>0
+    BEGIN SELECT RAISE(ABORT, 'interrupted'); END;").unwrap();
+    assert!(
+        store
+            .call("copyScript", duplicate("harbor", 1, true, "Aborted"))
+            .is_err()
+    );
+    for (table, key) in [
+        ("projects", "id"),
+        ("line_history_events", "id"),
+        ("revisions", "id"),
+        ("script_directory", "project_id"),
+        ("scene_versions", "project_id"),
+    ] {
+        assert_eq!(
+            db.query_row(
+                &format!("SELECT count(*) FROM {table} WHERE {key}!='harbor'"),
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
+    assert_eq!(export(&store), story());
+    db.execute_batch("DROP TRIGGER stop_copy; UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions)").unwrap();
+    assert!(matches!(
+        store.call("copyScript", duplicate("harbor", 1, true, "Damaged")),
+        Err(Error::Corrupt)
+    ));
+    assert!(matches!(
+        store.call("archive", json!({"id":"harbor","revision":1})),
+        Err(Error::Corrupt)
+    ));
+    assert_eq!(
+        store
+            .call("list", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn library_permissions_follow_the_original_and_each_copy_has_its_own_owner() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    store.enable_project_access().unwrap();
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Reader", Role::Reviewer),
+        ("Writer", Role::Editor),
+        ("Second", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut run =
+        |i, action: &str, payload| store.managed_call(&accounts[i], &accounts, action, payload);
+    let page = json!({"id":"harbor","revision":1});
+    let acl = run(0, "projectAccess", json!({"id":"harbor"})).unwrap();
+    run(0,"updateProjectAccess",json!({"id":"harbor","owner":"Admin","version":acl["version"],"members":[
+        {"username":"Reader","access":"reviewer"},{"username":"Writer","access":"editor"},{"username":"Second","access":"reviewer"}
+    ]})).unwrap();
+    for i in [1, 3] {
+        assert!(matches!(
+            run(i, "scriptCopyInfo", page.clone()),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            run(i, "copyScript", duplicate("harbor", 1, true, "Other")),
+            Err(Error::Forbidden)
+        ));
+    }
+    assert!(matches!(
+        run(2, "archive", page.clone()),
+        Err(Error::Forbidden)
+    ));
+    let copy = run(2, "copyScript", duplicate("harbor", 1, true, "My draft")).unwrap();
+    let rights = run(2, "projectAccess", json!({"id":copy["id"]})).unwrap();
+    assert_eq!(rights["owner"], "Writer");
+    assert_eq!(rights["members"], json!([]));
+    run(0, "archive", page).unwrap();
+    assert!(matches!(
+        run(2, "copyScript", duplicate("harbor", 2, true, "Hidden")),
+        Err(Error::Forbidden)
+    ));
+    assert!(matches!(
+        run(2, "unarchive", json!({"id":"harbor","revision":2})),
+        Err(Error::Forbidden)
+    ));
+    assert_eq!(run(2, "list", json!({})).unwrap()[0]["id"], copy["id"]);
+    run(0, "unarchive", json!({"id":"harbor","revision":2})).unwrap();
+    assert_eq!(run(1, "list", json!({})).unwrap()[0]["revision"], 3);
+}
+
+#[test]
+fn library_new_script_rejects_replacing_existing_or_oversized_inputs() {
+    let mut store = Store::open(":memory:").unwrap();
+    let rows = story();
+    let mut project = rows[0]["project"].clone();
+    project["scenes"] = json!(rows[1..]);
+    let seed = json!({"project":project});
+    let result = store.call("createPagedScript", seed.clone()).unwrap();
+    assert_eq!(result["id"], "harbor");
+    assert_eq!(result["revision"], 1);
+    assert_eq!(export(&store), rows);
+    assert!(matches!(
+        store.call("createPagedScript", seed),
+        Err(Error::Conflict)
+    ));
+    project["revision"] = json!(1);
+    assert!(
+        store
+            .call("createPagedScript", json!({"project":project}))
+            .is_err()
+    );
+    project["revision"] = json!(0);
+    project["id"] = json!("heavy");
+    project["scenes"][0]["notes"] = json!("A".repeat(4 * 1024 * 1024));
+    assert!(
+        store
+            .call("createPagedScript", json!({"project":project}))
+            .is_err()
+    );
+    store.call("save", json!({"project":project})).unwrap();
+    let info = store
+        .call("scriptCopyInfo", json!({"id":"heavy","revision":1}))
+        .unwrap();
+    assert_eq!(info["largeScene"], true);
+    assert!(
+        store
+            .call("copyScript", duplicate("heavy", 1, true, "Too large"))
+            .is_err()
+    );
+    assert_eq!(
+        store
+            .call("list", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

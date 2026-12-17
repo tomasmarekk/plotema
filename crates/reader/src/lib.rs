@@ -7,11 +7,23 @@
 #[allow(unsafe_code)] // Only the exported symbol names require an unsafe attribute.
 mod browser;
 
+use plotema_runtime::playtest::{Context, Note, Reaction, Target};
 use plotema_runtime::{Error, MAX_STEPS, Player, Result, Story};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 const FORMAT: &str = "plotema-playtest-1";
+const WITH_NOTES: &str = "plotema-playtest-2";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Annotation {
+    index: Option<usize>,
+    kind: Target,
+    target: String,
+    tag: Reaction,
+    body: String,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +32,8 @@ struct Route {
     sha256: String,
     locale: String,
     path: Vec<String>,
+    #[serde(default)]
+    notes: Vec<Note>,
 }
 
 #[derive(Deserialize)]
@@ -29,12 +43,17 @@ enum Command {
     Rewind(usize),
     Locale(String),
     Load(Route),
+    Annotate(Annotation),
+    Remove(usize),
+    Visit(usize),
     Save,
 }
 
 struct Session<'a> {
     story: &'a Story,
     player: Player<'a>,
+    notes: Vec<Note>,
+    contexts: Vec<Context>,
     path: Vec<String>,
 }
 
@@ -43,6 +62,8 @@ impl<'a> Session<'a> {
         Self {
             story,
             player: story.start(),
+            notes: Vec::new(),
+            contexts: Vec::new(),
             path: Vec::new(),
         }
     }
@@ -69,6 +90,34 @@ impl<'a> Session<'a> {
         Ok(player)
     }
 
+    // An edit keeps the original visit and language even after navigating away.
+    fn annotate(&mut self, input: Annotation) -> Result<()> {
+        let i = input.index.unwrap_or(self.notes.len());
+        let (path, locale) = if input.index.is_some() {
+            let old = self.notes.get(i).ok_or(Error::InvalidState)?;
+            (old.path.clone(), old.locale.clone())
+        } else {
+            (self.path.clone(), self.player.locale().to_owned())
+        };
+        let note = Note {
+            path,
+            locale,
+            kind: input.kind,
+            target: input.target,
+            body: input.body,
+            tag: input.tag,
+        };
+        let context = self.story.preview_note(&self.notes, input.index, &note)?;
+        if input.index.is_some() {
+            self.notes[i] = note;
+            self.contexts[i] = context;
+        } else {
+            self.notes.push(note);
+            self.contexts.push(context);
+        }
+        Ok(())
+    }
+
     fn apply(&mut self, command: Command) -> Result<Value> {
         match command {
             Command::Choose(id) => {
@@ -88,20 +137,42 @@ impl<'a> Session<'a> {
                 self.player.set_locale(&tag)?;
             }
             Command::Save => {
-                return Ok(json!({
+                let mut data = json!({
                     "format": FORMAT, "sha256": self.story.fingerprint(),
                     "locale": self.player.locale(), "path": self.path
-                }));
+                });
+                if !self.notes.is_empty() {
+                    data["format"] = json!(WITH_NOTES);
+                    data["notes"] = json!(self.notes);
+                }
+                return Ok(data);
             }
             Command::Load(route) => {
-                if route.format != FORMAT {
-                    return Err(Error::InvalidState);
-                }
                 if route.sha256 != self.story.fingerprint() {
                     return Err(Error::WrongPackage);
                 }
+                let contexts = match route.format.as_str() {
+                    FORMAT if route.notes.is_empty() => Vec::new(),
+                    WITH_NOTES => self.story.resolve_notes(&route.sha256, &route.notes)?,
+                    _ => return Err(Error::InvalidState),
+                };
                 self.player = self.replay(&route.path, &route.locale)?;
                 self.path = route.path;
+                self.notes = route.notes;
+                self.contexts = contexts;
+            }
+            Command::Annotate(input) => self.annotate(input)?,
+            Command::Remove(i) => {
+                if i >= self.notes.len() {
+                    return Err(Error::InvalidState);
+                }
+                self.notes.remove(i);
+                self.contexts.remove(i);
+            }
+            Command::Visit(i) => {
+                let note = self.notes.get(i).ok_or(Error::InvalidState)?;
+                self.player = self.replay(&note.path, &note.locale)?;
+                self.path.clone_from(&note.path);
             }
         }
         Ok(self.view())
@@ -115,7 +186,7 @@ impl<'a> Session<'a> {
             .iter()
             .map(|line| {
                 json!({
-                    "kind": line.kind, "speaker": line.speaker,
+                    "id": line.id, "kind": line.kind, "speaker": line.speaker,
                     "text": player.text(&line.id), "fallback": player.is_fallback(&line.id)
                 })
             })
@@ -129,7 +200,19 @@ impl<'a> Session<'a> {
                 })
             })
             .collect();
+        let notes: Vec<_> = self
+            .notes
+            .iter()
+            .zip(&self.contexts)
+            .map(|(n, c)| {
+                json!({
+                    "kind": n.kind, "target": n.target, "body": n.body, "tag": n.tag,
+                    "step": n.path.len(), "locale": n.locale, "context": c,
+                })
+            })
+            .collect();
         json!({
+            "sceneId": scene.id, "notes": notes,
             "title": scene.title, "lines": lines, "choices": choices,
             "locale": player.locale(), "status": player.status(), "journal": player.journal(),
             "depth": self.path.len(), "limit": self.path.len() == MAX_STEPS
@@ -173,6 +256,48 @@ mod tests {
                 .unwrap(),
             end
         );
+    }
+
+    #[test]
+    fn annotations_retain_the_original_visit_after_editing_rewinding_and_reopening() {
+        let story = ferry();
+        let mut run = Session::new(&story);
+        let annotation = |index, body| {
+            Command::Annotate(Annotation {
+                kind: Target::Choice,
+                target: "cross".into(),
+                tag: Reaction::Question,
+                body: String::from(body),
+                index,
+            })
+        };
+        assert!(run.apply(annotation(None, "Hidden")).is_err());
+        run.apply(Command::Choose("light".into())).unwrap();
+        run.apply(Command::Locale("fr".into())).unwrap();
+        run.apply(annotation(None, "Now?")).unwrap();
+        run.apply(Command::Rewind(0)).unwrap();
+        run.apply(Command::Locale("".into())).unwrap();
+        run.apply(annotation(Some(0), "Can I leave?")).unwrap();
+        let saved = run.apply(Command::Save).unwrap();
+        assert_eq!(saved["format"], WITH_NOTES);
+        assert_eq!(saved["path"], json!([]));
+        assert_eq!(saved["notes"][0]["path"], json!(["light"]));
+        assert_eq!(saved["notes"][0]["locale"], "fr");
+        let mut copy = Session::new(&story);
+        let load = |v| Command::Load(serde_json::from_value(v).unwrap());
+        let before = copy.apply(load(saved.clone())).unwrap();
+        let mut bad = saved.clone();
+        bad["notes"][0]["path"] = json!([]);
+        assert!(copy.apply(load(bad)).is_err());
+        assert!(copy.apply(annotation(Some(0), " ")).is_err());
+        assert!(copy.apply(Command::Remove(1)).is_err());
+        assert_eq!(copy.view(), before);
+        assert_eq!(copy.apply(Command::Save).unwrap(), saved);
+        let jumped = copy.apply(Command::Visit(0)).unwrap();
+        assert_eq!(jumped["choices"][0]["id"], "cross");
+        assert_eq!(jumped["locale"], "fr");
+        copy.apply(Command::Remove(0)).unwrap();
+        assert_eq!(copy.apply(Command::Save).unwrap()["format"], FORMAT);
     }
 
     #[test]

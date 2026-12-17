@@ -22,6 +22,7 @@
 pub mod journal;
 mod package;
 mod player;
+pub mod playtest;
 pub mod responses;
 mod rules;
 

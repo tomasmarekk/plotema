@@ -47,6 +47,7 @@ pub(super) struct Play {
     options: Options,
     path: Vec<String>,
     locale: String,
+    feedback: Option<plotema_runtime::playtest::Feedback>,
 }
 
 #[derive(Serialize)]
@@ -441,6 +442,12 @@ pub(super) fn play(request: Play) -> Result<Value> {
         "sceneId":scene.id,"flags":player.flags(),"values":player.values(),
         "available":player.available(),"status":player.status(),"lines":lines,"choices":choices
     });
+    if let Some(feedback) = request.feedback {
+        let contexts = story
+            .resolve_notes(&feedback.sha256, &feedback.notes)
+            .map_err(|_| Invalid("Cannot replay the playtest notes"))?;
+        result["contexts"] = json!(contexts);
+    }
     if !player.taken().is_empty() {
         result["taken"] = json!(player.taken());
     }

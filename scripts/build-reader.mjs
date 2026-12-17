@@ -86,6 +86,7 @@ const sources = [
   "crates/runtime/src/journal.rs",
   "crates/runtime/src/package.rs",
   "crates/runtime/src/player.rs",
+  "crates/runtime/src/playtest.rs",
   "crates/runtime/src/responses.rs",
   "crates/runtime/src/responses/live.rs",
   "crates/runtime/src/responses/regression.rs",

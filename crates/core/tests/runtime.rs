@@ -71,6 +71,31 @@ fn build(p: &Value, opts: &Value) -> Value {
     build_runtime(json!({"project":p,"options":opts,"emit":true})).unwrap()
 }
 
+#[test]
+fn a_playtest_note_must_match_its_own_visit_and_language_before_exposing_the_review() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = project();
+    let opts = options();
+    let hash = build(&p, &opts)["report"]["sha256"].clone();
+    let mut request = json!({"project":p,"options":opts,"path":["alternate"],"locale":"",
+        "feedback":{"sha256":hash,"notes":[
+            {"path":[],"locale":"pt-br","kind":"line","target":"line","tag":"question","body":"What target?"},
+            {"path":["stay"],"locale":"pt-br","kind":"choice","target":"leave","tag":"problem","body":"Missing translation"}
+        ]}
+    });
+    let result = call(&mut db, "runtimePlay", request.clone());
+    assert_eq!(result["sceneId"], "stop");
+    assert_eq!(result["contexts"][0]["sceneId"], "dock");
+    assert_eq!(result["contexts"][0]["excerpt"], "Target");
+    assert_eq!(result["contexts"][1]["excerpt"], "Leave");
+    assert_eq!(result["contexts"][1]["fallback"], true);
+    request["feedback"]["notes"][1]["path"] = json!([]);
+    invalid(&mut db, "runtimePlay", request.clone());
+    request["feedback"]["notes"][1]["path"] = json!(["stay"]);
+    request["feedback"]["sha256"] = json!("foreign");
+    invalid(&mut db, "runtimePlay", request);
+}
+
 fn with_objectives() -> Value {
     let mut p = project();
     p["objectives"] = json!([

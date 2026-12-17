@@ -7,6 +7,8 @@ import {
   acknowledgeSave,
   confirmsSave,
   localEdit,
+  reconcileSave,
+  recoverReconciled,
   sceneChanges,
   workspaceChange,
 } from "../src/workspaceChange.ts"
@@ -158,4 +160,87 @@ test("a missing receipt requires the same whole draft at exactly the next revisi
     { scenes: [{ ...head.scenes[0], blocks: [] }] },
   ])
     assert.equal(confirmsSave(draft, { ...head, ...fields }), false)
+})
+
+function sharedEdit() {
+  const base = fixture().project
+  const [a] = base.scenes
+  const other = { ...a, id: "other", title: "The ferry", blocks: [] }
+  base.scenes.push(other)
+  const draft = (notes) => localEdit({ ...base, scenes: [{ ...a, notes }, other] })
+  const sent = draft("Wait for the fog.")
+  const incoming = { ...other, notes: "The boat is missing." }
+  const receipt = { id: base.id, revision: 9, updatedAt: 105, incoming: [incoming] }
+  return { base, draft, sent, incoming, receipt }
+}
+
+test("incoming scenes follow undo, redo and edits made while saving without dirtying remote lines", () => {
+  const { base, draft, sent, incoming, receipt } = sharedEdit()
+  const current = draft("Wait for the fog to lift.")
+  const earlier = { ...base, revision: 5, updatedAt: 28 }
+  const stale = { ...base, characters: [] }
+  const unsafe = { ...base, scenes: [base.scenes[0], { ...base.scenes[1], title: "Old title" }] }
+  const next = reconcileSave(
+    base,
+    sent,
+    current,
+    receipt,
+    [base, stale, earlier, base],
+    [base, unsafe, sent.project],
+  )
+  assert.ok(next)
+  assert.equal(next.past.length, 2)
+  assert.equal(next.future.length, 1)
+  for (const step of [next.persisted, next.view.project, ...next.past, ...next.future]) {
+    assert.equal(step.scenes[1], incoming)
+    assert.equal(step.revision, receipt.revision)
+    assert.equal(step.updatedAt, receipt.updatedAt)
+  }
+  assert.equal(next.view.project.scenes[0], current.project.scenes[0])
+  assert.equal(next.persisted.scenes[0], sent.project.scenes[0])
+  assert.deepEqual(sceneChanges(next.persisted, next.view.project).scenes, [current.project.scenes[0]])
+  assert.notEqual(next.view.identity, current.identity)
+  assert.equal(workspaceChange(current, next.view, current.project), undefined)
+  assert.notEqual(base.scenes[1], incoming)
+})
+
+test("a pending structural or overlapping edit keeps its original base for comparison", () => {
+  const { base, sent, receipt } = sharedEdit()
+  for (const fields of [
+    { scenes: base.scenes.slice(1) },
+    { scenes: [...base.scenes].reverse() },
+    { scenes: [base.scenes[0], { ...base.scenes[1], notes: "Keep the boat." }] },
+    { title: "Waiting for fog" },
+  ]) {
+    const current = localEdit({ ...sent.project, ...fields })
+    assert.equal(reconcileSave(base, sent, current, receipt, [base], []), undefined)
+  }
+  for (const incoming of [
+    [base.scenes[0]],
+    [{ id: "elsewhere" }],
+    [...receipt.incoming, ...receipt.incoming],
+  ]) {
+    assert.equal(reconcileSave(base, sent, sent, { ...receipt, incoming }, [base], []), undefined)
+  }
+})
+
+test("recover only the exact sent scenes on a compatible head after a reconciliation receipt was lost", () => {
+  const { base, sent, receipt, incoming } = sharedEdit()
+  const head = structuredClone({
+    ...sent.project,
+    revision: 9,
+    updatedAt: 105,
+    scenes: [sent.project.scenes[0], incoming],
+  })
+  assert.deepEqual(recoverReconciled(base, sent.project, head), receipt)
+  for (const fields of [
+    { id: "another" },
+    { revision: base.revision },
+    { characters: [{ name: "New cast" }] },
+    { scenes: [...head.scenes].reverse() },
+    { scenes: [base.scenes[0], incoming] },
+    { scenes: [...head.scenes, { ...incoming, id: "extra" }] },
+  ]) {
+    assert.equal(recoverReconciled(base, sent.project, { ...head, ...fields }), undefined)
+  }
 })

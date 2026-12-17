@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { acknowledgeSave, confirmsSave, localEdit, sceneChanges, workspaceChange } from "./workspaceChange"
+import {
+  acknowledgeSave,
+  confirmsSave,
+  localEdit,
+  reconcileSave,
+  recoverReconciled,
+  sceneChanges,
+  workspaceChange,
+  type SaveReceipt,
+} from "./workspaceChange"
 import { call, desktop } from "./api"
 import { invoke } from "@tauri-apps/api/core"
 import { draftJournal } from "./draftJournal"
@@ -76,7 +85,7 @@ export function useWorkspace(
   const [journal] = useState(() =>
     desktop ? draftJournal((request) => invoke("draft_recovery", { request }), warn) : undefined,
   )
-  const unconfirmed = useRef<typeof view | null>(null)
+  const unconfirmed = useRef<{ snapshot: typeof view; reconciling: boolean } | null>(null)
   const pending = useRef<Promise<Project> | null>(null)
   const applying = useRef(false)
   const dirty = useRef(false)
@@ -91,23 +100,41 @@ export function useWorkspace(
     setState("saving")
     pending.current = (async () => {
       try {
-        type SaveReceipt = Pick<Project, "id" | "revision" | "updatedAt">
         const accept = async (snapshot: typeof view, saved: SaveReceipt) => {
           // Keep edits made while either the save or the recovery read was in flight.
-          persisted.current = acknowledgeSave(snapshot, saved).project
-          dirty.current = current.current !== snapshot
-          current.current = acknowledgeSave(current.current, saved)
+          const live = current.current
+          if (saved.incoming) {
+            const next = reconcileSave(persisted.current, snapshot, live, saved, past.current, future.current)
+            // A later local edit can touch a peer's scene while the request is in flight.
+            // Keep the original base and complete draft for the three-way comparison.
+            if (!next) throw { code: "conflict" }
+            persisted.current = next.persisted
+            current.current = next.view
+            past.current = next.past
+            future.current = next.future
+            last.current.key = ""
+          } else {
+            persisted.current = acknowledgeSave(snapshot, saved).project
+            current.current = acknowledgeSave(live, saved)
+          }
+          dirty.current = live !== snapshot
           render(current.current)
           if (dirty.current) journal?.capture(persisted.current, current.current.project)
           else await journal?.clear()
         }
-        const sent = unconfirmed.current
-        if (sent) {
+        const lost = unconfirmed.current
+        if (lost) {
+          const sent = lost.snapshot
           // A transport failure leaves the outcome unknown. Resolve it before
           // submitting another draft. A failed read must remain retryable.
           const head = await call<Project>("get", { id: sent.project.id })
           unconfirmed.current = null
-          if (confirmsSave(sent.project, head)) await accept(sent, head)
+          const recovered = lost.reconciling
+            ? recoverReconciled(persisted.current, sent.project, head)
+            : confirmsSave(sent.project, head)
+              ? head
+              : undefined
+          if (recovered) await accept(sent, recovered)
           else if (head.id !== sent.project.id || head.revision !== sent.project.revision)
             throw { code: "conflict" }
         }
@@ -115,15 +142,25 @@ export function useWorkspace(
           const snapshot = current.current
           const changes = sceneChanges(persisted.current, snapshot.project)
           if (journal) void journal.commit()
+          let reconciling = false
+          let saved: SaveReceipt
           try {
-            const saved = changes
-              ? await call<SaveReceipt>("saveScenes", changes)
-              : await call<Project>("save", { project: snapshot.project })
-            await accept(snapshot, saved)
+            if (changes) {
+              try {
+                saved = await call<SaveReceipt>("saveScenes", changes)
+              } catch (error) {
+                if ((error as { code?: string })?.code !== "conflict") throw error
+                reconciling = true
+                saved = await call<SaveReceipt>("saveScenes", { ...changes, reconcile: true })
+              }
+            } else {
+              saved = await call<Project>("save", { project: snapshot.project })
+            }
           } catch (error) {
-            if (!desktop && error instanceof Error) unconfirmed.current = snapshot
+            if (!desktop && error instanceof Error) unconfirmed.current = { snapshot, reconciling }
             throw error
           }
+          await accept(snapshot, saved)
         }
         setState("saved")
         setError(null)

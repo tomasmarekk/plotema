@@ -411,3 +411,122 @@ test("rewriting an approved line in a large screenplay updates the reader, recor
   await button(page, "Read script · " + p.title).click()
   await expect(page.locator(".script-browser .read-chapter")).toContainText(edited)
 })
+
+test("two writers can save different scenes and undo only their own work", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const peer = await browser.newPage()
+  const first = "#b-" + p.scenes[0].blocks[0].id
+  const second = "#b-" + p.scenes[1].blocks[1].id
+  const head = () => api<Project>(page, "get", { id: p.id })
+  try {
+    await signIn(peer, "admin")
+    await open(peer, p)
+    await button(peer, "Departure hall").first().click()
+    await peer.locator(second).fill("We have until noon.")
+    await peer.keyboard.press("Control+s")
+    await expect(peer.locator(".save-state")).toHaveText("Saved")
+    await page.bringToFront()
+    await page.locator(first).fill("Is the platform clear?")
+    await page.keyboard.press("Control+s")
+    await expect(page.locator(".save-state")).toHaveText("Saved")
+    const merged = await head()
+    expect(merged.revision).toBe(p.revision + 2)
+    expect(merged.scenes[0].blocks[0].text).toBe("Is the platform clear?")
+    expect(merged.scenes[1].blocks[1].text).toBe("We have until noon.")
+    await page.keyboard.press("Control+z")
+    await expect(page.locator(first)).toHaveValue(p.scenes[0].blocks[0].text)
+    await page.keyboard.press("Control+s")
+    await expect(page.locator(".save-state")).toHaveText("Saved")
+    const undone = await head()
+    expect(undone.scenes).toEqual([p.scenes[0], merged.scenes[1]])
+    await button(page, "Redo").click()
+    await page.keyboard.press("Control+s")
+    await expect(page.locator(".save-state")).toHaveText("Saved")
+    expect((await head()).scenes).toEqual(merged.scenes)
+    await button(page, "Departure hall").first().click()
+    await expect(page.locator(second)).toHaveValue("We have until noon.")
+    await expect(button(page, "Review changes")).toHaveCount(0)
+  } finally {
+    await peer.close()
+  }
+})
+
+for (const overlap of [false, true]) {
+  test(
+    "reconcile a delayed save while typing in " + (overlap ? "the peer's scene" : "the local scene"),
+    async ({ page, signIn }) => {
+      await signIn(page, "editor")
+      const p = await setup(page)
+      const other = structuredClone(p)
+      other.scenes[1].blocks[1].text = "The train just left."
+      await save(page, other)
+      const line = (index: number) => page.locator("#b-" + p.scenes[index].blocks[index].id)
+      const ready = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      await page.route("**/api/call", async (route) => {
+        const { action, payload } = route.request().postDataJSON()
+        if (action !== "saveScenes" || !payload.reconcile) return route.continue()
+        const response = await route.fetch()
+        expect(response.status()).toBe(200)
+        expect((await response.json()).incoming).toEqual([other.scenes[1]])
+        ready.resolve()
+        await resume.promise
+        await route.fulfill({ response })
+      })
+      try {
+        await line(0).fill("Will they wait?")
+        await page.keyboard.press("Control+s")
+        await ready.promise
+        if (overlap) await button(page, "Departure hall").first().click()
+        await line(overlap ? 1 : 0).fill("Just five more minutes.")
+      } finally {
+        resume.resolve()
+      }
+      if (overlap) {
+        await expect(button(page, "Review changes")).toBeVisible()
+        await expect(line(1)).toHaveValue("Just five more minutes.")
+      } else {
+        await expect(page.locator(".save-state")).toHaveText("Saved")
+        await expect(line(0)).toHaveValue("Just five more minutes.")
+      }
+      const head = await api<Project>(page, "get", { id: p.id })
+      expect(head.revision).toBe(p.revision + (overlap ? 2 : 3))
+      expect(head.scenes[0].blocks[0].text).toBe(overlap ? "Will they wait?" : "Just five more minutes.")
+      expect(head.scenes[1]).toEqual(other.scenes[1])
+    },
+  )
+}
+
+test("recover a lost reconciliation response without writing again", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const other = structuredClone(p)
+  other.scenes[1].blocks[1].text = "They signalled from the bridge."
+  await save(page, other)
+  let attempts = 0
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScenes") {
+      attempts++
+      if (payload.reconcile) {
+        expect((await route.fetch()).status()).toBe(200)
+        await route.abort()
+        return
+      }
+    }
+    await route.continue()
+  })
+  await page.locator("#b-" + p.scenes[0].blocks[0].id).fill("Do you have my ticket?")
+  await page.keyboard.press("Control+s")
+  await button(page.locator(".problem"), "Try again").click()
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await button(page, "Departure hall").first().click()
+  await expect(page.locator("#b-" + p.scenes[1].blocks[1].id)).toHaveValue(other.scenes[1].blocks[1].text)
+  expect(attempts).toBe(2)
+  expect((await api<Project>(page, "get", { id: p.id })).revision).toBe(p.revision + 2)
+})

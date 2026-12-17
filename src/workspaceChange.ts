@@ -43,20 +43,90 @@ export function sceneChanges(base: Project, draft: Project) {
   if (scenes.length) return { id: draft.id, revision: draft.revision, scenes }
 }
 
-// A response can be lost after the server commits. Compare the actual JSON
-// draft, including fields outside the edited scene. Object order can change
+// A response can be lost after the server commits. Object order can change
 // across serialization, while the order of scenes, choices and blocks matters.
+function content(document: Project | Project["scenes"][number]) {
+  return JSON.stringify(document, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  )
+}
+
 export function confirmsSave(sent: Project, head: Project) {
   if (head.id !== sent.id || head.revision !== sent.revision + 1) return false
-  const content = (project: Project) =>
-    JSON.stringify(project, (_key, value) =>
-      value && typeof value === "object" && !Array.isArray(value)
-        ? Object.fromEntries(
-            Object.keys(value)
-              .sort()
-              .map((key) => [key, value[key]]),
-          )
-        : value,
-    )
   return content({ ...sent, revision: head.revision, updatedAt: head.updatedAt }) === content(head)
+}
+
+export type SaveReceipt = Pick<Project, "id" | "revision" | "updatedAt"> & {
+  incoming?: Project["scenes"]
+}
+
+// Only use this recovery path after a failed transport on the explicit
+// reconciliation request. Every submitted scene must already be durable.
+export function recoverReconciled(base: Project, sent: Project, head: Project): SaveReceipt | undefined {
+  if (head.revision <= sent.revision || !sceneChanges(base, sent)) return
+  const metadata = (p: Project) => content({ ...p, scenes: [], revision: 0, updatedAt: 0 })
+  if (head.scenes.length !== sent.scenes.length || metadata(sent) !== metadata(head)) return
+  const incoming: Project["scenes"] = []
+  for (const [i, local] of sent.scenes.entries()) {
+    const saved = head.scenes[i]
+    if (saved.id !== local.id) return
+    if (content(local) === content(saved)) continue
+    if (local !== base.scenes[i]) return
+    incoming.push(saved)
+  }
+  return { id: head.id, revision: head.revision, updatedAt: head.updatedAt, incoming }
+}
+
+// Undo must never republish an old copy of a colleague's scene. Project the
+// incoming changes into every safe undo/redo step, stopping at a step that
+// changed the same scene, project settings, cast or story structure.
+export function reconcileSave(
+  base: Project,
+  sent: Snapshot,
+  current: Snapshot,
+  receipt: SaveReceipt,
+  past: Project[],
+  future: Project[],
+) {
+  const { id, revision, updatedAt, incoming } = receipt
+  if (id !== base.id || revision <= base.revision || !incoming) return
+  const byId = new Map(incoming.map((scene) => [scene.id, scene]))
+  const slots: number[] = []
+  base.scenes.forEach((scene, i) => {
+    if (byId.has(scene.id)) slots.push(i)
+  })
+  if (slots.length !== incoming.length || byId.size !== incoming.length) return
+  function project(frame: Project) {
+    const keys = new Set([...Object.keys(frame), ...Object.keys(base)] as (keyof Project)[])
+    for (const key of keys) {
+      if (key !== "revision" && key !== "updatedAt" && key !== "scenes" && frame[key] !== base[key]) return
+    }
+    if (frame.scenes.length !== base.scenes.length || frame.scenes.some((s, i) => s.id !== base.scenes[i].id))
+      return
+    const scenes = frame.scenes.slice()
+    for (const i of slots) {
+      if (scenes[i] !== base.scenes[i]) return
+      scenes[i] = byId.get(scenes[i].id)!
+    }
+    return { ...frame, revision, updatedAt, scenes }
+  }
+  function history(frames: Project[]) {
+    const next: Project[] = []
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const frame = project(frames[i])
+      if (!frame) break
+      next.push(frame)
+    }
+    return next.reverse()
+  }
+  const persisted = project(sent.project)
+  const draft = current === sent ? persisted : project(current.project)
+  if (!persisted || !draft) return
+  return { persisted, view: localEdit(draft), past: history(past), future: history(future) }
 }

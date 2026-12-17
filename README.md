@@ -538,7 +538,7 @@ Hold Shift when checking a second scene to select a range. **Select all matches*
 
 ### Comparing storylines along a path
 
-A scene can offer two choices, each with its own beat. **Script order** shows both beats in the same scene. To see which one the reader encountered, open the **Script order** menu in **Compare** and choose the current script path or a [saved story test](#testing-a-story-after-a-rewrite). **Pacing** and **Compare** keep that path as you switch between them. **Refresh tests** updates the menu. Select a replacement test again to follow its new choices.
+A scene can offer two choices, each with its own beat. **Script order** shows both beats in the same scene. To see which one the reader encountered, open the **Script order** menu in **Compare** and choose the current script path or a [saved story test](#testing-a-story-after-a-rewrite). **Pacing**, **Compare** and [**Character arcs**](#comparing-character-arcs-alongside-story-beats) keep that path as you switch between them. **Refresh tests** updates the menu. Select a replacement test again to follow its new choices.
 
 Each row now represents a visit, including returns and visits to omitted scenes. For instance, if the reader takes A on the first visit and B on the second, the scene appears once under **A only** and once under **B only**. Neither visit appears under **Both** unless another beat or a direct link also connects the scene to the other storyline.
 
@@ -547,6 +547,21 @@ Each row now represents a visit, including returns and visits to omitted scenes.
 - Check one visit to select the whole scene. **Edit links** counts each scene once. The preview shows the resulting number of linked visits out of all visits to that scene on this path, including those outside the filter. A direct link changes the scene on every path.
 
 When a rewrite breaks the route, the last verified arrival has no confirmed exit. The list ends there and shows why. You can open the verified part in the script. Choose a complete route or return to **Script order** to export or edit links in bulk.
+
+## Comparing character arcs alongside story beats
+
+Open **Storylines → Character arcs** to see what changes for each character when a beat lands. Try this in *The Last Signal*.
+
+1. Choose **The distress call**. Read the beats alongside Mara Vale’s **Trust in the caller** and Ida Finch’s **The keeper’s secret**.
+2. In Mara’s column, select **Footsteps Below**. The inspector shows her level on arrival, the level the writer expected and the level after the turn. **Script order** can put mutually exclusive scenes next to each other. Check a path before revising a scene.
+3. Open **Script order** and choose a script path or saved test that visits **The Logbook** before **Footsteps Below**. Mara arrives at −4, the scene expects +4 and she leaves at +2. Select **Unexpected arrival** to isolate the discrepancy. **Last change** clears the filter and takes you back to the evidence that changed her mind.
+4. Use **Edit path in script** to work at that visit with the character in view. You can also edit the turning point or add a beat in the inspector. Editing a turning point affects every visit to that scene.
+
+The table starts with the first four linked arcs in project order. **Compare arcs** lets you choose up to four from any storyline without changing their links. Choose **Use linked arcs** to restore the default. **New character arc** starts with the current storyline selected.
+
+**Turns outside storyline** finds changes in scenes without a link or beat on this storyline. Those scenes may explain a later reaction. Filters, search and page changes preserve the effect of every earlier turn on the route.
+
+**Export filtered results (CSV)** includes matching rows across all pages, the displayed arcs, IDs and levels. It leaves out the motivation, action and outcome notes. The export limit is 32 MiB. If a rewrite breaks a path, you can inspect visits through the last verified arrival. Choose a complete path or **Script order** to export.
 
 ## Comparing storyline pacing
 
@@ -729,7 +744,7 @@ Choose **Characters → Character arcs → Review all arcs**. The review checks 
 1. In *The Last Signal*, select **Footsteps Below** under **Trust in the caller**. The detail opens on **Ida has heard him too**. The expected trust level is +4. Select −4 to trace the decision to check the logbook. Select +4 to see how answering the call changes the same scene.
 2. Choose **Replay path** to try that route or **Follow a path** to see it on the arc chart. **Edit path in script** pins the character and opens the selected visit. The arrow on an earlier step goes straight to that visit and keeps the rest of the route.
 3. Select the pencil to revise a turning point. The check runs again after you save or undo. Search by character, arc, scene, turning point or ID. Use the arrow keys, Page Up, Page Down, Home and End to move through the filtered list.
-4. To keep an example for later drafts, choose **Save as test**. Select the [arrival you want to check](#testing-a-character-at-a-specific-visit), then save. The test follows the project's opening scene even if you change the entry later.
+4. To keep an example for later drafts, choose **Save as test**. Select the [arrival you want to check](#checking-character-arcs-along-a-path), then save. The test follows the project's opening scene even if you change the entry later.
 
 | Status | Meaning |
 | --- | --- |

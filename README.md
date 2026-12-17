@@ -802,6 +802,19 @@ Drag a row onto a group to put it inside, or to the upper or lower edge to place
 
 Projects with older section labels appear as groups of consecutive scenes. The first structural edit saves an explicit outline.
 
+### Editing an outline as a table
+
+Choose **Structure → Scene table**. To work on one episode, select its group in the tree first or choose it above the table. The table follows script order through nested groups. Search and status filters apply across pages. Search also finds locations and cast members without dialogue. Omitted scenes are labeled and remain editable.
+
+Click a scene name, heading, synopsis or notes cell to edit the full text above the table. The letter identifies the field and the number gives its position in the full script. The left column shows production numbers when assigned. Click that number to open the scene in **Script**. Location and cast are shown for reference.
+
+- **Enter** commits the cell and moves down. **Shift+Enter** inserts a line break in a synopsis or note. A scene name must fit on one line.
+- After typing, **Tab** commits the edit and advances to the next field. **Shift+Tab** goes back. **Escape** cancels the current edit. Leaving a valid cell commits it.
+- **Paste cells** starts at the active field. Copy a rectangle from a spreadsheet and paste the tab-separated text. Choose whether the first row contains headings. Check the current group and filters. Each row updates the next matching scene, including on later pages. A blank row skips one scene. Empty cells in a populated row keep their previous values unless you clear that option. A scene name cannot be cleared.
+- **Append scenes** creates new scenes at the end of the selected group, or at the end of the project under **All scenes**. Paste one title per line. To add more detail, include columns for heading, synopsis and notes in that order. Keep the same number of columns on each populated row. Blank rows are ignored. Connect new scenes in **Story map** when ready.
+
+For either paste operation, choose **Review changes** and check the row numbers, scene names and proposed values. Use **Back** to correct the table or **Apply changes** to commit it. **Ctrl+Z** reverses the whole batch. Both operations preserve existing dialogue and choices.
+
 ### Following a choice across chapters
 
 In **Story map**, turn on **Group view**. In the example project, two choices run from **The Call** to **The Crossing**. To see which one comes from the logbook, follow these steps.

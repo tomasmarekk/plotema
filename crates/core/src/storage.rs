@@ -3,6 +3,7 @@ use crate::{
     model::{MAX_BYTES, Project, Scene},
     project_media, recording, reviews, story_tests, views,
 };
+use incremental::Attempt;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -59,6 +60,25 @@ fn decode(id: &str, revision: i64, data: &[u8]) -> Result<Project> {
         return Err(Error::Corrupt);
     }
     Ok(project)
+}
+
+// Only a byte-for-byte canonical snapshot can supply exact size deltas
+// for a partial save. Older encodings still support the full save path.
+fn verified_snapshot(
+    id: &str,
+    revision: i64,
+    document: &scenes::Document,
+) -> Result<(Project, bool)> {
+    let project = decode(id, revision, &document.data)?;
+    project.validate_contents().map_err(|_| Error::Corrupt)?;
+    let encoded = project.encoded().map_err(|_| Error::Corrupt)?;
+    if encoded.len() > MAX_BYTES {
+        return Err(Error::Corrupt);
+    }
+    Ok((
+        project,
+        !document.keys.is_empty() && encoded == document.data,
+    ))
 }
 
 impl Store {
@@ -188,14 +208,9 @@ impl Store {
     ) -> Result<Project> {
         let (stored_revision, bytes) = self.revision_bytes(id, revision, active_only)?;
         let document = scenes::unpack(&self.0, id, &bytes)?;
-        let project = decode(id, stored_revision, &document.data)?;
-        project.validate_contents().map_err(|_| Error::Corrupt)?;
-        let encoded = project.encoded().map_err(|_| Error::Corrupt)?;
-        if encoded.len() > MAX_BYTES {
-            return Err(Error::Corrupt);
-        }
-        if revision.is_none() && !document.keys.is_empty() && encoded == document.data {
-            self.remember(&project, &bytes, encoded.len())?;
+        let (project, canonical) = verified_snapshot(id, stored_revision, &document)?;
+        if revision.is_none() && canonical {
+            self.remember(&project, &bytes, document.data.len())?;
         }
         Ok(project)
     }
@@ -248,14 +263,24 @@ impl Store {
             }
             saved
         };
-        if let Some(saved) =
-            self.try_scene_save(&input.id, revision, &head, &changes, caller, reconciling)?
-        {
-            return Ok(receipt(saved));
+        let patch =
+            || self.try_scene_save(&input.id, revision, &head, &changes, caller, reconciling);
+        let cold = match patch()? {
+            Attempt::Saved(saved) => return Ok(receipt(saved)),
+            Attempt::Unverified => true,
+            Attempt::Full => false,
+        };
+        let current = self.unpack_head(&input.id, &head)?;
+        let (mut project, canonical) = verified_snapshot(&input.id, revision, &current.document)?;
+        // A first edit from the reader has no prior full-project read. Use
+        // the validation above once, inside the same immediate transaction.
+        // Structural edits can still fall through with the decoded project.
+        if cold && canonical {
+            self.remember(&project, &head.blob, current.document.data.len())?;
+            if let Attempt::Saved(saved) = patch()? {
+                return Ok(receipt(saved));
+            }
         }
-        let current = self.unpack_head(&input.id, head)?;
-        let mut project = decode(&input.id, revision, &current.document.data)?;
-        project.validate().map_err(|_| Error::Corrupt)?;
         for scene in &mut project.scenes {
             if let Some(next) = changes.remove(&scene.id) {
                 if reconciling {
@@ -290,11 +315,11 @@ impl Store {
     // and complete saves both reuse this verified base until commit.
     fn save_head(&self, id: &str, revision: i64, mode: Commit) -> Result<Option<Head>> {
         self.load_head(id, revision, mode)?
-            .map(|head| self.unpack_head(id, head))
+            .map(|head| self.unpack_head(id, &head))
             .transpose()
     }
 
-    fn unpack_head(&self, id: &str, head: SavedHead) -> Result<Head> {
+    fn unpack_head(&self, id: &str, head: &SavedHead) -> Result<Head> {
         Ok(Head {
             updated_at: head.updated_at,
             document: scenes::unpack(&self.0, id, &head.blob)?,

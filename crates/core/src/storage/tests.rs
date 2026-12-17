@@ -227,6 +227,63 @@ fn anchor_removal_and_number_changes_are_validated_against_the_complete_script()
 }
 
 #[test]
+fn first_paragraph_save_after_reopen_updates_only_its_directory_page() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("reader.sqlite3");
+    let previous = start(&mut Store::open(&path).unwrap());
+    let mut store = Store::open(&path).unwrap();
+    // Even an upsert with identical contents would have rebuilt this page.
+    store
+        .0
+        .execute_batch(
+            "CREATE TEMP TRIGGER no_rebuild BEFORE INSERT ON script_directory
+             WHEN NEW.page=0 BEGIN SELECT RAISE(ABORT,'unrelated page rebuilt'); END;",
+        )
+        .unwrap();
+    let change = json!({"id":"p","revision":1,"position":53,"sceneId":"s53",
+        "lineId":"b53","text":"Meet me at the east gate."});
+    let saved = store.call("saveParagraph", change).unwrap();
+    assert_eq!(saved["revision"], 2);
+    let mut expected = previous.clone();
+    expected["revision"] = json!(2);
+    expected["updatedAt"] = saved["updatedAt"].clone();
+    expected["scenes"][53]["blocks"][0]["text"] = json!("Meet me at the east gate.");
+    expected["scenes"][53]["blocks"][0]["meta"]["translations"]["fr"]["status"] = json!("review");
+    drop(store);
+    let mut reopened = Store::open(&path).unwrap();
+    assert_eq!(reopened.call("get", json!({"id":"p"})).unwrap(), expected);
+    assert_eq!(
+        reopened
+            .call("get", json!({"id":"p","revision":1}))
+            .unwrap(),
+        previous
+    );
+}
+
+#[test]
+fn searching_a_script_does_not_certify_it_for_a_cold_edit() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("cold.sqlite3");
+    start(&mut Store::open(&path).unwrap());
+    let mut reader = Store::open(&path).unwrap();
+    let page = reader
+        .call("scriptPage", json!({"id":"p","text":true,"query":"train"}))
+        .unwrap();
+    assert_eq!(page["matches"], 97);
+    // A separate connection damages an unrelated group after the search.
+    rusqlite::Connection::open(&path).unwrap().execute(
+        "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions)", []
+    ).unwrap();
+    let result = reader.call(
+        "saveParagraph",
+        json!({"id":"p","revision":1,"position":0,
+        "sceneId":"s0","lineId":"b0","text":"Please step back."}),
+    );
+    assert!(matches!(result, Err(Error::Corrupt)));
+    assert_eq!(reader.call("list", json!({})).unwrap()[0]["revision"], 1);
+}
+
+#[test]
 fn database_changes_invalidate_a_verified_head_even_when_its_revision_is_unchanged() {
     let directory = tempfile::tempdir().unwrap();
     for external in [false, true] {

@@ -46,6 +46,12 @@ pub(super) struct Verified {
     lines: HashSet<String>,
 }
 
+pub(super) enum Attempt {
+    Unverified,
+    Full,
+    Saved(Value),
+}
+
 fn ids(project: &Project) -> impl Iterator<Item = &str> {
     project.scenes.iter().flat_map(|scene| {
         scene
@@ -168,17 +174,17 @@ impl Store {
         changes: &HashMap<String, Scene>,
         caller: Caller<'_>,
         reconciling: bool,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Attempt> {
         let db = &self.0;
         let mut guard = self.1.borrow_mut();
         let Some(base) = guard.as_mut() else {
-            return Ok(None);
+            return Ok(Attempt::Unverified);
         };
         if base.project != id
             || base.revision != revision
             || base.stamp != Stamp::read(db, &head.blob)?
         {
-            return Ok(None);
+            return Ok(Attempt::Unverified);
         }
         if changes.keys().any(|s| !base.positions.contains_key(s)) {
             return Err(Invalid("Unknown scene in save"));
@@ -186,7 +192,7 @@ impl Store {
         let Some((batch, before, mut after)) =
             Batch::load(db, id, revision, &head.blob, &base.positions, changes)?
         else {
-            return Ok(None);
+            return Ok(Attempt::Full);
         };
         if reconciling {
             for scene in &before.scenes {
@@ -196,7 +202,7 @@ impl Store {
             }
         }
         if before.updated_at != head.updated_at || !base.validate(&before, &after)? {
-            return Ok(None);
+            return Ok(Attempt::Full);
         }
         // Both partial encodings include the same metadata and the commas
         // between the selected scenes. Their difference is exact even for
@@ -212,12 +218,12 @@ impl Store {
         };
         let proposed = after.encoded()?;
         if size(&proposed)? < scenes::THRESHOLD {
-            return Ok(None);
+            return Ok(Attempt::Full);
         }
         self.require_media(&after, caller)?;
         let receipt = |project: &Project| json!({"id":id,"revision":project.revision,"updatedAt":project.updated_at});
         if proposed == old {
-            return Ok(Some(receipt(&before)));
+            return Ok(Attempt::Saved(receipt(&before)));
         }
 
         // All moved identities are confined to this batch. Line history and
@@ -236,6 +242,6 @@ impl Store {
             base.lines.remove(line);
         }
         base.lines.extend(ids(&after).map(str::to_owned));
-        Ok(Some(receipt(&after)))
+        Ok(Attempt::Saved(receipt(&after)))
     }
 }

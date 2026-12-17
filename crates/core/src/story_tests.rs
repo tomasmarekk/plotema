@@ -16,7 +16,7 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 const FORMAT: &str = "plotema-tests-1";
@@ -317,7 +317,7 @@ pub(super) fn crossings(db: &Connection, id: &str, incoming: &HashSet<&str>) -> 
     let mut hits = Vec::new();
     while let Some(record) = cursor.next()? {
         let case = row(record)?;
-        let mut counts = std::collections::BTreeMap::new();
+        let mut counts = BTreeMap::new();
         for choice in &case.entry.baseline.route().path {
             if incoming.contains(choice.as_str()) {
                 *counts.entry(choice).or_insert(0usize) += 1;
@@ -469,7 +469,7 @@ impl Store {
                 reconnect::process(self, &snapshot()?, action, payload, caller)
             }
             "storyTestImportPreview" | "storyTestImport" => {
-                import::transfer(db, &snapshot()?, action, payload, caller)
+                import::transfer(self, &id, revision, paged, action, payload, caller)
             }
             "storyTestPlan" | "storyTestPlanSave" => {
                 planner::process(db, &snapshot()?, action, payload, caller)
@@ -549,20 +549,10 @@ impl Store {
                     .transpose()?
                     .unwrap_or(false);
                 let tests = select(db, &id, named(payload)?)?;
-                if paged {
-                    if continuity {
-                        return Err(Invalid("Continuity requires the full editor"));
-                    }
-                    let routes = tests.iter().map(|test| test.baseline.route());
-                    let recorded = tests.iter().flat_map(|test| test.baseline.scene_ids());
-                    let (project, scenes, choices) =
-                        self.test_rules(&id, revision, routes, recorded)?;
-                    let mut report = run(&project, &tests, false)?;
-                    report["script"] = script_labels(&project, &tests, &report, scenes, choices);
-                    Ok(report)
-                } else {
-                    run_with(&snapshot()?, &tests, false, continuity)
+                if paged && continuity {
+                    return Err(Invalid("Continuity requires the full editor"));
                 }
+                TestScript::load(self, &id, revision, paged, &tests)?.replay(&tests, continuity)
             }
             "storyTestExport" => {
                 let tests = select(db, &id, named(payload)?)?;
@@ -597,6 +587,39 @@ impl Store {
     }
 }
 
+// An import can refer to scenes that are absent from every local test.
+// Resolve the incoming routes before testing eligibility or replaying them.
+struct TestScript {
+    project: Project,
+    totals: Option<(usize, usize)>,
+}
+
+impl TestScript {
+    fn load(store: &Store, id: &str, revision: i64, paged: bool, tests: &[Entry]) -> Result<Self> {
+        if !paged {
+            return Ok(Self {
+                project: store.snapshot(id, None, true)?,
+                totals: None,
+            });
+        }
+        let routes = tests.iter().map(|test| test.baseline.route());
+        let recorded = tests.iter().flat_map(|test| test.baseline.scene_ids());
+        let (project, scenes, choices) = store.test_rules(id, revision, routes, recorded)?;
+        Ok(Self {
+            project,
+            totals: Some((scenes, choices)),
+        })
+    }
+
+    fn replay(&self, tests: &[Entry], continuity: bool) -> Result<Value> {
+        let mut report = run_with(&self.project, tests, false, continuity)?;
+        if let Some((scenes, choices)) = self.totals {
+            report["script"] = script_labels(&self.project, tests, &report, scenes, choices);
+        }
+        Ok(report)
+    }
+}
+
 // Keep the response bounded by the selected tests. Titles and labels
 // explain the first difference even if the player is on another scene.
 fn script_labels(
@@ -626,21 +649,21 @@ fn script_labels(
             }
         }
     }
-    let titles: std::collections::BTreeMap<_, _> = project
+    let titles: BTreeMap<_, _> = project
         .scenes
         .iter()
         .filter(|s| ids.contains(s.id.as_str()))
         .map(|s| (&s.id, &s.title))
         .collect();
-    let prompts: std::collections::BTreeMap<_, _> = project
+    let prompts: BTreeMap<_, _> = project
         .scenes
         .iter()
         .flat_map(|s| &s.choices)
         .filter(|c| ids.contains(c.id.as_str()))
         .map(|c| (&c.id, &c.label))
         .collect();
-    let mut objectives = std::collections::BTreeMap::new();
-    let mut stages = std::collections::BTreeMap::new();
+    let mut objectives = BTreeMap::new();
+    let mut stages = BTreeMap::new();
     for goal in project.objectives.iter().flatten() {
         for stage in &goal.stages {
             if ids.contains(stage.id.as_str()) {
@@ -655,8 +678,38 @@ fn script_labels(
             objectives.insert(&goal.id, &goal.title);
         }
     }
+    let mut cast = BTreeMap::new();
+    let mut arcs = BTreeMap::new();
+    let mut wanted = HashMap::<&str, HashSet<&str>>::new();
+    let mut characters = HashSet::new();
+    for check in tests.iter().flat_map(|test| test.baseline.checks()) {
+        wanted
+            .entry(&check.arc_id)
+            .or_default()
+            .insert(&check.point_id);
+        characters.insert(&check.character_id);
+    }
+    for arc in project.character_arcs.iter().flatten() {
+        if let Some(keys) = wanted.get(arc.id.as_str()) {
+            let points: BTreeMap<_, _> = arc
+                .points
+                .iter()
+                .filter(|p| keys.contains(p.id.as_str()))
+                .map(|p| (&p.id, &p.title))
+                .collect();
+            arcs.insert(
+                &arc.id,
+                json!({"title":arc.title, "characterId":arc.character_id,"points":points}),
+            );
+        }
+    }
+    for person in &project.characters {
+        if characters.contains(&person.id) {
+            cast.insert(&person.id, &person.name);
+        }
+    }
     json!({"scenes":scenes,"choices":choices,"titles":titles,"prompts":prompts,
-        "objectives":objectives,"stages":stages})
+        "objectives":objectives,"stages":stages,"cast":cast,"arcs":arcs})
 }
 
 fn run(project: &Project, tests: &[Entry], offline: bool) -> Result<Value> {

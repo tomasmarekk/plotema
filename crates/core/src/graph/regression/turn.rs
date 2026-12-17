@@ -19,9 +19,9 @@ pub(crate) struct TurnTarget {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct TurnCheck {
-    pub(super) arc_id: String,
-    pub(super) character_id: String,
-    pub(super) point_id: String,
+    pub(crate) arc_id: String,
+    pub(crate) character_id: String,
+    pub(crate) point_id: String,
     pub(super) step: usize,
     pub(super) arrival: i8,
     pub(super) after: i8,

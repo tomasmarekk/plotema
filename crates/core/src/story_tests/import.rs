@@ -1,10 +1,10 @@
 //! Bring recorded behavior into another workspace without accepting the
 //! receiving draft's answers. The preview and commit use the same plan.
 use super::{
-    CASES, Case, Conflict, Connection, Corrupt, Invalid, MAX_CASES, MAX_SUITE, Suite, author,
-    check_budget, check_id, check_suite, list, persist, row, run,
+    CASES, Case, Conflict, Corrupt, Invalid, MAX_CASES, MAX_SUITE, Suite, TestScript, author,
+    check_budget, check_id, check_suite, list, persist, row,
 };
-use crate::{Caller, Project, Result, parse};
+use crate::{Caller, Result, Store, parse};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -91,12 +91,15 @@ impl Usage {
 }
 
 pub(super) fn transfer(
-    db: &Connection,
-    project: &Project,
+    store: &Store,
+    id: &str,
+    revision: i64,
+    paged: bool,
     action: &str,
     payload: Value,
     caller: Caller<'_>,
 ) -> Result<Value> {
+    let db = &store.0;
     let apply = action == "storyTestImport";
     if !payload.is_object() {
         return Err(Invalid(MALFORMED));
@@ -119,20 +122,20 @@ pub(super) fn transfer(
         (text, String::new(), HashSet::new(), false)
     };
     let suite = decode(&text)?;
-    let foreign = suite.project_id != project.id;
+    let foreign = suite.project_id != id;
     if apply && foreign && !allow_copy {
         return Err(Invalid("Confirm import from another project"));
     }
     // Revision alone does not guard concurrent edits to workspace tests.
     let mut digest = Sha256::new();
     digest.update(Sha256::digest(text.as_bytes()));
-    digest.update(serde_json::to_vec(&(&project.id, project.revision)).map_err(|_| Corrupt)?);
+    digest.update(serde_json::to_vec(&(id, revision)).map_err(|_| Corrupt)?);
     let mut names = HashSet::new();
     let mut existing = HashMap::new();
     let mut usage = Usage::default();
     {
         let mut stmt = db.prepare_cached(&format!("{CASES} ORDER BY test_id"))?;
-        let mut cursor = stmt.query([&project.id])?;
+        let mut cursor = stmt.query([id])?;
         while let Some(record) = cursor.next()? {
             let case = row(record)?;
             let entry = case.entry;
@@ -150,7 +153,9 @@ pub(super) fn transfer(
     if apply && current != stamp {
         return Err(Conflict);
     }
-    let starts = project
+    let script = TestScript::load(store, id, revision, paged, &suite.tests)?;
+    let starts = script
+        .project
         .scenes
         .iter()
         .map(|s| s.id.as_str())
@@ -158,7 +163,7 @@ pub(super) fn transfer(
     let mut preview = if apply {
         Value::Null
     } else {
-        run(project, &suite.tests, false)?
+        script.replay(&suite.tests, false)?
     };
     let mut rows = vec![];
     let mut pending = vec![];
@@ -167,7 +172,7 @@ pub(super) fn transfer(
     for (index, mut entry) in suite.tests.into_iter().enumerate() {
         let fingerprint = fingerprint(&entry)?;
         let key = std::mem::replace(&mut entry.test_id, Uuid::new_v4().to_string());
-        let source = std::mem::replace(&mut entry.revision, project.revision);
+        let source = std::mem::replace(&mut entry.revision, revision);
         let visits = entry.baseline.scenes();
         let first = visits.first().ok_or(Corrupt)?;
         let disconnected = foreign && !starts.contains(first.as_str());
@@ -206,10 +211,12 @@ pub(super) fn transfer(
         }
     }
     if !apply {
-        return Ok(
-            json!({"stamp":current,"sourceId":suite.project_id,"revision":suite.revision,
-            "foreign":foreign,"remaining":usage.remaining(),"rows":rows}),
-        );
+        let mut plan = json!({"stamp":current,"sourceId":suite.project_id,"revision":suite.revision,
+            "foreign":foreign,"remaining":usage.remaining(),"rows":rows});
+        if paged {
+            plan["script"] = preview["script"].take();
+        }
+        return Ok(plan);
     }
     if !picks.is_empty() {
         return Err(Invalid("Unknown imported test"));
@@ -217,9 +224,9 @@ pub(super) fn transfer(
     // Replay the selection again inside the write transaction. Changing the
     // expected frames to match a new head requires a later explicit recapture.
     for (case, encoded) in pending {
-        persist(db, &project.id, &case, &encoded)?;
+        store.record_non_script_rows(persist(db, id, &case, &encoded)?);
         imported.push(case.entry);
     }
-    let report = run(project, &imported, false)?;
-    Ok(json!({"tests":list(db,&project.id)?,"run":report}))
+    let report = script.replay(&imported, false)?;
+    Ok(json!({"tests":list(db,id)?,"run":report}))
 }

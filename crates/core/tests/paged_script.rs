@@ -2387,3 +2387,161 @@ fn paged_story_tests_recheck_current_rules_versions_and_failed_recaptures() {
     .unwrap();
     assert_eq!(db.call("storyTestList", head).unwrap(), json!([]));
 }
+
+#[test]
+fn a_paged_import_compares_incoming_paths_and_preserves_expectations_and_arc_checks() {
+    let mut rows = story();
+    rows[0]["project"]["characterArcs"] = json!([{
+        "id":"trust","characterId":"ren","title":"Trust","initial":0,"description":"Private arc notes",
+        "low":"","high":"","points":[{"id":"confide","sceneId":"inn","title":"Confession",
+        "motivation":"Private motive","action":"","outcome":"","value":3}]
+    }]);
+    let mut project = rows[0]["project"].clone();
+    project["id"] = json!("origin");
+    project["scenes"] = json!(&rows[1..]);
+    let mut source = Store::open(":memory:").unwrap();
+    source.call("save", json!({"project":project})).unwrap();
+    let mut keys = Vec::new();
+    for (name, start, path) in [("Crossing", "pier", vec!["c"]), ("Arrival", "inn", vec![])] {
+        let test = source.call("storyTestSave",json!({"id":"origin","revision":1,
+            "name":name,"notes":"Private test notes",
+            "route":{"start":start,"initial":[],"initialValues":{},"path":path},
+            "turn":{"step":path.len(),"arcId":"trust","pointId":"confide","useExpected":false}
+        })).unwrap();
+        keys.push(json!({"testId":test["testId"],"version":1}));
+    }
+    let text = source
+        .call(
+            "storyTestExport",
+            json!({"id":"origin","revision":1,"tests":keys}),
+        )
+        .unwrap();
+    rows[1]["choices"][0]["condition"] = json!("ticket");
+    let folder = tempdir().unwrap();
+    let path = folder.path().join("draft.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    db.import_paged(stream(&rows)).unwrap();
+    let before = export(&db);
+    let preview = json!({"id":"harbor","revision":1,"text":text});
+    let plan = db.call("storyTestImportPreview", preview.clone()).unwrap();
+    assert_eq!(plan["foreign"], true);
+    assert_eq!(plan["rows"][0]["result"]["first"]["code"], "locked");
+    assert_eq!(plan["rows"][1]["result"]["passed"], true);
+    assert_eq!(plan["script"]["titles"]["inn"], "The inn");
+    assert_eq!(plan["script"]["prompts"]["c"], "Enter");
+    assert_eq!(plan["script"]["cast"]["ren"], "Ren");
+    assert_eq!(
+        plan["script"]["arcs"]["trust"]["points"]["confide"],
+        "Confession"
+    );
+    assert!(!plan.to_string().contains("Private"));
+    let mut apply = json!({"id":"harbor","revision":1,"text":text,"stamp":plan["stamp"],
+        "picks":[keys[0]["testId"],keys[1]["testId"]],"allowCopy":false});
+    assert!(matches!(
+        db.call("storyTestImport", apply.clone()),
+        Err(Error::Invalid(_))
+    ));
+    apply["allowCopy"] = json!(true);
+    let sql = Connection::open(&path).unwrap();
+    sql.execute_batch(
+        "CREATE TRIGGER stop_batch BEFORE INSERT ON story_tests
+        WHEN (SELECT count(*) FROM story_tests)=1 BEGIN SELECT RAISE(ABORT,'interrupted'); END;",
+    )
+    .unwrap();
+    assert!(db.call("storyTestImport", apply.clone()).is_err());
+    let head = json!({"id":"harbor","revision":1});
+    assert_eq!(db.call("storyTestList", head.clone()).unwrap(), json!([]));
+    assert_eq!(
+        sql.query_row("SELECT count(*) FROM story_test_sources", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    sql.execute_batch("DROP TRIGGER stop_batch").unwrap();
+    let imported = db.call("storyTestImport", apply.clone()).unwrap();
+    assert_eq!(
+        imported["run"]["results"][0]["first"],
+        plan["rows"][0]["result"]["first"]
+    );
+    assert_eq!(imported["run"]["results"][1]["passed"], true);
+    assert_eq!(imported["run"]["script"], plan["script"]);
+    assert_ne!(imported["run"]["results"][0]["testId"], keys[0]["testId"]);
+    assert!(matches!(
+        db.call("storyTestImport", apply),
+        Err(Error::Conflict)
+    ));
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    let list = db.call("storyTestList", head).unwrap();
+    assert_eq!(list, imported["tests"]);
+    for item in list.as_array().unwrap() {
+        assert_eq!(item["sourceRevision"], 1);
+        assert_eq!(item["notes"], "");
+        assert_eq!(item["turn"]["pointId"], "confide");
+    }
+    let duplicates = db.call("storyTestImportPreview", preview).unwrap();
+    assert_eq!(duplicates["rows"][0]["duplicate"], "Crossing");
+    assert_eq!(duplicates["rows"][1]["duplicate"], "Arrival");
+    assert_eq!(before, export(&db));
+}
+
+#[test]
+fn paged_import_requires_current_test_versions_and_matching_foreign_start_ids() {
+    let mut source = Store::open(":memory:").unwrap();
+    source.import_paged(stream(&story())).unwrap();
+    let mut keys = vec![];
+    for (name, start) in [("Pier", "pier"), ("Inn", "inn")] {
+        let saved = source
+            .call(
+                "storyTestSave",
+                json!({"id":"harbor","revision":1,"name":name,"notes":"",
+            "route":{"start":start,"initial":[],"initialValues":{},"path":[]}}),
+            )
+            .unwrap();
+        keys.push(json!({"testId":saved["testId"],"version":1}));
+    }
+    let text = source
+        .call(
+            "storyTestExport",
+            json!({"id":"harbor","revision":1,"tests":keys}),
+        )
+        .unwrap();
+    let mut copy = story();
+    copy[0]["project"]["id"] = json!("copy");
+    copy[2]["id"] = json!("lighthouse");
+    copy[1]["choices"][0]["target"] = json!("lighthouse");
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(stream(&copy)).unwrap();
+    let request = json!({"id":"copy","revision":1,"text":text});
+    let plan = db.call("storyTestImportPreview", request.clone()).unwrap();
+    assert_eq!(plan["rows"][0]["disconnected"], false);
+    assert_eq!(plan["rows"][1]["disconnected"], true);
+    let mut apply = json!({"id":"copy","revision":1,"text":text,"stamp":plan["stamp"],
+        "picks":[keys[0]["testId"],keys[1]["testId"]],"allowCopy":true});
+    assert!(matches!(
+        db.call("storyTestImport", apply.clone()),
+        Err(Error::Invalid(_))
+    ));
+    apply["picks"] = json!([keys[0]["testId"]]);
+    db.call(
+        "storyTestSave",
+        json!({"id":"copy","revision":1,"name":"Pier","notes":"",
+       "route":{"start":"pier","initial":[],"initialValues":{},"path":["c"]}}),
+    )
+    .unwrap();
+    assert!(matches!(
+        db.call("storyTestImport", apply.clone()),
+        Err(Error::Conflict)
+    ));
+    let refreshed = db.call("storyTestImportPreview", request).unwrap();
+    assert_eq!(refreshed["rows"][0]["target"], "Pier (2)");
+    apply["stamp"] = refreshed["stamp"].clone();
+    let result = db.call("storyTestImport", apply).unwrap();
+    assert_eq!(result["tests"].as_array().unwrap().len(), 2);
+    assert_eq!(result["run"]["results"].as_array().unwrap().len(), 1);
+    assert_eq!(result["run"]["results"][0]["passed"], true);
+    assert_eq!(
+        result["run"]["script"]["titles"],
+        json!({"pier":"The pier"})
+    );
+}

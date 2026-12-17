@@ -1050,3 +1050,109 @@ fn deleting_an_optional_location_link_never_discards_the_new_state_label() {
         assert_eq!(state.get("link").is_some(), side == "latest");
     }
 }
+
+fn visiting() -> Value {
+    let mut p = project();
+    p["characterArcs"] = json!([{"id":"trust","characterId":"iris","title":"Trust","initial":-2,
+    "low":"Low","high":"High","description":"Private arc","points":[
+        {"id":"ship","sceneId":"mail","title":"Send","expected":4,"value":1,"motivation":"","action":"","outcome":""},
+        {"id":"take","sceneId":"counter","title":"Take","value":4,"motivation":"","action":"","outcome":""}
+    ]}]);
+    p["relationships"] = json!([{"id":"trusts","from":"iris","to":"lee","label":"Unsure","description":"",
+        "turns":[{"id":"t1","sceneId":"counter","label":"A friend","description":""}]}]);
+    p["facts"] = json!([{"id":"code","title":"The safe code","notes":"Private fact","initial":["lee"],"events":[
+        {"id":"share","kind":"tell","characterId":"lee","recipientId":"iris","blockId":"lift"},
+        {"id":"relay","kind":"tell","characterId":"iris","recipientId":"lee","blockId":"wrap"},
+        {"id":"check","kind":"knows","characterId":"iris","blockId":"desk"},
+        {"id":"lost","kind":"forget","characterId":"iris","blockId":"seal"}
+    ]}]);
+    p["scenes"][2]["productionNumber"] = json!("3");
+    p["scenes"][2]["omitted"] = json!(true);
+    json!({"project":p,"route":{"start":"","initial":[],"initialValues":{},"path":["turn","cross"]},
+        "scenes":["hall","counter","mail"],"visit":2,"continuity":true,"details":true})
+}
+
+#[test]
+fn path_comparison_distinguishes_arrival_from_changes_in_the_selected_scene() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut req = visiting();
+    let report = call(&mut db, "scriptPath", req.clone());
+    let state = &report["continuity"];
+    assert_eq!(state["arcs"], json!([{"prior":[1,1],"changes":[0]}]));
+    assert_eq!(state["relationships"], json!([{"prior":[0,1]}]));
+    assert_eq!(
+        state["facts"],
+        json!([{"iris":{"prior":[0,1],"changes":[3]}}])
+    );
+    assert_eq!(state["tracks"], json!([{"prior":[2,1],"changes":[0]}]));
+    assert!(!state.to_string().contains("Private"));
+    req["route"]["path"] = json!(["bypass"]);
+    req["scenes"] = json!(["hall", "mail"]);
+    req["visit"] = json!(1);
+    let bypass = call(&mut db, "scriptPath", req.clone());
+    let state = &bypass["continuity"];
+    assert_eq!(state["arcs"], json!([{"changes":[0],"failed":[[0,null]]}]));
+    assert_eq!(state["relationships"], json!([{}]));
+    assert_eq!(
+        state["facts"],
+        json!([{"iris":{"failed":[[2,null],[1,null]]}}])
+    );
+    assert_eq!(
+        state["tracks"],
+        json!([{"changes":[0],"failed":[[0,null]]}])
+    );
+    req["continuity"] = json!(false);
+    let normal = call(&mut db, "scriptPath", req);
+    assert!(normal.get("continuity").is_none());
+    assert_eq!(normal["menu"], bypass["menu"]);
+}
+
+#[test]
+fn loops_keep_the_last_real_change_and_check_the_exact_paragraph_in_event_order() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut req = visiting();
+    req["project"]["scenes"][2]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"again","target":"counter","label":"Again","condition":"","effect":""}));
+    req["route"]["path"] = json!(["turn", "again", "cross"]);
+    req["scenes"] = json!(["hall", "counter", "counter", "mail"]);
+    req["visit"] = json!(3);
+    req["project"]["worldTracks"][0]["events"][1]["expected"] = json!("pocket");
+    let report = call(&mut db, "scriptPath", req.clone());
+    let state = &report["continuity"];
+    assert_eq!(state["arcs"][0]["prior"], json!([1, 2]));
+    assert_eq!(state["relationships"][0]["prior"], json!([0, 2]));
+    assert_eq!(state["facts"][0]["iris"]["prior"], json!([0, 1]));
+    assert_eq!(
+        state["tracks"],
+        json!([{"prior":[2,1],"changes":[0],"failed":[[1,0]]}])
+    );
+    req["visit"] = json!(2);
+    let repeated = call(&mut db, "scriptPath", req);
+    assert_eq!(
+        repeated["continuity"]["arcs"][0],
+        json!({"prior":[1,1],"changes":[1]})
+    );
+    assert_eq!(
+        repeated["continuity"]["tracks"][0],
+        json!({"prior":[2,1],"failed":[[2,2]]})
+    );
+}
+
+#[test]
+fn a_redirect_never_exposes_an_unverified_visit_or_the_fallback_menu_as_that_visit() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut req = visiting();
+    req["project"]["scenes"][2]["choices"][0]["target"] = json!("hall");
+    let report = call(&mut db, "scriptPath", req.clone());
+    assert_eq!(report["stop"], "redirected");
+    assert_eq!(report["menu"]["visit"], 1);
+    assert!(report.get("continuity").is_none());
+    req["visit"] = json!(1);
+    let verified = call(&mut db, "scriptPath", req);
+    assert_eq!(
+        verified["continuity"]["facts"],
+        json!([{"iris":{"changes":[0]}}])
+    );
+}

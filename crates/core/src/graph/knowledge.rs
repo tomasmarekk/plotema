@@ -2,7 +2,10 @@
 //! and encounter the same paragraph again, with different outcomes.
 mod snapshot;
 
-use super::guarded::{Paths, Places, Reading, places};
+use super::{
+    guarded::{Paths, Places, Reading, places},
+    visit_state::{History, replay},
+};
 use crate::{
     Error::Invalid,
     Result,
@@ -12,6 +15,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub(crate) use snapshot::at;
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -127,6 +131,47 @@ impl<'a> Plan<'a> {
             actions,
         }
     }
+}
+
+// Keep one origin for each participant whose knowledge actually changed.
+// On a failed disclosure the speaker, not the recipient, fails the check.
+pub(super) fn histories<'a>(
+    project: &'a Project,
+    places: &Places,
+    visits: &[usize],
+) -> Option<Vec<BTreeMap<&'a str, History>>> {
+    let plans: Vec<_> = project
+        .facts
+        .iter()
+        .flatten()
+        .map(|fact| Plan::new(fact, places, project, Reading::Paths))
+        .collect();
+    let mut masks: Vec<_> = plans.iter().map(|plan| plan.initial).collect();
+    let mut result = Vec::with_capacity(plans.len());
+    let mut by_scene = vec![vec![]; project.scenes.len()];
+    for (i, plan) in plans.iter().enumerate() {
+        result.push(BTreeMap::<_, History>::new());
+        for action in &plan.actions {
+            by_scene[action.scene].push((i, action));
+        }
+    }
+    replay(visits, &by_scene, |&(i, action), step, here| {
+        let before = masks[i];
+        let passed = action.apply(&mut masks[i]);
+        let changed = before ^ masks[i];
+        if changed != 0 || (here && !passed) {
+            let bit = if passed { changed } else { action.actor };
+            let id = plans[i].cast[bit.trailing_zeros() as usize];
+            result[i].entry(id).or_default().observe(
+                step,
+                here,
+                action.index,
+                changed != 0,
+                passed,
+            );
+        }
+    })?;
+    Some(result)
 }
 
 fn explore(paths: &mut Paths<'_>, plan: &Plan, results: &mut [ResultRow]) -> bool {

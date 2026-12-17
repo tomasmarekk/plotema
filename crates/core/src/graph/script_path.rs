@@ -19,6 +19,8 @@ pub(crate) struct Request {
     visit: usize,
     #[serde(default)]
     details: bool,
+    #[serde(default)]
+    continuity: bool,
 }
 
 pub(crate) fn inspect(request: Request) -> Result<Value> {
@@ -28,10 +30,19 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
         scenes,
         visit,
         details,
+        continuity,
     } = request;
     project.validate()?;
     let trace = trace(&project, &route, &scenes, Some(visit), details)?;
-    Ok(json!({"through":trace.visits.len() as i64 - 1,"stop":trace.stop,"menu":trace.menu}))
+    let mut result =
+        json!({"through":trace.visits.len() as i64 - 1,"stop":trace.stop,"menu":trace.menu});
+    if continuity
+        && let Some(prefix) = trace.visits.get(..=visit)
+        && let Some(state) = super::visit_state::inspect(&project, prefix)
+    {
+        result["continuity"] = state;
+    }
+    Ok(result)
 }
 
 pub(crate) struct Trace {

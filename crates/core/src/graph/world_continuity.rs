@@ -1,6 +1,9 @@
 //! A track observes a playable route, never gates it. A mismatch still
 //! records the author's explicit next state for subsequent checks.
-use super::guarded::{Paths, Places, Reading, places, prior_visits};
+use super::{
+    guarded::{Paths, Places, Reading, places, prior_visits},
+    visit_state::{History, replay},
+};
 use crate::{
     Budget,
     Error::Invalid,
@@ -242,6 +245,29 @@ impl<'a> Trace<'a> {
             origin,
         }
     }
+}
+
+pub(super) fn histories(
+    project: &Project,
+    places: &Places,
+    visits: &[usize],
+) -> Option<Vec<History>> {
+    let tracks = project.world_tracks.as_deref().unwrap_or_default();
+    let mut states: Vec<_> = tracks.iter().map(|track| track.initial.as_str()).collect();
+    let mut by_scene = vec![vec![]; project.scenes.len()];
+    let mut result = Vec::with_capacity(tracks.len());
+    for (i, track) in tracks.iter().enumerate() {
+        result.push(History::default());
+        for action in ordered(track, project, places, Reading::Paths) {
+            by_scene[action.scene].push((i, action.index, action.event));
+        }
+    }
+    replay(visits, &by_scene, |&(i, index, event), step, here| {
+        let before = states[i];
+        let passed = apply(event, &mut states[i]);
+        result[i].observe(step, here, index, before != states[i], passed);
+    })?;
+    Some(result)
 }
 
 pub(crate) fn at(request: Snapshot) -> Result<Value> {

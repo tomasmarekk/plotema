@@ -8,6 +8,7 @@ pub(crate) mod path_plan;
 pub(crate) mod regression;
 pub(crate) mod script_path;
 mod topics;
+mod visit_state;
 pub(crate) mod world_continuity;
 
 use crate::{

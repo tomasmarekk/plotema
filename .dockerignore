@@ -85,6 +85,7 @@
 !crates/core/src/graph/regression/validate.rs
 !crates/core/src/graph/script_path.rs
 !crates/core/src/graph/topics.rs
+!crates/core/src/graph/visit_state.rs
 !crates/core/src/graph/world_continuity.rs
 !crates/core/src/history.rs
 !crates/core/src/interchange/fdx.rs

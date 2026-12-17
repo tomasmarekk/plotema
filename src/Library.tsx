@@ -13,6 +13,7 @@ import {
   Waypoints,
 } from "lucide-react"
 import { importBundle } from "./media"
+import ScreenplayReview from "./ScreenplayExchange"
 import { call } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
 import { example, exampleId } from "./example"
@@ -207,6 +208,16 @@ export function Library({
   )
 }
 
+async function readScreenplay(file: File) {
+  if (file.size > 8 * 1024 * 1024) throw { code: "importError" }
+  const bytes = await file.arrayBuffer()
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+  } catch {
+    throw { code: "oxEncoding" }
+  }
+}
+
 export function ImportProject({
   save,
   close,
@@ -221,6 +232,20 @@ export function ImportProject({
   const [sheet, show] = useState(false)
   const [paste, setPaste] = useState(false)
   const [twine, openTwine] = useState(false)
+  const [review, inspect] = useState(false)
+  const format = file?.name.split(".").pop()?.toLowerCase()
+  const screenplay = format === "fdx" || format === "fountain"
+  const title = file?.name.replace(/\.[^.]*$/, "") ?? ""
+  if (review && file && screenplay)
+    return (
+      <ScreenplayReview
+        read={async () => ({ title, format, text: await readScreenplay(file) })}
+        confirm={({ project }) => save(project)}
+        button={t(comparing ? "compare" : "import")}
+        close={close}
+        back={() => inspect(false)}
+      />
+    )
   const story = !!file && /\.(tw|twee|html|htm)$/i.test(file.name)
   const table = !!file && /\.(xlsx|csv|tsv)$/i.test(file.name)
   if (sheet || paste || twine) {
@@ -257,15 +282,14 @@ export function ImportProject({
         if (!file) return
         if (story) return openTwine(true)
         if (table) return show(true)
-        const format = file.name.split(".").pop()?.toLowerCase()
         if (format === "plotema") return save(await importBundle(file, comparing))
         if (!["fountain", "json", "fdx"].includes(format ?? "") || file.size > 8 * 1024 * 1024)
           throw { code: "importError" }
         await save(
           await call<Project>("import", {
-            text: await file.text(),
+            text: screenplay ? await readScreenplay(file) : await file.text(),
             format,
-            title: file.name.replace(/\.[^.]*$/, ""),
+            title,
           }),
         )
       }}
@@ -278,8 +302,20 @@ export function ImportProject({
         type="file"
         accept=".plotema,.json,.fountain,.fdx,.xlsx,.csv,.tsv,.twee,.tw,.html,.htm"
         aria-label={t("chooseFile")}
+        ref={(input) => {
+          if (input && file && !input.files?.length) {
+            const files = new DataTransfer()
+            files.items.add(file)
+            input.files = files.files
+          }
+        }}
         onChange={(e) => setFile(e.target.files?.[0])}
       />
+      {file && screenplay && (
+        <Button type="button" variant="secondary" onPress={() => inspect(true)}>
+          {t("oxReview")}
+        </Button>
+      )}
       <Button type="button" variant="secondary" onPress={() => setPaste(true)}>
         <Table2 />
         {t("siPaste")}

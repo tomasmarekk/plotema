@@ -13959,6 +13959,127 @@
       "ja": "シーン番号を表示",
       "ko": "장면 번호 표시"
     },
+    "oxSections": {
+      "en": "Include outline headings",
+      "cs": "Přidat nadpisy osnovy",
+      "de": "Gliederungsüberschriften einfügen",
+      "es": "Incluir títulos del esquema",
+      "fr": "Inclure les titres du plan",
+      "pt-BR": "Incluir títulos da estrutura",
+      "zh-CN": "包含大纲标题",
+      "ja": "アウトラインの見出しを含める",
+      "ko": "개요 제목 포함"
+    },
+    "oxSummaries": {
+      "en": "Include scene and outline summaries",
+      "cs": "Přidat shrnutí scén a osnovy",
+      "de": "Szenen- und Gliederungstexte einfügen",
+      "es": "Incluir resúmenes de escenas y del esquema",
+      "fr": "Inclure les résumés des scènes et du plan",
+      "pt-BR": "Incluir resumos das cenas e da estrutura",
+      "zh-CN": "包含场景和大纲摘要",
+      "ja": "シーンとアウトラインの概要を含める",
+      "ko": "장면 및 개요 요약 포함"
+    },
+    "oxSynopses": {
+      "en": "Include scene synopses",
+      "cs": "Přidat synopse scén",
+      "de": "Szenenzusammenfassungen einfügen",
+      "es": "Incluir sinopsis de escenas",
+      "fr": "Inclure les résumés des scènes",
+      "pt-BR": "Incluir sinopses das cenas",
+      "zh-CN": "包含场景梗概",
+      "ja": "シーンのあらすじを含める",
+      "ko": "장면 줄거리 포함"
+    },
+    "oxBranches": {
+      "en": "Include choices and rules as notes",
+      "cs": "Přidat volby a pravidla jako poznámky",
+      "de": "Optionen und Regeln als Notizen einfügen",
+      "es": "Incluir opciones y reglas como notas",
+      "fr": "Inclure les choix et les règles en notes",
+      "pt-BR": "Incluir escolhas e regras como notas",
+      "zh-CN": "以备注形式包含选项和规则",
+      "ja": "選択肢とルールをメモとして含める",
+      "ko": "선택지와 규칙을 메모로 포함"
+    },
+    "oxPrivate": {
+      "en": "Private scene notes stay in the project.",
+      "cs": "Soukromé poznámky ke scénám zůstanou v projektu.",
+      "de": "Private Szenennotizen bleiben im Projekt.",
+      "es": "Las notas privadas de las escenas se quedan en el proyecto.",
+      "fr": "Les notes privées des scènes restent dans le projet.",
+      "pt-BR": "As notas privadas das cenas ficam no projeto.",
+      "zh-CN": "场景的私密备注仅保留在项目中。",
+      "ja": "シーンの非公開メモはプロジェクト内に残ります。",
+      "ko": "장면의 비공개 메모는 프로젝트에만 남습니다."
+    },
+    "oxReview": {
+      "en": "Preview file",
+      "cs": "Náhled souboru",
+      "de": "Dateivorschau",
+      "es": "Vista previa del archivo",
+      "fr": "Aperçu du fichier",
+      "pt-BR": "Prévia do arquivo",
+      "zh-CN": "预览文件",
+      "ja": "ファイルをプレビュー",
+      "ko": "파일 미리 보기"
+    },
+    "oxClosing": {
+      "en": "This format would put a scene in the wrong group. Use .plotema to keep the outline.",
+      "cs": "V tomto formátu by se scéna přesunula do nesprávné skupiny. Osnovu zachová formát .plotema.",
+      "de": "Eine Szene würde in der falschen Gruppe landen. Mit .plotema bleibt die Gliederung erhalten.",
+      "es": "Este formato movería una escena al grupo equivocado. Usa .plotema para conservar el esquema.",
+      "fr": "Une scène changerait de groupe dans ce format. Utilisez .plotema pour préserver le plan.",
+      "pt-BR": "Este formato colocaria uma cena no grupo errado. Use .plotema para manter a estrutura.",
+      "zh-CN": "此格式会将场景放入错误的组。使用 .plotema 保留大纲。",
+      "ja": "この形式ではシーンの所属が変わります。アウトラインを保つには .plotema を選択してください。",
+      "ko": "이 형식에서는 장면이 잘못된 그룹에 들어갑니다. 개요를 유지하려면 .plotema를 사용하세요."
+    },
+    "oxDepth": {
+      "en": "FDX supports three outline levels. Use Fountain for deeper outlines.",
+      "cs": "FDX podporuje tři úrovně osnovy. Pro více úrovní použijte Fountain.",
+      "de": "FDX unterstützt drei Gliederungsebenen. Für weitere Ebenen eignet sich Fountain.",
+      "es": "FDX admite tres niveles de esquema. Usa Fountain para más niveles.",
+      "fr": "FDX accepte trois niveaux de plan. Utilisez Fountain pour en conserver davantage.",
+      "pt-BR": "O FDX aceita três níveis de estrutura. Use Fountain para mais níveis.",
+      "zh-CN": "FDX 支持三级大纲。如需更多层级，请使用 Fountain。",
+      "ja": "FDX のアウトラインは3階層までです。さらに深い場合は Fountain を使ってください。",
+      "ko": "FDX는 개요를 3단계까지 지원합니다. 더 깊은 개요에는 Fountain을 사용하세요."
+    },
+    "oxMarkers": {
+      "en": "Fountain would read part of the outline or synopsis as a comment. Use FDX to keep that text.",
+      "cs": "Fountain by část osnovy nebo synopse četl jako komentář. Pro zachování textu použijte FDX.",
+      "de": "Fountain würde Text als Kommentar lesen. Mit FDX bleibt der Text erhalten.",
+      "es": "Fountain interpretaría parte del texto como comentario. Usa FDX para conservarlo.",
+      "fr": "Fountain lirait une partie du texte comme un commentaire. Utilisez FDX pour la conserver.",
+      "pt-BR": "O Fountain leria parte do texto como comentário. Use FDX para preservá-lo.",
+      "zh-CN": "Fountain 会将部分大纲或梗概视为注释。请使用 FDX 来保留这些文字。",
+      "ja": "Fountain では一部の文がコメントになります。文を保つには FDX を使ってください。",
+      "ko": "Fountain은 일부 텍스트를 주석으로 읽습니다. 텍스트를 유지하려면 FDX를 사용하세요."
+    },
+    "oxEncoding": {
+      "en": "Save the screenplay as UTF-8 and try again.",
+      "cs": "Uložte scénář v kódování UTF-8 a zkuste to znovu.",
+      "de": "Speichern Sie das Drehbuch als UTF-8 und versuchen Sie es erneut.",
+      "es": "Guarda el guion como UTF-8 e inténtalo de nuevo.",
+      "fr": "Enregistrez le scénario en UTF-8 et réessayez.",
+      "pt-BR": "Salve o roteiro em UTF-8 e tente novamente.",
+      "zh-CN": "请将剧本保存为 UTF-8 编码后重试。",
+      "ja": "脚本を UTF-8 で保存してから、もう一度お試しください。",
+      "ko": "시나리오를 UTF-8로 저장한 후 다시 시도하세요."
+    },
+    "oxSize": {
+      "en": "File previews support up to 8 MiB.",
+      "cs": "Náhled souboru je dostupný do 8 MiB.",
+      "de": "Die Dateivorschau unterstützt bis zu 8 MiB.",
+      "es": "La vista previa admite archivos de hasta 8 MiB.",
+      "fr": "L’aperçu accepte les fichiers de 8 Mio maximum.",
+      "pt-BR": "A prévia aceita arquivos de até 8 MiB.",
+      "zh-CN": "文件预览支持最大 8 MiB。",
+      "ja": "プレビューは 8 MiB まで対応しています。",
+      "ko": "최대 8 MiB까지 미리 볼 수 있습니다."
+    },
     "spIncludeTitle": {
       "en": "Include title page",
       "cs": "Přidat titulní stranu",

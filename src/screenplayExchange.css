@@ -1,0 +1,203 @@
+.ox-controls {
+  display: grid;
+  gap: 10px;
+  border-block: var(--edge);
+  padding-block: 14px;
+}
+.ox-controls small {
+  color: var(--secondary-text);
+}
+.ox-controls [data-slot="label"] {
+  white-space: normal;
+}
+.modal__dialog:has(.ox-reader) {
+  width: min(960px, 94vw);
+  max-width: 94vw;
+}
+.modal__dialog:has(.ox-reader) .modal__heading {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 32px);
+  margin-bottom: 10px;
+}
+.ox-reader {
+  color: var(--foreground);
+  font-size: 13px;
+  display: grid;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ox-top,
+.ox-columns {
+  display: grid;
+  grid-template-columns: minmax(235px, 31%) minmax(0, 1fr);
+}
+.ox-top {
+  gap: 16px;
+}
+.ox-top .world-search {
+  width: 100%;
+}
+.ox-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.ox-counts b {
+  font-size: 14px;
+  color: var(--foreground);
+  margin-inline-end: 2px;
+}
+.ox-columns {
+  border: var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--paper);
+  height: clamp(290px, 57vh, 650px);
+}
+.ox-columns nav,
+.ox-columns article {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ox-columns nav {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 7px;
+  gap: 1px;
+  background: var(--panel);
+  border-inline-end: var(--edge);
+}
+.ox-columns nav p {
+  padding: 8px;
+}
+.ox-item.button {
+  width: 100%;
+  min-width: 0;
+  height: 33px;
+  justify-content: flex-start;
+  gap: 8px;
+  color: var(--secondary-text);
+  font-size: 12px;
+  border-radius: 6px;
+}
+.ox-item.ox-group,
+.ox-item.ox-cover {
+  font-weight: 610;
+  color: var(--foreground);
+}
+.ox-item.button[aria-current] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 2px 0 var(--accent);
+}
+.ox-item.button > span,
+.ox-item > small {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ox-item > small {
+  flex-shrink: 0;
+  min-width: 16px;
+  max-width: 48px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ox-item.button svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.ox-item.button svg:last-child {
+  margin-inline-start: auto;
+}
+.ox-columns article {
+  padding: 26px clamp(18px, 4vw, 52px);
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.ox-columns article h3 {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 4px 0 18px;
+  text-wrap: pretty;
+}
+.ox-columns article small {
+  font: 550 11px/1.5 var(--font-sans);
+  color: var(--muted);
+  margin-block-end: 3px;
+}
+.ox-columns article section {
+  margin-block: 13px;
+  color: var(--ink);
+}
+.ox-columns .ox-notes {
+  background: var(--surface-secondary);
+  border-radius: 7px;
+  padding: 10px 14px;
+}
+.ox-body {
+  margin-top: 23px;
+  padding-top: 20px;
+  border-top: var(--edge);
+  font: 16px/1.35 var(--script);
+}
+.ox-body b {
+  display: block;
+  text-align: center;
+  margin-block: 1em 0.15em;
+  text-transform: uppercase;
+}
+.ox-body .ox-action,
+.ox-body .ox-transition {
+  margin-block: 1em;
+}
+.ox-body .ox-transition {
+  text-align: end;
+}
+.ox-body .ox-dialogue {
+  margin-inline: 15%;
+}
+.ox-body .ox-parenthetical {
+  margin-inline: 23%;
+}
+@media (max-width: 720px) {
+  .ox-top,
+  .ox-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ox-top {
+    gap: 9px;
+  }
+  .ox-counts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 10px;
+  }
+  .ox-columns {
+    height: clamp(320px, 54vh, 560px);
+    grid-template-rows: 34% 1fr;
+  }
+  .ox-columns nav {
+    border-inline-end: 0;
+    border-bottom: var(--edge);
+  }
+  .ox-columns article {
+    padding: 16px;
+  }
+  .ox-columns article h3 {
+    font-size: 17px;
+  }
+  .ox-body {
+    font-size: 14px;
+  }
+}

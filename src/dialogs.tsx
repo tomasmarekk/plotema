@@ -41,6 +41,7 @@ import { historyIndex, validPrior } from "./priorChoices"
 import { fold } from "./navigation"
 import { validLogic } from "./stateModel"
 import { screenplaySource } from "./pageProof"
+import ScreenplayReview, { useDraftOptions } from "./ScreenplayExchange"
 import { LookupInput, Field, Picker, Popup, SelectionMark } from "./ui"
 
 type Close = { close: () => void }
@@ -448,6 +449,26 @@ export function ExportDialog({
   const [format, setFormat] = useState<Format | "plotema" | "pdf">(
     project.assets?.length ? "plotema" : "json",
   )
+  const [review, inspect] = useState(false)
+  const { options, controls } = useDraftOptions(project, format)
+  const convert = () =>
+    call<string>("export", {
+      project: screenplaySource(project, includeTitle, contact),
+      format,
+      screenplay: options,
+    })
+  if (review && (format === "fdx" || format === "fountain"))
+    return (
+      <ScreenplayReview
+        read={async () => ({ format, title: project.title, text: await convert() })}
+        confirm={async ({ text }) => {
+          if (await download(project.title, format, text)) close()
+        }}
+        close={close}
+        back={() => inspect(false)}
+        button={t("export")}
+      />
+    )
   return (
     <Popup
       title={t("export")}
@@ -459,10 +480,7 @@ export function ExportDialog({
             ? await bundle(project)
             : format === "json"
               ? JSON.stringify(project)
-              : await call<string>("export", {
-                  project: screenplaySource(project, includeTitle, contact),
-                  format,
-                })
+              : await convert()
         if (await download(project.title, format, data)) close()
       }}
       button={t(format === "pdf" ? "spPages" : "export")}
@@ -496,6 +514,12 @@ export function ExportDialog({
             <SelectionMark caption checked={contact} label={t("spIncludeContact")} set={reveal} />
           )}
         </>
+      )}
+      {controls}
+      {options && (
+        <Button type="button" variant="secondary" onPress={() => inspect(true)}>
+          {t("oxReview")}
+        </Button>
       )}
       {format === "plotema" ? (
         <small>{t("bundleLimit")}</small>

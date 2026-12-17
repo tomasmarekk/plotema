@@ -2114,10 +2114,13 @@ fn paged_play_replays_the_same_decisions_state_and_journal_as_the_full_script() 
             .unwrap();
         assert_eq!(page["frame"], frame);
         assert_eq!(page["scene"]["id"], frame["sceneId"]);
-        assert_eq!(
-            page["scene"],
-            rows[1 + page["position"].as_u64().unwrap() as usize]
-        );
+        let mut source = rows[1 + page["position"].as_u64().unwrap() as usize].clone();
+        source["blocks"][0].as_object_mut().unwrap().remove("meta");
+        source["choices"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("translations");
+        assert_eq!(page["scene"], source);
         assert_eq!(page["variables"], full["variables"]);
         if path.last() == Some(&"exit") {
             assert_eq!(frame["blocked"][0]["consumed"], true);
@@ -2194,4 +2197,33 @@ fn paged_play_rejects_invalid_steps_and_refreshes_unchanged_labels_on_edit() {
         store.call("scriptPlay", req),
         Err(Error::Invalid(_))
     ));
+}
+
+#[test]
+fn paged_play_transmits_only_the_source_reading_copy() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    rows[1]["notes"] = json!("a".repeat(500_000));
+    rows[1]["synopsis"] = json!("not on the page");
+    rows[1]["blocks"][0]["cueExtension"] = json!("(V.O.)");
+    rows[1]["blocks"][0]["meta"]["translations"]["it"]["text"] = json!("y".repeat(50_000));
+    rows[1]["choices"][0]["translations"]["it"]["text"] = json!("z".repeat(50_000));
+    store.import_paged(stream(&rows)).unwrap();
+    let page = store.call("scriptPlay", preview(&[])).unwrap();
+    assert!(page.to_string().len() < 2048);
+    assert_eq!(page["scene"]["blocks"][0]["cueExtension"], "(V.O.)");
+    assert_eq!(page["scene"]["blocks"][0]["text"], "Wait here.");
+    assert_eq!(page["speakers"]["ren"], "Ren");
+    assert_eq!(page["scene"]["notes"], "");
+    assert_eq!(page["scene"]["synopsis"], "");
+    assert!(page["scene"]["blocks"][0].get("meta").is_none());
+    assert!(page["scene"]["choices"][0].get("translations").is_none());
+    let current = store
+        .call(
+            "scriptScene",
+            json!({"id":"harbor","revision":1,"position":0,"sceneId":"pier"}),
+        )
+        .unwrap();
+    assert_eq!(current["scene"], rows[1]);
+    assert_eq!(export(&store), rows);
 }

@@ -567,7 +567,7 @@ impl Store {
             scene_id: scene_id.to_owned(),
         };
         let value = self.read_member(&req, &manifest, position, 0, |scene, project| {
-            let mut content = result(scene, project);
+            let mut content = result(&scene, project);
             content["projectTitle"] = json!(project.title);
             content["position"] = json!(position);
             content
@@ -582,7 +582,7 @@ impl Store {
         manifest: &Manifest,
         group: usize,
         member: usize,
-        read: impl FnOnce(&Scene, &Project) -> T,
+        read: impl FnOnce(Scene, &Project) -> T,
     ) -> Result<T> {
         let db = &self.0;
         let revision = req.revision;
@@ -600,8 +600,11 @@ impl Store {
         };
         let bytes = read_scene(&mut lookup, &req.id, key, limit)?.ok_or(Corrupt)?;
         let scenes = decode_group(&bytes)?;
-        let scene = scenes.get(member).ok_or(Corrupt)?;
-        if scene.id != req.scene_id || (manifest.paged && scenes.len() != 1) {
+        if manifest.paged && scenes.len() != 1 {
+            return Err(Corrupt);
+        }
+        let scene = scenes.into_iter().nth(member).ok_or(Corrupt)?;
+        if scene.id != req.scene_id {
             return Err(Corrupt);
         }
         Ok(read(scene, &project))
@@ -685,7 +688,9 @@ impl Store {
                 if manifest.paged && (item.group != req.position || item.member != 0) {
                     return Err(Corrupt);
                 }
-                self.read_member(req, manifest, item.group, item.member, read)
+                self.read_member(req, manifest, item.group, item.member, |scene, project| {
+                    read(&scene, project)
+                })
             }
         }
     }

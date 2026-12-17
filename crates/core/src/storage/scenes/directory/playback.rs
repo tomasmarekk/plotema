@@ -84,15 +84,34 @@ impl Store {
             position,
             scene_id: target.clone(),
         };
-        self.read_member(&req, manifest, position, 0, |scene, project| {
+        self.read_member(&req, manifest, position, 0, |mut scene, project| {
             let frame = play(
                 project,
-                scene,
+                &scene,
                 &route,
                 &verified.positions,
                 |id| index.lookup(id),
                 |id| index.observed(id),
             )?;
+            // This is the temporary decoded scene, never the editing snapshot.
+            // Preserve manuscript formatting and rules while removing production
+            // data and translation tracks before building the response.
+            scene.notes.clear();
+            scene.synopsis.clear();
+            scene.shots.clear();
+            scene.storyline_ids = None;
+            scene.cast_ids = None;
+            scene.location_id = None;
+            scene.asset_ids = None;
+            scene.floor_id = None;
+            scene.pin = None;
+            for block in &mut scene.blocks {
+                block.meta = None;
+                block.timing = None;
+            }
+            for choice in &mut scene.choices {
+                choice.translations = None;
+            }
             let mut prior = BTreeMap::new();
             for choice in &scene.choices {
                 for test in choice.prior.iter().flat_map(|p| &p.tests) {
@@ -100,7 +119,7 @@ impl Store {
                     prior.insert(&test.choice, &source.label);
                 }
             }
-            let mut response = result(scene, project);
+            let mut response = result(&scene, project);
             response["position"] = json!(position);
             response["frame"] = frame;
             response["prior"] = json!(prior);

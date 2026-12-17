@@ -463,6 +463,14 @@ pub(crate) fn journeys(project: &Project, baselines: &[&Baseline]) -> Result<Vec
         .collect())
 }
 
+/// Keep the order and multiplicity of visits, but do not serialize unrelated
+/// differences, character checks or choice history to the arc editor.
+pub(crate) fn visits(project: &Project, baselines: &[&Baseline]) -> Result<Vec<Vec<usize>>> {
+    let mut paths = vec![Vec::new(); baselines.len()];
+    evaluate_with(project, baselines, |test, scene| paths[test].push(scene))?;
+    Ok(paths)
+}
+
 fn evaluate_with<'a>(
     project: &'a Project,
     baselines: &[&Baseline],

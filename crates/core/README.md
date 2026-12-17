@@ -156,6 +156,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `relationshipPaths` | `project`, `sceneId`, optional `playable` and `relationshipId` | Arrival `variants` grouped by relationship, optional playback checks and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
+| `storyTestArcVisits` | `id`, `revision`, `arcId` | Replay saved tests checking this arc. Each test has zero-based visits into `scenes` up to its last relevant checkpoint. Each check refers to a recorded `site`, even if that visit is now unreachable. |
 | `storyTestCapturePreview` | `id`, `revision`, `route` | Validate a playable path and list its visits, captions and character turning points without saving a test |
 | `castPresence` | `id`, `revision`, optional `test` containing `testId` and `version` | Ordered scene visits, per-scene credits and optional test outcome |
 | `storyTestSave` | `id`, `revision`, `name`, `notes`, `route`, optional `turn` or `turns` | New test captured from the saved script |

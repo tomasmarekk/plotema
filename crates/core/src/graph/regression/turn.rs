@@ -22,9 +22,9 @@ pub(crate) struct TurnCheck {
     pub(crate) arc_id: String,
     pub(crate) character_id: String,
     pub(crate) point_id: String,
-    pub(super) step: usize,
-    pub(super) arrival: i8,
-    pub(super) after: i8,
+    pub(crate) step: usize,
+    pub(crate) arrival: i8,
+    pub(crate) after: i8,
 }
 
 #[derive(Serialize)]

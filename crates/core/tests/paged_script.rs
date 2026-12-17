@@ -886,6 +886,10 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("scriptPlay", preview(&[])),
             ("storyTestList", json!({"id":"harbor","revision":1})),
             (
+                "storyTestArcVisits",
+                json!({"id":"harbor","revision":1,"arcId":"trust"}),
+            ),
+            (
                 "storyTestCapturePreview",
                 json!({"id":"harbor","revision":1,"route":preview(&[])["route"]}),
             ),
@@ -2459,6 +2463,36 @@ fn capture_preview_checks_the_path_and_shares_only_the_visited_turns() {
         let saved = db.call("storyTestSave", route).unwrap();
         assert_eq!(saved["turns"][0]["arrival"], 0);
         assert_eq!(saved["turns"][1]["arrival"], 3);
+        let view = db
+            .call(
+                "storyTestArcVisits",
+                json!({"id":"harbor","revision":1,"arcId":"trust"}),
+            )
+            .unwrap();
+        assert_eq!(
+            view,
+            json!({
+                "revision":1,"scenes":["pier","inn"],
+                "sites":[{"sceneId":"inn","title":"The inn","characterId":"ren","pointId":"confide"}],
+                "tests":[{"testId":saved["testId"],"name":"Confession","version":1,"visits":[0,1,0,1],
+                "checks":[{"step":1,"site":0,"arrival":0,"after":3},{"step":3,"site":0,"arrival":3,"after":3}]}]
+            })
+        );
+        assert_eq!(
+            db.call(
+                "storyTestArcVisits",
+                json!({"id":"harbor","revision":1,"arcId":"other"})
+            )
+            .unwrap(),
+            json!({"revision":1,"scenes":[],"sites":[],"tests":[]})
+        );
+        assert!(
+            db.call(
+                "storyTestArcVisits",
+                json!({"id":"harbor","revision":1,"arcId":"trust","visits":[0]})
+            )
+            .is_err()
+        );
     }
     let saved = paged
         .call("storyTestList", json!({"id":"harbor","revision":1}))
@@ -2472,6 +2506,28 @@ fn capture_preview_checks_the_path_and_shares_only_the_visited_turns() {
         .unwrap();
     assert_eq!(report["script"]["titles"]["inn"], "The inn");
     assert_eq!(export(&paged), rows);
+    // The return trip no longer exists. The second check still belongs to
+    // the fourth visit and must not be applied to the first visit instead.
+    paged
+        .call(
+            "saveScriptChoice",
+            change_choice(1, 1, "inn", json!({"kind":"remove","id":"back"})),
+        )
+        .unwrap();
+    let request = |revision| json!({"id":"harbor","revision":revision,"arcId":"trust"});
+    assert!(matches!(
+        paged.call("storyTestArcVisits", request(1)),
+        Err(Error::Conflict)
+    ));
+    let changed = paged.call("storyTestArcVisits", request(2)).unwrap();
+    assert_eq!(changed["tests"][0]["visits"], json!([0, 1]));
+    assert_eq!(changed["tests"][0]["checks"][1]["step"], 3);
+    assert_eq!(
+        paged
+            .call("storyTestList", json!({"id":"harbor","revision":2}))
+            .unwrap(),
+        saved
+    );
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Project-level regression cases. Only explicit captures replace expectations.
 //! Both the project head and each edited case must still match the caller's view.
+mod arc_visits;
 mod echoes;
 mod import;
 mod planner;
@@ -28,6 +29,7 @@ pub(super) fn handles(action: &str) -> bool {
         action,
         "storyTestList"
             | "storyTestCapturePreview"
+            | "storyTestArcVisits"
             | "storyTestSave"
             | "storyTestUpdate"
             | "storyTestDelete"
@@ -456,6 +458,7 @@ impl Store {
                 )
             }
             "storyTestList" if fields.is_empty() => list(db, &id),
+            "storyTestArcVisits" => arc_visits::load(self, &id, revision, paged, payload),
             "storyTestImpact" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]

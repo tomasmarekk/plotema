@@ -10,7 +10,7 @@ mod tests;
 mod turn;
 mod validate;
 
-pub(crate) use compare::{audit, journeys, trace};
+pub(crate) use compare::{audit, journeys, trace, visits};
 pub(crate) use turn::{TurnCheck, TurnTarget};
 
 use super::{Graph, Invalid, Project, Result, Rule, SearchBudget, State};

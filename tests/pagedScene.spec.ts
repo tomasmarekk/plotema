@@ -1900,6 +1900,176 @@ test.describe("play a paged script", () => {
     await expect(view.locator(".pp-menu")).not.toContainText("No available choices")
   })
 
+  const suite = (page: Page) => page.getByRole("dialog", { name: "Story tests", exact: true })
+  async function record(page: Page, name: string) {
+    await button(player(page), "Story tests").click()
+    await button(suite(page), "Save as test").click()
+    const dialog = page.getByRole("dialog", { name: "Save as test", exact: true })
+    await dialog.getByLabel("Test name").fill(name)
+    await dialog.getByLabel("Test notes").fill("Watch the radio")
+    await button(dialog, "Save test").click()
+    await expect(suite(page).locator(".st-detail")).toContainText("Passed")
+  }
+
+  test("save a loop, revisit the first changed state, accept it and remove the shared test", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const view = await preview(page)
+    await button(view, "Take the ferry").click()
+    await button(view, "Return to shore").click()
+    await expect(button(view, "Call for help")).toBeEnabled()
+    await record(page, "Radio check")
+    const tests = suite(page)
+    await expect(tests.locator(".st-counts")).toContainText(/Visited scenes\s*2 \/ 2/)
+    await expect(tests.locator(".st-counts")).toContainText(/Choices taken\s*2 \/ 3/)
+    await button(tests, "Edit test").click()
+    const form = page.getByRole("dialog", { name: "Edit test", exact: true })
+    await form.getByLabel("Test name").fill("Round trip")
+    await button(form, "Save").click()
+    await expect(tests.locator("article")).toHaveAccessibleName("Round trip")
+    await tests.getByLabel("Search tests").fill("Radio check")
+    await expect(tests.getByText("Round trip")).toHaveCount(0)
+    await tests.getByLabel("Search tests").fill("Watch")
+    await button(tests, "Play recorded path").click()
+    await expect(button(view, "Call for help")).toBeEnabled()
+    await expect(view.locator(".play-trace")).toContainText("Return to shore")
+    await button(view, "Undo").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await button(view, "Back").click()
+    const { id, ...fields } = board
+    fields.logic = { ...board.logic, effects: [{ variable: "charge", op: "add", value: -1 }] }
+    await api(page, "saveScriptChoice", {
+      ...location,
+      revision: 1,
+      change: { kind: "update", id, index: 0, fields },
+    })
+    await page.reload()
+    await preview(page)
+    await button(view, "Story tests").click()
+    const difference = tests.locator(".st-diff")
+    await expect(difference).toContainText(/First difference.*Step 02/)
+    await expect(difference).toContainText("Radio batteries")
+    await expect(difference.locator("dd")).toHaveText(["1", "2"])
+    await button(tests, "Replay to this step").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await expect(view.locator(".play-variable strong")).toHaveText("2")
+    await button(view, "Story tests").click()
+    await button(tests, "Accept new result").click()
+    const confirm = page.getByRole("dialog", { name: "Accept new result" })
+    await expect(confirm).toContainText("Revision 1")
+    await button(confirm, "Accept new result").click()
+    await expect(tests.locator("article")).toContainText("Passed")
+    await button(tests, "Delete test").click()
+    await button(page.getByRole("dialog", { name: "Delete test" }), "Delete test").click()
+    await expect(tests).toContainText("No saved tests")
+    await page.keyboard.press("Escape")
+    await expect(tests).toHaveCount(0)
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    expect((await read(page, 2)).scene.choices[0].logic).toEqual(fields.logic)
+  })
+
+  test("keep blocked expectations intact and return to the last playable scene on a small screen", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await page.setViewportSize({ width: 320, height: 700 })
+    const view = await preview(page)
+    await button(view, "Take the ferry").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await record(page, "Board with a ticket")
+    const tests = suite(page)
+    const { id, ...fields } = board
+    await api(page, "saveScriptChoice", {
+      ...location,
+      revision: 1,
+      change: { kind: "update", id, index: 0, fields: { ...fields, condition: "ticket" } },
+    })
+    await button(tests, "Run all").click()
+    await button(tests, "Load latest").click()
+    await expect(view).toHaveCount(0)
+    await button(page, "Play from here").click()
+    await button(view, "Story tests").click()
+    await expect(tests.locator(".st-diff")).toContainText("Choice locked")
+    await expect(tests.locator(".st-diff")).toContainText("Take the ferry")
+    await expect(button(tests, "Accept new result")).toHaveCount(0)
+    expect(await tests.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await button(tests, "Replay to this step").click()
+    await expect(view.locator('.play-blocked[data-choice="board"]')).toContainText("ticket")
+  })
+
+  test("export the saved starting values and reject a concurrent rename without overwriting it", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const view = await preview(page)
+    await button(view, "Initial values").click()
+    const initial = page.getByRole("dialog", { name: "Initial values", exact: true })
+    await initial.getByLabel("Radio batteries", { exact: true }).fill("4")
+    await button(initial, "Apply and restart").click()
+    await expect(view.locator(".play-variable strong")).toHaveText("4")
+    await button(view, "Take the ferry").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await record(page, "Extra battery")
+    const tests = suite(page)
+    await expect(tests.locator("article")).toContainText("Overrides 1")
+    await button(tests, "Export suite").click()
+    const pending = page.waitForEvent("download")
+    await button(page.getByRole("dialog", { name: "Export suite" }), "Export suite").click()
+    const data = await readFile(await (await pending).path(), "utf8")
+    expect(data).not.toContain("Watch the radio")
+    expect(JSON.parse(data).tests[0].baseline.route.initialValues).toEqual({ charge: 4 })
+    await button(tests, "Edit test").click()
+    const form = page.getByRole("dialog", { name: "Edit test" })
+    await form.getByLabel("Test name").fill("Alternative name")
+    const reference = { id: "salt", revision: 1 }
+    const [saved] = await api(page, "storyTestList", reference)
+    await api(page, "storyTestUpdate", {
+      ...reference,
+      testId: saved.testId,
+      version: saved.version,
+      name: "Battery reserve",
+      notes: saved.notes,
+      recapture: false,
+    })
+    await button(form, "Save").click()
+    await expect(form.getByRole("alert")).toBeVisible()
+    await expect(form.getByLabel("Test name")).toHaveValue("Alternative name")
+    await button(form, "Cancel").click()
+    await button(tests, "Run all").click()
+    await expect(tests.locator("article")).toHaveAccessibleName("Battery reserve")
+    await button(tests, "Close").click()
+    await button(view, "Back").click()
+    await button(page, "Play from here").click()
+    await expect(view.locator(".play-variable strong")).toHaveText("3")
+    await button(view, "Story tests").click()
+    await button(tests, "Play recorded path").click()
+    await expect(view.locator(".play-variable strong")).toHaveText("2")
+    await button(view, "Undo").click()
+    await expect(view.locator(".play-variable strong")).toHaveText("4")
+  })
+
+  test("clear saved test details when an editor loses access", async ({ page, signIn, browser }) => {
+    await signIn(page, "admin")
+    await grant(page, "editor")
+    const author = await browser.newPage()
+    try {
+      await signIn(author, "editor")
+      await preview(author)
+      await record(author, "First frame")
+      await grant(page, "editor", false)
+      await button(suite(author), "Run all").click()
+      await expect(suite(author)).toHaveCount(0)
+      await expect(player(author)).toHaveCount(0)
+      await expect(author.locator(".read-chapter")).toHaveCount(0)
+    } finally {
+      await author.close()
+    }
+  })
+
   test("retry the same path after a lost reply without applying the effect twice", async ({
     page,
     signIn,

@@ -23,12 +23,12 @@ import { call, download } from "./api"
 import { failure, useT, type Key } from "./i18n"
 import type { Choice, Project } from "./model"
 import { Bar } from "./Panels"
-import { Icon, Menu, SelectionMark, Popup, Field } from "./ui"
+import { Icon, Menu, SelectionMark, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import ComparePaths from "./ComparePaths"
 import { TestPath } from "./TestPath"
-import { level } from "./characterArc"
+import { TestForm, type Selection } from "./StoryTestForm"
 import { TestPlanner } from "./TestPlanner"
 import { TestContinuity } from "./TestContinuity"
 import { TestCoverage } from "./TestCoverage"
@@ -38,9 +38,6 @@ import {
   customStart,
   testFilter,
   testIndex,
-  turnResults,
-  turnName,
-  type TestIndex,
   versionOf,
   routeTo,
   type TestPlay,
@@ -60,102 +57,8 @@ type Props = {
   go: (id: string) => void
   edit: (scene: string, choice: Choice) => void
 }
-type Command = "qaEdit" | "qaUpdate" | "qaDelete"
-type Selection = { task: Command; test: StoryTest }
 const filters = ["all", "qaFailed", "qaPassed", "qaIdle"] as const
 
-function TestForm({
-  action,
-  index,
-  result,
-  reference,
-  close,
-  changed,
-}: {
-  action: Selection
-  index: TestIndex
-  result?: RunResult
-  reference: { id: string; revision: number }
-  close: () => void
-  changed: (value: StoryTest | null) => void
-}) {
-  const { test, task } = action
-  const t = useT(),
-    [name, title] = useState(test.name),
-    [notes, describe] = useState(test.notes)
-  const remove = task === "qaDelete"
-  const badName = !name.trim() || [...name.trim()].length > 120 || /\p{Cc}/u.test(name)
-  const badNotes = [...notes].length > 2000 || /\p{Cc}/u.test(notes.replace(/[\n\r\t]/g, ""))
-  const invalid = badName || badNotes
-  const changes =
-    task === "qaUpdate"
-      ? turnResults(test, result).filter((v) => v.reading && (test.turn || v.status === "qaFailed"))
-      : []
-  return (
-    <Popup
-      title={t(task)}
-      close={close}
-      button={t(task === "qaEdit" ? "save" : task)}
-      danger={remove}
-      disabled={invalid}
-      submit={async () => {
-        const payload = { ...reference, ...versionOf(test) }
-        const value = remove
-          ? await call<null>("storyTestDelete", payload)
-          : await call<StoryTest>("storyTestUpdate", {
-              ...payload,
-              name: name.trim(),
-              notes,
-              recapture: task === "qaUpdate",
-            })
-        changed(value)
-      }}
-    >
-      {task === "qaEdit" ? (
-        <>
-          <Field label={t("qaName")} required focus value={name} change={title} />
-          <small>{[...name.trim()].length} / 120</small>
-          {badName && <p role="alert">{t("qaNameHint")}</p>}
-          <Field label={t("qaNotes")} multi value={notes} change={describe} />
-          <small>{[...notes].length} / 2000</small>
-          {badNotes && <p role="alert">{t("qaNotesHint")}</p>}
-          <p>{t("qaShared")}</p>
-        </>
-      ) : (
-        <>
-          <b dir="auto">{test.name}</b>
-          {task === "qaUpdate" && (
-            <div>
-              {test.sourceRevision ? t("qsOrigin") : t("revision")} {test.sourceRevision ?? test.revision}
-              {" → "}
-              {t("revision")} {reference.revision}
-            </div>
-          )}
-          {!!changes.length && (
-            <div className="qt-replacements">
-              <Windowed items={changes} size={4} label={t("relTurns")}>
-                {({ turn, reading }) => (
-                  <div className="qt-replace" key={turn.step + ":" + turn.arcId}>
-                    <strong>
-                      {t("qaStep")} {turn.step} · {turnName(turn, index)}
-                    </strong>
-                    <div>
-                      {t("caArrival")}　{level(turn.arrival)} → {level(reading!.arrival)}
-                    </div>
-                    <div>
-                      {t("caAfter")}　{level(turn.after)} → {level(reading!.after)}
-                    </div>
-                  </div>
-                )}
-              </Windowed>
-            </div>
-          )}
-          <p>{t(remove ? "qaRemove" : "qaReplace")}</p>
-        </>
-      )}
-    </Popup>
-  )
-}
 function TestBadge({ result }: { result?: RunResult }) {
   const t = useT(),
     Mark = !result ? CircleDashed : result.passed ? CheckCircle2 : XCircle

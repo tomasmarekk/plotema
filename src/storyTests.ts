@@ -235,7 +235,9 @@ export function testIndex(project: Project, fallback = "Continue") {
 
 export type TestIndex = ReturnType<typeof testIndex>
 
-export function turnName(turn: TurnCheck, index: TestIndex) {
+export type TurnIndex = Pick<TestIndex, "cast" | "arcs">
+
+export function turnName(turn: TurnCheck, index: TurnIndex) {
   const arc = index.arcs.get(turn.arcId)
   const owner = index.cast.get(turn.characterId) || turn.characterId
   const matched = arc?.characterId === turn.characterId ? arc : undefined
@@ -244,7 +246,15 @@ export function turnName(turn: TurnCheck, index: TestIndex) {
 
 // Resolve IDs in the current revision. A renamed or removed record must
 // never pick up the label of an unrelated row at the same position.
-export function differenceText(d: Difference, index: TestIndex, t: Translate) {
+export function differenceText(
+  d: Difference,
+  index: TurnIndex &
+    Pick<TestIndex, "variables" | "objectives" | "stages"> & {
+      scenes: ReadonlyMap<string, { scene: Pick<Scene, "title"> }>
+      choices: ReadonlyMap<string, { choice: Pick<Choice, "label"> }>
+    },
+  t: Translate,
+) {
   const { key, code } = d
   if (d.turn) {
     return {

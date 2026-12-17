@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
@@ -6,6 +6,7 @@ import {
   BookOpen,
   Check,
   CornerDownRight,
+  FlaskConical,
   ListEnd,
   PanelRight,
   Play,
@@ -27,15 +28,20 @@ import { Windowed } from "./Windowed"
 import "./play-state.css"
 import "./script-playback.css"
 
+const ScriptTests = lazy(() => import("./ScriptTests"))
+
 type Result = Pick<SceneContent, "scene" | "speakers"> & {
   position: number
   frame: Frame
   prior: Record<string, string>
+  history?: { titles: Record<string, string>; prompts: Record<string, string> }
   variables?: Variable[]
 }
 type Step = { scene: string; title: string; choice: string; caption: string }
 type Run = Omit<TestRoute, "path"> & { steps: Step[] }
+type Source = Run | TestRoute
 type View = {
+  source: Source
   result: Result
   run: Run
   definitions: Variable[]
@@ -50,10 +56,33 @@ type Props = {
   locate: (scene: string, latest?: boolean) => void
 }
 
+function toRoute(source: Source): TestRoute {
+  if ("path" in source) return source
+  const { steps, ...selection } = source
+  return { ...selection, path: steps.map((s) => s.choice) }
+}
+
 // Only keep names for the trace. Scene text, translations and previous
 // variable snapshots never accumulate in the client during a run.
-function arrived(run: Run, result: Result, previous?: View): View {
-  const flags = new Set(previous?.flags)
+function arrived(source: Source, result: Result, previous?: View): View {
+  const run: Run =
+    "steps" in source
+      ? source
+      : {
+          start: source.start,
+          initial: source.initial,
+          initialValues: source.initialValues,
+          steps: source.path.map((choice, i) => {
+            const scene = result.frame.trail[i]
+            return {
+              scene,
+              choice,
+              title: result.history?.titles[scene] ?? scene,
+              caption: result.history?.prompts[choice] ?? "",
+            }
+          }),
+        }
+  const flags = new Set([...(previous?.flags ?? []), ...run.initial, ...result.frame.flags])
   for (const choice of result.scene.choices) {
     for (const field of [choice.condition, choice.effect]) {
       const name = field.trim().replace(/^!/, "")
@@ -61,7 +90,8 @@ function arrived(run: Run, result: Result, previous?: View): View {
     }
   }
   return {
-    run: { ...run, start: result.frame.trail[0] },
+    run,
+    source,
     result,
     definitions: result.variables ?? previous?.definitions ?? [],
     flags: Array.from(flags),
@@ -71,7 +101,8 @@ function arrived(run: Run, result: Result, previous?: View): View {
 export default function ScriptPlayback({ id, revision, start, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
-  const [next, send] = useState<Run>({
+  const [tests, testing] = useState(false)
+  const [next, send] = useState<Source>({
     start,
     initial: [],
     initialValues: {},
@@ -84,6 +115,7 @@ export default function ScriptPlayback({ id, revision, start, close, locate, den
   const reject = useEffectEvent(denied)
   const leave = useEffectEvent(close)
   useEffect(() => {
+    if (tests) return
     // A tooltip can briefly own Escape after focus returns to the page.
     // Keep nested dialogs in control of their own keyboard interaction.
     function escape(event: KeyboardEvent) {
@@ -100,22 +132,22 @@ export default function ScriptPlayback({ id, revision, start, close, locate, den
     }
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
-  }, [])
+  }, [tests])
   const setup = !view
-  const ready = view?.run.steps === next.steps && !issue
+  const ready = view?.source === next && !issue
   useEffect(() => {
     // The empty project entry is resolved to a concrete scene ID by Rust.
     if (ready) return
     let active = true
     let timer: number | undefined
-    const { steps, ...selection } = next
-    const route = { ...selection, path: steps.map((s) => s.choice) }
+    const route = toRoute(next)
     async function load(attempt: number) {
       try {
         const result = await call<Result | { pending: true }>("scriptPlay", {
           id,
           revision,
           route,
+          history: "path" in next ? true : undefined,
           setup,
           background: attempt < 20,
         })
@@ -147,7 +179,7 @@ export default function ScriptPlayback({ id, revision, start, close, locate, den
   const run = view?.run
   const scene = view?.result.scene
   const stale = (issue as Failure)?.code === "conflict"
-  const play = (attempt: Run) => {
+  const play = (attempt: Source) => {
     fail(undefined)
     send(attempt)
     if (window.matchMedia("(max-width: 820px)").matches) toggle(false)
@@ -178,8 +210,9 @@ export default function ScriptPlayback({ id, revision, start, close, locate, den
   return (
     <Modal.Backdrop
       isOpen
+      isKeyboardDismissDisabled={tests}
       onOpenChange={(visible) => {
-        if (!visible) close()
+        if (!visible && !tests) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -208,6 +241,16 @@ export default function ScriptPlayback({ id, revision, start, close, locate, den
             >
               <Undo2 />
             </Icon>
+            <Button
+              size="sm"
+              variant="tertiary"
+              aria-label={t("storyTests")}
+              isDisabled={!ready}
+              onPress={() => testing(true)}
+            >
+              <FlaskConical size={15} />
+              <span>{t("storyTests")}</span>
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -263,6 +306,23 @@ export default function ScriptPlayback({ id, revision, start, close, locate, den
                   reset={reset}
                 />
               </div>
+              {tests && (
+                <Suspense fallback={<Spinner className="pp-wait" aria-label={t("loading")} />}>
+                  <ScriptTests
+                    id={id}
+                    revision={revision}
+                    route={toRoute(view.run)}
+                    definitions={view.definitions}
+                    close={() => testing(false)}
+                    denied={denied}
+                    latest={() => locate(scene?.id ?? start, true)}
+                    restore={(route) => {
+                      testing(false)
+                      play(route)
+                    }}
+                  />
+                </Suspense>
+              )}
             </>
           )}
         </Modal.Dialog>

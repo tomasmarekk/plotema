@@ -204,6 +204,13 @@ To test the saved rules as an editor, select **Play** in the reader toolbar. Pla
 - **Initial values** and the flags encountered during this run let you test different starting conditions. Applying either restarts the run. **Restart** keeps these overrides. Close playback to discard them. The project stays unchanged.
 - **Back** or Escape returns to the original page. **Open scene** takes you to the current scene in the reader. If the script changes during playback, **Load latest** ends the run and opens the current revision.
 
+To check a path after future edits, choose **Story tests → Save as test** during playback. Name the route and describe the expected outcome in the notes. The test records the initial values, choices and observed behavior. It is shared with project editors and stored separately from the script.
+
+- Open **Story tests** again to replay the saved paths against the current revision. Use **Run all** to refresh the list after a teammate changes a test. Search by name, author or notes. Select **Failed** to focus on differences.
+- Select **Play recorded path** to restore a passing route, including its starting values. For a changed route, **Replay to this step** opens the first difference. Use **Inspect path** to rewind from there. If the script blocks a choice, you can inspect the last playable scene.
+- After an intentional change, **Accept new result** asks you to confirm new expectations for the team. The whole route must still be playable. **Export suite** downloads a JSON copy without the authors or notes.
+- Coverage counts distinct scenes visited and choices taken. A route that starts halfway through the story can visit scenes that are unreachable from the opening. Include tests from **Play from start** to check the opening as well.
+
 A new scene starts without choices. The full screenplay editor, replacement suggestions, character relationship editing and changing the definitions of previously saved variables are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes

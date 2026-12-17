@@ -301,3 +301,26 @@ test("pan a tall map card and edit a conditional choice at the end of its outgoi
   expected[200].label = "Report the call"
   expect((await head()).scenes.find((s) => s.id === "answer")!.choices).toEqual(expected)
 })
+
+test("long titles keep scene and production numbers legible in both map sizes", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const sample = example()
+  sample.scenes[0].title = "The light on the far side of the flooded quarry"
+  sample.scenes[1].title = "A message from the lighthouse across the water"
+  sample.scenes[1].productionNumber = "015B"
+  const { saved, group, tab } = await setup(page, sample)
+  await group.click()
+  for (const compact of [false, true]) {
+    if (compact) await tab("Script").click()
+    const graph = page.locator(compact ? ".dock .story-graph.compact" : ".story-graph:not(.compact)")
+    for (const [i, number] of ["01", "#015B"].entries()) {
+      const header = button(graph, saved.scenes[i].title)
+      const index = header.locator(".graph-index")
+      await expect(index).toHaveText(number)
+      await page.evaluate(() => document.fonts.ready)
+      await expect.poll(() => index.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+      expect(await header.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+      await expect(header.locator(".ellipsis")).toHaveAttribute("title", saved.scenes[i].title)
+    }
+  }
+})

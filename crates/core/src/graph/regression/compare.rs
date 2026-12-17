@@ -500,7 +500,13 @@ fn evaluate_with<'a>(
 
 // A regression run may exercise a new destination after a redirect.
 // Only the matching prefix can be opened on the recorded path.
-pub(crate) fn audit(project: &Project, baselines: &[&Baseline]) -> Result<Value> {
+pub(super) struct Recorded<'a> {
+    pub results: Vec<Outcome<'a>>,
+    pub coverage: Coverage<'a>,
+    pub visits: Vec<Vec<usize>>,
+}
+
+pub(super) fn recorded<'a>(project: &'a Project, baselines: &[&Baseline]) -> Result<Recorded<'a>> {
     let mut visits = vec![Vec::new(); baselines.len()];
     let mut stopped = vec![false; baselines.len()];
     let (results, coverage) = evaluate_with(project, baselines, |test, scene| {
@@ -514,6 +520,19 @@ pub(crate) fn audit(project: &Project, baselines: &[&Baseline]) -> Result<Value>
             stopped[test] = true;
         }
     })?;
+    Ok(Recorded {
+        results,
+        coverage,
+        visits,
+    })
+}
+
+pub(crate) fn audit(project: &Project, baselines: &[&Baseline]) -> Result<Value> {
+    let Recorded {
+        results,
+        coverage,
+        visits,
+    } = recorded(project, baselines)?;
     let complete = visits
         .iter()
         .zip(baselines)

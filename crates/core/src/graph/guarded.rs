@@ -2,8 +2,7 @@
 //! editorial checks. Explore each rule independently over this state graph.
 use super::{Graph, MAX_STATES, SearchBudget, State, begin};
 use crate::{Error::Invalid, Result, model::Project};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     hash::Hash,
@@ -143,9 +142,15 @@ impl<'a, T> Step<'a, T> {
     }
 }
 
+#[derive(Serialize)]
+pub(super) struct Prefix<'a> {
+    pub parent: usize,
+    pub choice: &'a str,
+}
+
 pub(super) struct Paths<'a> {
     pub nodes: Vec<Node<'a>>,
-    pub slots: Vec<Value>,
+    pub slots: Vec<Option<Prefix<'a>>>,
     prefixes: HashMap<(usize, &'a str), usize>,
     pub remaining: usize,
 }
@@ -154,7 +159,7 @@ impl<'a> Paths<'a> {
     pub fn new() -> Self {
         Self {
             nodes: Vec::new(),
-            slots: vec![Value::Null],
+            slots: vec![None],
             prefixes: HashMap::new(),
             remaining: 2_000_000,
         }
@@ -238,7 +243,7 @@ impl<'a> Paths<'a> {
                     return None;
                 }
                 let slot = self.slots.len();
-                self.slots.push(json!({"parent":parent,"choice":choice}));
+                self.slots.push(Some(Prefix { parent, choice }));
                 self.prefixes.insert((parent, choice), slot);
                 parent = slot;
             }

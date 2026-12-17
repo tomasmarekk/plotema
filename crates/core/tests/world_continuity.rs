@@ -1306,3 +1306,181 @@ fn an_expensive_suite_keeps_the_route_result_but_publishes_no_partial_rule_count
         json!({"limited":true,"complete":false})
     );
 }
+
+fn propose(db: &mut Store, revision: u64) -> Value {
+    call(
+        db,
+        "storyTestPlan",
+        json!({"id":"post","revision":revision,"focus":"continuity"}),
+    )
+}
+
+fn proposal(report: &Value) -> Value {
+    let picks = report["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(i, _)| json!({"index":i,"name":format!("Review {i}")}))
+        .collect::<Vec<_>>();
+    json!({"id":"post","revision":1,"focus":"continuity","stamp":report["stamp"],"picks":picks})
+}
+
+fn outcome(report: &Value, event: &str, kind: &str) -> usize {
+    report["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|r| r["rule"]["eventId"] == event && r["kind"] == kind)
+        .unwrap()
+}
+
+#[test]
+fn suggest_the_other_arrival_even_when_the_suite_already_visits_every_rule() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = visiting()["project"].take();
+    // The short path already covers the passing examples, including the
+    // same-paragraph state change. No normal test reaches the opposite side.
+    audit_cases(&mut db, &p, &[&["turn", "cross"]]);
+    call(
+        &mut db,
+        "storyTestSave",
+        json!({"id":"post","revision":1,"name":"Skip to the end","notes":"",
+              "route":{"start":"mail","initial":[],"initialValues":{},"path":[]}}),
+    );
+    let report = propose(&mut db, 1);
+    assert_eq!(report, propose(&mut db, 1));
+    assert_eq!(report["custom"], 1);
+    assert_eq!(report["complete"], true);
+    assert!(!report.to_string().contains("Private"));
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["path"], json!(["bypass"]));
+    assert_eq!(rows[0]["visits"], json!([1, 1, 1, 1]));
+    for event in ["ship", "check", "relay", "pack"] {
+        let met = outcome(&report, event, "met");
+        let failure = outcome(&report, event, "mismatch");
+        assert_eq!(report["targets"][met]["covered"], true);
+        assert_eq!(report["targets"][failure]["covered"], false);
+        assert!(
+            rows[0]["hits"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(failure))
+        );
+    }
+    assert!(
+        !report["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["kind"] == "mismatch" && r["rule"]["eventId"] == "inspect")
+    );
+    let save = proposal(&report);
+    let saved = call(&mut db, "storyTestPlanSave", save.clone());
+    assert_eq!(saved["run"]["results"][0]["passed"], true);
+    assert_eq!(saved["run"]["continuity"]["failed"], 4);
+    assert_eq!(
+        check(&saved["run"]["continuity"], "pack")["failure"]["actual"],
+        "rack"
+    );
+    assert_eq!(propose(&mut db, 1)["rows"], json!([]));
+    assert_eq!(
+        db.call("storyTestPlanSave", save).unwrap_err().code(),
+        "conflict"
+    );
+    p["revision"] = json!(1);
+    p["scenes"][0]["choices"][2]["target"] = json!("counter");
+    call(&mut db, "save", json!({"project":p}));
+    let next = propose(&mut db, 2);
+    let row = &next["rows"][0];
+    assert_eq!(row["path"], json!(["queue", "leave"]));
+    assert_eq!(next["failed"], 1);
+}
+
+#[test]
+fn a_repeated_scene_can_cover_both_outcomes_in_one_test_and_a_locked_branch_is_excluded() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][2]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(
+          {"id":"repeat","target":"counter","label":"Repeat","condition":"","effect":""}
+        ));
+    p["scenes"][0]["choices"][2]["condition"] = json!("forbidden");
+    p["scenes"][1]["choices"][1]["condition"] = json!("forbidden");
+    p["worldTracks"][0]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"later","expected":"pocket","note":""}));
+    audit_cases(&mut db, &p, &[]);
+    let report = propose(&mut db, 1);
+    assert_eq!(report["complete"], true);
+    assert_eq!(
+        report["targets"][outcome(&report, "later", "met")]["found"],
+        false
+    );
+    let rows = report["rows"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row["path"] == json!(["turn", "repeat"]))
+        .unwrap();
+    for (kind, visit) in [("met", 1), ("mismatch", 2)] {
+        let index = outcome(&report, "collect", kind);
+        let slot = row["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|s| *s == index)
+            .unwrap();
+        assert_eq!(row["visits"][slot], visit);
+    }
+    assert!(rows.iter().all(|r| {
+        !r["path"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == "bypass" || id == "leave")
+    }));
+    let saved = call(&mut db, "storyTestPlanSave", proposal(&report));
+    let audit = &saved["run"]["continuity"];
+    assert_eq!(check(audit, "collect")["failure"]["step"], 2);
+    assert_eq!(check(audit, "pack")["failed"], 0);
+    assert_eq!(audit["untested"], 1);
+    assert_eq!(propose(&mut db, 1)["rows"], json!([]));
+}
+
+#[test]
+fn a_rule_on_the_first_line_can_produce_an_empty_path_and_stale_picks_are_rejected() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["worldTracks"][0]["events"] =
+        json!([{"id":"before","blockId":"wait","expected":"pocket","note":""}]);
+    let (mut saved, _) = audit_cases(&mut db, &p, &[]);
+    let report = propose(&mut db, 1);
+    assert_eq!(
+        report["targets"][outcome(&report, "before", "met")]["found"],
+        false
+    );
+    assert_eq!(report["rows"][0]["path"], json!([]));
+    assert_eq!(report["rows"][0]["visits"], json!([0]));
+    let mut choice = proposal(&report);
+    saved["worldTracks"][0]["events"][0]["expected"] = json!("rack");
+    call(&mut db, "save", json!({"project":saved}));
+    assert_eq!(
+        db.call("storyTestPlanSave", choice.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    choice["revision"] = json!(2);
+    assert_eq!(
+        db.call("storyTestPlanSave", choice).unwrap_err().code(),
+        "conflict"
+    );
+    let fresh = propose(&mut db, 2);
+    assert_eq!(fresh["existing"], 0);
+    assert_eq!(fresh["targets"].as_array().unwrap().len(), 1);
+    assert_eq!(fresh["targets"][0]["kind"], "met");
+}

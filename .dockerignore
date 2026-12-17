@@ -80,6 +80,7 @@
 !crates/core/src/graph/regression.rs
 !crates/core/src/graph/regression/compare.rs
 !crates/core/src/graph/regression/planner.rs
+!crates/core/src/graph/regression/planner/continuity.rs
 !crates/core/src/graph/regression/reconnect.rs
 !crates/core/src/graph/regression/tests.rs
 !crates/core/src/graph/regression/turn.rs

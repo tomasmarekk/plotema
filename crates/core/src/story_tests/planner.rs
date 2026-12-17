@@ -1,6 +1,8 @@
 //! Editor-reviewed path plans. The client never supplies the path, the
 //! coverage data or the baseline used for a generated story test.
-use super::{CASES, Case, Entry, author, import::Usage, list, metadata, named, persist, row, run};
+use super::{
+    CASES, Case, Entry, author, import::Usage, list, metadata, named, persist, row, run_with,
+};
 use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid},
@@ -134,6 +136,6 @@ pub(super) fn process(
         added.push(case.entry);
     }
     // A replay failure rolls back every insert in the immediate transaction.
-    let result = run(project, &added, false)?;
+    let result = run_with(project, &added, false, focus == Focus::Continuity)?;
     Ok(json!({"tests":list(db,&project.id)?,"run":result}))
 }

@@ -53,6 +53,7 @@ fn select<'a>(project: &'a Project, filter: Option<&str>) -> Result<&'a [Fact]> 
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Action {
     pub(super) scene: usize,
     block: usize,

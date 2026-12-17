@@ -130,15 +130,31 @@ fn browse(window: &WebviewWindow) {
     );
 }
 
-fn correct_paragraph(window: &WebviewWindow) {
-    open_reader(window);
+fn correct_paragraph(window: &WebviewWindow, paged: bool) {
+    if paged {
+        click(window, ".library-item button.project-row");
+        wait(
+            window,
+            "Boolean(document.querySelector('.script-browser .read-chapter'))",
+        );
+        assert!(evaluate(
+            window,
+            "!document.querySelector('.script-browser button[aria-label=\"Open scene in script\"]')"
+        ));
+    } else {
+        open_reader(window);
+    }
     click(
         window,
         ".script-browser button[aria-label='Next page of scenes']",
     );
     wait(
         window,
-        "document.querySelector('.script-browser .read-chapter')?.textContent.includes('Watch 40, signal 0.') === true",
+        if paged {
+            "Boolean(document.querySelector('.script-browser .read-chapter')) && Number(document.querySelector('.script-browser [aria-selected=true] .pg-num')?.textContent) === 41"
+        } else {
+            "document.querySelector('.script-browser .read-chapter')?.textContent.includes('Watch 40, signal 0.') === true"
+        },
     );
     click(window, ".pg-edit-paragraph");
     wait(
@@ -182,6 +198,10 @@ fn correct_paragraph(window: &WebviewWindow) {
 }
 
 fn exercise(window: WebviewWindow, stage: &str) {
+    if stage == "paged" {
+        correct_paragraph(&window, true);
+        return;
+    }
     if stage == "recover" {
         wait(
             &window,
@@ -210,7 +230,7 @@ fn exercise(window: WebviewWindow, stage: &str) {
     }
     wait(&window, &format!("Boolean({LINE}?.value)"));
     if stage == "paragraph" {
-        correct_paragraph(&window);
+        correct_paragraph(&window, false);
         return;
     }
     if stage == "unavailable" {
@@ -313,6 +333,7 @@ fn child(stage: String) {
             | "conflict"
             | "parallel"
             | "paragraph"
+            | "paged"
             | "unavailable"
     ));
     assert_eq!(
@@ -367,6 +388,7 @@ fn main() {
         check_workspace(large, &["parallel"]);
     }
     check_workspace(true, &["paragraph"]);
+    check_workspace(true, &["paged"]);
     check_workspace(false, &["unavailable"]);
 }
 
@@ -377,7 +399,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
         .prefix("plotema-desktop-")
         .tempdir()
         .unwrap();
-    let original = large.then(|| seed_script(dir.path()));
+    let original = large.then(|| seed_script(dir.path(), stages == ["paged"]));
     for &stage in stages {
         fs::write(dir.path().join(".desktop-check"), stage).unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
@@ -427,6 +449,23 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 assert!(pending().is_none(), "Stale local draft after {stage}");
             }
         }
+        if stage == "paged" {
+            let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
+            let mut output = Vec::new();
+            assert_eq!(db.export_paged("coast", Some(2), &mut output).unwrap(), 96);
+            let mut expected = original.as_ref().unwrap()["scenes"].clone();
+            expected[40]["blocks"][0]["text"] = json!(LOCAL);
+            let actual: Vec<Value> = std::str::from_utf8(&output)
+                .unwrap()
+                .lines()
+                .skip(1)
+                .map(|s| serde_json::from_str(s).unwrap())
+                .collect();
+            assert_eq!(Value::Array(actual), expected);
+            assert!(db.call("get", json!({"id":"coast"})).is_err());
+            println!("Passed paged reader close and correction across 96 scenes");
+            continue;
+        }
         let (mut store, saved) = project(dir.path());
         let (revision, text) = match stage {
             "conflict" => (4, REMOTE),
@@ -464,7 +503,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
 
 // Exercise the shared scene format in the actual WebView. The default
 // welcome project above also covers first launch and inline storage.
-fn seed_script(dir: &Path) -> Value {
+fn seed_script(dir: &Path, paged: bool) -> Value {
     let scenes: Vec<_> = (0..96)
         .map(|i| {
             let blocks: Vec<_> = (0..24)
@@ -489,5 +528,13 @@ fn seed_script(dir: &Path) -> Value {
     });
     assert!(serde_json::to_vec(&script).unwrap().len() > 256 * 1024);
     let mut store = Store::open(dir.join("workspace.sqlite3")).unwrap();
+    if paged {
+        let mut source = Store::open(":memory:").unwrap();
+        let first = source.call("save", json!({"project":script})).unwrap();
+        let mut file = Vec::new();
+        source.export_paged("coast", Some(1), &mut file).unwrap();
+        store.import_paged(file.as_slice()).unwrap();
+        return first;
+    }
     store.call("save", json!({"project":script})).unwrap()
 }

@@ -34,7 +34,11 @@ let listening: Promise<() => void> | undefined
 async function listenForClose() {
   const { getCurrentWindow } = await import("@tauri-apps/api/window")
   return getCurrentWindow().onCloseRequested(async (event) => {
-    if (!activeClose) return
+    if (!activeClose) {
+      // The library can edit a paged script without mounting a full editor.
+      if (!window.dispatchEvent(new Event("plotema:before-close", { cancelable: true }))) event.preventDefault()
+      return
+    }
     event.preventDefault()
     await activeClose()
   })
@@ -48,7 +52,8 @@ export async function initialProject(): Promise<Project | null> {
   const list = await call<Summary[]>("list")
   if (list.length) {
     const id = localStorage.getItem("project")
-    return call("get", { id: list.find((s) => s.id === id)?.id ?? list[0].id })
+    const entry = list.find((s) => s.id === id) ?? list[0]
+    return entry.paged ? null : call("get", { id: entry.id })
   }
   if ((await call<Summary[]>("list", { archived: true })).length) return null
   try {

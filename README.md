@@ -146,7 +146,17 @@ Choose the book icon (**Read script**) beside an active project. The reader requ
 - Choose the pencil next to a paragraph to change its wording. **Save changes** or **Ctrl+Enter** (**Command+Enter** on macOS) saves the correction as a script revision. **Back** returns to your search with updated results. A changed line or preceding parenthetical can reopen approvals and flag a recording for pickup.
 - If someone saves while you are editing, compare the current paragraph with your draft. Replacing newer wording requires confirmation. If the paragraph moved out of the scene or was removed, copy your draft before discarding it and loading the latest script. Closing the correction with unsaved text offers **Keep editing** and **Discard**.
 
-Use **Open scene in script** for structural edits, speaker changes and the full project tools. The reader does not download a whole project for a correction. The first search scans the script on the host and subsequent searches reuse unchanged groups of paragraphs. The first write after a restart can still require full validation on the host.
+For a regular project, use **Open scene in script** for structural edits, speaker changes and the full project tools. The reader does not download a whole project for a correction. The first search scans the script on the host and subsequent searches reuse unchanged groups of paragraphs. The first write after a restart can still require full validation on the host.
+
+### Working with a paged script
+
+Choose this format when an existing script with many translation tracks no longer fits in the full editor. In **Projects** select a project labeled **Paged script** to start reading. Use the pencil to change a paragraph, follow a choice to another scene or find text anywhere in the source script. The first search and the first save after reopening may take several seconds.
+
+- On desktop, use **Projects → Import → Import paged script** and select a Plotema JSONL file. This creates a new project with the IDs in the file. Importing an existing project ID is blocked. Add any referenced media to the destination workspace first.
+- To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
+- For self-hosting, use [the transfer command](crates/core/README.md#paged-scripts) on the host. The browser has no access to the host's file picker.
+
+Paged projects support paragraph corrections and branching navigation. The full screenplay editor, structural changes, archive, duplicate and reviewer tools are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 
@@ -1958,7 +1968,7 @@ Use a matching Plotema release when recovering. For a hosted workspace, the admi
 
 A project export includes only the current revision. Preserve a [workspace backup](#workspace-backups) for complete history. The database is unencrypted. Uploaded media remains available to older revisions after removal from the current project. There is no automatic garbage collection. Keep workspace and project files private unless you intend to share their full contents.
 
-The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,000 script blocks and choices combined, 8 MiB of project JSON, 6 MiB per media file and 128 MiB of media per portable bundle. Supported image and audio types are PNG, JPEG, WebP, MP3, WAV and Ogg. Decoding depends on the platform. For model constraints, boolean flag syntax, diagnostic bounds, CSV columns and importer behavior, see the [Rust core contract](crates/core/README.md).
+For the full editor, the current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,000 script blocks and choices combined, 8 MiB of project JSON, 6 MiB per media file and 128 MiB of media per portable bundle. Supported image and audio types are PNG, JPEG, WebP, MP3, WAV and Ogg. Decoding depends on the platform. For model constraints, boolean flag syntax, diagnostic bounds, CSV columns and importer behavior, see the [Rust core contract](crates/core/README.md).
 
 ## Editor controls
 

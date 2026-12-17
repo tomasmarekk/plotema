@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
+import { invoke } from "@tauri-apps/api/core"
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -7,17 +8,18 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   PanelLeft,
   Pencil,
   Undo2,
 } from "lucide-react"
-import { call } from "./api"
+import { call, desktop } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, Opened } from "./projectAccess"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
-import { Icon, Menu, StatusIcon } from "./ui"
+import { Icon, Menu, Popup, StatusIcon } from "./ui"
 import "./script-browser.css"
 
 type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
@@ -77,6 +79,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [editing, rewrite] = useState<string>()
+  const [exporting, transfer] = useState(false)
   const sheet = useRef<HTMLDivElement>(null)
   const [listOnly, list] = useState(false)
   const sidebar = useRef<HTMLElement>(null)
@@ -250,9 +253,9 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!editing}
+      isKeyboardDismissDisabled={busy || !!editing || exporting}
       onOpenChange={(visible) => {
-        if (!visible && !busy && !editing) close()
+        if (!visible && !busy && !editing && !exporting) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -273,7 +276,12 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
               </small>
             )}
             <div className="spacer" />
-            {!issue && (
+            {!issue && desktop && !managed && (
+              <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
+                <Download />
+              </Icon>
+            )}
+            {!issue && !entry.paged && (
               <Button
                 aria-label={t("spToScript")}
                 size="sm"
@@ -516,6 +524,22 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
                 )}
               </div>
             </div>
+          )}
+          {exporting && page && (
+            <Popup
+              title={t("export") + " · .jsonl"}
+              button={t("export")}
+              close={() => transfer(false)}
+              submit={async () => {
+                const saved = await invoke<string | null>("paged_script", {
+                  request: { action: "export", id, revision: page.revision },
+                })
+                if (saved) transfer(false)
+              }}
+            >
+              <strong>{page.title} · {t("revision")} {page.revision}</strong>
+              <p>{t("pgTransfer")}</p>
+            </Popup>
           )}
           {editing && current && row && (
             <ScriptRewrite

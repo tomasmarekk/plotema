@@ -73,7 +73,7 @@ export default function CastCopy({ project, flush, apply, close, done }: Props) 
       .then(([saved, list]) => {
         if (!live) return
         setDestination(saved)
-        setAvailable(list.filter((p) => p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
+        setAvailable(list.filter((p) => !p.paged && p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
       })
       .catch((e) => {
         if (live) warn(e)

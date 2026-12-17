@@ -95,7 +95,7 @@ export default function WorldLibrary({ project, username, flush, apply, close, d
       .then(([saved, list]) => {
         if (!live) return
         setDestination(saved)
-        setAvailable(list.filter((p) => p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
+        setAvailable(list.filter((p) => !p.paged && p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
       })
       .catch((e) => {
         if (live) warn(e)

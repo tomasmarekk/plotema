@@ -76,7 +76,7 @@ export function Reviewer({ user, settings, managed }: Props) {
         else checkAccess(next.access)
         return
       }
-      const available = await call<Summary[]>("list")
+      const available = (await call<Summary[]>("list")).filter((p) => !p.paged)
       if (request.current !== token) return
       list(available)
       const target = id ?? available[0]?.id

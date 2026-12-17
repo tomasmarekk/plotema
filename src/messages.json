@@ -55,6 +55,72 @@
       "ja": "文面の変更により、翻訳の確認やセリフの再収録が必要になる場合があります。",
       "ko": "문구를 변경하면 번역 검토나 대사 재녹음이 필요할 수 있습니다."
     },
+    "pgPaged": {
+      "en": "Paged script",
+      "cs": "Stránkovaný scénář",
+      "de": "Seitenweises Drehbuch",
+      "es": "Guion por páginas",
+      "fr": "Scénario paginé",
+      "pt-BR": "Roteiro paginado",
+      "zh-CN": "分页剧本",
+      "ja": "ページ式の脚本",
+      "ko": "페이지 단위 대본"
+    },
+    "pgImport": {
+      "en": "Import paged script",
+      "cs": "Importovat stránkovaný scénář",
+      "de": "Seitenweises Drehbuch importieren",
+      "es": "Importar guion por páginas",
+      "fr": "Importer un scénario paginé",
+      "pt-BR": "Importar roteiro paginado",
+      "zh-CN": "导入分页剧本",
+      "ja": "ページ式の脚本を読み込む",
+      "ko": "페이지 단위 대본 가져오기"
+    },
+    "pgTransfer": {
+      "en": "A Plotema JSONL file carries one revision with translations and media references. It does not include media files or revision history.",
+      "cs": "Soubor Plotema JSONL obsahuje jednu revizi včetně překladů a odkazů na média. Soubory médií a historie revizí se nepřenášejí.",
+      "de": "Eine Plotema-JSONL-Datei enthält eine Fassung mit Übersetzungen und Medienverweisen. Mediendateien und Versionsverlauf sind nicht enthalten.",
+      "es": "Un archivo JSONL de Plotema contiene una revisión con traducciones y referencias a medios. No incluye archivos multimedia ni el historial de revisiones.",
+      "fr": "Un fichier JSONL Plotema contient une révision avec ses traductions et ses références aux médias. Les fichiers multimédias et l’historique sont exclus.",
+      "pt-BR": "O arquivo JSONL do Plotema contém uma revisão com traduções e referências de mídia. Não inclui os arquivos de mídia nem o histórico de revisões.",
+      "zh-CN": "Plotema JSONL 文件包含一个版本、翻译和媒体引用。它不包含媒体文件或修订历史。",
+      "ja": "Plotema JSONL ファイルには、1 つの版とその翻訳、メディア参照が含まれます。メディアファイルと変更履歴は含まれません。",
+      "ko": "Plotema JSONL 파일에는 한 버전의 대본과 번역, 미디어 참조가 포함됩니다. 미디어 파일과 수정 이력은 제외됩니다."
+    },
+    "pgScope": {
+      "en": "Import creates a new project for searching and revising paragraphs. Add the referenced media to this workspace first.",
+      "cs": "Vznikne nový projekt pro vyhledávání a úpravy odstavců. Nejprve přidejte odkazovaná média do pracovního prostoru.",
+      "de": "Der Import erstellt ein neues Projekt zum Suchen und Bearbeiten von Absätzen. Fügen Sie zuerst die verknüpften Medien zum Arbeitsbereich hinzu.",
+      "es": "La importación crea un proyecto para buscar y modificar párrafos. Añade antes los medios referenciados al espacio de trabajo.",
+      "fr": "L’import crée un projet pour rechercher et modifier des paragraphes. Ajoutez d’abord les médias référencés à cet espace de travail.",
+      "pt-BR": "A importação cria um projeto para pesquisar e editar parágrafos. Adicione as mídias referenciadas ao espaço de trabalho primeiro.",
+      "zh-CN": "导入将创建一个可搜索和修订段落的新项目。请先将引用的媒体添加到此工作区。",
+      "ja": "検索と段落の修正に使える新規プロジェクトを作成します。参照先のメディアを先にこのワークスペースに追加してください。",
+      "ko": "문단을 검색하고 수정할 새 프로젝트를 만듭니다. 참조하는 미디어를 먼저 이 작업 공간에 추가하세요."
+    },
+    "pgExists": {
+      "en": "A project with this ID already exists. Nothing was imported.",
+      "cs": "Projekt s tímto ID už existuje. Nic se neimportovalo.",
+      "de": "Ein Projekt mit dieser ID ist bereits vorhanden. Es wurde nichts importiert.",
+      "es": "Ya existe un proyecto con este ID. No se ha importado nada.",
+      "fr": "Un projet porte déjà cet identifiant. Aucun élément importé.",
+      "pt-BR": "Já existe um projeto com este ID. Nada foi importado.",
+      "zh-CN": "已存在此 ID 的项目。未导入任何内容。",
+      "ja": "この ID のプロジェクトは既に存在します。何も読み込まれませんでした。",
+      "ko": "이 ID의 프로젝트가 이미 있습니다. 가져온 내용이 없습니다."
+    },
+    "pgOutputExists": {
+      "en": "Choose a new filename to keep the existing file.",
+      "cs": "Zvolte nový název, aby původní soubor zůstal zachován.",
+      "de": "Wählen Sie einen neuen Namen, um die vorhandene Datei zu behalten.",
+      "es": "Elige un nombre nuevo para conservar el archivo existente.",
+      "fr": "Choisissez un nouveau nom pour conserver le fichier existant.",
+      "pt-BR": "Escolha um novo nome para manter o arquivo existente.",
+      "zh-CN": "请选择新文件名以保留现有文件。",
+      "ja": "既存のファイルを残すため、別のファイル名を選んでください。",
+      "ko": "기존 파일을 유지하려면 새 파일 이름을 선택하세요."
+    },
     "pgBrowse": {
       "en": "Read script",
       "cs": "Číst scénář",

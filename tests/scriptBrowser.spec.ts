@@ -46,6 +46,35 @@ async function capture(page: Page, name: string) {
   })
 }
 
+test("the paged project row opens directly without full editor actions", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = await save(page)
+  const requests: string[] = []
+  // Exercise the routing contract separately from the Rust JSONL importer.
+  await page.route("**/api/call", async (route) => {
+    const { action } = route.request().postDataJSON()
+    requests.push(action)
+    if (action !== "list") return route.continue()
+    const response = await route.fetch()
+    const rows = await response.json()
+    const entry = rows.find((row: { id: string }) => row.id === p.id)
+    if (entry) entry.paged = true
+    await route.fulfill({ response, json: rows })
+  })
+  await button(page, "Refresh projects").click()
+  await expect(button(page, "Duplicate · Tide Table")).toHaveCount(0)
+  await expect(button(page, "Archive · Tide Table")).toHaveCount(0)
+  await button(page, "Tide Table").click()
+  const dialog = panel(page)
+  await expect(dialog.locator(".read-chapter")).toContainText("channel 1?")
+  await expect(button(dialog, "Open scene in script")).toHaveCount(0)
+  await button(dialog, "Follow the signal").click()
+  await expect(dialog.locator(".read-chapter")).toContainText("channel 87?")
+  expect(requests).toContain("scriptScene")
+  expect(requests).not.toContain("get")
+  expect(requests).not.toContain("openProject")
+})
+
 test("read only the requested pages and scenes, follow a choice and return to filtered results", async ({
   page,
   signIn,

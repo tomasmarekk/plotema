@@ -32,8 +32,16 @@ From the repository root, install Rust with Cargo, a C compiler for bundled SQLi
 rustup target add wasm32-unknown-unknown
 npm ci
 npm run build
-cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-backup
+cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-backup --bin plotema-script
 ```
+
+### Large script transfer
+
+Use [plotema-script](../crates/core/README.md#paged-scripts) on the database host for paged JSONL transfers. The Docker image also includes this command. For example, with an unmanaged workspace and the local script mounted at `/input/draft.jsonl`, run `plotema-script import /input/draft.jsonl --database /data/plotema.sqlite3` as the service account. A transfer creates a new project and holds a write transaction through validation. Schedule large transfers outside editing sessions.
+
+For a managed installation, import the script before enrolling the workspace. Use the administrator's Projects screen to assign ownership and grant editor access after enrollment. The transfer command refuses a managed database. Active editors can read and revise paragraphs in the browser. Reviewer access to paged scripts is unavailable. Use workspace backups for complete migrations.
+
+### Sign-in setup
 
 Each password must be at least 16 characters and at most 512 UTF-8 bytes. Use unique passwords from a password manager. The `hash-password` command prompts twice without echoing the password and returns an [Argon2id verifier](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#argon2id). Choose **one** of the following setups.
 

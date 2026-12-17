@@ -217,6 +217,7 @@ function Projects({
     const { column, direction } = sort
     const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" })
     return (entries ?? [])
+      .filter((p) => !p.paged || p.access !== "reviewer")
       .filter((p) => (filter === "all" || p.access === filter) && p.title.toLocaleLowerCase().includes(text))
       .sort((a, b) => {
         const result =
@@ -253,6 +254,7 @@ function Projects({
   }
   const open = (p: Entry) =>
     void run(async () => {
+      if (p.paged) return read(p)
       if (archive) {
         await call("unarchive", { id: p.id, revision: p.revision })
       }
@@ -446,7 +448,7 @@ function Projects({
                           aria-label={archive ? t("unarchive") + " · " + p.title : p.title}
                           onPress={() => open(p)}
                         >
-                          {archive ? <ArchiveRestore /> : <Folder />}
+                          {archive ? <ArchiveRestore /> : p.paged ? <BookOpen /> : <Folder />}
                           <span className="ellipsis" title={p.title}>
                             {p.title}
                           </span>
@@ -468,7 +470,7 @@ function Projects({
                               <Users />
                             </Icon>
                           )}
-                          {!archive && p.access !== "reviewer" && (
+                          {!archive && !p.paged && p.access !== "reviewer" && (
                             <Icon
                               label={t("pgBrowse") + " · " + p.title}
                               disabled={pending}
@@ -477,7 +479,7 @@ function Projects({
                               <BookOpen />
                             </Icon>
                           )}
-                          {!archive && p.access !== "reviewer" && (
+                          {!archive && !p.paged && p.access !== "reviewer" && (
                             <Icon
                               label={t("duplicate") + " · " + p.title}
                               disabled={pending}
@@ -495,7 +497,7 @@ function Projects({
                               <Copy />
                             </Icon>
                           )}
-                          {!archive && p.access === "owner" && (
+                          {!archive && !p.paged && p.access === "owner" && (
                             <Icon
                               label={t("archive") + " · " + p.title}
                               disabled={pending}

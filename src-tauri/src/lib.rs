@@ -1,5 +1,6 @@
 mod backups;
 mod capture;
+mod paged;
 mod recovery;
 mod scheduled;
 
@@ -333,6 +334,7 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
         .invoke_handler(tauri::generate_handler![
             call,
             download,
+            paged::paged_script,
             capture::capture_file,
             backups::workspace_backup,
             recovery::draft_recovery

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ComponentProps } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
+import { invoke } from "@tauri-apps/api/core"
 import {
   Archive,
   ArchiveRestore,
@@ -76,7 +77,7 @@ export function Library({
   active?: Project
 }) {
   const t = useT()
-  const [dialog, set] = useState<"new" | "import" | "backup" | "drafts" | Summary>()
+  const [dialog, set] = useState<"new" | "import" | "paged" | "backup" | "drafts" | Summary>()
   const [preview, read] = useState<Summary>()
   const [archived, toggle] = useState(false)
   const [list, setList] = useState<Summary[]>()
@@ -132,7 +133,28 @@ export function Library({
   if (dialog === "backup") return <BackupAccess close={() => set(undefined)} />
   if (dialog === "new")
     return <NewProject shared={shared} active={active} save={save} close={() => set(undefined)} />
-  if (dialog === "import") return <ImportProject save={save} close={() => set(undefined)} />
+  if (dialog === "import")
+    return <ImportProject save={save} close={() => set(undefined)} paged={desktop ? () => set("paged") : undefined} />
+  if (dialog === "paged")
+    return (
+      <Popup
+        title={t("pgImport")}
+        button={t("chooseFile")}
+        close={() => set("import")}
+        submit={async () => {
+          const id = await invoke<string | null>("paged_script", { request: { action: "import" } })
+          if (!id) return
+          toggle(false)
+          set(undefined)
+          const rows = await call<Summary[]>("list")
+          setList(rows)
+          read(rows.find((p) => p.id === id))
+        }}
+      >
+        <p>{t("pgTransfer")}</p>
+        <small>{t("pgScope")}</small>
+      </Popup>
+    )
   if (dialog)
     return (
       <Popup
@@ -143,7 +165,7 @@ export function Library({
           await call("archive", { id: dialog.id, revision: dialog.revision })
           set(undefined)
           if (active?.id === dialog.id) {
-            const other = list?.find((p) => p.id !== dialog.id)
+            const other = list?.find((p) => !p.paged && p.id !== dialog.id)
             open(other ? await call<Project>("get", { id: other.id }) : null)
           } else setList(list?.filter((p) => p.id !== dialog.id))
         }}
@@ -191,6 +213,7 @@ export function Library({
             isDisabled={pending}
             onPress={() =>
               void run(async () => {
+                if (p.paged) return read(p)
                 open(
                   await call<Project>(
                     archived ? "unarchive" : "get",
@@ -200,16 +223,16 @@ export function Library({
               })
             }
           >
-            {archived ? <ArchiveRestore /> : <Folder />}
+            {archived ? <ArchiveRestore /> : p.paged ? <BookOpen /> : <Folder />}
             <span className="ellipsis">
               {p.title}
               <small>
-                {archived ? t("unarchive") + " · " : p.id === exampleId ? t("example") + " · " : ""}
+                {archived ? t("unarchive") + " · " : p.paged ? t("pgPaged") + " · " : p.id === exampleId ? t("example") + " · " : ""}
                 {new Date(p.updatedAt).toLocaleString()}
               </small>
             </span>
           </Button>
-          {!archived && (
+          {!archived && !p.paged && (
             <>
               <Icon label={t("pgBrowse") + " · " + p.title} disabled={pending} run={() => read(p)}>
                 <BookOpen />
@@ -267,10 +290,12 @@ export function ImportProject({
   save,
   close,
   comparing,
+  paged,
 }: {
   save: (project: Project) => Promise<void>
   close: () => void
   comparing?: boolean
+  paged?: () => void
 }) {
   const t = useT()
   const [file, setFile] = useState<File>()
@@ -359,6 +384,12 @@ export function ImportProject({
       {file && screenplay && (
         <Button type="button" variant="secondary" onPress={() => inspect(true)}>
           {t("oxReview")}
+        </Button>
+      )}
+      {paged && (
+        <Button type="button" variant="secondary" onPress={paged}>
+          <BookOpen />
+          {t("pgImport")} · .jsonl
         </Button>
       )}
       <Button type="button" variant="secondary" onPress={() => setPaste(true)}>

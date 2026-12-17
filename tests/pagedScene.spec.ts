@@ -261,6 +261,65 @@ test("a quick correction keeps its focus and updates the directory after an inde
   await expect(chapter).toContainText("The bell rings.")
 })
 
+test("two signed-in writers keep their drafts through revocation and rejoin", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  async function grant(allow: boolean) {
+    const { version } = await api(page, "projectAccess", { id: "salt" })
+    await api(page, "updateProjectAccess", {
+      id: "salt",
+      owner: users.admin.username,
+      version,
+      members: allow ? [{ username: users.editor.username, access: "editor" }] : [],
+    })
+  }
+  await grant(true)
+  const editor = await browser.newPage()
+  try {
+    await signIn(editor, "editor")
+    await open(page)
+    const first = writer(page)
+    const question = first.getByLabel("Dialogue 2", { exact: true })
+    await question.fill("Can you hear the bell?")
+    await button(editor, "Salt Line").click()
+    await button(editor, "Take the ferry").click()
+    await expect(editor.locator(".pg-tools")).toContainText("On deck")
+    await button(editor, "Edit scene").click()
+    const second = writer(editor)
+    await button(second, "New paragraph").click()
+    const action = second.getByLabel("Action 1", { exact: true })
+    await action.fill("A bell sounds.")
+    await button(second, "Save").click()
+    await expect(second.getByText("Revision 2", { exact: true })).toBeVisible()
+    await button(first, "Save").click()
+    await expect(first.getByText("Revision 3", { exact: true })).toBeVisible()
+    await expect(first.getByText("Other scenes updated")).toBeVisible()
+
+    await action.fill("A bell sounds twice.")
+    await grant(false)
+    await button(second, "Save").click()
+    await expect(second.getByRole("alert")).toContainText("You no longer have permission")
+    await expect(action).toHaveValue("A bell sounds twice.")
+    const deck = { id: "salt", sceneId: "deck", position: 1 }
+    const denied = await api(page, "scriptScene", { ...deck, revision: 3 })
+    expect(denied.scene.blocks[0].text).toBe("A bell sounds.")
+    await grant(true)
+    await button(second, "Save").click()
+    await expect(second.getByText("Revision 4", { exact: true })).toBeVisible()
+    await expect(second.getByText("Other scenes updated")).toBeVisible()
+    await expect(second.getByRole("alert")).toHaveCount(0)
+    await button(first, "Read script").click()
+    await expect(page.locator(".read-chapter")).toContainText("Can you hear the bell?")
+    await button(page, "Take the ferry").click()
+    await expect(page.locator(".read-chapter")).toContainText("A bell sounds twice.")
+  } finally {
+    await editor.close()
+  }
+})
+
 test("compare concurrent wording without overwriting a different paragraph", async ({ page, signIn }) => {
   await signIn(page, "admin")
   await open(page)

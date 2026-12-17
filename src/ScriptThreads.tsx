@@ -24,7 +24,12 @@ type Results = {
   offset: number
   rows: Summary[]
 }
-type Listing = { version: number; access?: Access; overview?: Results }
+type Listing = {
+  revision: number
+  version: number
+  access?: Access
+  overview?: Results
+}
 
 export function ScriptThreads({
   id,
@@ -52,6 +57,7 @@ export function ScriptThreads({
   useEffect(() => {
     let active = true
     let since: number | undefined
+    let revision: number | undefined
     let timer: number
     let pending = false
     show(undefined)
@@ -61,8 +67,18 @@ export function ScriptThreads({
       pending = true
       window.clearTimeout(timer)
       try {
-        const next = await call<Listing>("reviewList", { id, overview: search, since })
+        let next = await call<Listing>("reviewList", {
+          id,
+          overview: search,
+          since,
+        })
         if (!active) return
+        // A scene can move without a new comment event.
+        if (!next.overview && revision !== next.revision) {
+          next = await call<Listing>("reviewList", { id, overview: search })
+          if (!active) return
+        }
+        revision = next.revision
         if (next.access) access.current?.(next.access)
         const page = next.overview
         if (page && page.offset && !page.rows.length) {

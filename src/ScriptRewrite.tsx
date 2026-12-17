@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react"
 import { Button, Checkbox, Kbd, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
 import { Check, Save } from "lucide-react"
-import { call, type Failure } from "./api"
+import { call, latestScene, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Scene } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
@@ -118,20 +118,9 @@ export function ScriptRewrite({
       // A new revision can reorder scenes. Compare by both immutable IDs and
       // never target a neighbouring line when the original was removed.
       try {
-        const page = await call<{ revision: number; rows: { id: string; position: number }[] }>(
-          "scriptPage",
-          { id, locate: sceneId },
-        )
-        const row = page.rows.find((r) => r.id === sceneId)
-        if (!row) throw e
-        const content = await call<Content>("scriptScene", {
-          id,
-          revision: page.revision,
-          position: row.position,
-          sceneId,
-        })
+        const content = await latestScene(id, sceneId)
         if (content.scene.omitted || !content.scene.blocks.some((b) => b.id === lineId)) throw e
-        compare({ ...content, position: row.position })
+        compare(content)
       } catch (problem) {
         fail(problem)
       }

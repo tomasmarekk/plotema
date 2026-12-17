@@ -458,6 +458,7 @@ test("reviewers discuss a paged line with its editor without gaining write acces
     await button(reader, "Salt Line").click()
     await expect(reader.locator(".read-chapter")).toContainText("Is anyone still out there?")
     await expect(button(reader, "Edit scene")).toHaveCount(0)
+    await expect(button(reader, "Script order")).toHaveCount(0)
     await expect(reader.locator(".pg-edit-paragraph")).toHaveCount(0)
     await button(reader, "Comments").click()
     const panel = reader.locator(".review-panel")
@@ -563,6 +564,10 @@ test("find a reply across scenes, open its thread and return to the same search 
       path: process.env.PLOTEMA_PAGE_SHOTS + "/narrow-threads.png",
       animations: "disabled",
     })
+  // A peer can move the scene after the overview was rendered.
+  await api(page, "placeScriptScene", {
+    id: "salt", revision: 1, anchorId: "quay", before: true, change: { move: "deck" },
+  })
   await rows.first().press("Enter")
   const panel = page.locator(".review-panel")
   await expect(panel.locator(".note-message")).toHaveCount(2)
@@ -813,4 +818,164 @@ test("fit long translated tabs and keep the search icon out of the input at narr
     expect(box.gap).toBeGreaterThanOrEqual(-1)
     expect(box.clipped).toBe(0)
   }
+})
+
+async function arrange(page: Page, name: string) {
+  await button(page, "Script order").click()
+  await page.getByRole("menuitem", { name, exact: true }).click()
+  return page.getByRole("dialog", { name, exact: true })
+}
+
+test("insert and move a scene while preserving its number, text and existing paths", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await expect(page.locator(".read-chapter")).toContainText("Daniel")
+  const add = await arrange(page, "Insert scene")
+  await add.getByLabel("Scene title", { exact: true }).fill("Low tide")
+  await add.getByLabel("Scene heading", { exact: true }).fill("EXT. BAY - DAWN")
+  const number = add.getByLabel("Scene number", { exact: true })
+  await number.fill("1 A")
+  await expect(add.getByRole("alert")).toContainText("Use 1–16 characters")
+  await expect(button(add, "Insert")).toBeDisabled()
+  await number.fill("1A")
+  await expect(add.getByRole("alert")).toHaveCount(0)
+  await expect(add.locator(".pg-sequence li")).toHaveText(["1A borrowed signal", "2Low tide1A"])
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [320, 960, 1440]) {
+    await page.setViewportSize({ width, height: width === 320 ? 680 : 960 })
+    const layout = await add.evaluate((dialog) => {
+      const tabs = [...dialog.querySelectorAll('[role="tab"]')]
+      return {
+        overflow: dialog.scrollWidth - dialog.clientWidth,
+        clipped: tabs.filter((tab) => {
+          const range = document.createRange()
+          range.selectNodeContents(tab.firstChild!)
+          const text = range.getBoundingClientRect()
+          const box = tab.getBoundingClientRect()
+          return text.height > box.height || text.left < box.left || text.right > box.right
+        }).length,
+      }
+    })
+    expect(layout.overflow).toBeLessThanOrEqual(1)
+    expect(layout.clipped).toBe(0)
+  }
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/insert.png",
+      animations: "disabled",
+    })
+  await button(add, "Insert").click()
+  const editor = writer(page)
+  await editor.getByLabel("Action 1", { exact: true }).fill("The tide is out.")
+  await button(editor, "Save").click()
+  await expect(editor.getByText("Revision 3", { exact: true })).toBeVisible()
+  await button(editor, "Read script").click()
+  await expect(page.locator(".read-chapter")).toContainText("The tide is out.")
+  const duplicate = await arrange(page, "Insert scene")
+  await duplicate.getByLabel("Scene title", { exact: true }).fill("Spring tide")
+  await duplicate.getByLabel("Scene number", { exact: true }).fill("1a")
+  await button(duplicate, "Insert").click()
+  await expect(duplicate.getByRole("alert")).toContainText("Scene numbers must be unique")
+  await expect(button(duplicate, "Insert")).toBeDisabled()
+  await button(duplicate, "Cancel").click()
+  const move = await arrange(page, "Move scene")
+  await move.getByRole("searchbox").fill("harbour")
+  const option = move.getByRole("option", { name: /A borrowed signal/ })
+  await expect(option).toBeVisible()
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/move.png",
+      animations: "disabled",
+    })
+  await option.click()
+  await expect(move.locator(".pg-sequence li")).toHaveText(["1Low tide1A", "2A borrowed signal"])
+  await move.getByRole("tab", { name: "After" }).click()
+  await expect(button(move, "Move")).toBeDisabled()
+  await move.getByRole("tab", { name: "Before" }).click()
+  await button(move, "Move").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 4")
+  await expect(page.locator(".read-chapter")).toContainText("The tide is out.")
+  const current = await api(page, "scriptPage", { id: "salt" })
+  expect(current.rows.map((r: { title: string }) => r.title)).toEqual([
+    "Low tide",
+    "A borrowed signal",
+    "On deck",
+  ])
+  expect(current.rows[0].number).toBe("1A")
+  await page.getByRole("option", { name: "A borrowed signal" }).click()
+  await button(page, "Take the ferry").click()
+  await expect(page.locator(".read-chapter")).toContainText("On deck")
+})
+
+test("a stale insertion keeps the typed title and requires a fresh preview", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await expect(page.locator(".read-chapter")).toContainText("Daniel")
+  const add = await arrange(page, "Insert scene")
+  const title = add.getByLabel("Scene title", { exact: true })
+  await title.fill("The fog lifts")
+  await api(page, "placeScriptScene", {
+    id: "salt",
+    revision: 1,
+    anchorId: "deck",
+    before: false,
+    change: { move: "quay" },
+  })
+  await button(add, "Insert").click()
+  await expect(button(add, "Load latest")).toBeVisible()
+  await expect(button(add, "Insert")).toBeDisabled()
+  await button(add, "Load latest").click()
+  await expect(title).toHaveValue("The fog lifts")
+  await expect(add.locator(".pg-sequence li")).toHaveText(["2A borrowed signal", "3The fog lifts"])
+  await button(add, "Insert").click()
+  await expect(writer(page).getByText("Revision 3", { exact: true })).toBeVisible()
+})
+
+test("a draft follows its scene through a move and compares a second move with concurrent wording", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  await line.fill("A signal?")
+  const move = (revision: number, before: boolean) =>
+    api(page, "placeScriptScene", {
+      id: "salt",
+      revision,
+      anchorId: "deck",
+      before,
+      change: { move: "quay" },
+    })
+  await move(1, false)
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  await expect(dialog.locator(".sw-number")).toHaveText("2")
+  await line.fill("A second signal?")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 4", { exact: true })).toBeVisible()
+  await line.fill("A third signal?")
+  await move(4, true)
+  await api(page, "saveParagraph", {
+    ...location,
+    revision: 5,
+    lineId: "radio",
+    text: "A ship?",
+  })
+  await button(dialog, "Save").click()
+  const comparison = page.getByRole("dialog", {
+    name: "Merge changes",
+    exact: true,
+  })
+  await expect(comparison).toContainText("A ship?")
+  await button(comparison, "Keep mine").click()
+  await button(comparison, "Keep editing").click()
+  await expect(dialog.locator(".sw-number")).toHaveText("1")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 7", { exact: true })).toBeVisible()
+  expect((await read(page, 7)).scene.blocks[1].text).toBe("A third signal?")
 })

@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
-import { call, type TeamUser, type Failure } from "./api"
+import { call, latestScene, type TeamUser, type Failure } from "./api"
 import { Settings } from "./dialogs"
 import { failure, useT } from "./i18n"
 import { number, sceneLabel, type Project, type Summary } from "./model"
@@ -424,9 +424,7 @@ export function PagedReview({
     try {
       const id = entry.id
       const sceneId = initial.scene.id
-      const { revision } = await call<{ revision: number }>("scriptPage", { id, locate: sceneId })
-      const next = await call<SceneContent>("scriptScene", { id, revision, position, sceneId })
-      show(next)
+      show(await latestScene(id, sceneId))
     } catch (e) {
       if ((e as Failure)?.code === "forbidden") onAccess?.(null)
       fail(e)
@@ -442,7 +440,7 @@ export function PagedReview({
             user={user}
             onAccess={onAccess}
             project={project}
-            position={position}
+            position={current.position ?? position}
             initialThread={initialThread}
             readOnly={readOnly}
             load={load}

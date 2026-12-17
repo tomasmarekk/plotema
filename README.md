@@ -156,6 +156,12 @@ Choose this format when an existing script with many translation tracks no longe
 - To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
 - For self-hosting, use [the transfer command](crates/core/README.md#paged-scripts) on the host. The browser has no access to the host's file picker.
 
+Use **Script order** to insert or move a scene. Editors can do this in the desktop reader and in the browser.
+
+- **Insert scene** starts after the selected scene. Enter a title and optionally a heading and a unique production number. Choose **Before** or **After**, or **Choose another scene** to search the directory. Check the two scenes in the preview. **Insert** saves a new draft scene and opens its first action paragraph for writing. Closing that editor leaves the new scene in the project.
+- **Move scene** searches by scene title, heading, ID, production number or position. Choose a destination and confirm the order in the preview. The scene joins the destination's outline group. Existing production numbers, story entry point and choices stay unchanged.
+- If another author saves before you confirm, choose **Load latest**. Your new title, heading and number stay in the form. Verify the destination again. Comment links and unfinished scene drafts follow the scene when it moves.
+
 Choose **Edit scene** to write several paragraphs in one revision. Enter splits a line or adds the next one. Shift+Enter keeps a line break in the same paragraph. Tab cycles paragraph types. On dialogue, use F2 to search the cast by name, alias or ID. Use Alt+Up or Alt+Down to move the current paragraph. Change the title, synopsis and notes in **Scene details**. Save with Ctrl+S or Command+S and keep writing. Removing saved paragraphs requires confirmation before saving. This also removes their production data from the current revision and clears local undo history.
 
 On desktop, choose **Keep local draft** when leaving an unfinished scene. Reopen it from [Recover drafts](#recovering-a-desktop-draft). The quick pencil dialog only saves a correction when you submit it.
@@ -168,7 +174,7 @@ Use the **Comments** tab next to **Scenes** and **Script text** to search across
 
 Choose **Comments** above a paged scene to discuss the scene, a paragraph or a choice. Select words in a paragraph and press **Ctrl+Alt+M** to quote them. Reviewers can read the script, comment and reply. Editors can also assign, prioritize, resolve and reattach threads. If the scene changes, refresh it and check your selection before sending.
 
-Paged projects support writing within an existing scene and branching navigation. The full screenplay editor, replacement suggestions, changes to the scene order, cast creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+Paged projects support writing, inserting and moving scenes, and following existing branches. A new scene starts without choices. The full screenplay editor, changes to branch connections, replacement suggestions, cast creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 

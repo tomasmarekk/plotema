@@ -11,6 +11,61 @@
     "ko": "한국어"
   },
   "ui": {
+    "pgMoveScene": {
+      "en": "Move scene",
+      "cs": "Přesunout scénu",
+      "de": "Szene verschieben",
+      "es": "Mover escena",
+      "fr": "Déplacer la scène",
+      "pt-BR": "Mover cena",
+      "zh-CN": "移动场景",
+      "ja": "シーンを移動",
+      "ko": "장면 이동"
+    },
+    "pgKeepPaths": {
+      "en": "Story paths and scene numbers stay unchanged.",
+      "cs": "Větvení příběhu a čísla scén zůstanou beze změny.",
+      "de": "Handlungswege und Szenennummern bleiben unverändert.",
+      "es": "Las rutas de la historia y los números de escena no cambian.",
+      "fr": "Les chemins narratifs et les numéros de scène restent inchangés.",
+      "pt-BR": "Os caminhos da história e os números das cenas não mudam.",
+      "zh-CN": "故事分支和场景编号保持不变。",
+      "ja": "物語の分岐とシーン番号は変わりません。",
+      "ko": "이야기 분기와 장면 번호는 유지됩니다."
+    },
+    "pgSamePlace": {
+      "en": "This scene is already in that position.",
+      "cs": "Scéna už je na této pozici.",
+      "de": "Die Szene ist bereits an dieser Stelle.",
+      "es": "La escena ya está en esa posición.",
+      "fr": "Cette scène est déjà à cet endroit.",
+      "pt-BR": "A cena já está nessa posição.",
+      "zh-CN": "场景已在此位置。",
+      "ja": "シーンはすでにこの位置にあります。",
+      "ko": "장면이 이미 이 위치에 있습니다."
+    },
+    "pgChoosePlace": {
+      "en": "Select a destination scene.",
+      "cs": "Vyberte cílovou scénu.",
+      "de": "Wählen Sie eine Zielszene aus.",
+      "es": "Elige una escena de destino.",
+      "fr": "Choisissez une scène de destination.",
+      "pt-BR": "Escolha uma cena de destino.",
+      "zh-CN": "请选择目标场景。",
+      "ja": "移動先のシーンを選択してください。",
+      "ko": "대상 장면을 선택하세요."
+    },
+    "pgChangePlace": {
+      "en": "Choose another scene",
+      "cs": "Vybrat jinou scénu",
+      "de": "Andere Szene auswählen",
+      "es": "Elegir otra escena",
+      "fr": "Choisir une autre scène",
+      "pt-BR": "Escolher outra cena",
+      "zh-CN": "选择其他场景",
+      "ja": "別のシーンを選択",
+      "ko": "다른 장면 선택"
+    },
     "pgWrite": {
       "en": "Edit scene",
       "cs": "Upravit scénu",

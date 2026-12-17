@@ -9,16 +9,20 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ListOrdered,
   MessagesSquare,
+  MoveVertical,
+  Plus,
   PanelLeft,
   Pencil,
   Undo2,
 } from "lucide-react"
-import { call, desktop, prepareScriptEdit, type TeamUser } from "./api"
+import { call, desktop, latestScene, prepareScriptEdit, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import SceneWriter from "./SceneWriter"
+import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptThreads"
 import { SceneUpdates } from "./SceneUpdates"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
@@ -101,6 +105,8 @@ export default function ScriptBrowser({
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
+  const [placing, arrange] = useState<Placement>()
+  const placed = useRef<{ sceneId: string; previous: number; insert: boolean } | undefined>(undefined)
   const [threadMode, setThreadMode] = useState(false)
   const [threadSearch, searchThreads] = useState<ThreadSearch>({ query: "", status: "open", offset: 0 })
   const [discussion, review] = useState<{ content: Content; position: number; threadId?: number }>()
@@ -119,6 +125,7 @@ export default function ScriptBrowser({
   }, [])
 
   function visit(next: Place) {
+    placed.current = undefined
     setPage(undefined)
     show(undefined)
     setTextScope(!!next.text)
@@ -238,6 +245,13 @@ export default function ScriptBrowser({
   useEffect(() => {
     if (entry.paged && editing && current) prepareScriptEdit(id, current.revision)
   }, [entry.paged, editing, current, id])
+  useEffect(() => {
+    const pending = placed.current
+    if (!current || !pending || current.scene.id !== pending.sceneId) return
+    placed.current = undefined
+    updated?.(pending.previous, { ...current, id })
+    if (pending.insert) write(true)
+  }, [id, current, updated])
   const focus = row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
   useLayoutEffect(() => {
     if (current && focus && !listOnly) {
@@ -281,16 +295,14 @@ export default function ScriptBrowser({
       }
     }
   }
-  async function discuss({ sceneId, position, threadId }: ThreadLocation) {
+  async function discuss({ sceneId, threadId }: ThreadLocation) {
     if (busy) return
     wait(true)
     try {
       // Search results may be newer than the pinned script. Resolve against
       // the live revision, checking both the stable ID and the scene position.
-      const { revision } = await call<Page>("scriptPage", { id, locate: sceneId })
-      if (!mounted.current) return
-      const content = await call<Content>("scriptScene", { id, revision, position, sceneId })
-      if (mounted.current) review({ content, position, threadId })
+      const content = await latestScene(id, sceneId)
+      if (mounted.current) review({ content, position: content.position, threadId })
     } catch (error) {
       if (!mounted.current) return
       if ((error as { code?: string })?.code === "forbidden") onAccess?.(null)
@@ -339,9 +351,9 @@ export default function ScriptBrowser({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!editing || writing || exporting}
+      isKeyboardDismissDisabled={busy || !!editing || writing || !!placing || exporting}
       onOpenChange={(visible) => {
-        if (!visible && !busy && !editing && !writing && !exporting) close()
+        if (!visible && !busy && !editing && !writing && !placing && !exporting) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -367,6 +379,31 @@ export default function ScriptBrowser({
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
                 <Download />
               </Icon>
+            )}
+            {!issue && entry.paged && !readOnly && (
+              <Menu
+                label={t("scriptOrder")}
+                style="pg-arrange"
+                items={[
+                  {
+                    id: "insert",
+                    label: t("ipAction"),
+                    icon: <Plus />,
+                    disabled: busy || !current || page?.total === 20000,
+                  },
+                  {
+                    id: "move",
+                    label: t("pgMoveScene"),
+                    icon: <MoveVertical />,
+                    disabled: busy || !current || page?.total === 1,
+                  },
+                ]}
+                select={(id) => arrange(id === "move" ? "move" : "insert")}
+              >
+                <ListOrdered size={16} />
+                <span>{t("scriptOrder")}</span>
+                <ChevronDown size={14} />
+              </Menu>
             )}
             {!issue && entry.paged && (
               <Button
@@ -674,6 +711,28 @@ export default function ScriptBrowser({
               </strong>
               <p>{t("pgTransfer")}</p>
             </Popup>
+          )}
+          {placing && current && row && (
+            <ScriptPlacement
+              id={id}
+              mode={placing}
+              revision={current.revision}
+              row={row}
+              close={() => arrange(undefined)}
+              done={({ sceneId }) => {
+                arrange(undefined)
+                revision.current = undefined
+                remember([])
+                list(false)
+                setThreadMode(false)
+                visit({ ...start, locate: sceneId })
+                placed.current = {
+                  sceneId,
+                  previous: current.revision,
+                  insert: placing === "insert",
+                }
+              }}
+            />
           )}
           {writing && current && row && (
             <SceneWriter

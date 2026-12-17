@@ -19,7 +19,7 @@ import {
   Undo2,
 } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
-import { call, desktop, download, prepareScriptEdit, type Failure } from "./api"
+import { call, desktop, download, latestScene, prepareScriptEdit, type Failure } from "./api"
 import { draftJournal, resumeScene, type ResumedScene, type SceneContent as Content } from "./draftJournal"
 import { dualLayout } from "./dualDialogue"
 import { reword } from "./emphasis"
@@ -69,7 +69,7 @@ const symbols = {
 
 export default function SceneWriter({
   id,
-  position,
+  position: initialPosition,
   current,
   focus,
   close,
@@ -79,6 +79,7 @@ export default function SceneWriter({
 }: Props) {
   const t = useT()
   const [base, setBase] = useState(current)
+  const position = base.position ?? initialPosition
   const [saved, acknowledge] = useState<Receipt>()
   const [history, write] = useState(() => {
     if (!resumed) return begin(current.scene, focus)
@@ -132,18 +133,21 @@ export default function SceneWriter({
   const locked = closing || !!confirm || !!remote || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
-  const [rosterRevision, updateRoster] = useState(resumed?.latest.revision ?? revision)
+  const [roster, updateRoster] = useState({
+    revision: resumed?.latest.revision ?? revision,
+    position: resumed?.latest.position ?? position,
+  })
 
   useEffect(() => {
     let live = true
     report(undefined)
-    void call<Person[]>("scriptCast", { id, sceneId, revision: rosterRevision, position })
+    void call<Person[]>("scriptCast", { id, sceneId, ...roster })
       .then((people) => {
         if (!live) return
         setCast(
           new Map(people.map(({ aliases, ...p }) => [p.id, { ...p, description: "", profile: { aliases } }])),
         )
-        prepareScriptEdit(id, rosterRevision)
+        prepareScriptEdit(id, roster.revision)
       })
       .catch((error) => {
         if (live) report(error)
@@ -151,7 +155,7 @@ export default function SceneWriter({
     return () => {
       live = false
     }
-  }, [id, sceneId, position, rosterRevision, attempt])
+  }, [id, sceneId, roster, attempt])
 
   useLayoutEffect(() => {
     if (!journal) return
@@ -322,7 +326,7 @@ export default function SceneWriter({
         "saveScriptScene",
         scenePayload(id, position, revision, base.scene, scene),
       )
-      setBase(receipt)
+      setBase({ ...receipt, position: receipt.position ?? position })
       acknowledge(receipt)
       reload(false)
       // A late receipt must not replace text entered since Ctrl+S. Deletion
@@ -340,12 +344,7 @@ export default function SceneWriter({
       }
       reload(true)
       try {
-        const page = await call<{ revision: number; rows: { id: string; position: number }[] }>(
-          "scriptPage",
-          { id, locate: sceneId },
-        )
-        if (!page.rows.some((r) => r.id === sceneId && r.position === position)) throw error
-        compare(await call<Content>("scriptScene", { id, position, sceneId, revision: page.revision }))
+        compare(await latestScene(id, sceneId))
       } catch (problem) {
         fail(problem)
       }
@@ -530,7 +529,7 @@ export default function SceneWriter({
                         size="sm"
                         variant="secondary"
                         onPress={() => {
-                          updateRoster(revision)
+                          updateRoster({ revision, position })
                           retry(attempt + 1)
                         }}
                       >
@@ -761,7 +760,10 @@ export default function SceneWriter({
               backup={backup}
               apply={(next) => {
                 setBase(remote)
-                updateRoster(remote.revision)
+                updateRoster({
+                  revision: remote.revision,
+                  position: remote.position ?? position,
+                })
                 write(begin(next, next.blocks.some((b) => b.id === active) ? active : undefined))
                 compare(undefined)
               }}

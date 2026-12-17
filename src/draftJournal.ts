@@ -15,6 +15,7 @@ export type DraftList = { entries: DraftRow[]; damaged: number }
 export type DraftView = { project: Project; valid: boolean; latest: number; saved: boolean }
 
 export type SceneContent = {
+  position?: number
   revision: number
   updatedAt: number
   scene: Scene

@@ -63,8 +63,26 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
     : request<T>(
         path,
         { action, payload, username: actor },
-        action === "saveParagraph" || action === "saveScriptScene",
+        action === "saveParagraph" || action === "saveScriptScene" || action === "placeScriptScene",
       )
+}
+
+// Reader coordinates belong to one revision. A thread, draft or conflict
+// may point to a scene that another editor moved to a different page.
+export async function latestScene(id: string, sceneId: string) {
+  const page = await call<{
+    revision: number
+    rows: { id: string; position: number }[]
+  }>("scriptPage", { id, locate: sceneId })
+  const row = page.rows.find((r) => r.id === sceneId)
+  if (!row) throw { code: "conflict" }
+  const content = await call<import("./draftJournal").SceneContent>("scriptScene", {
+    id,
+    sceneId,
+    revision: page.revision,
+    position: row.position,
+  })
+  return { ...content, position: row.position }
 }
 
 // Preparation is optional. A slow or unavailable worker must never hold up

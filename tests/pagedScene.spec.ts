@@ -459,6 +459,7 @@ test("reviewers discuss a paged line with its editor without gaining write acces
     await expect(reader.locator(".read-chapter")).toContainText("Is anyone still out there?")
     await expect(button(reader, "Edit scene")).toHaveCount(0)
     await expect(button(reader, "Characters")).toHaveCount(0)
+    await expect(button(reader, "Storylines")).toHaveCount(0)
     await expect(button(reader, "Script order")).toHaveCount(0)
     await expect(button(reader, "Add choice")).toHaveCount(0)
     await expect(button(reader, "Edit choice · Take the ferry")).toHaveCount(0)
@@ -1507,6 +1508,169 @@ test.describe("paged choices", () => {
     await expect(page.locator(".read-chapter")).toContainText("The ferry has left.")
     await expect(button(page, "Take the ferry")).toBeVisible()
     expect((await read(page, 2)).scene.choices[0].translations.de.status).toBe("final")
+  })
+})
+
+test.describe("paged storylines", () => {
+  const desk = (page: Page) => page.getByRole("dialog", { name: "Storylines", exact: true })
+  const form = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true })
+  const tab = (page: Page, name: string) => desk(page).getByRole("tab", { name, exact: true })
+  async function enter(page: Page) {
+    await button(page, "Salt Line").click()
+    await button(page, "Storylines").click()
+    return desk(page)
+  }
+  async function create(page: Page) {
+    await button(desk(page), "New storyline").click()
+    const editor = form(page, "New storyline")
+    await editor.getByLabel("Title", { exact: true }).fill("The missing captain")
+    await editor.getByLabel("Synopsis").fill("A warning from the lost ferry.")
+    await button(editor, "Create").click()
+    await expect(desk(page).locator(".psl-title")).toContainText("The missing captain")
+  }
+  test("plan beats from a spreadsheet and follow an anchored decision without changing playback", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const panel = await enter(page)
+    await create(page)
+    await button(panel, "Paste outline").click()
+    const paste = form(page, "Paste outline")
+    await paste.getByLabel("Beats").fill("Watch\nAn extra\tcell\there")
+    await expect(button(paste, "Add")).toBeDisabled()
+    await expect(paste.getByRole("alert")).toContainText("2")
+    await paste.getByLabel("Beats").fill("Watch\tWait for the call.\nBoard\tClimb aboard.")
+    await button(paste, "Add").click()
+    await expect(panel.locator(".psl-beat")).toHaveCount(2)
+    await button(panel, "Edit beat · Board").click()
+    const editor = form(page, "Edit beat")
+    await button(editor, "Current scene").click()
+    const moment = editor.getByRole("combobox", { name: "When this beat happens" })
+    await moment.fill("Take the ferry")
+    await page.getByRole("option", { name: /Take the ferry/ }).click()
+    const position = editor.getByRole("textbox", { name: "Position" })
+    await position.fill("1")
+    await position.press("Tab")
+    await button(editor, "Save").click()
+    await expect(panel.locator(".psl-beat").first()).toContainText("Board")
+    await tab(page, "Unplaced").click()
+    await expect(panel.locator(".psl-beat")).toHaveCount(1)
+    await expect(panel.locator(".psl-beat")).toContainText("Watch")
+    await tab(page, "Linked scenes").click()
+    await expect(panel.getByRole("option", { name: /A borrowed signal/ })).toBeVisible()
+    await tab(page, "Current scene").click()
+    await panel.getByRole("button", { name: /A borrowed signal/ }).click()
+    await expect(page.locator('[data-selected-choice="true"]')).toContainText("Take the ferry")
+    const current = await read(page, 4)
+    expect(current.scene.choices).toHaveLength(1)
+    expect(current.scene.choices[0].target).toBe("deck")
+    expect(current.scene.blocks[1].meta.translations.de.status).toBe("final")
+    const sheet = await api(page, "scriptStorylines", { id: "salt", revision: 4, sceneId: "quay" })
+    expect(sheet.beats[0].beat).toMatchObject({
+      title: "Board",
+      sceneId: "quay",
+      anchor: { kind: "choice", id: "board" },
+    })
+    await button(page, "Characters").click()
+    await page.getByRole("tab", { name: "Character arcs" }).click()
+    const arcs = await api(page, "scriptCharacterArcs", { id: "salt", revision: 4, characterId: "dan" })
+    expect(arcs.storylines[0].title).toBe("The missing captain")
+  })
+  test("link a distant beat, remove it and delete only the empty storyline", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const panel = await enter(page)
+    await create(page)
+    await button(panel, "Add beat").click()
+    const editor = form(page, "Add beat")
+    await editor.getByLabel("Title", { exact: true }).fill("Confrontation")
+    await button(editor, "Link scene").click()
+    const finder = form(page, "Link scene")
+    await finder.getByLabel("Find a scene, heading or number").fill("deck")
+    await finder.getByRole("option", { name: /On deck/ }).click()
+    await button(editor, "Create").click()
+    await panel.getByRole("button", { name: /On deck/ }).click()
+    await expect(page.locator(".read-chapter")).toContainText("On deck")
+    await button(page, "Storylines").click()
+    await page.setViewportSize({ width: 320, height: 660 })
+    await button(panel, "Edit storyline").click()
+    await expect(button(form(page, "Edit storyline"), "Delete")).toHaveCount(0)
+    await button(form(page, "Edit storyline"), "Cancel").click()
+    await button(panel, "Edit beat · Confrontation").click()
+    await button(form(page, "Edit beat"), "Delete").click()
+    await button(form(page, "Confrontation"), "Delete").click()
+    await expect(panel.locator(".psl-beat")).toHaveCount(0)
+    await button(panel, "Edit storyline").click()
+    await button(form(page, "Edit storyline"), "Delete").click()
+    await button(form(page, "The missing captain"), "Delete").click()
+    await expect(panel.getByText(/Create a storyline to plan/)).toBeVisible()
+    const after = await api(page, "scriptStorylines", { id: "salt", revision: 5, sceneId: "deck" })
+    expect(after.catalog).toEqual([])
+  })
+  test("retain a local beat after losing access inside the scene picker", async ({
+    page,
+    browser,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await enter(page)
+    await create(page)
+    await grant(page, "editor")
+    const editor = await browser.newPage()
+    try {
+      await signIn(editor, "editor")
+      const panel = await enter(editor)
+      await button(panel, "Add beat").click()
+      const draft = form(editor, "Add beat")
+      await draft.getByLabel("Title", { exact: true }).fill("The locked trunk")
+      await button(draft, "Link scene").click()
+      await expect(form(editor, "Link scene").getByRole("option").first()).toBeVisible()
+      await grant(page, "editor", false)
+      await editor.bringToFront()
+      await editor.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      const download = editor.waitForEvent("download")
+      await button(editor, "Download draft").click()
+      const data = JSON.parse(await readFile(await (await download).path(), "utf8"))
+      expect(data).toEqual({
+        id: "salt",
+        revision: 2,
+        kind: "beat",
+        storylineId: expect.any(String),
+        fields: { title: "The locked trunk" },
+      })
+      await expect(panel).toHaveCount(0)
+      const original = await api(page, "scriptStorylines", { id: "salt", revision: 2, sceneId: "quay" })
+      expect(original.beats).toEqual([])
+    } finally {
+      await editor.close()
+    }
+  })
+
+  test("protect a revised storyline and recover only the local synopsis", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const panel = await enter(page)
+    await create(page)
+    await button(panel, "Edit storyline").click()
+    const editor = form(page, "Edit storyline")
+    await editor.getByLabel("Synopsis").fill("Find the manifest.")
+    expect(
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
+    ).toBe(false)
+    await page.keyboard.press("Escape")
+    await button(form(page, "Unsaved changes"), "Cancel").click()
+    await api(page, "saveParagraph", { ...location, revision: 2, lineId: "start", text: "The ferry leaves." })
+    await button(editor, "Save").click()
+    await expect(editor.getByRole("alert")).toBeVisible()
+    await expect(button(editor, "Save")).toBeDisabled()
+    const download = page.waitForEvent("download")
+    await button(editor, "Export").click()
+    const data = JSON.parse(await readFile(await (await download).path(), "utf8"))
+    expect(data.fields).toEqual({ summary: "Find the manifest." })
+    await button(editor, "Cancel").click()
+    await button(form(page, "Unsaved changes"), "Discard").click()
+    await expect(page.locator(".read-chapter")).toContainText("The ferry leaves.")
+    const original = await api(page, "scriptStorylines", { id: "salt", revision: 3, sceneId: "quay" })
+    expect(original.summary).toBe("A warning from the lost ferry.")
   })
 })
 

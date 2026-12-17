@@ -338,6 +338,49 @@ fn write_character(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn plan_storyline(window: &WebviewWindow) {
+    click(window, ".library-item button.project-row");
+    click(window, ".pg-head .pg-plan");
+    click(window, ".psl-empty button");
+    wait(window, "Boolean(document.querySelector('.psl-form input'))");
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const field = document.querySelector('.psl-form input')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'The crossing')
+        field.dispatchEvent(new Event('input', {bubbles:true}))
+        return true
+    })()"#
+    ));
+    click(window, ".dialog-form:has(.psl-form) button[type=submit]");
+    click(window, ".psl-actions button:first-of-type");
+    wait(
+        window,
+        "Boolean(document.querySelector('.psl-form textarea'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const field = document.querySelector('.psl-form textarea')
+        const beats = Array.from({length:46}, (_,i) => 'Passage '+(i+1)+'\tWatch the pier.').join('\n')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, beats)
+        field.dispatchEvent(new Event('input', {bubbles:true}))
+        return true
+    })()"#
+    ));
+    click(window, ".dialog-form:has(.psl-form) button[type=submit]");
+    wait(
+        window,
+        "document.querySelectorAll('.psl-beat').length === 40",
+    );
+    click(window, ".psl-foot button:nth-of-type(2)");
+    wait(
+        window,
+        "document.querySelector('.psl-list')?.textContent.includes('Passage 46') === true",
+    );
+    window.close().unwrap();
+}
+
 fn write_relationship(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".pg-head .pg-cast");
@@ -767,6 +810,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
         write_arc(&window);
         return;
     }
+    if stage == "storyline" {
+        plan_storyline(&window);
+        return;
+    }
     if stage == "relationship" {
         write_relationship(&window);
         return;
@@ -924,6 +971,7 @@ fn child(stage: String) {
             | "character"
             | "arc"
             | "relationship"
+            | "storyline"
             | "copy-script"
             | "scene-interrupt"
             | "scene-keep"
@@ -990,6 +1038,7 @@ fn main() {
     check_workspace(true, &["character"]);
     check_workspace(true, &["arc"]);
     check_workspace(true, &["relationship"]);
+    check_workspace(true, &["storyline"]);
     check_workspace(true, &["copy-script"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
@@ -1015,6 +1064,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     | ["character"]
                     | ["arc"]
                     | ["relationship"]
+                    | ["storyline"]
                     | ["copy-script"]
                     | ["scene-interrupt", ..]
             ),
@@ -1158,11 +1208,16 @@ fn check_workspace(large: bool, stages: &[&str]) {
         }
         if matches!(
             stage,
-            "paged" | "writing" | "choice" | "character" | "arc" | "relationship"
+            "paged" | "writing" | "choice" | "character" | "arc" | "relationship" | "storyline"
         ) {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let mut output = Vec::new();
-            assert_eq!(db.export_paged("coast", Some(2), &mut output).unwrap(), 96);
+            let revision = if stage == "storyline" { 3 } else { 2 };
+            assert_eq!(
+                db.export_paged("coast", Some(revision), &mut output)
+                    .unwrap(),
+                96
+            );
             let mut expected = original.as_ref().unwrap()["scenes"].clone();
             if stage == "character" {
                 let roster = db
@@ -1172,6 +1227,12 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 assert_eq!(people.len(), 1);
                 assert_eq!(people[0]["name"], "Elias Reed");
                 assert!(!people[0]["id"].as_str().unwrap().is_empty());
+            } else if stage == "storyline" {
+                let page=db.call("scriptStorylines",json!({"id":"coast","revision":3,"sceneId":"s95","view":"unplaced","offset":40})).unwrap();
+                assert_eq!(page["catalog"][0]["title"], "The crossing");
+                assert_eq!(page["matches"], 46);
+                assert_eq!(page["beats"][5]["beat"]["title"], "Passage 46");
+                assert_eq!(page["beats"][5]["beat"]["description"], "Watch the pier.");
             } else if stage == "relationship" {
                 let sheet = db
                     .call(

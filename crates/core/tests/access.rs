@@ -717,3 +717,28 @@ fn script_pages_recheck_membership_for_every_request() {
     denied(&mut store, WRITER, "scriptPage", search);
     denied(&mut store, WRITER, "scriptScene", scene);
 }
+
+#[test]
+fn page_edits_require_current_write_access() {
+    let mut store = Store::open(":memory:").unwrap();
+    initialize(&mut store);
+    call(&mut store, OWNER, "updateProjectAccess", acl(1));
+    let mut head = call(&mut store, OWNER, "get", json!({"id":"p"}));
+    head["scenes"][0]["blocks"] = json!([{"id":"a","kind":"action","speaker":"","text":"Dusk."}]);
+    call(&mut store, OWNER, "save", json!({"project":head}));
+    let mut edit = json!({"id":"p","position":0,"revision":2,"sceneId":"s","lineId":"a","text":"Night falls."});
+    denied(&mut store, OTHER, "saveParagraph", edit.clone());
+    denied(&mut store, READER, "saveParagraph", edit.clone());
+    let saved = call(&mut store, WRITER, "saveParagraph", edit.clone());
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(saved["scene"]["blocks"][0]["text"], "Night falls.");
+    let mut membership = acl(2);
+    membership["members"] = json!([]);
+    call(&mut store, OWNER, "updateProjectAccess", membership);
+    edit["revision"] = json!(3);
+    edit["text"] = json!("Morning.");
+    denied(&mut store, WRITER, "saveParagraph", edit);
+    let head = call(&mut store, OWNER, "get", json!({"id":"p"}));
+    assert_eq!(head["revision"], 3);
+    assert_eq!(head["scenes"][0], saved["scene"]);
+}

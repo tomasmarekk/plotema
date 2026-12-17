@@ -2,6 +2,7 @@
 //! never a source of revisions or authorization. Positions locate a group in
 //! the authenticated manifest. A scene ID must also match inside that group.
 mod edit;
+mod paragraph;
 mod text;
 use super::{GROUP_LIMIT, Key, LOOKUP, MAGIC, Manifest, read_scene};
 use crate::{
@@ -417,7 +418,14 @@ impl Store {
     }
 
     pub(crate) fn script_scene(&self, payload: Value) -> Result<Value> {
-        let req: SceneRequest = parse(payload)?;
+        self.at_scene(&parse(payload)?, result)
+    }
+
+    fn at_scene<T>(
+        &self,
+        req: &SceneRequest,
+        read: impl FnOnce(&Scene, &Project) -> T,
+    ) -> Result<T> {
         valid_id(&req.id)?;
         valid_id(&req.scene_id)?;
         let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
@@ -435,7 +443,7 @@ impl Store {
                 if scene.id != req.scene_id {
                     return Err(NotFound);
                 }
-                Ok(result(scene, project))
+                Ok(read(scene, project))
             }
             Directory::Shared { manifest, .. } => {
                 let entries = directory.page(db, &req.id, req.position / PAGE)?;
@@ -456,7 +464,7 @@ impl Store {
                 if scene.id != item.id {
                     return Err(Corrupt);
                 }
-                Ok(result(scene, &project))
+                Ok(read(scene, &project))
             }
         }
     }

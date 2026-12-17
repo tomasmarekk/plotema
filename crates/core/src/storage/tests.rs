@@ -500,3 +500,59 @@ fn a_script_text_query_reuses_only_unchanged_scene_groups() {
     let bad = store.call("scriptPage", json!({"id":"p","text":true,"query":"train"}));
     assert!(matches!(bad, Err(crate::Error::Corrupt)));
 }
+
+#[test]
+fn patch_only_the_requested_paragraph_with_its_approval_context() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut draft = script();
+    let scene = &mut draft["scenes"][52];
+    let block = &mut scene["blocks"][0];
+    block["emphasis"] = json!([{"start":4,"end":9,"italic":true}]);
+    block["meta"]["voice"] = json!("recorded");
+    block["meta"]["status"] = json!("final");
+    scene["blocks"].as_array_mut().unwrap().insert(
+        0,
+        json!({"id":"delivery","kind":"parenthetical","speaker":"lee","text":"whispers"}),
+    );
+    let original = store.call("save", json!({"project":draft})).unwrap();
+    let mut patch = json!({"id":"p","position":52,"revision":1,"sceneId":"s52","lineId":"delivery","text":"shouts"});
+    for (key, value) in [
+        ("position", json!(53)),
+        ("lineId", json!("b53")),
+        ("sceneId", json!("s53")),
+        ("status", json!("final")),
+    ] {
+        let mut bad = patch.clone();
+        bad[key] = value;
+        assert!(store.call("saveParagraph", bad).is_err());
+    }
+    super::scenes::GROUP_READS.set(0);
+    let saved = store.call("saveParagraph", patch.clone()).unwrap();
+    assert_eq!(super::scenes::GROUP_READS.get(), 3);
+    assert_eq!(saved["revision"], 2);
+    let meta = &saved["scene"]["blocks"][1]["meta"];
+    assert_eq!(meta["voice"], "pickup");
+    assert_eq!(meta["status"], "review");
+    assert_eq!(meta["translations"]["fr"]["status"], "review");
+    assert!(matches!(
+        store.call("saveParagraph", patch.clone()),
+        Err(crate::Error::Conflict)
+    ));
+    patch["revision"] = json!(2);
+    assert_eq!(store.call("saveParagraph", patch.clone()).unwrap(), saved);
+    patch["lineId"] = json!("b52");
+    patch["text"] = json!("The last train is here.");
+    let applied = store.call("saveParagraph", patch).unwrap();
+    assert_eq!(applied["revision"], 3);
+    assert_eq!(
+        applied["scene"]["blocks"][1]["emphasis"],
+        json!([{"start":9,"end":14,"italic":true}])
+    );
+    let restored = store.call("get", json!({"id":"p"})).unwrap();
+    assert_eq!(restored["scenes"][52], applied["scene"]);
+    assert_eq!(restored["scenes"][53], original["scenes"][53]);
+    assert_eq!(
+        store.call("get", json!({"id":"p","revision":1})).unwrap(),
+        original
+    );
+}

@@ -265,6 +265,7 @@ impl Store {
         let behavior = match action {
             "save"
             | "saveScenes"
+            | "saveParagraph"
             | "mergeApply"
             | "archive"
             | "unarchive"
@@ -360,6 +361,7 @@ impl Store {
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
             "saveScenes" => self.save_scenes(parse(payload)?, caller),
+            "saveParagraph" => self.save_paragraph(payload, caller),
             "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
             "mergeWording" => merge::wording::preview(parse(payload)?),
             action if recording::handles(action) => self.recording(action, payload, caller),

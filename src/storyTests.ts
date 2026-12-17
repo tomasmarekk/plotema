@@ -1,5 +1,5 @@
 import type { Key, Translate } from "./i18n"
-import type { ArcPoint, CharacterArc, Choice, Project, Scene } from "./model"
+import type { ArcPoint, CharacterArc, Choice, Project, Scene, Variable } from "./model"
 import { level } from "./characterArc.ts"
 import { choiceNames, validValue, valueLabel, variableIndex } from "./stateModel.ts"
 
@@ -236,6 +236,36 @@ export function testIndex(project: Project, fallback = "Continue") {
 export type TestIndex = ReturnType<typeof testIndex>
 
 export type TurnIndex = Pick<TestIndex, "cast" | "arcs">
+
+export type ScriptTestLabels = {
+  scenes: number
+  choices: number
+  titles: Record<string, string>
+  prompts: Record<string, string>
+  objectives: Record<string, string>
+  stages: Record<string, { objectiveId: string; title: string }>
+  cast: Record<string, string>
+  arcs: Record<string, { characterId: string; title: string; points: Record<string, string> }>
+}
+
+// A suite preview may reference scenes and character turns outside the
+// current selection. Always use its own labels from the receiving revision.
+export function scriptTestIndex(definitions: Variable[], labels?: ScriptTestLabels) {
+  return {
+    variables: variableIndex(definitions),
+    cast: new Map(Object.entries(labels?.cast ?? {})),
+    arcs: new Map(
+      Object.entries(labels?.arcs ?? {}).map(([id, arc]) => [
+        id,
+        { ...arc, points: new Map(Object.entries(arc.points)) },
+      ]),
+    ),
+    objectives: new Map(Object.entries(labels?.objectives ?? {})),
+    stages: new Map(Object.entries(labels?.stages ?? {})),
+    scenes: new Map(Object.entries(labels?.titles ?? {}).map(([id, title]) => [id, { scene: { title } }])),
+    choices: new Map(Object.entries(labels?.prompts ?? {}).map(([id, label]) => [id, { choice: { label } }])),
+  }
+}
 
 export function turnName(turn: TurnCheck, index: TurnIndex) {
   const arc = index.arcs.get(turn.arcId)

@@ -49,6 +49,7 @@ type View = {
 }
 type Props = {
   id: string
+  projectTitle: string
   revision: number
   start: string
   close: () => void
@@ -98,7 +99,7 @@ function arrived(source: Source, result: Result, previous?: View): View {
   }
 }
 
-export default function ScriptPlayback({ id, revision, start, close, locate, denied }: Props) {
+export default function ScriptPlayback({ id, projectTitle, revision, start, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
   const [tests, testing] = useState(false)
@@ -310,6 +311,7 @@ export default function ScriptPlayback({ id, revision, start, close, locate, den
                 <Suspense fallback={<Spinner className="pp-wait" aria-label={t("loading")} />}>
                   <ScriptTests
                     id={id}
+                    projectTitle={projectTitle}
                     revision={revision}
                     route={toRoute(view.run)}
                     definitions={view.definitions}

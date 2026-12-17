@@ -209,6 +209,7 @@ To check a path after future edits, choose **Story tests → Save as test** duri
 - Open **Story tests** again to replay the saved paths against the current revision. Use **Run all** to refresh the list after a teammate changes a test. Search by name, author or notes. Select **Failed** to focus on differences.
 - Select **Play recorded path** to restore a passing route, including its starting values. For a changed route, **Replay to this step** opens the first difference. Use **Inspect path** to rewind from there. If the script blocks a choice, you can inspect the last playable scene.
 - After an intentional change, **Accept new result** asks you to confirm new expectations for the team. The whole route must still be playable. **Export suite** downloads a JSON copy without the authors or notes.
+- Use **Import test suite** to compare a teammate's saved expectations with your script. When a test includes a character turning point, its row shows the arrival and exit levels for that visit. The play icon returns to that occurrence, even on a loop. Create new character checkpoints in the full editor.
 - Coverage counts distinct scenes visited and choices taken. A route that starts halfway through the story can visit scenes that are unreachable from the opening. Include tests from **Play from start** to check the opening as well.
 
 A new scene starts without choices. The full screenplay editor, replacement suggestions, character relationship editing and changing the definitions of previously saved variables are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
@@ -1621,13 +1622,13 @@ Only a new, unlabeled **Continue** with no other way out, condition or effect ca
 
 ### Bringing tests into another workspace
 
-Export the project as a portable `.plotema` file and choose **Export suite** in **Story tests**. Share both files. Keeping tests separate lets the author send a revised set of paths without sending a second copy of the script.
+Choose **Export suite** in **Story tests**. If the recipient needs the project too, send a portable `.plotema` file or a paged `.jsonl` script with any required media. Keeping tests separate lets the author send a revised set of paths without sending a second copy of the script.
 
-1. Open the receiving draft. Under **Tools → Story tests**, choose **Import test suite** and drop the `.tests.json` file into the dialog. A preview runs the recorded decisions against the saved revision. Closing the preview leaves the test list unchanged.
+1. In the receiving draft, open **Tools → Story tests** in the full editor or **Play → Story tests** in a paged script. Choose **Import test suite** and drop the `.tests.json` file into the dialog. A preview runs the recorded decisions against the saved revision. Closing the preview leaves the test list unchanged.
 2. Review the first difference for each failure. For example, a rewrite may raise a character's trust by one point where the route expected two. Select that test to keep the original expectation and investigate the difference. Use **Accept new result** later if the change was intentional.
 3. Use the filter and search to narrow the list. The header checkbox affects matching tests across pages. Selections outside the filter stay selected. Passing tests are preselected when they fit. A repeated recording is skipped. A different recording with the same name gets a numbered suffix.
 4. Opening a portable project creates a new project ID. Check the destination title and confirm the transfer when the IDs differ. The receiving project must contain the recorded starting scene for each transferred test. A new scene with the same title has a different ID.
-5. Choose **Import**. The report covers the tests just added. Select **Run all** for combined coverage. The new routes are also available under **Storylines → Pacing**. If another editor changed the test list, refresh the preview before importing.
+5. Choose **Import**. The paged player refreshes combined coverage and selects the first imported failure if there is one. The full editor initially reports the tests just added. Choose **Run all** for combined coverage or **Storylines → Pacing** to inspect the routes. If another editor changed the test list, refresh the preview before importing.
 
 The receiving workspace assigns new test IDs, credits the importing editor and starts with empty notes. Existing tests and script history stay intact. To use the command line with the new project ID, export the project and suite again from the receiving workspace.
 

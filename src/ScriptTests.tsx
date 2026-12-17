@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react"
+import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { Button, Modal, SearchField, Spinner } from "@heroui/react"
 import {
   ArrowRight,
@@ -12,12 +12,14 @@ import {
   Play,
   Plus,
   Trash2,
+  Upload,
   XCircle,
 } from "lucide-react"
 import { call, download, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { number, type Variable } from "./model"
-import { variableIndex } from "./stateModel"
+import { level } from "./characterArc"
+import { SuiteImport } from "./SuiteImport"
 import { TestForm, type TestAction } from "./StoryTestForm"
 import {
   canAccept,
@@ -26,28 +28,24 @@ import {
   playableSteps,
   reasons,
   routeTo,
+  scriptTestIndex,
+  turnName,
+  turnResults,
   versionOf,
   type Run,
   type RunResult,
   type StoryTest,
   type TestRoute,
-  type TurnIndex,
+  type ScriptTestLabels,
 } from "./storyTests"
 import { Icon, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import "./script-tests.css"
 
-type Labels = {
-  scenes: number
-  choices: number
-  titles: Record<string, string>
-  prompts: Record<string, string>
-  objectives: Record<string, string>
-  stages: Record<string, { objectiveId: string; title: string }>
-}
-type Report = Run & { script: Labels }
+type Report = Run & { script: ScriptTestLabels }
 type Props = {
   id: string
+  projectTitle: string
   revision: number
   route: TestRoute
   definitions: Variable[]
@@ -57,12 +55,9 @@ type Props = {
   restore: (route: TestRoute) => void
 }
 
-// The paged editor records the path, menus, state and journal. Character
-// turn selection is available in the full editor.
-const turns: TurnIndex = { cast: new Map(), arcs: new Map() }
-
 export default function ScriptTests({
   id,
+  projectTitle,
   revision,
   route,
   definitions,
@@ -78,7 +73,7 @@ export default function ScriptTests({
   const [selected, select] = useState("")
   const [query, search] = useState("")
   const [failed, filter] = useState(false)
-  const [action, ask] = useState<TestAction | "export">()
+  const [action, ask] = useState<TestAction | "export" | "import">()
   const reject = useEffectEvent(denied)
   const leave = useEffectEvent(close)
 
@@ -134,6 +129,7 @@ export default function ScriptTests({
     refresh((n) => n + 1)
   }
   const { tests = [], report } = suite ?? {}
+  const index = useMemo(() => scriptTestIndex(definitions, report?.script), [definitions, report?.script])
   const results = new Map(report?.results.map((row) => [row.testId, row]))
   const failures = report?.results.filter((row) => !row.passed).length ?? 0
   const needle = query.trim().toLocaleLowerCase()
@@ -180,6 +176,16 @@ export default function ScriptTests({
               <Button size="sm" variant="secondary" isDisabled={busy} onPress={reload}>
                 <ListChecks size={16} />
                 {t("qaAll")}
+              </Button>
+              <Button
+                size="sm"
+                variant="tertiary"
+                aria-label={t("qsOpen")}
+                isDisabled={!suite}
+                onPress={() => ask("import")}
+              >
+                <Upload size={15} />
+                {t("qsOpen")}
               </Button>
               <Icon label={t("qaSuite")} disabled={!tests.length} run={() => ask("export")}>
                 <Download />
@@ -292,8 +298,7 @@ export default function ScriptTests({
                     key={current.testId}
                     test={current}
                     row={results.get(current.testId)}
-                    labels={report?.script}
-                    definitions={definitions}
+                    index={index}
                     restore={restore}
                     ask={ask}
                   />
@@ -302,7 +307,24 @@ export default function ScriptTests({
             )}
             {!!report && <small>{t("qaCoverageHint")}</small>}
           </Modal.Body>
-          {action === "export" ? (
+          {action === "import" ? (
+            <SuiteImport
+              project={{ id, revision, title: projectTitle }}
+              definitions={definitions}
+              denied={denied}
+              close={() => ask(undefined)}
+              complete={(_, imported) => {
+                ask(undefined)
+                filter(false)
+                search("")
+                const first = imported.results.find((r) => !r.passed) ?? imported.results[0]
+                select(first.testId)
+                // Import only replays the selected items. Refresh the whole
+                // suite so its coverage includes tests saved before import.
+                reload()
+              }}
+            />
+          ) : action === "export" ? (
             <Popup
               title={t("qaSuite")}
               button={t("qaSuite")}
@@ -328,7 +350,8 @@ export default function ScriptTests({
             action && (
               <TestForm
                 action={action}
-                index={turns}
+                index={index}
+                paged
                 reference={{ id, revision }}
                 denied={denied}
                 result={action.task !== "qaCapture" ? results.get(action.test.testId) : undefined}
@@ -352,39 +375,24 @@ export default function ScriptTests({
 function Result({
   test,
   row,
-  labels,
-  definitions,
+  index,
   restore,
   ask,
 }: {
   test: StoryTest
   row?: RunResult
-  labels?: Labels
-  definitions: Variable[]
+  index: ReturnType<typeof scriptTestIndex>
   restore: Props["restore"]
   ask: (action: TestAction) => void
 }) {
   const t = useT()
   const first = row?.first
-  const diff =
-    first &&
-    labels &&
-    differenceText(
-      first,
-      {
-        ...turns,
-        variables: variableIndex(definitions),
-        objectives: new Map(Object.entries(labels.objectives)),
-        stages: new Map(Object.entries(labels.stages)),
-        scenes: new Map(Object.entries(labels.titles).map(([key, title]) => [key, { scene: { title } }])),
-        choices: new Map(Object.entries(labels.prompts).map(([key, label]) => [key, { choice: { label } }])),
-      },
-      t,
-    )
+  const diff = first && differenceText(first, index, t)
+  const checks = turnResults(test, row)
   const overrides = test.route.initial.length + Object.keys(test.route.initialValues).length
   const last = playableSteps(test, row)
   const at = first ? Math.min(last, first.at) : last
-  const title = (id: string) => (labels && Object.hasOwn(labels.titles, id) ? labels.titles[id] || id : id)
+  const title = (id: string) => index.scenes.get(id)?.scene.title || id
   return (
     <article className="st-detail" aria-label={test.name}>
       <div className="row">
@@ -408,6 +416,7 @@ function Result({
         {[
           test.author,
           t("revision") + " " + test.revision,
+          test.sourceRevision ? t("qsOrigin") + " " + test.sourceRevision : "",
           t("qaSteps") + " " + test.route.path.length,
           overrides ? t("qaOverrides") + " " + overrides : "",
         ]
@@ -440,6 +449,42 @@ function Result({
             )}
           </div>
         </div>
+      )}
+      {!!checks.length && (
+        <section className="st-turns" aria-label={t("relTurns")}>
+          <small>
+            {t("relTurns")} · {checks.length}
+          </small>
+          <Windowed items={checks} size={3} label={t("relTurns")}>
+            {({ turn, reading, status }) => (
+              <div className="st-turn" key={turn.step + ":" + turn.arcId}>
+                <span className="ordinal">{number(turn.step)}</span>
+                <div>
+                  <strong dir="auto">{turnName(turn, index)}</strong>
+                  <small className={status === "qaFailed" ? "st-bad" : undefined}>
+                    {t(status)}
+                    {" · "}
+                    {t("qaExpected")} {level(turn.arrival)} → {level(turn.after)}
+                    {reading && status === "qaFailed" && (
+                      <>
+                        {" · "}
+                        {t("qaActual")} {level(reading.arrival)} → {level(reading.after)}
+                      </>
+                    )}
+                  </small>
+                </div>
+                {reading && (
+                  <Icon
+                    label={t("qaJump") + " " + number(turn.step)}
+                    run={() => restore(routeTo(test, turn.step).route)}
+                  >
+                    <Play />
+                  </Icon>
+                )}
+              </div>
+            )}
+          </Windowed>
+        </section>
       )}
       {first && diff && (
         <div className="st-diff">

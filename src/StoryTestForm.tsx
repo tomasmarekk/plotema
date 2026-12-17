@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { call, type Failure } from "./api"
 import { useT } from "./i18n"
+import { number } from "./model"
 import { level } from "./characterArc"
 import { Popup, Field } from "./ui"
 import { Windowed } from "./Windowed"
@@ -25,10 +26,12 @@ export function TestForm({
   close,
   changed,
   denied,
+  paged = false,
 }: {
   action: TestAction
   index: TurnIndex
   denied?: () => void
+  paged?: boolean
   result?: RunResult
   reference: { id: string; revision: number }
   close: () => void
@@ -107,7 +110,7 @@ export function TestForm({
                 {({ turn, reading }) => (
                   <div className="qt-replace" key={turn.step + ":" + turn.arcId}>
                     <strong>
-                      {t("qaStep")} {turn.step} · {turnName(turn, index)}
+                      {t("qaStep")} {paged ? number(turn.step) : turn.step} · {turnName(turn, index)}
                     </strong>
                     <div>
                       {t("caArrival")}　{level(turn.arrival)} → {level(reading!.arrival)}

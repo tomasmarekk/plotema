@@ -1,4 +1,4 @@
-import { useState, useRef } from "react"
+import { useMemo, useState, useRef } from "react"
 import { Button, Checkbox, Input, Label, Modal, Spinner } from "@heroui/react"
 import {
   AlertTriangle,
@@ -13,10 +13,12 @@ import {
 } from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key } from "./i18n"
-import type { Project } from "./model"
+import { number, type Project, type Variable } from "./model"
 import {
   differenceText,
   reasons,
+  scriptTestIndex,
+  type ScriptTestLabels,
   type Run,
   type RunResult,
   type StoryTest,
@@ -41,6 +43,7 @@ type Row = Cost & {
   result: RunResult
 }
 type Plan = {
+  script?: ScriptTestLabels
   stamp: string
   sourceId: string
   revision: number
@@ -50,11 +53,13 @@ type Plan = {
 }
 type Source = { text: string; name: string }
 type Props = {
-  project: Project
-  index: TestIndex
+  project: Pick<Project, "id" | "revision" | "title">
   close: () => void
   complete: (items: StoryTest[], report: Run) => void
-}
+} & (
+  | { index: TestIndex; definitions?: never; denied?: never }
+  | { index?: never; definitions: Variable[]; denied: () => void }
+)
 const filters = ["all", "qaPassed", "qaFailed", "qsSkip"] as const
 const eligible = (r: Row) => !r.disconnected && !r.duplicate && !r.repeat
 const category = (r: Row) => (!eligible(r) ? "qsSkip" : r.result.passed ? "qaPassed" : "qaFailed")
@@ -71,7 +76,7 @@ function fits({ remaining, rows }: Plan, selected: Set<string>) {
   return Math.min(count, steps, observations, bytes) >= 0
 }
 
-export function SuiteImport({ project, index, close, complete }: Props) {
+export function SuiteImport({ project, index: full, definitions, denied, close, complete }: Props) {
   const t = useT(),
     picker = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<Source>(),
@@ -84,9 +89,14 @@ export function SuiteImport({ project, index, close, complete }: Props) {
     [busy, wait] = useState(false),
     [stale, block] = useState(false)
   const ref = { id: project.id, revision: project.revision }
+  const index = useMemo(
+    () => full ?? scriptTestIndex(definitions, plan?.script),
+    [full, definitions, plan?.script],
+  )
   const title = (id: string) => index.scenes.get(id)?.scene.title || id
   function problem(e: unknown) {
     const code = (e as { code?: string })?.code
+    if (code === "forbidden" && denied) return denied()
     block(code === "conflict")
     warn(
       code === "conflict"
@@ -357,7 +367,7 @@ export function SuiteImport({ project, index, close, complete }: Props) {
                           {d && diff && (
                             <div className="qs-diff">
                               <span>
-                                {t("qaStep")} {d.at} · {t(reasons[d.code])}{" "}
+                                {t("qaStep")} {full ? d.at : number(d.at)} · {t(reasons[d.code])}{" "}
                                 {diff.subject && (
                                   <>
                                     {" "}

@@ -831,6 +831,7 @@ export default function ScriptBrowser({
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptPlayback
                 id={id}
+                projectTitle={page?.title ?? entry.title}
                 revision={current.revision}
                 start={current.scene.id}
                 close={() => play(false)}

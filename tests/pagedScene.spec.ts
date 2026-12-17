@@ -1790,6 +1790,27 @@ test.describe("play a paged script", () => {
       initial: 3,
     },
   ]
+  const trust = {
+    id: "trust",
+    characterId: "dan",
+    title: "A reluctant ally",
+    description: "",
+    initial: 0,
+    low: "",
+    high: "",
+    points: [
+      {
+        id: "crossing",
+        sceneId: "deck",
+        title: "Hands over the radio",
+        motivation: "",
+        action: "",
+        outcome: "",
+        value: 2,
+      },
+    ],
+  }
+  header.project.characterArcs = [trust]
   const board = pier.choices[0]
   board.once = true
   board.effect = "aboard"
@@ -2050,6 +2071,141 @@ test.describe("play a paged script", () => {
     await expect(view.locator(".play-variable strong")).toHaveText("2")
     await button(view, "Undo").click()
     await expect(view.locator(".play-variable strong")).toHaveText("4")
+  })
+
+  async function previousDraft(page: Page) {
+    const id = "earlier"
+    const arc = { ...trust, points: [{ ...trust.points[0], value: -3 }] }
+    await api(page, "save", {
+      project: { ...header.project, id, title: "Previous draft", characterArcs: [arc], scenes: [pier, deck] },
+    })
+    const reference = { id, revision: 1 }
+    const tests = []
+    for (const [name, path] of [["Return ticket", ["board", "return"]], ["Opening", []]] as const) {
+      const { testId, version } = await api(page, "storyTestSave", {
+        ...reference,
+        name,
+        notes: "Only in the original",
+        route: { start: "quay", initial: [], initialValues: {}, path },
+        ...(path.length ? { turn: { step: 1, arcId: "trust", pointId: "crossing", useExpected: false } } : {}),
+      })
+      tests.push({ testId, version })
+    }
+    return api(page, "storyTestExport", { ...reference, tests })
+  }
+
+  async function reviewSuite(page: Page, text: string) {
+    await button(suite(page), "Import test suite").click()
+    const modal = page.getByRole("dialog", { name: "Import test suite" })
+    await modal.locator('input[type="file"]').setInputFiles({
+      name: "Previous draft.tests.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(text),
+    })
+    await expect(modal.locator(".qs-row")).toHaveCount(2)
+    return modal
+  }
+
+  test("import a previous draft, inspect the changed character turn and reopen the right visit", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const text = await previousDraft(page)
+    const view = await preview(page)
+    await button(view, "Story tests").click()
+    const tests = suite(page)
+    const modal = await reviewSuite(page, text)
+    const first = modal.locator(".qs-row").first()
+    await expect(first).toContainText("A borrowed signal")
+    await expect(first).toContainText("Daniel · A reluctant ally · Hands over the radio")
+    await expect(first).toContainText("Step 02")
+    await expect(first).toContainText("Level after the scene differs")
+    await expect(first.getByRole("checkbox")).not.toBeChecked()
+    await first.getByRole("checkbox").press("Space")
+    await expect(button(modal, "Import · 2")).toBeDisabled()
+    await modal.getByRole("checkbox", { name: /The project IDs differ/ }).press("Space")
+    await button(modal, "Import · 2").click()
+    await expect(tests.locator("article")).toHaveAccessibleName("Return ticket")
+    await expect(tests.locator("article")).toContainText("Source revision 1")
+    await expect(tests.locator(".st-turn")).toContainText("Hands over the radio")
+    await expect(tests.locator(".st-diff")).toContainText("Step 02")
+    await expect(tests).not.toContainText("Only in the original")
+    await button(tests, "Replay to this step 02").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await button(view, "Story tests").click()
+    await tests.getByLabel("Search tests").fill("Return ticket")
+    const duplicate = await reviewSuite(page, text)
+    await expect(duplicate.getByText("Already saved")).toHaveCount(2)
+    await button(duplicate, "Cancel").click()
+    await button(tests, "Accept new result").click()
+    const confirmation = page.getByRole("dialog", { name: "Accept new result" })
+    await expect(confirmation).toContainText("Hands over the radio")
+    await button(confirmation, "Accept new result").click()
+    await expect(tests.locator(".st-turn")).toContainText("Passed")
+    await expect(tests.locator(".st-diff")).toHaveCount(0)
+    expect((await read(page, 1)).scene).toEqual(pier)
+  })
+
+  test("refresh a stale transfer without losing local tests on a narrow screen", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const text = await previousDraft(page)
+    await page.setViewportSize({ width: 320, height: 720 })
+    const view = await preview(page)
+    await button(view, "Story tests").click()
+    const modal = await reviewSuite(page, text)
+    const consent = modal.getByRole("checkbox", { name: /The project IDs differ/ })
+    await consent.press("Space")
+    const ref = { id: "salt", revision: 1 }
+    await api(page, "storyTestSave", {
+      ...ref,
+      name: "Opening",
+      notes: "Keep this test",
+      route: { start: "deck", path: [], initial: [], initialValues: {} },
+    })
+    await button(modal, "Import · 1").click()
+    await expect(modal.getByRole("alert")).toContainText("The project or its tests changed")
+    expect(await api(page, "storyTestList", ref)).toHaveLength(1)
+    await button(modal, "Refresh tests").click()
+    await expect(modal).toContainText("Opening (2)")
+    await expect(consent).not.toBeChecked()
+    await consent.press("Space")
+    await button(modal, "Import · 1").click()
+    const tests = suite(page)
+    await expect(tests.locator("article")).toHaveAccessibleName("Opening (2)")
+    await expect(tests.locator(".st-counts")).toContainText(/Passed\s*2 \/ 2/)
+    expect(await api(page, "storyTestList", ref)).toHaveLength(2)
+  })
+
+  test("close a transfer without writing after an editor loses access during review", async ({
+    page,
+    signIn,
+    browser,
+  }) => {
+    await signIn(page, "admin")
+    const text = await previousDraft(page)
+    await grant(page, "editor")
+    const writer = await browser.newPage()
+    try {
+      await signIn(writer, "editor")
+      const view = await preview(writer)
+      await button(view, "Story tests").click()
+      const dialog = await reviewSuite(writer, text)
+      await dialog.getByRole("checkbox", { name: /The project IDs differ/ }).press("Space")
+      await grant(page, "editor", false)
+      const denied = writer.waitForResponse(
+        (r) => r.url().endsWith("/api/test-import") && r.request().postDataJSON().action === "storyTestImport",
+      )
+      await button(dialog, "Import · 1").click()
+      expect((await denied).status()).toBe(403)
+      await expect(dialog).toHaveCount(0)
+      await expect(suite(writer)).toHaveCount(0)
+      await expect(player(writer)).toHaveCount(0)
+      await expect(writer.locator(".read-chapter")).toHaveCount(0)
+      expect(await api(page, "storyTestList", { id: "salt", revision: 1 })).toEqual([])
+    } finally {
+      await writer.close()
+    }
   })
 
   test("clear saved test details when an editor loses access", async ({ page, signIn, browser }) => {

@@ -45,6 +45,8 @@ type Props = {
   project: Project
   paths: Paths
   names?: [string, string]
+  startAt?: Positions
+  rule?: string
   close: () => void
   play: (side: Side, at: number) => void
   write: (side: Side, at: number, block?: string) => void
@@ -387,17 +389,17 @@ function Differences({
   )
 }
 
-export default function ComparePaths({ project, paths, names, play, write, close }: Props) {
+export default function ComparePaths({ project, paths, names, startAt, rule, play, write, close }: Props) {
   const t = useT()
   const [only, toggle] = useState(true)
-  const [review, showReview] = useState(false)
+  const [review, showReview] = useState(!!startAt)
   const [scope, choose] = useState<VisitScope>("cxDifferences")
-  const [search, update] = useState("")
+  const [search, update] = useState(rule ?? "")
   const [query, filter] = useState("")
   const [a, b] = paths
   const pair = useMemo<Paths>(() => [a, b], [a, b])
   const map = useMemo(() => compareVisits(pair), [pair])
-  const [moves, move] = useState<Positions[]>([map.start])
+  const [moves, move] = useState<Positions[]>([startAt ?? map.start])
   const at = moves[moves.length - 1]
   const select = (next: Positions) => {
     if (!at.every((n, i) => next[i] === n)) move((prev) => [...prev.slice(-99), next])

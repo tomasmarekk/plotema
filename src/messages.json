@@ -47894,6 +47894,127 @@
       "ja": "イベントが多すぎます。前の訪問を選択してください。",
       "ko": "비교할 이벤트가 너무 많습니다. 이전 방문을 선택하세요."
     },
+    "acRun": {
+      "en": "Run tests to check character arcs, knowledge and world states on the recorded paths.",
+      "cs": "Spusť testy a zkontroluj vývoj postav, jejich znalosti a stav světa na zaznamenaných cestách.",
+      "de": "Starte Tests, um Figurenentwicklung, Wissen und Weltzustände auf den aufgezeichneten Pfaden zu prüfen.",
+      "es": "Ejecuta las pruebas para comprobar los arcos de personaje, el conocimiento y los estados del mundo en las rutas grabadas.",
+      "fr": "Lancez les tests pour vérifier les arcs des personnages, leurs connaissances et les états du monde sur les parcours enregistrés.",
+      "pt-BR": "Execute os testes para verificar os arcos dos personagens, o conhecimento e os estados do mundo nos caminhos gravados.",
+      "zh-CN": "运行测试，检查已记录路径中的角色弧线、知识和世界状态。",
+      "ja": "テストを実行して、記録したルートの人物の変化、知識、世界の状態を確認します。",
+      "ko": "테스트를 실행하여 기록한 경로의 캐릭터 아크, 지식, 세계 상태를 확인하세요."
+    },
+    "acLimit": {
+      "en": "Too many events to check in one run. Select fewer tests and run them again.",
+      "cs": "Příliš mnoho událostí pro jeden běh. Vyber méně testů a spusť je znovu.",
+      "de": "Zu viele Ereignisse für einen Durchlauf. Wähle weniger Tests und starte sie erneut.",
+      "es": "Hay demasiados eventos para una sola ejecución. Selecciona menos pruebas y vuelve a ejecutarlas.",
+      "fr": "Trop d’événements pour une seule exécution. Sélectionnez moins de tests et relancez-les.",
+      "pt-BR": "Há eventos demais para uma execução. Selecione menos testes e execute novamente.",
+      "zh-CN": "单次运行的事件过多。请减少测试数量后重试。",
+      "ja": "一度に確認できるイベント数を超えました。テスト数を減らして再実行してください。",
+      "ko": "한 번에 확인할 수 있는 이벤트 수를 초과했습니다. 테스트 수를 줄이고 다시 실행하세요."
+    },
+    "acEmpty": {
+      "en": "Add an expected level to a character arc, a knowledge check or an expected world state to start checking continuity.",
+      "cs": "Pro kontrolu návaznosti přidej očekávanou úroveň vývoje postavy, kontrolu znalostí nebo očekávaný stav světa.",
+      "de": "Lege eine erwartete Entwicklungsstufe, eine Wissensprüfung oder einen erwarteten Weltzustand fest, um die Kontinuität zu prüfen.",
+      "es": "Para revisar la continuidad, añade un nivel esperado a un arco de personaje, una comprobación de conocimiento o un estado del mundo esperado.",
+      "fr": "Pour vérifier la continuité, ajoutez un niveau attendu à un arc de personnage, une vérification de connaissance ou un état du monde attendu.",
+      "pt-BR": "Para verificar a continuidade, adicione um nível esperado a um arco de personagem, uma verificação de conhecimento ou um estado esperado do mundo.",
+      "zh-CN": "为角色弧线添加预期值，或添加知识检查或预期世界状态，即可检查连续性。",
+      "ja": "人物の変化に期待値を設定するか、知識の確認条件や世界の状態の期待値を追加してください。",
+      "ko": "연속성을 확인하려면 캐릭터 아크의 예상 수치, 지식 확인 조건 또는 예상 세계 상태를 추가하세요."
+    },
+    "acPartial": {
+      "en": "Some paths changed. Only visits before the first missing or redirected scene on each path were checked.",
+      "cs": "Některé cesty se změnily. Kontrola každé z nich končí před první chybějící nebo přesměrovanou scénou.",
+      "de": "Einige Pfade haben sich geändert. Geprüft wurden nur Besuche vor der ersten fehlenden oder umgeleiteten Szene jedes Pfades.",
+      "es": "Algunas rutas cambiaron. Solo se comprobaron las visitas anteriores a la primera escena ausente o redirigida de cada ruta.",
+      "fr": "Certains parcours ont changé. Seules les visites précédant la première scène manquante ou redirigée de chaque parcours ont été vérifiées.",
+      "pt-BR": "Alguns caminhos mudaram. Só foram verificadas as visitas anteriores à primeira cena ausente ou redirecionada de cada caminho.",
+      "zh-CN": "部分路径发生了变化。每条路径只检查到首个缺失或重定向的场景之前。",
+      "ja": "一部のルートが変わりました。各ルートで最初に欠落または変更された移動先の直前までを確認しました。",
+      "ko": "일부 경로가 변경되었습니다. 각 경로에서 처음으로 누락되거나 목적지가 바뀐 장면 직전까지만 확인했습니다."
+    },
+    "acNotVisited": {
+      "en": "No verified visit reached this rule.",
+      "cs": "Žádná ověřená návštěva nedosáhla tohoto pravidla.",
+      "de": "Kein geprüfter Besuch hat diese Regel erreicht.",
+      "es": "Ninguna visita verificada alcanzó esta regla.",
+      "fr": "Aucune visite vérifiée n’a atteint cette règle.",
+      "pt-BR": "Nenhuma visita verificada alcançou esta regra.",
+      "zh-CN": "已验证的访问均未触发此规则。",
+      "ja": "確認した範囲でこのルールに到達した訪問はありません。",
+      "ko": "확인한 방문 중 이 규칙에 도달한 경우가 없습니다."
+    },
+    "acUntested": {
+      "en": "Untested",
+      "cs": "Neotestováno",
+      "de": "Ungeprüft",
+      "es": "Sin probar",
+      "fr": "Non testé",
+      "pt-BR": "Sem teste",
+      "zh-CN": "未测试",
+      "ja": "未テスト",
+      "ko": "미검증"
+    },
+    "acSubject": {
+      "en": "Character or object",
+      "cs": "Postava nebo objekt",
+      "de": "Figur oder Objekt",
+      "es": "Personaje u objeto",
+      "fr": "Personnage ou objet",
+      "pt-BR": "Personagem ou objeto",
+      "zh-CN": "角色或对象",
+      "ja": "人物または対象",
+      "ko": "캐릭터 또는 대상"
+    },
+    "acExamples": {
+      "en": "First visit for each outcome",
+      "cs": "První návštěva pro každý výsledek",
+      "de": "Erster Besuch je Ergebnis",
+      "es": "Primera visita por resultado",
+      "fr": "Première visite pour chaque résultat",
+      "pt-BR": "Primeira visita por resultado",
+      "zh-CN": "每种结果的首次访问",
+      "ja": "結果ごとの最初の訪問",
+      "ko": "결과별 첫 방문"
+    },
+    "acChecksPassed": {
+      "en": "Passed checks",
+      "cs": "Úspěšné kontroly",
+      "de": "Erfolgreiche Prüfungen",
+      "es": "Comprobaciones superadas",
+      "fr": "Vérifications réussies",
+      "pt-BR": "Verificações aprovadas",
+      "zh-CN": "通过的检查",
+      "ja": "成功したチェック",
+      "ko": "통과한 검사"
+    },
+    "acChecksFailed": {
+      "en": "Failed checks",
+      "cs": "Neúspěšné kontroly",
+      "de": "Fehlgeschlagene Prüfungen",
+      "es": "Comprobaciones fallidas",
+      "fr": "Vérifications échouées",
+      "pt-BR": "Verificações com falha",
+      "zh-CN": "未通过的检查",
+      "ja": "失敗したチェック",
+      "ko": "실패한 검사"
+    },
+    "acNotRun": {
+      "en": "Untested rules",
+      "cs": "Neotestovaná pravidla",
+      "de": "Ungeprüfte Regeln",
+      "es": "Reglas sin probar",
+      "fr": "Règles non testées",
+      "pt-BR": "Regras não testadas",
+      "zh-CN": "未测试的规则",
+      "ja": "未テストのルール",
+      "ko": "미검증 규칙"
+    },
     "pdPick": {
       "en": "Select one more to compare",
       "cs": "Vyberte další test pro porovnání",

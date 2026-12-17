@@ -172,7 +172,11 @@ export type Coverage = {
   allowed: string[]
   denied: string[]
 }
-export type Run = { results: RunResult[]; coverage: Coverage }
+export type Run = {
+  results: RunResult[]
+  coverage: Coverage
+  continuity?: import("./suiteContinuity").SuiteContinuity
+}
 export const outcomes = {
   playing: "qaPlaying",
   blocked: "qaBlocked",

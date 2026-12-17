@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
+import { filterRules, rulesCsv, suiteRules } from "../src/suiteContinuity.ts"
 import {
   addTurns,
   maxTurnChecks,
@@ -341,4 +342,82 @@ test("suggestions name the opening scene or the last decision and avoid existing
     routeScenes(index, start, plan.rows[1]).map((row) => row.scene.id),
     [start, first.choices[0].target],
   )
+})
+
+test("continuity keeps the requested test order, repeated visits and stable IDs across categories", () => {
+  const p = example()
+  const block = p.scenes[3].blocks[2]
+  p.scenes[3].productionNumber = "12B"
+  block.text = "Confidential dialogue"
+  const states = [
+    { id: "a", label: "=Desk" },
+    { id: "b", label: "In the coat" },
+  ]
+  p.worldTracks = [
+    {
+      id: "faith",
+      title: "Custody",
+      entryId: "bus-fare",
+      states,
+      events: [
+        { id: "key", blockId: block.id, expected: "b", note: "Production memo" },
+        { id: "draft", expected: "a", note: "" },
+      ],
+    },
+  ]
+  const tests = [
+    { testId: "case", name: "=Radio", notes: "Internal" },
+    { testId: "extra", name: "Unexpected" },
+    { testId: "ledger", name: "Ledger" },
+  ]
+  const results = [{ testId: "ledger" }, { testId: "case" }]
+  const checks = [
+    { kind: "track", id: "faith", eventId: "draft", expected: "a", failed: 0, passed: 0 },
+    {
+      kind: "track",
+      id: "faith",
+      eventId: "key",
+      expected: "b",
+      failed: 1,
+      passed: 0,
+      failure: { test: 1, step: 2, actual: "a" },
+    },
+    {
+      kind: "arc",
+      id: "faith",
+      eventId: "key",
+      expected: 4,
+      failed: 2,
+      passed: 1,
+      failure: { test: 0, step: 2, actual: -4, origin: { step: 1, id: "warning" } },
+      success: { test: 0, step: 5, actual: 4, origin: { step: 4, id: "fare" } },
+    },
+  ]
+  const t = (k) => k
+  const rows = suiteRules(p, testIndex(p), tests, results, checks, t)
+  const [arc, item, draft] = rows
+  assert.equal(new Set(rows.map((r) => r.key)).size, 3)
+  assert.equal(arc.name, "Trust in the caller")
+  assert.equal(arc.failure.test, tests[2])
+  assert.equal(arc.success.test, tests[2])
+  assert.equal(arc.success.origin.step, 4)
+  assert.equal(arc.success.origin.scene, "answer")
+  assert.equal(arc.failure.origin.scene, "log")
+  assert.equal(item.failure.test, tests[0])
+  assert.equal(item.at.block, block.id)
+  assert.equal(item.at.position, "#12B · Footsteps Below · line 3")
+  assert.equal(item.expected, "In the coat")
+  assert.equal(item.failure.actual, "=Desk")
+  assert.equal(draft.at.position, "relUnplaced")
+  assert.deepEqual(filterRules(rows, "", "all", "qaBoth"), {
+    counts: { all: 3, qrReview: 2, qaBoth: 1, qaPassed: 0, acUntested: 1 },
+    rows: [arc],
+  })
+  assert.deepEqual(filterRules(rows, "desk", "wctTitle", "qrReview").rows, [item])
+  assert.deepEqual(filterRules(rows, "LEDGER", "all", "all").rows, [arc])
+  assert.deepEqual(filterRules(rows, "", "all", "acUntested").rows, [draft])
+  const csv = rulesCsv(p, [item], t)
+  assert.match(csv, /"'=Radio"/)
+  assert.match(csv, /"'=Desk"/)
+  assert.doesNotMatch(csv, /Confidential|Internal|Production memo|Ledger/)
 })

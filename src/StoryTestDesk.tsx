@@ -30,6 +30,7 @@ import ComparePaths from "./ComparePaths"
 import { TestPath } from "./TestPath"
 import { level } from "./characterArc"
 import { TestPlanner } from "./TestPlanner"
+import { TestContinuity } from "./TestContinuity"
 import { TestCoverage } from "./TestCoverage"
 import { SuiteImport } from "./SuiteImport"
 import { ReconnectPaths } from "./ReconnectPaths"
@@ -180,7 +181,11 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
   const [busy, wait] = useState(false),
     [action, ask] = useState<Selection>(),
     [exporting, request] = useState<StoryTest[]>()
-  const [comparing, compare] = useState<[StoryTest, StoryTest]>()
+  const [comparing, compare] = useState<{
+    paths: [StoryTest, StoryTest]
+    startAt?: [number, number]
+    rule?: string
+  }>()
   const [importing, receive] = useState(false)
   const [planning, plan] = useState(false)
   const [repair, reconnect] = useState<StoryTest[]>()
@@ -221,6 +226,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
   const marked = rows.filter((row) => mark.has(row.testId)).length
   const current = rows.find((v) => v.testId === selected) ?? rows[0]
   const batch = mark.size ? (tests?.filter((item) => mark.has(item.testId)) ?? []) : (tests ?? [])
+  const audit = view === "continuity" ? run?.continuity : undefined
   const bad = run?.results.filter((r) => !r.passed).length ?? 0
   const special = tests?.filter((test) => results.has(test.testId) && customStart(test)).length ?? 0
   function reveal(item: StoryTest) {
@@ -237,7 +243,11 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
     fail(undefined)
     wait(true)
     try {
-      const next = await call<Run>("storyTestRun", { ...reference, tests: items.map(versionOf) })
+      const next = await call<Run>("storyTestRun", {
+        ...reference,
+        tests: items.map(versionOf),
+        continuity: true,
+      })
       if (!alive.current) return
       report(next)
       const first = next.results.find((r) => !r.passed)
@@ -291,6 +301,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
         tabs={[
           ["qaCases", <ClipboardList />],
           ["qaCoverage", <ListChecks />],
+          ["continuity", <ShieldCheck />],
         ]}
         value={view}
         set={switchView}
@@ -375,15 +386,37 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
                 {results.size} / {tests.length}
               </b>
             </span>
-            <span>
-              <CheckCircle2 className="qt-good" />
-              {t("qaPassed")} <b>{results.size - bad}</b>
-            </span>
-            <span>
-              <XCircle className={bad ? "qt-bad" : ""} />
-              {t("qaFailed")} <b>{bad}</b>
-            </span>
-            {run && (
+            {audit ? (
+              "limited" in audit ? null : (
+                <>
+                  <i />
+                  <span>
+                    <CheckCircle2 className="qt-good" />
+                    {t("acChecksPassed")} <b>{audit.passed}</b>
+                  </span>
+                  <span>
+                    <XCircle className={audit.failed ? "qt-bad" : ""} />
+                    {t("acChecksFailed")} <b>{audit.failed}</b>
+                  </span>
+                  <span>
+                    <CircleDashed />
+                    {t("acNotRun")} <b>{audit.untested}</b>
+                  </span>
+                </>
+              )
+            ) : (
+              <>
+                <span>
+                  <CheckCircle2 className="qt-good" />
+                  {t("qaPassed")} <b>{results.size - bad}</b>
+                </span>
+                <span>
+                  <XCircle className={bad ? "qt-bad" : ""} />
+                  {t("qaFailed")} <b>{bad}</b>
+                </span>
+              </>
+            )}
+            {run && !audit && (
               <>
                 <i />
                 <span>
@@ -400,6 +433,12 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
                     {run.coverage.taken.length} / {index.choices.size}
                   </b>
                 </span>
+                {run.continuity && (!run.continuity.complete || run.continuity.failed > 0) && (
+                  <Button size="sm" variant="secondary" onPress={() => switchView("continuity")}>
+                    <ShieldCheck className="qt-bad" />
+                    {t("continuity")} · {run.continuity.complete ? run.continuity.failed : t("qrReview")}
+                  </Button>
+                )}
                 {!!bad && (
                   <Button
                     size="sm"
@@ -459,9 +498,10 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
                       isDisabled={busy}
                       onPress={() => {
                         const [first, second] = batch
-                        compare(
-                          mark.values().next().value === first.testId ? [first, second] : [second, first],
-                        )
+                        compare({
+                          paths:
+                            mark.values().next().value === first.testId ? [first, second] : [second, first],
+                        })
                       }}
                     >
                       <GitCompareArrows />
@@ -554,12 +594,23 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
                 <div className="qt-blank">{t("noResults")}</div>
               )}
             </div>
-          ) : run ? (
+          ) : view === "continuity" && run?.continuity ? (
+            <TestContinuity
+              {...{ project, tests, index, write, launch }}
+              results={run.results}
+              data={run.continuity}
+              inspect={(test) => {
+                reset()
+                reveal(test)
+              }}
+              compare={(left, right, startAt, rule) => compare({ paths: [left, right], startAt, rule })}
+            />
+          ) : view === "qaCoverage" && run ? (
             <TestCoverage {...{ index, go, edit, launch, reference, special }} data={run.coverage} />
           ) : (
             <div className="qt-blank">
               <ListChecks />
-              <p>{t("qaNoRun")}</p>
+              <p>{t(view === "continuity" ? "acRun" : "qaNoRun")}</p>
               <Button size="sm" onPress={() => void runTests(batch)} isDisabled={busy}>
                 <Play />
                 {t(mark.size ? "qaSelected" : "qaAll")}
@@ -605,15 +656,15 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
       {comparing && (
         <ComparePaths
           project={project}
-          paths={comparing}
+          {...comparing}
           close={() => compare(undefined)}
           write={(side, at, block) => {
             compare(undefined)
-            write(comparing[side], at, undefined, block)
+            write(comparing.paths[side], at, undefined, block)
           }}
           play={(side, at) => {
             compare(undefined)
-            launch(routeTo(comparing[side], at))
+            launch(routeTo(comparing.paths[side], at))
           }}
         />
       )}

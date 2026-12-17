@@ -592,6 +592,7 @@
 !src/TargetForm.tsx
 !src/TemplateActions.tsx
 !src/TemplatePreview.tsx
+!src/TestContinuity.tsx
 !src/TestCoverage.tsx
 !src/TestImpact.tsx
 !src/TestPath.tsx
@@ -885,6 +886,7 @@
 !src/style.css
 !src/suggestionBatch.css
 !src/suggestions.css
+!src/suiteContinuity.ts
 !src/suiteImport.css
 !src/tabPages.ts
 !src/table-read.css
@@ -893,6 +895,7 @@
 !src/take-desk.css
 !src/take-player.css
 !src/takePlayerModel.ts
+!src/testContinuity.css
 !src/testImpact.css
 !src/testImpactModel.ts
 !src/testPlan.ts

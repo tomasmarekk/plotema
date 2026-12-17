@@ -933,3 +933,97 @@ test("plan tests from an empty suite and refuse an outdated selection after a co
   expect(await cases(page, p)).toContainEqual(added)
   expect(await invoke(page, "get", { id: p.id })).toEqual(p)
 })
+
+test("audit saved paths independently of passing baselines and compare the two arrivals", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = await twoJourneys(page)
+  await tab(page, "Story tests").click()
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-summary")).toContainText("Passed 2")
+  await page
+    .locator(".qt-summary")
+    .getByRole("button", { name: /Continuity/ })
+    .click()
+  const detail = page.locator(".ac-detail")
+  await expect(page.locator(".qt-summary")).toContainText("Failed checks 2")
+  await expect(detail.locator("h2")).toHaveText("Trust in the caller")
+  await expect(detail.locator(".ac-overview strong")).toHaveText(["+4", "1", "1"])
+  await expect(detail.locator(".ac-reading strong")).toHaveText(["-4", "+4"])
+  await expect(detail.locator(".ac-example bdi")).toHaveText(["Ledger", "Radio"])
+  await shot(page, "rule-review")
+  await button(page, "Compare paths").click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.locator(".pd-side h2")).toHaveText(["Footsteps Below", "Footsteps Below"])
+  await expect(dialog.locator(".pd-heading strong")).toHaveText(["Ledger", "Radio"])
+  await expect(dialog.locator(".pd-continuity .pd-before")).toHaveText(["-4", "+4"])
+  await button(dialog, "Close").click()
+  const search = page.getByRole("textbox", { name: "Find a character, fact or object" })
+  await search.fill("the Logbook")
+  await button(page.locator(".ac-filter"), "Filter").click()
+  await page.getByRole("menuitem", { name: /Seen both ways/ }).click()
+  await expect(page.locator(".qt-item")).toHaveCount(1)
+  const request = page.waitForEvent("download")
+  await button(page, "Export filtered results (CSV)").click()
+  const csv = await readFile(await (await request).path(), "utf8")
+  expect(csv.trim().split("\r\n")).toHaveLength(2)
+  expect(csv).toContain("Ledger")
+  expect(csv).toContain("Radio")
+  expect(csv).not.toContain("Editorial context")
+  await detail.getByRole("button", { name: /The Logbook/ }).click()
+  await expect(page.locator(".flow-index")).toHaveText("2 / 5")
+  await expect(page.locator(".flow-bar")).toContainText("Ledger")
+  await expect(page.getByRole("article", { name: story.scenes[2].title }).locator(".scene-title")).toHaveText(
+    "The Logbook",
+  )
+  await expect(page.locator(".cast-context")).toContainText("+1 → -4")
+})
+
+test("audit a selected test at phone width and open a failed knowledge check on its exact line", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = example(),
+    s = p.scenes
+  p.facts![0].events.push({ id: "at-stairs", kind: "knows", characterId: "mara", blockId: s[3].blocks[1].id })
+  const story = await enter(page, p)
+  await record(page, story, "Radio", [s[0].choices[0].id, s[1].choices[0].id])
+  await record(page, story, "Ledger", [s[0].choices[1].id, s[2].choices[0].id])
+  await tab(page, "Story tests").click()
+  const row = page.locator(".qt-item").filter({ hasText: "Ledger" })
+  await row.getByRole("checkbox").check({ force: true })
+  await tab(page, "Continuity").click()
+  await page.locator(".qt-blank").getByRole("button", { name: "Run selected" }).click()
+  const item = page.locator(".qt-item").filter({ hasText: /The caller remembers.*Footsteps Below/ })
+  await expect(item).toHaveCount(1)
+  await page.setViewportSize({ width: 390, height: 850 })
+  await item.getByRole("button").click()
+  const detail = page.locator(".ac-detail")
+  await expect(detail.locator(".ac-reading strong")).toHaveText(["Unaware"])
+  await expect(detail.locator(".ac-example bdi")).toHaveText(["Ledger"])
+  await shot(page, "rule-narrow")
+  await expect.poll(() => detail.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await button(detail, "Open source line").click()
+  await expect(page.locator("#b-" + s[3].blocks[1].id)).toBeFocused()
+})
+
+test("audit incomplete routes without exporting a partial report and return to the interrupted test", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await twoJourneys(page)
+  p.scenes[0].choices[0].logic!.effects[0].value = 1
+  await open(page, await invoke(page, "save", { project: p }))
+  await button(page, "Run all").click()
+  await expect(page.locator(".qt-summary")).toContainText("Failed 1")
+  await tab(page, "Continuity").click()
+  const warning = page.locator(".ac-warning")
+  await expect(warning).toContainText("Some paths changed")
+  await expect(button(page, "Export filtered results (CSV)")).toBeDisabled()
+  await button(warning, "View test").click()
+  await expect(page.locator(".qt-heading h2")).toHaveText("Radio")
+})

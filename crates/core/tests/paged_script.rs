@@ -196,6 +196,12 @@ fn local_transfer_never_bypasses_managed_workspace_access() {
         store.managed_call(&users[1], &users, "saveParagraph", edit()),
         Err(Error::Forbidden)
     ));
+    for action in ["saveScriptScene", "scriptCast"] {
+        assert!(matches!(
+            store.managed_call(&users[1], &users, action, draft()),
+            Err(Error::Forbidden)
+        ));
+    }
     assert_eq!(
         store
             .managed_call(&users[0], &users, "saveParagraph", edit())
@@ -460,4 +466,98 @@ fn a_failed_output_or_late_invalid_scene_cancels_the_scan_without_publishing() {
             .exists([])
             .unwrap()
     );
+}
+
+fn draft() -> Value {
+    json!({"id":"harbor","revision":1,"position":0,"sceneId":"pier",
+        "title":"Outgoing tide","heading":"EXT. OLD PIER - DAY","synopsis":"An unexpected visitor.","notes":"Wind.",
+        "blocks":[{"id":"one","kind":"dialogue","speaker":"ren","text":"Wait here."}],
+        "removed":[]})
+}
+
+#[test]
+fn scene_writing_preserves_production_data_and_reopens_changed_cues() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("workspace.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut rows = story();
+    rows[1]["status"] = json!("final");
+    rows[0]["project"]["characters"].as_array_mut().unwrap().push(json!({"id":"bee","name":"Beatrice","color":"#1a2b3c","description":"Private biography","profile":{"aliases":"B, Bee","notes":"Costume notes"}}));
+    store.import_paged(stream(&rows)).unwrap();
+    let cast = store
+        .call(
+            "scriptCast",
+            json!({"id":"harbor","revision":1,"position":0,"sceneId":"pier"}),
+        )
+        .unwrap();
+    assert_eq!(
+        cast[1],
+        json!({"id":"bee","name":"Beatrice","color":"#1a2b3c","aliases":"B, Bee"})
+    );
+    let mut change = draft();
+    let first = store.call("saveScriptScene", change.clone()).unwrap();
+    assert_eq!(first["scene"]["blocks"], rows[1]["blocks"]);
+    assert_eq!(first["scene"]["choices"], rows[1]["choices"]);
+    assert_eq!(first["revision"], 2);
+    assert!(matches!(
+        store.call("saveScriptScene", change.clone()),
+        Err(Error::Conflict)
+    ));
+    change["revision"] = json!(2);
+    let line = change["blocks"][0].clone();
+    change["blocks"] = json!([{"id":"cue","insert":true,"kind":"parenthetical","speaker":"","text":"quietly"},
+        line,{"id":"reply","insert":true,"kind":"dialogue","speaker":"bee","text":"Why?"}]);
+    let next = store.call("saveScriptScene", change.clone()).unwrap();
+    assert_eq!(next["speakers"]["bee"], "Beatrice");
+    assert_eq!(
+        next["scene"]["blocks"][1]["meta"],
+        json!({"voice":"pickup","status":"review","translations":{"it":{"text":"Aspetta.","status":"review"}}})
+    );
+    assert_eq!(next["scene"]["blocks"][2]["meta"]["status"], "draft");
+    change["revision"] = json!(3);
+    change["removed"] = json!(["cue"]);
+    change["blocks"] = json!([{"id":"reply","kind":"dialogue","speaker":"ren","text":"Where?"},
+        {"id":"one","kind":"action","speaker":"","text":"She steps back."}]);
+    let saved = store.call("saveScriptScene", change).unwrap();
+    assert_eq!(saved["revision"], 4);
+    assert_eq!(
+        saved["scene"]["blocks"][1]["meta"],
+        next["scene"]["blocks"][1]["meta"]
+    );
+    rows[1] = saved["scene"].clone();
+    drop(store);
+    assert_eq!(export(&Store::open(&path).unwrap()), rows);
+}
+
+#[test]
+fn incomplete_or_forged_scene_edits_cannot_drop_or_replace_paragraphs() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let mut change = draft();
+    let line = change["blocks"][0].clone();
+    for invalid in [
+        json!([]),
+        json!([line, line]),
+        json!([line,{"id":"two","kind":"action","speaker":"","text":"Oops","insert":true}]),
+        json!([line,{"id":"c","kind":"action","speaker":"","text":"Oops","insert":true}]),
+        json!([{"id":"one","kind":"dialogue","speaker":"unknown","text":"Oops"}]),
+        json!([{"id":"one","kind":"dialogue","speaker":"ren","text":"Oops","insert":true}]),
+        json!([{"id":"one","kind":"dialogue","speaker":"ren","text":"Oops","meta":{"status":"final"}}]),
+    ] {
+        change["blocks"] = invalid;
+        assert!(store.call("saveScriptScene", change.clone()).is_err());
+    }
+    for (field, value) in [
+        ("removed", json!(["one"])),
+        ("removed", json!(["two"])),
+        ("sceneId", json!("inn")),
+        ("position", json!(1)),
+        ("choices", json!([])),
+    ] {
+        let mut change = draft();
+        change[field] = value;
+        assert!(store.call("saveScriptScene", change).is_err());
+    }
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    assert_eq!(export(&store), story());
 }

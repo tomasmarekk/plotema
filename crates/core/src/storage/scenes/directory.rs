@@ -3,6 +3,7 @@
 //! the authenticated manifest. A scene ID must also match inside that group.
 mod edit;
 mod paragraph;
+mod screenplay_edit;
 mod text;
 use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};
 use crate::{

@@ -6,6 +6,8 @@ The Tauri application and the self-hosted server use the same Rust commands. Des
 
 A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. Use `saveParagraph` with the observed revision, scene position, scene ID and line ID. The active revision stays authoritative. A stale write returns a conflict. The full-project commands, including `get` and `openProject`, cannot materialize this format. A local scene replacement through `saveScenes` must supply one scene and preserve the dependencies required by incremental validation.
 
+For continuous writing, `scriptCast` takes the same revision and location as `scriptScene` and returns character IDs, names, aliases and colors. `saveScriptScene` accepts that location, `title`, `heading`, `synopsis`, `notes`, ordered `blocks` and explicit `removed` paragraph IDs. Send only `id`, `kind`, `speaker` and `text` per block, plus `insert: true` for new IDs. Every original ID must appear exactly once in the order or the removal list. The transaction retains production data on surviving IDs, rechecks dependent approvals and returns the saved scene and speaker names. A conflict leaves the active revision untouched.
+
 Use `plotema-script` for local transfer. The tool runs on the database host and refuses managed workspaces. To start a managed production, import before enabling project permissions. The workspace must already contain every referenced media file. A full workspace backup also carries history, permissions and media.
 
 ```sh

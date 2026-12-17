@@ -14,13 +14,13 @@ type Request = { project: Project; path?: { route: ScriptPath["route"]; scenes: 
 type Answer = { request: Request; data?: Pacing; error?: unknown }
 type Session = { path: ScriptPath; at?: number }
 
-// Pacing and Compare share a pinned reading. A refreshed test list must never
+// Storyline views share a pinned reading. A refreshed test list must never
 // replace the author's chosen route. Only a new selection changes the path.
 export function useStorylineSource(
   project: Project,
   content: Project,
   session: Session | undefined,
-  view: "pacing" | "compare" | undefined,
+  view: "pacing" | "compare" | "arcs" | undefined,
 ) {
   const t = useT()
   const [selection, pick] = useState<Session>()

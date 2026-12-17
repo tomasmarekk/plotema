@@ -8,7 +8,7 @@ import { Lookup } from "./RelationshipEditor"
 import { Field, Popup } from "./ui"
 
 export type ArcDraft =
-  | { kind: "arc"; character: string; arc?: CharacterArc }
+  | { kind: "arc"; character: string; arc?: CharacterArc; storylineId?: string }
   | { kind: "point"; arc: CharacterArc; point?: ArcPoint; sceneId?: string; before: number }
 
 type Props = {
@@ -67,6 +67,7 @@ export function ArcEditor({ project, rows, edit, save, remove, close }: Props) {
       ({
         id: uid(),
         characterId: edit.kind === "arc" ? edit.character : "",
+        storylineId: edit.kind === "arc" ? edit.storylineId : undefined,
         title: "",
         description: "",
         low: "",

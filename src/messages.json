@@ -5621,6 +5621,83 @@
       "ja": "登場シーンはまだありません。",
       "ko": "아직 등장한 장면이 없습니다."
     },
+    "sagOutside": {
+      "en": "Turns outside storyline",
+      "cs": "Zlomy mimo dějovou linku",
+      "de": "Wendepunkte außerhalb des Handlungsstrangs",
+      "es": "Giros fuera de la trama",
+      "fr": "Tournants hors de l’intrigue",
+      "pt-BR": "Viradas fora da trama",
+      "zh-CN": "故事线外的转折点",
+      "ja": "ストーリーライン外の転機",
+      "ko": "스토리라인 밖의 전환점"
+    },
+    "sagHint": {
+      "en": "Choose up to four arcs. This only changes the columns you see.",
+      "cs": "Vyberte až čtyři oblouky. Změní se pouze zobrazené sloupce.",
+      "de": "Wähle bis zu vier Figurenbögen aus. Nur die sichtbaren Spalten ändern sich.",
+      "es": "Elige hasta cuatro arcos. Solo cambiarán las columnas visibles.",
+      "fr": "Choisissez jusqu’à quatre arcs. Seules les colonnes affichées changeront.",
+      "pt-BR": "Escolha até quatro arcos. Apenas as colunas visíveis serão alteradas.",
+      "zh-CN": "最多选择四条弧线。此操作仅更改显示的列。",
+      "ja": "最大4つのアークを選択できます。表示する列だけが変わります。",
+      "ko": "아크를 최대 4개 선택하세요. 표시되는 열만 바뀝니다."
+    },
+    "sagLinked": {
+      "en": "Use linked arcs",
+      "cs": "Použít propojené oblouky",
+      "de": "Verknüpfte Bögen verwenden",
+      "es": "Usar arcos vinculados",
+      "fr": "Utiliser les arcs liés",
+      "pt-BR": "Usar arcos vinculados",
+      "zh-CN": "使用已关联的弧线",
+      "ja": "リンク済みのアークを使用",
+      "ko": "연결된 아크 사용"
+    },
+    "sagShow": {
+      "en": "Show columns",
+      "cs": "Zobrazit sloupce",
+      "de": "Spalten anzeigen",
+      "es": "Mostrar columnas",
+      "fr": "Afficher les colonnes",
+      "pt-BR": "Mostrar colunas",
+      "zh-CN": "显示列",
+      "ja": "列を表示",
+      "ko": "열 표시"
+    },
+    "sagFind": {
+      "en": "Find a scene, beat or turn",
+      "cs": "Najít scénu, dějový bod nebo zlom",
+      "de": "Szene, Beat oder Wendepunkt suchen",
+      "es": "Buscar escena, pulso o giro",
+      "fr": "Rechercher une scène, un temps fort ou un tournant",
+      "pt-BR": "Buscar cena, batida ou virada",
+      "zh-CN": "查找场景、节拍或转折点",
+      "ja": "シーン、ビート、転機を検索",
+      "ko": "장면, 비트 또는 전환점 찾기"
+    },
+    "sagEmpty": {
+      "en": "Create a character arc for this storyline or choose existing arcs to compare.",
+      "cs": "Vytvořte oblouk postavy pro tuto dějovou linku nebo vyberte stávající oblouky k porovnání.",
+      "de": "Erstelle einen Figurenbogen für diesen Handlungsstrang oder vergleiche vorhandene Bögen.",
+      "es": "Crea un arco de personaje para esta trama o elige arcos existentes para compararlos.",
+      "fr": "Créez un arc de personnage pour cette intrigue ou comparez les arcs existants.",
+      "pt-BR": "Crie um arco de personagem para esta trama ou compare arcos existentes.",
+      "zh-CN": "为此故事线创建角色弧线，或选择已有弧线进行比较。",
+      "ja": "このストーリーラインにキャラクターアークを作成するか、既存のアークを比較します。",
+      "ko": "이 스토리라인에 인물 아크를 만들거나 기존 아크를 선택해 비교하세요."
+    },
+    "sagCast": {
+      "en": "Add a character in Characters to start an arc.",
+      "cs": "Nejprve přidejte postavu v záložce Postavy.",
+      "de": "Füge unter Figuren eine Figur hinzu, um einen Bogen zu beginnen.",
+      "es": "Añade un personaje en Personajes para empezar un arco.",
+      "fr": "Ajoutez un personnage dans Personnages pour commencer un arc.",
+      "pt-BR": "Adicione um personagem em Personagens para iniciar um arco.",
+      "zh-CN": "在角色选项卡中添加角色以创建弧线。",
+      "ja": "「キャラクター」で人物を追加すると、アークを作成できます。",
+      "ko": "인물 탭에서 인물을 추가해 아크를 시작하세요."
+    },
     "scxSource": {
       "en": "Comparison source",
       "cs": "Zdroj porovnání",

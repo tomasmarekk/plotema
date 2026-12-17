@@ -33,6 +33,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   ChartNoAxesGantt,
+  ChartSpline,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -86,13 +87,14 @@ import {
 import { useStorylineSource } from "./StorylineSource"
 import "./storylines.css"
 
+const StorylineArcs = lazy(() => import("./StorylineArcs"))
 const StorylineCompare = lazy(() => import("./StorylineCompare"))
 const StoryPacing = lazy(() => import("./StoryPacing"))
 
 type Props = {
   current: string
   session?: { path: ScriptPath; at: number }
-  write: (path: ScriptPath, at: number) => void
+  write: (path: ScriptPath, at: number, person?: string) => void
   beat?: string
   contentId: symbol
   project: Project
@@ -685,12 +687,14 @@ export function Storylines({
   })
   const [query, search] = useState("")
   const [only, limit] = useState(false)
-  const [view, switchView] = useState<"board" | "order" | "continuity" | "pacing" | "compare">("board")
+  const [view, switchView] = useState<"board" | "order" | "continuity" | "pacing" | "compare" | "arcs">(
+    "board",
+  )
   const source = useStorylineSource(
     project,
     content,
     session,
-    active && (view === "pacing" || view === "compare") ? view : undefined,
+    active && (view === "pacing" || view === "compare" || view === "arcs") ? view : undefined,
   )
   const [inspect, setInspect] = useState<string>()
   const order = view === "order"
@@ -851,6 +855,19 @@ export function Storylines({
             </Button>
             <Tooltip.Content>{t("compare")}</Tooltip.Content>
           </Tooltip>
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
+              variant={view === "arcs" ? "tertiary" : "ghost"}
+              aria-pressed={view === "arcs"}
+              onPress={() => switchView("arcs")}
+              aria-label={t("caTitle")}
+            >
+              <ChartSpline />
+              <span className="arc-view-label">{t("caTitle")}</span>
+            </Button>
+            <Tooltip.Content>{t("caTitle")}</Tooltip.Content>
+          </Tooltip>
           <span className="spacer" />
           {view === "board" && (
             <>
@@ -918,6 +935,15 @@ export function Storylines({
             {t("arcNew")}
           </Button>
         </div>
+      ) : view === "arcs" ? (
+        <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+          <StorylineArcs
+            key={active.story.id}
+            {...{ project, board, active, choose, source, write, change, current, go }}
+            beat={editBeat}
+            assign={(scene) => show({ kind: "assign", scene })}
+          />
+        </Suspense>
       ) : view === "compare" ? (
         <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
           <StorylineCompare

@@ -571,6 +571,7 @@
 !src/StoryTestDesk.tsx
 !src/Storyboard.tsx
 !src/StoryboardReport.tsx
+!src/StorylineArcs.tsx
 !src/StorylineCompare.tsx
 !src/StorylineSource.tsx
 !src/Storylines.tsx
@@ -871,6 +872,8 @@
 !src/storyTests.css
 !src/storyTests.ts
 !src/storyboard.css
+!src/storylineArcGrid.ts
+!src/storylineArcs.css
 !src/storylineBoard.ts
 !src/storylineCompare.css
 !src/storylineComparison.ts
@@ -1139,6 +1142,8 @@
 !tests/storyTests.test.mjs
 !tests/storyboard.spec.ts
 !tests/storyboardAssets.spec.ts
+!tests/storylineArcs.spec.ts
+!tests/storylineArcs.test.mjs
 !tests/storylineCompare.spec.ts
 !tests/storylineCompare.test.mjs
 !tests/storylines.test.mjs

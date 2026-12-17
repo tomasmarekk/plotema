@@ -19,6 +19,7 @@ export function scenePayload(id: string, position: number, revision: number, bas
     sceneId: base.id,
     position,
     revision,
+    reconcile: true,
     title,
     heading,
     synopsis,

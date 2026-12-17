@@ -26,6 +26,7 @@ import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
 import { makeBlock, type Block, type Character, type Kind, type Scene } from "./model"
 import { ScriptRows } from "./ScriptRows"
+import { SceneUpdates } from "./SceneUpdates"
 import type { SavedParagraph } from "./ScriptRewrite"
 import { SpeakerPicker } from "./SpeakerPicker"
 import { speakerAfter } from "./speakerModel"
@@ -406,6 +407,7 @@ export default function SceneWriter({ id, position, current, focus, close, proje
               <small>
                 {t("revision")} {revision}
               </small>
+              {saved?.reconciledFrom && saved.revision === revision && <SceneUpdates />}
               <div className="spacer" />
               <span className="sw-state" role="status">
                 {saving ? (

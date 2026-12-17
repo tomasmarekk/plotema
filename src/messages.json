@@ -22,6 +22,17 @@
       "ja": "シーンを編集",
       "ko": "장면 편집"
     },
+    "pgOtherScenes": {
+      "en": "Other scenes updated",
+      "cs": "Změny v dalších scénách",
+      "de": "Weitere Szenen aktualisiert",
+      "es": "Otras escenas actualizadas",
+      "fr": "Autres scènes mises à jour",
+      "pt-BR": "Outras cenas atualizadas",
+      "zh-CN": "其他场景已更新",
+      "ja": "他のシーンも更新されました",
+      "ko": "다른 장면도 업데이트됨"
+    },
     "pgClash": {
       "en": "Both drafts changed the order or removed an edited paragraph. Export your draft before reloading.",
       "cs": "Obě verze změnily pořadí nebo jedna odstranila upravený odstavec. Před načtením uložte svůj návrh do souboru.",

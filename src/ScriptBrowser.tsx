@@ -18,6 +18,7 @@ import { failure, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, Opened } from "./projectAccess"
 import SceneWriter from "./SceneWriter"
+import { SceneUpdates } from "./SceneUpdates"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
 import { Icon, Menu, Popup, StatusIcon } from "./ui"
@@ -80,6 +81,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
+  const [syncedRevision, setSyncedRevision] = useState<number>()
   const [editing, rewrite] = useState<string>()
   const [exporting, transfer] = useState(false)
   const sheet = useRef<HTMLDivElement>(null)
@@ -228,7 +230,10 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
       speakers,
     }
     updated?.(previous, receipt)
-    revision.current = receipt.revision
+    // Another writer can publish a revision between our save and the return
+    // to the reader. Only reuse our scene when the fresh page still matches.
+    revision.current = entry.paged ? undefined : receipt.revision
+    setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
     rewrite(undefined)
     if (row?.line || place.query || place.status) remember([...trail.slice(-31), { ...place, index }])
     visit({ ...start, locate: receipt.scene.id, focus: target })
@@ -285,6 +290,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
                 {t("revision")} {page.revision} · {t("scenes")} {page.total}
               </small>
             )}
+            {!issue && page && page.revision === syncedRevision && <SceneUpdates />}
             <div className="spacer" />
             {!issue && desktop && !managed && (
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
@@ -583,6 +589,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
           {editing && current && row && (
             <ScriptRewrite
               id={id}
+              paged={entry.paged}
               position={row.position}
               current={current}
               lineId={editing}

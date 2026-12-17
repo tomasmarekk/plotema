@@ -189,6 +189,78 @@ test("typing through a delayed save and cancelling a removal both preserve the d
   await expect(dialog.getByLabel("Action 1", { exact: true })).toHaveValue("Not yet.")
 })
 
+function editDeck(page: Page, revision: number, title: string) {
+  return api(page, "saveScriptScene", {
+    id: "salt",
+    position: 1,
+    sceneId: "deck",
+    revision,
+    title,
+    heading: "",
+    synopsis: "",
+    notes: "",
+    removed: [],
+    blocks: [{ id: "bell", kind: "action", insert: revision === 1, speaker: "", text: title + "." }],
+  })
+}
+
+test("writing across independent updates keeps the peer's scene and refreshes the reader", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  await line.fill("Who is on watch?")
+  await editDeck(page, 1, "The tide turns")
+  await line.press("Control+s")
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  await expect(dialog.getByText("Other scenes updated")).toBeVisible()
+  await expect(line).toHaveValue("Who is on watch?")
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/synced.png", animations: "disabled" })
+  await page.setViewportSize({ width: 390, height: 780 })
+  await expect(dialog.getByRole("status", { name: "Other scenes updated" })).toBeVisible()
+  expect(
+    await dialog.locator(".sw-head").evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1)
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await line.fill("Are you still on watch?")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 4", { exact: true })).toBeVisible()
+  // A peer can also save after our receipt but before we return to the reader.
+  await editDeck(page, 4, "High water")
+  await button(dialog, "Read script").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 5")
+  await expect(page.locator(".pg-list")).toContainText("High water")
+  await expect(page.locator(".read-chapter")).toContainText("Are you still on watch?")
+  await button(page, "Take the ferry").click()
+  await expect(page.locator(".read-chapter")).toContainText("High water.")
+})
+
+test("a quick correction keeps its focus and updates the directory after an independent save", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  const chapter = page.locator(".read-chapter")
+  await button(chapter, "Edit paragraph · 2").click()
+  const correction = page.getByRole("dialog", { name: "Edit paragraph", exact: true })
+  await correction.getByRole("textbox").fill("Who sent the signal?")
+  await editDeck(page, 1, "The bell rings")
+  await button(correction, "Save changes").click()
+  await expect(correction).not.toBeVisible()
+  await expect(page.locator(".pg-head")).toContainText("Other scenes updated")
+  await expect(page.locator(".pg-list")).toContainText("The bell rings")
+  await expect(chapter.locator('[data-current-line="true"]')).toContainText("Who sent the signal?")
+  const { scene } = await read(page, 3)
+  expect(scene.blocks[1].meta).toMatchObject({ voice: "pickup", translations: { de: { status: "review" } } })
+  await button(page, "Take the ferry").click()
+  await expect(chapter).toContainText("The bell rings.")
+})
+
 test("compare concurrent wording without overwriting a different paragraph", async ({ page, signIn }) => {
   await signIn(page, "admin")
   await open(page)

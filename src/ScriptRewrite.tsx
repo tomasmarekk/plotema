@@ -7,7 +7,13 @@ import type { Scene } from "./model"
 import { keys } from "./shortcuts"
 
 type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
-export type SavedParagraph = { id: string; revision: number; updatedAt: number; scene: Scene }
+export type SavedParagraph = {
+  id: string
+  revision: number
+  updatedAt: number
+  scene: Scene
+  reconciledFrom?: number
+}
 
 // React Aria filters aria-keyshortcuts from Button props. Expose the
 // shortcuts on the actual button without changing its accessible name.
@@ -19,6 +25,7 @@ export function ScriptRewrite({
   id,
   position,
   current,
+  paged,
   lineId,
   cancel,
   saved,
@@ -26,6 +33,7 @@ export function ScriptRewrite({
   id: string
   position: number
   current: Content
+  paged?: boolean
   lineId: string
   cancel: () => void
   saved: (previous: number, receipt: SavedParagraph, speakers: Content["speakers"]) => void
@@ -73,6 +81,7 @@ export function ScriptRewrite({
       const receipt = await call<SavedParagraph>("saveParagraph", {
         id,
         revision: base.revision,
+        reconcile: paged || undefined,
         sceneId,
         position: base.position,
         lineId,

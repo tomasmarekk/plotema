@@ -49,6 +49,20 @@
   font-size: 12px;
   color: var(--secondary-text);
 }
+.chip.scene-updates {
+  gap: 6px;
+  padding-inline: 8px;
+  font-weight: 500;
+  color: var(--secondary-text);
+}
+@media (max-width: 980px) {
+  .chip.scene-updates {
+    padding-inline: 4px;
+  }
+  .scene-updates-text {
+    display: none;
+  }
+}
 .sw-number {
   font-weight: 600;
   font-variant-numeric: tabular-nums;

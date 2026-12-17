@@ -48,6 +48,7 @@ test("scene requests preserve order, declare removed identities and never ship p
     text: "Come in.",
   })
   assert.equal(payload.revision, 5)
+  assert.equal(payload.reconcile, true)
   assert.equal(sameDraft(base, draft), false)
   assert.equal(sameDraft(base, structuredClone(base)), true)
 })

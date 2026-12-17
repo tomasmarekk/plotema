@@ -54,6 +54,23 @@ pub(crate) fn record_added_scene(tx: &Connection, id: &str, scene: &Scene) -> Re
     Ok(())
 }
 
+// Used only alongside a metadata-only revision. The per-line comparison
+// includes the resolved names even when the speaker and listener IDs stay put.
+pub(super) fn renamed<'a>(
+    tx: &Connection,
+    project: &Project,
+    lines: impl Iterator<Item = &'a str>,
+) -> Result<()> {
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO line_history_events (id,line_id,revision,flags,locales)
+         VALUES (?1,?2,?3,?4,NULL)",
+    )?;
+    for key in lines {
+        insert.execute(params![project.id, key, project.revision, changes::CONTEXT])?;
+    }
+    Ok(())
+}
+
 pub(super) fn record(tx: &Connection, project: &Project, previous: Option<&Project>) -> Result<()> {
     if previous.map_or(project.revision != 1, |p| {
         p.id != project.id || p.revision.checked_add(1) != Some(project.revision)

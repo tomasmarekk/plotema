@@ -2,6 +2,7 @@
 //! outside the edited scenes. Keep the validation index for a single head.
 //! Never deserialize this proof from the workspace or accept it from a caller.
 mod branches;
+mod cast;
 
 use super::{
     Commit, SavedHead, Store,
@@ -135,6 +136,7 @@ pub(super) struct Verified {
     pub(super) positions: HashMap<String, usize>,
     lines: HashSet<String>,
     pub(super) branches: branches::Index,
+    pub(super) cast: cast::Index,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -245,6 +247,7 @@ impl Verified {
                 .collect(),
             lines,
             branches: branches::Index::new(project, source.is_some()),
+            cast: cast::Index::new(project, source.is_some()),
         }
     }
 
@@ -634,6 +637,7 @@ impl Store {
         base.lines.extend(ids(&after).map(str::to_owned));
         if base.source.is_some() {
             base.branches.refresh(&before, &after);
+            base.cast.refresh(&before, &after);
         }
         Ok(Attempt::Saved(receipt(&after)))
     }

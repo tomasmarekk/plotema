@@ -892,6 +892,12 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ),
             ("saveParagraph", edit()),
             ("scriptCast", location.clone()),
+            ("scriptCharacters", json!({"id":"harbor","revision":1})),
+            (
+                "scriptAppearances",
+                json!({"id":"harbor","revision":1,"characterId":"ren"}),
+            ),
+            ("saveScriptCharacter", new_person()),
             ("reviewUpdate", page.clone()),
             ("prepareScriptEdit", page.clone()),
         ] {
@@ -1467,4 +1473,137 @@ fn background_choice_reads_release_the_workspace_and_recheck_the_requested_revis
         store.call("scriptChoiceContext", request),
         Err(Error::Conflict)
     ));
+}
+
+fn new_person() -> Value {
+    json!({"id":"harbor","revision":1,"fields":{"name":"Beatrice","color":"#5468af","description":"Radio operator",
+        "profile":{"role":"Guide","aliases":"Bee, B","actor":"Mae","voice":"Soft","pronunciation":"Bee",
+            "goals":"Get home.","fields":[{"name":"Uniform","value":"Blue"}]}}})
+}
+
+#[test]
+fn paged_profile_edits_reuse_scene_records_and_track_both_sides_of_a_conversation() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("cast.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut rows = story();
+    rows[2]["blocks"][0] = json!({"id":"two","kind":"dialogue","speaker":"ren","text":"Listen.",
+        "meta":{"listener":"ren"}});
+    rows[2]["castIds"] = json!(["ren"]);
+    store.import_paged(stream(&rows)).unwrap();
+    let created = store.call("saveScriptCharacter", new_person()).unwrap();
+    let key = created["character"]["id"].as_str().unwrap();
+    assert_eq!(created["revision"], 2);
+    assert!(matches!(
+        store.call("saveScriptCharacter", new_person()),
+        Err(Error::Conflict)
+    ));
+    let mut rename = json!({"id":"harbor","revision":2,"characterId":"ren",
+        "fields":{"name":"Renée","description":"Archivist","color":"#bb4422"}});
+    let updated = store.call("saveScriptCharacter", rename.clone()).unwrap();
+    assert_eq!(updated["revision"], 3);
+    rename["revision"] = json!(3);
+    assert_eq!(store.call("saveScriptCharacter", rename).unwrap(), updated);
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM scene_versions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM line_history_events WHERE revision=3 AND flags=16",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        store.paged_scene_at("harbor", Some(1), 0, "pier").unwrap()["speakers"]["ren"],
+        "Ren"
+    );
+    assert_eq!(
+        store.paged_scene_at("harbor", Some(3), 0, "pier").unwrap()["speakers"]["ren"],
+        "Renée"
+    );
+    assert_eq!(export(&store)[1..], rows[1..]);
+    let find = |rev: i64, k: &str| json!({"id":"harbor","revision":rev,"characterId":k});
+    let hits = store.call("scriptAppearances", find(3, "ren")).unwrap();
+    assert_eq!(hits["lines"], 2);
+    assert_eq!(hits["listening"], 1);
+    assert_eq!(hits["rows"][1]["listed"], true);
+    let mut write = draft();
+    write["blocks"][0]["speaker"] = json!(key);
+    write["revision"] = json!(3);
+    let saved = store.call("saveScriptScene", write).unwrap();
+    assert_eq!(saved["speakers"][key], "Beatrice");
+    assert_eq!(saved["scene"]["blocks"][0]["meta"]["voice"], "pickup");
+    assert_eq!(
+        store.call("scriptAppearances", find(4, "ren")).unwrap()["lines"],
+        1
+    );
+    store
+        .call(
+            "placeScriptScene",
+            placement(4, "inn", false, json!({"move":"pier"})),
+        )
+        .unwrap();
+    let hits = store.call("scriptAppearances", find(5, key)).unwrap();
+    assert_eq!(hits["rows"][0]["scene"]["position"], 1);
+    assert_eq!(hits["rows"][0]["first"], "one");
+    let mut other = Store::open(&path).unwrap();
+    assert_eq!(other.call("scriptAppearances", find(5, key)).unwrap(), hits);
+    let data = other
+        .call("scriptCharacters", json!({"id":"harbor","revision":5}))
+        .unwrap();
+    assert!(data.get("scenes").is_none());
+    assert_eq!(data["characters"][1], created["character"]);
+    assert_eq!(data["characters"][0], updated["character"]);
+}
+
+#[test]
+fn paged_profiles_reject_foreign_media_overwrites_and_dangling_portraits() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let mut asset = store
+        .call("putAsset", json!({"mime":"image/png","base64":png}))
+        .unwrap();
+    asset["id"] = json!("pic");
+    asset["name"] = json!("Portrait.png");
+    asset["description"] = json!("");
+    let mut create = new_person();
+    create["fields"]["profile"]["portrait"] = json!("pic");
+    create["fields"]["profile"]["assetIds"] = json!(["pic"]);
+    assert!(store.call("saveScriptCharacter", create.clone()).is_err());
+    let mut unlinked = new_person();
+    unlinked["assets"] = json!([asset]);
+    assert!(store.call("saveScriptCharacter", unlinked).is_err());
+    create["assets"] = json!([asset]);
+    let saved = store.call("saveScriptCharacter", create.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    let before = export(&store);
+    assert_eq!(before[0]["project"]["assets"][0], asset);
+    assert_eq!(
+        before[0]["project"]["characters"][1]["profile"]["portrait"],
+        "pic"
+    );
+    create["revision"] = json!(2);
+    create["assets"][0]["name"] = json!("Overwrite.png");
+    assert!(store.call("saveScriptCharacter", create.clone()).is_err());
+    create["assets"] = json!([]);
+    for (k, v) in [
+        ("color", json!("blue")),
+        ("name", json!(" ")),
+        ("id", json!("ren")),
+        ("description", json!("x".repeat(4 * 1024 * 1024))),
+    ] {
+        let mut bad = create.clone();
+        bad["fields"][k] = v;
+        assert!(store.call("saveScriptCharacter", bad).is_err());
+    }
+    assert_eq!(before, export(&store));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
 }

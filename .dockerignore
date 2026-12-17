@@ -205,8 +205,10 @@
 !crates/core/src/storage.rs
 !crates/core/src/storage/incremental.rs
 !crates/core/src/storage/incremental/branches.rs
+!crates/core/src/storage/incremental/cast.rs
 !crates/core/src/storage/scenes.rs
 !crates/core/src/storage/scenes/directory.rs
+!crates/core/src/storage/scenes/directory/characters.rs
 !crates/core/src/storage/scenes/directory/choices.rs
 !crates/core/src/storage/scenes/directory/edit.rs
 !crates/core/src/storage/scenes/directory/paragraph.rs

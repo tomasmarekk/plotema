@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) const REMOVED: i64 = 2;
+pub(super) const CONTEXT: i64 = 16;
 const NAMES: [&str; 8] = [
     "added",
     "removed",
@@ -312,7 +313,7 @@ pub(super) fn delta<'a>(
         || a.block().and_then(|b| b.cue_extension.as_ref())
             != b.block().and_then(|b| b.cue_extension.as_ref())
     {
-        flags |= 16;
+        flags |= CONTEXT;
     }
     let cells = |line: &Line<'a>| {
         line.meta()

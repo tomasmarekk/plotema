@@ -295,6 +295,14 @@ fn recover_scene(window: &WebviewWindow, stage: &str) {
         ),
     );
     click(window, ".dr-editor .merge-bottom button:last-of-type");
+    if stage == "scene-moved" {
+        click(window, ".sw-compare .modal__footer button:last-of-type");
+        wait(window, "!document.querySelector('.sw-compare')");
+        wait(
+            window,
+            "document.querySelector('.sw-number')?.textContent === '96'",
+        );
+    }
     if stage == "scene-merge" {
         wait(
             window,
@@ -502,6 +510,7 @@ fn child(stage: String) {
             | "scene-keep"
             | "scene-resume"
             | "scene-merge"
+            | "scene-moved"
             | "unavailable"
     ));
     assert_eq!(
@@ -560,6 +569,7 @@ fn main() {
     check_workspace(true, &["writing"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
+    check_workspace(true, &["scene-interrupt", "scene-moved"]);
     check_workspace(false, &["unavailable"]);
 }
 
@@ -577,6 +587,17 @@ fn check_workspace(large: bool, stages: &[&str]) {
         )
     });
     for &stage in stages {
+        if stage == "scene-moved" {
+            let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
+            let saved = db
+                .call(
+                    "placeScriptScene",
+                    json!({"id":"coast","revision":1,
+                "anchorId":"s95","before":false,"change":{"move":"s0"}}),
+                )
+                .unwrap();
+            assert_eq!(saved["position"], 95);
+        }
         if stage == "scene-merge" {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             db.call("saveParagraph",json!({"id":"coast","revision":1,"position":0,"sceneId":"s0","lineId":"b0-0","text":REMOTE})).unwrap();
@@ -640,6 +661,14 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     assert_eq!(peer["scene"]["blocks"][0]["text"], REMOTE);
                     3
                 }
+                "scene-moved" => {
+                    let peer = db.paged_scene_at("coast", Some(2), 95, "s0").unwrap();
+                    assert_eq!(peer["scene"], expected);
+                    let first = db.paged_scene_at("coast", None, 0, "s1").unwrap();
+                    assert_eq!(first["position"], 0);
+                    assert_eq!(first["scene"], original.as_ref().unwrap()["scenes"][1]);
+                    3
+                }
                 "scene-resume" => 2,
                 _ => 1,
             };
@@ -647,6 +676,10 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 expected["blocks"][0]["text"] = json!(RECOVERED);
             }
             let head = db.paged_scene_at("coast", None, 0, "s0").unwrap();
+            assert_eq!(
+                head["position"],
+                if stage == "scene-moved" { 95 } else { 0 }
+            );
             assert_eq!(head["revision"], revision);
             assert_eq!(head["scene"], expected);
             println!("Passed {stage}, verified paged revision {revision}");

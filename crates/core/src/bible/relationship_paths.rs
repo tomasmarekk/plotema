@@ -1,8 +1,9 @@
-//! Possible incoming relationship states, independent of playback rules.
+//! Structural relationship arrivals with optional playable route checks.
 //! Every reachable turn is a possible origin until the next turn on a path.
 //! Walk backwards from the queried scene and stop each branch at the first
 //! such origin. The queried scene's own turn applies only on a return visit.
 use super::{Invalid, Project, Result};
+use crate::graph::relationship::{Arrival, Check};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -16,6 +17,9 @@ const PATH_STEPS: usize = 32_000;
 pub(crate) struct Request {
     project: Project,
     scene_id: String,
+    #[serde(default)]
+    playable: bool,
+    relationship_id: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -109,7 +113,8 @@ impl<'a> Routes<'a> {
         target: usize,
         turns: &HashMap<usize, &'a str>,
         limits: &mut Limits,
-    ) -> Vec<Value> {
+        minimum: usize,
+    ) -> Vec<Arrival<'a>> {
         let mut queue = VecDeque::from([target]);
         let mut seen = HashSet::new();
         if !turns.contains_key(&target) {
@@ -144,13 +149,13 @@ impl<'a> Routes<'a> {
                     // turn. Do not stop at the initial state.
                     queue.push_back(previous);
                 }
-                if found.len() > limits.states && found.len() >= 2 {
+                if found.len() > limits.states && found.len() >= minimum {
                     limits.truncated = true;
                     break 'search;
                 }
             }
         }
-        if found.len() < 2 || limits.states < 2 {
+        if found.len() < minimum || limits.states < minimum {
             return Vec::new();
         }
         found.sort_by_key(|(id, _)| id.is_some());
@@ -159,19 +164,17 @@ impl<'a> Routes<'a> {
         found
             .into_iter()
             .map(|(id, origin)| {
-                let mut state = json!({});
-                if let Some(id) = id {
-                    state["turnId"] = json!(id);
-                }
-                if id.is_none() && origin == target {
-                    state["path"] = json!([]);
-                } else if let Some(path) = self.witness(origin, target, limits.steps) {
+                let path = if id.is_none() && origin == target {
+                    Some(vec![])
+                } else {
+                    self.witness(origin, target, limits.steps)
+                };
+                if let Some(path) = &path {
                     limits.steps -= path.len();
-                    state["path"] = json!(path);
                 } else {
                     limits.truncated = true;
                 }
-                state
+                Arrival::new(id, path)
             })
             .collect()
     }
@@ -184,7 +187,14 @@ struct Limits {
     truncated: bool,
 }
 
-pub(crate) fn analyze(Request { project, scene_id }: Request) -> Result<Value> {
+pub(crate) fn analyze(
+    Request {
+        project,
+        scene_id,
+        playable,
+        relationship_id,
+    }: Request,
+) -> Result<Value> {
     project.validate()?;
     let mut routes = Routes::new(&project);
     let &target = routes
@@ -198,8 +208,19 @@ pub(crate) fn analyze(Request { project, scene_id }: Request) -> Result<Value> {
         steps: PATH_STEPS,
         truncated: false,
     };
+    let all = project.relationships.as_deref().unwrap_or_default();
+    let (relationships, minimum) = if let Some(id) = relationship_id {
+        let link = all
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or(Invalid("Unknown relationship"))?;
+        (std::slice::from_ref(link), 1)
+    } else {
+        (all, 2)
+    };
     if routes.reachable(target) {
-        for relationship in project.relationships.as_deref().unwrap_or_default() {
+        let mut check = None;
+        for relationship in relationships {
             let mut turns = HashMap::new();
             for turn in relationship.turns.as_deref().unwrap_or_default() {
                 if let Some(&scene) = turn
@@ -211,15 +232,22 @@ pub(crate) fn analyze(Request { project, scene_id }: Request) -> Result<Value> {
                     turns.insert(scene, turn.id.as_str());
                 }
             }
-            if turns.is_empty() {
+            if minimum == 2 && turns.is_empty() {
                 continue;
             }
-            if limits.states < 2 || limits.work == 0 {
+            if limits.states < minimum || limits.work == 0 {
                 limits.truncated = true;
                 break;
             }
-            let states = routes.origins(target, &turns, &mut limits);
+            let mut states = routes.origins(target, &turns, &mut limits, minimum);
             if !states.is_empty() {
+                if playable
+                    && !check
+                        .get_or_insert_with(|| Check::new(&project, target))
+                        .verify(&turns, &mut states, &mut limits.steps)
+                {
+                    limits.truncated = true;
+                }
                 variants.push(json!({"relationshipId":relationship.id,"states":states}));
             }
         }
@@ -277,7 +305,7 @@ mod tests {
                         steps: 100,
                         truncated: false,
                     };
-                    let states = routes.origins(target, &turns, &mut limits);
+                    let states = routes.origins(target, &turns, &mut limits, 2);
                     assert!(!limits.truncated);
                     let mut expected = distances
                         .iter()
@@ -289,20 +317,20 @@ mod tests {
                         continue;
                     }
                     for state in states {
-                        let path = state["path"].as_array().unwrap();
+                        let path = state.path.unwrap();
                         let mut scene = 0usize;
                         let mut origin = None;
-                        for step in path {
+                        for &step in &path {
                             origin = turns.get(&scene).copied().or(origin);
                             let choice = project.scenes[scene]
                                 .choices
                                 .iter()
-                                .find(|c| c.id == step.as_str().unwrap())
+                                .find(|c| c.id == step)
                                 .unwrap();
                             scene = choice.target.parse().unwrap();
                         }
                         assert_eq!(scene, target);
-                        assert_eq!(origin, state["turnId"].as_str());
+                        assert_eq!(origin, state.turn_id);
                         assert_eq!(expected.remove(&origin), Some(path.len()));
                     }
                     assert!(expected.is_empty());

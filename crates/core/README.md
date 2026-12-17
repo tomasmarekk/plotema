@@ -78,7 +78,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
 | `arcPaths` | `project`, `arcId`, `sceneId` | Playable arrival levels at one scene with a shortest path per level and a `truncated` flag |
 | `arcReview` | `project`, optional `arcId` | Turning point arrivals across arcs, per-arc completeness and shared replay routes |
-| `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
+| `relationshipPaths` | `project`, `sceneId`, optional `playable` and `relationshipId` | Arrival `variants` grouped by relationship, optional playback checks and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
 | `castPresence` | `id`, `revision`, optional `test` containing `testId` and `version` | Ordered scene visits, per-scene credits and optional test outcome |
@@ -622,7 +622,17 @@ At most one turn per relationship can refer to each scene. An absent or empty sc
 
 `relationshipPaths` reports relationships with multiple possible origins **on entry** to the requested scene. Each element of `variants` has a `relationshipId` and a list of `states`. A state can contain a `turnId` and an example `path` of choice IDs from the project start. An omitted `turnId` means the starting relationship. A turn in the target scene can already apply when a path returns to it. An empty path represents initial entry. An omitted path means the example exceeded the output budget.
 
-The graph search ignores conditions and effects. Verify a particular example using `play` with the intended initial values. Search stops at 4,000,000 reverse edge visits or 512 reported states. Examples share a 32,000-choice budget. When `truncated` is true the result can omit alternatives or example paths. Empty results also occur for unreachable scenes.
+By default the search follows the graph without conditions or effects. Supply `relationshipId` to spend the search budget on one relationship and include scenes with a single arrival, even when no turn has been placed. A scene disconnected from the start returns no variants.
+
+Set `playable` to true to check each example against the project’s default starting values. The original structural `path` stays intact. A zero-based `blockedAt` marks its first unavailable choice. A playable detour must have the same last turn on arrival. Arrivals with identical game state and different last turns remain distinct.
+
+| State status | Interpretation |
+| --- | --- |
+| `playable` | Use `alternative` if present. Otherwise use `path` only if it exists and `blockedAt` is absent. A confirmed detour can exceed the output budget. |
+| `locked` | Exhaustive search found no playable route to this particular arrival. |
+| `unknown` | A limit prevented a conclusion. |
+
+The structural search stops at 4,000,000 reverse edge visits or 512 reported states. Examples and alternatives share a 32,000-choice budget. Blocked examples trigger a shared search over gameplay states that can lead to this scene, then a separate traversal per relationship. The latter share 2,000,000 node and edge visits with at most 50,000 distinct visits per traversal. When `truncated` is true the result can omit alternatives or example paths. Use `play` directly for a different initial state.
 
 Concurrent edits merge by relationship and turn ID. A collision between two assignments to one scene produces a `$placement` dependency decision. The selected side determines the disputed placements. New turns from the other side can remain unplaced, preserving their text.
 

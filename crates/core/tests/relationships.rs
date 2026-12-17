@@ -181,6 +181,126 @@ fn incoming_states_are_last_placed_turns_not_target_changes_or_unreachable_origi
     );
 }
 
+fn checked(db: &mut Store, p: &Value, target: &str) -> Value {
+    call(
+        db,
+        "relationshipPaths",
+        json!({"project":p,"sceneId":target,"playable":true}),
+    )
+}
+
+#[test]
+fn blocked_shortcuts_keep_the_first_failed_step_and_the_shortest_playable_detour() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][3] = scene("right", &["end", "left"]);
+    p["scenes"][3]["choices"][1]["effect"] = json!("key");
+    let exit = &mut p["scenes"][2]["choices"][0];
+    exit["condition"] = json!("key");
+    exit["prior"] = json!({"mode":"all","tests":[{"choice":"start-right","taken":true}]});
+    let report = checked(&mut db, &p, "end");
+    assert_eq!(
+        report,
+        json!({"truncated":false,"variants":[{"relationshipId":"link","states":[
+            {"path":["start-end"],"status":"playable"},
+            {"turnId":"one","path":["start-left","left-end"],"blockedAt":1,"status":"playable",
+            "alternative":["start-right","right-left","left-end"]},
+            {"turnId":"two","path":["start-right","right-end"],"status":"playable"}
+        ]}]})
+    );
+    for row in report["variants"][0]["states"].as_array().unwrap() {
+        let path = row.get("alternative").unwrap_or(&row["path"]);
+        let frame = call(&mut db, "play", json!({"project":p,"path":path}));
+        assert_eq!(frame["sceneId"], "end");
+    }
+    // A reachable scene via another origin does not unlock this one.
+    p["scenes"][3]["choices"][1]["effect"] = json!("");
+    let report = checked(&mut db, &p, "end");
+    assert_eq!(
+        report["variants"][0]["states"][1],
+        json!({
+            "path":["start-left","left-end"],"turnId":"one","blockedAt":1,"status":"locked"
+        })
+    );
+    assert_eq!(report["truncated"], false);
+
+    // All three arrivals now have the exact same gameplay state. The last
+    // turn still distinguishes the longer route from the direct one.
+    p["scenes"][1]["choices"][0]["condition"] = json!("never");
+    p["scenes"][2] = scene("left", &["end"]);
+    let restored = checked(&mut db, &p, "end");
+    assert_eq!(
+        restored["variants"][0]["states"][1],
+        json!({
+            "turnId":"one","path":["start-left","left-end"],"status":"playable",
+            "blockedAt":0,"alternative":["start-right","right-left","left-end"]
+        })
+    );
+}
+
+#[test]
+fn checked_arrivals_keep_identical_game_states_separate_and_include_return_visits() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][1] = scene("start", &["start", "right", "end"]);
+    p["scenes"][1]["choices"][0]["condition"] = json!("never");
+    p["scenes"][3] = scene("right", &["left"]);
+    p["scenes"][2] = scene("left", &["start"]);
+    turns(&mut p).push(turn("return", "start"));
+    let report = checked(&mut db, &p, "start");
+    let states = &report["variants"][0]["states"];
+    assert_eq!(states[0], json!({"path":[],"status":"playable"}));
+    assert_eq!(states[1]["status"], "locked");
+    assert_eq!(
+        states[2],
+        json!({"turnId":"one","path":["start-right","right-left","left-start"],"status":"playable"})
+    );
+    // Focus includes a single origin and ignores unrelated relationships.
+    let req = json!({"project":p,"sceneId":"right","playable":true,"relationshipId":"link"});
+    let focused = call(&mut db, "relationshipPaths", req);
+    assert_eq!(
+        focused["variants"][0]["states"],
+        json!([{"turnId":"return","status":"playable","path":["start-right"]}])
+    );
+    assert!(
+        db.call(
+            "relationshipPaths",
+            json!({"project":p,"sceneId":"end","relationshipId":"missing"})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn numeric_gates_once_only_choices_and_exhaustion_do_not_confuse_absence_with_a_limit() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["variables"] = json!([{"id":"time","kind":"number","name":"Time","description":"","min":0,"max":100000,"initial":0}]);
+    p["scenes"][1] = scene("start", &["left", "end", "start"]);
+    p["scenes"][1]["choices"][2]["logic"] =
+        json!({"mode":"all","tests":[],"effects":[{"variable":"time","op":"add","value":1}]});
+    p["scenes"][1]["choices"][0]["logic"] =
+        json!({"mode":"all","tests":[{"variable":"time","op":"eq","value":2}],"effects":[]});
+    let report = checked(&mut db, &p, "end");
+    assert_eq!(report["truncated"], false);
+    assert_eq!(
+        report["variants"][0]["states"][1]["alternative"],
+        json!(["start-start", "start-start", "start-left", "left-end"])
+    );
+    p["scenes"][1]["choices"][2]["once"] = json!(true);
+    assert_eq!(
+        checked(&mut db, &p, "end")["variants"][0]["states"][1]["status"],
+        "locked"
+    );
+    p["scenes"][1]["choices"][2]["once"] = json!(false);
+    p["scenes"][1]["choices"][0]["logic"]["tests"][0]["value"] = json!(100000);
+    let report = checked(&mut db, &p, "end");
+    assert_eq!(report["truncated"], true);
+    assert_eq!(report["variants"][0]["states"][0]["status"], "playable");
+    assert_eq!(report["variants"][0]["states"][1]["status"], "unknown");
+    assert_eq!(report["variants"][0]["states"][1]["blockedAt"], 0);
+}
+
 #[test]
 fn initial_entry_and_later_loops_have_distinct_incoming_relationships() {
     let mut db = Store::open(":memory:").unwrap();

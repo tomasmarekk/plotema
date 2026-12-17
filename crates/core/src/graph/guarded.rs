@@ -76,8 +76,10 @@ pub(super) struct Node<'a> {
 }
 
 // A cutoff leaves the unexpanded frontier explicitly unknown.
-fn reachable(project: &Project) -> Vec<Node<'_>> {
-    let graph = Graph::for_analysis(project);
+pub(super) fn reachable<'a, I: Iterator<Item = &'a str>>(
+    graph: &Graph<'a>,
+    choices: impl Fn(usize) -> I,
+) -> Vec<Node<'a>> {
     let mut budget = SearchBudget::new();
     let mut states = vec![(graph.entry, State::default())];
     let mut seen = HashMap::from([(states[0].clone(), 0)]);
@@ -88,8 +90,8 @@ fn reachable(project: &Project) -> Vec<Node<'_>> {
     let mut cursor = 0;
     'search: while cursor < states.len() {
         let (source, current) = states[cursor].clone();
-        for choice in &project.scenes[source].choices {
-            let link = &graph.links[choice.id.as_str()];
+        for id in choices(source) {
+            let link = &graph.links[id];
             let next = match budget.follow(link, &current, states.len()) {
                 Ok(Some(next)) => next,
                 Ok(None) => continue,
@@ -105,7 +107,7 @@ fn reachable(project: &Project) -> Vec<Node<'_>> {
                 });
                 index
             });
-            nodes[cursor].edges.push((index, &choice.id));
+            nodes[cursor].edges.push((index, id));
         }
         nodes[cursor].expanded = true;
         cursor += 1;
@@ -166,7 +168,9 @@ impl<'a> Paths<'a> {
     }
     pub fn prepare(&mut self, project: &'a Project) {
         if self.nodes.is_empty() {
-            self.nodes = reachable(project);
+            self.nodes = reachable(&Graph::for_analysis(project), |source| {
+                project.scenes[source].choices.iter().map(|c| c.id.as_str())
+            });
         }
     }
 

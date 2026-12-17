@@ -7,6 +7,7 @@ pub(crate) mod knowledge;
 pub(crate) mod lead_ins;
 pub(crate) mod path_plan;
 pub(crate) mod regression;
+pub(crate) mod relationship;
 pub(crate) mod script_path;
 mod topics;
 mod visit_state;

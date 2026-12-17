@@ -530,14 +530,22 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     setPage("script")
     close()
   }
-  const pathEditor = useScriptPath(project, scene.id, go, (test) =>
+  // In the manuscript, callers manage the selection and caret themselves.
+  // When leaving a path comparison, reveal the linked paragraph after mount.
+  function openVisit(sceneId: string, block?: string) {
+    go(sceneId, block)
+    if (block && (page !== "script" || pathEditor.active?.desk !== undefined)) {
+      focusPassage({ kind: "block", sceneId, targetId: block }, true)
+    }
+  }
+  const pathEditor = useScriptPath(project, scene.id, openVisit, (test) =>
     play({ start: test.route.start, test, fromPath: true }),
   )
-  function editPath(path: ScriptPath, at: number, person?: string) {
+  function editPath(path: ScriptPath, at: number, person?: string, block?: string) {
     play(undefined)
     const begin = () => {
       readScenes(undefined)
-      pathEditor.start(path, at)
+      pathEditor.start(path, at, block)
       if (person) {
         hideReferences()
         review(false)

@@ -55,7 +55,7 @@ type Props = {
   selected: string
   select: (id: string) => void
   launch: (test?: TestPlay) => void
-  write: (test: StoryTest, at: number, character?: string) => void
+  write: (test: StoryTest, at: number, character?: string, block?: string) => void
   go: (id: string) => void
   edit: (scene: string, choice: Choice) => void
 }
@@ -607,9 +607,9 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
           project={project}
           paths={comparing}
           close={() => compare(undefined)}
-          write={(side, at) => {
+          write={(side, at, block) => {
             compare(undefined)
-            write(comparing[side], at)
+            write(comparing[side], at, undefined, block)
           }}
           play={(side, at) => {
             compare(undefined)

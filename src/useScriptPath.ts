@@ -89,10 +89,10 @@ export function useScriptPath(
     inspect(undefined)
     go(next.scenes[index], block)
   }
-  function start(next: ScriptPath, index: number) {
+  function start(next: ScriptPath, index: number, block?: string) {
     const available = new Set(project.scenes.map((s) => s.id))
     const visit = available.has(next.scenes[index]) ? index : next.scenes.findIndex((id) => available.has(id))
-    if (visit >= 0) show(next, visit)
+    if (visit >= 0) show(next, visit, next, visit === index ? block : undefined)
   }
   if (!session || !path || !map || at < 0) return { start, end }
   const { original } = session
@@ -111,7 +111,7 @@ export function useScriptPath(
   const active = {
     ...map,
     original,
-    writeOriginal: (index: number) => start(original, index),
+    writeOriginal: (index: number, block?: string) => start(original, index, block),
     playOriginal: (index: number) => {
       inspect(undefined)
       const { name, route } = throughVisit(original, index)

@@ -494,6 +494,7 @@
 !src/PastePreview.tsx
 !src/PasteScript.tsx
 !src/PathChoices.tsx
+!src/PathContinuity.tsx
 !src/PathDesk.tsx
 !src/PathPlanner.tsx
 !src/PayoffEditor.tsx
@@ -786,6 +787,7 @@
 !src/pathChoices.css
 !src/pathComparison.css
 !src/pathComparison.ts
+!src/pathContinuityModel.ts
 !src/pathPlan.ts
 !src/payoff-editor.css
 !src/payoffModel.ts

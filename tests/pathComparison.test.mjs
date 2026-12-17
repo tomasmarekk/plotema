@@ -1,3 +1,4 @@
+import { compareContinuity, filterContinuity } from "../src/pathContinuityModel.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { compareVisits, compareArrivals } from "../src/pathComparison.ts"
@@ -107,4 +108,130 @@ test("rejected decisions are never shown as taken and changes in journal order a
   )
   assert.equal(rows.filter((r) => r.group === "objJournal" && r.different).length, 2)
   assert.equal(rows.filter((r) => r.group === "hcPrior").length, 0)
+})
+
+const snapshot = (observations = {}) => ({
+  arcs: [],
+  relationships: [],
+  tracks: [],
+  facts: [],
+  ...observations,
+})
+const reading = (fields = {}) => ({
+  characters: [{ id: "a", name: "Mira" }],
+  scenes: [{ blocks: [{ id: "one" }, { id: "two" }] }],
+  ...fields,
+})
+const localize = (key) => key
+
+test("distinct disclosures can lead to the same knowledge, even for IDs matching inherited object keys", () => {
+  const p = reading({
+    characters: [{ id: "constructor", name: "Mira" }],
+    facts: [
+      {
+        id: "station",
+        title: "The station is closed",
+        initial: [],
+        events: [
+          { characterId: "constructor", kind: "learn", blockId: "one" },
+          { characterId: "constructor", kind: "learn", blockId: "two" },
+        ],
+      },
+    ],
+  })
+  const seen = (event, step) => snapshot({ facts: [{ constructor: { prior: [event, step] } }] })
+  const rows = compareContinuity(p, [seen(0, 2), seen(1, 3)], localize)
+  assert.equal(rows[0].flags.cxDifferences, false)
+  assert.equal(rows[0].flags.pvSources, true)
+  assert.deepEqual(
+    rows[0].cells.map((c) => c.source),
+    ["line 1", "line 2"],
+  )
+  assert.equal(filterContinuity(rows, "mira", "pvSources").counts.pvSources, 1)
+  assert.equal(compareContinuity(p, [seen(0, 2), seen(0, 5)], localize)[0].flags.pvSources, false)
+  const different = compareContinuity(p, [snapshot({ facts: [{}] }), seen(1, 3)], localize)[0]
+  assert.deepEqual(
+    different.cells.map((c) => c.before.text),
+    ["keUnaware", "keKnows"],
+  )
+  assert.equal(different.flags.cxDifferences, true)
+})
+
+test("examine a failed check against the earlier change on the same paragraph and compare by ID", () => {
+  const p = reading({
+    world: { entries: [{ id: "item", name: "Ticket" }] },
+    worldTracks: [
+      {
+        entryId: "item",
+        id: "validity",
+        title: "Validity",
+        initial: "open",
+        states: [
+          { id: "open", label: "Unmarked" },
+          { id: "rail", label: "Stamped" },
+          { id: "ferry", label: "Stamped" },
+        ],
+        events: [
+          { blockId: "one", next: "rail" },
+          { blockId: "one", next: "ferry" },
+          { blockId: "one", expected: "open" },
+        ],
+      },
+    ],
+  })
+  const pair = [0, 1].map((i) => snapshot({ tracks: [{ changes: [i], failed: [[2, i]] }] }))
+  const rows = compareContinuity(p, pair, localize)
+  assert.equal(rows[0].flags.cxDifferences, true)
+  assert.equal(rows[0].cells[0].issues[0].actual, "Stamped")
+  assert.equal(rows[0].cells[1].issues[0].expected, "Unmarked")
+  assert.equal(filterContinuity(rows, "TICKET", "qrReview").counts.pvHere, 1)
+  assert.equal(filterContinuity(rows, "missing", "all").counts.qrReview, 0)
+})
+
+test("a shared failed arrival remains reviewable when neither path differs", () => {
+  const p = reading({
+    characterArcs: [
+      {
+        id: "trust",
+        characterId: "a",
+        title: "Trust",
+        initial: -2,
+        points: [{ title: "Rescue", expected: 1, value: 4 }],
+      },
+    ],
+  })
+  const visit = snapshot({ arcs: [{ changes: [0], failed: [[0, null]] }] })
+  const rows = compareContinuity(p, [visit, visit], localize)
+  assert.equal(filterContinuity(rows, "", "cxDifferences").groups.size, 0)
+  assert.equal(filterContinuity(rows, "", "qrReview").groups.get("caTitle").length, 1)
+  assert.equal(rows[0].cells[0].issues[0].actual, "-2")
+  assert.equal(rows[0].cells[0].changes[0].text, "+4")
+})
+
+test("relationship tone and the direction of the relationship survive comparison", () => {
+  const p = reading({
+    characters: [
+      { id: "a", name: "Mira" },
+      { id: "b", name: "Dean" },
+    ],
+    relationships: [
+      {
+        id: "link",
+        from: "b",
+        to: "a",
+        label: "Neighbour",
+        tone: "warm",
+        turns: [{ label: "Neighbour", tone: "tense" }],
+      },
+    ],
+  })
+  const row = compareContinuity(
+    p,
+    [snapshot({ relationships: [{}] }), snapshot({ relationships: [{ prior: [0, 0] }] })],
+    localize,
+  )[0]
+  assert.equal(row.flags.cxDifferences, true)
+  assert.equal(row.name, "Dean → Mira")
+  assert.equal(row.cells[1].from, 0)
+  assert.equal(row.cells[1].before.text, "Neighbour · relTense")
 })

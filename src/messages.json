@@ -47828,6 +47828,72 @@
       "ja": "脚本の順序で元のシーンを編集します。",
       "ko": "대본 순서대로 원본 장면을 편집합니다."
     },
+    "pvValues": {
+      "en": "Choices and values",
+      "cs": "Volby a hodnoty",
+      "de": "Entscheidungen und Werte",
+      "es": "Opciones y valores",
+      "fr": "Choix et valeurs",
+      "pt-BR": "Escolhas e valores",
+      "zh-CN": "选项与数值",
+      "ja": "選択肢と値",
+      "ko": "선택지 및 값"
+    },
+    "pvFind": {
+      "en": "Find a character, fact or object",
+      "cs": "Hledat postavu, fakt nebo předmět",
+      "de": "Figur, Fakt oder Objekt suchen",
+      "es": "Buscar personaje, hecho u objeto",
+      "fr": "Rechercher un personnage, un fait ou un objet",
+      "pt-BR": "Buscar personagem, fato ou objeto",
+      "zh-CN": "查找角色、事实或物品",
+      "ja": "人物、事実、アイテムを検索",
+      "ko": "인물, 사실 또는 물건 검색"
+    },
+    "pvHere": {
+      "en": "Changes in this scene",
+      "cs": "Změny v této scéně",
+      "de": "Änderungen in dieser Szene",
+      "es": "Cambios en esta escena",
+      "fr": "Changements dans cette scène",
+      "pt-BR": "Mudanças nesta cena",
+      "zh-CN": "本场景中的变化",
+      "ja": "このシーンでの変化",
+      "ko": "이 장면의 변화"
+    },
+    "pvSources": {
+      "en": "Different origins",
+      "cs": "Různý původ",
+      "de": "Unterschiedliche Ursprünge",
+      "es": "Orígenes diferentes",
+      "fr": "Origines différentes",
+      "pt-BR": "Origens diferentes",
+      "zh-CN": "来源不同",
+      "ja": "経緯の違い",
+      "ko": "다른 출처"
+    },
+    "pvSame": {
+      "en": "Both visits have the same continuity values.",
+      "cs": "Obě návštěvy mají stejné hodnoty kontinuity.",
+      "de": "Die Kontinuitätswerte beider Besuche stimmen überein.",
+      "es": "Ambas visitas tienen los mismos valores de continuidad.",
+      "fr": "Les valeurs de continuité sont identiques pour les deux passages.",
+      "pt-BR": "As duas visitas têm os mesmos valores de continuidade.",
+      "zh-CN": "两次访问的连续性数值相同。",
+      "ja": "両方の訪問で連続性の値は同じです。",
+      "ko": "두 방문의 연속성 값이 같습니다."
+    },
+    "pvLimit": {
+      "en": "Too many events to compare. Select an earlier visit.",
+      "cs": "Příliš mnoho událostí k porovnání. Vyberte dřívější návštěvu.",
+      "de": "Zu viele Ereignisse zum Vergleichen. Wähle einen früheren Besuch.",
+      "es": "Demasiados eventos para comparar. Selecciona una visita anterior.",
+      "fr": "Trop d’événements à comparer. Sélectionnez un passage antérieur.",
+      "pt-BR": "Há eventos demais para comparar. Selecione uma visita anterior.",
+      "zh-CN": "事件太多，无法比较。请选择更早的访问。",
+      "ja": "イベントが多すぎます。前の訪問を選択してください。",
+      "ko": "비교할 이벤트가 너무 많습니다. 이전 방문을 선택하세요."
+    },
     "pdPick": {
       "en": "Select one more to compare",
       "cs": "Vyberte další test pro porovnání",

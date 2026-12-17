@@ -274,7 +274,7 @@ export default function PathDesk(props: Props) {
         names={[t("pdOriginal"), t("pdCurrent")]}
         close={() => compare(false)}
         play={(i, pos) => (i ? c.preview(pos) : c.playOriginal(pos))}
-        write={(i, pos) => (i ? c.visit(pos) : c.writeOriginal(pos))}
+        write={(i, pos, block) => (i ? c.visit(pos, block) : c.writeOriginal(pos, block))}
       />
     )
   return (

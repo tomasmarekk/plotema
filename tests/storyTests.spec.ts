@@ -449,6 +449,121 @@ async function twoJourneys(page: Page) {
   return p
 }
 
+test("compare an object's custody and open the failing line on the route that skipped the pickup", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = example(),
+    s = p.scenes
+  p.worldTracks = [
+    {
+      id: "coins",
+      entryId: "bus-fare",
+      title: "Custody",
+      notes: "",
+      initial: "drawer",
+      states: [
+        { id: "drawer", label: "At the desk" },
+        { id: "pocket", label: "In the coat" },
+        { id: "returned", label: "With Ida" },
+      ],
+      events: [
+        {
+          id: "hand",
+          blockId: s[3].blocks[2].id,
+          expected: "pocket",
+          next: "returned",
+          note: "Keep the prop notes private",
+        },
+        { id: "take", blockId: s[1].blocks[1].id, next: "pocket", note: "" },
+      ],
+    },
+  ]
+  const story = await enter(page, p)
+  await record(page, story, "Radio", [s[0].choices[0].id, s[1].choices[0].id])
+  await record(page, story, "Ledger", [s[0].choices[1].id, s[2].choices[0].id])
+  await tab(page, "Story tests").click()
+  const form = await compareTests(page)
+  await button(form, "Continuity").click()
+  const object = form.getByRole("region", { name: "World continuity" })
+  await expect(object.locator(".pd-before")).toHaveText(["In the coat", "At the desk"])
+  await expect(object.locator(".pd-effect")).toHaveCount(2)
+  await expect(object.locator(".pd-issue")).toContainText("Line 3 · Expected In the coat")
+  await expect(object.locator(".pd-issue")).toContainText("Actual value At the desk")
+  await expect(object).not.toContainText("Keep the prop notes private")
+  await button(form, "Needs review · 2").click()
+  await expect(form.locator(".pd-continuity .pd-row")).toHaveCount(2)
+  await shot(page, "continuity-track")
+  await object.locator(".pd-issue .pd-edit").click()
+  await expect(page.locator(".flow-index")).toHaveText("3 / 3")
+  await expect(page.locator("#b-" + story.scenes[3].blocks[2].id)).toBeFocused()
+  await expect(page.locator(".flow-bar")).toContainText("Ledger")
+})
+
+test("compare continuity on two paths and trace a disclosure back to the correct visit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = await twoJourneys(page)
+  const saved = await cases(page, story)
+  await tab(page, "Story tests").click()
+  const form = await compareTests(page)
+  await button(form, "Continuity").click()
+  const table = form.locator(".pd-continuity")
+  const trust = table.locator(".pd-row").filter({ hasText: "Trust in the caller" })
+  await expect(trust.locator(".pd-before")).toHaveText(["+4", "-4"])
+  await expect(trust.locator(".pd-turn")).toHaveText(["→ +2", "→ +2"])
+  await expect(trust.locator(".pd-issue")).toContainText("Expected +4")
+  await expect(table).toContainText("Believes him")
+  await expect(table).toContainText("Suspects a trap")
+  await shot(page, "continuity")
+  const knowledge = table.locator(".pd-row").filter({ hasText: "The caller remembers the bus fare" })
+  await expect(knowledge.locator(".pd-value span:last-child")).toHaveText(["Knows", "Unaware"])
+  await button(form, "Needs review · 1").click()
+  await expect(table.locator(".pd-row")).toHaveCount(1)
+  await expect(trust).toBeVisible()
+  await button(form, "Needs review · 1").click()
+  const filter = form.getByRole("textbox", { name: "Find a character, fact or object" })
+  await filter.fill("bus fare")
+  await expect(table.locator(".pd-row")).toHaveCount(2)
+  await filter.fill("caller remembers")
+  await expect(table.locator(".pd-row")).toHaveCount(1)
+  await button(form, "Choices and values").click()
+  await expect(form.locator(".pd-results")).toContainText("Ask Eli about the light")
+  await button(form, "Continuity").click()
+  await expect(filter).toHaveValue("caller remembers")
+  await knowledge.locator(".pd-source").click()
+  await expect(form.locator(".pd-side h2")).toHaveText(["A Familiar Voice", "Footsteps Below"])
+  await expect(knowledge.locator(".pd-effect")).toContainText("Line 2")
+  await button(form, "Go back").click()
+  await expect(form.locator(".pd-side h2")).toHaveText(["Footsteps Below", "Footsteps Below"])
+  await expect(filter).toHaveValue("caller remembers")
+  await filter.fill("")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await shot(page, "continuity-small")
+  await expect
+    .poll(() =>
+      form.evaluate((node) =>
+        Math.max(
+          ...[
+            node,
+            ...node.querySelectorAll(
+              ".pd-main,.pd-filters,.pd-switch,.pd-row,.pd-cell,.pd-rail,.world-search",
+            ),
+          ].map((el) => el.scrollWidth - el.clientWidth),
+        ),
+      ),
+    )
+    .toBeLessThanOrEqual(1)
+  await knowledge.locator(".pd-edit").click()
+  await expect(page.locator(".flow-index")).toHaveText("2 / 5")
+  await expect(page.locator("#b-" + story.scenes[1].blocks[1].id)).toBeFocused()
+  expect(await cases(page, story)).toEqual(saved)
+  expect(await invoke(page, "get", { id: story.id })).toEqual(story)
+})
+
 test("compare paths on arrival, trace the decision responsible, preserve filters and enter either script", async ({
   page,
   signIn,
@@ -507,6 +622,13 @@ test("compare paths without showing a stale result after a locked choice", async
   await button(form, "Last playable step").click()
   await expect(form.locator(".pd-side h2")).toHaveText(["Footsteps Below", "First Light"])
   await expect(form.locator(".pd-results")).toContainText("Actual value 1")
+  await button(form, "Continuity").click()
+  await expect(form.locator(".pd-continuity")).toBeVisible()
+  await button(form, "Last visits").click()
+  await expect(form).toContainText("Outside the playable path")
+  await expect(form.locator(".pd-continuity")).toHaveCount(0)
+  await button(form, "Last playable step").click()
+  await expect(form.locator(".pd-continuity")).toBeVisible()
   await button(form, "A · Play to here").click()
   await expect(page.locator(".player h1")).toHaveText("Footsteps Below")
   await expect(button(page.locator(".player"), "Ask Eli about the light")).toHaveCount(0)

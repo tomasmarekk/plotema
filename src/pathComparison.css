@@ -1,6 +1,6 @@
 .pd-dialog.modal__dialog {
   width: min(1130px, 100%);
-  height: min(760px, 100%);
+  height: min(830px, 100%);
   --pd-a: color-mix(in srgb, #508ee5 72%, var(--foreground));
   --pd-b: color-mix(in srgb, #b577d5 72%, var(--foreground));
   --pd-a-bg: color-mix(in srgb, var(--pd-a) 12%, transparent);
@@ -438,5 +438,120 @@
   }
   .pd-main .pd-results {
     overflow: visible;
+  }
+}
+
+.pd-switch {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px 20px 0;
+}
+.pd-dialog .pd-switch .button,
+.pd-dialog .pd-review .button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 28px;
+  padding-block: 5px;
+}
+.pd-review .pd-scope {
+  justify-content: flex-start;
+  margin-right: auto;
+}
+.pd-review .pd-warnings,
+.pd-issue {
+  color: color-mix(in srgb, var(--warning) 54%, var(--foreground));
+}
+.pd-continuity .pd-source.button {
+  margin: 3px 0 0 17px;
+  white-space: normal;
+  max-width: calc(100% - 17px);
+  align-items: flex-start;
+  line-height: 1.35;
+  height: auto;
+}
+.pd-continuity .pd-source svg {
+  margin-top: 1px;
+  flex: none;
+}
+.pd-origin {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.pd-origin .pd-source.button {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.pd-continuity .pd-edit.button {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--rp-tone);
+}
+.pd-continuity .pd-edit.button svg {
+  width: 12px;
+  height: 12px;
+}
+.pd-turn {
+  font-variant-numeric: tabular-nums;
+}
+.pd-continuity .pd-turn-title {
+  color: var(--foreground);
+}
+.pd-issue span small {
+  display: inline;
+  margin: 0;
+}
+.pd-effects,
+.pd-problems {
+  margin-top: 6px;
+  min-width: 0;
+}
+.pd-effect,
+.pd-issue {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  line-height: 1.4;
+  padding: 3px 0;
+}
+.pd-effect > span:first-child,
+.pd-issue svg {
+  flex: none;
+  width: 16px;
+  height: 13px;
+  text-align: center;
+}
+.pd-effect > span:first-child {
+  color: var(--rp-tone);
+}
+.pd-issue svg {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.pd-effect span,
+.pd-issue span {
+  min-width: 0;
+}
+.pd-effect span small {
+  margin: 1px 0 0;
+}
+.pd-continuity .pd-cell .pagination {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+@media (max-width: 970px) {
+  .pd-switch {
+    padding: 9px 12px 0;
+  }
+  .pd-continuity .pd-source.button {
+    margin-left: -5px;
+    max-width: 100%;
   }
 }

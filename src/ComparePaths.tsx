@@ -35,6 +35,8 @@ import { customStart, testIndex, type TestIndex } from "./storyTests"
 import { stopLabel } from "./ScriptPath"
 import { Icon } from "./ui"
 import { WorldSearch } from "./WorldLinks"
+import { PathContinuity } from "./PathContinuity"
+import type { VisitState, VisitScope } from "./pathContinuityModel"
 import { Windowed } from "./Windowed"
 import "./pathComparison.css"
 
@@ -45,18 +47,22 @@ type Props = {
   names?: [string, string]
   close: () => void
   play: (side: Side, at: number) => void
-  write: (side: Side, at: number) => void
+  write: (side: Side, at: number, block?: string) => void
 }
 type Result = {
   project: Project
   path: ScriptPath
   at: number
-  report?: PathReport & { menu: Arrival | null }
+  report?: PathReport & { menu: Arrival | null; continuity?: VisitState }
   error?: unknown
 }
 const sides = [0, 1] as const
 const letters = ["A", "B"]
 const replace = (at: Positions, side: Side, n: number): Positions => (side === 0 ? [n, at[1]] : [at[0], n])
+function hasContinuity(p: Project) {
+  return !!(p.characterArcs?.length || p.facts?.length || p.relationships?.length || p.worldTracks?.length)
+}
+
 function useArrival(project: Project, path: ScriptPath, at: number) {
   const [result, set] = useState<Result>()
   const [key, retry] = useState(0)
@@ -69,6 +75,7 @@ function useArrival(project: Project, path: ScriptPath, at: number) {
       scenes: path.scenes,
       visit: at,
       details: true,
+      continuity: hasContinuity(project),
     })
       .then((report) => {
         if (!stale) set({ ...frame, report })
@@ -383,6 +390,9 @@ function Differences({
 export default function ComparePaths({ project, paths, names, play, write, close }: Props) {
   const t = useT()
   const [only, toggle] = useState(true)
+  const [review, showReview] = useState(false)
+  const [scope, choose] = useState<VisitScope>("cxDifferences")
+  const [search, update] = useState("")
   const [query, filter] = useState("")
   const [a, b] = paths
   const pair = useMemo<Paths>(() => [a, b], [a, b])
@@ -509,8 +519,37 @@ export default function ComparePaths({ project, paths, names, play, write, close
                   )
                 })}
               </div>
+              {hasContinuity(project) && (
+                <div className="pd-switch">
+                  <Button
+                    size="sm"
+                    aria-pressed={!review}
+                    variant={!review ? "secondary" : "ghost"}
+                    onPress={() => showReview(false)}
+                  >
+                    {t("pvValues")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-pressed={review}
+                    variant={review ? "secondary" : "ghost"}
+                    onPress={() => showReview(true)}
+                  >
+                    {t("continuity")}
+                  </Button>
+                </div>
+              )}
               {rows ? (
-                <Differences {...{ index, rows, paths: pair, select, at, only, toggle, query, filter }} />
+                review && x?.continuity && y?.continuity ? (
+                  <PathContinuity
+                    {...{ project, index, scope, choose, search, update, write, at }}
+                    snapshots={[x.continuity, y.continuity]}
+                    paths={pair}
+                    jump={(side, step) => select(replace(at, side, step))}
+                  />
+                ) : (
+                  <Differences {...{ index, rows, paths: pair, select, at, only, toggle, query, filter }} />
+                )
               ) : checks.some((s) => s.error) ||
                 checks.some((s, i) => s.report && s.report.through < at[i]) ? (
                 <p className="pd-empty">{t("rpBeyond")}</p>

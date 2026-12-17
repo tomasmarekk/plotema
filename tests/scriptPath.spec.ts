@@ -25,7 +25,7 @@ async function invoke<T = Project>(page: Page, action: string, payload: object):
 const desk = (p: Page) => p.getByRole("dialog", { name: "Script path", exact: true })
 const bar = (p: Page) => p.locator(".flow-bar")
 const player = (p: Page) => p.locator(".player")
-async function enter(page: Page, saveTest = false) {
+async function enter(page: Page, saveTest = false, setup?: (story: Project) => void) {
   const story = makeProject("Overnight service", "Lobby")
   const lobby = story.scenes[0]
   lobby.blocks[0].text = "The station is closed."
@@ -39,6 +39,7 @@ async function enter(page: Page, saveTest = false) {
   ]
   ticket.choices = [{ ...makeChoice(lobby.id, "Return"), id: "back" }]
   story.scenes.push(end, ticket)
+  setup?.(story)
   const saved = await invoke(page, "save", { project: story })
   const ref = { id: saved.id, revision: saved.revision }
   const baseline = saveTest
@@ -249,6 +250,40 @@ test("playback and reading remain distinct and the path action fits beside trans
       )
       .toBeLessThanOrEqual(1)
   }
+})
+
+test("open the disclosure on the original route while comparing a temporary detour", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, current } = await enter(page, false, (story) => {
+    story.characters = [{ id: "traveler", name: "Mira", description: "", color: "#445566" }]
+    story.facts = [
+      {
+        id: "train",
+        title: "The train is delayed",
+        initial: [],
+        notes: "",
+        events: [
+          { id: "delay", blockId: story.scenes[2].blocks[0].id, kind: "learn", characterId: "traveler" },
+        ],
+      },
+    ]
+  })
+  await loop(page)
+  await button(bar(page), "Script path").click()
+  await button(desk(page), "01 · Lobby").click()
+  await button(desk(page), "Follow · Wait").click()
+  await button(bar(page), "Script path").click()
+  await button(desk(page), "Compare paths").click()
+  const form = page.getByRole("dialog", { name: "Compare paths", exact: true })
+  await button(form, "Continuity").click()
+  await expect(form.locator(".pd-before")).toHaveText(["Knows", "Unaware"])
+  await form.locator(".pd-origin .pd-edit").click()
+  await expect(bar(page).locator(".flow-index")).toHaveText("2 / 3")
+  await expect(page.locator("#b-" + saved.scenes[2].blocks[0].id)).toBeFocused()
+  expect(await current()).toEqual(saved)
 })
 
 test("compare paths from a temporary branch with repeated visits and restore the original", async ({

@@ -1,8 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
-  cueIndexAt,
   recastLine,
+  recastSpeech,
+  placeVoice,
   dualLayout,
   nextPair,
   pairChange,
@@ -37,7 +38,7 @@ test("the direction and all uninterrupted lines on each side share one speaker c
   assert.deepEqual(plan.pairs, [{ start: 0, mid: 3, end: 7, left: 2, right: 5 }])
   assert.deepEqual(speechCues(blocks), ["casey", "casey", "casey", "ari", "ari", "ari", "ari"])
   assert.deepEqual(
-    blocks.map((_, i) => cueIndexAt(blocks, plan.paired[i], i)),
+    blocks.map((_, i) => plan.cueAt(i)),
     [1, -1, -1, 5, -1, -1, -1],
   )
   assert.deepEqual(
@@ -168,4 +169,93 @@ test("ordinary cues lead their own directions and recasting stops at another spe
   assert.equal(dualLayout(changed).cueAt(1), 3)
   assert.equal(readingBlocks(changed)[1].cue, "ari")
   assert.equal(direction.speaker, "casey")
+})
+
+test("manuscript cues match the reader across directions, breaks and voice changes", () => {
+  const voice = (id) => ({ ...say(id, "a"), cueExtension: "(V.O.)" })
+  const rows = [
+    aside("lead"),
+    voice("one"),
+    aside("pause"),
+    voice("two"),
+    voice("three"),
+    { ...voice("four"), pageBreakBefore: true },
+    aside("softly"),
+    say("five", "a"),
+    say("six", "b"),
+    action,
+    say("seven", "a"),
+  ]
+  const layout = dualLayout(rows)
+  assert.deepEqual(
+    rows.map((_, i) => layout.cueAt(i)),
+    [1, -1, -1, -1, -1, 5, 7, -1, 8, -1, 10],
+  )
+  assert.deepEqual(
+    rows.map((_, i) => rows[layout.cueAt(i)]?.speaker),
+    readingBlocks(rows).map((row) => row.cue),
+  )
+  const speech = layout.speeches[2]
+  assert.deepEqual(speech, { start: 0, end: 5, first: 1, count: 3 })
+  assert.equal(layout.speeches[4], speech)
+  assert.notEqual(layout.speeches[5], speech)
+  assert.equal(layout.speeches[9], undefined)
+  const edited = placeVoice(rows, speech, "(O.S.)")
+  assert.deepEqual(
+    edited.slice(0, 6).map((row) => row.cueExtension),
+    [undefined, "(O.S.)", undefined, "(O.S.)", "(O.S.)", "(V.O.)"],
+  )
+  assert.equal(edited[2], rows[2])
+  assert.equal(placeVoice(rows, speech, "(V.O.)"), rows)
+})
+
+test("speech editing retains the IDs of explicit directions and keeps implicit ones unassigned", () => {
+  const lead = { ...aside("lead"), speaker: "a" }
+  const tail = { ...aside("tail"), speaker: "a" }
+  const rows = [lead, say("one", "a"), aside("pause"), say("two", "a"), tail, action, say("three", "a")]
+  const speech = dualLayout(rows).speeches[3]
+  const edited = recastSpeech(rows, speech, "b")
+  assert.equal(recastSpeech(rows, speech, "a"), rows)
+  assert.deepEqual(
+    edited.map((b) => b.id),
+    rows.map((b) => b.id),
+  )
+  assert.deepEqual(
+    edited.map((b) => b.speaker),
+    ["b", "b", "", "b", "b", "", "a"],
+  )
+  assert.equal(edited[2], rows[2])
+  assert.equal(edited[6], rows[6])
+  assert.equal(lead.speaker, "a")
+  const blank = [aside("a"), say("1", ""), say("2", ""), aside("b"), say("3", "")]
+  const plan = dualLayout(blank)
+  assert.deepEqual(
+    blank.map((_, i) => plan.cueAt(i)),
+    [1, -1, 2, 4, -1],
+  )
+})
+
+test("an edit on the second dual speech never changes the first column or its anchor", () => {
+  const layout = dualLayout(blocks)
+  const speech = layout.speeches[6]
+  const edited = recastSpeech(blocks, speech, "jules")
+  assert.deepEqual(edited.slice(0, 3), blocks.slice(0, 3))
+  assert.deepEqual(
+    edited.slice(5).map((b) => b.speaker),
+    ["jules", "jules"],
+  )
+  assert.equal(edited[5].dualWith, "one")
+  assert.deepEqual(dualLayout(edited).pairs, layout.pairs)
+  const paused = recastSpeech(blocks, speech, "casey")
+  assert.equal(dualLayout(paused).paused(5), true)
+})
+
+test("one speech can span many mounted windows without requiring all rows in the DOM", () => {
+  const rows = Array.from({ length: 10000 }, (_, i) => say(String(i), "sam"))
+  const layout = dualLayout(rows)
+  assert.equal(layout.speeches[9999], layout.speeches[0])
+  assert.equal(layout.speeches[9999].count, 10000)
+  assert.equal(layout.cueAt(0), 0)
+  assert.equal(layout.cueAt(9999), -1)
+  assert.equal(rowBounds(rows.length, layout.paired, 50).length, 201)
 })

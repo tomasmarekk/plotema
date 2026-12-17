@@ -25124,6 +25124,39 @@
       "ja": "この列全体に適用",
       "ko": "이 열 전체에 적용"
     },
+    "spkWhole": {
+      "en": "Whole speech",
+      "cs": "Celá promluva",
+      "de": "Ganze Rede",
+      "es": "Parlamento completo",
+      "fr": "Toute la réplique",
+      "pt-BR": "Fala completa",
+      "zh-CN": "整段台词",
+      "ja": "セリフ全体",
+      "ko": "전체 대사"
+    },
+    "spkSelectSpeech": {
+      "en": "Select whole speech",
+      "cs": "Vybrat celou promluvu",
+      "de": "Ganze Rede auswählen",
+      "es": "Seleccionar parlamento completo",
+      "fr": "Sélectionner toute la réplique",
+      "pt-BR": "Selecionar fala completa",
+      "zh-CN": "选中整段台词",
+      "ja": "セリフ全体を選択",
+      "ko": "전체 대사 선택"
+    },
+    "spkScopeSummary": {
+      "en": "Lines {from}–{to} · Final lines or translations {review} · Recorded {pickup}",
+      "cs": "Řádky {from}–{to} · Finální znění nebo překlad {review} · Nahráno {pickup}",
+      "de": "Zeilen {from}–{to} · Finale Fassung oder Übersetzung {review} · Aufgenommen {pickup}",
+      "es": "Líneas {from}–{to} · Texto o traducción final {review} · Grabadas {pickup}",
+      "fr": "Lignes {from}–{to} · Texte ou traduction validés {review} · Enregistrées {pickup}",
+      "pt-BR": "Linhas {from}–{to} · Texto ou tradução final {review} · Gravadas {pickup}",
+      "zh-CN": "第 {from}–{to} 行 · 台词或翻译已定稿 {review} · 已录制 {pickup}",
+      "ja": "{from}–{to} 行目 · セリフまたは翻訳の確定済み行 {review} · 収録済み {pickup}",
+      "ko": "{from}–{to}행 · 대사 또는 번역 확정 {review} · 녹음 완료 {pickup}"
+    },
     "spkQuick": {
       "en": "Change speaker",
       "cs": "Změnit mluvící postavu",

@@ -149,12 +149,14 @@ export const ScriptSheet = memo(function ScriptSheet({
         {layout ? (
           <ScriptRows blocks={blocks} layout={layout} active="">
             {(b, i) => {
+              const range = layout.speeches[i]
               const cue = layout.cueAt(i)
               const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
               return (
                 <div
                   key={b.id}
                   className={"paragraph " + b.kind}
+                  data-continuation={(range && range.start !== i) || undefined}
                   data-collection-hit={relevantLine(b, filter) || undefined}
                 >
                   {b.pageBreakBefore && <div className="script-break">{t("spManual")}</div>}

@@ -136,8 +136,8 @@ export function usePassage({
     mark(false)
     set(list[r.cursor].id)
   }
-  function begin(i: number) {
-    if (blocks[i]) choose(cueRange(blocks, i))
+  function begin(i: number, last?: number) {
+    if (blocks[i]) choose(last === undefined ? cueRange(blocks, i) : selectRange(blocks, i, last))
   }
   function finish(restore = true) {
     select(undefined)

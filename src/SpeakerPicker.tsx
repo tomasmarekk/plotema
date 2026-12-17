@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Header, Input, Label, ListBox, Menu, Popover, Select, TextField } from "@heroui/react"
+import { Button, Header, Input, Label, ListBox, Menu, Popover, Select, TextField } from "@heroui/react"
 import { ArrowUpRight, Check, ChevronDown, Plus, Search } from "lucide-react"
 import type { Character, Scene } from "./model"
+import type { SpeechRange } from "./dualDialogue"
 import { useT } from "./i18n"
 import { matchSpeakers, speakerRoster, type SpeakerGroup } from "./speakerModel"
 import "./speaker-picker.css"
@@ -15,10 +16,11 @@ type Props = {
   choose: (speaker: string) => void
   create: (initialName: string) => void
 } & (
-  | { pending: true; paired?: never; extend?: never; profile?: never }
+  | { pending: true; paired?: never; extend?: never; profile?: never; scope?: never }
   | {
       pending?: false
       paired: boolean
+      scope?: { speech: SpeechRange; whole: boolean; set: (whole: boolean) => void }
       extend: (value?: string) => void
       profile: (person: Character) => void
     }
@@ -35,6 +37,7 @@ export function SpeakerPicker({
   cancel,
   choose,
   paired,
+  scope,
   extend,
   create,
   profile,
@@ -47,6 +50,23 @@ export function SpeakerPicker({
   const [query, search] = useState("")
   const [limit, more] = useState(pageSize)
   const [cursor, move] = useState(0)
+  const affected = useMemo(() => {
+    if (!scope?.whole) return
+    const { start, end } = scope.speech
+    let pickups = 0,
+      approvals = 0
+    for (let i = start; i < end; i++) {
+      const b = scene.blocks[i]
+      if (b.kind !== "dialogue") continue
+      if (b.meta?.voice === "recorded") pickups++
+      if (
+        (b.meta?.status ?? scene.status) === "final" ||
+        Object.values(b.meta?.translations ?? {}).some((v) => v.status === "final")
+      )
+        approvals++
+    }
+    return { pickups, approvals }
+  }, [scene, scope?.speech, scope?.whole])
   const current = pending ? undefined : cast.get(scene.blocks[index].speaker)
   const extension = scene.blocks[index].cueExtension
   const placements = new Map([
@@ -163,6 +183,35 @@ export function SpeakerPicker({
             }
           }}
         >
+          {scope && (
+            <div className="speaker-scope">
+              <div role="group" aria-label={t("spkQuick")}>
+                {[false, true].map((whole) => (
+                  <Button
+                    key={String(whole)}
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={scope.whole === whole}
+                    onPress={() => {
+                      scope.set(whole)
+                      input.current?.focus({ preventScroll: true })
+                    }}
+                  >
+                    {whole ? t("spkWhole") + " · " + scope.speech.count : t("line") + " " + (index + 1)}
+                  </Button>
+                ))}
+              </div>
+              {affected && (
+                <small role="status">
+                  {t("spkScopeSummary")
+                    .replace("{from}", String(scope.speech.start + 1))
+                    .replace("{to}", String(scope.speech.end))
+                    .replace("{review}", String(affected.approvals))
+                    .replace("{pickup}", String(affected.pickups))}
+                </small>
+              )}
+            </div>
+          )}
           <TextField
             autoFocus
             fullWidth

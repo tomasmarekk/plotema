@@ -255,3 +255,140 @@ test("a speaker appears above an imported direction and the picker still targets
   await line(page, 3).press("Control+z")
   await expect(cue).toHaveText("Milena (ON RADIO)")
 })
+
+function longSpeech() {
+  const p = dialogue()
+  const [first, second] = p.scenes[0].blocks
+  p.scenes[0].blocks = [
+    first,
+    makeBlock("parenthetical", "(through static)", "engineer"),
+    { ...second, cueExtension: "(ON RADIO)" },
+    makeBlock("parenthetical", "a pause"),
+    {
+      ...makeBlock("dialogue", "Follow the wire.", "engineer"),
+      cueExtension: "(ON RADIO)",
+      meta: { status: "final" },
+    },
+    { ...makeBlock("dialogue", "Stop.", "engineer"), cueExtension: "(V.O.)" },
+  ]
+  return p
+}
+
+const whole = (page: Page) => button(picker(page), "Whole speech · 2")
+
+test("a whole speech changes actor, linked directions and approvals together and undoes once", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = longSpeech()
+  const original = project.scenes[0].blocks
+  const saved = async () => (await request(page, "get", { id: project.id })).scenes[0].blocks
+  await enter(page, project)
+  await expect(page.locator(".manuscript button.speaker")).toHaveCount(3)
+  const reply = line(page, 5)
+  await reply.press("F2")
+  await expect(filter(page)).toBeFocused()
+  await expect(whole(page)).toHaveAttribute("aria-pressed", "false")
+  await whole(page).click()
+  await expect(filter(page)).toBeFocused()
+  await expect(page.locator("[data-speech-target]")).toHaveCount(4)
+  await expect(picker(page).locator(".speaker-scope").getByRole("status")).toHaveText(
+    "Lines 2–5 · Final lines or translations 2 · Recorded 1",
+  )
+  await filter(page).pressSequentially("Jordan")
+  await filter(page).press("Enter")
+  await expect(reply).toBeFocused()
+  await expect(button(page, "Choose speaker 3")).toHaveText("Jordan (ON RADIO)")
+  await expect(page.locator("[data-speech-target]")).toHaveCount(0)
+  await reply.press("Control+s")
+  await expect
+    .poll(saved)
+    .toMatchObject([
+      original[0],
+      { ...original[1], speaker: "conductor" },
+      {
+        ...original[2],
+        speaker: "conductor",
+        meta: {
+          status: "review",
+          voice: "pickup",
+          translations: { fr: { text: "Pas encore.", status: "review" } },
+        },
+      },
+      original[3],
+      { ...original[4], speaker: "conductor", meta: { status: "review" } },
+      original[5],
+    ])
+  await page.keyboard.press("Control+z")
+  await expect(button(page, "Choose speaker 3")).toHaveText("Milena (ON RADIO)")
+  await page.keyboard.press("Control+s")
+  await expect.poll(saved).toEqual(original)
+})
+
+test("a speech can be assigned to a new character or selected with its directions as a passage", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = longSpeech()
+  await enter(page, project)
+  await button(page, "Choose speaker 5").click()
+  await whole(page).click()
+  await filter(page).fill("Kim")
+  await picker(page).getByRole("menuitem", { name: "New character", exact: true }).click()
+  const create = page.getByRole("dialog", { name: "New character" })
+  await expect(create.getByLabel("Name", { exact: true })).toHaveValue("Kim")
+  await button(create, "Save").click()
+  await expect(button(page, "Choose speaker 3")).toHaveText("Kim (ON RADIO)")
+  await expect(button(page, "Choose speaker 5")).toHaveText("Kim (ON RADIO)")
+  await expect(button(page, "Choose speaker 6")).toHaveText("Milena (V.O.)")
+  await expect(line(page, 5)).toBeFocused()
+  await page.keyboard.press("Control+z")
+  await expect(button(page, "Choose speaker 3")).toHaveText("Milena (ON RADIO)")
+  await page.keyboard.press("Control+s")
+  await expect
+    .poll(async () => (await request(page, "get", { id: project.id })).characters)
+    .toEqual(project.characters)
+  await page.locator(".manuscript .paragraph").nth(3).locator("button.grip").click()
+  await page.getByRole("menuitem", { name: "Select whole speech", exact: true }).click()
+  const selected = page.locator(".passage-row[data-included=true]")
+  await expect(selected).toHaveCount(4)
+  await expect(selected.first()).toContainText("through static")
+  await expect(selected.last()).toContainText("Follow the wire.")
+})
+
+test("speech delivery is scoped, reopens for one line and keeps rapid typing on the current line", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = longSpeech()
+  await enter(page, project)
+  await page.setViewportSize({ width: 390, height: 700 })
+  const reply = line(page, 5)
+  await reply.press("End")
+  await reply.press("F2")
+  await whole(page).click()
+  await picker(page).locator(".speaker-delivery .select__trigger").click()
+  await page.getByRole("option", { name: /Off screen/ }).click()
+  await expect(button(page, "Choose speaker 3")).toHaveText("Milena (O.S.)")
+  await expect(button(page, "Choose speaker 5")).toHaveText("Milena (O.S.)")
+  await expect(button(page, "Choose speaker 6")).toHaveText("Milena (V.O.)")
+  await reply.press("F2")
+  await expect(whole(page)).toHaveAttribute("aria-pressed", "false")
+  await page.setViewportSize({ width: 785, height: 385 })
+  await whole(page).click()
+  const bounds = await picker(page).boundingBox()
+  expect(bounds!.y).toBeGreaterThanOrEqual(0)
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(385)
+  await expect(picker(page).locator(".speaker-scroll")).toBeInViewport({ ratio: 0.95 })
+  await button(picker(page), "Line 5").click()
+  await filter(page).fill("Paul")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type(" Go.")
+  await expect(reply).toHaveValue("Follow the wire. Go.")
+  await expect(button(page, "Choose speaker 5")).toHaveText("Paul (O.S.)")
+  await expect(button(page, "Choose speaker 3")).toHaveText("Milena (O.S.)")
+  await expect(page.locator(".manuscript button.speaker")).toHaveCount(4)
+})

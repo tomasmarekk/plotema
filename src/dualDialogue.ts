@@ -32,9 +32,69 @@ export function speechExtensions(blocks: readonly Block[], cues: (string | undef
 export type DualPair = { start: number; mid: number; end: number; left: number; right: number }
 type Speech = { start: number; last: number }
 
+// The visible cue belongs to the first spoken paragraph, even when a
+// direction comes first. Keep the whole range for edits and selection.
+// end is exclusive. An uncast line must always have its own speaker picker.
+export type SpeechRange = { start: number; end: number; first: number; count: number }
+
+function speechRanges(
+  blocks: readonly Block[],
+  cues: (string | undefined)[],
+  extensions: (string | undefined)[],
+) {
+  const ranges = new Array<SpeechRange | undefined>(blocks.length)
+  let i = 0
+  while (i < blocks.length) {
+    const start = i
+    const speaker = cues[i]
+    if (speaker === undefined) {
+      i++
+      continue
+    }
+    let first = -1,
+      count = 0
+    do {
+      if (blocks[i].kind === "dialogue") {
+        if (first < 0) first = i
+        count++
+      }
+      i++
+    } while (
+      i < blocks.length &&
+      !blocks[i].pageBreakBefore &&
+      cues[i] === speaker &&
+      extensions[i] === extensions[start] &&
+      (speaker || !count)
+    )
+    if (first >= 0) ranges.fill({ start, end: i, first, count }, start, i)
+  }
+  return ranges
+}
+
+export function recastSpeech(blocks: Block[], range: SpeechRange, speaker: string) {
+  const prior = blocks[range.first].speaker
+  if (prior === speaker) return blocks
+  const next = blocks.slice()
+  for (let i = range.start; i < range.end; i++) {
+    const b = blocks[i]
+    // An implicit direction follows whichever dialogue comes next.
+    if (b.kind === "dialogue" || b.speaker === prior) next[i] = { ...b, speaker }
+  }
+  return next
+}
+
+export function placeVoice(blocks: Block[], range: SpeechRange, cueExtension?: string) {
+  if (blocks[range.first].cueExtension === cueExtension) return blocks
+  const next = blocks.slice()
+  for (let i = range.start; i < range.end; i++)
+    if (blocks[i].kind === "dialogue") next[i] = { ...blocks[i], cueExtension }
+  return next
+}
+
 export function dualLayout(blocks: readonly Block[]) {
   const cues = speechCues(blocks)
   const extensions = speechExtensions(blocks, cues)
+  const speeches = speechRanges(blocks, cues, extensions)
   const paired = new Array<DualPair | undefined>(blocks.length)
   const available = new Array<DualPair | undefined>(blocks.length)
   const pairs: DualPair[] = []
@@ -88,32 +148,14 @@ export function dualLayout(blocks: readonly Block[]) {
   function paused(index: number) {
     return !!blocks[index]?.dualWith && paired[index]?.right !== index
   }
-  const cueAt = (index: number) => cueIndexAt(blocks, paired[index], index, cues)
-  return { paired, pairs, available, paused, cueAt }
+  const cueAt = (index: number) => {
+    const speech = speeches[index]
+    return speech?.start === index ? speech.first : -1
+  }
+  return { paired, pairs, available, paused, cueAt, speeches }
 }
 
 export type DualLayout = ReturnType<typeof dualLayout>
-
-// Place the speaker above any leading direction. Keep the actual dialogue
-// index for its picker, keyboard shortcuts and accessibility label.
-export function cueIndexAt(
-  blocks: readonly Block[],
-  pair: DualPair | undefined,
-  index: number,
-  cues = speechCues(blocks),
-) {
-  if (!pair) {
-    const actor = cues[index]
-    if (actor === undefined) return -1
-    if (blocks[index - 1]?.kind === "parenthetical" && cues[index - 1] === actor) return -1
-    while (blocks[index]?.kind === "parenthetical" && cues[index] === actor) index++
-    return blocks[index]?.kind === "dialogue" && cues[index] === actor ? index : -1
-  }
-  if (index === pair.mid) return pair.right
-  if (index !== pair.start) return -1
-  while (index < pair.left && blocks[index].kind !== "dialogue") index++
-  return index
-}
 
 // Imported directions can have an explicit speaker. When the writer
 // reassigns the following words, keep those directions with their cue.

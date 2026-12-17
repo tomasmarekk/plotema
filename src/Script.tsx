@@ -11,7 +11,7 @@ import { SceneSplit } from "./SplitDialog"
 import { useScriptEmphasis, EmphasisTools } from "./ScriptEmphasis"
 import { clip } from "./emphasis"
 import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
-import { pairChange, recastLine, withExtension } from "./dualDialogue"
+import { pairChange, recastLine, recastSpeech, placeVoice, withExtension } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
 import { useContext, useLayoutEffect, useRef } from "react"
@@ -22,7 +22,7 @@ import { ScriptFlow, FlowBar, FlowMenu } from "./ScriptFlow"
 import { readingOrder, relevantLine, type ReadingControls } from "./collectionModel"
 import { flowScope, type ScriptView } from "./scriptFlowModel"
 import { useTypewriter } from "./useTypewriter"
-import type { Preferences } from "./dialogs"
+import { CharacterDialog, type Preferences } from "./dialogs"
 import { NextSpeaker, type PendingCue } from "./NextSpeaker"
 import { nextParagraph, paragraphKinds, type ParagraphEdit, type WritingKeys } from "./writingKeys"
 import { KeyHints } from "./WritingKeySettings"
@@ -57,6 +57,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   ChevronDown,
+  CornerDownRight,
   Ellipsis,
   Focus,
   FolderInput,
@@ -274,13 +275,16 @@ export function Script({
   const [picker, showPicker] = useState<{
     sceneId: string
     blockId: string
+    source: Block[]
+    whole?: boolean
+    newName?: string
     anchor: HTMLElement
     start: number
     end: number
     direction: HTMLTextAreaElement["selectionDirection"]
   }>()
   const cueIndex =
-    picker?.sceneId === scene.id
+    picker?.sceneId === scene.id && picker.source === blocks
       ? blocks.findIndex((b) => b.id === picker.blockId && b.kind === "dialogue")
       : -1
   const [nextCue, askSpeaker] = useState<PendingCue>()
@@ -288,7 +292,8 @@ export function Script({
   // undo or external edit must not let an old cue replace the new text.
   useLayoutEffect(() => {
     if (nextCue && (nextCue.source.id !== scene.id || nextCue.source.blocks !== blocks)) askSpeaker(undefined)
-  }, [scene.id, blocks, nextCue])
+    if (picker && cueIndex < 0) showPicker(undefined)
+  }, [scene.id, blocks, nextCue, picker, cueIndex])
   const [cut, split] = useState("")
   const path = useScenePath(project, scene)
   const sceneNumber = t("scene") + " " + sceneLabel(scene, index)
@@ -298,16 +303,29 @@ export function Script({
   const focus = (id: string, offset?: number) => requestAnimationFrame(() => focusLine(id, offset))
   // A fast typist can send the next character before the next animation
   // frame. Move to inserted lines in the commit that mounts their textarea.
-  const pendingCaret = useRef<{ id: string; offset: number } | null>(null)
+  const pendingCaret = useRef<{
+    id: string
+    offset: number
+    selection?: Pick<NonNullable<typeof picker>, "end" | "direction">
+  } | null>(null)
   useLayoutEffect(() => {
     const target = pendingCaret.current
     pendingCaret.current = null
     // The speaker popover may still keep the editor inert until React
     // finishes unmounting it. Focus after cleanup but before another key.
-    if (target) queueMicrotask(() => focusLine(target.id, target.offset))
-  }, [active, blocks, nextCue])
+    if (!target) return
+    queueMicrotask(() => {
+      if (!target.selection) return focusLine(target.id, target.offset)
+      const input = document.getElementById("b-" + target.id)
+      if (!(input instanceof HTMLTextAreaElement) || document.querySelector('[aria-modal="true"]')) return
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(target.offset, target.selection.end, target.selection.direction)
+    })
+  }, [active, blocks, nextCue, picker])
   const passage = usePassage({ scene, active, set, go, focus, flush, applyRange, passageFocus, cuts })
   const dual = useDualDialogue(blocks, set, focus, patch)
+  const speech = dual.layout.speeches[cueIndex]
+  const whole = picker?.whole && speech && speech.count > 1 ? speech : undefined
   const formatting = useScriptEmphasis(current, patch, scene.id)
   const assist = useWritingAssist({
     project,
@@ -340,6 +358,7 @@ export function Script({
     showPicker({
       sceneId: scene.id,
       blockId: b.id,
+      source: blocks,
       anchor,
       start: input?.selectionStart ?? 0,
       end: input?.selectionEnd ?? 0,
@@ -350,13 +369,7 @@ export function Script({
     showPicker(undefined)
     if (!picker) return
     const { blockId, start, end, direction } = picker
-    requestAnimationFrame(() => {
-      // The selection may have mounted another window or split a dual row.
-      const input = document.getElementById("b-" + blockId)
-      if (!(input instanceof HTMLTextAreaElement) || document.querySelector('[aria-modal="true"]')) return
-      input.focus({ preventScroll: true })
-      input.setSelectionRange(start, end, direction)
-    })
+    pendingCaret.current = { id: blockId, offset: start, selection: { end, direction } }
   }
   function changeKind(b: Block, kind: Kind) {
     patch(b.id, {
@@ -652,8 +665,12 @@ export function Script({
         split={passage.range ? undefined : (pair) => dual.toggle(pair.right)}
       >
         {(b, i) => {
-          const cue = dual.layout.cueAt(i)
+          const range = dual.layout.speeches[i]
+          const header = dual.layout.cueAt(i)
+          const continuation = b.kind === "dialogue" && range && i !== range.first && !dual.layout.paired[i]
+          const cue = continuation ? i : header
           const speaker = cue >= 0 ? cast.get(blocks[cue].speaker) : undefined
+          const name = speaker && [speaker.name, blocks[cue].cueExtension].filter(Boolean).join(" ")
           const pairing = pairChange(dual.layout, i)
           if (passage.range)
             return (
@@ -662,8 +679,8 @@ export function Script({
                 p={passage}
                 b={b}
                 i={i}
-                cue={cue >= 0}
-                name={speaker && [speaker.name, blocks[cue].cueExtension].filter(Boolean).join(" ")}
+                cue={header >= 0}
+                name={name}
                 color={speaker?.color}
               />
             )
@@ -671,6 +688,8 @@ export function Script({
             <div
               key={b.id}
               data-alt-id={b.id}
+              data-continuation={(range && range.start !== i) || undefined}
+              data-speech-target={(whole && range === whole) || undefined}
               data-collection-hit={
                 (reading?.ids.has(scene.id) && relevantLine(b, reading.settings)) || undefined
               }
@@ -712,6 +731,9 @@ export function Script({
                   { id: "wctLine", label: t("wctLine"), icon: <Waypoints /> },
                   ...(b.kind === "dialogue" ? [{ id: "rsLink", label: t("rsLink"), icon: <Radio /> }] : []),
                   { id: "passage", label: t("pgSelect"), icon: <TextSelect /> },
+                  ...(range && range.end - range.start > 1
+                    ? [{ id: "speech", label: t("spkSelectSpeech"), icon: <MessageSquare /> }]
+                    : []),
                   { id: "pasteScript", label: t("pasteScript"), icon: <ClipboardPaste /> },
                   ...(alternates?.items ?? []),
                   { id: "history", label: t("revLine"), icon: <History /> },
@@ -743,6 +765,7 @@ export function Script({
                   else if (id === "delete") remove(i)
                   else if (id === "dual") dual.toggle(i)
                   else if (id === "passage") passage.begin(i)
+                  else if (id === "speech" && range) passage.begin(range.start, range.end - 1)
                   else if (
                     id === "bdTagLine" ||
                     id === "knLine" ||
@@ -775,7 +798,8 @@ export function Script({
                   size="sm"
                   variant="ghost"
                   aria-label={t("speaker") + " " + (cue + 1)}
-                  className="speaker"
+                  className={continuation ? "speech-more" : "speaker"}
+                  aria-description={name}
                   aria-haspopup="dialog"
                   aria-expanded={cueIndex === cue}
                   onPress={(e) => {
@@ -795,7 +819,7 @@ export function Script({
                       <span className="voice-extension"> {blocks[cue].cueExtension}</span>
                     )}
                   </span>
-                  <ChevronDown size={13} />
+                  {continuation ? <CornerDownRight size={14} /> : <ChevronDown size={13} />}
                 </Button>
               )}
               <WritingArea
@@ -858,7 +882,23 @@ export function Script({
             }}
           />
         )}
-        {picker && cueIndex >= 0 && (
+        {picker && cueIndex >= 0 && picker.newName !== undefined && whole && (
+          <CharacterDialog
+            project={project}
+            initialName={picker.newName}
+            close={restoreCue}
+            save={(person) => {
+              const lines = recastSpeech(blocks, whole, person.id)
+              change({
+                ...project,
+                characters: [...project.characters, person],
+                scenes: project.scenes.map((s) => (s === scene ? { ...s, blocks: lines } : s)),
+              })
+              restoreCue()
+            }}
+          />
+        )}
+        {picker && cueIndex >= 0 && picker.newName === undefined && (
           <SpeakerPicker
             key={picker.blockId}
             scene={scene}
@@ -867,21 +907,39 @@ export function Script({
             anchor={picker.anchor}
             cancel={restoreCue}
             paired={!!dual.layout.paired[cueIndex]}
+            scope={
+              speech && speech.count > 1
+                ? {
+                    speech,
+                    whole: !!whole,
+                    set: (whole) => showPicker({ ...picker, whole }),
+                  }
+                : undefined
+            }
             extend={(value) => {
               if (value !== blocks[cueIndex].cueExtension) {
                 dual.remember(picker.blockId)
-                update({ blocks: withExtension(blocks, dual.layout.paired[cueIndex], cueIndex, value) })
+                update({
+                  blocks: whole
+                    ? placeVoice(blocks, whole, value)
+                    : withExtension(blocks, dual.layout.paired[cueIndex], cueIndex, value),
+                })
               }
               restoreCue()
             }}
             choose={(speaker) => {
               if (speaker !== blocks[cueIndex].speaker) {
                 dual.remember(picker.blockId)
-                update({ blocks: recastLine(blocks, picker.blockId, speaker) })
+                update({
+                  blocks: whole
+                    ? recastSpeech(blocks, whole, speaker)
+                    : recastLine(blocks, picker.blockId, speaker),
+                })
               }
               restoreCue()
             }}
             create={(name) => {
+              if (whole) return showPicker({ ...picker, newName: name })
               showPicker(undefined)
               character(undefined, picker.blockId, false, name)
             }}

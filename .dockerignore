@@ -564,6 +564,7 @@
 !src/StoryTestDesk.tsx
 !src/Storyboard.tsx
 !src/StoryboardReport.tsx
+!src/StorylineCompare.tsx
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
 !src/Suggestion.tsx
@@ -853,6 +854,8 @@
 !src/storyTests.ts
 !src/storyboard.css
 !src/storylineBoard.ts
+!src/storylineCompare.css
+!src/storylineComparison.ts
 !src/storylines.css
 !src/style.css
 !src/suggestionBatch.css
@@ -1109,6 +1112,8 @@
 !tests/storyTests.test.mjs
 !tests/storyboard.spec.ts
 !tests/storyboardAssets.spec.ts
+!tests/storylineCompare.spec.ts
+!tests/storylineCompare.test.mjs
 !tests/storylines.test.mjs
 !tests/structure.spec.ts
 !tests/suggestionSync.spec.ts

@@ -37,6 +37,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns3,
+  GitCompareArrows,
   Ellipsis,
   FilePlus2,
   Filter,
@@ -84,6 +85,7 @@ import {
 } from "./storylineBoard"
 import "./storylines.css"
 
+const StorylineCompare = lazy(() => import("./StorylineCompare"))
 const StoryPacing = lazy(() => import("./StoryPacing"))
 
 type Props = {
@@ -403,13 +405,13 @@ function AssignForm({
   return (
     <Popup title={t("arcAssign")} close={close} submit={() => save(ids)}>
       <strong>{scene.title}</strong>
+      <small>{t("scxKeepBeat")}</small>
       {tracks.map(({ story, appearances }) => {
         const fromBeat = !!appearances.get(scene.id)?.beats.length
         return (
           <Checkbox
             key={story.id}
-            isSelected={fromBeat || ids.has(story.id)}
-            isDisabled={fromBeat}
+            isSelected={ids.has(story.id)}
             onChange={(checked) => {
               const next = new Set(ids)
               if (checked) next.add(story.id)
@@ -682,7 +684,7 @@ export function Storylines({
   })
   const [query, search] = useState("")
   const [only, limit] = useState(false)
-  const [view, switchView] = useState<"board" | "order" | "continuity" | "pacing">("board")
+  const [view, switchView] = useState<"board" | "order" | "continuity" | "pacing" | "compare">("board")
   const [inspect, setInspect] = useState<string>()
   const order = view === "order"
   const continuity = view === "continuity"
@@ -738,11 +740,13 @@ export function Storylines({
       limit(false)
       if (!active) inOrder(false)
     }
-    if (active?.story.id !== story.id) choose(story.id)
+    if (view !== "compare" || !board.byId.has(story.id)) {
+      if (active?.story.id !== story.id) choose(story.id)
+    }
     show(undefined)
   }
   function editBeat(track: Track, value?: Beat, sceneId?: string) {
-    if (active?.story.id !== track.story.id) choose(track.story.id)
+    if (view !== "compare" && active?.story.id !== track.story.id) choose(track.story.id)
     show({ kind: "beat", story: track.story, value, sceneId })
   }
   function editTrack(track: Track, action: string) {
@@ -827,6 +831,19 @@ export function Storylines({
             </Button>
             <Tooltip.Content>{t("pcTitle")}</Tooltip.Content>
           </Tooltip>
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
+              variant={view === "compare" ? "tertiary" : "ghost"}
+              aria-pressed={view === "compare"}
+              onPress={() => switchView("compare")}
+              aria-label={t("compare")}
+            >
+              <GitCompareArrows />
+              <span className="arc-view-label">{t("compare")}</span>
+            </Button>
+            <Tooltip.Content>{t("compare")}</Tooltip.Content>
+          </Tooltip>
           <span className="spacer" />
           {view === "board" && (
             <>
@@ -894,6 +911,19 @@ export function Storylines({
             {t("arcNew")}
           </Button>
         </div>
+      ) : view === "compare" ? (
+        <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+          <StorylineCompare
+            project={project}
+            board={board}
+            active={active}
+            choose={choose}
+            change={change}
+            open={go}
+            assign={(scene) => show({ kind: "assign", scene })}
+            edit={editBeat}
+          />
+        </Suspense>
       ) : view === "pacing" ? (
         <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
           <StoryPacing

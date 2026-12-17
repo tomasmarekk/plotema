@@ -12,6 +12,8 @@ For continuous writing, `scriptCast` takes the same revision and location as `sc
 
 When a writer begins editing, clients may send `prepareScriptEdit` with the project `id` and observed `revision`. This optional hint returns `null` without changing the project. A successful response does not guarantee a completed check. Submit the save normally even if preparation is still running or failed.
 
+For comments on a paged script, add the zero-based scene `position` to the anchor sent to `reviewCreate` or a reattachment. Use the observed revision, scene ID, target kind and ID. Quotes use UTF-16 offsets within a paragraph. The store derives the original text, speaker and scene title from the scene. A save elsewhere can intervene if the scene and project metadata still match. A change within the scene requires refreshing the anchor. Paged comments support discussions and assignments. Replacement suggestions require a regular project. Use `reviewList` with `sceneId` to read one scene's threads, and reset `since` when switching scenes. Reviewer accounts can read the active paged script and create or reply to threads, with no changes to writing or resolution permissions.
+
 For paged scripts with at least 128 scenes, the store can copy up to 64 MiB of compressed scene records from the current transaction for background verification. Only one preparation may run per store. The worker has no database connection. The write transaction checks permissions, revision, manifest, local and external changes, and the scene directory before reusing its result. With no matching preparation or verified revision, the save performs the full check. These thresholds only affect preparation and leave the script size limits unchanged.
 
 Use `plotema-script` for local transfer. The tool runs on the database host and refuses managed workspaces. To start a managed production, import before enabling project permissions. The workspace must already contain every referenced media file. A full workspace backup also carries history, permissions and media.
@@ -88,7 +90,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `restoreText` | `id`, expected head `revision`, `lineId`, `fromRevision`, optional `locale` | New head with the selected wording and affected approvals updated |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
-| `reviewList` | `id`, optional last seen review version in `since` | `version`, current script `revision` and `threads` when needed |
+| `reviewList` | `id`, optional scene scope in `sceneId`, optional last seen review version in `since` | `version`, current script `revision` and `threads` when needed |
 | `reviewCreate` | Review identity, `anchor`, `body`, `priority`, optional `assignee` | `threadId` |
 | `reviewReply` | Review identity, `threadId`, `body` | `threadId` |
 | `reviewBatchPreview` | Project `id`, saved `revision`, `items` of `{threadId,version}` | `revision` and proposed `lines` in script order |

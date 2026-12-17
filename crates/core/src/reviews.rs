@@ -5,7 +5,7 @@ use crate::{
     Caller,
     Error::{Conflict, CorruptReview, Invalid, NotFound, ReviewConflict},
     Result, Store,
-    model::{Kind as BlockKind, Project},
+    model::{Kind as BlockKind, Project, Scene, valid_id},
     parse,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -50,7 +50,11 @@ pub(super) fn init(db: &Connection) -> Result<()> {
             PRIMARY KEY (project_id, version),
             UNIQUE (project_id, request_id),
             FOREIGN KEY (project_id, thread_id) REFERENCES review_threads(project_id, thread_id)
-         );",
+         );
+         CREATE INDEX IF NOT EXISTS review_by_scene
+           ON review_threads(project_id, json_extract(header, '$.anchor.sceneId'), updated DESC);
+         CREATE INDEX IF NOT EXISTS review_by_thread
+           ON review_events(project_id, thread_id, version);",
     )?;
     Ok(())
 }
@@ -59,6 +63,8 @@ pub(super) fn init(db: &Connection) -> Result<()> {
 #[serde(deny_unknown_fields)]
 pub(super) struct List {
     id: String,
+    #[serde(rename = "sceneId")]
+    scene_id: Option<String>,
     since: Option<i64>,
 }
 
@@ -100,6 +106,8 @@ enum Kind {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AnchorInput {
     revision: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position: Option<usize>,
     scene_id: String,
     kind: Kind,
     target_id: String,
@@ -158,6 +166,10 @@ impl AnchorInput {
             .iter()
             .find(|s| s.id == self.scene_id)
             .ok_or(Invalid("Unknown review scene"))?;
+        self.at_scene(scene, project, suggestion)
+    }
+
+    fn at_scene(self, scene: &Scene, project: &Project, suggestion: bool) -> Result<Anchor> {
         let mut speaker = "";
         let mut speaker_id = None;
         let mut block_kind = None;
@@ -416,13 +428,26 @@ fn load_thread(
     Ok((thread, data.len() as i64))
 }
 
-fn list_threads(db: &Connection, id: &str) -> Result<Value> {
+fn list_threads(db: &Connection, id: &str, scene: Option<&str>) -> Result<Value> {
     // Two indexed scans, irrespective of how many replies each thread has.
     // The global event sequence breaks ties between same-millisecond changes.
-    let mut headers = db.prepare(
-        "SELECT thread_id, header FROM review_threads WHERE project_id = ?1 ORDER BY updated DESC",
-    )?;
-    let mut rows = headers.query([id])?;
+    let (headers, events) = if scene.is_some() {
+        (
+            "SELECT thread_id, header FROM review_threads WHERE project_id = ?1
+          AND json_extract(header, '$.anchor.sceneId') = ?2 ORDER BY updated DESC",
+            "SELECT thread_id, event FROM review_events WHERE project_id = ?1
+          AND thread_id IN (SELECT thread_id FROM review_threads WHERE project_id = ?1
+            AND json_extract(header, '$.anchor.sceneId') = ?2) ORDER BY thread_id, version",
+        )
+    } else {
+        (
+            "SELECT thread_id, header FROM review_threads WHERE project_id = ?1 ORDER BY updated DESC",
+            "SELECT thread_id, event FROM review_events WHERE project_id = ?1 ORDER BY version",
+        )
+    };
+    let args = || rusqlite::params_from_iter(std::iter::once(id).chain(scene));
+    let mut headers = db.prepare(headers)?;
+    let mut rows = headers.query(args())?;
     let mut threads: Vec<Value> = Vec::new();
     let mut positions = HashMap::new();
     while let Some(row) = rows.next()? {
@@ -436,10 +461,8 @@ fn list_threads(db: &Connection, id: &str) -> Result<Value> {
         positions.insert(row.get::<_, i64>(0)?, threads.len());
         threads.push(header);
     }
-    let mut events = db.prepare(
-        "SELECT thread_id, event FROM review_events WHERE project_id = ?1 ORDER BY version",
-    )?;
-    let mut rows = events.query([id])?;
+    let mut events = db.prepare(events)?;
+    let mut rows = events.query(args())?;
     while let Some(row) = rows.next()? {
         let index = *positions.get(&row.get::<_, i64>(0)?).ok_or(CorruptReview)?;
         let event = serde_json::from_str(row.get_ref(1)?.as_str().map_err(|_| CorruptReview)?)
@@ -457,10 +480,13 @@ impl Store {
         if request.since.is_some_and(|v| v < 0) {
             return Err(Invalid("Invalid review cursor"));
         }
+        if let Some(id) = &request.scene_id {
+            valid_id(id)?;
+        }
         let state = state(&self.0, &request.id)?;
         let mut response = json!({"revision": state.revision, "version": state.version});
         if request.since != Some(state.version) {
-            response["threads"] = list_threads(&self.0, &request.id)?;
+            response["threads"] = list_threads(&self.0, &request.id, request.scene_id.as_deref())?;
         }
         Ok(response)
     }
@@ -559,7 +585,21 @@ impl Store {
         // Check receipts before validating an anchor. A successful retry
         // must still work when the script has advanced in the meantime.
         let resolve = |anchor: AnchorInput, suggestion| {
-            anchor.resolve(&self.snapshot(&id, None, true)?, suggestion)
+            if let Some(position) = anchor.position {
+                if suggestion {
+                    return Err(Invalid("Paged comments cannot replace script text"));
+                }
+                let scene_id = anchor.scene_id.clone();
+                self.review_scene(
+                    &id,
+                    anchor.revision,
+                    position,
+                    &scene_id,
+                    |scene, project| anchor.at_scene(scene, project, false),
+                )
+            } else {
+                anchor.resolve(&self.snapshot(&id, None, true)?, suggestion)
+            }
         };
         let (mut thread, old_bytes) = match &change {
             Change::Create {
@@ -730,6 +770,7 @@ impl Store {
             }
             let anchor = AnchorInput {
                 revision: project.revision,
+                position: None,
                 kind: Kind::Block,
                 target_id: row.block_id.clone(),
                 scene_id: row.scene_id.clone(),

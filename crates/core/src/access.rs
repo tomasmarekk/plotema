@@ -433,6 +433,13 @@ impl Store {
                 }
                 "list" if payload == json!({}) || payload == json!({"archived":false}) => {}
                 "reviewList" | "reviewCreate" | "reviewReply" => {}
+                "scriptPage" | "scriptScene" => {
+                    let tx = self.begin(action)?;
+                    self.require_unmanaged()?;
+                    let page = self.read_paged_review(action, payload)?;
+                    tx.commit()?;
+                    return Ok(page);
+                }
                 _ => return Err(Forbidden),
             }
         }
@@ -464,7 +471,14 @@ impl Store {
         if actor.role == Role::Reviewer
             && !matches!(
                 action,
-                "list" | "openProject" | "get" | "reviewList" | "reviewCreate" | "reviewReply"
+                "list"
+                    | "openProject"
+                    | "get"
+                    | "reviewList"
+                    | "reviewCreate"
+                    | "reviewReply"
+                    | "scriptPage"
+                    | "scriptScene"
             )
         {
             return Err(Forbidden);
@@ -719,6 +733,9 @@ impl Store {
             {
                 payload["author"] = json!(actor.display_name);
                 payload["authorId"] = json!(actor.username);
+            }
+            "scriptPage" | "scriptScene" if access == Access::Reviewer => {
+                return self.read_paged_review(action, payload);
             }
             "get" if access == Access::Reviewer => {
                 if payload.as_object().is_none_or(|fields| fields.len() != 1) {

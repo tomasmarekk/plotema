@@ -546,6 +546,25 @@ impl Store {
         Ok(read(scene, &project))
     }
 
+    // A paged note can follow saves elsewhere, but the entire referenced
+    // scene and the project metadata must still match the quoted revision.
+    pub(crate) fn review_scene<T>(
+        &self,
+        id: &str,
+        revision: i64,
+        position: usize,
+        scene_id: &str,
+        read: impl FnOnce(&Scene, &Project) -> Result<T>,
+    ) -> Result<T> {
+        let mut req = SceneRequest {
+            id: id.to_owned(),
+            revision,
+            position,
+            scene_id: scene_id.to_owned(),
+        };
+        self.select_scene(&mut req, true, read)?
+    }
+
     fn at_scene<T>(
         &self,
         mut req: SceneRequest,

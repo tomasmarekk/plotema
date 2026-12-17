@@ -743,3 +743,169 @@ fn locale_folding_checks_lowercase_and_mixed_case_tags_on_lines_and_choices() {
     store.import_paged(stream(&rows)).unwrap();
     assert_eq!(export(&store)[1], rows[1]);
 }
+
+fn comment() -> Value {
+    json!({"id":"harbor","author":"Guest","priority":"normal","body":"Can we shorten this?",
+        "requestId":uuid::Uuid::new_v4().to_string(),
+        "anchor":{"revision":1,"position":0,"sceneId":"pier","kind":"block","targetId":"one","start":0,"end":4}})
+}
+
+#[test]
+fn paged_comments_are_pinned_to_one_scene_and_survive_edits_and_retries() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let create = comment();
+    for (key, value) in [
+        ("position", json!(1)),
+        ("targetId", json!("two")),
+        ("end", json!(87)),
+        ("text", json!("forged")),
+    ] {
+        let mut bad = comment();
+        bad["anchor"][key] = value;
+        assert!(store.call("reviewCreate", bad).is_err());
+    }
+    let mut proposal = comment();
+    proposal["suggestion"] = json!("Run.");
+    assert!(store.call("reviewCreate", proposal).is_err());
+    // Advancing a different scene still permits commenting on an exact quote.
+    store
+        .call(
+            "saveParagraph",
+            json!({"id":"harbor","revision":1,"position":1,
+        "sceneId":"inn","lineId":"two","text":"A ship leaves."}),
+        )
+        .unwrap();
+    let id = store.call("reviewCreate", create.clone()).unwrap();
+    assert_eq!(id, json!({"threadId":1}));
+    let mut other = comment();
+    other["anchor"] =
+        json!({"revision":2,"position":1,"sceneId":"inn","kind":"scene","targetId":"inn"});
+    store.call("reviewCreate", other).unwrap();
+    let mut choice = comment();
+    choice["anchor"] =
+        json!({"revision":2,"position":0,"sceneId":"pier","kind":"choice","targetId":"c"});
+    store.call("reviewCreate", choice).unwrap();
+    let mut edit = edit();
+    edit["revision"] = json!(2);
+    store.call("saveParagraph", edit).unwrap();
+    assert_eq!(store.call("reviewCreate", create).unwrap(), id);
+    assert!(matches!(
+        store.call("reviewCreate", comment()),
+        Err(Error::Conflict)
+    ));
+    let filter = json!({"id":"harbor","sceneId":"pier"});
+    let result = store.call("reviewList", filter.clone()).unwrap();
+    assert_eq!(result["revision"], 3);
+    assert_eq!(result["version"], 3);
+    let items = result["threads"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["anchor"]["text"], "Enter");
+    assert_eq!(items[1]["anchor"]["speaker"], "Ren");
+    assert_eq!(items[1]["anchor"]["text"], "Wait here.");
+    assert_eq!(items[1]["anchor"]["revision"], 1);
+    assert_eq!(items[1]["events"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        store
+            .call(
+                "reviewList",
+                json!({"id":"harbor","sceneId":"pier","since":3})
+            )
+            .unwrap(),
+        json!({"revision":3,"version":3})
+    );
+    let reattach = json!({"id":"harbor","threadId":1,"version":1,"action":"reattach","author":"Writer",
+        "requestId":uuid::Uuid::new_v4().to_string(),"anchor":{"revision":3,"position":1,"sceneId":"inn","kind":"block","targetId":"two"}});
+    store.call("reviewUpdate", reattach).unwrap();
+    assert_eq!(
+        store.call("reviewList", filter).unwrap()["threads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let moved = store
+        .call("reviewList", json!({"id":"harbor","sceneId":"inn"}))
+        .unwrap();
+    assert_eq!(
+        moved["threads"][0]["events"][1]["previousAnchor"]["text"],
+        "Wait here."
+    );
+    assert_eq!(moved["threads"][0]["anchor"]["text"], "A ship leaves.");
+}
+
+#[test]
+fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Reader", Role::Reviewer),
+        ("Writer", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let location = json!({"id":"harbor","revision":1,"position":0,"sceneId":"pier"});
+    let page = json!({"id":"harbor"});
+    let current = store
+        .workspace_call(Some(&accounts[1]), "scriptScene", location.clone())
+        .unwrap();
+    assert_eq!(current["scene"]["id"], "pier");
+    assert!(matches!(
+        store.workspace_call(Some(&accounts[1]), "saveParagraph", edit()),
+        Err(Error::Forbidden)
+    ));
+    store.enable_project_access().unwrap();
+    let mut run =
+        |i, action: &str, payload| store.managed_call(&accounts[i], &accounts, action, payload);
+    assert!(matches!(
+        run(1, "scriptPage", page.clone()),
+        Err(Error::Forbidden)
+    ));
+    let mut acl = run(0, "projectAccess", page.clone()).unwrap();
+    let share = |version: Value, members: Value| json!({"id":"harbor","owner":"Admin","version":version,"members":members});
+    run(0,"updateProjectAccess",share(acl["version"].take(),json!([{"username":"Reader","access":"reviewer"},{"username":"Writer","access":"reviewer"}]))).unwrap();
+    for i in [1, 2] {
+        assert_eq!(
+            run(i, "scriptPage", page.clone()).unwrap()["rows"][0]["id"],
+            "pier"
+        );
+        assert_eq!(run(i, "scriptScene", location.clone()).unwrap(), current);
+        for (action, data) in [
+            ("saveScriptScene", draft()),
+            ("saveParagraph", edit()),
+            ("scriptCast", location.clone()),
+            ("reviewUpdate", page.clone()),
+            ("prepareScriptEdit", page.clone()),
+        ] {
+            assert!(
+                matches!(run(i, action, data), Err(Error::Forbidden)),
+                "{action}"
+            );
+        }
+    }
+    run(1, "reviewCreate", comment()).unwrap();
+    let review = run(2, "reviewList", page.clone()).unwrap();
+    assert_eq!(review["threads"][0]["events"][0]["authorId"], "Reader");
+    run(0, "saveParagraph", edit()).unwrap();
+    assert!(matches!(
+        run(1, "scriptScene", location.clone()),
+        Err(Error::Conflict)
+    ));
+    let acl = run(0, "projectAccess", page.clone()).unwrap();
+    run(
+        0,
+        "updateProjectAccess",
+        share(acl["version"].clone(), json!([])),
+    )
+    .unwrap();
+    for action in ["scriptPage", "reviewList", "reviewCreate", "scriptScene"] {
+        assert!(matches!(
+            run(1, action, page.clone()),
+            Err(Error::Forbidden)
+        ));
+    }
+}

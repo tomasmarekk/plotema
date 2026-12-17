@@ -167,6 +167,40 @@ impl Store {
         Ok(json!(project))
     }
 
+    // Review accounts can read current paged scenes, never the writing
+    // commands, cast catalogue or historical scene retrieval. Preserve the
+    // same floor-plan exclusions as an ordinary review snapshot.
+    pub(super) fn read_paged_review(&self, action: &str, payload: Value) -> Result<Value> {
+        let id = payload["id"].as_str().ok_or(Error::Forbidden)?;
+        let prefix = self
+            .0
+            .query_row(
+                "SELECT substr(r.document,1,8) FROM projects p JOIN revisions r USING(id,revision)
+             WHERE p.id=?1 AND p.archived=0",
+                [id],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()?;
+        if !prefix.is_some_and(|blob| scenes::paged::is_paged(&blob)) {
+            return Err(Error::Forbidden);
+        }
+        match action {
+            "scriptPage" => self.script_page(payload),
+            "scriptScene" => {
+                let mut result = self.script_scene(payload)?;
+                let scene = result["scene"].as_object_mut().ok_or(Error::Corrupt)?;
+                if scene
+                    .remove("floorId")
+                    .is_some_and(|floor| floor.as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    scene.remove("pin");
+                }
+                Ok(result)
+            }
+            _ => Err(Error::Forbidden),
+        }
+    }
+
     pub(super) fn active_snapshot(&self, id: &str, reviewer: bool) -> Result<Project> {
         let mut project = self.snapshot(id, None, true)?;
         if reviewer {

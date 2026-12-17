@@ -26,3 +26,19 @@ export function workspaceChange(base: Snapshot, current: Snapshot, draft: Projec
   const { revision, updatedAt } = current.project
   return localEdit(trackChanges(current.project, { ...draft, revision, updatedAt }))
 }
+
+// A changed scene is a complete replacement, never a fragment. Limit this
+// shortcut to immutable edits of a known head with an unchanged scene order.
+// Compare the keys on both sides so a removed optional field forces a full save.
+export function sceneChanges(base: Project, draft: Project) {
+  if (base.revision < 1 || base.scenes.length !== draft.scenes.length) return
+  const keys = new Set([...Object.keys(base), ...Object.keys(draft)] as (keyof Project)[])
+  for (const key of keys) if (key !== "scenes" && base[key] !== draft[key]) return
+  const scenes: Project["scenes"] = []
+  for (let i = 0; i < draft.scenes.length; i++) {
+    const next = draft.scenes[i]
+    if (base.scenes[i].id !== next.id) return
+    if (base.scenes[i] !== next) scenes.push(next)
+  }
+  if (scenes.length) return { id: draft.id, revision: draft.revision, scenes }
+}

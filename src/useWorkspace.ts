@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { acknowledgeSave, localEdit, workspaceChange } from "./workspaceChange"
+import { acknowledgeSave, localEdit, sceneChanges, workspaceChange } from "./workspaceChange"
 import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
@@ -69,6 +69,7 @@ export function useWorkspace(
   const [state, setState] = useState<"saved" | "saving" | "unsaved">("saved")
   const [error, setError] = useState<unknown>(null)
   const current = useRef(view)
+  const persisted = useRef(initial)
   const pending = useRef<Promise<Project> | null>(null)
   const applying = useRef(false)
   const dirty = useRef(false)
@@ -85,7 +86,13 @@ export function useWorkspace(
       try {
         while (dirty.current) {
           const snapshot = current.current
-          const saved = await call<Project>("save", { project: snapshot.project })
+          const changes = sceneChanges(persisted.current, snapshot.project)
+          const saved = changes
+            ? await call<Pick<Project, "id" | "revision" | "updatedAt">>("saveScenes", changes)
+            : await call<Project>("save", { project: snapshot.project })
+          // Use the exact draft that was sent as the next baseline. Edits
+          // made during the request still need to go over the wire.
+          persisted.current = acknowledgeSave(snapshot, saved).project
           dirty.current = current.current !== snapshot
           current.current = acknowledgeSave(current.current, saved)
           render(current.current)
@@ -156,6 +163,7 @@ export function useWorkspace(
         future.current = []
         last.current.key = ""
         current.current = localEdit(saved)
+        persisted.current = saved
         dirty.current = false
         render(current.current)
         setError(null)
@@ -240,6 +248,7 @@ export function useWorkspace(
     future.current = []
     last.current.key = ""
     current.current = localEdit(next)
+    persisted.current = next
     render(current.current)
     setError(null)
     return next.revision
@@ -298,6 +307,7 @@ export function useWorkspace(
         future.current = []
         last.current.key = ""
         current.current = localEdit(saved)
+        persisted.current = saved
         render(current.current)
         setError(null)
         if (result) receive?.(result)

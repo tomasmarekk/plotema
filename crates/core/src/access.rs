@@ -504,6 +504,7 @@ impl Store {
             | "runtimePlay" | "breakdownCheck" | "breakdownSuggest" | "breakdownReport"
             | "storyboardReport" | "localizationCheck" | "xliffExport" | "xliffPreview" => true,
             "get"
+            | "saveScenes"
             | "openProject"
             | "openAssignment"
             | "openSceneReview"
@@ -715,8 +716,8 @@ impl Store {
                 }
                 return Ok(json!(self.active_snapshot(id, true)?));
             }
-            "get" | "restore" | "history" | "checkpointCreate" | "lineHistory" | "restoreText"
-            | "breakdownChanges"
+            "get" | "saveScenes" | "restore" | "history" | "checkpointCreate" | "lineHistory"
+            | "restoreText" | "breakdownChanges"
                 if access != Access::Reviewer => {}
             "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete"
             | "collectionPreview"

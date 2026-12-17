@@ -664,3 +664,28 @@ fn mismatched_snapshot_cannot_redirect_a_read_or_restore_to_another_project() {
     }
     assert_eq!(call(&mut store, OTHER, "get", json!({"id":"other"})), other);
 }
+
+#[test]
+fn scene_saves_recheck_current_editor_membership_and_project_scope() {
+    let mut store = Store::open(":memory:").unwrap();
+    let first = initialize(&mut store);
+    let mut scene = first["scenes"][0].clone();
+    scene["notes"] = json!("For the director.");
+    let mut input = json!({"id":"p","revision":1,"scenes":[scene]});
+    denied(&mut store, WRITER, "saveScenes", input.clone());
+    call(&mut store, OWNER, "updateProjectAccess", acl(1));
+    denied(&mut store, READER, "saveScenes", input.clone());
+    denied(&mut store, OTHER, "saveScenes", input.clone());
+    assert_eq!(
+        call(&mut store, WRITER, "saveScenes", input.clone())["revision"],
+        2
+    );
+    let mut access = acl(2);
+    access["members"][1]["access"] = json!("reviewer");
+    call(&mut store, OWNER, "updateProjectAccess", access);
+    input["revision"] = json!(2);
+    input["scenes"][0]["notes"] = json!("No longer allowed");
+    denied(&mut store, WRITER, "saveScenes", input);
+    let saved = call(&mut store, OWNER, "get", json!({"id":"p"}));
+    assert_eq!(saved["scenes"][0], scene);
+}

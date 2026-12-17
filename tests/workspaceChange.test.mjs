@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { makeProject, makeBlock } from "../src/model.ts"
 import { editText, updateLines } from "../src/grid.ts"
 import { blankEntry, storeEntry } from "../src/worldModel.ts"
-import { acknowledgeSave, localEdit, workspaceChange } from "../src/workspaceChange.ts"
+import { acknowledgeSave, localEdit, sceneChanges, workspaceChange } from "../src/workspaceChange.ts"
 
 function fixture() {
   const project = makeProject("Off season", "The pier")
@@ -96,4 +96,40 @@ test("an independent document, revision or timestamp cannot be substituted for a
   assert.equal(workspaceChange(start, independent, draft), undefined)
   const accepted = workspaceChange(start, start, draft)
   assert.equal(accepted.project.revision, 7)
+})
+
+test("scene-only saves track replacements by ID and fail closed on structural or project edits", () => {
+  const p = fixture().project
+  const [a] = p.scenes
+  const b = { ...a, id: "next", blocks: [] }
+  const base = { ...p, scenes: [a, b] }
+  const edited = { ...a, notes: "At low tide." }
+  const next = { ...base, scenes: [edited, b] }
+  assert.deepEqual(sceneChanges(base, next), { id: p.id, revision: 7, scenes: [edited] })
+  assert.equal(sceneChanges(base, { ...next, scenes: [b, edited] }), undefined)
+  assert.equal(sceneChanges(base, { ...next, scenes: [edited] }), undefined)
+  for (const change of [
+    { id: "another" },
+    { revision: 8 },
+    { updatedAt: 90 },
+    { facts: [] },
+    { title: "Rain" },
+    { characters: [] },
+  ]) assert.equal(sceneChanges(base, { ...next, ...change }), undefined)
+  const removed = { ...next }
+  delete removed.world
+  assert.equal(sceneChanges(base, removed), undefined)
+  assert.equal(sceneChanges(base, base), undefined)
+  assert.equal(sceneChanges({ ...base, revision: 0 }, { ...next, revision: 0 }), undefined)
+})
+
+test("a second edit during a save uses the sent snapshot even when the first edit is undone", () => {
+  const p = fixture().project
+  const first = { ...p.scenes[0], title: "Low water" }
+  const sent = localEdit({ ...p, scenes: [first] })
+  const undone = localEdit(p)
+  const receipt = { revision: 8, updatedAt: 101 }
+  const base = acknowledgeSave(sent, receipt).project
+  const pending = acknowledgeSave(undone, receipt).project
+  assert.deepEqual(sceneChanges(base, pending), { id: p.id, revision: 8, scenes: p.scenes })
 })

@@ -1,12 +1,21 @@
 use crate::{
     Caller, Error, Result, access, assets, bookmarks, card_order, editions, history, line_history,
-    model::{MAX_BYTES, Project},
+    model::{MAX_BYTES, Project, Scene},
     project_media, recording, reviews, story_tests, views,
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{path::Path, time::Duration};
+use std::{collections::HashMap, path::Path, time::Duration};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SceneSave {
+    id: String,
+    revision: i64,
+    scenes: Vec<Scene>,
+}
 
 pub struct Store(pub(super) Connection);
 
@@ -153,12 +162,47 @@ impl Store {
         Ok(project)
     }
 
+    // Replace existing scenes by identity under the same immediate transaction
+    // as a full save. Reordering, adding and removing scenes require a full
+    // document. Never apply a patch to a different author's newer head.
+    pub(super) fn save_scenes(&self, input: SceneSave, caller: Caller<'_>) -> Result<Value> {
+        if input.revision < 1 || input.scenes.is_empty() {
+            return Err(Error::Invalid("Expected a revision and changed scenes"));
+        }
+        let mut project = self.active_snapshot(&input.id, false)?;
+        if project.revision != input.revision {
+            return Err(Error::Conflict);
+        }
+        let mut changes = HashMap::with_capacity(input.scenes.len());
+        for scene in input.scenes {
+            if changes.insert(scene.id.clone(), scene).is_some() {
+                return Err(Error::Invalid("Duplicate scene in save"));
+            }
+        }
+        for scene in &mut project.scenes {
+            if let Some(next) = changes.remove(&scene.id) {
+                *scene = next;
+            }
+        }
+        if !changes.is_empty() {
+            return Err(Error::Invalid("Unknown scene in save"));
+        }
+        project.validate()?;
+        let saved = self.persist(project, Commit::Save, caller)?;
+        Ok(json!({"id":saved.id,"revision":saved.revision,"updatedAt":saved.updated_at}))
+    }
+
     pub(super) fn write(
         &self,
-        mut project: Project,
+        project: Project,
         mode: Commit,
         caller: Caller<'_>,
     ) -> Result<Value> {
+        self.persist(project, mode, caller)
+            .map(|saved| json!(saved))
+    }
+
+    fn persist(&self, mut project: Project, mode: Commit, caller: Caller<'_>) -> Result<Project> {
         // Check the head under the SQLite write lock, even with multiple app processes.
         let tx = &self.0;
         if let Caller::Managed(actor) = caller {
@@ -189,7 +233,7 @@ impl Store {
             if matches!(mode, Commit::Save | Commit::Merge(_) | Commit::Recording(_))
                 && project.encoded()? == data
             {
-                return Ok(json!(project));
+                return Ok(project);
             }
             Some(decode(&project.id, revision, &data)?)
         } else {
@@ -238,6 +282,6 @@ impl Store {
             }
             project_media::record(tx, &project)?;
         }
-        Ok(json!(project))
+        Ok(project)
     }
 }

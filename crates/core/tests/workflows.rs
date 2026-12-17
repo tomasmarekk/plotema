@@ -608,3 +608,137 @@ fn csv_filters_exact_dialogue_ids_and_only_includes_requested_language() {
         "invalid"
     );
 }
+
+#[test]
+fn scene_save_preserves_unrelated_content_history_and_approval_rules() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("workspace.sqlite3");
+    let mut store = Store::open(&file).unwrap();
+    let mut p = project();
+    p["scenes"][1]["blocks"][1]["meta"] = json!({
+        "translations":{"fr":{"text":"On a le temps.","status":"final"}}
+    });
+    let first = save(&mut store, &p);
+    let mut scene = first["scenes"][1].clone();
+    scene["blocks"][1]["text"] = json!("We are late.");
+    let mut payload = json!({"id":"a","revision":1,"scenes":[scene]});
+    let receipt = store.call("saveScenes", payload.clone()).unwrap();
+    let second = store.call("get", json!({"id":"a"})).unwrap();
+    assert_eq!(
+        receipt,
+        json!({"id":"a","revision":2,"updatedAt":second["updatedAt"]})
+    );
+    assert_eq!(second["scenes"][0], first["scenes"][0]);
+    assert_eq!(second["characters"], first["characters"]);
+    assert_eq!(second["scenes"][1]["blocks"][1]["text"], "We are late.");
+    assert_eq!(
+        second["scenes"][1]["blocks"][1]["meta"]["translations"]["fr"]["status"],
+        "review"
+    );
+    assert_eq!(
+        store
+            .call("saveScenes", payload.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    payload["revision"] = json!(2);
+    payload["scenes"][0] = second["scenes"][1].clone();
+    assert_eq!(store.call("saveScenes", payload).unwrap(), receipt);
+
+    // Both scenes change together, regardless of the order on the wire.
+    let mut edited = second["scenes"].clone();
+    let moved = edited[0]["blocks"].as_array_mut().unwrap().pop().unwrap();
+    edited[1]["blocks"].as_array_mut().unwrap().push(moved);
+    let receipt = store
+        .call(
+            "saveScenes",
+            json!({"id":"a","revision":2,"scenes":[edited[1],edited[0]]}),
+        )
+        .unwrap();
+    assert_eq!(receipt["revision"], 3);
+    drop(store);
+    let mut reopened = Store::open(&file).unwrap();
+    assert_eq!(
+        reopened.call("get", json!({"id":"a"})).unwrap()["scenes"],
+        edited
+    );
+    assert_eq!(
+        reopened
+            .call("get", json!({"id":"a","revision":2}))
+            .unwrap(),
+        second
+    );
+    assert_eq!(
+        reopened
+            .call("get", json!({"id":"a","revision":1}))
+            .unwrap(),
+        first
+    );
+    assert_eq!(
+        reopened
+            .call("history", json!({"id":"a"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[test]
+fn invalid_scene_changes_never_commit_a_partial_revision() {
+    let mut store = Store::open(":memory:").unwrap();
+    let first = save(&mut store, &project());
+    let mut a = first["scenes"][0].clone();
+    a["title"] = json!("Must not stick");
+    let mut b = first["scenes"][1].clone();
+    b["blocks"][0]["id"] = json!("b1");
+    let mut absent = b.clone();
+    absent["id"] = json!("missing");
+    for scenes in [
+        json!([]),
+        json!([a, a]),
+        json!([a, absent]),
+        json!([a, b]),
+        json!([b]),
+    ] {
+        assert_eq!(
+            store
+                .call("saveScenes", json!({"id":"a","revision":1,"scenes":scenes}))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    for extra in ["title", "project", "characters", "updatedAt"] {
+        assert_eq!(
+            store
+                .call(
+                    "saveScenes",
+                    json!({"id":"a","revision":1,"scenes":[a],extra:"unexpected"})
+                )
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    assert_eq!(store.call("get", json!({"id":"a"})).unwrap(), first);
+    store
+        .call("archive", json!({"id":"a","revision":1}))
+        .unwrap();
+    assert!(
+        store
+            .call("saveScenes", json!({"id":"a","revision":2,"scenes":[a]}))
+            .is_err()
+    );
+    assert_eq!(
+        store
+            .call("history", json!({"id":"a"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

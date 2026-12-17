@@ -264,6 +264,7 @@ impl Store {
     fn begin(&self, action: &str) -> Result<Transaction<'_>> {
         let behavior = match action {
             "save"
+            | "saveScenes"
             | "mergeApply"
             | "archive"
             | "unarchive"
@@ -356,6 +357,7 @@ impl Store {
 
     fn dispatch(&self, action: &str, payload: Value, caller: Caller<'_>) -> Result<Value> {
         match action {
+            "saveScenes" => self.save_scenes(parse(payload)?, caller),
             "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
             "mergeWording" => merge::wording::preview(parse(payload)?),
             action if recording::handles(action) => self.recording(action, payload, caller),

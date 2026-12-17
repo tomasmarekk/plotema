@@ -163,7 +163,7 @@ test("desktop quit keeps a failed draft open and waits for the retry before clos
   const resume = Promise.withResolvers<void>()
   let failing = true
   await page.route("**/api/call", async (route) => {
-    if (route.request().postDataJSON().action !== "save") return route.continue()
+    if (!["save", "saveScenes"].includes(route.request().postDataJSON().action)) return route.continue()
     if (failing) return route.fulfill({ status: 500, json: { code: "storage" } })
     saving.resolve()
     await resume.promise

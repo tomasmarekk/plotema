@@ -204,3 +204,51 @@ test("loading an incoming line opens its new scene and focuses the revised parag
   await page.setViewportSize({ width: 320, height: 740 })
   await expect.poll(() => activity(page).evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(42)
 })
+
+test("save only changed scenes, keep edits in flight and persist undo", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const first = p.scenes[0]
+  const line = page.locator("#b-" + first.blocks[0].id)
+  const writes: { action: string; payload: { revision: number; scenes: Project["scenes"] } }[] = []
+  const ready = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  await page.route("**/api/call", async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action === "saveScenes" || body.action === "save") {
+      writes.push(body)
+      if (writes.length === 1) {
+        ready.resolve()
+        await resume.promise
+      }
+    }
+    await route.continue()
+  })
+  try {
+    await line.fill("One more train.")
+    await page.keyboard.press("Control+s")
+    await ready.promise
+    await line.fill("One more train. Then we leave.")
+  } finally {
+    resume.resolve()
+  }
+  const state = page.locator(".save-state")
+  await expect(state).toHaveText("Saved")
+  expect(writes.map((row) => row.action)).toEqual(["saveScenes", "saveScenes"])
+  for (const [i, { payload }] of writes.entries()) {
+    expect(Object.keys(payload).sort()).toEqual(["id", "revision", "scenes"])
+    expect(payload.revision).toBe(p.revision + i)
+    expect(payload.scenes.map((s) => s.id)).toEqual([first.id])
+  }
+  const current = () => api<Project>(page, "get", { id: p.id })
+  const saved = await current()
+  expect(saved.scenes[0].blocks[0].text).toBe("One more train. Then we leave.")
+  expect(saved.scenes[1]).toEqual(p.scenes[1])
+  await page.keyboard.press("Control+z")
+  await page.keyboard.press("Control+s")
+  await expect(state).toHaveText("Saved")
+  expect((await current()).scenes[0].blocks[0].text).toBe(await line.inputValue())
+})

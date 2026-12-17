@@ -186,6 +186,17 @@ To follow a change across scenes, open **Characters → Character arcs** on a sa
 
 Saving an arc or a point leaves unfinished profile edits in the form. Save the profile separately. If a revision conflict prevents a save, use **Export** inside the editor to keep your changed fields before loading the latest script.
 
+#### Preview the effect on story tests
+
+When saved tests check this arc, open **Checkpoints** in the arc or turning point editor. The button displays **New failures** or **Fixed** when the proposed edit changes which checks pass. The same preview is available when confirming a deletion.
+
+A new point on an earlier scene can change the level on arrival at a later one, even when the test never checks the earlier scene. **Changes** shows the affected visits. **All** includes unchanged checks and visits the current route can no longer reach. Search a long list by test name, scene, point or visit number. Each pair of numbers shows the level on arrival and the level after that visit.
+
+- **Expected** comes from the saved test. Changing the planned arrival in the editor leaves that expectation intact.
+- **Current** follows the arc when you opened the form. **Draft** applies the proposed change to that arc.
+- The route follows the saved script revision shown in the preview. Save any changes to branching rules first. Use **Refresh tests** to include tests another writer has added. **Back** returns to your unfinished edit.
+- A repaired checkpoint may belong to a test with other failures. Run the complete test after saving to check the choices, variables and all other expectations.
+
 On desktop, choose **Keep local draft** when leaving an unfinished scene. Reopen it from [Recover drafts](#recovering-a-desktop-draft). The quick pencil dialog only saves a correction when you submit it.
 
 If another author saves a different scene first, you can still save yours. **Other scenes updated** confirms that your save includes those changes. Returning to the reader loads the latest scene list.

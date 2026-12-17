@@ -359,6 +359,8 @@ export default function ScriptArcs({
           edit={edit}
           rows={rows}
           project={{
+            id,
+            revision,
             characters: [character],
             scenes: [],
             characterArcs: data.arcs,

@@ -3,7 +3,8 @@ import { Button, Checkbox, Label, Slider } from "@heroui/react"
 import { Download, Link2, Trash2, Unlink } from "lucide-react"
 import { failure, useT } from "./i18n"
 import { download } from "./api"
-import { type ArcPoint, type CharacterArc, uid } from "./model"
+import { type ArcPoint, type CharacterArc, type Project, uid } from "./model"
+import { useArcImpact } from "./ArcImpact"
 import { arcIssue, level, sceneName, type ArcScene, type ArcSource, type ArcVisit } from "./characterArc"
 import { Lookup } from "./RelationshipEditor"
 import { SceneLookup, type SceneRow } from "./SceneLookup"
@@ -15,7 +16,7 @@ export type ArcDraft =
 
 export type ArcBackup = { current?: object }
 type Props = {
-  project: ArcSource
+  project: ArcSource & Pick<Project, "id" | "revision">
   rows: ArcVisit<ArcScene>[]
   paged?: {
     id: string
@@ -188,6 +189,16 @@ export function ArcEditor({ project, rows, edit, save, remove, close, paged }: P
     return { before: visits ? before : base.arc.initial, repeat: visits > 1 }
   }, [rows, edit, base.arc, sceneId, spot])
   const title = point ? t(original ? "relEditTurn" : "relAddTurn") : t(original ? "caEdit" : "caNew")
+  const impact = useArcImpact({
+    id: project.id,
+    revision: project.revision,
+    original: edit.arc,
+    arc,
+    point,
+    remove: confirmation === "delete",
+    busy: paged?.busy,
+  })
+  if (impact.dialog) return impact.dialog
   if (picking && paged && point)
     return (
       <Popup key="placement" title={t("relPlacement")} close={() => choose(false)}>
@@ -211,6 +222,7 @@ export function ArcEditor({ project, rows, edit, save, remove, close, paged }: P
     return (
       <Popup
         key={confirmation}
+        leading={confirmation === "delete" && !stale && impact.leading}
         title={t(confirmation === "discard" ? "lfDiscard" : point ? "relDeleteTurn" : "caRemove")}
         close={() => confirm(undefined)}
         button={t(confirmation === "discard" ? "recDrop" : "delete")}
@@ -237,9 +249,7 @@ export function ArcEditor({ project, rows, edit, save, remove, close, paged }: P
       button={t(original ? "save" : "create")}
       disabled={!!(issue || stale || !changed)}
       leading={
-        paged &&
-        stale &&
-        changed && (
+        paged && stale && changed ? (
           <Button
             size="sm"
             variant="secondary"
@@ -250,6 +260,8 @@ export function ArcEditor({ project, rows, edit, save, remove, close, paged }: P
             <Download size={14} />
             {t("export")}
           </Button>
+        ) : (
+          !stale && issue !== "caConflict" && impact.leading
         )
       }
       submit={() => {

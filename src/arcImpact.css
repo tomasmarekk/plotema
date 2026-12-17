@@ -1,0 +1,151 @@
+.dialog-form .modal__footer:has(.ai-trigger, .ai-pending) {
+  flex-wrap: wrap;
+}
+.dialog-form .ai-trigger,
+.dialog-form .ai-pending {
+  margin-inline-end: auto;
+}
+.dialog-form .ai-trigger {
+  max-width: 100%;
+  flex-shrink: 1;
+  height: auto;
+  min-height: 32px;
+  font-size: 12px;
+  padding: 6px 9px;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+.ai-trigger svg,
+.ai-report .button svg {
+  flex: none;
+}
+.ai-trigger[data-warn="true"],
+.ai-report [data-warn="true"],
+.ai-check:is([data-effect="ixNew"], [data-effect="ixFail"]) header span {
+  color: color-mix(in srgb, var(--warning) 52%, var(--foreground));
+}
+.ai-report {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  line-height: 1.5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  container: impact / inline-size;
+}
+.ai-report .row strong {
+  min-width: 0;
+}
+.ai-report .row .button {
+  flex: none;
+}
+.modal__dialog:has(.ai-report, .ca-edit, .ai-trigger) .modal__heading {
+  max-width: calc(100% - 32px);
+  overflow-wrap: anywhere;
+}
+.ai-report :is(.search-field, .search-field__group, .search-field__input) {
+  min-width: 0;
+}
+.ai-report .search-field__input {
+  width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.ai-report .search-field__group > svg,
+.ai-report .search-field__clear-button {
+  flex: none;
+}
+.ai-report .tabs__tab {
+  font-size: 12px;
+}
+.ai-totals {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  border-block: var(--hair);
+  gap: 4px 16px;
+}
+.ai-totals b {
+  margin-inline-start: 4px;
+}
+.ai-check {
+  display: grid;
+  gap: 4px;
+  padding-block: 5px 10px;
+  border-bottom: var(--hair);
+}
+.ai-check header.row {
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ai-check header span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.ai-check header svg {
+  flex: none;
+}
+.ai-check[data-effect="ixFixed"] header span {
+  color: color-mix(in srgb, var(--success) 60%, var(--foreground));
+}
+.ai-scene,
+.ai-report small {
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.ai-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 4px;
+}
+.ai-levels > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  background: var(--surface-secondary);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+@container impact (max-width:355px) {
+  .ai-levels {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .ai-levels > div {
+    flex-direction: row;
+    gap: 8px;
+    align-items: baseline;
+    padding: 4px 8px;
+  }
+  .ai-levels strong {
+    text-align: end;
+  }
+  .ai-report .tabs__tab {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 470px) {
+  .dialog-form .ai-trigger {
+    width: 100%;
+  }
+}
+
+.ai-report .ai-check header strong,
+.ai-report .ai-levels strong,
+.ai-report .ai-totals {
+  color: var(--foreground);
+}
+.ai-report .ai-check[data-effect="ixNew"] .ai-levels > div:last-child strong {
+  color: color-mix(in srgb, var(--warning) 48%, var(--foreground));
+}
+.ai-totals [data-repaired="true"],
+.ai-report .ai-check[data-effect="ixFixed"] .ai-levels > div:last-child strong {
+  color: color-mix(in srgb, var(--success) 60%, var(--foreground));
+}

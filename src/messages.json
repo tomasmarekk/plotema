@@ -39567,6 +39567,50 @@
       "ja": "このCSVには、キャラクターの変化の全体像、非公開メモ、選択したシーンの並びに含まれない転機も出力されます。",
       "ko": "이 CSV에는 인물의 전체 변화 과정, 비공개 메모, 선택한 장면 순서에 포함되지 않은 전환점이 모두 들어갑니다."
     },
+    "caNewFailure": {
+      "en": "New failure",
+      "cs": "Nová chyba",
+      "de": "Neuer Fehler",
+      "es": "Nuevo fallo",
+      "fr": "Nouvel échec",
+      "pt-BR": "Nova falha",
+      "zh-CN": "新增失败",
+      "ja": "新たな失敗",
+      "ko": "새 실패"
+    },
+    "caImpact": {
+      "en": "Story test impact",
+      "cs": "Dopad na testy příběhu",
+      "de": "Auswirkungen auf Storytests",
+      "es": "Impacto en las pruebas de historia",
+      "fr": "Effet sur les tests narratifs",
+      "pt-BR": "Impacto nos testes de história",
+      "zh-CN": "剧情测试影响",
+      "ja": "ストーリーテストへの影響",
+      "ko": "스토리 테스트 영향"
+    },
+    "caImpactScope": {
+      "en": "Only this arc’s checkpoints are compared. Paths follow the saved script. The recorded expectations stay unchanged.",
+      "cs": "Porovnávají se pouze kontroly tohoto oblouku. Průchody vycházejí z uloženého scénáře. Zaznamenaná očekávání se nemění.",
+      "de": "Nur Prüfpunkte dieser Entwicklung werden verglichen. Die Pfade folgen dem gespeicherten Skript. Die aufgezeichneten Erwartungen bleiben unverändert.",
+      "es": "Solo se comparan los puntos de control de este arco. Las rutas siguen el guion guardado. Los resultados esperados se conservan.",
+      "fr": "Seuls les points de contrôle de cette évolution sont comparés. Les parcours suivent le scénario enregistré. Les attentes initiales sont conservées.",
+      "pt-BR": "Apenas os pontos de controle deste arco são comparados. Os caminhos seguem o roteiro salvo. Os resultados esperados são mantidos.",
+      "zh-CN": "仅比较此角色弧线的检查点。路径以已保存的剧本为准。原有的预期值保持不变。",
+      "ja": "この変化に関するチェックポイントだけを比較します。経路は保存済みの脚本に基づき、記録した期待値は変わりません。",
+      "ko": "이 변화의 체크포인트만 비교합니다. 저장된 대본에 따라 경로를 재생하며 기록된 예상값은 바뀌지 않습니다."
+    },
+    "caImpactSearch": {
+      "en": "Find a test, scene, turning point or visit number",
+      "cs": "Najít test, scénu, bod obratu nebo číslo návštěvy",
+      "de": "Test, Szene, Wendepunkt oder Besuchsnummer suchen",
+      "es": "Buscar prueba, escena, punto de inflexión o número de visita",
+      "fr": "Chercher un test, une scène, un tournant ou un numéro de visite",
+      "pt-BR": "Buscar teste, cena, ponto de virada ou número da visita",
+      "zh-CN": "搜索测试、场景、转折点或访问序号",
+      "ja": "テスト、シーン、転機、訪問番号を検索",
+      "ko": "테스트, 장면, 전환점 또는 방문 번호 검색"
+    },
     "caChoose": {
       "en": "Choose a character arc",
       "cs": "Vyberte vývojový oblouk",

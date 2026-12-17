@@ -31,6 +31,7 @@ struct Appearances {
     id: String,
     revision: i64,
     character_id: String,
+    peer_id: Option<String>,
     #[serde(default)]
     offset: usize,
     #[serde(default)]
@@ -122,11 +123,16 @@ impl Store {
             id,
             revision,
             character_id,
+            peer_id,
             offset,
             background,
         } = parse(payload)?;
         let (head, directory, project, _) = self.cast_metadata(&id, revision)?;
-        if !project.characters.iter().any(|c| c.id == character_id) {
+        if !project.characters.iter().any(|c| c.id == character_id)
+            || peer_id.as_ref().is_some_and(|peer| {
+                peer == &character_id || !project.characters.iter().any(|c| &c.id == peer)
+            })
+        {
             return Err(NotFound);
         }
         if background
@@ -138,6 +144,11 @@ impl Store {
         let mut entries = verified
             .cast
             .appearances(&character_id)
+            .filter(|(scene, _)| {
+                peer_id
+                    .as_ref()
+                    .is_none_or(|p| verified.cast.present(p, scene))
+            })
             .map(|(scene, credit)| {
                 Ok((
                     *verified.positions.get(scene).ok_or(Corrupt)?,
@@ -246,9 +257,12 @@ impl Store {
         } = change;
         let id = &previous.id;
         let mut verified = self.verified_paged(id, previous.revision, &head)?;
+        let cast = next.characters.iter().map(|c| c.id.as_str()).collect();
+        let scenes = verified.positions.keys().map(String::as_str).collect();
+        next.validate_relationships(&cast, &scenes)?;
         next.validate_character_arcs(
-            &next.characters.iter().map(|c| c.id.as_str()).collect(),
-            &verified.positions.keys().map(String::as_str).collect(),
+            &cast,
+            &scenes,
             &next
                 .storylines
                 .iter()

@@ -103,6 +103,12 @@ impl Index {
         }
     }
 
+    pub(in crate::storage) fn present(&self, person: &str, scene: &str) -> bool {
+        self.roles
+            .get(person)
+            .is_some_and(|scenes| scenes.contains_key(scene))
+    }
+
     pub(in crate::storage) fn appearances(
         &self,
         person: &str,

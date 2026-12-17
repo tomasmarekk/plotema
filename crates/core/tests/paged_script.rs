@@ -917,6 +917,15 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
                 json!({"id":"harbor","revision":1,"characterId":"ren"}),
             ),
             (
+                "scriptRelationships",
+                json!({"id":"harbor","revision":1,"characterId":"ren"}),
+            ),
+            (
+                "saveScriptRelationship",
+                json!({"id":"harbor","revision":1,"characterId":"ren","peerId":"lee",
+                    "change":{"kind":"relationship","reverse":false,"label":"Follows","description":""}}),
+            ),
+            (
                 "saveScriptArc",
                 json!({"id":"harbor","revision":1,"characterId":"ren",
                 "change":{"kind":"arc","title":"Trust","description":"","low":"","high":"","initial":0}}),
@@ -2801,4 +2810,133 @@ fn paged_arc_edits_preserve_other_owners_scenes_and_saved_test_expectations() {
         .unwrap();
     assert_eq!(db.call(read, query(8)).unwrap()["arcs"], json!([]));
     assert_eq!(export(&db), rows);
+}
+
+#[test]
+fn paged_relationships_follow_both_ends_without_rewriting_dialogue() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("script.db");
+    let mut rows = long_script(151);
+    for id in ["lee", "kit", "sol"] {
+        rows[0]["project"]["characters"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":id,"name":id,"color":"#ffaa11","description":""}));
+    }
+    let other = json!({"id":"other","from":"kit","to":"lee","label":"Knows","description":"Hidden notes","turns":[
+        {"id":"there","sceneId":"inn","label":"Other turn","description":""}]});
+    rows[0]["project"]["relationships"] = json!([other]);
+    rows[1]["blocks"][0]["meta"]["listener"] = json!("lee");
+    rows[1]["castIds"] = json!(["ren", "lee"]);
+    for row in &mut rows[2..48] {
+        row["castIds"] = json!(["lee", "ren"]);
+    }
+    rows[151]["omitted"] = json!(true);
+    rows[151]["productionNumber"] = json!("151");
+    let mut db = Store::open(&path).unwrap();
+    db.import_paged(stream(&rows)).unwrap();
+    let query =
+        |revision| json!({"id":"harbor","revision":revision,"characterId":"ren","peerId":"lee"});
+    let edit = |n, change: Value| {
+        let mut r = query(n);
+        r["change"] = change;
+        r
+    };
+    let read = "scriptRelationships";
+    let save = "saveScriptRelationship";
+    let sheet = db
+        .call(
+            read,
+            json!({"id":"harbor","revision":1,"characterId":"ren"}),
+        )
+        .unwrap();
+    assert_eq!(sheet["peerId"], "lee");
+    assert_eq!(sheet["peers"], json!([{"id":"lee","shared":47,"links":0}]));
+    assert_eq!(sheet["relationships"], json!([]));
+    let mut shared = query(1);
+    shared["offset"] = json!(40);
+    let last = db.call("scriptAppearances", shared).unwrap();
+    assert_eq!(last["total"], 47);
+    assert_eq!(last["rows"].as_array().unwrap().len(), 7);
+    assert_eq!(last["rows"][0]["scene"]["position"], 40);
+    let mut rel = json!({"kind":"relationship","reverse":true,"label":"Owes","description":"A favour","tone":"mixed"});
+    let created = db.call(save, edit(1, rel.clone())).unwrap();
+    let id = &created["relationshipId"];
+    rel["relationshipId"] = id.clone();
+    assert_eq!(db.call(save, edit(2, rel.clone())).unwrap(), created);
+    let turn = json!({"kind":"turn","relationshipId":id,"sceneId":"extra-150","label":"Forgiven","description":"At last","tone":"warm"});
+    let added = db.call(save, edit(2, turn.clone())).unwrap();
+    let tid = &added["turnId"];
+    assert!(matches!(
+        db.call(save, edit(2, turn.clone())),
+        Err(Error::Conflict)
+    ));
+    let saved = export(&db);
+    for invalid in [
+        turn.clone(),
+        json!({"kind":"turn","relationshipId":id,"label":"A","description":"","sceneId":"missing"}),
+        json!({"kind":"turn","relationshipId":id,"label":"A","description":"","turnId":"there"}),
+        json!({"kind":"removeRelationship","relationshipId":"other"}),
+        json!({"kind":"removeTurn","relationshipId":id,"turnId":"there"}),
+        json!({"kind":"relationship","reverse":true,"label":"   ","description":""}),
+        json!({"kind":"relationship","reverse":true,"label":"B","description":"","turns":[]}),
+    ] {
+        assert!(db.call(save, edit(3, invalid)).is_err());
+    }
+    for peer in ["ren", "kit", "missing"] {
+        let mut data = edit(3, rel.clone());
+        data["peerId"] = json!(peer);
+        assert!(db.call(save, data).is_err());
+    }
+    assert_eq!(export(&db), saved);
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    let inverse = db
+        .call(
+            read,
+            json!({"id":"harbor","revision":3,"characterId":"lee","peerId":"ren"}),
+        )
+        .unwrap();
+    assert_eq!(inverse["relationships"][0]["from"], "lee");
+    assert_eq!(inverse["relationships"][0]["turns"][0]["id"], *tid);
+    assert_eq!(inverse["scenes"][0]["position"], 150);
+    assert_eq!(inverse["scenes"][0]["omitted"], true);
+    assert_eq!(inverse["scenes"].as_array().unwrap().len(), 1);
+    assert!(!inverse.to_string().contains("Hidden notes"));
+    rel["reverse"] = json!(false);
+    db.call(save, edit(3, rel)).unwrap();
+    let mut moved = turn.clone();
+    moved["turnId"] = tid.clone();
+    moved["sceneId"] = Value::Null;
+    db.call(save, edit(4, moved)).unwrap();
+    let sheet = db.call(read, query(5)).unwrap();
+    assert_eq!(sheet["relationships"][0]["from"], "ren");
+    assert_eq!(sheet["relationships"][0]["turns"][0]["id"], *tid);
+    assert_eq!(sheet["scenes"], json!([]));
+    db.call(
+        save,
+        edit(
+            5,
+            json!({"kind":"removeTurn","relationshipId":id,"turnId":tid}),
+        ),
+    )
+    .unwrap();
+    db.call(
+        save,
+        edit(6, json!({"kind":"removeRelationship","relationshipId":id})),
+    )
+    .unwrap();
+    assert_eq!(export(&db), rows);
+    let raw = Connection::open(path).unwrap();
+    assert_eq!(
+        raw.query_row("SELECT count(*) FROM scene_versions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        151
+    );
+    assert_eq!(
+        raw.query_row("SELECT count(*) FROM revisions", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        7
+    );
 }

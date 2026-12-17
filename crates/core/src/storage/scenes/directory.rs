@@ -8,6 +8,7 @@ mod edit;
 mod library;
 mod paragraph;
 mod playback;
+mod relationships;
 mod screenplay_edit;
 mod structure;
 mod test_routes;

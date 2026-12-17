@@ -177,14 +177,14 @@ pub struct Relationship {
     pub(super) label: String,
     pub(super) description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tone: Option<Tone>,
+    pub(super) tone: Option<Tone>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) turns: Option<Vec<Turn>>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Tone {
+pub(super) enum Tone {
     Warm,
     Neutral,
     Tense,
@@ -200,7 +200,7 @@ pub(super) struct Turn {
     pub(super) label: String,
     pub(super) description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tone: Option<Tone>,
+    pub(super) tone: Option<Tone>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -278,33 +278,11 @@ pub(super) fn references(
 }
 
 impl Project {
-    pub(super) fn validate_bible(
+    pub(crate) fn validate_relationships(
         &self,
         cast: &HashSet<&str>,
         scenes: &HashSet<&str>,
     ) -> Result<()> {
-        let mut files = HashSet::new();
-        let mut images = HashSet::new();
-        let mut audio = HashSet::new();
-        for asset in self.assets.as_deref().unwrap_or_default() {
-            check_id(&mut files, &asset.id)?;
-            asset.validate()?;
-            if asset.mime.starts_with("image/") {
-                images.insert(asset.id.as_str());
-            } else if asset.mime.starts_with("audio/") {
-                audio.insert(asset.id.as_str());
-            }
-        }
-        let check_files = |ids| references(ids, &files, "Unknown asset");
-
-        for profile in self.characters.iter().filter_map(|c| c.profile.as_ref()) {
-            optional_ref(
-                profile.portrait.as_deref(),
-                &images,
-                "Invalid portrait image",
-            )?;
-            check_files(profile.asset_ids.as_deref())?;
-        }
         let mut relationships = HashSet::new();
         let mut turns = HashSet::new();
         for link in self.relationships.as_deref().unwrap_or_default() {
@@ -338,6 +316,37 @@ impl Project {
                 }
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn validate_bible(
+        &self,
+        cast: &HashSet<&str>,
+        scenes: &HashSet<&str>,
+    ) -> Result<()> {
+        let mut files = HashSet::new();
+        let mut images = HashSet::new();
+        let mut audio = HashSet::new();
+        for asset in self.assets.as_deref().unwrap_or_default() {
+            check_id(&mut files, &asset.id)?;
+            asset.validate()?;
+            if asset.mime.starts_with("image/") {
+                images.insert(asset.id.as_str());
+            } else if asset.mime.starts_with("audio/") {
+                audio.insert(asset.id.as_str());
+            }
+        }
+        let check_files = |ids| references(ids, &files, "Unknown asset");
+
+        for profile in self.characters.iter().filter_map(|c| c.profile.as_ref()) {
+            optional_ref(
+                profile.portrait.as_deref(),
+                &images,
+                "Invalid portrait image",
+            )?;
+            check_files(profile.asset_ids.as_deref())?;
+        }
+        self.validate_relationships(cast, scenes)?;
 
         let mut locations = HashSet::new();
         for location in self.locations.as_deref().unwrap_or_default() {

@@ -933,6 +933,12 @@ Select a scene or group on the map and turn on **Direct connections**. Incoming 
 
 Dragging tiles in this view affects only the temporary arrangement. Turn off **Direct connections** to return to the larger map. If the selection, group layout and window size stayed the same, the previous zoom and position return. Navigating and arranging the map leave the screenplay revision unchanged.
 
+### Reviewing a screenplay before import
+
+Choose **Projects → Import** and select a UTF-8 Fountain or Final Draft XML file. Use **Preview file** to inspect the title page, open folders and scenes, and search for a heading, speaker, line or note. The preview uses the import parser. On a hosted workspace, the file goes to your server for processing. The preview does not save a project. Choose **Import** to keep the draft or **Back** to change the file. The preview limit is 8 MiB.
+
+For FDX, **Outline 1**, **Outline 2** and **Outline 3** open folders. A **Summary** following a folder describes that folder. After a scene heading it adds to the scene synopsis. **Note** and script notes go into scene notes. A note between a folder heading and its first scene travels with that scene. These elements stay out of the spoken text and action. If a draft has only folders, Plotema creates one editable scene in the last folder.
+
 ### Importing a Fountain outline
 
 Open **Projects → Import** and choose a UTF-8 `.fountain` file. Start a section with `#` on a new paragraph. Another hash opens a nested folder. A summary after a section belongs to the folder. A summary after a scene heading belongs to that scene.
@@ -953,7 +959,18 @@ A key turns.
 
 Open **Structure** to rename the folders or change their type. In **Script**, select **Top-level group** to work on the whole section. Scenes before the first section stay outside the folders. A jump from `#` to `###` creates one child. Repeated titles create distinct folders. An outline can contain up to 10,000 groups in 12 levels.
 
-**Insert script** places incoming scenes in the destination group and skips source folders and their summaries. Screenplay exports omit the outline and summaries. The dialogue CSV includes each scene’s innermost section name. To keep the complete structure, export a portable project or JSON.
+**Insert script** places incoming scenes in the destination group and skips source folders and their summaries. The dialogue CSV includes each scene’s innermost section name.
+
+### Sending an editable screenplay
+
+Choose **File → Export** and select **Fountain** or **Final Draft**. Use **Preview file** to read back the generated text before saving it. **Back** keeps your settings. Exporting from the preview saves the file you just inspected. For pagination, use **Page preview** separately.
+
+- **Include outline headings** sends folder titles in script order. Headings return as folders, including empty ones. FDX supports three levels. Use Fountain for deeper outlines.
+- **Include scene synopses** adds descriptions under the scene headings. With outline headings selected, the summaries option also sends any folder summaries.
+- **Include choices and rules as notes** is on by default. Turn it off to withhold branch labels, destinations and logic. Choices in a screenplay are text only.
+- Private scene notes stay in the project. Outline headings, summaries and contact details are off by default. Check the title page for any other details you want to withhold.
+
+A screenplay section continues until another heading of the same or a higher rank. For example, a scene placed directly in an act after its last sequence would move into that sequence. Plotema leaves the headings option unavailable for such layouts. You can still export the script. Keep a portable project or JSON to preserve group types, exact structure and playable choices.
 
 ## Rehearsing a script or a played path
 
@@ -1865,7 +1882,7 @@ Use a matching Plotema release when recovering. For a hosted workspace, the admi
 | `.plotema` | Current project including the media it references. Use this to transfer work between machines. |
 | JSON | Project data, stable internal IDs, editorial notes and media references. The media bytes stay in the workspace. |
 | PDF | Selected pages with embedded fonts, scene bookmarks and the chosen title details. |
-| Fountain and FDX | Linear screenplay exchange with title details, scene numbers, inline emphasis, dual dialogue and manual breaks. Branches become editorial notes. FDX support is experimental. Check layout in the receiving editor. |
+| Fountain and FDX | Linear screenplay exchange with title details, scene numbers, inline emphasis, dual dialogue and manual breaks. Optionally include outline headings, summaries and branch notes. FDX support is experimental. Check layout in the receiving editor. |
 | CSV | Production data, cast reports or a translation batch. Review returned translations against source IDs and context before applying. |
 | Actor brief | A text file containing the selected public fields and the character's own dialogue. Check the preview for story spoilers. |
 

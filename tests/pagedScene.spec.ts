@@ -704,3 +704,77 @@ for (const whole of [true, false]) {
     },
   )
 }
+
+const rejected = {
+  status: 503,
+  headers: { "Retry-After": "1", "Plotema-Admission": "rejected" },
+  json: { code: "storage", message: "Workspace busy. Retry shortly" },
+}
+
+test("retry only a refused admission and keep typing separate from the pending scene save", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const bodies: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const request = route.request()
+    if (request.postDataJSON().action !== "saveScriptScene") return route.continue()
+    bodies.push(request.postData()!)
+    if (bodies.length === 1) return route.fulfill(rejected)
+    return route.continue()
+  })
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  await line.fill("First transmission.")
+  await button(dialog, "Save").click()
+  await expect.poll(() => bodies.length).toBeGreaterThan(0)
+  await line.fill("Second transmission.")
+  await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toBe(bodies[0])
+  await expect(line).toHaveValue("Second transmission.")
+  expect((await read(page, 2)).scene.blocks[1].text).toBe("First transmission.")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  expect((await read(page, 3)).scene.blocks[1].text).toBe("Second transmission.")
+  expect(bodies).toHaveLength(3)
+})
+
+test("stop after one queue retry and never repeat a paragraph save on an ambiguous 503", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await button(page.locator(".read-chapter"), "Edit paragraph · 2").click()
+  const dialog = page.getByRole("dialog", { name: "Edit paragraph", exact: true })
+  const line = dialog.getByRole("textbox")
+  const bodies: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const request = route.request()
+    if (request.postDataJSON().action !== "saveParagraph") return route.continue()
+    bodies.push(request.postData()!)
+    if (bodies.length <= 2) return route.fulfill(rejected)
+    // The proxy reports an error after the upstream write succeeded.
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    await route.fulfill({ ...rejected, headers: { "Retry-After": "1" } })
+  })
+  await line.fill("A change in the wind.")
+  const submit = button(dialog, "Save changes")
+  await submit.click()
+  await expect(dialog.getByRole("alert")).toBeVisible()
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toBe(bodies[0])
+  expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+  await line.fill("Hold your fire.")
+  await submit.click()
+  await expect.poll(() => bodies.length).toBeGreaterThanOrEqual(3)
+  await expect(submit).toBeEnabled()
+  await expect(dialog.getByRole("alert")).toBeVisible()
+  expect(bodies).toHaveLength(3)
+  await expect(line).toHaveValue("Hold your fire.")
+  expect((await read(page, 2)).scene.blocks[1].text).toBe("Hold your fire.")
+})

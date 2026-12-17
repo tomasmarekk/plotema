@@ -192,6 +192,20 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json!({ "code": code, "message": message }))).into_response()
 }
 
+// Only use this response before accepting a command. A proxy error or an
+// uncertain write outcome must never authorize automatic resubmission.
+fn not_admitted() -> Response {
+    let mut response = error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "storage",
+        "Workspace busy. Retry shortly",
+    );
+    let headers = response.headers_mut();
+    headers.insert("plotema-admission", HeaderValue::from_static("rejected"));
+    headers.insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+    response
+}
+
 fn internal() -> Response {
     error(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -268,11 +282,7 @@ async fn authenticate(State(app): State<App>, mut request: Request, next: Next) 
         return unauthorized();
     }
     let Some(slot) = app.call_slots.enter().await else {
-        return error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage",
-            "Workspace busy. Retry shortly",
-        );
+        return not_admitted();
     };
     // Admission can outlive the original session. Check again before
     // reading the body and after taking the store lock in call().
@@ -519,6 +529,28 @@ fn response(result: Result<Value, plotema_core::Error>) -> Response {
 #[cfg(test)]
 mod capacity {
     use super::*;
+
+    #[tokio::test]
+    async fn only_rejections_before_dispatch_can_be_retried_automatically() {
+        let rejected = not_admitted();
+        assert_eq!(rejected.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(rejected.headers()["plotema-admission"], "rejected");
+        assert_eq!(rejected.headers()[header::RETRY_AFTER], "1");
+        let body = axum::body::to_bytes(rejected.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["code"],
+            "storage"
+        );
+        for other in [
+            internal(),
+            unauthorized(),
+            error(StatusCode::SERVICE_UNAVAILABLE, "storage", "unavailable"),
+        ] {
+            assert!(!other.headers().contains_key("plotema-admission"));
+        }
+    }
 
     fn single(deadline: Duration) -> CallSlots {
         CallSlots::new(1, 1, deadline, None)

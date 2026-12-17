@@ -18,24 +18,38 @@ export function bindSession(session: Session) {
 }
 export type Failure = { code: string; message: string }
 
-async function request<T>(path: string, data?: unknown): Promise<T> {
-  const response = await fetch(
-    "/api/" + path,
+async function request<T>(path: string, data?: unknown, retryRejected = false): Promise<T> {
+  const username = actor
+  // Freeze the original body. An editor can keep typing while a save is pending.
+  const options: RequestInit =
     data === undefined
       ? {}
       : {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(data),
-        },
-  )
-  const value = await response.json()
-  if (!response.ok) {
+        }
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch("/api/" + path, options)
+    const value = await response.json()
+    if (response.ok) return value
+    // A generic 503, network failure or lost response could follow a commit.
+    // Only this server's admission gate can prove it never dispatched a write.
+    if (
+      retryRejected &&
+      attempt === 0 &&
+      response.status === 503 &&
+      value?.code === "storage" &&
+      response.headers.get("Plotema-Admission") === "rejected" &&
+      response.headers.get("Retry-After") === "1"
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1000 + Math.random() * 350))
+      if (actor === username) continue
+    }
     if (response.status === 401 && (path === "call" || path === "test-import" || path === "logout"))
       window.dispatchEvent(new Event("expired"))
     throw value
   }
-  return value
 }
 export const session = (): Promise<Session> =>
   desktop ? Promise.resolve({ authenticated: true, sourceAvailable: false }) : request<Session>("session")
@@ -46,7 +60,11 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
   const path = action === "storyTestImportPreview" || action === "storyTestImport" ? "test-import" : "call"
   return desktop
     ? invoke<T>("call", { action, payload })
-    : request<T>(path, { action, payload, username: actor })
+    : request<T>(
+        path,
+        { action, payload, username: actor },
+        action === "saveParagraph" || action === "saveScriptScene",
+      )
 }
 
 // Preparation is optional. A slow or unavailable worker must never hold up

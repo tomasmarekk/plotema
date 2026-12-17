@@ -1,6 +1,7 @@
 //! Paged access to the current script. The directory is a derived projection,
 //! never a source of revisions or authorization. Positions locate a group in
 //! the authenticated manifest. A scene ID must also match inside that group.
+mod choices;
 mod edit;
 mod paragraph;
 mod screenplay_edit;

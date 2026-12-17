@@ -881,6 +881,11 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
         assert_eq!(run(i, "scriptScene", location.clone()).unwrap(), current);
         for (action, data) in [
             ("saveScriptScene", draft()),
+            ("scriptChoiceContext", location.clone()),
+            (
+                "saveScriptChoice",
+                change_choice(1, 0, "pier", json!({"kind":"remove","id":"c"})),
+            ),
             (
                 "placeScriptScene",
                 placement(1, "inn", false, json!({"move":"pier"})),
@@ -1174,4 +1179,228 @@ fn scene_placement_rejects_ambiguous_requests_and_invalidates_a_stale_proof() {
             .is_err()
     );
     assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
+}
+
+fn change_choice(revision: i64, position: usize, scene: &str, change: Value) -> Value {
+    json!({"id":"harbor","revision":revision,"position":position,"sceneId":scene,"change":change,"reconcile":true})
+}
+
+#[test]
+fn paged_choice_rules_order_translations_history_and_references_survive_reopening() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("script.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut rows = story();
+    rows[0]["project"]["variables"] =
+        json!([{"id":"lamp","name":"Light","description":"","kind":"switch","initial":0}]);
+    store.import_paged(stream(&rows)).unwrap();
+    let context =
+        |rev| json!({"id":"harbor","revision":rev,"sceneId":"pier","position":0,"choiceId":"c"});
+    let initial = store.call("scriptChoiceContext", context(1)).unwrap();
+    assert_eq!(initial["target"]["title"], "The inn");
+    assert_eq!(initial["variables"][0]["name"], "Light");
+    let fields = json!({"target":"pier","label":"Go back","condition":"door","effect":"bell","once":true,
+        "logic":{"mode":"any","tests":[{"variable":"lamp","op":"eq","value":0}],
+        "effects":[{"variable":"lamp","op":"toggle","value":0}]},
+        "prior":{"mode":"all","tests":[{"choice":"c","taken":true}]}});
+    let add = change_choice(1, 1, "inn", json!({"kind":"add","fields":fields,"index":0}));
+    let created = store.call("saveScriptChoice", add.clone()).unwrap();
+    let key = created["choiceId"].as_str().unwrap();
+    assert_eq!(created["scene"]["choices"][0]["id"], key);
+    assert_eq!(created["scene"]["choices"][0]["logic"], fields["logic"]);
+    assert!(matches!(
+        store.call("saveScriptChoice", add),
+        Err(Error::Conflict)
+    ));
+    let info = store.call("scriptChoiceContext", context(2)).unwrap();
+    assert_eq!(info["usage"]["dependents"], 1);
+    assert_eq!(info["usage"]["examples"][0]["id"], key);
+    assert_eq!(info["usage"]["examples"][0]["scene"]["title"], "The inn");
+    let removal = change_choice(1, 0, "pier", json!({"kind":"remove","id":"c"}));
+    assert!(matches!(
+        store.call("saveScriptChoice", removal),
+        Err(Error::Invalid(_))
+    ));
+    let add = change_choice(
+        1,
+        0,
+        "pier",
+        json!({"kind":"add","fields":fields,"index":0}),
+    );
+    let next = store.call("saveScriptChoice", add).unwrap();
+    assert_eq!(next["reconciledFrom"], 1);
+    assert_eq!(next["revision"], 3);
+    assert_eq!(next["scene"]["choices"][1], rows[1]["choices"][0]);
+    let order = json!({"kind":"update","id":"c","index":0,"fields":{
+        "label":"Enter","target":"inn","condition":"","effect":"","once":true}});
+    let moved = store
+        .call(
+            "saveScriptChoice",
+            change_choice(3, 0, "pier", order.clone()),
+        )
+        .unwrap();
+    assert_eq!(
+        moved["scene"]["choices"][0]["translations"]["it"]["status"],
+        "final"
+    );
+    assert_eq!(moved["scene"]["choices"][0]["id"], "c");
+    let same = store
+        .call(
+            "saveScriptChoice",
+            change_choice(4, 0, "pier", order.clone()),
+        )
+        .unwrap();
+    assert_eq!(same["revision"], 4);
+    let mut reroute = order;
+    reroute["fields"]["target"] = json!("pier");
+    let result = store
+        .call("saveScriptChoice", change_choice(4, 0, "pier", reroute))
+        .unwrap();
+    let choice = &result["scene"]["choices"][0];
+    assert_eq!(
+        choice["translations"]["it"],
+        json!({"text":"Entra","status":"review"})
+    );
+    assert_eq!(result["scene"]["blocks"], rows[1]["blocks"]);
+    let mut store = Store::open(&path).unwrap();
+    let linked = store
+        .call(
+            "scriptChoiceContext",
+            json!({"id":"harbor","sceneId":"inn",
+       "position":1,"revision":5,"choiceId":key}),
+        )
+        .unwrap();
+    assert_eq!(linked["prior"][0]["scene"]["id"], "pier");
+    assert_eq!(linked["prior"][0]["label"], "Enter");
+    assert_eq!(
+        store.call("scriptChoiceContext", context(5)).unwrap()["usage"]["dependents"],
+        2
+    );
+    for (rev, pos, scene, id) in [
+        (5, 1, "inn", key),
+        (6, 0, "pier", next["choiceId"].as_str().unwrap()),
+        (7, 0, "pier", "c"),
+    ] {
+        let saved = store
+            .call(
+                "saveScriptChoice",
+                change_choice(rev, pos, scene, json!({"kind":"remove","id":id})),
+            )
+            .unwrap();
+        assert_eq!(saved["revision"], rev + 1);
+    }
+    let exported = export(&store);
+    assert_eq!(exported[1]["choices"], json!([]));
+    assert_eq!(exported[2]["choices"], json!([]));
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM line_history_events WHERE line_id='c' AND revision IN (4,5,8)",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        3
+    );
+    let mut copy = Store::open(":memory:").unwrap();
+    copy.import_paged(stream(&exported)).unwrap();
+    assert_eq!(export(&copy), exported);
+}
+
+#[test]
+fn paged_choice_edit_rejects_forged_metadata_dangling_references_and_stale_rules() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    rows[0]["project"]["storylines"] = json!([{"id":"storm","title":"Storm","status":"draft",
+      "color":"#2266cc","summary":"","beats":[{"id":"b","sceneId":"pier","title":"Doors",
+      "status":"draft","description":"","anchor":{"kind":"choice","id":"c"}}]}]);
+    store.import_paged(stream(&rows)).unwrap();
+    let context = store
+        .call(
+            "scriptChoiceContext",
+            json!({"id":"harbor","revision":1,"sceneId":"pier","position":0,"choiceId":"c"}),
+        )
+        .unwrap();
+    assert_eq!(context["usage"]["beat"], "Doors");
+    let fields = json!({"label":"Open","condition":"","effect":"","target":"inn"});
+    for mut f in [
+        json!({"translations":{}}),
+        json!({"target":"unknown"}),
+        json!({"id":"c"}),
+        json!({"prior":{"mode":"all","tests":[{"choice":"one","taken":true}]}}),
+        json!({"prior":{"mode":"any","tests":[{"choice":"c","taken":false}]}}),
+        json!({"logic":{"mode":"all","tests":[],"effects":[{"op":"set","variable":"unknown","value":0}]}}),
+    ] {
+        let mut bad = fields.clone();
+        bad.as_object_mut()
+            .unwrap()
+            .append(f.as_object_mut().unwrap());
+        let change = json!({"kind":"update","id":"c","fields":bad,"index":0});
+        assert!(
+            store
+                .call("saveScriptChoice", change_choice(1, 0, "pier", change))
+                .is_err()
+        );
+    }
+    for change in [
+        json!({"kind":"remove","id":"c"}),
+        json!({"kind":"remove","id":"ghost"}),
+        json!({"kind":"add","index":2,"fields":fields}),
+        json!({"kind":"update","id":"one","index":0,"fields":fields}),
+    ] {
+        assert!(
+            store
+                .call("saveScriptChoice", change_choice(1, 0, "pier", change))
+                .is_err()
+        );
+    }
+    assert_eq!(export(&store), rows);
+    let choice = change_choice(
+        1,
+        0,
+        "pier",
+        json!({"kind":"update","id":"c","index":0,"fields":fields}),
+    );
+    store
+        .call(
+            "placeScriptScene",
+            placement(1, "inn", false, json!({"move":"pier"})),
+        )
+        .unwrap();
+    let saved = store.call("saveScriptChoice", choice.clone()).unwrap();
+    assert_eq!(saved["position"], 1);
+    assert_eq!(saved["scene"]["choices"][0]["label"], "Open");
+    assert!(matches!(
+        store.call("saveScriptChoice", choice),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
+fn objective_triggers_and_flag_syntax_protect_paged_choices() {
+    let mut rows = story();
+    rows[0]["project"]["objectives"] = json!([{"id":"goal","title":"Safe passage","notes":"","published":true,
+         "stages":[{"id":"stage","title":"Reach port","notes":"","text":"Arrive safely","mode":"all",
+         "requires":[],"outcome":"active","trigger":{"kind":"choice","target":"c"}}]}]);
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&rows)).unwrap();
+    let context = store
+        .call(
+            "scriptChoiceContext",
+            json!({"id":"harbor","revision":1,"sceneId":"pier",
+        "position":0,"choiceId":"c"}),
+        )
+        .unwrap();
+    assert_eq!(context["usage"]["stage"], "Reach port");
+    for change in [
+        json!({"kind":"remove","id":"c"}),
+        json!({"kind":"update","id":"c","index":0,"fields":{"target":"inn","label":"Visit","condition":"!","effect":""}}),
+        json!({"kind":"add","index":0,"fields":{"target":"inn","label":"Wait","condition":"","effect":"if door"}}),
+    ] {
+        assert!(matches!(
+            store.call("saveScriptChoice", change_choice(1, 0, "pier", change)),
+            Err(Error::Invalid(_))
+        ));
+    }
+    assert_eq!(export(&store), rows);
 }

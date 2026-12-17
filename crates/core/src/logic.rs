@@ -157,19 +157,7 @@ impl Project {
         // Only choice IDs qualify, even though blocks share their namespace.
         let ids: HashSet<_> = choices.clone().map(|c| c.id.as_str()).collect();
         for choice in choices {
-            let Some(prior) = &choice.prior else { continue };
-            if !(1..=32).contains(&prior.tests.len()) {
-                return Err(Invalid("Expected 1 to 32 prior choice tests"));
-            }
-            let mut seen = HashSet::new();
-            for test in &prior.tests {
-                if choice.id == test.choice
-                    || !ids.contains(test.choice.as_str())
-                    || !seen.insert(&test.choice)
-                {
-                    return Err(Invalid("Prior tests must name distinct other choices"));
-                }
-            }
+            choice.validate_prior(|key| ids.contains(key))?;
         }
         Ok(())
     }
@@ -289,6 +277,22 @@ impl Effect {
 }
 
 impl Choice {
+    pub(crate) fn validate_prior(&self, known: impl Fn(&str) -> bool) -> Result<()> {
+        let Some(prior) = &self.prior else {
+            return Ok(());
+        };
+        if !(1..=32).contains(&prior.tests.len()) {
+            return Err(Invalid("Expected 1 to 32 prior choice tests"));
+        }
+        let mut seen = HashSet::new();
+        for test in &prior.tests {
+            if self.id == test.choice || !known(&test.choice) || !seen.insert(&test.choice) {
+                return Err(Invalid("Prior tests must name distinct other choices"));
+            }
+        }
+        Ok(())
+    }
+
     // CSV and screenplay notes share the same readable projection. These
     // strings are never interpreted as program text on import.
     pub fn display_rules(

@@ -1,6 +1,8 @@
 //! A fully validated, canonical revision gives us a proof of the invariants
 //! outside the edited scenes. Keep only IDs, positions and sizes for one head.
 //! Never deserialize this proof from the workspace or accept it from a caller.
+mod branches;
+
 use super::{
     Commit, SavedHead, Store,
     scenes::{
@@ -132,6 +134,14 @@ pub(super) struct Verified {
     source: Option<usize>,
     pub(super) positions: HashMap<String, usize>,
     lines: HashSet<String>,
+    pub(super) branches: branches::Index,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Edit {
+    Scene,
+    Reconcile,
+    Choice,
 }
 
 pub(super) enum Attempt {
@@ -234,6 +244,7 @@ impl Verified {
                 .map(|(i, s)| (s.id.clone(), i))
                 .collect(),
             lines,
+            branches: branches::Index::new(project, source.is_some()),
         }
     }
 
@@ -248,6 +259,10 @@ impl Verified {
         {
             return Ok(false);
         }
+        self.validate_lines(before, after)
+    }
+
+    fn validate_lines(&self, before: &Project, after: &Project) -> Result<bool> {
         let previous: HashSet<_> = ids(before).collect();
         let mut lines = HashSet::new();
         let speakers = after.characters.iter().map(|c| c.id.as_str()).collect();
@@ -477,6 +492,23 @@ impl Store {
         Ok(std::cell::RefMut::filter_map(guard, |cache| cache.verified.as_mut()).ok())
     }
 
+    pub(super) fn verified_paged(
+        &self,
+        id: &str,
+        revision: i64,
+        head: &SavedHead,
+    ) -> Result<std::cell::RefMut<'_, Verified>> {
+        if !paged::is_paged(&head.blob) {
+            return Err(Invalid("Expected a paged script"));
+        }
+        if let Some(base) = self.verified_base(id, revision, head)? {
+            return Ok(base);
+        }
+        let checked = paged::verify(&self.0, id, revision, &head.blob, |_| Ok(()))?;
+        self.remember_paged(&checked, &head.blob)?;
+        self.verified_base(id, revision, head)?.ok_or(Corrupt)
+    }
+
     pub(super) fn try_scene_save(
         &self,
         id: &str,
@@ -484,10 +516,14 @@ impl Store {
         head: &SavedHead,
         changes: &HashMap<String, Scene>,
         caller: Caller<'_>,
-        reconciling: bool,
+        edit: Edit,
     ) -> Result<Attempt> {
         let db = &self.0;
-        let Some(mut base) = self.verified_base(id, revision, head)? else {
+        let mut base = if edit == Edit::Choice {
+            self.verified_paged(id, revision, head)?
+        } else if let Some(base) = self.verified_base(id, revision, head)? {
+            base
+        } else {
             return Ok(Attempt::Unverified);
         };
         if changes.keys().any(|s| !base.positions.contains_key(s)) {
@@ -498,14 +534,23 @@ impl Store {
         else {
             return Ok(Attempt::Full);
         };
-        if reconciling {
+        if edit == Edit::Reconcile {
             for scene in &before.scenes {
                 if let Some(next) = changes.get(&scene.id) {
                     scenes::reconcile::check_edit(scene, next)?;
                 }
             }
         }
-        if before.updated_at != head.updated_at || !base.validate(&before, &after)? {
+        if before.updated_at != head.updated_at {
+            return Ok(Attempt::Full);
+        }
+        let valid = if edit == Edit::Choice {
+            base.branches.validate_change(&before, &after)?;
+            base.validate_lines(&before, &after)?
+        } else {
+            base.validate(&before, &after)?
+        };
+        if !valid {
             return Ok(Attempt::Full);
         }
         // Both partial encodings include the same metadata and the commas
@@ -569,6 +614,9 @@ impl Store {
             base.lines.remove(line);
         }
         base.lines.extend(ids(&after).map(str::to_owned));
+        if base.source.is_some() {
+            base.branches.refresh(&before, &after);
+        }
         Ok(Attempt::Saved(receipt(&after)))
     }
 }

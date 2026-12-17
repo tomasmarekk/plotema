@@ -81,14 +81,7 @@ impl Store {
         let Directory::Shared { manifest, .. } = &directory else {
             return Err(Corrupt);
         };
-        let mut verified = match self.verified_base(&id, revision, &head)? {
-            Some(base) => base,
-            None => {
-                let checked = paged::verify(db, &id, revision, &head.blob, |_| Ok(()))?;
-                self.remember_paged(&checked, &head.blob)?;
-                self.verified_base(&id, revision, &head)?.ok_or(Corrupt)?
-            }
-        };
+        let mut verified = self.verified_paged(&id, revision, &head)?;
         let anchor = *verified.positions.get(&anchor_id).ok_or(NotFound)?;
         let (prefix, suffix) = manifest.metadata();
         let metadata = [prefix, suffix].concat();

@@ -268,6 +268,7 @@ impl Store {
             | "saveParagraph"
             | "saveScriptScene"
             | "placeScriptScene"
+            | "saveScriptChoice"
             | "mergeApply"
             | "archive"
             | "unarchive"
@@ -363,6 +364,8 @@ impl Store {
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
             "scriptCast" => self.script_cast(payload),
+            "scriptChoiceContext" => self.script_choice_context(payload),
+            "saveScriptChoice" => self.save_script_choice(payload, caller),
             "prepareScriptEdit" => self.prepare_script_edit(payload),
             "saveScriptScene" => self.save_script_scene(payload, caller),
             "placeScriptScene" => self.place_script_scene(payload, caller),

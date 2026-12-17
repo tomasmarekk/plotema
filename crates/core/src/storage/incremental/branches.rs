@@ -1,0 +1,171 @@
+//! Only the server builds this index from a verified paged script. Keep
+//! references by scene ID so reordering cannot invalidate their locations.
+use crate::{
+    Error::{Corrupt, Invalid},
+    Result,
+    bible::AnchorKind,
+    model::{Choice, Project, Scene},
+    objectives::TriggerKind,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+struct Entry {
+    scene: Arc<str>,
+    label: String,
+}
+
+#[derive(Default)]
+pub(in crate::storage) struct Index {
+    choices: HashMap<String, Entry>,
+    // Only choices that actually have a dependent need a reverse list.
+    dependents: HashMap<String, HashSet<String>>,
+}
+
+fn references(choice: &Choice) -> impl Iterator<Item = &str> {
+    choice
+        .prior
+        .iter()
+        .flat_map(|p| p.tests.iter().map(|test| test.choice.as_str()))
+}
+
+fn beats<'a>(project: &'a Project, id: &'a str) -> impl Iterator<Item = &'a str> {
+    project
+        .storylines
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.beats)
+        .filter(move |b| b.anchored(AnchorKind::Choice) == Some(id))
+        .map(|b| b.title.as_str())
+}
+
+fn stages<'a>(project: &'a Project, id: &'a str) -> impl Iterator<Item = &'a str> {
+    project
+        .objectives
+        .iter()
+        .flatten()
+        .flat_map(|o| &o.stages)
+        .filter(move |s| {
+            s.trigger
+                .as_ref()
+                .is_some_and(|t| t.kind == TriggerKind::Choice && t.target == id)
+        })
+        .map(|s| s.title.as_str())
+}
+
+impl Index {
+    pub(super) fn new(project: &Project, paged: bool) -> Self {
+        let mut index = Self::default();
+        if paged {
+            for scene in &project.scenes {
+                index.add(scene);
+            }
+        }
+        index
+    }
+
+    fn add(&mut self, scene: &Scene) {
+        if scene.choices.is_empty() {
+            return;
+        }
+        let owner: Arc<str> = scene.id.as_str().into();
+        for c in &scene.choices {
+            self.choices.insert(
+                c.id.clone(),
+                Entry {
+                    scene: owner.clone(),
+                    label: c.label.chars().take(120).collect(),
+                },
+            );
+            for id in references(c) {
+                self.dependents
+                    .entry(id.into())
+                    .or_default()
+                    .insert(c.id.clone());
+            }
+        }
+    }
+
+    pub(super) fn refresh(&mut self, before: &Project, after: &Project) {
+        for (old, next) in before.scenes.iter().zip(&after.scenes) {
+            if old.choices.len() == next.choices.len()
+                && old
+                    .choices
+                    .iter()
+                    .zip(&next.choices)
+                    .all(|(a, b)| a.id == b.id && a.label == b.label && a.prior == b.prior)
+            {
+                continue;
+            }
+            for c in &old.choices {
+                self.choices.remove(&c.id);
+                for key in references(c) {
+                    if let Some(users) = self.dependents.get_mut(key) {
+                        users.remove(&c.id);
+                        if users.is_empty() {
+                            self.dependents.remove(key);
+                        }
+                    }
+                }
+            }
+            self.add(next);
+        }
+    }
+
+    // The dedicated choice command builds one scene from the stored record.
+    // Paragraph IDs share the namespace but can never satisfy a prior test.
+    pub(super) fn validate_change(&self, before: &Project, after: &Project) -> Result<()> {
+        let ([old], [next]) = (before.scenes.as_slice(), after.scenes.as_slice()) else {
+            return Err(Corrupt);
+        };
+        let kept: HashSet<_> = next.choices.iter().map(|c| c.id.as_str()).collect();
+        for removed in old.choices.iter().filter(|c| !kept.contains(c.id.as_str())) {
+            let id = removed.id.as_str();
+            if self.dependents.contains_key(id)
+                || beats(before, id).next().is_some()
+                || stages(before, id).next().is_some()
+            {
+                return Err(Invalid(
+                    "Other choices, beats or objective stages still use this choice",
+                ));
+            }
+        }
+        for c in &next.choices {
+            c.validate_prior(|key| self.choices.contains_key(key))?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::storage) fn describe(&self, id: &str) -> Result<Value> {
+        let entry = self.choices.get(id).ok_or(Corrupt)?;
+        Ok(json!({"id":id,"sceneId":entry.scene.as_ref(),"label":entry.label}))
+    }
+
+    pub(in crate::storage) fn context(&self, project: &Project, choice: &Choice) -> Result<Value> {
+        let id = &choice.id;
+        let prior = references(choice)
+            .map(|key| self.describe(key))
+            .collect::<Result<Vec<_>>>()?;
+        let mut users = self
+            .dependents
+            .get(id)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        users.sort_unstable();
+        let sample = users
+            .iter()
+            .take(8)
+            .map(|key| self.describe(key))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(json!({
+            "prior":prior, "usage":{
+                "dependents":users.len(),"examples":sample,
+                "beat":beats(project,id).next(), "stage":stages(project,id).next()
+            }
+        }))
+    }
+}

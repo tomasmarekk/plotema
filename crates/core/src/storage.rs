@@ -338,8 +338,12 @@ impl Store {
             }
             saved
         };
-        let patch =
-            || self.try_scene_save(&input.id, revision, &head, &changes, caller, reconciling);
+        let edit = if reconciling {
+            incremental::Edit::Reconcile
+        } else {
+            incremental::Edit::Scene
+        };
+        let patch = || self.try_scene_save(&input.id, revision, &head, &changes, caller, edit);
         let cold = match patch()? {
             Attempt::Saved(saved) => return Ok(receipt(saved)),
             Attempt::Unverified => true,

@@ -305,6 +305,9 @@
 !crates/core/tests/world_copy.rs
 !crates/core/tests/writing_terms.rs
 !crates/core/tests/xliff.rs
+!crates/reader/Cargo.toml
+!crates/reader/src/browser.rs
+!crates/reader/src/lib.rs
 !crates/runtime/Cargo.toml
 !crates/runtime/README.md
 !crates/runtime/examples/ferry.json

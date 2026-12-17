@@ -381,6 +381,16 @@ Use **Same speaker** on dialogue to start another line in the same voice. On a p
 
 Turn on **Show key hints below the script** to see the rules for the current paragraph type. Select the hints to edit them again. **Keyboard shortcuts** also lists custom rules by paragraph type.
 
+### Editing a whole speech
+
+Two lines can share one character cue. For example, write “Wait.”, insert a direction such as `a breath`, then continue with “Stay there.” The script shows the name once. Each line retains its own text, translations and recording history. A new speaker, a change in voice placement, an action or a manual page break starts a new cue.
+
+Press **F2** in either spoken line or click the arrow beside a continuation. The picker starts on the current line each time. To give both lines to another character, choose **Whole speech**. The number on that button counts spoken paragraphs. The highlight includes the directions. Check the range and counts of recorded or approved lines before choosing a name. A line with several approved translations counts once.
+
+You can also choose **New character** or change **Voice placement** for the speech. **Undo** reverses the change in one step, including a newly created character and any affected approvals or pickup flags. Voice placement in dual dialogue always applies to the selected column.
+
+To move the speech with its directions, open the paragraph menu on any of its lines and choose **Select whole speech**. Use the passage tools to adjust the selection, move it to another scene or copy it.
+
 ### Placing a voice off screen
 
 Once a line has a speaker, click the speaker's name or press **F2** in the dialogue paragraph. Use **Voice placement** to choose voice-over, off screen, off camera, telephone, radio, filtered sound or a voice that starts before the cut. Choose **No extension** to remove the indication.

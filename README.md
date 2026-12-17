@@ -252,7 +252,7 @@ To check a path after future edits, choose **Story tests → Save as test** duri
 - Use **Import test suite** to compare a teammate's saved expectations with your script. When a test includes a character turning point, its row shows the arrival and exit levels for that visit. The play icon returns to that occurrence, even on a loop.
 - Coverage counts distinct scenes visited and choices taken. A route that starts halfway through the story can visit scenes that are unreachable from the opening. Include tests from **Play from start** to check the opening as well.
 
-A new scene starts without choices. The full screenplay editor, replacement suggestions, character relationship editing and changing the definitions of previously saved variables are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+A new scene starts without choices. The full screenplay editor, replacement suggestions and changing the definitions of previously saved variables are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Each scene can use up to 4 MiB. The project header can use up to 32 MiB for the cast, storylines, asset references and other metadata. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 

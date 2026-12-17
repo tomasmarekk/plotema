@@ -25,7 +25,8 @@ use std::{
 
 pub(super) const MAGIC: &[u8; 8] = b"PLTSCN\0\x02";
 pub(in crate::storage) const SCENE: usize = 4 * 1024 * 1024;
-pub(in crate::storage) const METADATA: usize = 4 * 1024 * 1024;
+pub(super) const LEGACY_METADATA: usize = 4 * 1024 * 1024;
+pub(in crate::storage) const METADATA: usize = 32 * 1024 * 1024;
 pub(in crate::storage) const TOTAL: usize = 1024 * 1024 * 1024;
 pub(in crate::storage) const SOURCE: usize = 128 * 1024 * 1024;
 const FORMAT: &str = "plotema-script/1";
@@ -33,7 +34,7 @@ pub(in crate::storage) const PREPARE_BYTES: usize = 64 * 1024 * 1024;
 const PARALLEL_SCENES: usize = 128;
 
 pub(crate) fn is_paged(blob: &[u8]) -> bool {
-    blob.starts_with(MAGIC) || blob.starts_with(super::parts::MAGIC)
+    blob.starts_with(MAGIC) || super::parts::is_shared(blob)
 }
 
 pub(crate) struct Checked {
@@ -68,7 +69,7 @@ impl Checked {
     fn new(project: Project, size: usize) -> Result<Self> {
         if size > METADATA || !project.scenes.is_empty() {
             return Err(Invalid(
-                "Expected up to 4 MiB of project metadata and an empty scenes array",
+                "Expected up to 32 MiB of project metadata and an empty scenes array",
             ));
         }
         Ok(Self {
@@ -443,7 +444,7 @@ impl Store {
         project.revision = 0;
         project.updated_at = 0;
         if !paged && project.encoded()?.len() + 12 > METADATA {
-            return Err(Invalid("Paged script metadata exceeds 4 MiB"));
+            return Err(Invalid("Paged script metadata exceeds 32 MiB"));
         }
         let header = Header {
             format: FORMAT.to_owned(),

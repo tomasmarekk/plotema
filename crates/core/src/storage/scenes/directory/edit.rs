@@ -1,5 +1,5 @@
 //! Rebuild just the affected compression groups and directory pages. The
-//! manifest format and the ordering of the groups do not change on a patch.
+//! ordering of the groups does not change on a patch.
 use super::super::{
     INSERT, LOOKUP, Manifest, Parts, encode_manifest, paged, put_group, read_scene,
 };
@@ -86,7 +86,12 @@ impl Batch {
         }
         let mut query = db.prepare_cached(LOOKUP)?;
         let mut groups = Vec::with_capacity(selected.len());
-        let mut remaining = MAX_BYTES.checked_sub(metadata.len()).ok_or(Corrupt)?;
+        // A paged edit changes one scene, independently of its project header.
+        let mut remaining = if manifest.paged {
+            paged::SCENE
+        } else {
+            MAX_BYTES.checked_sub(metadata.len()).ok_or(Corrupt)?
+        };
         for (group, edits) in selected {
             let key = manifest.keys().nth(group).ok_or(Corrupt)?;
             let data = read_scene(&mut query, id, key, remaining)?.ok_or(Corrupt)?;
@@ -163,7 +168,9 @@ impl Batch {
         body.extend_from_slice(&data[..prefix]);
         body.extend_from_slice(&data[end..]);
         if self.manifest.paged && prefix + data.len() - end > paged::METADATA {
-            return Err(crate::Error::Invalid("Paged script metadata exceeds 4 MiB"));
+            return Err(crate::Error::Invalid(
+                "Paged script metadata exceeds 32 MiB",
+            ));
         }
         let blob = encode_manifest(db, id, &body, self.manifest.paged)?;
         let mut put = upsert(db, TABLE)?;

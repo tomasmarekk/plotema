@@ -69,7 +69,7 @@ pub(super) fn rebind(
     header: &Header,
 ) -> Result<Vec<u8>> {
     if encoded.len() > paged::METADATA {
-        return Err(Invalid("Paged script metadata exceeds 4 MiB"));
+        return Err(Invalid("Paged script metadata exceeds 32 MiB"));
     }
     let mut body = paged::start_manifest(encoded, manifest.count)?;
     for key in manifest.keys() {
@@ -282,7 +282,7 @@ impl Store {
     fn store_paged(&self, plan: Plan, caller: Caller<'_>) -> Result<Value> {
         let encoded = plan.target.encoded()?;
         if encoded.len() > paged::METADATA {
-            return Err(Invalid("Paged script metadata exceeds 4 MiB"));
+            return Err(Invalid("Paged script metadata exceeds 32 MiB"));
         }
         if encoded.len() + plan.scene_bytes > paged::TOTAL || plan.largest > paged::SCENE {
             return Err(Invalid(

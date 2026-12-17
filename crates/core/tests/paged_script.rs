@@ -1388,7 +1388,7 @@ fn invalid_declarations_and_late_metadata_failures_roll_back_the_entire_choice()
         ("/newVariables/0/initial", json!(2)),
         (
             "/newVariables/0/description",
-            json!("d".repeat(4 * 1024 * 1024)),
+            json!("d".repeat(32 * 1024 * 1024)),
         ),
         ("/change/fields/logic/tests/0/value", json!(2)),
         ("/change", json!({"kind":"remove","id":"c"})),
@@ -1827,7 +1827,7 @@ fn paged_profiles_reject_foreign_media_overwrites_and_dangling_portraits() {
         ("color", json!("blue")),
         ("name", json!(" ")),
         ("id", json!("ren")),
-        ("description", json!("x".repeat(4 * 1024 * 1024))),
+        ("description", json!("x".repeat(32 * 1024 * 1024))),
     ] {
         let mut bad = create.clone();
         bad["fields"][k] = v;
@@ -3106,4 +3106,132 @@ fn paged_storylines_protect_direct_links_and_cross_story_setups() {
         rows[0]["project"]["storylines"][1]["beats"][0]["payoff"]
     );
     assert_eq!(&after[1..], &rows[1..]);
+}
+
+fn change_profile(revision: i64, description: &str) -> Value {
+    json!({"id":"harbor","revision":revision,"characterId":"ren",
+        "fields":{"name":"Ren","color":"#063fff","description":description}})
+}
+
+#[test]
+fn large_cast_edits_share_pages_and_leave_paragraphs_editable_after_reopening() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("large-cast.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut rows = story();
+    // Different text in each record. Repeating identical pages could hide
+    // a writer that shifts every page after an insertion at the start.
+    let cast = rows[0]["project"]["characters"].as_array_mut().unwrap();
+    let mut seed = 7u32;
+    for i in 0..1024 {
+        let text: String = (0..8192)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                char::from(b'a' + ((seed >> 24) % 26) as u8)
+            })
+            .collect();
+        cast.push(json!({"id":format!("p{i}"),"name":format!("Actor {i}"),
+            "color":"#063fff","description":text}));
+    }
+    store.import_paged(stream(&rows)).unwrap();
+    let info = store
+        .call("scriptCopyInfo", json!({"id":"harbor","revision":1}))
+        .unwrap();
+    assert_eq!(info["limits"]["metadataBytes"], 32 * 1024 * 1024);
+    assert!(info["metadataBytes"].as_u64().unwrap() > 8 * 1024 * 1024);
+    assert!(matches!(
+        store.call("copyScript", duplicate("harbor", 1, false, "Small")),
+        Err(Error::Invalid(_))
+    ));
+    let db = Connection::open(&path).unwrap();
+    let bytes = || {
+        db.query_row(
+            "SELECT sum(length(contents)) FROM script_manifest_parts",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    let before = bytes();
+    let description = "First mate. 航海士";
+    assert_eq!(
+        store
+            .call("saveScriptCharacter", change_profile(1, description))
+            .unwrap()["revision"],
+        2
+    );
+    assert!((1..256 * 1024).contains(&(bytes() - before)));
+    rows[0]["project"]["characters"][0]["description"] = json!(description);
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    let mut change = edit();
+    change["revision"] = json!(2);
+    let previous = bytes();
+    assert_eq!(store.call("saveParagraph", change).unwrap()["revision"], 3);
+    // Only the prefix and scene key page should have changed.
+    assert!((1..1024).contains(&(bytes() - previous)));
+    let block = &mut rows[1]["blocks"][0];
+    block["text"] = json!("Keep watch.");
+    block["meta"]["voice"] = json!("pickup");
+    block["meta"]["translations"]["it"]["status"] = json!("review");
+    assert_eq!(export(&store), rows);
+    drop(store);
+    let archive = dir.path().join("archive");
+    let restored = dir.path().join("restored.db");
+    let report = backup::create(&path, &archive).unwrap();
+    assert_eq!(report.revisions, 3);
+    backup::restore(&archive, &restored, Some(&report.sha256), false).unwrap();
+    assert_eq!(export(&Store::open(restored).unwrap()), rows);
+}
+
+#[test]
+fn crossing_the_metadata_threshold_keeps_mixed_history_and_checks_historical_pages() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let root = |rev: i64| {
+        db.query_row(
+            "SELECT document FROM revisions WHERE revision=?1",
+            [rev],
+            |r| r.get::<_, Vec<u8>>(0),
+        )
+        .unwrap()
+    };
+    let original = root(1);
+    let note = "夜".repeat(110_000);
+    store
+        .call("saveScriptCharacter", change_profile(1, &note))
+        .unwrap();
+    assert_eq!(root(1), original);
+    let large = root(2);
+    assert!(large.starts_with(b"PLTSCN\0\x04"));
+    assert!(large.len() < 2048);
+    assert_eq!(
+        export(&store)[0]["project"]["characters"][0]["description"],
+        note
+    );
+    store
+        .call("saveScriptCharacter", change_profile(2, ""))
+        .unwrap();
+    assert!(root(3).starts_with(b"PLTSCN\0\x03"));
+    assert_eq!(root(2), large);
+    assert_eq!(
+        backup::create(&path, &dir.path().join("good"))
+            .unwrap()
+            .revisions,
+        3
+    );
+    // The large suffix was only reachable from revision 2.
+    assert!(db.execute("UPDATE script_manifest_parts SET contents=zeroblob(length(contents)) WHERE length(contents)>8192",[]).unwrap()>0);
+    assert_eq!(export(&store), story());
+    assert!(matches!(
+        store.call("saveScriptCharacter", change_profile(3, &note)),
+        Err(Error::Corrupt)
+    ));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 3);
+    let bad = dir.path().join("bad");
+    assert!(backup::create(&path, &bad).is_err());
+    assert!(!bad.exists());
 }

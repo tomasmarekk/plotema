@@ -109,8 +109,8 @@ struct Manifest {
 
 impl Manifest {
     fn open(db: &Connection, id: &str, blob: &[u8]) -> Result<Option<Self>> {
-        if let Some(payload) = blob.strip_prefix(parts::MAGIC) {
-            return parts::open(db, id, payload).map(Some);
+        if parts::is_shared(blob) {
+            return parts::open(db, id, blob).map(Some);
         }
         if let Some(payload) = blob.strip_prefix(paged::MAGIC) {
             return Self::parse(payload, true).map(Some);
@@ -128,7 +128,11 @@ impl Manifest {
         {
             return Err(Corrupt);
         }
-        Self::from_bytes(inflate(compressed, MAX_BYTES)?, paged)
+        let manifest = Self::from_bytes(inflate(compressed, MAX_BYTES)?, paged)?;
+        if paged && manifest.bytes.len() - 8 - manifest.count * 32 > paged::LEGACY_METADATA {
+            return Err(Corrupt);
+        }
+        Ok(manifest)
     }
 
     fn header(bytes: &[u8], paged: bool) -> Result<(usize, usize)> {

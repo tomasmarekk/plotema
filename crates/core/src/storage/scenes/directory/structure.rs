@@ -194,7 +194,7 @@ impl Store {
         let encoded = next.encoded()?;
         next.scenes = inserted;
         if encoded.len() > paged::METADATA {
-            return Err(Invalid("Paged script metadata exceeds 4 MiB"));
+            return Err(Invalid("Paged script metadata exceeds 32 MiB"));
         }
         let mut body = paged::start_manifest(&encoded, keys.len())?;
         for (i, (key, entry)) in keys.iter().zip(&mut entries).enumerate() {

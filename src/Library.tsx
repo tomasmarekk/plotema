@@ -3,6 +3,7 @@ import { Button, Input, Spinner } from "@heroui/react"
 import {
   Archive,
   ArchiveRestore,
+  BookOpen,
   Inbox,
   Folder,
   Plus,
@@ -20,6 +21,16 @@ import { example, exampleId } from "./example"
 import { failure, useT } from "./i18n"
 import { asCopy, type Project, type Summary } from "./model"
 import { Icon, Popup } from "./ui"
+
+const Browser = lazy(() => import("./ScriptBrowser"))
+export function ScriptPreview(props: ComponentProps<typeof Browser>) {
+  const t = useT()
+  return (
+    <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+      <Browser {...props} />
+    </Suspense>
+  )
+}
 
 const DraftRecovery = lazy(() => import("./DraftRecovery"))
 const TwineImport = lazy(() => import("./TwineImport"))
@@ -58,12 +69,13 @@ export function Library({
 }: {
   inbox?: () => void
   shared: boolean
-  open: (p: Project | null) => void
+  open: (p: Project | null, sceneId?: string) => void
   close?: () => void
   active?: Project
 }) {
   const t = useT()
   const [dialog, set] = useState<"new" | "import" | "backup" | "drafts" | Summary>()
+  const [preview, read] = useState<Summary>()
   const [archived, toggle] = useState(false)
   const [list, setList] = useState<Summary[]>()
   const [error, setError] = useState<unknown>()
@@ -93,6 +105,7 @@ export function Library({
       setPending(false)
     }
   }
+  if (preview) return <ScriptPreview entry={preview} close={() => read(undefined)} open={open} />
   if (dialog === "drafts")
     return (
       <Suspense fallback={<Spinner aria-label={t("loading")} />}>
@@ -181,6 +194,9 @@ export function Library({
           </Button>
           {!archived && (
             <>
+              <Icon label={t("pgBrowse") + " · " + p.title} disabled={pending} run={() => read(p)}>
+                <BookOpen />
+              </Icon>
               <Icon
                 label={t("duplicate")}
                 disabled={pending}

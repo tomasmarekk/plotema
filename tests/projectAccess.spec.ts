@@ -86,6 +86,7 @@ test("the same editor can own a project and review another until its admin chang
     await expect(project(reviewer)).toBeVisible()
     await checkProjectLayout(reviewer)
     await expect(button(reviewer, "New project")).toHaveCount(0)
+    await expect(button(reviewer, "Read script · The Last Signal")).toHaveCount(0)
     await expect(reviewer.getByText("Private treatment")).toHaveCount(0)
     const other = await command(reviewer, "reviewer", "get", { id: privateProject.id })
     expect(other.status()).toBe(403)
@@ -94,6 +95,8 @@ test("the same editor can own a project and review another until its admin chang
 
     await editor.reload()
     await expect(button(editor, "Private treatment")).toBeVisible()
+    await expect(button(editor, "Read script · Private treatment")).toBeVisible()
+    await expect(button(editor, "Read script · The Last Signal")).toHaveCount(0)
     await expect(editor.getByRole("row").filter({ hasText: "The Last Signal" })).toContainText("Reviewer")
     await capture(editor, "projects")
     await checkProjectLayout(editor)

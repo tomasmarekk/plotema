@@ -1,4 +1,3 @@
-import { Emphasized } from "./Emphasized"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ComboBox, Input, Label, ListBox, Modal, Spinner } from "@heroui/react"
 import {
@@ -22,10 +21,10 @@ import { call, download } from "./api"
 import { failure, useT } from "./i18n"
 import { number, sceneLabel, type Project, type Scene } from "./model"
 import { groupIndex, outlineTree, type GroupEntry } from "./outline"
-import { moveEndpoint, readingBlocks, readingCopy, readingScope, type ReadingSelection } from "./reading"
+import { moveEndpoint, readingCopy, readingScope, type ReadingSelection } from "./reading"
 import { Icon, Menu, Picker } from "./ui"
 import "./reading.css"
-import { readingRows } from "./DualRow"
+import { Chapter } from "./ReadingChapter"
 
 interface Props {
   project: Project
@@ -114,52 +113,6 @@ const RangeBar = memo(function RangeBar({
         {t("scenes")} · {order.length}
       </span>
     </div>
-  )
-})
-
-const Chapter = memo(function Chapter({
-  scene,
-  index,
-  cast,
-  numbered,
-  visits,
-}: {
-  scene: Scene
-  index: number
-  cast: Map<string, string>
-  numbered: boolean
-  visits: boolean
-}) {
-  const heading = scene.omitted ? "OMITTED" : scene.heading.trim() || scene.title
-  const display = scene.omitted ? "OMITTED" : scene.title
-  const label = visits ? number(index) : sceneLabel(scene, index)
-  const blocks = scene.omitted ? [] : scene.blocks
-  const rows = readingBlocks(blocks).map(
-    ({ id, kind, cue, cueExtension, continued, body, emphasis, pageBreakBefore }) => (
-      <div
-        key={id}
-        data-break={pageBreakBefore}
-        className={"read-block " + kind + (continued ? " continued" : "")}
-      >
-        {cue && <b>{[cast.get(cue), cueExtension].filter(Boolean).join(" ")}</b>}
-        <p>
-          <Emphasized text={body} emphasis={emphasis} />
-        </p>
-      </div>
-    ),
-  )
-  return (
-    <section className="read-chapter" aria-label={display} data-break={scene.pageBreakBefore}>
-      <div className="read-reference">
-        {label}
-        {heading !== display && "  ·  " + display}
-      </div>
-      <h2>
-        {numbered && <span className="read-print-number">{scene.productionNumber ?? label} </span>}
-        {heading}
-      </h2>
-      {readingRows(blocks, rows)}
-    </section>
   )
 })
 

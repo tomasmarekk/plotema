@@ -2798,7 +2798,10 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         <Library
           shared={!desktop && !settings.user}
           active={project}
-          open={open}
+          open={(p, to) => {
+            if (to && p?.id === project.id && p.revision === project.revision) go(to)
+            else open(p, to)
+          }}
           inbox={() => setDialog("ibTitle")}
           close={close}
         />

@@ -531,6 +531,7 @@
 !src/ProjectAccessDialog.tsx
 !src/ReadAudio.tsx
 !src/ReadSetup.tsx
+!src/ReadingChapter.tsx
 !src/Readthrough.tsx
 !src/ReconnectPaths.tsx
 !src/Recordings.tsx
@@ -573,6 +574,7 @@
 !src/ScreenplayExchange.tsx
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
+!src/ScriptBrowser.tsx
 !src/ScriptEditions.tsx
 !src/ScriptEmphasis.tsx
 !src/ScriptFlow.tsx
@@ -889,6 +891,7 @@
 !src/screenplayExchange.css
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
+!src/script-browser.css
 !src/script-flow.css
 !src/script-path.css
 !src/scriptBeats.ts
@@ -1167,6 +1170,7 @@
 !tests/screenplaySetup.test.mjs
 !tests/scriptBeats.spec.ts
 !tests/scriptBeats.test.mjs
+!tests/scriptBrowser.spec.ts
 !tests/scriptFlow.spec.ts
 !tests/scriptFlow.test.mjs
 !tests/scriptPath.spec.ts

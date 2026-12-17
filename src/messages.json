@@ -11,6 +11,28 @@
     "ko": "한국어"
   },
   "ui": {
+    "pgBrowse": {
+      "en": "Read script",
+      "cs": "Číst scénář",
+      "de": "Drehbuch lesen",
+      "es": "Leer guion",
+      "fr": "Lire le scénario",
+      "pt-BR": "Ler roteiro",
+      "zh-CN": "阅读剧本",
+      "ja": "脚本を読む",
+      "ko": "대본 읽기"
+    },
+    "pgChanged": {
+      "en": "The script changed while you were reading. Load the latest revision to continue.",
+      "cs": "Během čtení se scénář změnil. Pro pokračování načtěte nejnovější revizi.",
+      "de": "Das Drehbuch wurde während des Lesens geändert. Lade die neueste Version, um fortzufahren.",
+      "es": "El guion cambió mientras leías. Carga la última revisión para continuar.",
+      "fr": "Le scénario a changé pendant la lecture. Chargez la dernière révision pour continuer.",
+      "pt-BR": "O roteiro mudou durante a leitura. Carregue a versão mais recente para continuar.",
+      "zh-CN": "阅读期间剧本已更改。请加载最新版本以继续。",
+      "ja": "閲覧中に脚本が変更されました。最新版を読み込んで続けてください。",
+      "ko": "읽는 동안 대본이 변경되었습니다. 계속하려면 최신 버전을 불러오세요."
+    },
     "drTitle": {
       "en": "Recover drafts",
       "cs": "Obnovit koncepty",

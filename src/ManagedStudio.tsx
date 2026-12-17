@@ -22,7 +22,7 @@ import { call, download, type TeamUser } from "./api"
 import { Settings } from "./dialogs"
 import { example } from "./example"
 import { failure, Language, useGridLabels, useT, type Key } from "./i18n"
-import { ImportProject, NewProject, WritingInbox } from "./Library"
+import { ImportProject, NewProject, ScriptPreview, WritingInbox } from "./Library"
 import { asCopy, type Project } from "./model"
 import { roleKey, type Access, type Entry, type Opened } from "./projectAccess"
 import { ProjectAccessDialog } from "./ProjectAccessDialog"
@@ -173,6 +173,7 @@ function Projects({
   const writing = user.role !== "reviewer"
   const [dialog, show] = useState<Dialog>()
   const [archive, archived] = useState(false)
+  const [preview, read] = useState<Entry>()
   const [entries, list] = useState<Entry[]>()
   const [query, search] = useState("")
   const [filter, select] = useState<Filter>("all")
@@ -191,7 +192,10 @@ function Projects({
       const current = ++token
       try {
         const data = await call<Entry[]>("list", { archived: archive })
-        if (!cancelled && current === token) list(data)
+        if (!cancelled && current === token) {
+          list(data)
+          read((current) => data.some((p) => p.id === current?.id && p.access !== "reviewer") ? current : undefined)
+        }
       } catch (e) {
         if (!cancelled && current === token) fail(e)
       }
@@ -466,6 +470,15 @@ function Projects({
                           )}
                           {!archive && p.access !== "reviewer" && (
                             <Icon
+                              label={t("pgBrowse") + " · " + p.title}
+                              disabled={pending}
+                              run={() => read(p)}
+                            >
+                              <BookOpen />
+                            </Icon>
+                          )}
+                          {!archive && p.access !== "reviewer" && (
+                            <Icon
                               label={t("duplicate") + " · " + p.title}
                               disabled={pending}
                               run={() =>
@@ -530,6 +543,17 @@ function Projects({
           </Pagination>
         )}
       </main>
+      {preview && (
+        <ScriptPreview
+          entry={preview}
+          managed
+          close={() => {
+            read(undefined)
+            refresh()
+          }}
+          open={(project, sceneId, access) => enter({ project, access }, sceneId)}
+        />
+      )}
       {dialog === "inbox" && <WritingInbox username={user.username} close={close} open={enter} />}
       {dialog === "settings" && <Settings {...settings} close={close} />}
       {dialog === "new" && <NewProject save={save} close={close} />}

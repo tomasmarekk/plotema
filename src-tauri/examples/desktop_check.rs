@@ -266,7 +266,97 @@ fn write_scene(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn recover_scene(window: &WebviewWindow, stage: &str) {
+    const TEXT: &str = "document.querySelector('.scene-writer .paragraph textarea')";
+    if stage == "scene-interrupt" {
+        click(window, ".library-item button.project-row");
+        click(window, ".script-browser button[aria-label='Edit scene']");
+        wait(window, &format!("Boolean({TEXT}?.value)"));
+        assert!(evaluate(
+            window,
+            &format!(
+                r#"(() => {{
+          const field={TEXT}
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,{})
+          field.dispatchEvent(new Event("input",{{bubbles:true}}))
+          return true
+        }})()"#,
+                json!(RECOVERED)
+            )
+        ));
+        thread::park();
+        return;
+    }
+    wait(
+        window,
+        &format!(
+            "document.querySelector('.dr-scene .merge-changes')?.textContent.includes({}) === true",
+            json!(RECOVERED)
+        ),
+    );
+    click(window, ".dr-editor .merge-bottom button:last-of-type");
+    if stage == "scene-merge" {
+        wait(
+            window,
+            &format!(
+                "document.querySelector('.sw-compare')?.textContent.includes({}) === true",
+                json!(REMOTE)
+            ),
+        );
+        wait(
+            window,
+            &format!(
+                "document.querySelector('.sw-compare')?.textContent.includes({}) === true",
+                json!(RECOVERED)
+            ),
+        );
+        click(window, ".sw-compare section button");
+        click(window, ".sw-compare .modal__footer button:last-of-type");
+        wait(window, "!document.querySelector('.sw-compare')");
+    }
+    wait(window, &format!("{TEXT}?.value === {}", json!(RECOVERED)));
+    if stage == "scene-keep" {
+        window.close().unwrap();
+        click(
+            window,
+            "[role=dialog][aria-label='Unsaved changes'] .modal__footer button:last-of-type",
+        );
+        wait(
+            window,
+            &format!(
+                "document.querySelector('.dr-scene .merge-changes')?.textContent.includes({}) === true",
+                json!(RECOVERED)
+            ),
+        );
+    } else {
+        assert!(evaluate(
+            window,
+            &format!(
+                r#"(() => {{
+          const field={TEXT}
+          field.dispatchEvent(new KeyboardEvent("keydown",{{key:"s",ctrlKey:true,bubbles:true,cancelable:true}}))
+          return true
+        }})()"#
+            )
+        ));
+        wait(
+            window,
+            "document.querySelector('.sw-state')?.textContent === 'Saved'",
+        );
+        click(window, ".sw-head button[aria-label='Read script']");
+        wait(
+            window,
+            "document.querySelector('.dr-editor')?.textContent.includes('No drafts need recovery.') === true",
+        );
+    }
+    window.close().unwrap();
+}
+
 fn exercise(window: WebviewWindow, stage: &str) {
+    if stage.starts_with("scene-") {
+        recover_scene(&window, stage);
+        return;
+    }
     if stage == "writing" {
         write_scene(&window);
         return;
@@ -408,6 +498,10 @@ fn child(stage: String) {
             | "paragraph"
             | "paged"
             | "writing"
+            | "scene-interrupt"
+            | "scene-keep"
+            | "scene-resume"
+            | "scene-merge"
             | "unavailable"
     ));
     assert_eq!(
@@ -464,6 +558,8 @@ fn main() {
     check_workspace(true, &["paragraph"]);
     check_workspace(true, &["paged"]);
     check_workspace(true, &["writing"]);
+    check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
+    check_workspace(true, &["scene-interrupt", "scene-merge"]);
     check_workspace(false, &["unavailable"]);
 }
 
@@ -474,9 +570,17 @@ fn check_workspace(large: bool, stages: &[&str]) {
         .prefix("plotema-desktop-")
         .tempdir()
         .unwrap();
-    let original =
-        large.then(|| seed_script(dir.path(), matches!(stages, ["paged"] | ["writing"])));
+    let original = large.then(|| {
+        seed_script(
+            dir.path(),
+            matches!(stages, ["paged"] | ["writing"] | ["scene-interrupt", ..]),
+        )
+    });
     for &stage in stages {
+        if stage == "scene-merge" {
+            let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
+            db.call("saveParagraph",json!({"id":"coast","revision":1,"position":0,"sceneId":"s0","lineId":"b0-0","text":REMOTE})).unwrap();
+        }
         fs::write(dir.path().join(".desktop-check"), stage).unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
             .arg(stage)
@@ -492,7 +596,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 (path.extension()? == "draft").then_some(path)
             })
         };
-        if stage == "interrupt" {
+        if matches!(stage, "interrupt" | "scene-interrupt") {
             let start = Instant::now();
             while pending().is_none() {
                 assert!(
@@ -521,9 +625,32 @@ fn check_workspace(large: bool, stages: &[&str]) {
             assert!(status.success(), "Desktop check failed during {stage}");
             if stage == "unavailable" {
                 assert!(drafts.is_file());
+            } else if stage == "scene-keep" {
+                assert!(pending().is_some(), "Kept draft missing");
             } else if stage != "conflict" {
                 assert!(pending().is_none(), "Stale local draft after {stage}");
             }
+        }
+        if stage.starts_with("scene-") {
+            let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
+            let mut expected = original.as_ref().unwrap()["scenes"][0].clone();
+            let revision = match stage {
+                "scene-merge" => {
+                    let peer = db.paged_scene_at("coast", Some(2), 0, "s0").unwrap();
+                    assert_eq!(peer["scene"]["blocks"][0]["text"], REMOTE);
+                    3
+                }
+                "scene-resume" => 2,
+                _ => 1,
+            };
+            if revision > 1 {
+                expected["blocks"][0]["text"] = json!(RECOVERED);
+            }
+            let head = db.paged_scene_at("coast", None, 0, "s0").unwrap();
+            assert_eq!(head["revision"], revision);
+            assert_eq!(head["scene"], expected);
+            println!("Passed {stage}, verified paged revision {revision}");
+            continue;
         }
         if matches!(stage, "paged" | "writing") {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();

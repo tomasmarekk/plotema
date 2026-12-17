@@ -1384,6 +1384,15 @@ Build on the target operating system. Packaging uses the local toolchain. Distri
 | macOS | `npm run package -- --bundles app,dmg` |
 | Linux | `npm run package -- --bundles deb,appimage` |
 
+For a local macOS package check on either Apple Silicon or Intel, build with an [ad hoc signature](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing) and run the verifier in the repository root.
+
+```sh
+CI=true APPLE_SIGNING_IDENTITY=- npm run package -- --ci --bundles app,dmg -- --locked
+node tests/desktop.macos.mjs
+```
+
+The verifier checks the app identity, version, icon, native executable architecture, code signature and disk image checksum. It leaves the image unmounted. These local checks do not cover Developer ID distribution, notarization or the Finder installation experience.
+
 The Rust desktop shell embeds the built interface. It stores a SQLite database named `workspace.sqlite3` in the application data directory for `com.plotema.studio`. Set `PLOTEMA_WORKSPACE` to an absolute directory before launching to use a separate local workspace. The desktop app does not require the web server.
 
 ## Browser workspace

@@ -55,5 +55,12 @@ jobs:
       - name: Verify native editing, restart and conflict recovery on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a dbus-run-session -- cargo run --locked --release -p plotema --example desktop_check --features tauri/custom-protocol
+      - name: Package and verify the native macOS app and disk image
+        if: runner.os == 'macOS'
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          npm exec --offline -- tauri bundle --ci --bundles app,dmg
+          node tests/desktop.macos.mjs
       - name: Build workspace server
         run: cargo build --locked --release -p plotema-server

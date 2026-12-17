@@ -988,6 +988,8 @@
 !tests/cuts.spec.ts
 !tests/delivery.spec.ts
 !tests/delivery.test.mjs
+!tests/desktop.macos.mjs
+!tests/desktop.macos.test.mjs
 !tests/desktop.windows.mjs
 !tests/dialoguePass.spec.ts
 !tests/dialoguePassModel.test.mjs

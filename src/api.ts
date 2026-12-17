@@ -67,7 +67,8 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
           action === "saveScriptScene" ||
           action === "placeScriptScene" ||
           action === "saveScriptChoice" ||
-          action === "saveScriptCharacter",
+          action === "saveScriptCharacter" ||
+          action === "saveScriptArc",
       )
 }
 

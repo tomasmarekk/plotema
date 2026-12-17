@@ -908,6 +908,15 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
                 "scriptAppearances",
                 json!({"id":"harbor","revision":1,"characterId":"ren"}),
             ),
+            (
+                "scriptCharacterArcs",
+                json!({"id":"harbor","revision":1,"characterId":"ren"}),
+            ),
+            (
+                "saveScriptArc",
+                json!({"id":"harbor","revision":1,"characterId":"ren",
+                "change":{"kind":"arc","title":"Trust","description":"","low":"","high":"","initial":0}}),
+            ),
             ("saveScriptCharacter", new_person()),
             ("reviewUpdate", page.clone()),
             ("prepareScriptEdit", page.clone()),
@@ -2621,4 +2630,119 @@ fn paged_import_requires_current_test_versions_and_matching_foreign_start_ids() 
         result["run"]["script"]["titles"],
         json!({"pier":"The pier"})
     );
+}
+
+#[test]
+fn paged_arc_edits_preserve_other_owners_scenes_and_saved_test_expectations() {
+    let mut rows = story();
+    rows[0]["project"]["characters"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"lee","name":"Lee","color":"#e67140","description":""}));
+    rows[0]["project"]["storylines"] = json!([{"id":"storm","title":"Storm","status":"draft",
+        "color":"#2266cc","summary":"Other notes","beats":[]}]);
+    rows[0]["project"]["characterArcs"] = json!([{
+        "id":"other","characterId":"lee","title":"Grief","initial":0,"low":"","high":"","description":"",
+        "points":[{"id":"loss","sceneId":"pier","title":"Loss","value":-4,"motivation":"","action":"","outcome":""}]
+    }]);
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(stream(&rows)).unwrap();
+    let query = |revision| json!({"id":"harbor","revision":revision,"characterId":"ren"});
+    let edit = |revision, change: Value| {
+        let mut req = query(revision);
+        req["change"] = change;
+        req
+    };
+    let save = "saveScriptArc";
+    let read = "scriptCharacterArcs";
+    let mut arc = json!({"kind":"arc","title":"Trust","description":"On the ferry","initial":-1,
+        "low":"Fear","high":"Belief","storylineId":"storm"});
+    let created = db.call(save, edit(1, arc.clone())).unwrap();
+    assert_eq!(created["revision"], 2);
+    let id = &created["arcId"];
+    arc["arcId"] = id.clone();
+    assert_eq!(db.call(save, edit(2, arc.clone())).unwrap(), created);
+    assert!(db.call(save, edit(1, arc.clone())).is_err());
+    let mut turn = json!({"kind":"point","arcId":id,"sceneId":"inn","title":"Reveal","value":3,
+        "expected":-1,"motivation":"Doubt","action":"Ask","outcome":"Acceptance"});
+    let first = db.call(save, edit(2, turn.clone())).unwrap();
+    let snapshot = export(&db);
+    for invalid in [
+        turn.clone(),
+        json!({"kind":"removeArc","arcId":"other"}),
+        json!({"kind":"removePoint","arcId":id,"pointId":"missing"}),
+        json!({"kind":"removePoint","arcId":"other","pointId":"loss"}),
+    ] {
+        assert!(db.call(save, edit(3, invalid)).is_err());
+    }
+    for (mut change, key, value) in [
+        (turn.clone(), "sceneId", json!("missing")),
+        (turn.clone(), "expected", json!(9)),
+        (turn.clone(), "pointId", json!("missing")),
+        (arc.clone(), "storylineId", json!("missing")),
+        (arc.clone(), "points", json!([])),
+        (arc.clone(), "characterId", json!("lee")),
+        (arc.clone(), "title", json!("  ")),
+    ] {
+        change[key] = value;
+        assert!(db.call(save, edit(3, change)).is_err());
+    }
+    assert_eq!(export(&db), snapshot);
+    let view = db.call(read, query(3)).unwrap();
+    assert_eq!(
+        view["arcs"],
+        json!([snapshot[0]["project"]["characterArcs"][1]])
+    );
+    assert_eq!(view["arcCount"], 2);
+    assert_eq!(view["pointCount"], 2);
+    assert_eq!(view["scenes"].as_array().unwrap().len(), 1);
+    assert_eq!(view["scenes"][0]["position"], 1);
+    assert_eq!(view["scenes"][0]["id"], "inn");
+    assert_eq!(
+        view["storylines"],
+        json!([{"id":"storm","title":"Storm","color":"#2266cc"}])
+    );
+    let point = &first["pointId"];
+    let test = db
+        .call(
+            "storyTestSave",
+            json!({"id":"harbor","revision":3,"name":"Arrival","notes":"",
+        "route":{"start":"pier","initial":[],"initialValues":{},"path":["c"]},
+        "turns":[{"step":1,"arcId":id,"pointId":point,"useExpected":true}]}),
+        )
+        .unwrap();
+    let run = |revision| json!({"id":"harbor","revision":revision,"tests":[{"testId":test["testId"],"version":1}]});
+    assert_eq!(
+        db.call("storyTestRun", run(3)).unwrap()["results"][0]["passed"],
+        true
+    );
+    arc["title"] = json!("Faith");
+    db.call(save, edit(3, arc)).unwrap();
+    assert_eq!(
+        db.call("storyTestRun", run(4)).unwrap()["results"][0]["passed"],
+        true
+    );
+    turn["pointId"] = point.clone();
+    turn["value"] = json!(4);
+    db.call(save, edit(4, turn.clone())).unwrap();
+    assert_eq!(
+        db.call("storyTestRun", run(5)).unwrap()["results"][0]["passed"],
+        false
+    );
+    turn.as_object_mut().unwrap().remove("sceneId");
+    db.call(save, edit(5, turn)).unwrap();
+    assert_eq!(db.call(read, query(6)).unwrap()["scenes"], json!([]));
+    db.call(
+        save,
+        edit(6, json!({"kind":"removePoint","arcId":id,"pointId":point})),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call(read, query(7)).unwrap()["arcs"][0]["points"],
+        json!([])
+    );
+    db.call(save, edit(7, json!({"kind":"removeArc","arcId":id})))
+        .unwrap();
+    assert_eq!(db.call(read, query(8)).unwrap()["arcs"], json!([]));
+    assert_eq!(export(&db), rows);
 }

@@ -86,8 +86,16 @@ fn attach(project: &mut Project, person: &Character, new: Vec<Asset>) -> Result<
     references(links, &files, "Unknown asset")
 }
 
+pub(super) struct CastChange {
+    pub head: SavedHead,
+    pub directory: Directory,
+    pub previous: Project,
+    pub data: Vec<u8>,
+    pub next: Project,
+}
+
 impl Store {
-    fn cast_metadata(
+    pub(super) fn cast_metadata(
         &self,
         id: &str,
         revision: i64,
@@ -207,11 +215,50 @@ impl Store {
         } else {
             next.characters.push(person);
         }
-        let mut verified = self.verified_paged(&id, revision, &head)?;
+        let saved = self.publish_cast_change(
+            CastChange {
+                head,
+                directory,
+                previous,
+                data,
+                next,
+            },
+            caller,
+            renamed.then_some(key),
+        )?;
+        Ok(
+            json!({"id":id,"revision":saved.revision,"updatedAt":saved.updated_at,"character":saved.characters[index]}),
+        )
+    }
+
+    pub(super) fn publish_cast_change(
+        &self,
+        change: CastChange,
+        caller: Caller<'_>,
+        renamed: Option<String>,
+    ) -> Result<Project> {
+        let CastChange {
+            head,
+            directory,
+            previous,
+            data,
+            mut next,
+        } = change;
+        let id = &previous.id;
+        let mut verified = self.verified_paged(id, previous.revision, &head)?;
+        next.validate_character_arcs(
+            &next.characters.iter().map(|c| c.id.as_str()).collect(),
+            &verified.positions.keys().map(String::as_str).collect(),
+            &next
+                .storylines
+                .iter()
+                .flatten()
+                .map(|s| s.id.as_str())
+                .collect(),
+        )?;
         self.require_media(&next, caller)?;
-        let receipt = |p: &Project| json!({"id":id,"revision":p.revision,"updatedAt":p.updated_at,"character":p.characters[index]});
         if next.encoded()? == data {
-            return Ok(receipt(&next));
+            return Ok(next);
         }
         self.advance(&mut next)?;
         let encoded = next.encoded()?;
@@ -222,10 +269,10 @@ impl Store {
             return Err(Corrupt);
         };
         let db = &self.0;
-        let blob = library::rebind(db, &id, &encoded, &manifest, &header)?;
+        let blob = library::rebind(db, id, &encoded, &manifest, &header)?;
         self.publish_head(&next, Commit::Save)?;
         self.record_revision(&next, Some(&previous), Commit::Save, caller, &blob)?;
-        if renamed {
+        if let Some(key) = renamed {
             let affected = verified
                 .cast
                 .appearances(&key)
@@ -233,6 +280,6 @@ impl Store {
             line_history::renamed(db, &next, affected)?;
         }
         verified.ordered(self, &blob, &next, data.len(), encoded.len(), 0)?;
-        Ok(receipt(&next))
+        Ok(next)
     }
 }

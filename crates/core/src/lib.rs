@@ -270,6 +270,7 @@ impl Store {
             | "placeScriptScene"
             | "saveScriptChoice"
             | "saveScriptCharacter"
+            | "saveScriptArc"
             | "copyScript"
             | "createPagedScript"
             | "mergeApply"
@@ -367,6 +368,8 @@ impl Store {
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
             "scriptCast" => self.script_cast(payload),
+            "scriptCharacterArcs" => self.script_character_arcs(payload),
+            "saveScriptArc" => self.save_script_arc(payload, caller),
             "scriptCharacters" => self.script_characters(payload),
             "scriptAppearances" => self.script_appearances(payload),
             "scriptCopyInfo" => self.script_copy_info(payload),

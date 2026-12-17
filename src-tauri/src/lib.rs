@@ -48,14 +48,16 @@ async fn call(
         if current.is_none() && action == "list" {
             *current = backups.open();
         }
-        current
+        let db = current
             .as_mut()
-            .ok_or_else(|| storage("Workspace unavailable"))?
-            .call(&action, payload)
-            .map_err(|err| Failure {
-                code: err.code(),
-                message: err.to_string(),
-            })
+            .ok_or_else(|| storage("Workspace unavailable"))?;
+        if action == "prepareScriptEdit" {
+            db.enable_script_prefetch(&store, Option::as_ref);
+        }
+        db.call(&action, payload).map_err(|err| Failure {
+            code: err.code(),
+            message: err.to_string(),
+        })
     })
     .await
     .map_err(storage)??;

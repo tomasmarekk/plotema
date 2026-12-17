@@ -18,7 +18,11 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, TryLockError, mpsc},
+    time::Duration,
+};
 
 #[derive(Clone, PartialEq)]
 struct Stamp {
@@ -46,18 +50,64 @@ impl Stamp {
 pub(super) struct Cache {
     verified: Option<Verified>,
     pending: Option<Preparation>,
+    reader: Option<BatchReader>,
+}
+
+type BatchReader = Arc<dyn Fn(&paged::Scan) -> ReadBatch + Send + Sync>;
+
+enum ReadBatch {
+    Records(Vec<Vec<u8>>),
+    Busy,
+    Stale,
 }
 
 struct Preparation {
     project: String,
     revision: i64,
     stamp: Stamp,
+    saving: mpsc::Sender<()>,
     job: std::thread::JoinHandle<Result<PreparationResult>>,
 }
 
 enum PreparationResult {
     Ready(Box<(Verified, ExpectedPages)>),
     Prefix(Box<paged::Scan>),
+    Stale,
+}
+
+impl Preparation {
+    // A save already holds the workspace lock. Wake a waiting worker before
+    // joining it so the caller can finish the remaining records itself.
+    fn join(self) -> Option<Result<PreparationResult>> {
+        let _ = self.saving.send(());
+        self.job.join().ok()
+    }
+}
+
+fn prepare(
+    mut scan: paged::Scan,
+    stamp: Stamp,
+    reader: Option<BatchReader>,
+    saving: mpsc::Receiver<()>,
+) -> Result<PreparationResult> {
+    while !scan.complete() {
+        let Some(read) = &reader else {
+            return Ok(PreparationResult::Prefix(Box::new(scan)));
+        };
+        match read(&scan) {
+            ReadBatch::Records(groups) => scan.advance(groups)?,
+            ReadBatch::Stale => return Ok(PreparationResult::Stale),
+            ReadBatch::Busy => match saving.recv_timeout(Duration::from_millis(20)) {
+                Ok(()) => return Ok(PreparationResult::Prefix(Box::new(scan))),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(PreparationResult::Stale),
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            },
+        }
+    }
+    Ok(PreparationResult::Ready(Box::new(proof(
+        scan.finish()?,
+        stamp,
+    ))))
 }
 
 fn proof(checked: paged::Checked, stamp: Stamp) -> (Verified, ExpectedPages) {
@@ -218,6 +268,62 @@ impl Verified {
 }
 
 impl Store {
+    /// Allow a script check to read further batches when this store's owning
+    /// mutex is idle. The worker retains no strong reference to the workspace.
+    /// The selector must return the same store that registered the reader.
+    pub fn enable_script_prefetch<T: Send + 'static>(
+        &mut self,
+        owner: &Arc<Mutex<T>>,
+        select: fn(&T) -> Option<&Store>,
+    ) {
+        let owner = Arc::downgrade(owner);
+        self.1.edits.get_mut().reader = Some(Arc::new(move |scan| {
+            let Some(owner) = owner.upgrade() else {
+                return ReadBatch::Stale;
+            };
+            // A writer can be joining this check with the lock held.
+            let guard = match owner.try_lock() {
+                Ok(guard) => guard,
+                Err(TryLockError::WouldBlock) => return ReadBatch::Busy,
+                Err(TryLockError::Poisoned(_)) => return ReadBatch::Stale,
+            };
+            let Some(store) = select(&guard) else {
+                return ReadBatch::Stale;
+            };
+            store.prefetch_batch(scan).unwrap_or(ReadBatch::Stale)
+        }));
+    }
+
+    #[cfg(test)]
+    pub(super) fn preparation_finished(&self) -> bool {
+        self.1
+            .edits
+            .borrow()
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.job.is_finished())
+    }
+
+    fn prefetch_batch(&self, scan: &paged::Scan) -> Result<ReadBatch> {
+        let cache = self.1.edits.borrow();
+        let Some(pending) = &cache.pending else {
+            return Ok(ReadBatch::Stale);
+        };
+        if pending.job.thread().id() != std::thread::current().id() {
+            return Ok(ReadBatch::Stale);
+        }
+        let tx = self.begin("prepareScriptEdit")?;
+        let Some(head) = self.load_head(&pending.project, pending.revision, Commit::Save)? else {
+            return Ok(ReadBatch::Stale);
+        };
+        if Stamp::read(self, &head.blob)? != pending.stamp {
+            return Ok(ReadBatch::Stale);
+        }
+        let records = scan.next_groups(&tx)?;
+        tx.commit()?;
+        Ok(ReadBatch::Records(records))
+    }
+
     pub(crate) fn prepare_script_edit(&self, payload: Value) -> Result<Value> {
         self.prepare_script_edit_with_limit(payload, paged::PREPARE_BYTES)
     }
@@ -255,24 +361,19 @@ impl Store {
         if let Some(snapshot) = paged::Snapshot::capture(&self.0, &id, &head.blob, limit)? {
             let project = id.clone();
             let prepared_stamp = stamp.clone();
+            let reader = cache.reader.clone();
+            let (saving, wake) = mpsc::channel();
             let job = std::thread::Builder::new()
                 .name("script-check".into())
                 .spawn(move || {
-                    let scan = snapshot.check(&id, revision)?;
-                    if scan.complete() {
-                        Ok(PreparationResult::Ready(Box::new(proof(
-                            scan.finish()?,
-                            prepared_stamp,
-                        ))))
-                    } else {
-                        Ok(PreparationResult::Prefix(Box::new(scan)))
-                    }
+                    prepare(snapshot.check(&id, revision)?, prepared_stamp, reader, wake)
                 });
             if let Ok(job) = job {
                 cache.pending = Some(Preparation {
                     project,
                     revision,
                     stamp,
+                    saving,
                     job,
                 });
             }
@@ -326,7 +427,7 @@ impl Store {
             .as_ref()
             .is_some_and(|p| p.project == id && p.revision == revision && p.stamp == stamp)
             && let Some(pending) = guard.pending.take()
-            && let Ok(result) = pending.job.join()
+            && let Some(result) = pending.join()
         {
             // A prefix retains only the source projection. Read its suffix
             // inside the matching save transaction, then validate the whole
@@ -334,8 +435,9 @@ impl Store {
             let (verified, pages) = match result? {
                 PreparationResult::Ready(proof) => *proof,
                 PreparationResult::Prefix(scan) => {
-                    proof(scan.read_remaining(db, id, |_| Ok(()))?, pending.stamp)
+                    proof(scan.read_remaining(db, id, |_| Ok(()))?, stamp.clone())
                 }
+                PreparationResult::Stale => return Ok(Attempt::Unverified),
             };
             pages.check(db, id, revision, &head.blob)?;
             guard.verified = Some(verified);

@@ -937,3 +937,94 @@ fn preparation_checks_inserted_ids_against_both_sides_of_the_split() {
         assert_eq!(saved["scene"]["blocks"][1]["text"], "Leave.");
     }
 }
+
+#[test]
+fn idle_prefetch_finishes_the_script_without_waiting_for_a_save() {
+    use super::scenes::GROUP_READS;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let owner = Arc::new(Mutex::new(Some(paged_writer(
+        &dir.path().join("idle.sqlite3"),
+    ))));
+    {
+        let mut slot = owner.lock().unwrap();
+        let store = slot.as_mut().unwrap();
+        store.enable_script_prefetch(&owner, Option::as_ref);
+        prepare_prefix(store, 64);
+        start_discussion(store).unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !owner
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .preparation_finished()
+    {
+        assert!(Instant::now() < deadline, "idle check did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut slot = owner.lock().unwrap();
+    let store = slot.as_mut().unwrap();
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    GROUP_READS.set(0);
+    assert_eq!(write_first(store).unwrap()["revision"], 2);
+    assert!(GROUP_READS.get() < 8, "the writer had to finish the scan");
+    drop(slot);
+    assert_eq!(Arc::strong_count(&owner), 1);
+}
+
+#[test]
+fn saving_while_prefetch_needs_the_same_workspace_cannot_deadlock() {
+    use super::scenes::GROUP_READS;
+    use std::sync::{Arc, Mutex, mpsc};
+    let dir = tempfile::tempdir().unwrap();
+    let owner = Arc::new(Mutex::new(paged_writer(
+        &dir.path().join("handoff.sqlite3"),
+    )));
+    let (send, receive) = mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let mut store = owner.lock().unwrap();
+        store.enable_script_prefetch(&owner, |slot| Some(slot));
+        prepare_prefix(&store, 64);
+        // Keep the workspace lock across the entire preparation and save.
+        GROUP_READS.set(0);
+        assert_eq!(write_first(&mut store).unwrap()["revision"], 2);
+        send.send(GROUP_READS.get()).unwrap();
+    });
+    let reads = receive
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    writer.join().unwrap();
+    assert!((65..73).contains(&reads), "unexpected group reads: {reads}");
+}
+
+#[test]
+fn idle_prefetch_cannot_mix_a_prepared_prefix_with_a_changed_database() {
+    use std::sync::{Arc, Mutex};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stale.sqlite3");
+    let owner = Arc::new(Mutex::new(paged_writer(&path)));
+    {
+        let mut store = owner.lock().unwrap();
+        store.enable_script_prefetch(&owner, |slot| Some(slot));
+        prepare_prefix(&store, 64);
+        let other = rusqlite::Connection::open(&path).unwrap();
+        assert_eq!(other.execute(
+            "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT min(rowid) FROM scene_versions)",
+            [],
+        ).unwrap(), 1);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !owner.lock().unwrap().preparation_finished() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stale check did not stop"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let mut store = owner.lock().unwrap();
+    assert!(matches!(write_first(&mut store), Err(Error::Corrupt)));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+}

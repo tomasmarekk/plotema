@@ -102,9 +102,33 @@ pub(crate) fn verify(
     Ok(checked)
 }
 
-// The worker owns a bounded copy of the compressed records from the same
-// SQLite transaction as the head. It never opens another database, holds
-// a database lock or follows a workspace path after the transaction ends.
+// Capture complete compressed records in one transaction. The worker checks
+// each batch outside the workspace lock and never opens a database by path.
+fn capture_groups(
+    db: &Connection,
+    id: &str,
+    manifest: &Manifest,
+    offset: usize,
+    mut remaining: usize,
+) -> Result<Vec<Vec<u8>>> {
+    let mut groups = Vec::new();
+    let mut lookup = db.prepare_cached(LOOKUP)?;
+    for key in manifest.keys().skip(offset) {
+        let record = super::with_group(&mut lookup, id, key, |bytes| {
+            Ok(remaining.checked_sub(bytes.len()).map(|left| {
+                remaining = left;
+                bytes.to_vec()
+            }))
+        })?
+        .ok_or(Corrupt)?;
+        let Some(record) = record else {
+            break;
+        };
+        groups.push(record);
+    }
+    Ok(groups)
+}
+
 pub(in crate::storage) struct Snapshot {
     manifest: Manifest,
     groups: Vec<Vec<u8>>,
@@ -115,7 +139,7 @@ impl Snapshot {
         db: &Connection,
         id: &str,
         blob: &[u8],
-        mut remaining: usize,
+        limit: usize,
     ) -> Result<Option<Self>> {
         let manifest = Manifest::open(db, id, blob)?
             .filter(|m| m.paged)
@@ -123,34 +147,13 @@ impl Snapshot {
         if manifest.count < PARALLEL_SCENES {
             return Ok(None);
         }
-        let mut groups = Vec::with_capacity(manifest.count);
-        let mut lookup = db.prepare_cached(LOOKUP)?;
-        for key in manifest.keys() {
-            let record = super::with_group(&mut lookup, id, key, |bytes| {
-                Ok(remaining.checked_sub(bytes.len()).map(|left| {
-                    remaining = left;
-                    bytes.to_vec()
-                }))
-            })?
-            .ok_or(Corrupt)?;
-            let Some(record) = record else {
-                break;
-            };
-            groups.push(record);
-        }
+        let groups = capture_groups(db, id, &manifest, 0, limit)?;
         Ok((!groups.is_empty()).then_some(Self { manifest, groups }))
     }
 
     pub(in crate::storage) fn check(self, id: &str, revision: i64) -> Result<Scan> {
         let mut scan = Scan::new(id, revision, self.manifest)?;
-        let mut groups = self.groups.into_iter();
-        scan::read(
-            &scan.manifest,
-            groups.len(),
-            |_| groups.next().ok_or(Corrupt),
-            &mut scan.checked,
-            |_| Ok(()),
-        )?;
+        scan.advance(self.groups)?;
         Ok(scan)
     }
 }
@@ -177,6 +180,32 @@ impl Scan {
             return Err(Corrupt);
         }
         Ok(Self { manifest, checked })
+    }
+
+    pub(in crate::storage) fn next_groups(&self, db: &Connection) -> Result<Vec<Vec<u8>>> {
+        // Bound time under the workspace lock. A valid compressed record
+        // always fits this budget, so each successful batch makes progress.
+        capture_groups(
+            db,
+            &self.checked.project.id,
+            &self.manifest,
+            self.checked.project.scenes.len(),
+            super::COMPRESSED_LIMIT,
+        )
+    }
+
+    pub(in crate::storage) fn advance(&mut self, groups: Vec<Vec<u8>>) -> Result<()> {
+        if groups.is_empty() {
+            return Err(Corrupt);
+        }
+        let mut groups = groups.into_iter();
+        scan::read(
+            &self.manifest,
+            groups.len(),
+            |_| groups.next().ok_or(Corrupt),
+            &mut self.checked,
+            |_| Ok(()),
+        )
     }
 
     pub(in crate::storage) fn complete(&self) -> bool {

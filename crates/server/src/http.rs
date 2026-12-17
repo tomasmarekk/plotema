@@ -126,7 +126,7 @@ struct Workspace {
     sessions: Mutex<Sessions>,
     login_slots: Arc<Semaphore>,
     call_slots: CallSlots,
-    store: Mutex<Store>,
+    store: Arc<Mutex<Store>>,
 }
 
 type App = Arc<Workspace>;
@@ -140,6 +140,11 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
             "This database requires PLOTEMA_ACCOUNTS with at least one admin",
         ));
     }
+    let store = Arc::new(Mutex::new(store));
+    store
+        .lock()
+        .unwrap()
+        .enable_script_prefetch(&store, |slot| Some(slot));
     let workspace = Arc::new(Workspace {
         cookie: Cookie {
             secure: config.origin.starts_with("https://"),
@@ -156,7 +161,7 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
             Duration::from_secs(2),
             config.queue_metrics.then(queue_log).transpose()?,
         ),
-        store: Mutex::new(store),
+        store,
     });
 
     let mut routes = Router::new()

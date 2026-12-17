@@ -152,3 +152,30 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.pc-variables {
+  display: grid;
+  gap: 6px;
+  border-block-start: var(--hair);
+  padding-top: 12px;
+}
+.pc-variable {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 0;
+}
+.pc-variables > strong,
+.pc-variable strong,
+.pc-dialog .rule-head h3 {
+  color: var(--foreground);
+}
+.pc-variable > div {
+  flex: 1;
+  min-width: 0;
+}
+.pc-variable strong,
+.pc-variable small {
+  display: block;
+  overflow-wrap: anywhere;
+}

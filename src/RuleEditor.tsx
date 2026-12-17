@@ -1,10 +1,10 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Button, Input, ListBox, Select } from "@heroui/react"
+import { Button, ComboBox, Input, ListBox, Select } from "@heroui/react"
 import { ChevronDown, Plus, X } from "lucide-react"
 import { useT } from "./i18n"
 import type { ChoiceLogic, RuleEffect, RuleTest, Variable } from "./model"
 import { validValue, variableIndex, variableLimit, valueLimit } from "./stateModel"
-import { Icon } from "./ui"
+import { Icon, LookupInput } from "./ui"
 import "./rule-editor.css"
 
 type Option = { id: string; label: string; symbol?: string; detail?: string }
@@ -63,6 +63,81 @@ export function RuleSelect({ label, value, options, change, style }: SelectProps
         </ListBox>
       </Select.Popover>
     </Select>
+  )
+}
+
+// A long list is expensive to mount once per rule. Keep the selected value
+// visible and progressively load matches as the author browses or types.
+function VariableLookup({ label, value, options, change, style }: SelectProps) {
+  const t = useT()
+  const [query, search] = useState<string | null>(null)
+  const [limit, show] = useState(48)
+  const [open, toggle] = useState(false)
+  const selected = options.find((o) => o.id === value)
+  const items = useMemo(() => {
+    if (!open) return selected ? [selected] : []
+    const term = query?.trim().toLocaleLowerCase() ?? ""
+    const create = options.find((o) => o.id === "+")
+    const rows = options
+      .filter((o) => o.id !== "+" && o.label.toLocaleLowerCase().includes(term))
+      .slice(0, limit)
+    if (!term && selected && !rows.includes(selected)) rows.unshift(selected)
+    if (create) term ? rows.push(create) : rows.unshift(create)
+    return rows
+  }, [options, selected, limit, query, open])
+  return (
+    <ComboBox
+      aria-label={label}
+      className={"rule-lookup " + style}
+      fullWidth
+      value={value}
+      // Changing back to the selected label on Escape must not immediately
+      // reopen the popover as if the author had entered a new search.
+      menuTrigger={query === null ? "manual" : "input"}
+      inputValue={query ?? selected?.label ?? ""}
+      onInputChange={(text) => {
+        search(text)
+        show(48)
+      }}
+      allowsEmptyCollection
+      items={items}
+      onChange={(key) => {
+        search(null)
+        if (key !== null && key !== value) change(String(key))
+      }}
+      onOpenChange={(next) => {
+        toggle(next)
+        if (!next) {
+          search(null)
+          show(48)
+        }
+      }}
+    >
+      <ComboBox.InputGroup>
+        <LookupInput autoComplete="off" title={selected?.label} />
+        <ComboBox.Trigger>
+          <ChevronDown size={14} />
+        </ComboBox.Trigger>
+      </ComboBox.InputGroup>
+      <ComboBox.Popover
+        className="rule-options"
+        onScrollCapture={(e) => {
+          const node = e.target as HTMLElement
+          if (node.scrollTop + node.clientHeight >= node.scrollHeight - 48)
+            show((n) => Math.min(options.length, n + 48))
+        }}
+      >
+        <ListBox<Option> renderEmptyState={() => t("noResults")}>
+          {(item) => (
+            <ListBox.Item id={item.id} textValue={item.label}>
+              <span>{item.label}</span>
+              {item.detail && <small aria-hidden>{item.detail}</small>}
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+          )}
+        </ListBox>
+      </ComboBox.Popover>
+    </ComboBox>
   )
 }
 
@@ -214,9 +289,10 @@ export function RuleEditor({
     const patch = (fields: Partial<RuleTest> | Partial<RuleEffect>) =>
       update({ ...logic, [kind]: logic[kind].map((r, i) => (i === index ? { ...r, ...fields } : r)) })
     const delta = rule.op === "add"
+    const VariableControl = variables.length > 32 ? VariableLookup : RuleSelect
     return (
       <div key={index} className={"rule-row " + (test ? "rule-test" : "rule-effect")}>
-        <RuleSelect
+        <VariableControl
           style="rule-variable"
           label={t("ruleVariable") + suffix}
           value={rule.variable}

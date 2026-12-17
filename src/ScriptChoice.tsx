@@ -1,20 +1,38 @@
-import { useEffect, useLayoutEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Label, ListBox, Modal, Spinner, Tabs, TextArea, TextField } from "@heroui/react"
-import { ArrowDown, ArrowUp, ChevronRight, Download, GitBranch, Plus, Search, Trash2, X } from "lucide-react"
-import { call, download, prepareScriptEdit, type Failure } from "./api"
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  Download,
+  GitBranch,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react"
+import { call, download, latestScene, prepareScriptEdit, type Failure } from "./api"
 import type { SceneContent } from "./draftJournal"
 import { failure, useT } from "./i18n"
 import type { Choice, Variable } from "./model"
 import { RuleEditor, RuleSelect } from "./RuleEditor"
 import { SceneLookup, type SceneRow } from "./SceneLookup"
-import { choiceEdits, type ChoiceFields as Fields, type UnsentEdits } from "./sceneDraft"
-import { validLogic } from "./stateModel"
+import { choiceDeclarations, choiceEdits, type ChoiceFields as Fields, type UnsentEdits } from "./sceneDraft"
+import { normalizeVariable, types, validLogic, valueLabel, variableLimit } from "./stateModel"
+import { VariableDialog } from "./VariableDialog"
 import { Field, Icon, Popup, SelectionMark } from "./ui"
 import "./script-choice.css"
 
 type Link = { id: string; label: string; scene: SceneRow }
 type Usage = { dependents: number; examples: Link[]; beat?: string; stage?: string }
-type Context = { target?: SceneRow; variables: Variable[]; prior?: Link[]; usage?: Usage }
+type Context = {
+  target?: SceneRow
+  variables: Variable[]
+  prior?: Link[]
+  usage?: Usage
+  refreshed?: boolean
+}
 type Receipt = SceneContent & { id: string; choiceId: string; reconciledFrom?: number }
 type Props = {
   id: string
@@ -26,6 +44,7 @@ type Props = {
   unsentEdits?: UnsentEdits
 }
 type Picker = "target" | "previous"
+type VariableEditor = { create: (v: Variable) => void } | { original: Variable }
 type Prior = NonNullable<Choice["prior"]>
 
 function PickScene({
@@ -137,6 +156,11 @@ function fields(c?: Choice): Fields {
 }
 const flag = (text: string) => !text.trim() || /^!?[\p{L}\p{N}_.-]+$/u.test(text.trim())
 const tabs = ["objChoice", "wtRules", "hcPrior"] as const
+const normalized = (v: Variable) => v.name.trim().toLowerCase()
+function collisions(saved: Variable[], added: Variable[]) {
+  const names = new Set(saved.map(normalized))
+  return added.filter((v) => names.has(normalized(v)))
+}
 
 export default function ScriptChoice({ id, position, current, choice, close, saved, unsentEdits }: Props) {
   const t = useT()
@@ -153,11 +177,29 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
   const [tab, open] = useState<(typeof tabs)[number]>("objChoice")
   const [issue, fail] = useState<unknown>()
   const [picker, pick] = useState<Picker>()
-  const [confirm, ask] = useState<"remove" | "discard">()
+  const [added, stage] = useState<Variable[]>([])
+  const [editor, edit] = useState<VariableEditor>()
+  const [unfinished, remember] = useState<Variable>()
+  const [confirm, ask] = useState<"remove" | "discard" | "variable">()
   const [busy, wait] = useState(false)
   const [attempt, retry] = useState(0)
   const patch = (next: Partial<Fields>) => set((old) => ({ ...old, ...next }))
-  const dirty = at !== index || JSON.stringify(fields(choice)) !== JSON.stringify(draft)
+  const variables = [...(context?.variables ?? []), ...added]
+  const declarations = choiceDeclarations(added, draft.logic)
+  const used = declarations.filter((d) => d.refs.length).map((d) => d.item)
+  const original = editor && "original" in editor ? editor.original : undefined
+  const conflicts = context?.refreshed ? collisions(context.variables, added) : []
+  const duplicates = conflicts.filter((v) => used.includes(v))
+  const options = conflicts.length
+    ? variables.map((v) => (conflicts.includes(v) ? { ...v, name: v.name + " · " + t("draft") } : v))
+    : variables
+  const overflow = (context?.variables.length ?? 0) + used.length > variableLimit
+  const warning = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    if (context?.refreshed) warning.current?.focus()
+  }, [context])
+  const changed = at !== index || JSON.stringify(fields(choice)) !== JSON.stringify(draft)
+  const dirty = changed || added.length > 0 || !!unfinished
   const stale = (issue as Failure)?.code === "conflict"
   const usage = context?.usage
   const blocked = !!(usage?.beat || usage?.stage || usage?.dependents)
@@ -165,13 +207,31 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
   const review = approved > 0 && choice && (draft.label !== choice.label || draft.target !== choice.target)
   const invalid = !flag(draft.condition) || !flag(draft.effect)
   const canSave =
-    context && target && dirty && !invalid && validLogic(context.variables, draft.logic) && !stale && !busy
+    context &&
+    target &&
+    changed &&
+    !invalid &&
+    !overflow &&
+    !duplicates.length &&
+    validLogic(variables, draft.logic) &&
+    !stale &&
+    !busy &&
+    !editor
   const location = { id, sceneId, position, revision }
   const change = choice
     ? { kind: "update", id: choiceId, index, fields: draft }
     : { kind: "add", index, fields: draft }
   const serialize = () =>
-    JSON.stringify({ ...location, change: choiceEdits(choice, draft, at, index) }, null, 2)
+    JSON.stringify(
+      {
+        ...location,
+        change: choiceEdits(choice, draft, at, index),
+        newVariables: added.length ? added : undefined,
+        variableDraft: unfinished,
+      },
+      null,
+      2,
+    )
   useLayoutEffect(() => {
     if (!unsentEdits || !dirty) return
     unsentEdits.current = serialize
@@ -214,11 +274,20 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
     }
   }, [id, revision, sceneId, position, choiceId, attempt])
 
+  function closeEditor() {
+    remember(undefined)
+    edit(undefined)
+  }
   useLayoutEffect(() => {
     if (!dirty && !busy) return
     function guard(event: Event) {
       event.preventDefault()
       if (event.type === "plotema:before-close" && !busy && !confirm) {
+        if (editor && unfinished) {
+          ask("variable")
+          return
+        }
+        closeEditor()
         pick(undefined)
         ask("discard")
       }
@@ -229,12 +298,37 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, busy, confirm])
+  }, [dirty, busy, confirm, editor, unfinished])
 
   const dismiss = () => {
-    if (busy || picker || confirm) return
+    if (busy || picker || confirm || editor) return
     if (dirty) ask("discard")
-    else close(stale)
+    else close(stale || !!context?.refreshed)
+  }
+  async function refreshNames() {
+    if (!context || !used.length) return false
+    const latest = await latestScene(id, sceneId)
+    if (JSON.stringify(scene) !== JSON.stringify(latest.scene)) return false
+    const { variables: fresh } = await call<Context>("scriptChoiceContext", {
+      id,
+      sceneId,
+      position: latest.position,
+      revision: latest.revision,
+    })
+    const saved = context.variables
+    if (
+      fresh.length <= saved.length ||
+      JSON.stringify(fresh.slice(0, saved.length)) !== JSON.stringify(saved)
+    )
+      return false
+    if (!collisions(fresh, used).length && fresh.length + used.length <= variableLimit) return false
+    const ids = new Set(fresh.map((v) => v.id))
+    if (added.some((v) => ids.has(v.id))) return false
+    // Only refresh the list. Keep the original scene revision, so the server
+    // rechecks the complete intervening history when the author saves again.
+    receive({ ...context, variables: fresh, refreshed: true })
+    open("wtRules")
+    return true
   }
   async function submit(remove = false) {
     if (busy || (!remove && !canSave) || (remove && (!choice || blocked || stale))) return
@@ -245,10 +339,13 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
       const receipt = await call<Receipt>("saveScriptChoice", {
         ...location,
         reconcile: true,
+        newVariables: !remove && used.length ? used : undefined,
         change: remove ? { kind: "remove", id: choiceId } : change,
       })
       saved(receipt)
     } catch (error) {
+      if (!remove && (error as Failure)?.code === "conflict" && (await refreshNames().catch(() => false)))
+        return
       fail(error)
     } finally {
       wait(false)
@@ -262,7 +359,7 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!picker || !!confirm}
+      isKeyboardDismissDisabled={busy || !!picker || !!confirm || !!editor}
       onOpenChange={(value) => {
         if (!value) dismiss()
       }}
@@ -301,6 +398,7 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
               onKeyDownCapture={(event) => {
                 if (
                   !picker &&
+                  !editor &&
                   !confirm &&
                   !event.nativeEvent.isComposing &&
                   (event.ctrlKey || event.metaKey) &&
@@ -395,11 +493,52 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
                   <small>{t("logicHint")}</small>
                   {context && (
                     <RuleEditor
-                      variables={context.variables}
+                      variables={options}
+                      createVariable={(create) => edit({ create })}
                       logic={draft.logic}
                       hasFlag={!!draft.condition.trim()}
                       change={(logic) => patch({ logic })}
                     />
+                  )}
+                  {variables.length >= variableLimit && <small>{t("varLimit")}</small>}
+                  {added.length > 0 && (
+                    <section className="pc-variables">
+                      <strong>
+                        {t("variables")} · {t("draft")} ({used.length}/{added.length})
+                      </strong>
+                      {(duplicates.length > 0 || overflow) && (
+                        <p role="alert" ref={warning} tabIndex={-1}>
+                          {duplicates.length > 0
+                            ? t("pgVariableTaken") + " · " + duplicates.map((v) => v.name).join(", ")
+                            : t("varLimit")}
+                        </p>
+                      )}
+                      {declarations.map(({ item, refs }) => (
+                        <div className="pc-variable" key={item.id}>
+                          <div>
+                            <strong className="ellipsis" dir="auto" title={item.name}>
+                              {item.name}
+                            </strong>
+                            <small>
+                              {t(types[item.kind])} · {t("initialValue")} {valueLabel(item, item.initial, t)}
+                              {!refs.length && " · " + t("varUnused")}
+                            </small>
+                          </div>
+                          <Icon label={t("varEdit") + " · " + item.name} run={() => edit({ original: item })}>
+                            <Pencil />
+                          </Icon>
+                          {!refs.length && (
+                            <Icon
+                              label={t("delete") + " · " + item.name}
+                              run={() => stage(added.filter((v) => v.id !== item.id))}
+                            >
+                              <Trash2 />
+                            </Icon>
+                          )}
+                        </div>
+                      ))}
+                      <small>{t("pgNewVariables")}</small>
+                    </section>
                   )}
                 </>
               )}
@@ -554,15 +693,42 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
               }}
             />
           )}
+          {editor && (
+            <VariableDialog
+              variables={variables}
+              original={original}
+              refs={declarations.find((d) => d.item === original)?.refs}
+              onDraft={remember}
+              close={() => (unfinished ? ask("variable") : closeEditor())}
+              save={(draft) => {
+                const v = normalizeVariable(draft)
+                if ("create" in editor) {
+                  stage([...added, v])
+                  editor.create(v)
+                } else stage(added.map((item) => (item.id === v.id ? v : item)))
+                closeEditor()
+              }}
+            />
+          )}
           {confirm && (
             <Popup
               title={t(confirm === "remove" ? "delete" : "unsaved")}
               danger
               button={t(confirm === "remove" ? "delete" : "recDrop")}
               close={() => ask(undefined)}
-              submit={() => (confirm === "remove" ? submit(true) : close(stale))}
+              submit={() => {
+                if (confirm === "remove") return submit(true)
+                if (confirm === "variable") {
+                  ask(undefined)
+                  closeEditor()
+                } else close(stale || !!context?.refreshed)
+              }}
             >
-              <strong>{choice?.label || draft.label || t("continue")}</strong>
+              <strong>
+                {confirm === "variable"
+                  ? unfinished?.name || t(original ? "varEdit" : "newVariable")
+                  : choice?.label || draft.label || t("continue")}
+              </strong>
               {confirm === "remove" && <p>{t("pgChoiceCut")}</p>}
             </Popup>
           )}

@@ -6,7 +6,7 @@ import { Field, Picker, Icon, Popup, SelectionMark } from "./ui"
 import { move, uid, type Project, type ResponseEvent, type ResponseVariant, type Variable } from "./model"
 import { Windowed } from "./Windowed"
 import { RuleEditor } from "./RuleEditor"
-import { VariableDialog } from "./Variables"
+import { VariableDialog } from "./VariableDialog"
 import { storeVariable } from "./stateModel"
 import {
   eventIssue,
@@ -262,7 +262,7 @@ export function ResponseForm({ project, event, original, seed, index, close, sav
       </Popup>
       {create && (
         <VariableDialog
-          project={base}
+          variables={base.variables}
           close={() => newVariable(undefined)}
           save={(v) => {
             const updated = storeVariable(base, v)

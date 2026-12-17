@@ -154,6 +154,28 @@
       "ja": "このキャラクターが話者、聞き手、出演者として登録されたシーンはありません。",
       "ko": "이 캐릭터가 화자, 청자 또는 출연자로 등장하는 장면이 없습니다."
     },
+    "pgVariableTaken": {
+      "en": "Another author used this name. Rename your draft variable or select the saved variable in the rule.",
+      "cs": "Tento název už použil jiný autor. Přejmenujte svou proměnnou nebo v pravidle vyberte uloženou proměnnou.",
+      "de": "Dieser Name wurde inzwischen vergeben. Benennen Sie Ihren Entwurf um oder wählen Sie die gespeicherte Variable in der Regel aus.",
+      "es": "Otro autor ha usado este nombre. Cambia el nombre de tu variable o selecciona la variable guardada en la regla.",
+      "fr": "Un autre auteur a utilisé ce nom. Renommez votre variable ou sélectionnez la variable enregistrée dans la règle.",
+      "pt-BR": "Outro autor usou esse nome. Renomeie sua variável ou selecione a variável salva na regra.",
+      "zh-CN": "其他作者已使用此名称。请重命名草稿变量，或在规则中选择已保存的变量。",
+      "ja": "他の作成者がこの名前を使用しました。下書きの変数名を変更するか、ルールで保存済みの変数を選択してください。",
+      "ko": "다른 작성자가 이 이름을 사용했습니다. 초안 변수의 이름을 바꾸거나 규칙에서 저장된 변수를 선택하세요."
+    },
+    "pgNewVariables": {
+      "en": "Saving this choice creates only the new variables used in its conditions or effects.",
+      "cs": "S volbou se uloží jen nové proměnné použité v jejích podmínkách nebo účincích.",
+      "de": "Beim Speichern dieser Auswahl werden nur neue Variablen angelegt, die in ihren Bedingungen oder Effekten vorkommen.",
+      "es": "Al guardar esta opción, solo se crean las variables nuevas que se usan en sus condiciones o efectos.",
+      "fr": "Seules les nouvelles variables utilisées dans les conditions ou les effets de ce choix seront créées à l’enregistrement.",
+      "pt-BR": "Ao salvar esta escolha, apenas as novas variáveis usadas nas condições ou nos efeitos serão criadas.",
+      "zh-CN": "保存此选项时，只会创建其条件或效果中使用的新变量。",
+      "ja": "この選択肢を保存すると、条件または効果で使用する新しい変数だけが作成されます。",
+      "ko": "이 선택지를 저장하면 조건이나 효과에 사용된 새 변수만 생성됩니다."
+    },
     "pgChoiceCut": {
       "en": "Delete this choice and its translations? The destination scene stays in the script.",
       "cs": "Smazat tuto volbu i její překlady? Cílová scéna ve scénáři zůstane.",

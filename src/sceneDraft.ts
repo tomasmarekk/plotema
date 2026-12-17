@@ -1,4 +1,4 @@
-import type { Block, Choice, Scene } from "./model.ts"
+import type { Block, Choice, Scene, Variable } from "./model.ts"
 import { reword } from "./emphasis.ts"
 
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
@@ -34,6 +34,16 @@ export function scenePayload(id: string, position: number, revision: number, bas
 export type UnsentEdits = { current: (() => string) | undefined }
 
 export type ChoiceFields = Omit<Choice, "id" | "translations">
+
+// Editing a rule may remove its last reference to a new variable. Keep
+// it available in the draft, but publish only the variables still in use.
+export function choiceDeclarations(added: Variable[], logic?: Choice["logic"]) {
+  return added.map((item) => {
+    const tests = logic?.tests.filter((r) => r.variable === item.id) ?? []
+    const effects = logic?.effects.filter((r) => r.variable === item.id) ?? []
+    return { item, refs: tests.length || effects.length ? [{ tests, effects }] : [] }
+  })
+}
 
 // A revoked editor can keep their own edits. Do not export unchanged text,
 // rules or production data from the original choice.

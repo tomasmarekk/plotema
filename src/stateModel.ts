@@ -93,7 +93,11 @@ function bounded(n?: number) {
   return Number.isInteger(n) && Math.abs(n!) <= valueLimit
 }
 const norm = (s: string) => s.trim().toLowerCase()
-export function variableProblem(vars: Variable[], v: Variable, refs: Usage[]): Key | undefined {
+export function variableProblem(
+  vars: Variable[],
+  v: Variable,
+  refs: Pick<Usage, "tests" | "effects">[],
+): Key | undefined {
   const prev = vars.find((x) => x.id === v.id)
   if (!prev && vars.length >= variableLimit) return "varLimit"
   if (!validTitle(v.name) || vars.some((x) => x.id !== v.id && norm(x.name) === norm(v.name)))
@@ -116,8 +120,7 @@ export function variableProblem(vars: Variable[], v: Variable, refs: Usage[]): K
   )
     return "varRange"
 }
-export function storeVariable(project: Project, v: Variable) {
-  const vars = project.variables ?? []
+export function normalizeVariable(v: Variable) {
   const item: Variable = {
     id: v.id,
     name: v.name.trim(),
@@ -130,6 +133,11 @@ export function storeVariable(project: Project, v: Variable) {
     item.max = v.max
   }
   if (v.kind === "enum") item.options = v.options?.map((s) => s.trim())
+  return item
+}
+export function storeVariable(project: Project, v: Variable) {
+  const vars = project.variables ?? []
+  const item = normalizeVariable(v)
   if (
     !/^[a-zA-Z0-9._-]{1,128}$/.test(item.id) ||
     variableProblem(vars, item, usageIndex(project).get(item.id) ?? [])

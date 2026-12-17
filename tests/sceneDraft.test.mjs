@@ -4,6 +4,7 @@ import { makeBlock, makeScene } from "../src/model.ts"
 import {
   begin,
   change,
+  choiceDeclarations,
   choiceEdits,
   compareDraft,
   draftImpact,
@@ -177,4 +178,20 @@ test("choice draft exports omit unchanged context and distinguish removed rules 
     label: "Board the ferry",
     target: "deck",
   })
+})
+
+test("a draft can reuse a declaration after removing its last rule without committing orphaned variables", () => {
+  const gate = { id: "gate" }
+  const keys = { id: "keys" }
+  const variables = [gate, keys]
+  const test = { variable: "keys", op: "ge", value: 2 }
+  const effect = { variable: "keys", op: "add", value: -1 }
+  const previous = { variable: "saved", op: "set", value: 1 }
+  const used = choiceDeclarations(variables, { tests: [test], effects: [previous, effect] })
+  assert.deepEqual(used, [
+    { item: gate, refs: [] },
+    { item: keys, refs: [{ tests: [test], effects: [effect] }] },
+  ])
+  assert.deepEqual(choiceDeclarations(variables).map((v) => v.refs), [[], []])
+  assert.deepEqual(variables, [gate, keys])
 })

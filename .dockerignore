@@ -665,6 +665,7 @@
 !src/TranslationImport.tsx
 !src/TwineDialogs.tsx
 !src/TwineImport.tsx
+!src/VariableDialog.tsx
 !src/Variables.tsx
 !src/ViewBar.tsx
 !src/ViewOptions.tsx

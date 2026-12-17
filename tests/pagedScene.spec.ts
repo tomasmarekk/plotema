@@ -1008,6 +1008,287 @@ test("a draft follows its scene through a move and compares a second move with c
   expect((await read(page, 7)).scene.blocks[1].text).toBe("A third signal?")
 })
 
+test.describe("paged choice variables", () => {
+  const dialog = (page: Page, name = "Edit choice") => page.getByRole("dialog", { name, exact: true })
+  const form = (page: Page) => dialog(page, "New variable")
+  const create = async (page: Page, name: string) => {
+    await form(page).getByLabel("Name", { exact: true }).fill(name)
+    await button(form(page), "Create").click()
+    await expect(form(page)).toHaveCount(0)
+  }
+  async function rules(page: Page) {
+    await button(page, "Salt Line").click()
+    await button(page, "Edit choice · Take the ferry").click()
+    await dialog(page).getByRole("tab", { name: "Rules" }).click()
+    return dialog(page)
+  }
+
+  test("save declarations and rules together, edit a pending variable and skip unused ones", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const requests: string[] = []
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/call")) requests.push(r.postDataJSON().action)
+    })
+    const edit = await rules(page)
+    await button(edit, "Add condition").click()
+    await form(page).getByLabel("Initial value").fill("3")
+    await create(page, "Signal")
+    await edit.getByRole("textbox", { name: "Value · Conditions 1" }).fill("7")
+    await button(edit, "Edit variable · Signal").click()
+    const update = dialog(page, "Edit variable")
+    await update.getByLabel("Maximum").fill("5")
+    await expect(button(update, "Save")).toBeDisabled()
+    await update.getByLabel("Maximum").fill("10")
+    await update.getByLabel("Name", { exact: true }).fill("Signal strength")
+    await button(update, "Save").click()
+    await expect(edit.locator(".rule-test")).toContainText("Signal strength")
+    await button(edit, "Add effect").click()
+    await button(edit, "Add effect").click()
+    await create(page, "Extra")
+    await button(edit, "Delete · Effects 2").click()
+    await expect(edit.locator(".pc-variables")).toContainText("Unused")
+    await expect(button(edit, "Save")).toBeEnabled()
+    expect(requests).not.toContain("saveScriptChoice")
+    await button(edit, "Save").click()
+    await expect(edit).toHaveCount(0)
+    const { variables } = await api(page, "scriptChoiceContext", {
+      ...location,
+      choiceId: "board",
+      revision: 2,
+    })
+    expect(variables).toEqual([
+      {
+        id: expect.any(String),
+        name: "Signal strength",
+        description: "",
+        kind: "number",
+        min: 0,
+        max: 10,
+        initial: 3,
+      },
+    ])
+    const record = await read(page, 2)
+    expect(record.scene.choices[0].logic).toEqual({
+      mode: "all",
+      tests: [{ variable: variables[0].id, op: "eq", value: 7 }],
+      effects: [{ variable: variables[0].id, op: "set", value: 3 }],
+    })
+    expect(requests.filter((action) => action === "saveScriptChoice")).toHaveLength(1)
+    expect(requests).not.toContain("get")
+    await page.reload()
+    const reopened = await rules(page)
+    await expect(reopened.locator(".rule-test")).toContainText("Signal strength")
+    await expect(reopened.locator(".rule-effect")).toContainText("Signal strength")
+    await expect(reopened.locator(".pc-variables")).toHaveCount(0)
+    // Use a full-editor copy to exercise the same rules in the Rust player.
+    const copy = await api(page, "copyScript", {
+      id: "salt",
+      revision: 2,
+      title: "Radio check",
+      paged: false,
+    })
+    const project = await api(page, "get", { id: copy.id })
+    const key = variables[0].id
+    expect((await api(page, "play", { project, path: [] })).available).not.toContain("board")
+    const played = await api(page, "play", { project, path: ["board"], initialValues: { [key]: 7 } })
+    expect(played.sceneId).toBe("deck")
+    expect(played.values[key]).toBe(3)
+    expect(played.lastChanges).toEqual([{ variable: key, before: 7, after: 3 }])
+  })
+
+  test("cancel a nested draft or the whole choice without leaving any variables behind", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const edit = await rules(page)
+    await button(edit, "Add effect").click()
+    await form(page).getByLabel("Name", { exact: true }).fill("Private score")
+    expect(
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
+    ).toBe(false)
+    await page.keyboard.press("Escape")
+    await button(dialog(page, "Unsaved changes"), "Cancel").click()
+    await expect(form(page).getByLabel("Name", { exact: true })).toHaveValue("Private score")
+    await button(form(page), "Cancel").click()
+    await button(dialog(page, "Unsaved changes"), "Discard").click()
+    await expect(form(page)).toHaveCount(0)
+    await expect(edit).toBeVisible()
+    await button(edit, "Add effect").click()
+    await create(page, "Private score")
+    await button(edit, "Cancel").click()
+    await button(dialog(page, "Unsaved changes"), "Discard").click()
+    await expect(edit).toHaveCount(0)
+    const info = await api(page, "scriptChoiceContext", { ...location, choiceId: "board", revision: 1 })
+    expect(info.variables).toEqual([])
+    expect((await read(page, 1)).scene.choices[0].logic).toBeUndefined()
+  })
+
+  test("find the last variable by name, then create one more and enforce the project limit", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const project = script.split("\n").map((row) => JSON.parse(row))
+    // Use a separate paged project so that the ordinary empty-variable case remains covered.
+    const [header, ...scenes] = project
+    await api(page, "createPagedScript", {
+      project: {
+        ...header.project,
+        id: "states",
+        title: "Watch variables",
+        scenes,
+        variables: Array.from({ length: 999 }, (_, i) => ({
+          id: "v" + (i + 1),
+          name: "Station " + (i + 1),
+          description: "",
+          kind: "switch",
+          initial: 0,
+        })),
+      },
+    })
+    await button(page, "Refresh projects").click()
+    await button(page, "Watch variables").click()
+    await button(page, "Edit choice · Take the ferry").click()
+    const edit = dialog(page)
+    await edit.getByRole("tab", { name: "Rules" }).click()
+    await button(edit, "Add condition").click()
+    const lookup = edit.getByRole("combobox", { name: "Variable · Conditions 1" })
+    await lookup.fill("station 999")
+    await expect(lookup).toHaveValue("station 999")
+    await expect(page.getByRole("option", { name: "Station 999", exact: true })).toBeVisible()
+    await lookup.press("ArrowDown")
+    await lookup.press("Enter")
+    await expect(lookup).toHaveValue("Station 999")
+    await button(edit, "Add effect").click()
+    const effect = edit.getByRole("combobox", { name: "Variable · Effects 1" })
+    await effect.fill("not in the list")
+    await page.getByRole("option", { name: "+ New variable", exact: true }).click()
+    await form(page).getByLabel("Name", { exact: true }).fill(" STATION 999 ")
+    await expect(button(form(page), "Create")).toBeDisabled()
+    await create(page, "Keeper on duty")
+    await expect(effect).toHaveValue("Keeper on duty")
+    await effect.fill("Missing")
+    await expect(page.getByRole("option", { name: "+ New variable", exact: true })).toHaveCount(0)
+    await effect.press("Escape")
+    await expect(effect).toHaveAttribute("aria-expanded", "false")
+    await expect(effect).toHaveValue("Keeper on duty")
+    await expect(edit).toBeVisible()
+    await button(edit, "Save").click()
+    await expect(edit).toHaveCount(0)
+    const info = await api(page, "scriptChoiceContext", {
+      ...location,
+      id: "states",
+      revision: 2,
+      choiceId: "board",
+    })
+    expect(info.variables).toHaveLength(1000)
+    const { scene } = await api(page, "scriptScene", { ...location, id: "states", revision: 2 })
+    expect(scene.choices[0].logic.tests[0].variable).toBe("v999")
+    expect(scene.choices[0].logic.effects[0].variable).toBe(info.variables[999].id)
+  })
+
+  for (const action of ["rename the draft", "reuse the saved variable"]) {
+    test("resolve a simultaneous name collision and " + action, async ({ page, signIn }) => {
+      await signIn(page, "admin")
+      const edit = await rules(page)
+      await button(edit, "Add effect").click()
+      await create(page, "Daylight")
+      const first = await api(page, "saveScriptChoice", {
+        id: "salt",
+        revision: 1,
+        position: 1,
+        sceneId: "deck",
+        newVariables: [
+          { id: "time", name: "Daylight", description: "Peer flag", kind: "switch", initial: 1 },
+        ],
+        change: {
+          kind: "add",
+          index: 0,
+          fields: {
+            label: "Disembark",
+            target: "quay",
+            condition: "",
+            effect: "",
+            logic: { mode: "all", tests: [{ variable: "time", op: "eq", value: 1 }], effects: [] },
+          },
+        },
+      })
+      expect(first.revision).toBe(2)
+      await edit.getByRole("tab", { name: "Choice", exact: true }).click()
+      await button(edit, "Save").click()
+      await expect(edit.getByRole("alert")).toContainText("Another author used this name")
+      await expect(button(edit, "Save")).toBeDisabled()
+      const rename = action === "rename the draft"
+      if (rename) {
+        await button(edit, "Edit variable · Daylight").click()
+        const change = dialog(page, "Edit variable")
+        await expect(button(change, "Save")).toBeDisabled()
+        await change.getByLabel("Name", { exact: true }).fill("Minutes remaining")
+        await button(change, "Save").click()
+        await expect(edit.locator(".rule-effect")).toContainText("Minutes remaining")
+      } else {
+        await edit.getByRole("button", { name: /Variable · Effects 1$/ }).click()
+        await expect(page.getByRole("option", { name: "Daylight · Draft", exact: true })).toBeVisible()
+        await page.getByRole("option", { name: "Daylight", exact: true }).click()
+        await expect(edit.getByRole("alert")).toHaveCount(0)
+        await expect(edit.locator(".pc-variable")).toContainText("Unused")
+      }
+      await button(edit, "Save").click()
+      await expect(edit).toHaveCount(0)
+      const info = await api(page, "scriptChoiceContext", { ...location, revision: 3, choiceId: "board" })
+      expect(info.variables).toEqual([
+        { id: "time", name: "Daylight", description: "Peer flag", kind: "switch", initial: 1 },
+        ...(rename ? [expect.objectContaining({ name: "Minutes remaining", kind: "number" })] : []),
+      ])
+      const effect = (await read(page, 3)).scene.choices[0].logic.effects[0]
+      expect(effect).toEqual({
+        variable: info.variables[rename ? 1 : 0].id,
+        op: "set",
+        value: rename ? 0 : 1,
+      })
+      const peer = await api(page, "scriptScene", { id: "salt", revision: 3, position: 1, sceneId: "deck" })
+      expect(peer.scene).toEqual(first.scene)
+    })
+  }
+
+  test("recover only local declarations and unfinished fields when an editor loses access", async ({
+    page,
+    browser,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await grant(page, "editor")
+    const author = await browser.newPage()
+    try {
+      await signIn(author, "editor")
+      const edit = await rules(author)
+      await button(edit, "Add effect").click()
+      await create(author, "Signal strength")
+      await button(edit, "Add effect").click()
+      await form(author).getByLabel("Name", { exact: true }).fill("Unfinished variable")
+      await grant(page, "editor", false)
+      await author.bringToFront()
+      await author.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      const download = author.waitForEvent("download")
+      await button(author, "Download draft").click()
+      const raw = await readFile(await (await download).path(), "utf8")
+      const patch = JSON.parse(raw)
+      expect(patch.newVariables).toEqual([expect.objectContaining({ name: "Signal strength" })])
+      expect(patch.change.fields.logic.effects[0].variable).toBe(patch.newVariables[0].id)
+      expect(patch.variableDraft.name).toBe("Unfinished variable")
+      expect(raw).not.toContain("Take the ferry")
+      expect(raw).not.toContain("Across the empty harbour")
+      expect((await read(page, 1)).scene.choices[0].logic).toBeUndefined()
+    } finally {
+      await author.close()
+    }
+  })
+})
+
 test.describe("paged choices", () => {
   const rows = script.split("\n").map((line) => JSON.parse(line))
   rows[0].project.variables = [{ id: "lamp", name: "Light", description: "", kind: "switch", initial: 0 }]

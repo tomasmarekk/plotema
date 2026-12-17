@@ -2,7 +2,7 @@ import { useVisibleRecord } from "./useNavigation"
 import { WorldReferences } from "./WorldLinks"
 import { worldBacklinks } from "./worldModel"
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react"
-import { Button, Input, Label, Table, Pagination, TextField } from "@heroui/react"
+import { Button, Input, Table, Pagination } from "@heroui/react"
 import {
   ArrowUpRight,
   ChevronDown,
@@ -18,215 +18,24 @@ import {
   Variable as SymbolIcon,
   X,
 } from "lucide-react"
-import { type Choice, type Project, type Variable, number, sceneLabel, uid } from "./model"
-import { Field, Icon, Menu, Picker, Popup } from "./ui"
+import { type Choice, type Project, type Variable, sceneLabel } from "./model"
+import { Icon, Menu, Popup } from "./ui"
 import { useT, type Key } from "./i18n"
 import { ChoiceDialog } from "./dialogs"
-import { VariableValue } from "./RuleEditor"
+import { VariableDialog } from "./VariableDialog"
 import {
   types,
   effectLabel,
   testLabel,
   storeVariable,
   removeVariable,
-  variableProblem,
   usageIndex,
-  variableLimit,
   valueLabel,
-  valueLimit,
   type Usage,
 } from "./stateModel"
 import "./variables.css"
 
 const symbols = { switch: ToggleLeft, number: Hash, enum: ListOrdered }
-const fresh = (id: string, name: string, description: string, kind: Variable["kind"]): Variable => {
-  const base = { id, name, description, kind, initial: 0 }
-  if (kind === "number") return { ...base, min: 0, max: 100 }
-  if (kind === "enum") return { ...base, options: ["", ""] }
-  return base
-}
-function IntegerField({
-  label,
-  value,
-  update,
-}: {
-  label: string
-  value: number
-  update: (n: number) => void
-}) {
-  const [text, set] = useState(String(value))
-  return (
-    <TextField
-      fullWidth
-      value={text}
-      onChange={(s) => {
-        set(s)
-        update(/^-?\d+$/.test(s) ? Number(s) : NaN)
-      }}
-      isInvalid={!Number.isInteger(value) || Math.abs(value) > valueLimit}
-    >
-      <Label>{label}</Label>
-      <Input inputMode="numeric" maxLength={9} />
-    </TextField>
-  )
-}
-export function VariableDialog({
-  project,
-  original,
-  copy,
-  close,
-  save,
-}: {
-  project: Project
-  original?: Variable
-  copy?: Variable
-  close: () => void
-  save: (v: Variable) => void
-}) {
-  const t = useT()
-  const [draft, set] = useState<Variable>(
-    () =>
-      original ??
-      (copy
-        ? { ...copy, id: uid(), name: copy.name + " – " + t("copyTitle") }
-        : fresh(uid(), "", "", "number")),
-  )
-  const patch = (p: Partial<Variable>) => set({ ...draft, ...p })
-  const refs = useMemo(
-    () => (original ? (usageIndex(project).get(original.id) ?? []) : []),
-    [project, original],
-  )
-  const problem = variableProblem(project.variables ?? [], draft, refs)
-  const responseCount = refs.filter((ref) => "variant" in ref).length
-  const options = draft.options ?? []
-  const canChoose = draft.kind !== "enum" || options.every((s) => s.trim())
-  const disabled = !!problem || !canChoose
-  const editing = !!original
-  const atLimit = !editing && (project.variables?.length ?? 0) >= variableLimit
-  if (atLimit)
-    return (
-      <Popup title={t("newVariable")} close={close}>
-        {t("varLimit")}
-      </Popup>
-    )
-  return (
-    <Popup
-      title={t(editing ? "varEdit" : "newVariable")}
-      close={close}
-      button={t(editing ? "save" : "create")}
-      disabled={disabled}
-      submit={() => {
-        if (!disabled) save(draft)
-      }}
-    >
-      <Field label={t("name")} required focus value={draft.name} change={(name) => patch({ name })} />
-      <div className="var-pair">
-        {refs.length ? (
-          <div className="var-type-readonly">
-            <Label>{t("type")}</Label>
-            <span>{t(types[draft.kind])}</span>
-          </div>
-        ) : (
-          <Picker
-            label={t("type")}
-            value={draft.kind}
-            options={{ number: t("varNumber"), switch: t("varSwitch"), enum: t("varEnum") }}
-            change={(v) => {
-              if (v !== draft.kind) set(fresh(draft.id, draft.name, draft.description, v as Variable["kind"]))
-            }}
-          />
-        )}
-        {draft.kind !== "enum" && (
-          <div className="var-default">
-            <Label>{t("initialValue")}</Label>
-            <VariableValue
-              key={draft.kind}
-              variable={draft}
-              label={t("initialValue")}
-              value={draft.initial}
-              change={(initial) => patch({ initial })}
-            />
-          </div>
-        )}
-      </div>
-      {draft.kind === "number" && (
-        <div className="var-pair">
-          <IntegerField label={t("varMinimum")} value={draft.min!} update={(min) => patch({ min })} />
-          <IntegerField label={t("varMaximum")} value={draft.max!} update={(max) => patch({ max })} />
-        </div>
-      )}
-      {draft.kind === "enum" && (
-        <>
-          <div className="var-enum">
-            <div className="row spread">
-              <Label>{t("varOptions")}</Label>
-              <Button
-                size="sm"
-                variant="tertiary"
-                isDisabled={options.length >= 64}
-                onPress={() => patch({ options: [...options, ""] })}
-              >
-                <Plus />
-                {t("add")}
-              </Button>
-            </div>
-            {options.map((option, i) => (
-              <div className="row" key={i}>
-                <span>{number(i)}</span>
-                <Input
-                  aria-label={t("varOption") + " " + (i + 1)}
-                  value={option}
-                  maxLength={240}
-                  onChange={(e) => patch({ options: options.map((s, k) => (k === i ? e.target.value : s)) })}
-                />
-                <Icon
-                  label={t("delete") + " · " + t("varOption") + " " + (i + 1)}
-                  disabled={options.length <= 2 || (!!refs.length && i !== options.length - 1)}
-                  run={() =>
-                    patch({
-                      options: options.filter((_, k) => k !== i),
-                      initial:
-                        draft.initial === i ? 0 : draft.initial > i ? draft.initial - 1 : draft.initial,
-                    })
-                  }
-                >
-                  <X />
-                </Icon>
-              </div>
-            ))}
-          </div>
-          {canChoose && (
-            <div className="var-default">
-              <Label>{t("initialValue")}</Label>
-              <VariableValue
-                variable={draft}
-                label={t("initialValue")}
-                value={draft.initial}
-                change={(initial) => patch({ initial })}
-              />
-            </div>
-          )}
-        </>
-      )}
-      {problem && draft.name.trim() && canChoose && <small role="alert">{t(problem)}</small>}
-      <Field
-        label={t("description")}
-        multi
-        value={draft.description}
-        change={(description) => patch({ description })}
-      />
-      {!!refs.length && (
-        <small>
-          {t("varUsage")}
-          {refs.length > responseCount &&
-            " · " + (refs.length - responseCount) + " " + t("choices").toLocaleLowerCase()}
-          {responseCount > 0 && " · " + responseCount + " " + t("rsVariants").toLocaleLowerCase()}
-        </small>
-      )}
-    </Popup>
-  )
-}
-
 // A variable created inside a choice is part of the same undoable edit.
 // Cancelling or deleting the choice discards its uncommitted declarations.
 export function ChoiceWithVariables({
@@ -250,7 +59,7 @@ export function ChoiceWithVariables({
       />
       {create && (
         <VariableDialog
-          project={base}
+          variables={base.variables}
           close={() => show(undefined)}
           save={(v) => {
             const next = storeVariable(base, v)
@@ -703,7 +512,8 @@ export function Variables({ project, change, go, edit, response, selected, selec
           )
         ) : (
           <VariableDialog
-            project={project}
+            variables={project.variables}
+            refs={form.mode === "edit" ? refs.get(form.item.id) : undefined}
             original={form.mode === "edit" ? form.item : undefined}
             copy={form.mode === "copy" ? form.item : undefined}
             close={close}

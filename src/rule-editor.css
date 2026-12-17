@@ -262,3 +262,31 @@
     flex-basis: 100%;
   }
 }
+
+.rule-lookup {
+  width: 100%;
+  min-width: 0;
+}
+.rule-lookup .combo-box__input-group {
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+}
+.rule-lookup .combo-box__input-group input {
+  padding: 3px 26px 3px 8px;
+  border-radius: 6px;
+  height: 30px;
+  min-width: 0;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+.rule-lookup .combo-box__trigger {
+  padding: 0;
+  flex: none;
+  width: 26px;
+  height: 28px;
+}
+.rule-options [role="option"] > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

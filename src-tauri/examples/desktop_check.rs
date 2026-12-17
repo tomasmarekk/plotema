@@ -427,6 +427,30 @@ fn write_choice(window: &WebviewWindow) {
         return branch.top >= sheet.top - 1 && branch.bottom <= sheet.bottom + 1
     })()"#,
     );
+    // Exercise the native command bridge and return to the editor without
+    // changing the saved scene, including after revisiting the same branch.
+    click(window, ".pg-play");
+    wait(
+        window,
+        "document.querySelector('.pp-action')?.textContent.includes('Daylight') === true",
+    );
+    click(window, ".pp-action button");
+    wait(
+        window,
+        "document.querySelector('.script-playback .pg-scroll')?.getAttribute('aria-label') === 'Night watch 95'",
+    );
+    click(window, ".script-playback button[aria-label='Undo']");
+    wait(
+        window,
+        "document.querySelector('.pp-action')?.textContent.includes('Daylight') === true",
+    );
+    click(window, ".pp-action button");
+    wait(
+        window,
+        "document.querySelector('.script-playback .pg-scroll')?.getAttribute('aria-label') === 'Night watch 95'",
+    );
+    click(window, ".script-playback button[aria-label='Back']");
+    wait(window, "!document.querySelector('.script-playback')");
     click(window, ".pg-follow");
     wait(
         window,

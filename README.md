@@ -514,6 +514,18 @@ For example, to keep a recording session under a word limit, choose **Spoken wor
 
 Targets are personal to the workspace login by default. People using one desktop workspace or a shared password share that identity. **Share with project editors** lets collaborators open and copy a target. Only its author can change or delete it. Workspace backups include targets. They stay outside script history and portable project files.
 
+## Comparing storylines and moving scene links
+
+Open **Storylines → Compare** and choose a storyline on each side. For example, to find scenes where the investigation overlaps a character’s return, set those as A and B and choose **Both**. **A only** and **B only** show where the threads diverge. **Neither** can include scenes belonging to other storylines. With one storyline, choose **Linked** or **Unlinked**.
+
+- The list follows script order and counts each scene once across all branches. **Include omitted scenes** brings back omitted scenes. For repeated visits on one particular route, use [Pacing](#comparing-storyline-pacing).
+- Search by scene title, number, section, synopsis, cast, location or the title of any beat in the selected storylines. The counts reflect the search. **Export matching scenes as CSV** includes every matching page, regardless of the checkboxes. Each storyline has separate columns for its direct link, beat titles and beat IDs.
+- A chain marks a direct link. A named beat also places a scene in that storyline. Open a beat to edit it, or use the menu beside the first beat to reach others in the same scene. The pencil at the end of a row edits direct assignments across all storylines.
+
+To move a group of direct links from A to B, select scenes and choose **Edit links**. Pick **Remove direct link** for A and **Add direct link** for B. The preview shows which scenes will change and which will stay linked through a beat. **Apply changes** saves the batch together. One **Undo** restores it. Beat order, line and choice anchors, and other storylines stay intact.
+
+Hold Shift when checking a second scene to select a range. **Select all matches** includes every page. Changing the pair, the filter or the search clears the selection.
+
 ## Comparing storyline pacing
 
 Open **Storylines → Pacing** to see how long a thread disappears and what fills the space. Pick a row, then choose a gap to inspect its first scene. For example, a short break in scene count might last several minutes if it includes one long conversation. Switch from **Scenes** to **Duration** to bring that break to the top.

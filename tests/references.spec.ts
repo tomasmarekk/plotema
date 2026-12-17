@@ -215,3 +215,38 @@ test("references resize and stack without losing selection or replacing the main
   await expect(heading(page)).toHaveText("The Logbook")
   expect(await invoke(page, "get", { id: saved.id })).toEqual(saved)
 })
+
+test("opening a delayed reference keeps the manuscript and dock at their final width", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await enter(page, example())
+  const widths = () =>
+    page
+      .locator(".center-pane")
+      .evaluate((center) =>
+        [".page-scroll", ".graph-canvas"].map((selector) => center.querySelector(selector)!.clientWidth),
+      )
+  await expect(page.locator(".dock .graph-canvas")).toBeVisible()
+  const before = await widths()
+  let resume!: () => void
+  const ready = new Promise<void>((resolve) => (resume = resolve))
+  await page.route("**/assets/References-*.js", async (route) => {
+    await ready
+    await route.continue()
+  })
+  let loading: number[]
+  try {
+    await page.keyboard.press("Control+g")
+    await field(page).fill("#2")
+    await Promise.all([page.waitForRequest("**/assets/References-*.js"), field(page).press("Control+Enter")])
+    await expect(page.locator(".workspace-pair > .resizer")).toBeVisible()
+    loading = await widths()
+  } finally {
+    resume()
+  }
+  await expect(side(page)).toBeVisible()
+  expect(loading).not.toEqual(before)
+  expect(await widths()).toEqual(loading)
+})

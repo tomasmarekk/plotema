@@ -113,8 +113,27 @@ test("trace a cross-group choice while scoped, then return to the remembered loc
   await expect(bar).toContainText("Footsteps Below")
   await expect(node("scene/stairs")).toBeVisible()
   await expect(graph.locator(".graph-external")).toHaveCount(0)
-  await button(graph, "Collapse all").click()
+  // A late canvas resize can move the button between pointer down and up.
+  const [positions] = await Promise.all([
+    graph.evaluate(async (el) => {
+      const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()))
+      const top = () =>
+        el.querySelector('[data-scene="group/call"] .graph-heading')?.getBoundingClientRect().top
+      const deadline = performance.now() + 5000
+      while (el.querySelector(".graph-trace")) {
+        if (performance.now() > deadline) throw Error("The route bar did not close")
+        await nextFrame()
+      }
+      const first = top()
+      await nextFrame()
+      await nextFrame()
+      return [first, top()]
+    }),
+    button(graph, "Collapse all").click(),
+  ])
   await expect(bar).toHaveCount(0)
+  expect(positions[0]).toBeDefined()
+  expect(Math.abs(positions[0]! - positions[1]!)).toBeLessThan(1)
   await button(node("group/call"), "Open · The Call").click()
   await expect(node("scene/answer")).toBeVisible()
   await expect(node("group/verify")).toHaveCount(0)

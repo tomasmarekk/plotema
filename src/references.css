@@ -25,6 +25,10 @@
   border-left: var(--hair);
   container-type: inline-size;
 }
+.workspace-pair .reference-pane[aria-busy="true"] {
+  align-items: center;
+  justify-content: center;
+}
 .workspace-pair[data-stack="true"] .reference-pane {
   border-top: var(--hair);
   border-left: none;

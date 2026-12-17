@@ -910,6 +910,7 @@ function SceneGraph({
   const t = useT(),
     labels = useGraphLabels()
   const shape = detail?.shape
+  const hasRouteBar = !!detail?.trail
   const placementKey = shape ? "plotema.graph.detail/" + key : key
   const [manual, place] = useState<{ shape?: string; points: Map<string, Point> }>()
   const [isolated, isolate] = useState(false)
@@ -983,17 +984,30 @@ function SceneGraph({
 
   useLayoutEffect(() => {
     const el = canvas.current!
-    // Establish the fitted viewport before exposing the first row to pointer input.
+    // The route bar changes the canvas height. Fit before paint so a card
+    // cannot move between pointer down and up when the route closes.
     function measure() {
       const width = el.clientWidth,
         height = el.clientHeight
       resize((old) => (old.width === width && old.height === height ? old : { width, height }))
     }
     measure()
-    const observer = new ResizeObserver(measure)
+    // A dock resize can deliver an intermediate width while the adjacent
+    // panel is mounting. Read the settled size outside the observer cycle.
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        measure()
+      })
+    })
     observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [hasRouteBar])
 
   useLayoutEffect(() => {
     if (!size.width || !size.height || !active) return

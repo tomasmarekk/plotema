@@ -2415,7 +2415,13 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                   label={t(cutsOpen ? "cutTitle" : "refPane")}
                   resize={(size) => configure(stacked ? { referenceHeight: size } : { referenceWidth: size })}
                 />
-                <Suspense fallback={<Spinner />}>
+                <Suspense
+                  fallback={
+                    <div className="reference-pane" style={{ flexBasis: referenceSize }} aria-busy="true">
+                      <Spinner aria-label={t("loading")} />
+                    </div>
+                  }
+                >
                   {cutsOpen && cutShelf ? (
                     <Cuts
                       key={cutShelf.cutId}

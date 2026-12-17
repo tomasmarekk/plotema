@@ -300,6 +300,7 @@ impl Store {
             | "castNameApply"
             | "dialoguePassApply"
             | "sceneInsertApply"
+            | "beatSequenceApply"
             | "rangeApply"
             | "cutSave"
             | "cutUpdate"
@@ -402,6 +403,9 @@ impl Store {
             }
             "sceneInsertPreview" | "sceneInsertImpact" | "sceneInsertApply" => {
                 self.scene_insert(parse(payload)?, action, caller)
+            }
+            "beatSequencePreview" | "beatSequenceApply" => {
+                self.beat_sequence(parse(payload)?, action == "beatSequenceApply", caller)
             }
             "sceneSplitPreview" => self.scene_split_preview(parse(payload)?),
             "rangePreview" | "rangeApply" => {

@@ -577,6 +577,8 @@ impl Store {
             | "dialoguePassPreview"
             | "dialoguePassApply"
             | "dialoguePatterns"
+            | "beatSequencePreview"
+            | "beatSequenceApply"
             | "sceneInsertPreview"
             | "sceneInsertImpact"
             | "sceneInsertApply"
@@ -765,6 +767,7 @@ impl Store {
             "castNameScan" | "castNamePreview" | "castNameApply" if access != Access::Reviewer => {}
             "dialoguePassPreview" | "dialoguePassApply" | "dialoguePatterns"
                 if access != Access::Reviewer => {}
+            "beatSequencePreview" | "beatSequenceApply" if access != Access::Reviewer => {}
             "sceneInsertPreview" | "sceneInsertImpact" | "sceneInsertApply"
                 if access != Access::Reviewer => {}
             "rangePreview" | "rangeApply" | "passageExport" | "sceneSplitPreview"

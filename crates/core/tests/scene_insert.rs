@@ -176,6 +176,8 @@ fn previews_and_changes_respect_project_permissions() {
         (PREVIEW, request()),
         ("sceneInsertImpact", req.clone()),
         (APPLY, req.clone()),
+        ("beatSequencePreview", sequence()),
+        ("beatSequenceApply", sequence()),
     ] {
         assert_eq!(
             db.workspace_call(Some(&a[2]), action, payload)
@@ -196,6 +198,7 @@ fn previews_and_changes_respect_project_permissions() {
     for (action, payload) in [
         (PREVIEW, request()),
         ("sceneInsertImpact", req.clone()),
+        ("beatSequencePreview", sequence()),
         (APPLY, req),
     ] {
         for member in &a[2..] {
@@ -208,6 +211,144 @@ fn previews_and_changes_respect_project_permissions() {
         }
         db.managed_call(&a[1], &a, action, payload).unwrap();
     }
+}
+
+fn sequence() -> Value {
+    json!({"id":"p","revision":1,"sequence":{"anchorId":"port","before":false,
+    "route":{"kind":"through","choiceId":"ferry","targetId":"bank"},
+    "scenes":[
+        {"title":"The squall","heading":"EXT. RIVER - NIGHT","synopsis":"The river rises",
+         "beats":[{"kind":"existing","id":"storm"},
+                  {"kind":"new","storyId":"river","title":"Lightning","description":"A flash"}]},
+        {"title":"A landing","heading":"","synopsis":"An empty quay",
+         "beats":[{"kind":"new","storyId":"river","title":"Silence","description":""}]}
+    ]}})
+}
+
+#[test]
+fn stage_multiple_scenes_on_one_route_and_replay_existing_tests_before_a_single_save() {
+    let (mut db, p) = setup();
+    let trip = case(&mut db, "The last boat", json!(["ferry", "back"]));
+    let mut req = sequence();
+    let review = db.call("beatSequencePreview", req.clone()).unwrap();
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), p);
+    assert_eq!(review["tests"][0]["original"]["passed"], true);
+    assert_eq!(review["tests"][0]["draft"]["passed"], false);
+    assert_eq!(review["draft"]["scenes"][1]["title"], "The squall");
+    req["stamp"] = review["stamp"].clone();
+    let result = db.call("beatSequenceApply", req.clone()).unwrap();
+    assert_eq!(result["revision"], 2);
+    assert!(db.call("beatSequenceApply", req).is_err());
+    let s = &result["scenes"];
+    assert_eq!(s.as_array().unwrap().len(), 4);
+    let mut entry = p["scenes"][0].clone();
+    entry["choices"][0]["target"] = s[1]["id"].clone();
+    entry["choices"][0]["translations"]["fr"]["status"] = json!("review");
+    assert_eq!(s[0], entry);
+    assert_eq!(s[1]["choices"][0]["target"], s[2]["id"]);
+    assert_eq!(s[2]["choices"][0]["target"], "bank");
+    assert_eq!(s[3], p["scenes"][1]);
+    assert_eq!(s[1]["blocks"][0]["text"], "");
+    assert_eq!(s[1]["storylineIds"], json!(["river"]));
+    assert_eq!(s[1]["section"], "Morning");
+    assert_eq!(result["outline"][0]["children"][2]["id"], s[2]["id"]);
+    let beats = &result["storylines"][0]["beats"];
+    assert_eq!(beats[0]["sceneId"], s[1]["id"]);
+    assert_eq!(beats[1], p["storylines"][0]["beats"][1]);
+    assert_eq!(beats[2]["sceneId"], s[1]["id"]);
+    assert_eq!(beats[2]["description"], "A flash");
+    assert_eq!(beats[3]["sceneId"], s[2]["id"]);
+    assert_eq!(
+        db.call("storyTestList", json!({"id":"p","revision":2}))
+            .unwrap(),
+        json!([trip])
+    );
+}
+
+#[test]
+fn weave_two_storylines_before_the_opening_without_altering_the_playable_story() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut original = project();
+    original["storylines"].as_array_mut().unwrap().push(json!({
+        "id":"watch","title":"Lookout","status":"draft","color":"#abe456","summary":"",
+        "beats":[{"id":"whistle","title":"Warning","description":"Two short blasts","status":"review",
+        "payoff":{"mode":"all","required":true,"setups":["storm"],"origins":{"storm":"river"}}}]
+    }));
+    let p = db.call("save", json!({"project":original})).unwrap();
+    let mut req = sequence();
+    req["sequence"]["route"] = json!({"kind":"script"});
+    req["sequence"]["before"] = json!(true);
+    req["sequence"]["scenes"][0]["beats"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind":"existing","id":"whistle"}));
+    req["stamp"] = db.call("beatSequencePreview", req.clone()).unwrap()["stamp"].clone();
+    let next = db.call("beatSequenceApply", req).unwrap();
+    assert_eq!(next["startSceneId"], "port");
+    let s = &next["scenes"];
+    assert_eq!(s[0]["choices"], json!([]));
+    assert_eq!(s[1]["choices"], json!([]));
+    assert_eq!(s[0]["storylineIds"], json!(["river", "watch"]));
+    assert_eq!(s[2], p["scenes"][0]);
+    assert_eq!(s[3], p["scenes"][1]);
+    let mut beat = p["storylines"][1]["beats"][0].clone();
+    beat["sceneId"] = s[0]["id"].clone();
+    assert_eq!(next["storylines"][1]["beats"][0], beat);
+}
+
+#[test]
+fn extending_an_ending_makes_only_the_last_new_scene_an_ending() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][1]["choices"] = json!([]);
+    db.call("save", json!({"project":p})).unwrap();
+    let mut req = sequence();
+    req["sequence"]["anchorId"] = json!("bank");
+    req["sequence"]["route"] = json!({"kind":"extend"});
+    req["stamp"] = db.call("beatSequencePreview", req.clone()).unwrap()["stamp"].clone();
+    let result = db.call("beatSequenceApply", req).unwrap();
+    let scenes = &result["scenes"];
+    assert_eq!(scenes[1]["choices"][0]["target"], scenes[2]["id"]);
+    assert_eq!(scenes[2]["choices"][0]["target"], scenes[3]["id"]);
+    assert_eq!(scenes[3]["choices"], json!([]));
+    assert_eq!(scenes[3]["section"], "Night");
+}
+
+#[test]
+fn reject_stale_or_ambiguous_beat_placements_without_leaving_partial_edits() {
+    let (mut db, p) = setup();
+    let mut req = sequence();
+    for (key, value) in [
+        ("/before", json!(true)),
+        ("/anchorId", json!("missing")),
+        ("/route", json!({"kind":"extend"})),
+        ("/route/targetId", json!("port")),
+        ("/scenes", json!([])),
+        ("/scenes/0/title", json!("  ")),
+        ("/scenes/1/heading", json!("heading\ntext")),
+        ("/scenes/1/beats", json!([])),
+        ("/scenes/0/beats/0/id", json!("arrival")),
+        ("/scenes/1/beats/0", json!({"kind":"existing","id":"storm"})),
+        ("/scenes/1/beats/0/storyId", json!("missing")),
+    ] {
+        let mut bad = req.clone();
+        *bad["sequence"].pointer_mut(key).unwrap() = value;
+        assert!(db.call("beatSequencePreview", bad).is_err(), "{key}");
+    }
+    assert!(db.call("beatSequenceApply", req.clone()).is_err());
+    req["stamp"] = db.call("beatSequencePreview", req.clone()).unwrap()["stamp"].clone();
+    let mut changed = req.clone();
+    changed["sequence"]["scenes"][1]["title"] = json!("Changed");
+    assert_eq!(
+        db.call("beatSequenceApply", changed).unwrap_err().code(),
+        "conflict"
+    );
+    case(&mut db, "New coverage", json!(["road"]));
+    assert_eq!(
+        db.call("beatSequenceApply", req).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), p);
 }
 
 fn variant_request() -> Value {

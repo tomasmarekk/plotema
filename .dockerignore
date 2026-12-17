@@ -180,6 +180,7 @@
 !crates/core/src/runtime/responses/trace.rs
 !crates/core/src/scene_insert.rs
 !crates/core/src/scene_insert/fork.rs
+!crates/core/src/scene_insert/sequence.rs
 !crates/core/src/scene_insert/variant.rs
 !crates/core/src/scene_reviews.rs
 !crates/core/src/scene_split.rs

@@ -327,7 +327,7 @@ pub(super) fn crossings(db: &Connection, id: &str, incoming: &HashSet<&str>) -> 
     Ok(Value::Array(hits))
 }
 
-fn list(db: &Connection, id: &str) -> Result<Value> {
+pub(super) fn list(db: &Connection, id: &str) -> Result<Value> {
     let mut statement = db.prepare_cached(&format!("{CASES} ORDER BY rowid DESC"))?;
     let mut cursor = statement.query([id])?;
     let mut out = Vec::new();

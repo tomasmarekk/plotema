@@ -1,6 +1,7 @@
 //! Insert one scene on one or more existing paths. Placement in the screenplay
 //! and traversal in the story are independent. Never rebuild a writer's choice.
 mod fork;
+mod sequence;
 mod variant;
 use crate::{
     Caller,
@@ -126,17 +127,52 @@ fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
             return Err(Invalid("Expected an unplaced beat"));
         }
     }
-    let speaker = draft.speaker.unwrap_or_default();
-    if draft.heading.contains(char::is_control)
-        || draft.heading.len() > 1024
-        || draft.text.len() > 65536
-        || draft
-            .text
-            .contains(|c: char| c.is_control() && !matches!(c, '\n' | '\t'))
+    let opening = opening(
+        draft.speaker.unwrap_or_default(),
+        &draft.heading,
+        draft.text,
+    )?;
+    let mut scene = draft_scene(id, draft.title, draft.heading, opening);
+    scene.production_number = draft.production_number;
+    scene.storyline_ids = storyline_ids;
+    scene.synopsis = synopsis;
+    scene.choices.push(onward(target));
+    Ok(scene)
+}
+
+fn draft_scene(id: String, title: String, heading: String, opening: Block) -> Scene {
+    Scene {
+        id,
+        title: title.trim().to_owned(),
+        production_number: None,
+        omitted: false,
+        page_break_before: false,
+        section: None,
+        heading: heading.trim().to_owned(),
+        synopsis: String::new(),
+        notes: String::new(),
+        status: Status::Draft,
+        blocks: vec![opening],
+        choices: vec![],
+        storyline_ids: None,
+        shots: Vec::new(),
+        cast_ids: None,
+        location_id: None,
+        floor_id: None,
+        asset_ids: None,
+        pin: None,
+    }
+}
+
+fn opening(speaker: String, heading: &str, text: String) -> Result<Block> {
+    if heading.contains(char::is_control)
+        || heading.len() > 1024
+        || text.len() > 65536
+        || text.contains(|c: char| c.is_control() && !matches!(c, '\n' | '\t'))
     {
         return Err(Invalid("Invalid scene heading or opening paragraph"));
     }
-    let opening = Block {
+    Ok(Block {
         id: new_id(),
         kind: if speaker.is_empty() {
             Kind::Action
@@ -144,15 +180,18 @@ fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
             Kind::Dialogue
         },
         speaker,
-        text: draft.text,
+        text,
         emphasis: Vec::new(),
         page_break_before: false,
         cue_extension: None,
         dual_with: None,
         timing: None,
         meta: None,
-    };
-    let onward = Choice {
+    })
+}
+
+fn onward(target: String) -> Choice {
+    Choice {
         id: new_id(),
         target,
         label: String::new(),
@@ -162,28 +201,7 @@ fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
         prior: None,
         logic: None,
         translations: None,
-    };
-    Ok(Scene {
-        id,
-        title: draft.title.trim().to_owned(),
-        production_number: draft.production_number,
-        omitted: false,
-        page_break_before: false,
-        section: None,
-        heading: draft.heading.trim().to_owned(),
-        synopsis,
-        notes: String::new(),
-        status: Status::Draft,
-        blocks: vec![opening],
-        choices: vec![onward],
-        storyline_ids,
-        shots: Vec::new(),
-        cast_ids: None,
-        location_id: None,
-        floor_id: None,
-        asset_ids: None,
-        pin: None,
-    })
+    }
 }
 
 impl Store {

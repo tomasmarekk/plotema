@@ -1001,12 +1001,15 @@ function DialogueTable({
                       <AlternateButton id={row.id} place="grid" localized={!!locale} />
                     </Table.Cell>
                   )}
+                  {/* The grid can move focus back to the row when a button is
+                      focused directly. Keep the action focused for Enter or Space. */}
                   <Table.Cell className="pg-history">
                     <Button
                       isIconOnly
                       size="sm"
                       variant="ghost"
                       aria-label={t("revLine") + " · " + row.id}
+                      onFocus={(e) => e.stopPropagation()}
                       onPress={() => lineHistory(row.id, locale)}
                     >
                       <History />
@@ -1018,6 +1021,7 @@ function DialogueTable({
                       size="sm"
                       variant="ghost"
                       aria-label={l("open") + " · " + row.id}
+                      onFocus={(e) => e.stopPropagation()}
                       onPress={() => open(row.scene.id, row.id)}
                     >
                       <ArrowUpRight />

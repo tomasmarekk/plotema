@@ -271,7 +271,6 @@ fn requests_reject_unknown_references_overrides_and_invalid_projects() {
 
 #[test]
 fn managed_project_access_and_reviewer_restrictions_apply_to_arc_analysis() {
-    let mut db = Store::open(":memory:").unwrap();
     let accounts = [
         ("owner", Role::Admin),
         ("writer", Role::Editor),
@@ -282,37 +281,176 @@ fn managed_project_access_and_reviewer_restrictions_apply_to_arc_analysis() {
         display_name: name.into(),
         role,
     });
-    let [owner, writer, reader] = &accounts;
     let p = project(vec![scene("start", &[])], &[]);
-    let req = request(&p, "start");
+    for (action, req) in [
+        ("arcPaths", request(&p, "start")),
+        ("arcReview", json!({"project":p})),
+    ] {
+        check_access(action, req, &accounts, &p);
+    }
+}
+
+fn check_access(action: &str, req: Value, accounts: &[Account; 3], p: &Value) {
+    let mut db = Store::open(":memory:").unwrap();
+    let [owner, writer, reader] = accounts;
     assert_eq!(
-        db.workspace_call(Some(reader), "arcPaths", req.clone())
+        db.workspace_call(Some(reader), action, req.clone())
             .unwrap_err()
             .code(),
         "forbidden"
     );
     db.enable_project_access().unwrap();
     let mut call = |actor: &Account, action: &str, payload: Value| {
-        db.managed_call(actor, &accounts, action, payload)
+        db.managed_call(actor, accounts, action, payload)
     };
     assert_eq!(
-        call(writer, "arcPaths", req.clone()).unwrap_err().code(),
+        call(writer, action, req.clone()).unwrap_err().code(),
         "forbidden"
     );
     call(owner, "save", json!({"project":p})).unwrap();
     let grant = |version, access| json!({"id":"story","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
     call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
-    call(writer, "arcPaths", req.clone()).unwrap();
+    call(writer, action, req.clone()).unwrap();
     call(owner, "updateProjectAccess", grant(2, "reviewer")).unwrap();
     for actor in [writer, reader] {
         assert_eq!(
-            call(actor, "arcPaths", req.clone()).unwrap_err().code(),
+            call(actor, action, req.clone()).unwrap_err().code(),
             "forbidden"
         );
     }
     call(owner, "archive", json!({"id":"story","revision":1})).unwrap();
-    assert_eq!(
-        call(owner, "arcPaths", req).unwrap_err().code(),
-        "forbidden"
+    assert_eq!(call(owner, action, req).unwrap_err().code(), "forbidden");
+}
+
+fn review(p: &Value) -> Value {
+    Store::open(":memory:")
+        .unwrap()
+        .call("arcReview", json!({"project":p}))
+        .unwrap()
+}
+
+fn steps(r: &Value, slot: &Value) -> Value {
+    let mut at = slot.as_u64().unwrap() as usize;
+    let mut path = Vec::new();
+    while at > 0 {
+        let step = &r["routes"][at];
+        let parent = step["parent"].as_u64().unwrap() as usize;
+        assert!(parent < at);
+        path.push(step["choice"].clone());
+        at = parent;
+    }
+    path.reverse();
+    Value::Array(path)
+}
+
+#[test]
+fn review_agrees_with_independent_player_checks_and_shares_routes_across_arcs() {
+    let mut p = project(
+        vec![
+            scene(
+                "intro",
+                &[("enter", "hall"), ("silent", "trap"), ("stay", "intro")],
+            ),
+            scene("hall", &[("back", "intro"), ("leave", "exit")]),
+            scene("trap", &[("meet", "exit")]),
+            scene("exit", &[]),
+        ],
+        &[
+            ("hall", 4),
+            ("intro", 1),
+            ("exit", 3),
+            ("trap", -5),
+            ("", 0),
+        ],
     );
+    p["scenes"][0]["choices"][1]["condition"] = json!("missing");
+    p["scenes"][0]["choices"][2]["once"] = json!(true);
+    p["scenes"][1]["productionNumber"] = json!("02");
+    p["scenes"][1]["omitted"] = json!(true);
+    p["characterArcs"][0]["points"][1]["expected"] = json!(-1);
+    let mut second = p["characterArcs"][0].clone();
+    second["id"] = json!("duty");
+    second["initial"] = json!(0);
+    second["points"][0]["value"] = json!(-4);
+    p["characterArcs"].as_array_mut().unwrap().push(second);
+    let r = review(&p);
+    assert_eq!(r, review(&p));
+    assert_eq!(r["complete"], true);
+    assert_eq!(r["routes"].as_array().unwrap().len(), 5);
+    for i in 0..2 {
+        let arc = &p["characterArcs"][i];
+        let result = &r["results"][i];
+        assert_eq!(result["arcId"], arc["id"]);
+        assert_eq!(result["complete"], true);
+        assert_eq!(result["points"].as_array().unwrap().len(), 5);
+        let mut one = p.clone();
+        one["characterArcs"] = json!([arc]);
+        one["characterArcs"][0]["id"] = json!("trust");
+        for (point, row) in arc["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(result["points"].as_array().unwrap())
+        {
+            assert_eq!(row["pointId"], point["id"]);
+            let id = point["sceneId"].as_str().unwrap();
+            if id.is_empty() || id == "trap" {
+                assert_eq!(row["arrivals"], json!({}));
+                continue;
+            }
+            let isolated = report(&one, id);
+            let states = isolated["states"].as_array().unwrap();
+            assert_eq!(states.len(), row["arrivals"].as_object().unwrap().len());
+            for state in states {
+                let slot = &row["arrivals"][state["value"].to_string()];
+                assert_eq!(steps(&r, slot), state["path"]);
+            }
+        }
+    }
+    let mut db = Store::open(":memory:").unwrap();
+    let focused = db
+        .call("arcReview", json!({"project":p,"arcId":"duty"}))
+        .unwrap();
+    assert_eq!(focused["results"], json!([r["results"][1]]));
+    assert_eq!(focused["routes"], r["routes"]);
+}
+
+#[test]
+fn review_preserves_partial_evidence_and_respects_new_conditions() {
+    let mut p = counter(100_000);
+    let mut end = p["characterArcs"][0]["points"][0].clone();
+    end["id"] = json!("final");
+    end["sceneId"] = json!("end");
+    end["expected"] = json!(3);
+    p["characterArcs"][0]["points"]
+        .as_array_mut()
+        .unwrap()
+        .push(end);
+    let r = review(&p);
+    assert_eq!(r["complete"], false);
+    assert_eq!(r["results"][0]["complete"], false);
+    assert_eq!(r["results"][0]["points"][0]["arrivals"], json!({}));
+    assert_eq!(r["results"][0]["points"][1]["arrivals"], json!({"-1":1}));
+    assert_eq!(steps(&r, &json!(1)), json!(["now"]));
+    p["scenes"][0]["choices"][0]["once"] = json!(true);
+    let r = review(&p);
+    assert_eq!(r["complete"], true);
+    assert_eq!(r["results"][0]["points"][0]["arrivals"], json!({}));
+}
+
+#[test]
+fn empty_review_skips_exploration_and_rejects_unsupported_inputs() {
+    let mut p = counter(100_000);
+    p["characterArcs"] = json!([]);
+    assert_eq!(
+        review(&p),
+        json!({"results":[],"complete":true,"routes":[null]})
+    );
+    let mut db = Store::open(":memory:").unwrap();
+    for bad in [
+        json!({"project":p,"arcId":"absent"}),
+        json!({"project":p,"initial":["open"]}),
+    ] {
+        assert_eq!(db.call("arcReview", bad).unwrap_err().code(), "invalid");
+    }
 }

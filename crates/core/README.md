@@ -76,6 +76,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `pacingCsv` | `project`, `storylineId`, optional `path` | Timing and coverage of one storyline for each visit, including gaps |
 | `sceneLeadIns` | `project`, `sceneId` | [Playable lead-ins](#scene-lead-ins) with shortest examples through silent scenes |
 | `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
+| `arcPaths` | `project`, `arcId`, `sceneId` | Playable arrival levels at one scene with a shortest path per level and a `truncated` flag |
+| `arcReview` | `project`, optional `arcId` | Turning point arrivals across arcs, per-arc completeness and shared replay routes |
 | `relationshipPaths` | `project`, `sceneId` | Structural arrival `variants` grouped by relationship and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
@@ -589,6 +591,14 @@ Apply rechecks the entire batch and saves all edits together. One invalid edit p
 - Missing flags and counters mean false and zero. `listed` denotes a scene cast assignment and `shot` a storyboard credit. Nonblank dialogue contributes `lines`, Unicode `words`, `speechMs` and `estimated` for its speaker. An explicit listener other than the speaker gains one `listens` credit. `unassigned` counts nonblank dialogue without a speaker.
 - `paired` flags multiple speaking roles with the same nonempty actor name in that scene. Names use collapsed whitespace, Unicode NFC and lowercase. The flag says nothing about simultaneous delivery.
 - A test adds `result` with the same outcome and first difference as `storyTestRun`. The report rejects more than 200,000 distinct scene and character combinations or more than 16 MiB of serialized data. It never silently truncates the cast.
+
+## Character arc arrivals
+
+`arcPaths` returns `states` sorted by arrival level. Each state has a `value`, a `path` of choice IDs and an optional `fromSceneId` identifying the last earlier turning point. The search targets one scene, including scenes without a turning point. A true `truncated` flag means that other arrivals may exist.
+
+`arcReview` starts at the project's opening scene with the default state. Each entry in `results` contains an `arcId`, a `complete` flag and one record per turning point. Each record contains the `pointId` and an `arrivals` object mapping signed decimal levels to indices in `routes`. Index zero represents the opening visit. For each positive index, follow `parent` to zero and reverse the collected `choice` IDs to replay a shortest example. The point sets its level **after** the arrival is recorded. A return to the same scene can have a different incoming level.
+
+The check explores each arc independently over a shared graph of reachable playback states. A request allows 2,000,000 units for visits, actions and outgoing edges across arcs, up to 50,000 states per search and 50,000 shared route slots including the root. An incomplete arc can still have valid examples. Only an empty result on a placed point of a complete arc proves the scene unreachable. Pass `arcId` to devote a new search to a single arc.
 
 ## Relationship turning points
 

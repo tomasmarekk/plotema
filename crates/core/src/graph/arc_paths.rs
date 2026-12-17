@@ -128,3 +128,77 @@ pub(crate) fn analyze(request: Request) -> Result<Value> {
     states.sort_by_key(|s| s.value);
     Ok(json!({"states":states, "truncated":truncated}))
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Review {
+    project: Project,
+    arc_id: Option<String>,
+}
+
+// The guarded graph is shared by all arcs. Scores do not affect choices
+// or other characters, so there is no need to multiply their state spaces.
+pub(crate) fn review(request: Review) -> Result<Value> {
+    use super::guarded::Paths;
+    use std::collections::BTreeMap;
+
+    let Review { project, arc_id } = request;
+    project.validate()?;
+    let scenes: HashMap<_, _> = project
+        .scenes
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.id.as_str(), i))
+        .collect();
+    let mut paths = Paths::new();
+    let mut results = Vec::new();
+    let mut complete = true;
+    for arc in project
+        .character_arcs
+        .iter()
+        .flatten()
+        .filter(|arc| arc_id.as_ref().is_none_or(|id| *id == arc.id))
+    {
+        let mut arrivals = vec![BTreeMap::<i8, Option<usize>>::new(); arc.points.len()];
+        let mut actions = arc
+            .points
+            .iter()
+            .enumerate()
+            .filter_map(|(i, point)| {
+                let scene = scenes.get(point.scene_id.as_deref()?)?;
+                Some((*scene, i, point.value))
+            })
+            .peekable();
+        let done = if actions.peek().is_some() {
+            paths.prepare(&project);
+            paths.explore(
+                arc.initial,
+                actions,
+                &mut arrivals,
+                |exit, level, observed| {
+                    // Capture entry before applying the turn, even on a loop.
+                    let incoming = std::mem::replace(level, exit);
+                    observed.entry(incoming).or_default()
+                },
+            )
+        } else {
+            true
+        };
+        complete &= done;
+        let points: Vec<_> = arc
+            .points
+            .iter()
+            .zip(arrivals)
+            .map(|(point, mut values)| {
+                // Running out of route slots cannot create an unreplayable finding.
+                values.retain(|_, slot| slot.is_some());
+                json!({"pointId":point.id, "arrivals":values})
+            })
+            .collect();
+        results.push(json!({"arcId":arc.id, "complete":done, "points":points}));
+    }
+    if arc_id.is_some() && results.is_empty() {
+        return Err(Invalid("Unknown character arc"));
+    }
+    Ok(json!({"complete":complete, "results":results, "routes":paths.slots}))
+}

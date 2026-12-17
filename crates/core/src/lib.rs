@@ -509,6 +509,7 @@ impl Store {
             "sceneTiming" => timing::preview(parse(payload)?),
             "chronology" => chronology::analyze(parse(payload)?),
             "arcPaths" => graph::arc_paths::analyze(parse(payload)?),
+            "arcReview" => graph::arc_paths::review(parse(payload)?),
             "choicePaths" => graph::choice_paths::analyze(parse(payload)?),
             "sceneLeadIns" => graph::lead_ins::analyze(parse(payload)?),
             "scriptPath" => graph::script_path::inspect(parse(payload)?),

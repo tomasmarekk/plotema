@@ -41,6 +41,7 @@ import {
 } from "./storyTests"
 import { Icon, Popup } from "./ui"
 import { Windowed } from "./Windowed"
+import { CheckpointList } from "./CheckpointList"
 import "./script-tests.css"
 
 type Report = Run & { script: ScriptTestLabels }
@@ -459,12 +460,23 @@ function Result({
           <small>
             {t("relTurns")} · {checks.length}
           </small>
-          <Windowed items={checks} size={3} label={t("relTurns")}>
+          <CheckpointList
+            items={checks}
+            label={({ turn }) =>
+              [
+                turnName(turn, index),
+                title(test.scenes[turn.step]),
+                t("qaStep") + " " + number(turn.step),
+              ].join(" · ")
+            }
+            different={({ status }) => status !== "qaPassed" && status !== "qaIdle"}
+          >
             {({ turn, reading, status }) => (
               <div className="st-turn" key={turn.step + ":" + turn.arcId}>
                 <span className="ordinal">{number(turn.step)}</span>
                 <div>
                   <strong dir="auto">{turnName(turn, index)}</strong>
+                  <small dir="auto">{title(test.scenes[turn.step])}</small>
                   <small className={status === "qaFailed" ? "st-bad" : undefined}>
                     {t(status)}
                     {" · "}
@@ -487,7 +499,7 @@ function Result({
                 )}
               </div>
             )}
-          </Windowed>
+          </CheckpointList>
         </section>
       )}
       {first && diff && (

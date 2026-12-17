@@ -1980,6 +1980,63 @@ test.describe("play a paged script", () => {
     await expect(button(view, "Call for help")).toBeEnabled()
   })
 
+  test("filter a long checkpoint list without dropping hidden visits from the saved path", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const view = await preview(page)
+    for (let visit = 0; visit < 4; visit++) {
+      await button(view, visit ? "Call for help" : "Take the ferry").click()
+      await button(view, "Return to shore").click()
+    }
+    await button(view, "Story tests").click()
+    await button(suite(page), "Save as test").click()
+    const form = page.locator(".capture-test")
+    await form.getByLabel("Test name").fill("Four meetings")
+    await button(form, "Check a turning point").click()
+    await button(form, "Check all turning points · 4").click()
+    await expect(form.locator(".turn-entry")).toHaveCount(3)
+    await page.setViewportSize({ width: 320, height: 740 })
+    const heading = form.locator(".capture-turn > .row > strong")
+    await expect
+      .poll(() => heading.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))
+      .toBeLessThan(1.2)
+    const trace = form.locator(".capture-record")
+    await button(form, "Recorded path").click()
+    await trace.locator(".pagination__link").last().click()
+    await expect(trace.locator(".capture-step")).toHaveCount(2)
+    await expect(trace.locator(".capture-step").last()).toContainText("Step 09")
+    expect(await trace.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await button(form, "Recorded path").click()
+    const query = form.locator(".checkpoint-tools input")
+    await query.fill("Visit 8")
+    await query.press("Enter")
+    await expect(form.locator(".turn-entry")).toHaveCount(1)
+    await expect(form.locator(".turn-entry")).toContainText("Visit 8 · On deck")
+    await form.getByRole("radio", { name: /Keep this path/ }).press("Space")
+    await expect(form.getByRole("radio", { name: /Keep this path/ })).toBeChecked()
+    await button(form, "Save test").click()
+    const list = suite(page).locator(".st-turns")
+    await expect(list).toContainText("Turning points · 4")
+    const search = list.locator(".checkpoint-tools input")
+    await search.fill("On deck")
+    await button(list, "Differences only · 3").click()
+    await expect(list.locator(".st-turn")).toHaveCount(3)
+    await search.fill("Step 08")
+    await expect(list.getByRole("status")).toHaveText("No matches")
+    await button(list, "Differences only · 0").click()
+    await expect(list.locator(".st-turn")).toHaveCount(1)
+    await expect(list.locator(".st-turn")).toContainText("Passed")
+    await expect(list.locator(".st-turn")).toContainText("On deck")
+    expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    const [saved] = await api(page, "storyTestList", { id: "salt", revision: 1 })
+    expect(saved.turns.map((turn: { arrival: number }) => turn.arrival)).toEqual([-1, -1, -1, 2])
+    await button(list, "Replay to this step 08").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await expect(view.locator("header small")).toHaveText("Step 08")
+  })
+
   test("retry a capture preview, then preserve the form if the script changes before saving", async ({
     page,
     signIn,

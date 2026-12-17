@@ -26,6 +26,8 @@ import { level } from "./characterArc"
 import { sceneLabel, type Choice } from "./model"
 import { choiceLabels, validValue, valueLabel } from "./stateModel"
 import { Windowed } from "./Windowed"
+import { CheckpointSearch } from "./CheckpointList"
+import { fold } from "./navigation"
 import { Icon, Menu } from "./ui"
 import {
   canAccept,
@@ -369,12 +371,26 @@ function TurnResults({
   const changed = all.filter((row) => row.status !== "qaPassed" && row.status !== "qaIdle")
   const [differences, filter] = useState(false)
   const [selection, select] = useState((changed[0] ?? all[0]).turn)
-  const rows = differences && changed.length ? changed : all
+  const [query, search] = useState("")
+  const term = fold(query)
+  const candidates = differences && changed.length ? changed : all
+  const rows = term
+    ? candidates.filter(({ turn }) => {
+        const id = test.scenes[turn.step]
+        return fold(
+          [
+            turnName(turn, index),
+            index.scenes.get(id)?.scene.title || id,
+            t("qaStep") + " " + turn.step,
+          ].join(" · "),
+        ).includes(term)
+      })
+    : candidates
   const position = Math.max(
     0,
     rows.findIndex((row) => row.turn === selection),
   )
-  const { turn, reading, status } = rows[position]
+  const { turn, reading, status } = rows[position] ?? all[0]
   // Source steps after a divergence might refer to different scenes on the
   // new path. Only link to the portion known to match the recorded route.
   const source =
@@ -421,6 +437,12 @@ function TurnResults({
               </Button>
             )}
           </div>
+          {all.length > 4 && (
+            <div className="checkpoint-tools">
+              <CheckpointSearch value={query} change={search} />
+            </div>
+          )}
+          {!rows.length && <small role="status">{t("noResults")}</small>}
           <Windowed
             items={rows}
             label={t("relTurns")}
@@ -468,32 +490,38 @@ function TurnResults({
           </Windowed>
         </div>
       )}
-      <div className="qt-line">
-        <ChartSpline />
-        <h3>{turnName(turn, index)}</h3>
-      </div>
-      {!reading && result && (
-        <small className="qt-bad">{t(status === "objUnreached" ? "objUnreached" : "qtTurnMissing")}</small>
+      {rows.length > 0 && (
+        <>
+          <div className="qt-line">
+            <ChartSpline />
+            <h3>{turnName(turn, index)}</h3>
+          </div>
+          {!reading && result && (
+            <small className="qt-bad">
+              {t(status === "objUnreached" ? "objUnreached" : "qtTurnMissing")}
+            </small>
+          )}
+          <div className="qt-levels">
+            <span />
+            <small>{t("caArrival")}</small>
+            <small>{t("caAfter")}</small>
+            <small>{t("qaExpected")}</small>
+            <b>{level(turn.arrival)}</b>
+            <b>{level(turn.after)}</b>
+            {reading && (
+              <>
+                <small>{t("qaActual")}</small>
+                <b className={turn.arrival !== reading.arrival ? "qt-bad" : ""}>{level(reading.arrival)}</b>
+                <b className={turn.after !== reading.after ? "qt-bad" : ""}>{level(reading.after)}</b>
+              </>
+            )}
+          </div>
+          <div className="qt-line">
+            {turnLink(turn.step, t("relTurn"))}
+            {source !== undefined && turnLink(source, t("caVia"))}
+          </div>
+        </>
       )}
-      <div className="qt-levels">
-        <span />
-        <small>{t("caArrival")}</small>
-        <small>{t("caAfter")}</small>
-        <small>{t("qaExpected")}</small>
-        <b>{level(turn.arrival)}</b>
-        <b>{level(turn.after)}</b>
-        {reading && (
-          <>
-            <small>{t("qaActual")}</small>
-            <b className={turn.arrival !== reading.arrival ? "qt-bad" : ""}>{level(reading.arrival)}</b>
-            <b className={turn.after !== reading.after ? "qt-bad" : ""}>{level(reading.after)}</b>
-          </>
-        )}
-      </div>
-      <div className="qt-line">
-        {turnLink(turn.step, t("relTurn"))}
-        {source !== undefined && turnLink(source, t("caVia"))}
-      </div>
     </section>
   )
 }

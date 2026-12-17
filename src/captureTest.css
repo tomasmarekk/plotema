@@ -241,6 +241,22 @@
   flex: 1;
   min-width: 0;
 }
+.capture-turn > .row {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.capture-turn > .row > strong {
+  flex: 1 0 auto;
+  max-width: 100%;
+  font-size: 13px;
+}
+.capture-turn > .row > svg + strong {
+  max-width: calc(100% - 24px);
+}
+.capture-turn > .row > .button {
+  margin-inline-start: auto;
+  max-width: 100%;
+}
 .capture-turn .turn-warn {
   color: color-mix(in srgb, var(--warning) 68%, var(--foreground));
 }

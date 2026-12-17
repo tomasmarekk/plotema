@@ -45,6 +45,7 @@ import {
 import { level } from "./characterArc"
 import { fold } from "./navigation"
 import { Windowed } from "./Windowed"
+import { CheckpointList } from "./CheckpointList"
 import "./captureTest.css"
 
 export type Capture = {
@@ -501,13 +502,23 @@ export function CaptureDialog({
               {t("qtWillFail")}
             </small>
           )}
-          <Windowed
+          <CheckpointList
             items={selected}
-            label={t("relTurns")}
-            size={3}
-            cursor={{ index: cursor, select: (row) => focus(selected.indexOf(row)) }}
+            initialIndex={cursor}
+            label={({ item: { point, arc }, step }) =>
+              [
+                people.get(arc.characterId),
+                arc.title,
+                point.title,
+                scenes.get(point.sceneId!),
+                t("cpStep") + " " + (step + 1),
+              ].join(" · ")
+            }
+            different={({ item, arrival }) =>
+              item.point.expected !== undefined && item.point.expected !== arrival
+            }
           >
-            {(row, i) => {
+            {(row) => {
               const { item, step, arrival, useExpected } = row
               const { expected, value, title, sceneId } = item.point
               const key = turnKey(item, step)
@@ -526,7 +537,7 @@ export function CaptureDialog({
                         isDisabled={busy}
                         onPress={() => {
                           select(selected.filter((v) => v !== row))
-                          focus(Math.max(0, Math.min(i, selected.length - 2)))
+                          focus(Math.max(0, Math.min(selected.indexOf(row), selected.length - 2)))
                         }}
                       >
                         <X size={15} />
@@ -571,7 +582,7 @@ export function CaptureDialog({
                 </div>
               )
             }}
-          </Windowed>
+          </CheckpointList>
         </section>
       )}
       {!saved && selected.length < total && (

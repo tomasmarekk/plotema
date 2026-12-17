@@ -59,7 +59,6 @@ fn edit(window: &WebviewWindow, value: &str) {
     let js = format!(
         r#"(() => {{
         const line = {LINE}
-        line.focus()
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(line, {text})
         line.dispatchEvent(new Event('input', {{bubbles:true}}))
         return line.value === {text}
@@ -166,6 +165,23 @@ fn exercise(window: WebviewWindow, stage: &str) {
         window.close().unwrap();
         return;
     }
+    if stage == "parallel" {
+        let (mut store, mut other) = project(Path::new("."));
+        assert_eq!(other["revision"], 1);
+        assert!(evaluate(
+            &window,
+            &format!(
+                "{LINE}.value === {}",
+                other["scenes"][0]["blocks"][0]["text"]
+            )
+        ));
+        other["scenes"][1]["notes"] = json!(REMOTE);
+        store.call("save", json!({"project": other})).unwrap();
+        edit(&window, LOCAL);
+        // Closing before autosave must persist both scenes and retire the journal.
+        window.close().unwrap();
+        return;
+    }
     if stage == "edit" {
         edit(&window, SAVED);
         window.close().unwrap();
@@ -208,7 +224,7 @@ fn exercise(window: WebviewWindow, stage: &str) {
         );
         return;
     }
-    // A competing revision must prevent a native close. Only discard this
+    // A competing edit in this scene must prevent a native close. Only discard this
     // isolated draft once the editor has shown the conflict and kept the text.
     let (mut store, mut other) = project(Path::new("."));
     other["scenes"][0]["blocks"][0]["text"] = json!(REMOTE);
@@ -230,7 +246,14 @@ fn child(stage: String) {
     let dir = env::current_dir().unwrap();
     assert!(matches!(
         stage.as_str(),
-        "edit" | "quit" | "browse" | "interrupt" | "recover" | "conflict" | "unavailable"
+        "edit"
+            | "quit"
+            | "browse"
+            | "interrupt"
+            | "recover"
+            | "conflict"
+            | "parallel"
+            | "unavailable"
     ));
     assert_eq!(
         fs::canonicalize(&dir).unwrap(),
@@ -247,6 +270,9 @@ fn child(stage: String) {
     config.identifier = "com.plotema.desktopcheck".into();
     config.app.windows[0].incognito = true;
     config.app.windows[0].visible = false;
+    // Hidden WebViews must never take keyboard input from the active desktop.
+    config.app.windows[0].focus = false;
+    config.app.windows[0].focusable = false;
     let app = plotema::build(context).unwrap();
     let (done, completion) = mpsc::channel();
     let exit = app.run_return(move |app, event| {
@@ -278,6 +304,7 @@ fn main() {
     let stages = ["edit", "quit", "browse", "interrupt", "recover", "conflict"];
     for large in [false, true] {
         check_workspace(large, &stages);
+        check_workspace(large, &["parallel"]);
     }
     check_workspace(false, &["unavailable"]);
 }
@@ -343,6 +370,15 @@ fn check_workspace(large: bool, stages: &[&str]) {
         let (revision, text) = match stage {
             "conflict" => (4, REMOTE),
             "recover" => (3, RECOVERED),
+            "parallel" => {
+                assert_eq!(saved["scenes"][1]["notes"], REMOTE);
+                let peer = store
+                    .call("get", json!({"id":saved["id"],"revision":2}))
+                    .unwrap();
+                assert_eq!(saved["scenes"][1], peer["scenes"][1]);
+                assert_ne!(peer["scenes"][0]["blocks"][0]["text"], LOCAL);
+                (3, LOCAL)
+            }
             _ => (2, SAVED),
         };
         assert_eq!(saved["revision"], revision);

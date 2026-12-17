@@ -1,0 +1,273 @@
+import { expect, type Page } from "@playwright/test"
+import { button, test, users } from "./accountServer"
+
+const script = [
+  {
+    format: "plotema-script/1",
+    sceneCount: 2,
+    project: {
+      id: "salt",
+      revision: 0,
+      updatedAt: 0,
+      title: "Salt Line",
+      scenes: [],
+      characters: [
+        { id: "dan", name: "Daniel", description: "", color: "#22aa88" },
+        {
+          id: "mara",
+          name: "Mara",
+          description: "",
+          color: "#926dcc",
+          profile: { aliases: "Captain, Reed" },
+        },
+      ],
+    },
+  },
+  {
+    id: "quay",
+    title: "A borrowed signal",
+    status: "review",
+    heading: "EXT. HARBOUR – NIGHT",
+    synopsis: "A signal from a ship missing for seventeen years interrupts the watch.",
+    notes: "Keep the radio off camera.",
+    blocks: [
+      {
+        id: "start",
+        kind: "action",
+        speaker: "",
+        text: "Across the empty harbour, three lights flicker on the breakwater. Daniel checks his watch.",
+      },
+      {
+        id: "radio",
+        kind: "dialogue",
+        speaker: "dan",
+        text: "Is anyone still out there?",
+        meta: { voice: "recorded", translations: { de: { text: "Ist da noch jemand?", status: "final" } } },
+      },
+      { id: "end", kind: "action", speaker: "", text: "A voice answers through the static." },
+    ],
+    choices: [{ id: "board", label: "Take the ferry", target: "deck", condition: "", effect: "" }],
+  },
+  {
+    id: "deck",
+    title: "On deck",
+    status: "draft",
+    heading: "",
+    synopsis: "",
+    notes: "",
+    blocks: [],
+    choices: [],
+  },
+]
+  .map((item) => JSON.stringify(item))
+  .join("\n")
+
+test.use({ pagedScript: script, managed: true, trace: "off", video: "off", screenshot: "off" })
+const writer = (page: Page) => page.getByRole("dialog", { name: "Edit scene", exact: true })
+async function open(page: Page) {
+  await button(page, "Salt Line").click()
+  await button(page, "Edit scene").click()
+  await expect(writer(page).getByLabel("Action 1", { exact: true })).toBeVisible()
+}
+async function api(page: Page, action: string, payload: unknown) {
+  const origin = new URL(page.url()).origin
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { action, payload, username: users.admin.username },
+  })
+  expect(response.status()).toBe(200)
+  return response.json()
+}
+const location = { id: "salt", position: 0, sceneId: "quay" }
+const read = (page: Page, revision: number) => api(page, "scriptScene", { ...location, revision })
+
+test("write, recast by alias, reorder and reopen a paged scene", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  await expect(button(dialog, "Daniel")).toBeEnabled()
+  if (process.env.PLOTEMA_PAGE_SHOTS) {
+    await page.mouse.move(1, 1)
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/writer.png", animations: "disabled" })
+  }
+  await button(dialog, "Daniel · Lines 1").click()
+  await expect(line).toBeFocused()
+  await line.press("F2")
+  const search = page.getByLabel("Find a speaker by name, alias or ID")
+  await search.fill("Reed")
+  await search.press("Enter")
+  await expect(button(dialog, "Mara")).toBeVisible()
+  await expect(dialog.locator(".sw-stats")).toContainText("Pickup1")
+  await expect(dialog.locator(".sw-stats")).toContainText("Translations1")
+  await line.press("End")
+  await page.keyboard.press("Enter")
+  const reply = dialog.getByLabel("Dialogue 3", { exact: true })
+  await expect(reply).toBeFocused()
+  await page.keyboard.type("The channel is open.")
+  await page.keyboard.press("Alt+ArrowDown")
+  await expect(dialog.getByLabel("Dialogue 4", { exact: true })).toHaveValue("The channel is open.")
+  await page.keyboard.press("Control+z")
+  await expect(reply).toHaveValue("The channel is open.")
+  await dialog.getByLabel("Scene title").fill("The answering light")
+  await dialog.getByLabel("Synopsis").fill("An old ship calls back.")
+  await dialog.getByLabel("Notes").fill("Hold for the bell.")
+  await page.keyboard.press("Control+s")
+  await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+  const { scene } = await read(page, 2)
+  expect(scene.title).toBe("The answering light")
+  expect(scene.notes).toBe("Hold for the bell.")
+  expect(scene.synopsis).toBe("An old ship calls back.")
+  expect(scene.blocks[1]).toMatchObject({
+    id: "radio",
+    speaker: "mara",
+    meta: { voice: "pickup", translations: { de: { status: "review" } } },
+  })
+  expect(scene.blocks[2].text).toBe("The channel is open.")
+  expect(scene.choices[0].target).toBe("deck")
+  await button(dialog, "Read script").click()
+  await expect(page.locator(".read-chapter")).toContainText("The channel is open.")
+  await button(page, "Take the ferry").click()
+  await expect(page.locator(".pg-tools")).toContainText("On deck")
+  await button(page, "Edit scene").click()
+  await button(dialog, "New paragraph").click()
+  await page.keyboard.type("A bell rings.")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  await page.reload()
+  await button(page, "Salt Line").click()
+  await button(page, "Take the ferry").click()
+  await expect(page.locator(".read-chapter")).toContainText("A bell rings.")
+})
+
+test("typing through a delayed save and cancelling a removal both preserve the draft", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  let release!: () => void, received!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const pending = new Promise<void>((resolve) => {
+    received = resolve
+  })
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "saveScriptScene") return route.continue()
+    const response = await route.fetch()
+    received()
+    await waiting
+    await route.fulfill({ response })
+  })
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  await line.fill("A first transmission.")
+  await line.press("Control+s")
+  await pending
+  await line.fill("A second transmission.")
+  release()
+  await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+  await expect(line).toHaveValue("A second transmission.")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  await line.focus()
+  await button(dialog, "Delete").click()
+  await button(dialog, "Save").click()
+  await button(page, "Keep editing").click()
+  await button(dialog, "Undo").click()
+  await expect(line).toHaveValue("A second transmission.")
+  await button(dialog, "Delete").click()
+  await button(dialog, "Save").click()
+  await button(page, "Save changes").click()
+  await expect(dialog.getByText("Revision 4", { exact: true })).toBeVisible()
+  expect((await read(page, 4)).scene.blocks.map((b: { id: string }) => b.id)).toEqual(["start", "end"])
+  await dialog.getByLabel("Action 1", { exact: true }).fill("Not yet.")
+  await page.keyboard.press("Escape")
+  await button(page, "Keep editing").click()
+  await expect(dialog.getByLabel("Action 1", { exact: true })).toHaveValue("Not yet.")
+})
+
+test("compare concurrent wording without overwriting a different paragraph", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  await line.fill("My new question")
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "Their new question" })
+  await api(page, "saveParagraph", { ...location, revision: 2, lineId: "end", text: "Their new action" })
+  await button(dialog, "Save").click()
+  const comparison = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  await expect(comparison).toContainText("My new question")
+  await expect(comparison).toContainText("Their new question")
+  await expect(button(comparison, "Keep editing")).toBeDisabled()
+  await button(comparison, "Keep mine").click()
+  await button(comparison, "Keep editing").click()
+  await expect(line).toHaveValue("My new question")
+  await expect(dialog.getByLabel("Action 3", { exact: true })).toHaveValue("Their new action")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 4", { exact: true })).toBeVisible()
+  const { scene } = await read(page, 4)
+  expect(scene.blocks[1].text).toBe("My new question")
+  expect(scene.blocks[2].text).toBe("Their new action")
+})
+
+test("compact light layout preserves text through a failed request, retry and split", async ({
+  page,
+  signIn,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("preferences", JSON.stringify({ theme: "light" })))
+  await page.setViewportSize({ width: 680, height: 640 })
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
+  await expect(dialog.locator("aside")).toHaveCount(0)
+  const text = dialog.getByLabel("Action 1", { exact: true })
+  await text.fill("A bell. Silence.")
+  await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 8))
+  await text.press("Enter")
+  const next = dialog.getByLabel("Action 2", { exact: true })
+  await expect(next).toHaveValue("Silence.")
+  await next.press("Tab")
+  const speech = dialog.getByLabel("Dialogue 2", { exact: true })
+  await expect(speech).toHaveValue("Silence.")
+  await speech.press("End")
+  await speech.press("Shift+Enter")
+  await page.keyboard.insertText("静かな夜")
+  const expected = "Silence.\n静かな夜"
+  await expect(speech).toHaveValue(expected)
+  await page.route("**/api/call", (route) => route.abort(), { times: 1 })
+  await button(dialog, "Save").click()
+  await expect(dialog.getByRole("alert")).toBeVisible()
+  await expect(speech).toHaveValue(expected)
+  await button(dialog, "Save").click()
+  await expect(dialog.getByRole("alert")).toHaveCount(0)
+  await expect(button(dialog, "Save")).toBeDisabled()
+  await expect.poll(async () => (await api(page, "list", {}))[0].revision).toBe(2)
+  const { scene } = await read(page, 2)
+  expect(scene.blocks[0].text).toBe("A bell.")
+  expect(scene.blocks[1].text).toBe(expected)
+  await page.setViewportSize({ width: 390, height: 700 })
+  const tools = dialog.locator(".sw-tools")
+  await expect
+    .poll(() =>
+      tools.evaluate((el) => {
+        const buttons = Array.from(el.querySelectorAll("button"))
+        const centers = buttons.map((button) => {
+          const { top, height } = button.getBoundingClientRect()
+          return top + height / 2
+        })
+        return (
+          buttons.length === 5 &&
+          el.scrollWidth <= el.clientWidth + 1 &&
+          Math.max(...centers) - Math.min(...centers) < 1
+        )
+      }),
+    )
+    .toBe(true)
+  await button(dialog, "Scene details").click()
+  await expect(dialog.getByLabel("Scene title")).toBeVisible()
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+})

@@ -1,0 +1,152 @@
+import type { Block, Scene } from "./model.ts"
+import { reword } from "./emphasis.ts"
+
+export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
+export type SceneField = (typeof sceneFields)[number]
+
+export function scenePayload(id: string, position: number, revision: number, base: Scene, draft: Scene) {
+  const original = new Set(base.blocks.map((b) => b.id))
+  const blocks = draft.blocks.map(({ id, text, kind, speaker }) => ({
+    id,
+    text,
+    kind,
+    speaker,
+    insert: original.delete(id) ? undefined : true,
+  }))
+  const { title, heading, synopsis, notes } = draft
+  return {
+    id,
+    sceneId: base.id,
+    position,
+    revision,
+    title,
+    heading,
+    synopsis,
+    notes,
+    blocks,
+    removed: [...original],
+  }
+}
+
+function equal(a: Block, b: Block) {
+  return a.text === b.text && a.kind === b.kind && a.speaker === b.speaker
+}
+
+function sameOrder(a: Scene, b: Scene) {
+  return a.blocks.length === b.blocks.length && a.blocks.every((block, i) => block.id === b.blocks[i].id)
+}
+
+export function sameDraft(a: Scene, b: Scene) {
+  return (
+    a === b ||
+    (sceneFields.every((key) => a[key] === b[key]) &&
+      sameOrder(a, b) &&
+      a.blocks.every((block, i) => equal(block, b.blocks[i])))
+  )
+}
+
+export type Difference =
+  | { key: SceneField; mine: string; latest: string }
+  | { key: "line"; index: number; mine: Block; latest: Block }
+
+// Start from the saved revision. Never copy approval, timing or other
+// production fields out of an older draft, even when a writer keeps a line.
+export function compareDraft(base: Scene, mine: Scene, latest: Scene, keep = new Set<number>()) {
+  if (latest.omitted || base.id !== latest.id || mine.id !== base.id) return
+  const localOrder = !sameOrder(base, mine)
+  if (localOrder && !sameOrder(base, latest)) return
+  const merged = { ...latest }
+  const conflicts: Difference[] = []
+  function theirs(diff: Difference) {
+    conflicts.push(diff)
+    return !keep.has(conflicts.length - 1)
+  }
+  for (const key of sceneFields) {
+    if (mine[key] === base[key] || mine[key] === latest[key]) continue
+    if (latest[key] !== base[key] && theirs({ key, mine: mine[key], latest: latest[key] })) continue
+    merged[key] = mine[key]
+  }
+  const original = new Map(base.blocks.map((b) => [b.id, b]))
+  const local = new Map(mine.blocks.map((b) => [b.id, b]))
+  const remote = new Map(latest.blocks.map((b) => [b.id, b]))
+  // A delete colliding with another person's edit is never a wording choice.
+  for (const [id, prior] of original) {
+    const left = local.get(id),
+      right = remote.get(id)
+    if (left && !right && !equal(left, prior)) return
+    if (!left && right && JSON.stringify(right) !== JSON.stringify(prior)) return
+  }
+  merged.blocks = (localOrder ? mine : latest).blocks.map((row, index) => {
+    const prior = original.get(row.id)
+    if (!prior) return row
+    const draft = local.get(row.id)!,
+      saved = remote.get(row.id)!
+    if (equal(draft, prior) || equal(draft, saved)) return saved
+    if (!equal(saved, prior) && theirs({ key: "line", index, mine: draft, latest: saved })) return saved
+    return { ...saved, kind: draft.kind, speaker: draft.speaker, ...reword(saved, draft.text) }
+  })
+  return { merged, conflicts }
+}
+
+export type Frame = { scene: Scene; active: string }
+export type History = { past: Frame[]; next: Frame[]; frame: Frame; group?: string; time?: number }
+
+export function begin(scene: Scene, active?: string): History {
+  return { past: [], next: [], frame: { scene, active: active ?? scene.blocks[0]?.id ?? "" } }
+}
+
+export function change(history: History, frame: Frame, group?: string, time = Date.now()): History {
+  const typing = group && group === history.group && time - (history.time ?? 0) < 900
+  return {
+    past: typing ? history.past : [...history.past.slice(-79), history.frame],
+    frame,
+    group,
+    time,
+    next: [],
+  }
+}
+
+export function travel(history: History, redo: boolean): History {
+  const { past, next, frame } = history
+  if (redo && next.length)
+    return { past: [...past, frame], frame: next[next.length - 1], next: next.slice(0, -1) }
+  if (!redo && past.length)
+    return { past: past.slice(0, -1), frame: past[past.length - 1], next: [...next, frame] }
+  return history
+}
+
+// Preview the same immediate parenthetical and approval rules as the Rust
+// writer. The committed receipt remains authoritative after a save.
+export function draftImpact(base: Scene, blocks: Block[]) {
+  const direction = (b?: Block) => (b?.kind === "parenthetical" ? b.text.trim() : "")
+  const original = new Map(base.blocks.map((b, i) => [b.id, i]))
+  const speakers = new Map<string, string[]>()
+  let pickups = 0,
+    approvals = 0,
+    translations = 0,
+    added = 0,
+    edited = 0
+  for (const [index, line] of blocks.entries()) {
+    if (line.kind === "dialogue" && line.speaker) {
+      let rows = speakers.get(line.speaker)
+      if (!rows) speakers.set(line.speaker, (rows = []))
+      rows.push(line.id)
+    }
+    const i = original.get(line.id)
+    if (i === undefined) {
+      added++
+      continue
+    }
+    const prior = base.blocks[i]
+    if (
+      equal(prior, line) &&
+      (line.kind !== "dialogue" || direction(blocks[index - 1]) === direction(base.blocks[i - 1]))
+    )
+      continue
+    edited++
+    if ((prior.meta?.status ?? base.status) === "final") approvals++
+    if (prior.meta?.voice === "recorded") pickups++
+    translations += Object.values(prior.meta?.translations ?? {}).filter((v) => v.status === "final").length
+  }
+  return { speakers, added, edited, pickups, approvals, translations }
+}

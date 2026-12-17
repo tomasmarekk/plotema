@@ -156,7 +156,11 @@ Choose this format when an existing script with many translation tracks no longe
 - To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
 - For self-hosting, use [the transfer command](crates/core/README.md#paged-scripts) on the host. The browser has no access to the host's file picker.
 
-Paged projects support paragraph corrections and branching navigation. The full screenplay editor, structural changes, archive, duplicate and reviewer tools are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+Choose **Edit scene** to write several paragraphs in one revision. Enter splits a line or adds the next one. Shift+Enter keeps a line break in the same paragraph. Tab cycles paragraph types. On dialogue, use F2 to search the cast by name, alias or ID. Use Alt+Up or Alt+Down to move the current paragraph. Change the title, synopsis and notes in **Scene details**. Save with Ctrl+S or Command+S and keep writing. Removing saved paragraphs requires confirmation before saving. This also removes their production data from the current revision and clears local undo history.
+
+If another author saves first, review the combined draft. Choose the wording for any paragraph both of you changed, then save again. Incompatible edits to the order or a deleted line require manual reconciliation. Export your draft as plain text before leaving the editor in that case.
+
+Paged projects support writing within an existing scene and branching navigation. The full screenplay editor, changes to the scene order, cast creation, archive, duplicate and reviewer tools are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 
@@ -2017,7 +2021,7 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 npm run test:unit
 npm run build
-cargo build --locked --release -p plotema-server
+cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-script
 npx playwright install chromium
 npm test
 ```

@@ -588,6 +588,9 @@
 !src/Script.tsx
 !src/ScriptBrowser.tsx
 !src/ScriptRewrite.tsx
+!src/SceneWriter.tsx
+!src/scene-writer.css
+!src/sceneDraft.ts
 !src/ScriptEditions.tsx
 !src/ScriptEmphasis.tsx
 !src/ScriptFlow.tsx
@@ -1184,6 +1187,8 @@
 !tests/scriptBeats.spec.ts
 !tests/scriptBeats.test.mjs
 !tests/scriptBrowser.spec.ts
+!tests/pagedScene.spec.ts
+!tests/sceneDraft.test.mjs
 !tests/scriptFlow.spec.ts
 !tests/scriptFlow.test.mjs
 !tests/scriptPath.spec.ts

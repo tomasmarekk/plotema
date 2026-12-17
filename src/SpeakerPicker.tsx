@@ -14,7 +14,7 @@ type Props = {
   anchor: HTMLElement
   cancel: () => void
   choose: (speaker: string) => void
-  create: (initialName: string) => void
+  create?: (initialName: string) => void
 } & (
   | { pending: true; paired?: never; extend?: never; profile?: never; scope?: never }
   | {
@@ -98,12 +98,19 @@ export function SpeakerPicker({
   // Action keys use punctuation outside the project's identifier alphabet.
   const ids = rows.map((r) => r.person.id)
   if (results.length > rows.length) ids.push(">")
-  ids.push("+")
-  if (current) ids.push("!")
+  ids.push(create ? "+" : ":")
+  if (current && profile) ids.push("!")
   const active = ids[Math.min(cursor, ids.length - 1)]
   const candidate = cast.get(active)
   const announce =
-    candidate?.name ?? (active === ">" ? t("spkMore") : active === "+" ? t("newCharacter") : t("openProfile"))
+    candidate?.name ??
+    (active === ">"
+      ? t("spkMore")
+      : active === ":"
+        ? t("psNone")
+        : active === "+"
+          ? t("newCharacter")
+          : t("openProfile"))
   useLayoutEffect(() => {
     pane.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: "nearest" })
   }, [active, query])
@@ -113,7 +120,8 @@ export function SpeakerPicker({
       more((n) => n + pageSize)
       // The menu restores its own item focus at the end of a press.
       requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
-    } else if (id === "+") create(name)
+    } else if (id === "+") create?.(name)
+    else if (id === ":") choose("")
     else if (id === "!" && current && profile) profile(current)
     else if (cast.has(id)) choose(id)
   }
@@ -253,18 +261,24 @@ export function SpeakerPicker({
                   {t("spkMore")}
                 </Menu.Item>
               )}
-              <Menu.Item
-                id="+"
-                className="speaker-new"
-                data-cursor={active === "+"}
-                aria-label={t("newCharacter")}
-                textValue={t("newCharacter")}
-              >
-                <Plus size={15} />
-                {t("newCharacter")}
-                {name && <small className="ellipsis">{name}</small>}
-              </Menu.Item>
-              {current && (
+              {create ? (
+                <Menu.Item
+                  id="+"
+                  className="speaker-new"
+                  data-cursor={active === "+"}
+                  aria-label={t("newCharacter")}
+                  textValue={t("newCharacter")}
+                >
+                  <Plus size={15} />
+                  {t("newCharacter")}
+                  {name && <small className="ellipsis">{name}</small>}
+                </Menu.Item>
+              ) : (
+                <Menu.Item id=":" data-cursor={active === ":"} textValue={t("psNone")}>
+                  {t("psNone")}
+                </Menu.Item>
+              )}
+              {current && profile && (
                 <Menu.Item id="!" data-cursor={active === "!"} textValue={t("openProfile")}>
                   <ArrowUpRight size={15} />
                   <span className="ellipsis">

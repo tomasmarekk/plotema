@@ -11,6 +11,50 @@
     "ko": "한국어"
   },
   "ui": {
+    "pgWrite": {
+      "en": "Edit scene",
+      "cs": "Upravit scénu",
+      "de": "Szene bearbeiten",
+      "es": "Editar escena",
+      "fr": "Modifier la scène",
+      "pt-BR": "Editar cena",
+      "zh-CN": "编辑场景",
+      "ja": "シーンを編集",
+      "ko": "장면 편집"
+    },
+    "pgClash": {
+      "en": "Both drafts changed the order or removed an edited paragraph. Export your draft before reloading.",
+      "cs": "Obě verze změnily pořadí nebo jedna odstranila upravený odstavec. Před načtením uložte svůj návrh do souboru.",
+      "de": "Beide Fassungen haben die Reihenfolge geändert oder einen bearbeiteten Absatz entfernt. Exportiere deinen Entwurf vor dem Neuladen.",
+      "es": "Ambos borradores cambiaron el orden o se eliminó un párrafo editado. Exporta tu borrador antes de volver a cargar.",
+      "fr": "Les deux versions ont changé l’ordre ou un paragraphe modifié a été supprimé. Exportez votre brouillon avant de recharger.",
+      "pt-BR": "As duas versões mudaram a ordem ou um parágrafo editado foi removido. Exporte o rascunho antes de recarregar.",
+      "zh-CN": "两个草稿都更改了顺序，或已编辑的段落被删除。请先导出草稿再重新加载。",
+      "ja": "両方で順序が変更されたか、編集中の段落が削除されました。再読み込みの前に下書きを書き出してください。",
+      "ko": "두 초안에서 순서가 바뀌었거나 편집한 단락이 삭제되었습니다. 다시 불러오기 전에 초안을 내보내세요."
+    },
+    "pgCombine": {
+      "en": "Review the combined draft before saving. Changes to separate paragraphs are kept automatically.",
+      "cs": "Před uložením zkontrolujte spojený návrh. Změny v různých odstavcích se zachovají automaticky.",
+      "de": "Prüfe den zusammengeführten Entwurf vor dem Speichern. Änderungen an verschiedenen Absätzen bleiben automatisch erhalten.",
+      "es": "Revisa el borrador combinado antes de guardar. Se conservan los cambios en párrafos distintos.",
+      "fr": "Relisez le brouillon fusionné avant d’enregistrer. Les modifications de paragraphes distincts sont conservées automatiquement.",
+      "pt-BR": "Revise o rascunho combinado antes de salvar. Alterações em parágrafos diferentes são mantidas automaticamente.",
+      "zh-CN": "保存前请检查合并后的草稿。不同段落的修改会自动保留。",
+      "ja": "保存前に統合した下書きを確認してください。異なる段落の変更は自動で保持されます。",
+      "ko": "저장하기 전에 병합된 초안을 검토하세요. 서로 다른 단락의 변경 사항은 자동으로 유지됩니다."
+    },
+    "pgCut": {
+      "en": "Saving removes the selected paragraphs and their production data from this revision.",
+      "cs": "Uložením odstraníte vybrané odstavce a jejich produkční údaje z této revize.",
+      "de": "Beim Speichern werden die ausgewählten Absätze und ihre Produktionsdaten aus dieser Fassung entfernt.",
+      "es": "Al guardar se eliminarán de esta revisión los párrafos seleccionados y sus datos de producción.",
+      "fr": "L’enregistrement retirera de cette révision les paragraphes sélectionnés et leurs données de production.",
+      "pt-BR": "Ao salvar, os parágrafos selecionados e seus dados de produção serão removidos desta revisão.",
+      "zh-CN": "保存后，所选段落及其制作数据将从此版本中移除。",
+      "ja": "保存すると、この版から選択した段落と制作データが削除されます。",
+      "ko": "저장하면 이 버전에서 선택한 단락과 제작 데이터가 삭제됩니다."
+    },
     "pgHits": {
       "en": "Matching paragraphs",
       "cs": "Nalezené odstavce",

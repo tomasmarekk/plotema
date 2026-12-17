@@ -1,5 +1,5 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test"
-import { spawn, type ChildProcess } from "node:child_process"
+import { execFileSync, spawn, type ChildProcess } from "node:child_process"
 import { argon2Sync, randomBytes, randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -43,11 +43,13 @@ async function localAddress() {
 // The suite's shared-password server stays untouched. This fixture owns its
 // own listener, accounts and database, including teardown on assertion failure.
 export const test = base.extend<{
+  pagedScript: string
   managed: boolean
   signIn: (page: Page, actor: Actor, expired?: boolean) => Promise<void>
 }>({
   managed: [false, { option: true }],
-  signIn: async ({ managed }, use) => {
+  pagedScript: ["", { option: true }],
+  signIn: async ({ managed, pagedScript }, use) => {
     const bind = await localAddress()
     const origin = "http://" + bind
     const directory = await mkdtemp(join(tmpdir(), "plotema-team-"))
@@ -68,6 +70,20 @@ export const test = base.extend<{
         "release",
         process.platform === "win32" ? "plotema-server.exe" : "plotema-server",
       )
+      if (pagedScript) {
+        const script = join(directory, "script.jsonl")
+        await writeFile(script, pagedScript)
+        const tool = resolve(
+          process.env.CARGO_TARGET_DIR || "target",
+          "release",
+          process.platform === "win32" ? "plotema-script.exe" : "plotema-script",
+        )
+        execFileSync(tool, ["import", script, "--database", join(directory, "workspace.sqlite3")], {
+          env,
+          windowsHide: true,
+          stdio: "pipe",
+        })
+      }
       server = spawn(binary, [], {
         cwd: directory,
         windowsHide: true,

@@ -17,6 +17,7 @@ import { call, desktop } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, Opened } from "./projectAccess"
+import SceneWriter from "./SceneWriter"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
 import { Icon, Menu, Popup, StatusIcon } from "./ui"
@@ -78,6 +79,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
   const committed = useRef<Content | undefined>(undefined)
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
+  const [writing, write] = useState(false)
   const [editing, rewrite] = useState<string>()
   const [exporting, transfer] = useState(false)
   const sheet = useRef<HTMLDivElement>(null)
@@ -215,13 +217,13 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
     }
   }, [current, focus, listOnly])
 
-  function saved(previous: number, receipt: SavedParagraph, speakers: Content["speakers"]) {
+  function saved(previous: number, receipt: SavedParagraph, speakers: Content["speakers"], target = editing) {
     committed.current = { revision: receipt.revision, scene: receipt.scene, speakers }
     updated?.(previous, receipt)
     revision.current = receipt.revision
     rewrite(undefined)
     if (row?.line || place.query || place.status) remember([...trail.slice(-31), { ...place, index }])
-    visit({ ...start, locate: receipt.scene.id, focus: editing })
+    visit({ ...start, locate: receipt.scene.id, focus: target })
   }
 
   async function edit() {
@@ -253,9 +255,9 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!editing || exporting}
+      isKeyboardDismissDisabled={busy || !!editing || writing || exporting}
       onOpenChange={(visible) => {
-        if (!visible && !busy && !editing && !exporting) close()
+        if (!visible && !busy && !editing && !writing && !exporting) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -280,6 +282,17 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
                 <Download />
               </Icon>
+            )}
+            {!issue && entry.paged && (
+              <Button
+                size="sm"
+                aria-label={t("pgWrite")}
+                isDisabled={busy || !current || !!row?.omitted || listOnly}
+                onPress={() => write(true)}
+              >
+                <Pencil size={14} />
+                <span>{t("pgWrite")}</span>
+              </Button>
             )}
             {!issue && !entry.paged && (
               <Button
@@ -537,9 +550,26 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
                 if (saved) transfer(false)
               }}
             >
-              <strong>{page.title} · {t("revision")} {page.revision}</strong>
+              <strong>
+                {page.title} · {t("revision")} {page.revision}
+              </strong>
               <p>{t("pgTransfer")}</p>
             </Popup>
+          )}
+          {writing && current && row && (
+            <SceneWriter
+              id={id}
+              position={row.position}
+              current={current}
+              focus={focus}
+              close={(receipt, target, refresh) => {
+                write(false)
+                if (refresh) {
+                  revision.current = undefined
+                  visit({ ...start, locate: current.scene.id, focus: target })
+                } else if (receipt) saved(current.revision, receipt, receipt.speakers, target)
+              }}
+            />
           )}
           {editing && current && row && (
             <ScriptRewrite

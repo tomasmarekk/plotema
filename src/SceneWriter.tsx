@@ -1,0 +1,865 @@
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { Button, Kbd, Modal, Spinner } from "@heroui/react"
+import {
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Download,
+  MessageSquare,
+  PanelRight,
+  Parentheses,
+  Plus,
+  Redo2,
+  Save,
+  Trash2,
+  Undo2,
+} from "lucide-react"
+import { call, download, type Failure } from "./api"
+import { dualLayout } from "./dualDialogue"
+import { reword } from "./emphasis"
+import { failure, useT } from "./i18n"
+import { makeBlock, type Block, type Character, type Kind, type Scene } from "./model"
+import { ScriptRows } from "./ScriptRows"
+import type { SavedParagraph } from "./ScriptRewrite"
+import { SpeakerPicker } from "./SpeakerPicker"
+import { speakerAfter } from "./speakerModel"
+import {
+  begin,
+  change,
+  compareDraft,
+  draftImpact,
+  sameDraft,
+  sceneFields,
+  scenePayload,
+  travel,
+  type Difference,
+} from "./sceneDraft"
+import { keys } from "./shortcuts"
+import { Field, Icon, Menu, WritingArea } from "./ui"
+import { paragraphKinds } from "./writingKeys"
+import "./scene-writer.css"
+
+type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
+type Receipt = SavedParagraph & Content
+type Person = Pick<Character, "id" | "name" | "color"> & { aliases: string }
+type Props = {
+  id: string
+  position: number
+  current: Content
+  focus?: string
+  close: (receipt?: Receipt, focus?: string, refresh?: boolean) => void
+}
+const symbols = {
+  action: AlignLeft,
+  dialogue: MessageSquare,
+  parenthetical: Parentheses,
+  transition: AlignRight,
+}
+
+export default function SceneWriter({ id, position, current, focus, close }: Props) {
+  const t = useT()
+  const [base, setBase] = useState(current)
+  const [saved, acknowledge] = useState<Receipt>()
+  const [history, write] = useState(() => begin(current.scene, focus))
+  const { scene, active } = history.frame
+  const { blocks } = scene
+  const index = blocks.findIndex((b) => b.id === active)
+  const line = blocks[index]
+  const [details, inspect] = useState(() => window.innerWidth >= 920)
+  const [saving, wait] = useState(false)
+  const [confirm, ask] = useState<"cut" | "exit">()
+  const [issue, fail] = useState<unknown>()
+  const [remote, compare] = useState<Content>()
+  const [refresh, reload] = useState(false)
+  const [picking, pick] = useState<{ anchor: HTMLElement; index: number }>()
+  const [cast, setCast] = useState<Map<string, Character>>()
+  const [castError, report] = useState<unknown>()
+  const [attempt, retry] = useState(0)
+  const caret = useRef<{ id: string; offset?: number } | undefined>({ id: active })
+  const layout = useMemo(() => dualLayout(blocks), [blocks])
+  const dirty = !sameDraft(scene, base.scene)
+  const cut = useMemo(() => {
+    const ids = new Set(blocks.map((b) => b.id))
+    return base.scene.blocks.filter((b) => !ids.has(b.id))
+  }, [blocks, base])
+  const impact = useMemo(() => draftImpact(base.scene, blocks), [base, blocks])
+  const locked = !!confirm || !!remote || (saving && cut.length > 0)
+  const sceneId = base.scene.id
+  const revision = base.revision
+  const [rosterRevision, updateRoster] = useState(revision)
+
+  useEffect(() => {
+    let live = true
+    report(undefined)
+    void call<Person[]>("scriptCast", { id, sceneId, revision: rosterRevision, position })
+      .then((people) => {
+        if (live)
+          setCast(
+            new Map(
+              people.map(({ aliases, ...p }) => [p.id, { ...p, description: "", profile: { aliases } }]),
+            ),
+          )
+      })
+      .catch((error) => {
+        if (live) report(error)
+      })
+    return () => {
+      live = false
+    }
+  }, [id, sceneId, position, rosterRevision, attempt])
+
+  useEffect(() => {
+    if (!dirty && !saving) return
+    function guard(e: Event) {
+      e.preventDefault()
+      if (e.type === "plotema:before-close" && !saving && !remote) ask("exit")
+    }
+    window.addEventListener("beforeunload", guard)
+    window.addEventListener("plotema:before-close", guard)
+    return () => {
+      window.removeEventListener("beforeunload", guard)
+      window.removeEventListener("plotema:before-close", guard)
+    }
+  }, [dirty, saving, remote])
+
+  function go(id: string, offset?: number) {
+    caret.current = { id, offset }
+    write((h) => ({ ...h, frame: { ...h.frame, active: id }, group: undefined }))
+  }
+  function edit(next: Scene, target = active, group?: string) {
+    if (locked) return
+    write((h) => change(h, { scene: next, active: target }, group))
+  }
+  function replace(i: number, b: Block, typing = false) {
+    const next = [...blocks]
+    next[i] = b
+    if (!typing) caret.current = { id: b.id }
+    edit({ ...scene, blocks: next }, b.id, typing ? "text/" + b.id : undefined)
+  }
+  function undo(redo = false) {
+    if (locked) return
+    const next = travel(history, redo)
+    if (history === next) return
+    caret.current = { id: next.frame.active }
+    write(next)
+  }
+  function insert(at: number, kind: Kind, split?: { start: number; end: number }) {
+    const next = [...blocks]
+    const source = blocks[at]
+    const tail = split ? source.text.slice(split.end) : ""
+    const speaker = tail ? source.speaker : kind === "dialogue" && cast ? speakerAfter(scene, at, cast) : ""
+    const b = makeBlock(kind, tail, speaker)
+    if (split) next[at] = { ...source, ...reword(source, source.text.slice(0, split.start)) }
+    next.splice(at + 1, 0, b)
+    caret.current = { id: b.id, offset: 0 }
+    edit({ ...scene, blocks: next }, b.id)
+  }
+  function remove(i: number) {
+    const next = blocks.filter((_, j) => i !== j)
+    const target = next[Math.max(i - 1, 0)]?.id ?? ""
+    caret.current = { id: target }
+    edit({ ...scene, blocks: next }, target)
+  }
+  function move(delta: number) {
+    const next = [...blocks]
+    next.splice(index, 1)
+    next.splice(index + delta, 0, line)
+    caret.current = { id: active }
+    edit({ ...scene, blocks: next })
+  }
+  function fixed(i: number) {
+    const b = blocks[i]
+    return !!(b.timing || b.cueExtension || b.dualWith || layout.paired[i])
+  }
+  function convert(i: number, kind: Kind) {
+    const b = blocks[i]
+    if (fixed(i) || b.kind === kind) return
+    const speaker = kind === "dialogue" ? b.speaker || (cast ? speakerAfter(scene, i - 1, cast) : "") : ""
+    replace(i, { ...b, kind, speaker })
+  }
+  function key(e: KeyboardEvent<HTMLTextAreaElement>, i: number) {
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || e.shiftKey) return
+    const b = blocks[i]
+    const { selectionStart: start, selectionEnd: end } = e.currentTarget
+    if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+      const delta = e.key === "ArrowUp" ? -1 : 1
+      if (blocks[i + delta]) move(delta)
+    } else if (e.altKey) return
+    else if (b.kind === "dialogue" && (e.key === "F2" || ((e.ctrlKey || e.metaKey) && e.key === "2")) && cast)
+      pick({ index: i, anchor: e.currentTarget })
+    else if ((e.ctrlKey || e.metaKey) && /^[1-4]$/.test(e.key)) convert(i, paragraphKinds[Number(e.key) - 1])
+    else if (e.ctrlKey || e.metaKey) return
+    else if (e.key === "Tab" && !fixed(i))
+      convert(i, paragraphKinds[(paragraphKinds.indexOf(b.kind) + 1) % 4])
+    else if (e.key === "Enter") {
+      if (!start && !end && b.text) insert(i - 1, "action")
+      else
+        insert(
+          i,
+          end < b.text.length
+            ? b.kind
+            : ["dialogue", "parenthetical"].includes(b.kind)
+              ? "dialogue"
+              : "action",
+          { start, end },
+        )
+    } else if (e.key === "Backspace" && !b.text && blocks.length > 1) remove(i)
+    else if (e.key === "ArrowUp" && !end && i) go(blocks[i - 1].id)
+    else if (e.key === "ArrowDown" && start === b.text.length && blocks[i + 1]) go(blocks[i + 1].id, 0)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  // Keep the handler identity stable. Typing should only update the line
+  // that changed, even when the scene contains hundreds of other textareas.
+  const handlers = {
+    field(k: "title" | "synopsis" | "notes", value: string) {
+      edit({ ...scene, [k]: value }, active, k)
+    },
+    key,
+    pick,
+    select(i: number) {
+      const target = blocks[i].id
+      if (target !== active) write((h) => ({ ...h, frame: { ...h.frame, active: target }, group: undefined }))
+    },
+    text(i: number, text: string) {
+      replace(i, { ...blocks[i], ...reword(blocks[i], text) }, true)
+    },
+  }
+  const actions = useRef(handlers)
+  useLayoutEffect(() => {
+    actions.current = handlers
+  })
+  useLayoutEffect(() => {
+    const target = caret.current
+    if (!target || locked || picking) return
+    caret.current = undefined
+    const input = document.getElementById("scene-write-" + target.id)
+    if (!(input instanceof HTMLTextAreaElement)) return
+    const offset = target.offset ?? input.value.length
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(offset, offset)
+    input.closest(".paragraph")?.scrollIntoView({ block: "nearest" })
+  })
+
+  async function submit(allowCut = false) {
+    if (saving || !dirty || remote || !scene.title.trim()) return
+    if (cut.length && !allowCut) {
+      ask("cut")
+      return
+    }
+    ask(undefined)
+    wait(true)
+    fail(undefined)
+    try {
+      const receipt = await call<Receipt>(
+        "saveScriptScene",
+        scenePayload(id, position, revision, base.scene, scene),
+      )
+      setBase(receipt)
+      acknowledge(receipt)
+      reload(false)
+      // A late receipt must not replace text entered since Ctrl+S. Deletion
+      // is a history boundary because a new ID cannot recreate lost metadata.
+      write((h) => {
+        if (cut.length) return begin(receipt.scene, h.frame.active)
+        const next =
+          h.frame.scene === scene ? receipt.scene : compareDraft(scene, h.frame.scene, receipt.scene)?.merged
+        return { ...h, group: undefined, frame: { ...h.frame, scene: next ?? h.frame.scene } }
+      })
+    } catch (error) {
+      if ((error as Failure)?.code !== "conflict") {
+        fail(error)
+        return
+      }
+      reload(true)
+      try {
+        const page = await call<{ revision: number; rows: { id: string; position: number }[] }>(
+          "scriptPage",
+          { id, locate: sceneId },
+        )
+        if (!page.rows.some((r) => r.id === sceneId && r.position === position)) throw error
+        compare(await call<Content>("scriptScene", { id, position, sceneId, revision: page.revision }))
+      } catch (problem) {
+        fail(problem)
+      }
+    } finally {
+      wait(false)
+    }
+  }
+  function exit() {
+    close(saved, active, refresh)
+  }
+  function dismiss() {
+    if (saving || picking) return
+    if (confirm) ask(undefined)
+    else if (remote) compare(undefined)
+    else if (dirty) ask("exit")
+    else exit()
+  }
+  function hotkey(e: KeyboardEvent) {
+    if (locked || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return
+    if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
+    const key = e.key.toLowerCase()
+    if (key === "s") {
+      if (!e.repeat) void submit()
+    } else if (key === "z" || key === "y") undo(key === "y" || e.shiftKey)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  async function backup() {
+    try {
+      await download(
+        scene.title,
+        "txt",
+        [
+          scene.title,
+          scene.heading,
+          scene.synopsis,
+          ...blocks.map((b) => {
+            const name = cast?.get(b.speaker)?.name || base.speakers[b.speaker] || b.speaker
+            return (name ? name.toUpperCase() + "\n" : "") + b.text
+          }),
+          scene.notes,
+        ].join("\n\n"),
+      )
+    } catch (error) {
+      fail(error)
+    }
+  }
+  const KindIcon = line && symbols[line.kind]
+  return (
+    <Modal.Backdrop
+      className="scene-writer-layer"
+      isOpen
+      isDismissable={false}
+      isKeyboardDismissDisabled={saving || !!picking}
+      onOpenChange={(open) => {
+        if (!open) dismiss()
+      }}
+    >
+      <Modal.Container size="full" placement="center">
+        <Modal.Dialog className="scene-writer" aria-label={t("pgWrite")}>
+          <div className="sw-root" onKeyDownCapture={hotkey} inert={locked}>
+            <header className="row sw-head">
+              <Icon label={t("pgBrowse")} disabled={saving} run={dismiss}>
+                <ArrowLeft />
+              </Icon>
+              <span className="sw-number">{scene.productionNumber || position + 1}</span>
+              <strong className="ellipsis">{scene.title || t("siScene")}</strong>
+              <small>
+                {t("revision")} {revision}
+              </small>
+              <div className="spacer" />
+              <span className="sw-state" role="status">
+                {saving ? (
+                  t("saving")
+                ) : dirty ? (
+                  t("unsaved")
+                ) : (
+                  <>
+                    <Check size={14} />
+                    {t("saved")}
+                  </>
+                )}
+              </span>
+              <Icon label={t("undo")} disabled={!history.past.length} run={() => undo()}>
+                <Undo2 />
+              </Icon>
+              <Icon label={t("redo")} disabled={!history.next.length} run={() => undo(true)}>
+                <Redo2 />
+              </Icon>
+              <Button
+                size="sm"
+                isDisabled={saving || !dirty || !scene.title.trim()}
+                onPress={() => void submit()}
+              >
+                {saving ? <Spinner size="sm" /> : <Save size={15} />}
+                {t("save")}
+                <Kbd variant="light" aria-hidden="true">
+                  {keys.save}
+                </Kbd>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                aria-label={t("inspector")}
+                aria-pressed={details}
+                onPress={() => inspect(!details)}
+              >
+                <PanelRight size={17} />
+              </Button>
+            </header>
+            <div className="sw-main">
+              <div className="sw-center">
+                <div className="row sw-tools">
+                  {line && (
+                    <Menu
+                      label={t("block")}
+                      items={paragraphKinds.map((id) => {
+                        const Symbol = symbols[id]
+                        return {
+                          id,
+                          label: t(id),
+                          icon: <Symbol />,
+                          disabled: fixed(index) || line.kind === id,
+                        }
+                      })}
+                      select={(v) => convert(index, v as Kind)}
+                    >
+                      <KindIcon size={15} />
+                      <span className="ellipsis">{t(line.kind)}</span>
+                      <ChevronDown size={13} />
+                    </Menu>
+                  )}
+                  <Menu
+                    label={t("paragraph")}
+                    items={paragraphKinds.map((id) => {
+                      const Symbol = symbols[id]
+                      return { id, label: t(id), icon: <Symbol /> }
+                    })}
+                    select={(v) => insert(index, v as Kind)}
+                  >
+                    <Plus size={16} />
+                    <span className="sw-add-label">{t("paragraph")}</span>
+                    <ChevronDown size={13} />
+                  </Menu>
+                  <div className="spacer" />
+                  <Icon label={t("up")} disabled={index <= 0} run={() => move(-1)}>
+                    <ArrowUp />
+                  </Icon>
+                  <Icon label={t("down")} disabled={!line || index === blocks.length - 1} run={() => move(1)}>
+                    <ArrowDown />
+                  </Icon>
+                  <Icon label={t("delete")} disabled={!line} run={() => remove(index)}>
+                    <Trash2 />
+                  </Icon>
+                </div>
+                {!!(issue || castError) && (
+                  <div role="alert" className="row sw-error">
+                    <span>{failure(t, issue || castError)}</span>
+                    {!!castError && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => {
+                          updateRoster(revision)
+                          retry(attempt + 1)
+                        }}
+                      >
+                        {t("retry")}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" onPress={() => void backup()}>
+                      <Download size={14} />
+                      {t("export")}
+                    </Button>
+                  </div>
+                )}
+                <div className="page-scroll">
+                  <div className="manuscript">
+                    <div className="screenplay">
+                      <WritingArea
+                        label={t("heading")}
+                        value={scene.heading}
+                        placeholder={t("heading")}
+                        style="slug"
+                        change={(heading) => edit({ ...scene, heading }, active, "heading")}
+                        keys={(e) => {
+                          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                            e.preventDefault()
+                            if (blocks.length) go(blocks[0].id, 0)
+                            else insert(-1, "action")
+                          }
+                        }}
+                      />
+                      <ScriptRows blocks={blocks} layout={layout} active={active}>
+                        {(b, i) => (
+                          <Paragraph
+                            key={b.id}
+                            block={b}
+                            index={i}
+                            selected={active === b.id}
+                            actions={actions}
+                            ready={!!cast}
+                            person={cast?.get(b.speaker)}
+                            fallback={base.speakers[b.speaker]}
+                          />
+                        )}
+                      </ScriptRows>
+                      {!blocks.length && (
+                        <Button variant="secondary" onPress={() => insert(-1, "action")}>
+                          <Plus size={16} />
+                          {t("enterHint")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <footer className="row sw-foot">
+                  <span>
+                    {t("line")} {index + 1} / {blocks.length}
+                  </span>
+                  <div className="spacer" />
+                  <span>
+                    <Kbd variant="light">Enter</Kbd>
+                    {t("enterHint")}
+                  </span>
+                  <span>
+                    <Kbd variant="light">Tab</Kbd>
+                    {t("block")}
+                  </span>
+                  <span>
+                    <Kbd variant="light">F2</Kbd>
+                    {t("speakerLabel")}
+                  </span>
+                </footer>
+              </div>
+              {details && (
+                <aside>
+                  <div className="row">
+                    <strong>{t("inspector")}</strong>
+                    <div className="spacer" />
+                    <Icon label={t("export") + " · .txt"} run={() => void backup()}>
+                      <Download />
+                    </Icon>
+                  </div>
+                  <Details
+                    title={scene.title}
+                    synopsis={scene.synopsis}
+                    notes={scene.notes}
+                    actions={actions}
+                  />
+                  {impact.speakers.size > 0 && (
+                    <section className="sw-cast">
+                      <div className="row">
+                        <strong>{t("epRoles")}</strong>
+                        <div className="spacer" />
+                        <span>{t("lines")}</span>
+                      </div>
+                      <div className="sw-voices">
+                        {Array.from(impact.speakers, ([speaker, lines]) => {
+                          const person = cast?.get(speaker)
+                          const target = lines[(lines.indexOf(active) + 1) % lines.length]
+                          const name = person?.name || base.speakers[speaker] || speaker
+                          return (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              key={speaker}
+                              className="sw-role"
+                              aria-label={name + " · " + t("lines") + " " + lines.length}
+                              aria-pressed={line?.speaker === speaker}
+                              onPress={() => go(target)}
+                            >
+                              <i style={{ background: person?.color }} />
+                              <span className="ellipsis">{name}</span>
+                              <span className="spacer" />
+                              {lines.length}
+                            </Button>
+                          )
+                        })}
+                      </div>
+                    </section>
+                  )}
+                  <section className="sw-stats">
+                    <div className="row">
+                      <strong>{t("pgRange")}</strong>
+                      <div className="spacer" />
+                      {blocks.length}
+                    </div>
+                    {(
+                      [
+                        ["added", impact.added],
+                        ["edited", impact.edited],
+                        ["removed", cut.length],
+                        ["qrReview", impact.approvals],
+                        ["pickup", impact.pickups],
+                        ["findTranslations", impact.translations],
+                      ] as const
+                    ).map(
+                      ([label, value]) =>
+                        value > 0 && (
+                          <div className="row" key={label}>
+                            <span>{t(label)}</span>
+                            <div className="spacer" />
+                            {value}
+                          </div>
+                        ),
+                    )}
+                  </section>
+                  <small>{t("pgReviewNote")}</small>
+                </aside>
+              )}
+            </div>
+          </div>
+          {picking && cast && (
+            <SpeakerPicker
+              pending
+              scene={scene}
+              index={picking.index}
+              anchor={picking.anchor}
+              cast={cast}
+              cancel={() => {
+                pick(undefined)
+                go(blocks[picking.index].id)
+              }}
+              choose={(speaker) => {
+                pick(undefined)
+                replace(picking.index, { ...blocks[picking.index], speaker })
+              }}
+            />
+          )}
+          {confirm && (
+            <Modal.Backdrop
+              isOpen
+              isDismissable={false}
+              onOpenChange={(open) => {
+                if (!open) ask(undefined)
+              }}
+            >
+              <Modal.Container placement="center" size="sm" scroll="inside">
+                <Modal.Dialog aria-label={t(confirm === "cut" ? "delete" : "unsaved")}>
+                  <Modal.Header>
+                    <Modal.Heading>{t(confirm === "cut" ? "delete" : "unsaved")}</Modal.Heading>
+                  </Modal.Header>
+                  <Modal.Body>
+                    {confirm === "cut" ? (
+                      <>
+                        <p>{t("pgCut")}</p>
+                        {cut.map((b) => (
+                          <p key={b.id} className="sw-cut">
+                            {t(b.kind)} · {b.text}
+                          </p>
+                        ))}
+                      </>
+                    ) : (
+                      scene.title
+                    )}
+                  </Modal.Body>
+                  <Modal.Footer>
+                    <Button variant="secondary" onPress={() => ask(undefined)}>
+                      {t("wcKeep")}
+                    </Button>
+                    <Button
+                      variant="danger-soft"
+                      onPress={() => (confirm === "exit" ? exit() : void submit(true))}
+                    >
+                      {t(confirm === "exit" ? "recDrop" : "accessSave")}
+                    </Button>
+                  </Modal.Footer>
+                </Modal.Dialog>
+              </Modal.Container>
+            </Modal.Backdrop>
+          )}
+          {remote && (
+            <Compare
+              base={base.scene}
+              draft={scene}
+              remote={remote}
+              cast={cast}
+              cancel={() => compare(undefined)}
+              backup={backup}
+              apply={(next) => {
+                setBase(remote)
+                updateRoster(remote.revision)
+                write(begin(next, next.blocks.some((b) => b.id === active) ? active : undefined))
+                compare(undefined)
+              }}
+            />
+          )}
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}
+
+const Details = memo(function Details({
+  title,
+  synopsis,
+  notes,
+  actions,
+}: {
+  title: string
+  synopsis: string
+  notes: string
+  actions: { current: Actions }
+}) {
+  const t = useT()
+  const fields = { title, synopsis, notes }
+  return (
+    <>
+      {sceneFields
+        .filter((k) => k !== "heading")
+        .map((k) => (
+          <Field
+            key={k}
+            label={t(k === "title" ? "siScene" : k)}
+            multi={k !== "title"}
+            required={k === "title"}
+            value={fields[k]}
+            change={(value) => actions.current.field(k, value)}
+          />
+        ))}
+    </>
+  )
+})
+
+type Actions = {
+  field: (k: "title" | "synopsis" | "notes", value: string) => void
+  key: (e: KeyboardEvent<HTMLTextAreaElement>, index: number) => void
+  select: (index: number) => void
+  text: (index: number, text: string) => void
+  pick: (value: { anchor: HTMLElement; index: number }) => void
+}
+const Paragraph = memo(function Paragraph({
+  block: b,
+  index,
+  selected,
+  actions,
+  person,
+  fallback,
+  ready,
+}: {
+  block: Block
+  index: number
+  selected: boolean
+  actions: { current: Actions }
+  person?: Character
+  fallback?: string
+  ready: boolean
+}) {
+  const t = useT()
+  const cue = useRef<HTMLButtonElement>(null)
+  return (
+    <div className={"paragraph " + b.kind} data-selected={selected}>
+      <span className="sw-index" aria-hidden="true">
+        {index + 1}
+      </span>
+      {b.kind === "dialogue" && (
+        <Button
+          ref={cue}
+          variant="ghost"
+          className="speaker"
+          isDisabled={!ready}
+          onPress={() => {
+            actions.current.select(index)
+            actions.current.pick({ index, anchor: cue.current! })
+          }}
+        >
+          {person && <i style={{ background: person.color }} />}
+          {person?.name || fallback || t("psNone")} {b.cueExtension}
+          <ChevronDown size={12} />
+        </Button>
+      )}
+      <WritingArea
+        id={"scene-write-" + b.id}
+        label={t(b.kind) + " " + (index + 1)}
+        placeholder={t(b.kind)}
+        value={b.text}
+        emphasis={b.emphasis}
+        focus={() => actions.current.select(index)}
+        change={(text) => actions.current.text(index, text)}
+        keys={(e) => actions.current.key(e, index)}
+      />
+    </div>
+  )
+})
+
+function Compare({
+  base,
+  draft,
+  remote,
+  cast,
+  cancel,
+  backup,
+  apply,
+}: {
+  base: Scene
+  draft: Scene
+  remote: Content
+  cast?: ReadonlyMap<string, Character>
+  cancel: () => void
+  backup: () => Promise<void>
+  apply: (scene: Scene) => void
+}) {
+  const t = useT()
+  const [choices, choose] = useState(new Map<number, boolean>())
+  const result = compareDraft(
+    base,
+    draft,
+    remote.scene,
+    new Set([...choices].filter(([, mine]) => mine).map(([i]) => i)),
+  )
+  function describe(value: Difference["mine"]) {
+    if (typeof value === "string") return value
+    const label = remote.speakers[value.speaker] || cast?.get(value.speaker)?.name || value.speaker
+    return [t(value.kind), label, value.text].filter(Boolean).join(" · ")
+  }
+  return (
+    <Modal.Backdrop
+      isOpen
+      isDismissable={false}
+      onOpenChange={(open) => {
+        if (!open) cancel()
+      }}
+    >
+      <Modal.Container placement="center" size="lg" scroll="inside">
+        <Modal.Dialog aria-label={t("mergeHeading")} className="sw-compare">
+          <Modal.Header>
+            <Modal.Heading>
+              {t("mergeHeading")} · {t("revision")} {remote.revision}
+            </Modal.Heading>
+          </Modal.Header>
+          <Modal.Body>
+            <p>{t(result ? "pgCombine" : "pgClash")}</p>
+            {result?.conflicts.map((diff, i) => (
+              <section key={i}>
+                <strong>{diff.key === "line" ? t("line") + " " + (diff.index + 1) : t(diff.key)}</strong>
+                <div>
+                  {[true, false].map((mine) => (
+                    <div key={String(mine)}>
+                      <p>{describe(mine ? diff.mine : diff.latest)}</p>
+                      <Button
+                        size="sm"
+                        variant={choices.get(i) === mine ? "primary" : "secondary"}
+                        aria-pressed={choices.get(i) === mine}
+                        onPress={() => choose(new Map(choices).set(i, mine))}
+                      >
+                        {t(mine ? "mergePickMine" : "mergePickLatest")}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="ghost" onPress={() => void backup()}>
+              <Download size={14} />
+              {t("export")}
+            </Button>
+            <Button variant="secondary" onPress={cancel}>
+              {t("cancel")}
+            </Button>
+            {result && (
+              <Button
+                isDisabled={choices.size !== result.conflicts.length}
+                onPress={() => apply(result.merged)}
+              >
+                {t("wcKeep")}
+              </Button>
+            )}
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}

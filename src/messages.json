@@ -20637,15 +20637,59 @@
       "ko": "장면 진입 시"
     },
     "relPathHint": {
-      "en": "Possible ways into this scene from the start. Choice conditions are ignored. Use playback to check a route.",
-      "cs": "Možné cesty od začátku k této scéně. Podmínky voleb se neberou v úvahu. Průchod ověřte přehráním.",
-      "de": "Mögliche Wege vom Anfang zu dieser Szene. Bedingungen der Auswahlmöglichkeiten bleiben unberücksichtigt. Prüfen Sie den Pfad durch Abspielen.",
-      "es": "Rutas posibles desde el inicio hasta esta escena. Se omiten las condiciones de las opciones. Reproduce una ruta para comprobarla.",
-      "fr": "Parcours possibles depuis le début jusqu’à cette scène. Les conditions des choix sont ignorées. Lancez la lecture pour vérifier un parcours.",
-      "pt-BR": "Percursos possíveis do início até esta cena. As condições das escolhas são ignoradas. Use a reprodução para verificar um percurso.",
-      "zh-CN": "从起点到此场景的可能路径。此处忽略选项条件，请通过播放验证路径。",
-      "ja": "開始地点からこのシーンに至る経路の候補です。選択肢の条件は考慮されません。再生して経路を確認してください。",
-      "ko": "시작 지점에서 이 장면까지 이어질 수 있는 경로입니다. 선택지 조건은 고려하지 않습니다. 재생하여 경로를 확인하세요."
+      "en": "Routes start at the opening scene with the project’s default values. Pick a relationship to see it even if it never changes.",
+      "cs": "Cesty začínají úvodní scénou s výchozími hodnotami projektu. Výběrem vztahu ho zobrazíte, i když se nemění.",
+      "de": "Die Wege beginnen in der ersten Szene mit den Startwerten des Projekts. Wählen Sie eine Beziehung aus, um auch unveränderte Beziehungen zu prüfen.",
+      "es": "Las rutas empiezan en la primera escena con los valores iniciales del proyecto. Elige una relación para verla aunque no cambie.",
+      "fr": "Les parcours commencent à la première scène avec les valeurs initiales du projet. Sélectionnez une relation pour la voir même si elle ne change pas.",
+      "pt-BR": "Os caminhos começam na primeira cena com os valores iniciais do projeto. Selecione uma relação para vê-la mesmo que ela não mude.",
+      "zh-CN": "路径从开场按项目初始值开始。选择具体关系也可查看未发生变化的关系。",
+      "ja": "冒頭のシーンからプロジェクトの初期値で検証します。関係を選ぶと変化がない場合も表示されます。",
+      "ko": "프로젝트 초깃값으로 첫 장면부터 확인합니다. 관계를 선택하면 변화가 없는 경우도 표시됩니다."
+    },
+    "raChanges": {
+      "en": "Relationships that vary by path",
+      "cs": "Vztahy lišící se podle cesty",
+      "de": "Beziehungen mit mehreren Verläufen",
+      "es": "Relaciones que varían según la ruta",
+      "fr": "Relations qui varient selon le parcours",
+      "pt-BR": "Relações que variam por percurso",
+      "zh-CN": "因路径而异的关系",
+      "ja": "経路で変わる関係",
+      "ko": "경로에 따라 달라지는 관계"
+    },
+    "raPlayable": {
+      "en": "Playable",
+      "cs": "Hratelná",
+      "de": "Spielbar",
+      "es": "Jugable",
+      "fr": "Jouable",
+      "pt-BR": "Jogável",
+      "zh-CN": "可游玩",
+      "ja": "プレイ可能",
+      "ko": "플레이 가능"
+    },
+    "raDetour": {
+      "en": "Found a playable alternative.",
+      "cs": "Našla se jiná hratelná cesta.",
+      "de": "Spielbare Alternative gefunden.",
+      "es": "Se encontró otra ruta jugable.",
+      "fr": "Autre parcours jouable trouvé.",
+      "pt-BR": "Outro caminho jogável foi encontrado.",
+      "zh-CN": "已找到另一条可用路径。",
+      "ja": "別のプレイ可能な経路が見つかりました。",
+      "ko": "플레이할 수 있는 다른 경로를 찾았습니다."
+    },
+    "raBefore": {
+      "en": "Play to choice",
+      "cs": "Přehrát k volbě",
+      "de": "Bis zur Wahl spielen",
+      "es": "Jugar hasta la decisión",
+      "fr": "Jouer jusqu’au choix",
+      "pt-BR": "Jogar até a escolha",
+      "zh-CN": "播放到选项处",
+      "ja": "選択肢まで再生",
+      "ko": "선택지까지 재생"
     },
     "relSame": {
       "en": "No alternate relationship histories found here.",

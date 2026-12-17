@@ -166,12 +166,15 @@ export function RelationshipDesk({
     trace(undefined)
     compare(value)
   }
-  function preview(link: Relationship, trail: string[]) {
-    body.current?.scrollTo(0, 0)
+  function highlight(link: Relationship) {
     if (![link.from, link.to].includes(focus.id)) select(link.from)
     pick(link.to === focus.id ? link.from : link.to)
     filter("relAll")
     search("")
+  }
+  function preview(link: Relationship, trail: string[]) {
+    body.current?.scrollTo(0, 0)
+    highlight(link)
     trace(route?.trail === trail ? undefined : { project, trail, step: trail.length - 1 })
   }
   const options = useMemo(() => Array.from(order, ([id, m]) => ({ id, name: m.title })), [order])
@@ -242,10 +245,8 @@ export function RelationshipDesk({
     reset()
   }
   function show(link: Relationship) {
-    const keep = link.to === focus.id || link.from === focus.id
-    if (!keep) select(link.from)
-    pick(link.to === focus.id ? link.from : link.to)
-    reset()
+    highlight(link)
+    toggle(false)
     expand(false)
   }
   function save(next: Project, link?: Relationship, turn?: RelationshipTurn) {
@@ -517,6 +518,10 @@ export function RelationshipDesk({
                 <PathsView
                   {...{ project, at, order, go, launch, show, preview }}
                   active={route?.trail}
+                  focusLink={(link) => {
+                    trace(undefined)
+                    if (link) highlight(link)
+                  }}
                   onReady={() => {
                     const scroller = body.current,
                       panel = inspector.current

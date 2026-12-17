@@ -191,3 +191,90 @@ test("a narrow map scrolls to the comparison and back to the selected path", asy
   await expect(desk.locator(".rel-canvas")).toBeInViewport({ ratio: 0.98 })
   await expect(desk.locator(".rel-body")).toHaveJSProperty("scrollTop", 0)
 })
+
+test("find a playable relationship detour and inspect the first locked choice on the shorter route", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = example()
+  p.scenes[1].choices[0].condition = "manifest"
+  p.scenes[1].choices[0].label = "Take the stairs"
+  p.scenes[2].choices.push({
+    id: "radio",
+    target: "answer",
+    label: "Call back from the logbook",
+    effect: "contact",
+    condition: "",
+  })
+  const saved = await enter(page, p)
+  const desk = await map(page)
+  const picker = desk.getByRole("combobox", { name: "Choose a scene" })
+  await picker.fill("Footsteps")
+  await page.getByRole("option", { name: /Footsteps Below/ }).click()
+  await button(desk, "Compare paths").click()
+  const warm = desk.locator(".rel-witness").filter({ hasText: "Believes him" })
+  await expect(warm).toContainText("Playable")
+  await button(warm, "View path · 3").click()
+  await expect(warm).toContainText("Call back from the logbook")
+  await expect(warm).toContainText("Check the logbook")
+  await expect(warm).toContainText("Take the stairs")
+  await button(warm, "Show on map").click()
+  await expect(desk.getByRole("slider", { name: "On this path" })).toHaveValue("3")
+  const capture = async (name: string) => {
+    if (!process.env.PLOTEMA_ROUTE_SHOTS) return
+    await page.mouse.move(1, 1)
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({
+      path: process.env.PLOTEMA_ROUTE_SHOTS + "/" + name + ".png",
+      animations: "disabled",
+    })
+  }
+  await capture("playable")
+  await button(warm, "Play").click()
+  const player = page.locator(".player")
+  await expect(player.locator(".rel-played")).toContainText("Believes him")
+  await button(player, "Back to map").click()
+  await button(warm, "Locked · 2").click()
+  await expect(warm.locator(".rel-blocked")).toContainText("Choice locked · 2")
+  await expect(warm.locator(".rel-blocked")).toContainText("manifest")
+  await expect(button(warm, "Play")).toHaveCount(0)
+  await expect(button(warm, "Show on map")).toHaveCount(0)
+  await capture("blocked")
+  await button(warm, "Play to choice").click()
+  await expect(player).toContainText("The bus fare home")
+  await button(player, "Back to map").click()
+  await button(warm, "Show in script").click()
+  await expect(page.locator(".scene-title")).toHaveText("A Familiar Voice")
+  const after = await invoke(page, "get", { id: saved.id })
+  expect(after.revision).toEqual(saved.revision)
+})
+
+test("focus the comparison on one relationship with a single arrival in a light window", async ({
+  page,
+  signIn,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("preferences", JSON.stringify({ theme: "light" })))
+  await signIn(page, "editor")
+  await enter(page, example())
+  const desk = await map(page)
+  const picker = desk.getByRole("combobox", { name: "Choose a scene" })
+  await picker.fill("Footsteps")
+  await page.getByRole("option", { name: /Footsteps Below/ }).click()
+  await button(desk, "Compare paths").click()
+  await expect(desk.locator(".rel-witness")).toHaveCount(2)
+  await desk.getByRole("combobox", { name: "Relationship", exact: true }).fill("Ida")
+  await page.getByRole("option", { name: /Ida Finch.*Mara Vale/ }).click()
+  await expect(desk.locator(".rel-witness")).toHaveCount(1)
+  await expect(desk.locator(".rel-witness")).toContainText("Former supervisor")
+  await expect(desk.locator(".rel-exit")).toContainText("Breaks her silence")
+  await expect(desk.locator('.rm-person[aria-pressed="true"]')).toContainText("Ida Finch")
+  await button(desk, "View path · 2").click()
+  await expect(button(desk, "Show on map")).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
+  if (process.env.PLOTEMA_ROUTE_SHOTS)
+    await page.screenshot({ path: process.env.PLOTEMA_ROUTE_SHOTS + "/focus.png", animations: "disabled" })
+  await desk.getByRole("combobox", { name: "Relationship", exact: true }).fill("vary")
+  await page.getByRole("option", { name: "Relationships that vary by path" }).click()
+  await expect(desk.locator(".rel-witness")).toHaveCount(2)
+})

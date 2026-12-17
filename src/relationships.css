@@ -428,6 +428,71 @@
 .rel-steps {
   margin-top: 8px;
 }
+.rel-paths .re-lookup {
+  margin-top: 12px;
+}
+.rel-paths .re-lookup input {
+  font-size: 12px;
+}
+.rel-exit {
+  background: color-mix(in srgb, var(--rel-color, var(--muted)) 7%, var(--panel));
+  padding: 9px 12px;
+  border-radius: 8px;
+}
+.rel-exit small {
+  display: block;
+  color: var(--secondary-text);
+  margin-block-end: 3px;
+}
+.rel-origin {
+  margin-bottom: 3px;
+  flex-wrap: wrap;
+}
+.rel-origin small {
+  flex: 1;
+  color: var(--secondary-text);
+}
+.rel-origin .chip {
+  font-size: 11px;
+  font-weight: 550;
+}
+.rel-recovered {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--secondary-text);
+}
+.rel-switch {
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block: 10px;
+}
+.rel-blocked {
+  margin-block: 8px;
+  padding: 10px;
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 24%, var(--separator));
+  border-radius: 9px;
+  font-size: 12px;
+}
+.rel-blocked small {
+  color: color-mix(in srgb, var(--warning) 55%, var(--foreground));
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 11px;
+}
+.rel-blocked b {
+  font-weight: 580;
+}
+.rel-blocked p {
+  font-family: var(--font-mono);
+}
+.rel-steps > button[data-beyond] {
+  color: var(--muted);
+}
 .rel-steps > button {
   display: flex;
   justify-content: flex-start;

@@ -18,7 +18,13 @@ export const toneKeys = {
 } as const
 export type Moment = { scene: Scene; index: number; title: string }
 export type SceneOrder = Map<string, Moment>
-export type PathState = { turnId?: string; path?: string[] }
+export type PathState = {
+  turnId?: string
+  path?: string[]
+  status: "playable" | "locked" | "unknown"
+  blockedAt?: number
+  alternative?: string[]
+}
 export type RelationshipPaths = {
   variants: { relationshipId: string; states: PathState[] }[]
   truncated: boolean

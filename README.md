@@ -209,6 +209,17 @@ You can also compare a temporary change in the manuscript. Take a different choi
 
 Both columns use the **current script** with each route's own initial values. If an earlier decision is no longer possible, use **Last playable step** to inspect it. Comparing paths leaves saved test results and project revisions untouched. To compare a test against its recorded expectations, run the test.
 
+#### Comparing continuity at a shared scene
+
+In **Compare paths**, choose **Continuity**. With the two paths above, inspect *Footsteps Below*. On the radio route Mara arrives at +4 and believes Eli. On the logbook route she arrives at −4 and suspects a trap. Both routes leave her at +2. Search for *caller remembers* to see who heard the detail about the bus fare.
+
+1. Read the value beside **A** or **B** as the state on arrival. An arrow shows a change inside the selected visit. For a character arc, the numbers show the arrival and the level after the scene. For relationships, the arrow between the names shows whose view you are reading.
+2. Select the earlier scene under a value to move that side of the comparison. **Go back** restores the pair. For a disclosure or object transfer, select the pencil beside its source to open the exact paragraph in the script. The pencil next to a warning opens the paragraph where the check failed.
+3. Choose **Different origins** to find identical information learned from different lines. **Changes in this scene** includes turns and state changes even when both routes agree. **All** shows unchanged values too. Search and filters apply to both paths.
+4. Use **Needs review** to see failed checks, including ones that fail on both routes. For example, a character might try to pass on something they never learned. A warning about a missing object shows its state at that point in the scene, even if the next line returns it.
+
+Only declared [facts](#checking-what-a-character-knows), [object tracks](#tracking-an-object-through-a-story), [character arcs](#following-a-character-arc) and [relationships](#tracking-relationships-through-a-story) affect this reading. The comparison stops at the last verified arrival on each route. You can switch back to **Choices and values** at the same visits to check the decisions that led there.
+
 ## Revising a selection of scenes
 
 Use **View → Scene collections** to read and edit scenes together in outline order. You can also start from **Script view**, a character sheet or a storyline. The last two fill in the character or storyline for you.

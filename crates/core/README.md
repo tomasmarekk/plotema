@@ -71,7 +71,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `planPath` | `project`, `stops`, optional `avoid`, `ending` and `prefix` | Shortest playable continuation through ordered scenes and choices |
-| `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` | Last playable visit, first interruption and the choice menu at a visit |
+| `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` and `continuity` | Last playable visit, first interruption, choice menu and optional narrative state at a visit |
 | `storyPacing` | `project`, optional `path` | Storyline coverage, per-scene measures and verified visit order |
 | `pacingCsv` | `project`, `storylineId`, optional `path` | Timing and coverage of one storyline for each visit, including gaps |
 | `sceneLeadIns` | `project`, `sceneId` | [Playable lead-ins](#scene-lead-ins) with shortest examples through silent scenes |
@@ -591,6 +591,20 @@ Apply rechecks the entire batch and saves all edits together. One invalid edit p
 - Missing flags and counters mean false and zero. `listed` denotes a scene cast assignment and `shot` a storyboard credit. Nonblank dialogue contributes `lines`, Unicode `words`, `speechMs` and `estimated` for its speaker. An explicit listener other than the speaker gains one `listens` credit. `unassigned` counts nonblank dialogue without a speaker.
 - `paired` flags multiple speaking roles with the same nonempty actor name in that scene. Names use collapsed whitespace, Unicode NFC and lowercase. The flag says nothing about simultaneous delivery.
 - A test adds `result` with the same outcome and first difference as `storyTestRun`. The report rejects more than 200,000 distinct scene and character combinations or more than 16 MiB of serialized data. It never silently truncates the cast.
+
+## Continuity on a recorded path
+
+Pass `continuity: true` to `scriptPath` to inspect the requested zero-based visit. An interrupted route can still return a fallback menu at the last playable scene. The response omits `continuity` when the requested visit itself is unreachable.
+
+The response arrays `arcs`, `relationships`, `facts` and `tracks` follow the order of `characterArcs`, `relationships`, `facts` and `worldTracks` in the submitted project. Resolve indices against that same project. Each fact contains a sparse map of character IDs to histories. Omitted histories and empty histories retain the initial value.
+
+| Optional field | Meaning |
+| --- | --- |
+| `prior` | Pair of the earlier event index and its visit. For arcs and relationships this is the last turn. Knowledge and world tracks record the last actual change. |
+| `changes` | Indices of turns or actual changes in the current visit, in reading order. |
+| `failed` | Pairs of the failed check's index and the index supplying its actual value just before the check. A null second index uses the initial value. |
+
+Each event index starts at zero within its own list of points, turns or events. Both paragraph-based readings allow up to 2,000,000 event evaluations each, including repeats. Exceeding either budget returns `{"limited":true}` in the continuity field and leaves the route report intact.
 
 ## Character arc arrivals
 

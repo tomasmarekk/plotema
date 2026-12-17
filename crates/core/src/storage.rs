@@ -36,6 +36,7 @@ pub(super) struct SceneSave {
 pub struct Store(
     pub(super) Connection,
     RefCell<Option<incremental::Verified>>,
+    RefCell<scenes::directory::TextIndex>,
 );
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,7 +63,7 @@ fn decode(id: &str, revision: i64, data: &[u8]) -> Result<Project> {
 
 impl Store {
     pub(crate) fn from_connection(db: Connection) -> Self {
-        Self(db, RefCell::default())
+        Self(db, RefCell::default(), RefCell::default())
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {

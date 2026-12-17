@@ -493,3 +493,68 @@ fn older_shared_scripts_build_disposable_pages_and_reindex_on_the_next_edit() {
         edit
     );
 }
+
+#[test]
+fn paragraph_search_preserves_script_order_across_pages_and_uses_current_text() {
+    for large in [false, true] {
+        let mut store = Store::open(":memory:").unwrap();
+        let mut draft = browse_project(large);
+        draft["scenes"][39]["blocks"].as_array_mut().unwrap().push(json!({
+            "kind":"action","id":"echo","speaker":"","text":"Stop, stop. The CAFÉ opens at dawn. 駅で待つ。"
+        }));
+        draft["scenes"][40]["omitted"] = json!(true);
+        draft["scenes"][40]["productionNumber"] = json!("41");
+        draft["scenes"][55]["blocks"][0]["text"] = json!(format!(
+            "Stop {}İstanbul{}",
+            "🌙".repeat(50),
+            "界".repeat(80)
+        ));
+        let mut current = save(&mut store, &draft);
+        let query = |s: &mut Store, q: &str, offset: usize| {
+            s.call(
+                "scriptPage",
+                json!({"id":"p","text":true,"query":q,"offset":offset}),
+            )
+            .unwrap()
+        };
+        let page = query(&mut store, "stop", 0);
+        assert_eq!(page["matches"], 103);
+        assert_eq!(page["total"], 103);
+        assert_eq!(page["rows"][39]["line"]["id"], "reply-39");
+        let next = query(&mut store, "stoP", 40);
+        assert_eq!(next["rows"][0]["id"], "scene-39");
+        assert_eq!(next["rows"][0]["line"]["id"], "echo");
+        assert_eq!(next["rows"][0]["line"]["index"], 1);
+        assert_eq!(next["rows"][1]["position"], 41);
+        assert_eq!(
+            query(&mut store, "CAFE\u{301}", 0)["rows"][0]["line"]["excerpt"]["match"],
+            "CAFÉ"
+        );
+        assert_eq!(query(&mut store, "駅で待つ", 0)["matches"], 1);
+        let excerpt = query(&mut store, "İSTANBUL", 0)["rows"][0]["line"]["excerpt"].clone();
+        assert_eq!(excerpt["match"], "İstanbul");
+        assert_eq!(excerpt["before"], "🌙".repeat(24));
+        assert_eq!(excerpt["after"], "界".repeat(52));
+        assert_eq!(excerpt["left"], true);
+        assert_eq!(excerpt["right"], true);
+        let filtered = store
+            .call(
+                "scriptPage",
+                json!({"id":"p","query":"stop","text":true,"status":"review"}),
+            )
+            .unwrap();
+        assert_eq!(filtered["matches"], 51);
+        assert_eq!(query(&mut store, "the ferry", 0)["matches"], 0);
+        current["scenes"].as_array_mut().unwrap().reverse();
+        save(&mut store, &current);
+        assert_eq!(query(&mut store, "駅で待つ", 0)["rows"][0]["position"], 63);
+        assert!(
+            store
+                .call(
+                    "scriptPage",
+                    json!({"id":"p","query":"stop","text":true,"revision":1})
+                )
+                .is_err()
+        );
+    }
+}

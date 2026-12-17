@@ -467,3 +467,36 @@ fn reconcile_after_a_restart_handles_repacking_and_refuses_an_archive_cycle() {
     ));
     assert_eq!(b.call("get", json!({"id":"p"})).unwrap()["revision"], 5);
 }
+
+#[test]
+fn a_script_text_query_reuses_only_unchanged_scene_groups() {
+    let mut store = Store::open(":memory:").unwrap();
+    let first = start(&mut store);
+    let search = |store: &mut Store, q: &str| {
+        super::scenes::GROUP_READS.set(0);
+        let page = store
+            .call("scriptPage", json!({"id":"p","text":true,"query":q}))
+            .unwrap();
+        (
+            page["matches"].as_u64().unwrap(),
+            super::scenes::GROUP_READS.get(),
+        )
+    };
+    let (matches, groups) = search(&mut store, "train");
+    assert_eq!(matches, 97);
+    assert!(groups > 1);
+    assert_eq!(search(&mut store, "TRAIN IS"), (97, 0));
+    let mut edited = first["scenes"][42].clone();
+    edited["blocks"][0]["text"] = json!("Only a night bus.");
+    apply(&mut store, 1, vec![edited]).unwrap();
+    assert_eq!(search(&mut store, "train"), (96, 1));
+    assert_eq!(search(&mut store, "night bus"), (1, 0));
+    assert_eq!(search(&mut store, "Le train est"), (0, 0));
+
+    store
+        .0
+        .execute("UPDATE scene_versions SET content=x'00'", [])
+        .unwrap();
+    let bad = store.call("scriptPage", json!({"id":"p","text":true,"query":"train"}));
+    assert!(matches!(bad, Err(crate::Error::Corrupt)));
+}

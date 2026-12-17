@@ -700,7 +700,12 @@ fn script_pages_recheck_membership_for_every_request() {
     call(&mut store, OWNER, "updateProjectAccess", acl(1));
     let page = json!({"id":"p","revision":1});
     let scene = json!({"id":"p","revision":1,"position":0,"sceneId":"s"});
-    for (action, data) in [("scriptPage", &page), ("scriptScene", &scene)] {
+    let search = json!({"id":"p","text":true,"query":"a"});
+    for (action, data) in [
+        ("scriptPage", &page),
+        ("scriptScene", &scene),
+        ("scriptPage", &search),
+    ] {
         call(&mut store, WRITER, action, data.clone());
         denied(&mut store, OTHER, action, data.clone());
         denied(&mut store, READER, action, data.clone());
@@ -709,5 +714,6 @@ fn script_pages_recheck_membership_for_every_request() {
     membership["members"] = json!([]);
     call(&mut store, OWNER, "updateProjectAccess", membership);
     denied(&mut store, WRITER, "scriptPage", page);
+    denied(&mut store, WRITER, "scriptPage", search);
     denied(&mut store, WRITER, "scriptScene", scene);
 }

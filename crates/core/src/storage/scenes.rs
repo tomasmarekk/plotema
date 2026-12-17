@@ -121,7 +121,7 @@ impl Manifest {
         db: &Connection,
         id: &str,
         cache: &mut HashMap<Key, usize>,
-        mut inspect: impl FnMut(&[u8]) -> Result<bool>,
+        mut inspect: impl FnMut(&Key, &[u8]) -> Result<bool>,
     ) -> Result<()> {
         let mut seen = HashSet::with_capacity(self.count);
         let mut lookup = db.prepare_cached(LOOKUP)?;
@@ -137,7 +137,7 @@ impl Manifest {
                 *size
             } else {
                 let bytes = read_scene(&mut lookup, id, key, remaining)?.ok_or(Corrupt)?;
-                if inspect(&bytes)? {
+                if inspect(key, &bytes)? {
                     if cache.len() >= 2 * MAX_SCENES {
                         cache.clear();
                     }
@@ -335,7 +335,7 @@ pub(crate) fn visit_verified_revisions(
             return Err(Corrupt);
         }
         if let Some(manifest) = manifest {
-            manifest.visit(db, id, &mut cache, |_| Ok(true))?;
+            manifest.visit(db, id, &mut cache, |_, _| Ok(true))?;
         }
         visit(id, identity.assets.as_deref().unwrap_or_default())?;
     }
@@ -394,7 +394,7 @@ impl<'a> LineReader<'a> {
             if !metadata.scenes.is_empty() {
                 return Err(Corrupt);
             }
-            manifest.visit(&self.store.0, self.id, &mut self.absent, |bytes| {
+            manifest.visit(&self.store.0, self.id, &mut self.absent, |_, bytes| {
                 let group = [b"[".as_slice(), bytes, b"]"].concat();
                 let scenes: Vec<Scene> = serde_json::from_slice(&group).map_err(|_| Corrupt)?;
                 if !(1..=GROUP_LIMIT).contains(&scenes.len()) {

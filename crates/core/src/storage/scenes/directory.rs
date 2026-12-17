@@ -2,11 +2,12 @@
 //! never a source of revisions or authorization. Positions locate a group in
 //! the authenticated manifest. A scene ID must also match inside that group.
 mod edit;
+mod text;
 use super::{GROUP_LIMIT, Key, LOOKUP, MAGIC, Manifest, read_scene};
 use crate::{
     Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{MAX_BYTES, MAX_SCENES, Project, Scene, Status, valid_id},
+    model::{MAX_BYTES, MAX_LINES, MAX_SCENES, Project, Scene, Status, valid_id},
     parse,
 };
 pub(in crate::storage) use edit::Batch;
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+pub(in crate::storage) use text::TextIndex;
 use unicode_normalization::UnicodeNormalization;
 
 const PAGE: usize = 40;
@@ -225,7 +227,7 @@ impl Directory {
             }
             let mut entries = Vec::new();
             let mut group = 0;
-            manifest.visit(db, id, &mut HashMap::new(), |bytes| {
+            manifest.visit(db, id, &mut HashMap::new(), |_, bytes| {
                 for (member, scene) in decode_group(bytes)?.iter().enumerate() {
                     if entries.len() >= MAX_SCENES {
                         return Err(Corrupt);
@@ -288,6 +290,8 @@ struct PageRequest {
     offset: usize,
     #[serde(default)]
     query: String,
+    #[serde(default)]
+    text: bool,
     status: Option<Status>,
     locate: Option<String>,
 }
@@ -320,8 +324,9 @@ impl Store {
     pub(crate) fn script_page(&self, payload: Value) -> Result<Value> {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
+        let paragraphs = req.text && !req.query.trim().is_empty();
         if req.query.chars().count() > 160
-            || req.offset >= MAX_SCENES
+            || req.offset >= if paragraphs { MAX_LINES } else { MAX_SCENES }
             || !req.offset.is_multiple_of(PAGE)
         {
             return Err(Invalid("Invalid script page or filter"));
@@ -348,7 +353,9 @@ impl Store {
         let mut rows = Vec::new();
         let mut offset = req.offset;
         let mut matches = 0;
-        if query.is_empty() && req.status.is_none() {
+        if paragraphs {
+            (matches, rows) = self.2.borrow_mut().search(db, &directory, &req, revision)?;
+        } else if query.is_empty() && req.status.is_none() {
             if let Some(target) = req.locate {
                 let mut found = false;
                 for page in 0..total.div_ceil(PAGE) {

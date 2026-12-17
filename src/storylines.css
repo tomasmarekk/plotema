@@ -86,6 +86,17 @@
   font-size: 13px;
   font-weight: 600;
 }
+.arc-focus .arc-build {
+  flex: none;
+  height: 28px;
+  padding-inline: 8px;
+  color: var(--accent-line);
+}
+@container (max-width: 570px) {
+  .arc-focus .arc-build span {
+    display: none;
+  }
+}
 .arc-focus .arc-selector svg {
   color: var(--muted);
   width: 13px;

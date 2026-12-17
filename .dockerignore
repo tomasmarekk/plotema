@@ -580,6 +580,9 @@
 !src/StorylineCompare.tsx
 !src/StorylineSource.tsx
 !src/Storylines.tsx
+!src/BeatSequence.tsx
+!src/beatSequenceModel.ts
+!src/beatSequence.css
 !src/SubtitleExport.tsx
 !src/Suggestion.tsx
 !src/SuggestionBatch.tsx

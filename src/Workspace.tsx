@@ -347,6 +347,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     applyRange,
     applySplit,
     applyInsert,
+    applySequence,
     applyCast,
     applyCopy,
     applySheet,
@@ -2227,6 +2228,8 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                     ) : page === "storylines" ? (
                       <Storylines
                         key={jumpTo?.serial}
+                        flush={flush}
+                        applySequence={applySequence}
                         contentId={contentId}
                         current={scene.id}
                         session={pathEditor.active}

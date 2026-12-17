@@ -191,6 +191,8 @@ export function useWorkspace(
     if (!next || base !== view.project || draft === base) throw { code: "staleEdit" }
     return applyRevision("save", base.revision, { project: next.project })
   }
+  const applySequence: import("./beatSequenceModel").ApplySequence = (revision, data) =>
+    applyRevision("beatSequenceApply", revision, data)
   const applyInsert: import("./sceneInsert").ApplyInsert = (revision, data) =>
     applyRevision("sceneInsertApply", revision, data)
   const applyPass: ApplyPass = (revision, data) => applyRevision("dialoguePassApply", revision, data)
@@ -261,6 +263,7 @@ export function useWorkspace(
       | "cutInsertApply"
       | "rangeApply"
       | "sceneInsertApply"
+      | "beatSequenceApply"
       | "worldCopyApply"
       | "castCopyApply"
       | "castSheetApply"
@@ -373,6 +376,7 @@ export function useWorkspace(
     applyRange,
     applySplit,
     applyInsert,
+    applySequence,
     applyCast,
     applyCopy,
     applySheet,

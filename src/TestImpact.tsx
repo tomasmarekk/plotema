@@ -35,13 +35,16 @@ import "./choicePaths.css"
 import "./testImpact.css"
 
 export type CheckDraft = { original: Project; choiceId: string } & (
-  { draft: Project; remove?: boolean } | { insertion: Parameters<ApplyInsert>[1]; staleTests: () => void }
+  | { draft: Project; remove?: boolean }
+  | { comparison: Comparison }
+  | { insertion: Parameters<ApplyInsert>[1]; staleTests: () => void }
 )
 type Side = "original" | "draft"
 type Preview = { project: Project; test: TestPlay; trigger: HTMLElement; side: Side }
 const sides = ["original", "draft"] as const
 
 async function compare(check: CheckDraft): Promise<Comparison> {
+  if ("comparison" in check) return check.comparison
   const { id, revision } = check.original
   if ("insertion" in check) return call<Comparison>("sceneInsertImpact", { id, revision, ...check.insertion })
   const tests = await call<Impact[]>("storyTestImpact", { id, revision, draft: check.draft })
@@ -452,7 +455,7 @@ export default function TestImpact({ check, close }: { check: CheckDraft; close:
               <span className="ix-playing">
                 {t(preview.side === "original" ? "cxOriginal" : "draft")} · <bdi>{preview.test.name}</bdi>
               </span>
-            ) : (
+            ) : "comparison" in check ? null : (
               <Button
                 size="sm"
                 variant="ghost"

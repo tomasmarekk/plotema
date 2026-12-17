@@ -43,6 +43,7 @@ import {
   FilePlus2,
   Filter,
   Layers3,
+  ListPlus,
   LibraryBig,
   Link2,
   ListOrdered,
@@ -87,11 +88,14 @@ import {
 import { useStorylineSource } from "./StorylineSource"
 import "./storylines.css"
 
+const BeatSequence = lazy(() => import("./BeatSequence"))
 const StorylineArcs = lazy(() => import("./StorylineArcs"))
 const StorylineCompare = lazy(() => import("./StorylineCompare"))
 const StoryPacing = lazy(() => import("./StoryPacing"))
 
 type Props = {
+  flush: () => Promise<Project>
+  applySequence: import("./beatSequenceModel").ApplySequence
   current: string
   session?: { path: ScriptPath; at: number }
   write: (path: ScriptPath, at: number, person?: string) => void
@@ -108,6 +112,7 @@ type Props = {
   replay: (path: string[], name: string) => void
 }
 type Dialog =
+  | { kind: "sequence"; story: Storyline }
   | { kind: "story"; value?: Storyline }
   | { kind: "beat"; story: Storyline; value?: Beat; sceneId?: string }
   | { kind: "assign"; scene: Scene }
@@ -658,6 +663,8 @@ function BeatOrder({
 }
 
 export function Storylines({
+  flush,
+  applySequence,
   current,
   session,
   write,
@@ -766,6 +773,7 @@ export function Storylines({
     if (action === "edit") show({ kind: "story", value: story })
     if (action === "beat") editBeat(track)
     if (action === "scene") create(story.id)
+    if (action === "sequence") show({ kind: "sequence", story })
     if (action === "up" || action === "down")
       change({ ...project, storylines: move(project.storylines!, index, action === "up" ? -1 : 1) })
   }
@@ -1013,6 +1021,16 @@ export function Storylines({
             <Icon label={t("arcEdit")} run={() => show({ kind: "story", value: active.story })}>
               <Pencil />
             </Icon>
+            <Button
+              className="arc-build"
+              size="sm"
+              variant="ghost"
+              onPress={() => show({ kind: "sequence", story: active.story })}
+              aria-label={t("bsTitle")}
+            >
+              <ListPlus />
+              <span>{t("bsTitle")}</span>
+            </Button>
             <span className="arc-focus-stats">
               {t("scenes")} {active.appearances.size} · {t("arcBeats")} {active.story.beats.length}
             </span>
@@ -1175,6 +1193,7 @@ export function Storylines({
                                 { id: "edit", label: t("arcEdit"), icon: <Pencil size={14} /> },
                                 { id: "beat", label: t("arcAddBeat"), icon: <Plus size={14} /> },
                                 { id: "scene", label: t("newScene"), icon: <FilePlus2 size={14} /> },
+                                { id: "sequence", label: t("bsTitle"), icon: <ListPlus size={14} /> },
                                 {
                                   id: "up",
                                   label: t("up"),
@@ -1265,6 +1284,19 @@ export function Storylines({
             show(undefined)
           }}
         />
+      )}
+      {dialog?.kind === "sequence" && (
+        <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+          <BeatSequence
+            project={project}
+            current={current}
+            initial={dialog.story.id}
+            flush={flush}
+            apply={applySequence}
+            close={() => show(undefined)}
+            open={go}
+          />
+        </Suspense>
       )}
       {dialog?.kind === "beat" && (
         <BeatForm

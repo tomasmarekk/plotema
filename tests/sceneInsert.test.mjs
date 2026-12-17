@@ -3,6 +3,14 @@ import test from "node:test"
 import { insertionPaths, insertionImpact, sharedReplies, originalLinks } from "../src/sceneInsert.ts"
 import { makeChoice, makeScene, makeProject } from "../src/model.ts"
 import { suggestNumber } from "../src/sceneSplit.ts"
+import {
+  availableBeats,
+  joinPrevious,
+  parseBeatLines,
+  separate,
+  sequenceData,
+  validCard,
+} from "../src/beatSequenceModel.ts"
 
 const t = (key) => key
 
@@ -123,4 +131,64 @@ test("the variant review distinguishes original scene, choice and line reference
     links.slice(1).map((x) => x.label),
     ["News · Listen", "News · Escape", "Arc · Notice", "Water", "Key", "arrive", "Pier"],
   )
+})
+
+test("outline paste reports the offending physical row and never silently drops extra cells", () => {
+  const { parts } = parseBeatLines("  Chapter 1  \r\n\nA: 雷\t  The lights go out.\rB.\t", "river")
+  assert.deepEqual(
+    parts.map((p) => [p.title, p.synopsis]),
+    [
+      ["Chapter 1", ""],
+      ["A: 雷", "The lights go out."],
+      ["B.", ""],
+    ],
+  )
+  assert.equal(new Set(parts.map((p) => p.key)).size, 3)
+  for (const bad of ["\tOnly a synopsis", "A\tB\tC", "河".repeat(342), "a\u0000b"]) {
+    assert.deepEqual(parseBeatLines("First\n\n" + bad, "river"), { parts: [], error: 3 })
+  }
+  assert.equal(parseBeatLines("A\n".repeat(10001), "river").error, 10001)
+})
+
+test("a grouped scene keeps source beat text distinct from scene edits and survives separation", () => {
+  const p = makeProject("Opening", "Harbour")
+  p.storylines = [
+    {
+      id: "a",
+      title: "East",
+      beats: [
+        { id: "a1", title: "Fog", description: "The pilot waits." },
+        { id: "a2", title: "Port", description: "", sceneId: p.scenes[0].id },
+      ],
+    },
+  ]
+  const available = availableBeats(p)
+  assert.equal(available.length, 1)
+  const a = available[0].part
+  const b = parseBeatLines("Clouds\tA signal", "b").parts[0]
+  b.heading = "INT. STATION"
+  b.sceneTitle = "The signal"
+  b.synopsis = "A different signal"
+  const input = [[a], [b]]
+  const joined = joinPrevious(input, 1)
+  const target = { anchorId: p.scenes[0].id, before: true, route: { kind: "script" } }
+  assert.deepEqual(sequenceData(joined, target), {
+    ...target,
+    scenes: [
+      {
+        title: "Fog",
+        heading: "",
+        synopsis: "The pilot waits.\n\nA different signal",
+        beats: [
+          { kind: "existing", id: "a1" },
+          { kind: "new", title: "Clouds", storyId: "b", description: "A signal" },
+        ],
+      },
+    ],
+  })
+  assert.deepEqual(separate(joined, 0, b.key), input)
+  assert.equal(input.length, 2)
+  assert.equal(validCard([{ ...a, sceneTitle: " " }]), false)
+  assert.equal(validCard([{ ...a, heading: "A\nB" }]), false)
+  assert.equal(p.storylines[0].beats[0].sceneId, undefined)
 })

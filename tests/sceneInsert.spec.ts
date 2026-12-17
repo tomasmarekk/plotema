@@ -788,3 +788,174 @@ test("a new menu entry affects existing routes and refresh rejects a newer proje
   await button(edit, "Cancel").click()
   expect(await head()).toEqual(after)
 })
+
+test("build scenes across storylines, inspect test impact, save once and undo", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const source = sample()
+  source.storylines!.push({
+    id: "loss",
+    title: "Nora's promise",
+    color: "#e6b278",
+    summary: "",
+    status: "draft",
+    beats: [
+      {
+        id: "second",
+        title: "The promise",
+        description: "Nora promised never to cross the river.",
+        status: "review",
+      },
+      {
+        id: "old",
+        title: "Old road",
+        description: "Already in the script.",
+        status: "draft",
+        sceneId: "third",
+      },
+    ],
+  })
+  const p = await invoke(page, "save", { project: source })
+  const head = () => invoke(page, "get", { id: p.id })
+  await route(page, p, "Night ferry", "cross")
+  await route(page, p, "Harbour lights", "other0")
+  await button(page, "Refresh projects").click()
+  await button(page, p.title).click()
+  await page.getByRole("tab", { name: "Storylines", exact: true }).click()
+  await button(page, "Build scenes").click()
+  const dialog = page.getByRole("dialog", { name: "Build scenes", exact: true })
+  await button(dialog, "Add · The sealed letter").click()
+  await dialog.getByRole("combobox", { name: "Storyline", exact: true }).fill("promise")
+  await page.getByRole("option", { name: "Nora's promise", exact: true }).click()
+  await expect(button(dialog, "Add · Old road")).toHaveCount(0)
+  await button(dialog, "Add · The promise").click()
+  await dialog.getByLabel("Scene heading").fill("INT. WHEELHOUSE - NIGHT")
+  await button(dialog, "Join previous scene").click()
+  await expect(dialog.locator(".bs-fields .bs-tag")).toHaveCount(2)
+  await button(dialog, "Move into a separate scene · The promise").click()
+  await expect(dialog.getByLabel("Scene heading")).toHaveValue("INT. WHEELHOUSE - NIGHT")
+  await button(dialog, "Join previous scene").click()
+  await dialog.getByLabel("Scene title").fill("The broken seal")
+  await button(dialog, "Paste outline").click()
+  const input = dialog.getByLabel("Story beats", { exact: true })
+  await input.fill("Lights out\tThe lantern dims.\tKeep this column")
+  await button(dialog, "Add").click()
+  await expect(dialog.getByRole("alert")).toContainText("line 1")
+  await input.fill("Lights out\tThe lantern dims.\nA second signal\tThe pilot answers from the north pier.")
+  await button(dialog, "Add").click()
+  await button(dialog, "Move down").click()
+  await button(dialog, "Remove from selection · 03 · Lights out").click()
+  await expect(dialog.locator(".bs-card")).toHaveCount(2)
+  await button(dialog, "Undo").click()
+  await expect(dialog.locator(".bs-card")).toHaveCount(3)
+  await button(dialog, "Redo").click()
+  await expect(dialog.locator(".bs-card")).toHaveCount(2)
+  await button(dialog, "Undo").click()
+  await expect(dialog.locator(".bs-main strong")).toHaveText([
+    "The broken seal",
+    "A second signal",
+    "Lights out",
+  ])
+  await button(dialog, "Keep choices unchanged Playback").click()
+  await page.getByRole("option", { name: "Insert on a choice" }).click()
+  await expect(dialog.getByRole("combobox", { name: "Choice", exact: true })).toHaveValue(/Take the ferry/)
+  await button(dialog, "Review sequence").click()
+  await expect(dialog.locator(".bs-summary")).toContainText("Final translations to review · fr")
+  await expect(dialog.locator(".bs-verdict").first()).toHaveText("New failures1")
+  await button(dialog, "Compare tests").click()
+  const impact = page.getByRole("dialog", { name: "Compare tests", exact: true })
+  await expect(impact.locator(".ix-case")).toHaveCount(2)
+  await button(impact, "Close").click()
+  await expect(impact).toHaveCount(0)
+  expect(await head()).toEqual(p)
+  await button(dialog, "Create scenes · 3").click()
+  await expect(dialog).toHaveCount(0)
+  const saved = await head()
+  expect(saved.revision).toBe(p.revision + 1)
+  const [from, one, two, three] = saved.scenes
+  expect(from.choices[0].target).toBe(one.id)
+  expect(from.choices[1]).toEqual(p.scenes[0].choices[1])
+  expect(one.choices[0].target).toBe(two.id)
+  expect(two.choices[0].target).toBe(three.id)
+  expect(three.choices[0].target).toBe("bank")
+  expect(one.storylineIds).toEqual(["secret", "loss"])
+  expect(one.synopsis).toBe("Nora reveals who sent the letter.\n\nNora promised never to cross the river.")
+  expect(saved.storylines![1].beats.map((b) => b.sceneId)).toEqual([one.id, "third", two.id, three.id])
+  await expect(page.locator("#b-" + one.blocks[0].id)).toBeVisible()
+  await button(page, "Undo").click()
+  await expect.poll(async () => (await head()).revision).toBe(p.revision + 2)
+  expect((await head()).scenes).toEqual(p.scenes)
+  expect((await head()).storylines).toEqual(p.storylines)
+  await button(page, "Redo").click()
+  await expect.poll(async () => (await head()).scenes).toEqual(saved.scenes)
+})
+
+test("build scenes on a narrow screen without touching playable choices or losing a draft", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { p, head } = await enter(page)
+  await page.getByRole("tab", { name: "Storylines", exact: true }).click()
+  await button(page, "Beat order").click()
+  await page.setViewportSize({ width: 414, height: 760 })
+  await button(page, "Build scenes").click()
+  const dialog = page.getByRole("dialog", { name: "Build scenes", exact: true })
+  await dialog.getByPlaceholder("Find unplaced beats").fill("sealed")
+  const box = dialog.locator(".bs-source .world-search")
+  expect(
+    await box.evaluate((n) => n.clientWidth >= n.scrollWidth && n.querySelector("input")!.clientWidth > 120),
+  ).toBe(true)
+  await expect(dialog.locator(".modal__footer [aria-live]")).toBeVisible()
+  expect(
+    await button(dialog, "Keep choices unchanged Playback")
+      .locator(".select__value")
+      .evaluate((n) => n.scrollWidth <= n.clientWidth + 1),
+  ).toBe(true)
+  await button(dialog, "Add all matches · 1").click()
+  await expect(dialog.locator(".bs-stack")).toBeVisible()
+  await button(dialog, "Cancel").click()
+  await button(page.getByRole("dialog", { name: "Discard this sequence?" }), "Cancel").click()
+  await expect(dialog.locator(".bs-card")).toHaveCount(1)
+  await dialog.getByLabel("Scene title").fill("")
+  await expect(dialog.getByRole("alert")).toBeVisible()
+  await expect(button(dialog, "Review sequence")).toBeDisabled()
+  await button(dialog, "Undo").click()
+  await button(dialog, "After Script order").click()
+  await page.getByRole("option", { name: "Before", exact: true }).click()
+  await button(dialog, "Review sequence").click()
+  await expect(dialog.locator(".bs-summary")).toContainText("Keep choices unchanged")
+  await button(dialog, "Edit").click()
+  await expect(dialog.getByLabel("Scene title")).toHaveValue("The sealed letter")
+  await button(dialog, "Review sequence").click()
+  await button(dialog, "Create scenes · 1").click()
+  await expect(dialog).toHaveCount(0)
+  const saved = await head()
+  expect(saved.startSceneId).toBe(p.scenes[0].id)
+  expect(saved.scenes.slice(1)).toEqual(p.scenes)
+  expect(saved.scenes[0].choices).toEqual([])
+})
+
+test("build scenes reviews the affected suite again after a collaborator adds a test", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { p, head } = await enter(page)
+  await page.getByRole("tab", { name: "Storylines", exact: true }).click()
+  await button(page, "Build scenes").click()
+  const dialog = page.getByRole("dialog", { name: "Build scenes", exact: true })
+  await button(dialog, "Add · The sealed letter").click()
+  await button(dialog, "Keep choices unchanged Playback").click()
+  await page.getByRole("option", { name: "Insert on a choice" }).click()
+  await button(dialog, "Review sequence").click()
+  await expect(dialog.locator(".bs-summary")).toContainText("Test cases · 2")
+  await route(page, p, "More coverage", "turn")
+  await button(dialog, "Create scenes · 1").click()
+  await expect(dialog.getByRole("alert")).toContainText("Review the sequence again")
+  expect(await head()).toEqual(p)
+  await button(dialog, "Review sequence").click()
+  await expect(dialog.locator(".bs-summary")).toContainText("Test cases · 3")
+  await button(dialog, "Create scenes · 1").click()
+  await expect(dialog).toHaveCount(0)
+  expect((await head()).scenes).toHaveLength(p.scenes.length + 1)
+})

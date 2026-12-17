@@ -73,7 +73,7 @@ fn click(window: &WebviewWindow, selector: &str) {
     assert!(evaluate(window, &format!("({button}.click(), true)")));
 }
 
-fn browse(window: &WebviewWindow) {
+fn open_reader(window: &WebviewWindow) {
     click(window, "button.project-select");
     wait(window, "Boolean(document.querySelector('[role=menuitem]'))");
     assert!(evaluate(
@@ -87,6 +87,10 @@ fn browse(window: &WebviewWindow) {
         })()"#
     ));
     click(window, "button[aria-label^='Read script']");
+}
+
+fn browse(window: &WebviewWindow) {
+    open_reader(window);
     wait(
         window,
         &format!(
@@ -126,6 +130,57 @@ fn browse(window: &WebviewWindow) {
     );
 }
 
+fn correct_paragraph(window: &WebviewWindow) {
+    open_reader(window);
+    click(
+        window,
+        ".script-browser button[aria-label='Next page of scenes']",
+    );
+    wait(
+        window,
+        "document.querySelector('.script-browser .read-chapter')?.textContent.includes('Watch 40, signal 0.') === true",
+    );
+    click(window, ".pg-edit-paragraph");
+    wait(
+        window,
+        "Boolean(document.querySelector('.pg-rewrite textarea'))",
+    );
+    let input = format!(
+        r#"(() => {{
+        const el = document.querySelector('.pg-rewrite textarea')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el,{})
+        el.dispatchEvent(new Event('input',{{bubbles:true}}))
+        return true
+    }})()"#,
+        json!(LOCAL)
+    );
+    assert!(evaluate(window, &input));
+    const ACCEPT: &str = ".pg-rewrite .modal__footer button:last-of-type";
+    wait(
+        window,
+        "Boolean(document.querySelector('.pg-rewrite .modal__footer button:last-of-type:enabled'))",
+    );
+    window.close().unwrap();
+    wait(
+        window,
+        "document.querySelector('.pg-rewrite [role=alert]')?.textContent === 'Unsaved changes'",
+    );
+    click(window, ACCEPT);
+    wait(
+        window,
+        "!document.querySelector('.pg-rewrite [role=alert]')",
+    );
+    click(window, ACCEPT);
+    wait(
+        window,
+        &format!(
+            "document.querySelector('.script-browser [data-current-line] p')?.textContent === {}",
+            json!(LOCAL)
+        ),
+    );
+    window.close().unwrap();
+}
+
 fn exercise(window: WebviewWindow, stage: &str) {
     if stage == "recover" {
         wait(
@@ -154,6 +209,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
         return;
     }
     wait(&window, &format!("Boolean({LINE}?.value)"));
+    if stage == "paragraph" {
+        correct_paragraph(&window);
+        return;
+    }
     if stage == "unavailable" {
         // Make only the recovery directory unavailable after a clean startup.
         fs::File::create_new("Drafts").unwrap();
@@ -253,6 +312,7 @@ fn child(stage: String) {
             | "recover"
             | "conflict"
             | "parallel"
+            | "paragraph"
             | "unavailable"
     ));
     assert_eq!(
@@ -306,6 +366,7 @@ fn main() {
         check_workspace(large, &stages);
         check_workspace(large, &["parallel"]);
     }
+    check_workspace(true, &["paragraph"]);
     check_workspace(false, &["unavailable"]);
 }
 
@@ -370,6 +431,13 @@ fn check_workspace(large: bool, stages: &[&str]) {
         let (revision, text) = match stage {
             "conflict" => (4, REMOTE),
             "recover" => (3, RECOVERED),
+            "paragraph" => {
+                let first = original.as_ref().unwrap();
+                let mut expected = first["scenes"].clone();
+                expected[40]["blocks"][0]["text"] = json!(LOCAL);
+                assert_eq!(saved["scenes"], expected);
+                (2, first["scenes"][0]["blocks"][0]["text"].as_str().unwrap())
+            }
             "parallel" => {
                 assert_eq!(saved["scenes"][1]["notes"], REMOTE);
                 let peer = store

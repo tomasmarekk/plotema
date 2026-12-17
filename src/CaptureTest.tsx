@@ -25,9 +25,9 @@ import {
 } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import { sceneLabel, type Project } from "./model"
+import { sceneLabel, number, type Project } from "./model"
 import type { Frame } from "./PlayState"
-import { valueLabel } from "./stateModel"
+import { valueLabel, variableIndex } from "./stateModel"
 import {
   addTurns,
   maxTurnChecks,
@@ -36,7 +36,7 @@ import {
   outcomes,
   routeArrivals,
   routePoints,
-  testIndex,
+  type TurnArc,
   type RoutePoint,
   type StoryTest,
   type TestRoute,
@@ -76,28 +76,41 @@ function matches(a: Project, b: Project) {
   )
 }
 
-function Summary({ project, route, frame }: Capture) {
+export type CapturePath = {
+  route: TestRoute
+  trail: string[]
+  status: StoryTest["status"]
+  variables: ReturnType<typeof variableIndex>
+  people: Map<string, string>
+  scenes: Map<string, string>
+  sceneNumbers?: Map<string, string>
+  prompts: Map<string, string>
+  characterArcs?: TurnArc[]
+  turn?: VisitTarget
+  name?: string
+}
+
+function Summary({ route, trail, variables, scenes, sceneNumbers, prompts, status }: CapturePath) {
   const t = useT()
-  const index = useMemo(() => testIndex(project), [project])
-  const first = index.scenes.get(frame.trail[0])!
-  const last = index.scenes.get(frame.sceneId)!
+  const first = trail[0]
+  const last = trail.at(-1)!
   const values = Object.entries(route.initialValues)
-  const outcome = frame.available.length ? "playing" : frame.blocked.length ? "blocked" : "ending"
+  const label = (id: string, i: number) => sceneNumbers?.get(id) ?? t("qaStep") + " " + number(i)
   return (
     <section className="capture-summary">
       <div className="capture-start">
         <small>{t(route.start ? "qaManual" : "qaAuto")}</small>
-        <strong title={first.scene.title} className="ellipsis">
-          {sceneLabel(first.scene, first.index)} · {first.scene.title}
+        <strong title={scenes.get(first)} className="ellipsis">
+          {label(first, 0)} · {scenes.get(first)}
         </strong>
       </div>
       <ArrowDown size={14} />
       <div className="capture-finish">
         <small>
-          {t("qaFinish")} · {t(outcomes[outcome])}
+          {t("qaFinish")} · {t(outcomes[status])}
         </small>
-        <strong title={last.scene.title} className="ellipsis">
-          {sceneLabel(last.scene, last.index)} · {last.scene.title}
+        <strong title={scenes.get(last)} className="ellipsis">
+          {label(last, trail.length - 1)} · {scenes.get(last)}
         </strong>
       </div>
       <Disclosure className="capture-record">
@@ -130,7 +143,7 @@ function Summary({ project, route, frame }: Capture) {
                 <b>{t("qaOverrides")}</b>
                 <Windowed items={values} label={t("qaOverrides")} size={6}>
                   {([id, value]) => {
-                    const v = index.variables.get(id)
+                    const v = variables.get(id)
                     return (
                       <div key={id}>
                         {v?.name ?? id} · {v ? valueLabel(v, value, t) : value}
@@ -142,17 +155,14 @@ function Summary({ project, route, frame }: Capture) {
             )}
             <div>
               <b>{t("qaTrace")}</b>
-              <Windowed items={frame.trail} size={7} label={t("qaTrace")}>
+              <Windowed items={trail} size={7} label={t("qaTrace")}>
                 {(id, i) => {
-                  const s = index.scenes.get(id)!
                   return (
                     <div key={i} className="capture-step">
-                      <small>{sceneLabel(s.scene, s.index)}</small>
+                      <small>{label(id, i)}</small>
                       <span>
-                        {s.scene.title}
-                        {i > 0 && (
-                          <small>{index.choices.get(route.path[i - 1])?.choice.label || t("continue")}</small>
-                        )}
+                        {scenes.get(id)}
+                        {i > 0 && <small>{prompts.get(route.path[i - 1]) || t("continue")}</small>}
                       </span>
                     </div>
                   )
@@ -173,7 +183,7 @@ function TurnPicker({
   select,
   close,
 }: {
-  capture: Capture
+  capture: CapturePath
   items: RoutePoint[]
   selected: SelectedTurn[]
   select: (items: RoutePoint[], step?: number) => void
@@ -182,9 +192,7 @@ function TurnPicker({
   const t = useT()
   const [query, search] = useState("")
   const [repeated, choose] = useState<RoutePoint>()
-  const { project, frame } = capture
-  const people = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project])
-  const scenes = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project])
+  const { people, scenes, trail } = capture
   const term = fold(query.trim())
   const label = ({ arc, point }: RoutePoint) =>
     [people.get(arc.characterId), arc.title, point.title, scenes.get(point.sceneId!)].join(" · ")
@@ -195,7 +203,7 @@ function TurnPicker({
   const options = repeated ? [repeated] : filtered
   const count = options.reduce((n, item) => n + item.visits.length - (chosen.get(item) ?? 0), 0)
   const over = selected.length + count > maxTurnChecks
-  const levels = useMemo(() => (repeated ? routeArrivals(repeated.arc, frame.trail) : []), [repeated, frame])
+  const levels = useMemo(() => (repeated ? routeArrivals(repeated.arc, trail) : []), [repeated, trail])
   return (
     <section className="capture-turn turn-pick">
       <div className="row spread">
@@ -289,30 +297,28 @@ function TurnPicker({
 }
 
 export function CaptureTest({ capture, current, flush, savedTest, view, close }: Props) {
-  const t = useT()
-  const { project, route } = capture
-  const [name, rename] = useState(capture.name ?? ""),
-    [notes, note] = useState("")
-  const [picking, showPicker] = useState(false)
-  const points = useMemo(() => routePoints(project, capture.frame.trail), [project, capture.frame])
-  const [selected, select] = useState<SelectedTurn[]>(() => {
-    const target = capture.turn
-    if (!target) return []
-    const item = points.find(({ arc, point }) => arc.id === target.arcId && point.id === target.pointId)
-    return item ? (addTurns([], [item], capture.frame.trail, target.step) ?? []) : []
-  })
-  const [cursor, focus] = useState(0)
-  const people = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project])
-  const scenes = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project])
-  const planned = selected.filter((v) => v.useExpected).length
-  const total = useMemo(() => points.reduce((n, item) => n + item.visits.length, 0), [points])
-  const [missing] = useState(!!capture.turn && !selected.length)
+  const { project, route, frame } = capture
+  const path = useMemo<CapturePath>(
+    () => ({
+      route,
+      trail: frame.trail,
+      status: frame.available.length ? "playing" : frame.blocked.length ? "blocked" : "ending",
+      variables: variableIndex(project.variables),
+      people: new Map(project.characters.map((person) => [person.id, person.name])),
+      scenes: new Map(project.scenes.map((scene) => [scene.id, scene.title])),
+      sceneNumbers: new Map(project.scenes.map((scene, i) => [scene.id, sceneLabel(scene, i)])),
+      prompts: new Map(
+        project.scenes.flatMap((scene) => scene.choices.map((choice) => [choice.id, choice.label] as const)),
+      ),
+      characterArcs: project.characterArcs,
+      name: capture.name,
+      turn: capture.turn,
+    }),
+    [project, route, frame, capture.name, capture.turn],
+  )
   const [baseline, setBaseline] = useState<Project>()
   const [problem, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [saved, finish] = useState<StoryTest>()
-  const saving = useRef(false)
   useEffect(() => {
     let live = true
     flush()
@@ -327,6 +333,82 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
     }
   }, [flush, attempt])
 
+  const changed =
+    !matches(project, current) ||
+    (!!baseline && (!matches(project, baseline) || current.revision > baseline.revision))
+  return (
+    <CaptureDialog
+      capture={path}
+      baseline={baseline}
+      changed={changed}
+      prepareError={problem}
+      retry={() => {
+        fail(undefined)
+        retry((a) => a + 1)
+      }}
+      savedTest={savedTest}
+      view={view}
+      close={close}
+    />
+  )
+}
+
+type DialogProps = {
+  capture: CapturePath
+  close: () => void
+} & (
+  | {
+      baseline?: Pick<Project, "id" | "revision">
+      changed: boolean
+      prepareError?: unknown
+      retry: () => void
+      savedTest?: (id: string) => void
+      view: (id: string) => void
+      denied?: never
+    }
+  | {
+      baseline: Pick<Project, "id" | "revision">
+      changed?: never
+      prepareError?: never
+      retry?: never
+      savedTest: (id: string) => void
+      view?: never
+      denied: () => void
+    }
+)
+
+export function CaptureDialog({
+  capture,
+  baseline,
+  changed,
+  prepareError,
+  retry,
+  savedTest,
+  view,
+  denied,
+  close,
+}: DialogProps) {
+  const t = useT()
+  const { route, trail, people, scenes } = capture
+  const [name, rename] = useState(capture.name ?? ""),
+    [notes, note] = useState("")
+  const [picking, showPicker] = useState(false)
+  const points = useMemo(() => routePoints(capture, trail), [capture, trail])
+  const [selected, select] = useState<SelectedTurn[]>(() => {
+    const target = capture.turn
+    if (!target) return []
+    const item = points.find(({ arc, point }) => arc.id === target.arcId && point.id === target.pointId)
+    return item ? (addTurns([], [item], trail, target.step) ?? []) : []
+  })
+  const [cursor, focus] = useState(0)
+  const planned = selected.filter((v) => v.useExpected).length
+  const total = useMemo(() => points.reduce((n, item) => n + item.visits.length, 0), [points])
+  const [missing] = useState(!!capture.turn && !selected.length)
+  const [saveError, fail] = useState<unknown>()
+  const problem = saveError ?? prepareError
+  const [busy, setBusy] = useState(false)
+  const [saved, finish] = useState<StoryTest>()
+  const saving = useRef(false)
   const tooLarge = useMemo(() => {
     const encoder = new TextEncoder()
     return (
@@ -340,10 +422,7 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
   const length = [...notes].length
   const badName = !count || count > 120 || /\p{Cc}/u.test(name)
   const badNotes = length > 2000 || /\p{Cc}/u.test(notes.replace(/[\n\r\t]/g, ""))
-  const conflict =
-    (problem as Failure)?.code === "conflict" ||
-    !matches(project, current) ||
-    (!!baseline && (!matches(project, baseline) || current.revision > baseline.revision))
+  const conflict = (problem as Failure)?.code === "conflict" || changed
   const disabled = !baseline || conflict || tooLarge || badName || badNotes || busy || picking || missing
   async function submit() {
     if (disabled || saving.current || !baseline || saved) return
@@ -365,10 +444,11 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
         route,
         ...(turns.length === 1 ? { turn: turns[0] } : turns.length ? { turns } : {}),
       })
-      finish(test)
+      if (view) finish(test)
       savedTest?.(test.testId)
     } catch (error) {
-      fail(error)
+      if (denied && (error as Failure)?.code === "forbidden") denied()
+      else fail(error)
     } finally {
       saving.current = false
       setBusy(false)
@@ -381,7 +461,7 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
       selected={selected}
       close={() => showPicker(false)}
       select={(rows, step) => {
-        const next = addTurns(selected, rows, capture.frame.trail, step)
+        const next = addTurns(selected, rows, trail, step)
         if (!next) return
         const previous = new Set(selected)
         const added = next.filter((v) => !previous.has(v))
@@ -526,7 +606,7 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
             <Modal.Heading>{t(saved ? "qaSaved" : "qaCapture")}</Modal.Heading>
             <small>{baseline ? t("revision") + " " + baseline.revision : !problem ? t("saving") : ""}</small>
           </Modal.Header>
-          {saved ? (
+          {saved && view ? (
             <>
               <Modal.Body>
                 <strong dir="auto">{saved.name}</strong>
@@ -594,14 +674,8 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
                 <Button size="sm" variant="tertiary" isDisabled={busy} onPress={close}>
                   {t("cancel")}
                 </Button>
-                {!baseline && !!problem && !conflict ? (
-                  <Button
-                    size="sm"
-                    onPress={() => {
-                      fail(undefined)
-                      retry((a) => a + 1)
-                    }}
-                  >
+                {retry && !baseline && !!problem && !conflict ? (
+                  <Button size="sm" onPress={retry}>
                     <RotateCw />
                     {t("retry")}
                   </Button>

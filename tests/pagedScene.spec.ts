@@ -1803,6 +1803,7 @@ test.describe("play a paged script", () => {
         id: "crossing",
         sceneId: "deck",
         title: "Hands over the radio",
+        expected: -1,
         motivation: "",
         action: "",
         outcome: "",
@@ -1931,6 +1932,84 @@ test.describe("play a paged script", () => {
     await button(dialog, "Save test").click()
     await expect(suite(page).locator(".st-detail")).toContainText("Passed")
   }
+
+  test("capture two visits to a character turn and compare planned and observed arrivals", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const view = await preview(page)
+    for (const choice of ["Take the ferry", "Return to shore", "Call for help", "Return to shore"])
+      await button(view, choice).click()
+    await button(view, "Story tests").click()
+    await button(suite(page), "Save as test").click()
+    const form = page.getByRole("dialog", { name: "Save as test", exact: true })
+    await form.getByLabel("Test name").fill("The radio changes hands twice")
+    await button(form, "Recorded path").click()
+    await expect(form.locator(".capture-step")).toHaveCount(5)
+    await expect(form.locator(".capture-step").nth(3)).toContainText("Call for help")
+    await button(form, "Recorded path").click()
+    await page.setViewportSize({ width: 390, height: 760 })
+    await button(form, "Check a turning point").click()
+    await expect(button(form, "Save test")).toBeDisabled()
+    await form.getByLabel("Find a character, arc, scene or turn").fill("Daniel")
+    await form.getByRole("button", { name: /A reluctant ally · Hands over the radio/ }).click()
+    await expect(button(form, "Visit 2 · 0 → +2")).toBeEnabled()
+    await expect(button(form, "Visit 4 · +2 → +2")).toBeEnabled()
+    await button(form, "Check all visits · 2").click()
+    const checks = form.locator(".turn-entry")
+    await expect(checks).toHaveCount(2)
+    await checks.first().getByRole("radio", { name: /Keep this path/ }).press("Space")
+    await expect(checks.first().getByRole("radio", { name: /Keep this path/ })).toBeChecked()
+    await expect(checks.last().getByRole("radio", { name: /Use the planned arrival/ })).toBeChecked()
+    await expect(form).toContainText("This path will fail the test")
+    expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await button(form, "Save test").click()
+    const tests = suite(page)
+    await expect(tests.locator(".st-diff")).toContainText("Step 04")
+    await expect(tests.locator(".st-diff dd")).toHaveText(["-1", "+2"])
+    const [recorded] = await api(page, "storyTestList", { id: "salt", revision: 1 })
+    expect(recorded.route.path).toEqual(["board", "return", "call", "return"])
+    expect(recorded.turns).toMatchObject([
+      { step: 1, arcId: "trust", pointId: "crossing", arrival: 0, after: 2 },
+      { step: 3, arcId: "trust", pointId: "crossing", arrival: -1, after: 2 },
+    ])
+    await button(tests, "Replay to this step 04").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await button(view, "Undo").click()
+    await expect(button(view, "Call for help")).toBeEnabled()
+  })
+
+  test("retry a capture preview, then preserve the form if the script changes before saving", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const view = await preview(page)
+    await button(view, "Take the ferry").click()
+    await button(view, "Story tests").click()
+    const tests = suite(page)
+    await expect(button(tests, "Save as test")).toBeEnabled()
+    await page.route("**/api/call", (route) => route.abort(), { times: 1 })
+    await button(tests, "Save as test").click()
+    const form = page.getByRole("dialog", { name: "Save as test", exact: true })
+    await button(form, "Try again").click()
+    await form.getByLabel("Test name").fill("A promise on deck")
+    await button(form, "Check a turning point").click()
+    await form.getByRole("button", { name: /Hands over the radio/ }).click()
+    const { id, ...fields } = board
+    await api(page, "saveScriptChoice", {
+      ...location,
+      revision: 1,
+      change: { kind: "update", id, index: 0, fields: { ...fields, label: "Cross the water" } },
+    })
+    await button(form, "Save test").click()
+    await expect(form.getByRole("alert")).toContainText("The script changed")
+    await expect(button(form, "Save test")).toBeDisabled()
+    await expect(form.getByLabel("Test name")).toHaveValue("A promise on deck")
+    await expect(form.locator(".turn-entry")).toContainText("Hands over the radio")
+    expect(await api(page, "storyTestList", { id: "salt", revision: 2 })).toEqual([])
+  })
 
   test("save a loop, revisit the first changed state, accept it and remove the shared test", async ({
     page,
@@ -2207,6 +2286,47 @@ test.describe("play a paged script", () => {
       await writer.close()
     }
   })
+
+  for (const stage of ["preview", "save"] as const) {
+    test("discard a character checkpoint on revoked access during " + stage, async ({
+      page,
+      signIn,
+      browser,
+    }) => {
+      await signIn(page, "admin")
+      await grant(page, "editor")
+      const author = await browser.newPage()
+      try {
+        await signIn(author, "editor")
+        const view = await preview(author)
+        await button(view, "Take the ferry").click()
+        await button(view, "Story tests").click()
+        const capture = button(suite(author), "Save as test")
+        await expect(capture).toBeEnabled()
+        const form = author.getByRole("dialog", { name: "Save as test", exact: true })
+        if (stage === "save") {
+          await capture.click()
+          await form.getByLabel("Test name").fill("A promise")
+          await button(form, "Check a turning point").click()
+          await form.getByRole("button", { name: /Hands over the radio/ }).click()
+        }
+        await grant(page, "editor", false)
+        const action = stage === "preview" ? "storyTestCapturePreview" : "storyTestSave"
+        const denied = author.waitForResponse(
+          (r) => r.url().endsWith("/api/call") && r.request().postDataJSON().action === action,
+        )
+        await (stage === "preview" ? capture : button(form, "Save test")).click()
+        expect((await denied).status()).toBe(403)
+        await expect(form).toHaveCount(0)
+        await expect(suite(author)).toHaveCount(0)
+        await expect(view).toHaveCount(0)
+        await expect(author.locator(".read-chapter")).toHaveCount(0)
+        expect(await api(page, "storyTestList", { id: "salt", revision: 1 })).toEqual([])
+      } finally {
+        await author.close()
+      }
+    })
+  }
 
   test("clear saved test details when an editor loses access", async ({ page, signIn, browser }) => {
     await signIn(page, "admin")

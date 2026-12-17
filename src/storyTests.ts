@@ -23,15 +23,17 @@ export type TurnReading = Pick<TurnCheck, "arrival" | "after"> & {
   sourceStep?: number
 }
 export type VisitTarget = Pick<TurnCheck, "arcId" | "pointId" | "step">
+type Point = Pick<ArcPoint, "id" | "title" | "sceneId" | "value" | "expected">
+export type TurnArc = Pick<CharacterArc, "id" | "characterId" | "title" | "initial"> & { points: Point[] }
 export type RoutePoint = {
-  arc: CharacterArc
-  point: ArcPoint
+  arc: TurnArc
+  point: Point
   visits: number[]
 }
 
 // A single scene may contain thousands of points and be visited thousands
 // of times. Share its step indices instead of expanding every combination.
-export function routePoints(project: Project, trail: string[]) {
+export function routePoints(project: { characterArcs?: TurnArc[] }, trail: string[]) {
   const scenes = new Map<string, number[]>()
   trail.forEach((id, step) => {
     const visits = scenes.get(id)
@@ -48,7 +50,7 @@ export function routePoints(project: Project, trail: string[]) {
   return points.sort((a, b) => b.visits.at(-1)! - a.visits.at(-1)!)
 }
 
-export function routeArrivals(arc: CharacterArc, trail: string[]) {
+export function routeArrivals(arc: TurnArc, trail: string[]) {
   const values = new Map(arc.points.map((p) => [p.sceneId, p.value]))
   let score = arc.initial
   return trail.map((scene) => {
@@ -70,7 +72,7 @@ export type SelectedTurn = {
 // selection either fits in full or leaves the existing choices untouched.
 export function addTurns(selected: SelectedTurn[], items: RoutePoint[], trail: string[], visit?: number) {
   const taken = new Set(selected.map(({ item, step }) => turnKey(item, step)))
-  const groups = new Map<CharacterArc, { item: RoutePoint; step: number }[]>()
+  const groups = new Map<TurnArc, { item: RoutePoint; step: number }[]>()
   for (const item of items) {
     for (const step of item.visits) {
       if (visit !== undefined && visit !== step) continue

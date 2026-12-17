@@ -10,13 +10,11 @@ import {
   turnName,
   versionOf,
   type RunResult,
-  type TestRoute,
   type TurnIndex,
   type StoryTest,
 } from "./storyTests"
 
 export type Selection = { task: "qaEdit" | "qaUpdate" | "qaDelete"; test: StoryTest }
-export type TestAction = Selection | { task: "qaCapture"; route: TestRoute }
 
 export function TestForm({
   action,
@@ -28,7 +26,7 @@ export function TestForm({
   denied,
   paged = false,
 }: {
-  action: TestAction
+  action: Selection
   index: TurnIndex
   denied?: () => void
   paged?: boolean
@@ -37,33 +35,28 @@ export function TestForm({
   close: () => void
   changed: (value: StoryTest | null) => void
 }) {
-  const { task } = action
-  const test = task === "qaCapture" ? undefined : action.test
+  const { task, test } = action
   const t = useT(),
-    [name, title] = useState(test?.name ?? ""),
-    [notes, describe] = useState(test?.notes ?? "")
+    [name, title] = useState(test.name),
+    [notes, describe] = useState(test.notes)
   const remove = task === "qaDelete"
   const badName = !name.trim() || [...name.trim()].length > 120 || /\p{Cc}/u.test(name)
   const badNotes = [...notes].length > 2000 || /\p{Cc}/u.test(notes.replace(/[\n\r\t]/g, ""))
   const invalid = badName || badNotes
   const changes =
-    test && task === "qaUpdate"
+    task === "qaUpdate"
       ? turnResults(test, result).filter((v) => v.reading && (test.turn || v.status === "qaFailed"))
       : []
   return (
     <Popup
       title={t(task)}
       close={close}
-      button={t(task === "qaEdit" ? "save" : task === "qaCapture" ? "qaSave" : task)}
+      button={t(task === "qaEdit" ? "save" : task)}
       danger={remove}
       disabled={invalid}
       submit={async () => {
         const fields = { name: name.trim(), notes }
         try {
-          if (action.task === "qaCapture") {
-            changed(await call<StoryTest>("storyTestSave", { ...reference, ...fields, route: action.route }))
-            return
-          }
           const payload = { ...reference, ...versionOf(action.test) }
           const value = remove
             ? await call<null>("storyTestDelete", payload)
@@ -79,13 +72,8 @@ export function TestForm({
         }
       }}
     >
-      {!test || task === "qaEdit" ? (
+      {task === "qaEdit" ? (
         <>
-          {action.task === "qaCapture" && (
-            <p>
-              {t("qaCaptureHint")} {t("qaSteps")} {action.route.path.length}
-            </p>
-          )}
           <Field label={t("qaName")} required focus value={name} change={title} />
           <small>{[...name.trim()].length} / 120</small>
           {name && badName && <p role="alert">{t("qaNameHint")}</p>}

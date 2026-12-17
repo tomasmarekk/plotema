@@ -20,7 +20,8 @@ import { failure, useT } from "./i18n"
 import { number, type Variable } from "./model"
 import { level } from "./characterArc"
 import { SuiteImport } from "./SuiteImport"
-import { TestForm, type TestAction } from "./StoryTestForm"
+import { ScriptCapture } from "./ScriptCapture"
+import { TestForm, type Selection } from "./StoryTestForm"
 import {
   canAccept,
   differenceText,
@@ -73,7 +74,7 @@ export default function ScriptTests({
   const [selected, select] = useState("")
   const [query, search] = useState("")
   const [failed, filter] = useState(false)
-  const [action, ask] = useState<TestAction | "export" | "import">()
+  const [action, ask] = useState<Selection | "export" | "import" | "capture">()
   const reject = useEffectEvent(denied)
   const leave = useEffectEvent(close)
 
@@ -128,6 +129,13 @@ export default function ScriptTests({
     fail(undefined)
     refresh((n) => n + 1)
   }
+  const changed = (id: string) => {
+    ask(undefined)
+    search("")
+    filter(false)
+    select(id)
+    reload()
+  }
   const { tests = [], report } = suite ?? {}
   const index = useMemo(() => scriptTestIndex(definitions, report?.script), [definitions, report?.script])
   const results = new Map(report?.results.map((row) => [row.testId, row]))
@@ -168,7 +176,7 @@ export default function ScriptTests({
               <Button
                 size="sm"
                 isDisabled={!suite || limited || tests.length >= 128}
-                onPress={() => ask({ task: "qaCapture", route })}
+                onPress={() => ask("capture")}
               >
                 <Plus size={15} />
                 {t("qaCapture")}
@@ -307,21 +315,23 @@ export default function ScriptTests({
             )}
             {!!report && <small>{t("qaCoverageHint")}</small>}
           </Modal.Body>
-          {action === "import" ? (
+          {action === "capture" ? (
+            <ScriptCapture
+              {...{ id, revision, definitions, route, denied, latest }}
+              close={() => ask(undefined)}
+              saved={changed}
+            />
+          ) : action === "import" ? (
             <SuiteImport
               project={{ id, revision, title: projectTitle }}
               definitions={definitions}
               denied={denied}
               close={() => ask(undefined)}
               complete={(_, imported) => {
-                ask(undefined)
-                filter(false)
-                search("")
                 const first = imported.results.find((r) => !r.passed) ?? imported.results[0]
-                select(first.testId)
                 // Import only replays the selected items. Refresh the whole
                 // suite so its coverage includes tests saved before import.
-                reload()
+                changed(first.testId)
               }}
             />
           ) : action === "export" ? (
@@ -354,15 +364,9 @@ export default function ScriptTests({
                 paged
                 reference={{ id, revision }}
                 denied={denied}
-                result={action.task !== "qaCapture" ? results.get(action.test.testId) : undefined}
+                result={results.get(action.test.testId)}
                 close={() => ask(undefined)}
-                changed={(next) => {
-                  ask(undefined)
-                  search("")
-                  filter(false)
-                  select(next?.testId ?? "")
-                  reload()
-                }}
+                changed={(next) => changed(next?.testId ?? "")}
               />
             )
           )}
@@ -383,7 +387,7 @@ function Result({
   row?: RunResult
   index: ReturnType<typeof scriptTestIndex>
   restore: Props["restore"]
-  ask: (action: TestAction) => void
+  ask: (action: Selection) => void
 }) {
   const t = useT()
   const first = row?.first

@@ -174,6 +174,7 @@
 !crates/core/src/response_model.rs
 !crates/core/src/review_copy.rs
 !crates/core/src/reviews.rs
+!crates/core/src/reviews/overview.rs
 !crates/core/src/reviews/suggestion.rs
 !crates/core/src/runtime.rs
 !crates/core/src/runtime/catalog.rs

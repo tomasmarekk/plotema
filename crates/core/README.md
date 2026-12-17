@@ -90,7 +90,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `restoreText` | `id`, expected head `revision`, `lineId`, `fromRevision`, optional `locale` | New head with the selected wording and affected approvals updated |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
-| `reviewList` | `id`, optional scene scope in `sceneId`, optional last seen review version in `since` | `version`, current script `revision` and `threads` when needed |
+| `reviewList` | `id`, optional `sceneId` or `overview`, optional last seen review version in `since` | `version`, current script `revision` and `threads` or `overview` when needed |
 | `reviewCreate` | Review identity, `anchor`, `body`, `priority`, optional `assignee` | `threadId` |
 | `reviewReply` | Review identity, `threadId`, `body` | `threadId` |
 | `reviewBatchPreview` | Project `id`, saved `revision`, `items` of `{threadId,version}` | `revision` and proposed `lines` in script order |
@@ -748,6 +748,8 @@ Review events and the original text they quote stay in the workspace database. B
 
 All three writes include the project `id` and a fresh UUID `requestId`. Named sessions derive the display name and optional `authorId` from the signed-in user. Desktop and shared-password callers supply a self-reported display name in `author`. An assignee is a label and grants no permissions.
 
+For a project-wide list, send `reviewList` with `{"id":"project-id","overview":{"status":"open","query":"","offset":0}}`. The response replaces `threads` with `overview`, containing the total `matches`, zero-based `offset`, `pageSize` (40) and summary `rows` in most recently updated order. `status` accepts `open` (default), `high` (open high-priority), `resolved` or `all`. Search accepts up to 160 characters and matches posts, authors, assignees and saved anchor context. The preview shows the latest matching post or the opening message. For paged scripts use the returned `position` and `sceneId` to open the scene, then request its threads and select `threadId`. Regular projects have no scene position in these results. Clear `since` when changing scope, query, filter or offset. The two scopes cannot be combined.
+
 The following `reviewCreate` payload selects the first four UTF-16 code units of a block in saved revision 7.
 
 ```json
@@ -769,7 +771,7 @@ Flush pending edits before creating or moving a note. The anchor must refer to t
 
 ### Polling and concurrent edits
 
-`reviewList` returns the script `revision` and a project-wide review `version` starting at zero. Pass that version as `since` on the next poll. When it matches, keep the previous thread list. This response omits `threads` and reads only the counters, even if a script autosave changed the revision. Otherwise the result includes all threads in descending order of last activity. Each thread carries its own integer `id`, `version`, `anchor`, `priority`, `assignee`, `resolved` and chronological `events`.
+`reviewList` returns the script `revision` and a project-wide review `version` starting at zero. Pass that version as `since` on the next poll. When it matches, keep the previous thread list. This response omits `threads` and reads only the counters, even if a script autosave changed the revision. Otherwise the default result includes all threads in descending order of last activity. Supply `sceneId` for the threads currently attached to one scene. Each thread carries its own integer `id`, `version`, `anchor`, `priority`, `assignee`, `resolved` and chronological `events`.
 
 The initial note creates thread version 1. Every subsequent event increments both the thread version and the project's review version. Replies require an open thread. Multiple reviewers can append replies concurrently without supplying a version. Each `reviewUpdate` requires the current thread version, so an unseen reply prevents a stale resolution.
 

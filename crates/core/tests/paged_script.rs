@@ -909,3 +909,83 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
         ));
     }
 }
+
+#[test]
+fn review_overview_pages_searches_replies_and_does_not_download_threads() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    for n in 1..=42 {
+        let mut input = comment();
+        input["body"] = json!(format!("Check the direction {n}."));
+        if n % 10 == 0 {
+            input["priority"] = json!("high");
+            input["assignee"] = json!("Morgan");
+        }
+        store.call("reviewCreate", input).unwrap();
+    }
+    store
+        .call(
+            "reviewReply",
+            json!({"id":"harbor","author":"Nina","body":"Café by the sea","threadId":1,
+        "requestId":uuid::Uuid::new_v4().to_string()}),
+        )
+        .unwrap();
+    store
+        .call(
+            "reviewUpdate",
+            json!({"id":"harbor","author":"Writer","action":"resolve","threadId":40,"version":1,
+        "requestId":uuid::Uuid::new_v4().to_string()}),
+        )
+        .unwrap();
+    let mut search = |options: Value| {
+        let result = store
+            .call("reviewList", json!({"id":"harbor","overview":options}))
+            .unwrap();
+        assert!(result.get("threads").is_none());
+        result["overview"].clone()
+    };
+    let open = search(json!({}));
+    assert_eq!(open["matches"], 41);
+    assert_eq!(open["rows"].as_array().unwrap().len(), 40);
+    assert_eq!(open["rows"][0]["threadId"], 1);
+    assert_eq!(open["rows"][0]["position"], 0);
+    assert_eq!(open["rows"][0]["body"], "Check the direction 1.");
+    assert!(open["rows"][0].get("events").is_none());
+    let end = search(json!({"offset":40}));
+    assert_eq!(end["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(end["rows"][0]["threadId"], 2);
+    assert_eq!(
+        search(json!({"query":"cafe\u{301}"}))["rows"][0]["author"],
+        "Nina"
+    );
+    assert_eq!(
+        search(json!({"query":"NINA"}))["rows"][0]["body"],
+        "Café by the sea"
+    );
+    for query in ["THE PIER", "Wait here", "Ren"] {
+        assert_eq!(search(json!({"status":"all","query":query}))["matches"], 42);
+    }
+    assert_eq!(
+        search(json!({"status":"high","query":"morGAN"}))["matches"],
+        3
+    );
+    assert_eq!(
+        search(json!({"status":"resolved"}))["rows"][0]["threadId"],
+        40
+    );
+    let same = store
+        .call(
+            "reviewList",
+            json!({"id":"harbor","overview":{},"since":44}),
+        )
+        .unwrap();
+    assert!(same.get("overview").is_none() && same.get("threads").is_none());
+    for request in [
+        json!({"id":"harbor","overview":{},"sceneId":"pier"}),
+        json!({"id":"harbor","overview":{"offset":100001}}),
+        json!({"id":"harbor","overview":{"query":"x".repeat(161)},"since":44}),
+        json!({"id":"harbor","overview":{"status":"unknown"}}),
+    ] {
+        assert!(store.call("reviewList", request).is_err());
+    }
+}

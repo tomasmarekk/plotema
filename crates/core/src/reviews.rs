@@ -1,4 +1,5 @@
 //! Editorial threads live in the workspace, outside authors' revision history.
+mod overview;
 mod suggestion;
 
 use crate::{
@@ -65,6 +66,7 @@ pub(super) struct List {
     id: String,
     #[serde(rename = "sceneId")]
     scene_id: Option<String>,
+    overview: Option<overview::Query>,
     since: Option<i64>,
 }
 
@@ -482,11 +484,22 @@ impl Store {
         }
         if let Some(id) = &request.scene_id {
             valid_id(id)?;
+            if request.overview.is_some() {
+                return Err(Invalid("Use one comment scope"));
+            }
+        }
+        if let Some(query) = &request.overview {
+            query.validate()?;
         }
         let state = state(&self.0, &request.id)?;
         let mut response = json!({"revision": state.revision, "version": state.version});
         if request.since != Some(state.version) {
-            response["threads"] = list_threads(&self.0, &request.id, request.scene_id.as_deref())?;
+            if let Some(query) = request.overview {
+                response["overview"] = query.page(&self.0, &request.id)?;
+            } else {
+                response["threads"] =
+                    list_threads(&self.0, &request.id, request.scene_id.as_deref())?;
+            }
         }
         Ok(response)
     }

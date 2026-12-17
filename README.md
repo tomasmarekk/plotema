@@ -822,7 +822,19 @@ Open **Characters → Relationship map**. Pick a focal character and select anot
 2. Select a scene on the timeline and choose **Add turning point**. Give the relationship a new label and describe what changed. You can also add or edit the change beside a line of dialogue in **Script → Character**.
 3. Use the slider to check the relationship after each scene. Select a turning point to jump to it, or use its arrow to open the corresponding script page. **Script order** includes alternate branches. An unplaced turning point stays in the history and has no effect on the slider. Removing a scene leaves its turning points unplaced.
 4. For a branching story, select a scene where routes meet and choose **Compare paths**. In the sample, try **04 · Footsteps Below**. Mara can arrive trusting Eli after the call or suspecting a trap after reading the logbook.
-5. Expand **View path**. The map first finds possible arrivals using the graph. The editor then checks that specific example with the default starting values. A locked example can have another playable route to the same scene. **Show on map** starts just before the selected scene. Step forward to see its effects or switch back to **Script order**. **Play** opens the same route in the player, where **Inspect path** follows the actual sequence of visits, including repeats.
+5. Expand **View path**. **Show on map** stops just before the selected scene. Step forward to see how the scene changes the relationship, or switch back to **Script order**. **Play** opens the same route in the player, where **Inspect path** follows the actual sequence of visits, including repeats.
+
+### Finding a playable route to a relationship
+
+**Compare paths** starts with relationships that can have different histories at this scene. Select a particular relationship by name to check it in isolation, even if it has a single history. The list shows the last turning point before the scene. The **After scene** row shows any turn in the scene itself. When you return to a scene, an earlier visit can already have changed the relationship.
+
+The check starts at the opening scene with the project’s default values. Each history has its own result.
+
+- **Playable** means a route reaches this scene with that relationship history. If the first route is blocked, open **View path** and switch between **Playable** and **Locked**. The numbers count choices.
+- **Locked** means no playable route reaches this particular history. Another history can still be playable at the very same scene.
+- **Search incomplete** means a search or output limit prevented a complete answer. Select one relationship to give it the full comparison budget.
+
+On a locked route, the panel shows the first unavailable choice and its conditions. **Play to choice** replays only the decisions before that point. **Show in script** opens the scene where the choice is written. The remaining steps are shown for context. Checking a path leaves the draft unchanged.
 
 Drag portraits to arrange the current view, drag the canvas to pan, and use the arrow keys to browse. Large casts are split into groups. Changing the group or canvas size resets the layout. Use the map's CSV download for the entire project's relationship history, including descriptions, unplaced drafts and stable IDs. Treat it as working material. The actor brief and playable build omit these notes.
 

@@ -125,7 +125,7 @@ function Compose({ reviews: r }: Props) {
           )}
         </div>
       )}
-      <SuggestionDraft reviews={r} current={outdated || newer ? undefined : actual} />
+      {!r.project.paged && <SuggestionDraft reviews={r} current={outdated || newer ? undefined : actual} />}
       {newer && !r.reload && <LatestScript reviews={r} />}
       {newer && r.reload && (
         <div className="note-update">
@@ -294,7 +294,7 @@ function Inbox({ reviews: r }: Props) {
           </Icon>
         )}
       </div>
-      {!r.readOnly && <SuggestionBatch reviews={r} />}
+      {!r.readOnly && !r.project.paged && <SuggestionBatch reviews={r} />}
       <div className="note-inbox" key={JSON.stringify(filter)}>
         {!r.results.length && (
           <div className="note-empty">
@@ -776,7 +776,7 @@ export function ReviewPanel({ reviews: r, close }: Props & { close?: () => void 
           </Icon>
         </div>
       )}
-      {!r.readOnly && r.latest > r.project.revision && !r.draft && <LatestScript reviews={r} />}
+      {!r.readOnly && !r.reload && r.latest > r.project.revision && !r.draft && <LatestScript reviews={r} />}
       {!r.loaded ? (
         !r.error && <Spinner aria-label={t("loading")} />
       ) : r.current ? (

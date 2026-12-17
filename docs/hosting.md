@@ -39,7 +39,7 @@ cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-s
 
 Use [plotema-script](../crates/core/README.md#paged-scripts) on the database host for paged JSONL transfers. The Docker image also includes this command. For example, with an unmanaged workspace and the local script mounted at `/input/draft.jsonl`, run `plotema-script import /input/draft.jsonl --database /data/plotema.sqlite3` as the service account. A transfer creates a new project and holds a write transaction through validation. Schedule large transfers outside editing sessions.
 
-For a managed installation, import the script before enrolling the workspace. Use the administrator's Projects screen to assign ownership and grant editor access after enrollment. The transfer command refuses a managed database. Active editors can read and revise paragraphs in the browser. Reviewer access to paged scripts is unavailable. Use workspace backups for complete migrations.
+For a managed installation, import the script before enrolling the workspace. Use the administrator's Projects screen to assign ownership and grant editor or reviewer access after enrollment. The transfer command refuses a managed database. Active editors can read and revise paragraphs in the browser. Reviewers can browse active paged scripts, post comments and reply. Use workspace backups for complete migrations.
 
 ### Sign-in setup
 
@@ -274,7 +274,7 @@ All API responses use `Cache-Control: no-store`. Use JSON for POST bodies. The b
 
 Login and logout return the updated session state. In named mode, retain the exact `user.username` returned to this tab. The server requires it on each command and sign-out, alongside the session cookie. If a separate tab has switched accounts, the server returns `401` and preserves the new session. Reload the tab to confirm the active account before continuing.
 
-The server [checks authorization on each command](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request). For workspace-wide named accounts, reviewers can use only `list` with `{}` or `{"archived":false}`, `get` with `{"id":"…"}`, `reviewList`, `reviewCreate` and `reviewReply`. In both named modes the server derives the author and author ID from the session when creating, replying to or updating a thread. In shared mode it discards any submitted account ID.
+The server [checks authorization on each command](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request). For workspace-wide named accounts, reviewers can use only `list` with `{}` or `{"archived":false}`, `get` with `{"id":"…"}`, `scriptPage` and `scriptScene` for active paged projects, `reviewList`, `reviewCreate` and `reviewReply`. In both named modes the server derives the author and author ID from the session when creating, replying to or updating a thread. In shared mode it discards any submitted account ID.
 
 #### Managed project commands
 

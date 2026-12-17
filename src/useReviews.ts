@@ -22,6 +22,7 @@ export type { ReviewTarget } from "./reviewModel"
 
 interface Options {
   readOnly?: boolean
+  position?: number
   onAccess?: import("./projectAccess").AccessCheck
   project: Project
   user?: TeamUser
@@ -74,6 +75,7 @@ export function useReviews({
   project,
   user,
   sceneId,
+  position,
   visible,
   navigate,
   reveal,
@@ -85,6 +87,8 @@ export function useReviews({
   readOnly,
 }: Options) {
   const { id } = project
+  // A paged review desk is scoped to a single scene and remounts on navigation.
+  const scope = position === undefined ? undefined : sceneId
   const [saved, setSaved] = useState<Collection>()
   const version = useRef(-1)
   const [error, warn] = useState<unknown>()
@@ -110,6 +114,7 @@ export function useReviews({
     try {
       const next = await call<ReviewList>("reviewList", {
         id,
+        sceneId: scope,
         since: version.current < 0 ? undefined : version.current,
       })
       if (request === sequence.current && next.access) accessCheck.current?.(next.access)
@@ -129,7 +134,7 @@ export function useReviews({
       if ((e as Failure)?.code === "forbidden") accessCheck.current?.(null)
       warn(e)
     }
-  }, [id])
+  }, [id, scope])
   const managed = !!onAccess
   useEffect(() => {
     let stopped = false
@@ -225,7 +230,7 @@ export function useReviews({
     const stored = flush ? await flush() : project
     const actual = snapshot(stored, anchorInput(anchor))
     if (!actual || !samePassage(anchor, actual, proposal)) throw { code: "noteConflict" }
-    return anchorInput(actual)
+    return { ...anchorInput(actual), position }
   }
   async function send(action: string, payload: object, accept?: { revision: number; threadId: number }) {
     const actor = author.trim()

@@ -16,7 +16,7 @@ import {
 } from "lucide-react"
 import { importBundle } from "./media"
 import ScreenplayReview from "./ScreenplayExchange"
-import { call, desktop } from "./api"
+import { call, desktop, type TeamUser } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
 import { example, exampleId } from "./example"
 import { failure, useT } from "./i18n"
@@ -66,12 +66,14 @@ export function Library({
   close,
   active,
   shared,
+  user,
   inbox,
   updated,
 }: {
   updated?: ComponentProps<typeof Browser>["updated"]
   inbox?: () => void
   shared: boolean
+  user?: TeamUser
   open: (p: Project | null, sceneId?: string) => void
   close?: () => void
   active?: Project
@@ -112,6 +114,7 @@ export function Library({
     return (
       <ScriptPreview
         entry={preview}
+        user={user}
         close={() => read(undefined)}
         open={open}
         updated={(previous, saved) => {

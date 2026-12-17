@@ -2808,6 +2808,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       {dialog === "library" && (
         <Library
           updated={receiveParagraph}
+          user={settings.user}
           shared={!desktop && !settings.user}
           active={project}
           open={(p, to) => {

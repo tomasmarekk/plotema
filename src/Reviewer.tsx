@@ -10,7 +10,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react"
-import { Button, Input, Pagination, Spinner } from "@heroui/react"
+import { Button, Input, Modal, Pagination, Spinner } from "@heroui/react"
 import {
   ArrowRight,
   BookOpen,
@@ -38,6 +38,8 @@ import { readingBlocks } from "./reading"
 import { readingRows } from "./DualRow"
 import { sceneAnchor } from "./reviewModel"
 import { ReviewPanel } from "./ReviewPanel"
+import { ScriptPreview } from "./Library"
+import type { SceneContent } from "./draftJournal"
 import { choiceLabels, choiceNames, variableIndex } from "./stateModel"
 import { Icon, Menu, Popup } from "./ui"
 import { unsentText, useReviews, type ReviewTarget } from "./useReviews"
@@ -55,6 +57,7 @@ type OpenProject = (id?: Destination) => void
 export function Reviewer({ user, settings, managed }: Props) {
   const t = useT()
   const [projects, list] = useState<Summary[]>([])
+  const [preview, previewScript] = useState<Summary>()
   const [project, read] = useState<Project | undefined>(managed?.initial)
   const [error, fail] = useState<unknown>()
   const [busy, wait] = useState(!managed)
@@ -76,13 +79,15 @@ export function Reviewer({ user, settings, managed }: Props) {
         else checkAccess(next.access)
         return
       }
-      const available = (await call<Summary[]>("list")).filter((p) => !p.paged)
+      const available = await call<Summary[]>("list")
       if (request.current !== token) return
       list(available)
       const target = id ?? available[0]?.id
       if (!target) return
       // Refreshing a removed project must never switch away from a draft.
-      if (!available.some((p) => p.id === target)) throw { code: "not_found" }
+      const entry = available.find((p) => p.id === target)
+      if (!entry) throw { code: "not_found" }
+      if (entry.paged) return previewScript(entry)
       const next = await call<Project>("get", { id: target })
       if (request.current === token) read(next)
     } catch (e) {
@@ -165,6 +170,10 @@ export function Reviewer({ user, settings, managed }: Props) {
       </>
     )
   }
+  if (preview) {
+    const close = () => previewScript(undefined)
+    return <ScriptPreview entry={preview} user={user} readOnly close={close} open={close} />
+  }
   return (
     <div className="reviewer">
       {project ? (
@@ -188,7 +197,12 @@ export function Reviewer({ user, settings, managed }: Props) {
               !error && (
                 <>
                   <BookOpen />
-                  <p>{t("readerNoProjects")}</p>
+                  <p>{projects.length ? t("projects") : t("readerNoProjects")}</p>
+                  {projects.length > 0 && (
+                    <Button variant="secondary" onPress={() => void load(projects[0].id)}>
+                      {projects[0].title}
+                    </Button>
+                  )}
                 </>
               )
             )}
@@ -357,8 +371,115 @@ function selectedText(host: HTMLElement, sceneId: string): ReviewTarget | undefi
   }
 }
 
+export function PagedReview({
+  entry,
+  initial,
+  position,
+  user,
+  readOnly,
+  onAccess,
+  unsent,
+  close,
+}: {
+  entry: Summary
+  initial: SceneContent
+  position: number
+  user?: TeamUser
+  readOnly: boolean
+  onAccess?: AccessCheck
+  unsent?: { current: string }
+  close: (changed: boolean) => void
+}) {
+  const t = useT()
+  const [current, show] = useState(initial)
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState<unknown>()
+  const local = useRef("")
+  const project = useMemo<Project>(
+    () => ({
+      id: entry.id,
+      title: entry.title,
+      paged: true,
+      revision: current.revision,
+      updatedAt: current.updatedAt,
+      scenes: [current.scene],
+      characters: Object.entries(current.speakers).map(([id, name]) => ({
+        id,
+        name,
+        color: "",
+        description: "",
+      })),
+    }),
+    [entry.id, entry.title, current],
+  )
+  async function load(target: Destination) {
+    if (target === home) {
+      close(current.revision !== initial.revision)
+      return
+    }
+    wait(true)
+    fail(undefined)
+    try {
+      const id = entry.id
+      const sceneId = initial.scene.id
+      const { revision } = await call<{ revision: number }>("scriptPage", { id, locate: sceneId })
+      const next = await call<SceneContent>("scriptScene", { id, revision, position, sceneId })
+      show(next)
+    } catch (e) {
+      if ((e as Failure)?.code === "forbidden") onAccess?.(null)
+      fail(e)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled>
+      <Modal.Container placement="center" size="full">
+        <Modal.Dialog className="reviewer pg-review" aria-label={t("notePanel")}>
+          <ReviewDesk
+            user={user}
+            onAccess={onAccess}
+            project={project}
+            position={position}
+            readOnly={readOnly}
+            load={load}
+            busy={busy}
+            unsent={unsent ?? local}
+            header={(open, locked) => (
+              <>
+                <header className="main-head reviewer-header">
+                  <Icon label={t("pgBrowse")} disabled={busy || locked} run={() => open(home)}>
+                    <ChevronLeft />
+                  </Icon>
+                  <strong className="ellipsis">{entry.title}</strong>
+                  <span className="reviewer-version">
+                    {t("revision")} {project.revision}
+                  </span>
+                  <span className="spacer" />
+                  {busy && <Spinner size="sm" aria-label={t("loading")} />}
+                  {user && <span className="reviewer-account ellipsis">{user.displayName}</span>}
+                  <Icon label={t("readerRefresh")} disabled={busy || locked} run={() => open()}>
+                    <RefreshCw />
+                  </Icon>
+                </header>
+                {!!error && (
+                  <div role="alert" className="reviewer-warning">
+                    {failure(t, error)}
+                  </div>
+                )}
+              </>
+            )}
+          />
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}
+
 function ReviewDesk({
   unsent,
+  position,
+  readOnly = true,
   onAccess,
   project,
   user,
@@ -367,7 +488,9 @@ function ReviewDesk({
   busy,
 }: {
   project: Project
-  user: TeamUser
+  user?: TeamUser
+  position?: number
+  readOnly?: boolean
   onAccess?: AccessCheck
   unsent: { current: string }
   header: (open: OpenProject, locked: boolean) => ReactNode
@@ -403,7 +526,8 @@ function ReviewDesk({
   const blocks = useMemo(() => readingBlocks(scene.blocks), [scene])
   const reviews = useReviews({
     onAccess,
-    readOnly: true,
+    readOnly,
+    position,
     project,
     user,
     sceneId: scene.id,
@@ -420,6 +544,19 @@ function ReviewDesk({
   }, [reviews.draft, reviews.replies, t, unsent])
   const current = reviews.current?.jump
   const dirty = !!reviews.draft || Object.values(reviews.replies).some((body) => body.trim())
+  useEffect(() => {
+    if (!project.paged || !dirty) return
+    const warn = (event: Event) => {
+      event.preventDefault()
+      if (event.type === "plotema:before-close" && !reviews.busy && !reviews.draft) confirm(home)
+    }
+    window.addEventListener("beforeunload", warn)
+    window.addEventListener("plotema:before-close", warn)
+    return () => {
+      window.removeEventListener("beforeunload", warn)
+      window.removeEventListener("plotema:before-close", warn)
+    }
+  }, [project.paged, dirty, reviews.busy, reviews.draft])
   const refresh = () => {
     void reviews.refresh()
     void load(project.id)
@@ -543,28 +680,34 @@ function ReviewDesk({
           }
         }}
       >
-        <SceneList
-          project={project}
-          sections={sections}
-          cast={cast}
-          index={index}
-          choose={choose}
-          close={close}
-        />
+        {!project.paged && (
+          <SceneList
+            project={project}
+            sections={sections}
+            cast={cast}
+            index={index}
+            choose={choose}
+            close={close}
+          />
+        )}
         <div className="reviewer-document">
           <div className="reviewer-tools row">
-            <Icon label={t("showOutline")} className="reviewer-collapse" run={() => show("scenes")}>
-              <PanelLeft />
-            </Icon>
-            <Icon label={t("previous")} run={() => choose(index - 1)} disabled={!index}>
-              <ChevronLeft />
-            </Icon>
-            <span className="reviewer-index">
-              {number(index)} / {scenes.length}
-            </span>
-            <Icon label={t("next")} run={() => choose(index + 1)} disabled={index + 1 === scenes.length}>
-              <ChevronRight />
-            </Icon>
+            {!project.paged && (
+              <>
+                <Icon label={t("showOutline")} className="reviewer-collapse" run={() => show("scenes")}>
+                  <PanelLeft />
+                </Icon>
+                <Icon label={t("previous")} run={() => choose(index - 1)} disabled={!index}>
+                  <ChevronLeft />
+                </Icon>
+                <span className="reviewer-index">
+                  {number(index)} / {scenes.length}
+                </span>
+                <Icon label={t("next")} run={() => choose(index + 1)} disabled={index + 1 === scenes.length}>
+                  <ChevronRight />
+                </Icon>
+              </>
+            )}
             <strong className="ellipsis" title={scene.title}>
               {scene.title}
             </strong>
@@ -583,7 +726,7 @@ function ReviewDesk({
           <main className="reviewer-page" ref={page} tabIndex={0} aria-label={t("script")}>
             <article>
               <div className="reviewer-location">
-                {[sections[index], t("scene") + " " + sceneLabel(scenes[index], index)]
+                {[sections[index], t("scene") + " " + sceneLabel(scenes[index], position ?? index)]
                   .filter(Boolean)
                   .join("  /  ")}
               </div>
@@ -592,7 +735,7 @@ function ReviewDesk({
                 data-active={current?.kind === "scene" && current.sceneId === scene.id}
               >
                 <h1>{scene.heading.trim() || scene.title}</h1>
-                {margin("scene", scene.id, index)}
+                {margin("scene", scene.id, position ?? index)}
               </section>
               {!blocks.length && <small>{t("emptyScene")}</small>}
               {readingRows(
@@ -640,20 +783,24 @@ function ReviewDesk({
                         id={"review-choice-" + choice.id}
                         data-active={current?.kind === "choice" && current.targetId === choice.id}
                       >
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          isDisabled={next === undefined}
-                          onPress={() => next !== undefined && choose(next)}
-                        >
-                          <span>{choice.label || t("continue")}</span>
-                          <ArrowRight />
-                          <span>
-                            {next === undefined
-                              ? "—"
-                              : sceneLabel(scenes[next], next) + "  " + scenes[next].title}
-                          </span>
-                        </Button>
+                        {project.paged ? (
+                          <strong>{choice.label || t("continue")}</strong>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            isDisabled={next === undefined}
+                            onPress={() => next !== undefined && choose(next)}
+                          >
+                            <span>{choice.label || t("continue")}</span>
+                            <ArrowRight />
+                            <span>
+                              {next === undefined
+                                ? "—"
+                                : sceneLabel(scenes[next], next) + "  " + scenes[next].title}
+                            </span>
+                          </Button>
+                        )}
                         {condition && (
                           <small>
                             {t("condition")} · {condition}
@@ -679,8 +826,8 @@ function ReviewDesk({
       </div>
       {pending && (
         <Popup
-          title={t("projects")}
-          button={t("open")}
+          title={t(project.paged ? "pgBrowse" : "projects")}
+          button={t(project.paged ? "close" : "open")}
           danger
           close={() => confirm(undefined)}
           submit={() => {

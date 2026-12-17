@@ -54,7 +54,14 @@ export function ManagedStudio({ user, settings }: Props) {
   if (!view)
     return (
       <>
-        <Projects user={user} settings={settings} enter={enter} notice={notice} dismiss={() => set({})} />
+        <Projects
+          user={user}
+          settings={settings}
+          enter={enter}
+          notice={notice}
+          dismiss={() => set({})}
+          lost={(comments) => set({ notice: "accessChanged", comments })}
+        />
         {wording ? (
           <Popup
             title={t("accessChanged")}
@@ -162,7 +169,9 @@ function Projects({
   enter,
   notice,
   dismiss,
+  lost,
 }: Props & {
+  lost: (comments: string) => void
   enter: (next: Opened, sceneId?: string, origin?: View["origin"]) => void
   notice?: Key
   dismiss: () => void
@@ -174,6 +183,13 @@ function Projects({
   const [dialog, show] = useState<Dialog>()
   const [archive, archived] = useState(false)
   const [preview, read] = useState<Entry>()
+  const unsent = useRef("")
+  function closePreview(interrupted = false) {
+    if (interrupted) lost(unsent.current)
+    unsent.current = ""
+    read(undefined)
+    refresh()
+  }
   const [entries, list] = useState<Entry[]>()
   const [query, search] = useState("")
   const [filter, select] = useState<Filter>("all")
@@ -194,7 +210,6 @@ function Projects({
         const data = await call<Entry[]>("list", { archived: archive })
         if (!cancelled && current === token) {
           list(data)
-          read((current) => data.some((p) => p.id === current?.id && p.access !== "reviewer") ? current : undefined)
         }
       } catch (e) {
         if (!cancelled && current === token) fail(e)
@@ -212,12 +227,16 @@ function Projects({
       window.clearInterval(timer)
     }
   }, [archive, reload])
+  useEffect(() => {
+    if (!preview || !entries) return
+    const access = entries.find((p) => p.id === preview.id)?.access
+    if (!access || (access === "reviewer") !== (preview.access === "reviewer")) closePreview(true)
+  }, [entries, preview])
   const visible = useMemo(() => {
     const text = query.toLocaleLowerCase().trim()
     const { column, direction } = sort
     const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" })
     return (entries ?? [])
-      .filter((p) => !p.paged || p.access !== "reviewer")
       .filter((p) => (filter === "all" || p.access === filter) && p.title.toLocaleLowerCase().includes(text))
       .sort((a, b) => {
         const result =
@@ -549,10 +568,13 @@ function Projects({
         <ScriptPreview
           entry={preview}
           managed
-          close={() => {
-            read(undefined)
-            refresh()
+          user={user}
+          readOnly={preview.access === "reviewer"}
+          unsent={unsent}
+          onAccess={(access) => {
+            if (!access || (access === "reviewer") !== (preview.access === "reviewer")) closePreview(true)
           }}
+          close={() => closePreview()}
           open={(project, sceneId, access) => enter({ project, access }, sceneId)}
         />
       )}

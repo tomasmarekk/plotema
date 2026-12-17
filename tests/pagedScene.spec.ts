@@ -435,3 +435,66 @@ test("preparing an edit is optional and only starts when writing", async ({ page
   expect(scene.blocks[0].text).toBe("The signal returns.")
   expect(scene.blocks[1].text).toBe("Where is the ferry?")
 })
+
+test("reviewers discuss a paged line with its editor without gaining write access", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  const { version } = await api(page, "projectAccess", { id: "salt" })
+  await api(page, "updateProjectAccess", {
+    id: "salt",
+    owner: users.admin.username,
+    version,
+    members: [{ username: users.reviewer.username, access: "reviewer" }],
+  })
+  const reader = await browser.newPage()
+  try {
+    await signIn(reader, "reviewer")
+    await button(reader, "Salt Line").click()
+    await expect(reader.locator(".read-chapter")).toContainText("Is anyone still out there?")
+    await expect(button(reader, "Edit scene")).toHaveCount(0)
+    await expect(reader.locator(".pg-edit-paragraph")).toHaveCount(0)
+    await button(reader, "Comments").click()
+    const panel = reader.locator(".review-panel")
+    await button(reader, "Comment on line 2").click()
+    const draft = reader.getByRole("dialog", { name: "Add comment" })
+    await expect(draft.locator(".note-excerpt")).toContainText("Daniel · Is anyone still out there?")
+    await expect(draft.locator(".note-actor")).toContainText("@sam")
+    await expect(button(draft, "Suggest an edit")).toHaveCount(0)
+    await draft.getByLabel("Comment", { exact: true }).fill("Does Daniel know who is listening?")
+    await button(draft, "Add comment").click()
+    await expect(panel.locator(".note-message")).toContainText("Does Daniel know")
+    await expect(button(panel, "Resolve")).toHaveCount(0)
+    await button(page, "Salt Line").click()
+    await button(page, "Comments").click()
+    const editing = page.locator(".review-panel")
+    await editing.locator(".note-card").filter({ hasText: "Does Daniel know" }).click()
+    await editing.getByRole("textbox", { name: "Reply", exact: true }).fill("No. The voice surprises him.")
+    await button(editing, "Reply").click()
+    await expect(editing.locator(".note-message")).toHaveCount(2)
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/paged-discussion.png", animations: "disabled" })
+    await button(editing, "Resolve").click()
+    await expect(button(editing, "Reopen")).toBeVisible()
+    await button(panel, "Refresh comments").click()
+    await expect(panel.locator(".note-event")).toContainText("@kit · Resolved")
+    await expect(button(panel, "Reopen")).toHaveCount(0)
+    await button(reader, "Read script").click()
+    await button(reader, "Take the ferry").click()
+    await expect(reader.locator(".pg-tools")).toContainText("On deck")
+    await button(reader, "Comments").click()
+    await expect(panel.locator(".note-card")).toHaveCount(0)
+    await button(panel, "Comment on scene").click()
+    await expect(draft.locator(".note-excerpt")).toContainText("On deck")
+    await draft.getByLabel("Comment", { exact: true }).fill("How much time has passed?")
+    await button(draft, "Add comment").click()
+    await expect(panel.locator(".note-message")).toContainText("How much time")
+    const reviews = await api(page, "reviewList", { id: "salt" })
+    expect(reviews.revision).toBe(1)
+    expect(reviews.threads.map((t: { anchor: { position: number } }) => t.anchor.position)).toEqual([1, 0])
+  } finally {
+    await reader.close()
+  }
+})

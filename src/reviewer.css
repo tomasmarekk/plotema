@@ -382,3 +382,24 @@ body:has(.reviewer-project[aria-expanded="true"]) .dropdown__popover [role="menu
     padding-inline: 4px;
   }
 }
+
+.reviewer.pg-review.modal__dialog {
+  padding: 0;
+  gap: 0;
+  background: var(--paper);
+  color: var(--foreground);
+  overflow: hidden;
+}
+.pg-review .reviewer-header strong {
+  min-width: 0;
+  font-size: 14px;
+}
+.pg-review .reviewer-options > section > strong {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+@media (min-width: 861px) {
+  .pg-review .reviewer-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(344px, 28vw, 440px);
+  }
+}

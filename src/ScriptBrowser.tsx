@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { invoke } from "@tauri-apps/api/core"
 import {
@@ -9,14 +9,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  MessagesSquare,
   PanelLeft,
   Pencil,
   Undo2,
 } from "lucide-react"
-import { call, desktop, prepareScriptEdit } from "./api"
+import { call, desktop, prepareScriptEdit, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
-import type { Access, Opened } from "./projectAccess"
+import type { Access, AccessCheck, Opened } from "./projectAccess"
 import SceneWriter from "./SceneWriter"
 import { SceneUpdates } from "./SceneUpdates"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
@@ -55,6 +56,10 @@ type Content = import("./draftJournal").SceneContent
 type Props = {
   entry: Summary
   managed?: boolean
+  user?: TeamUser
+  readOnly?: boolean
+  onAccess?: AccessCheck
+  unsent?: { current: string }
   updated?: (previous: number, saved: SavedParagraph) => void
   close: () => void
   open: (project: Project, sceneId: string, access: Access) => void
@@ -67,7 +72,19 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
-export default function ScriptBrowser({ entry, managed, open, close, updated }: Props) {
+const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
+
+export default function ScriptBrowser({
+  entry,
+  managed,
+  user,
+  readOnly,
+  onAccess,
+  unsent,
+  open,
+  close,
+  updated,
+}: Props) {
   const t = useT()
   const id = entry.id
   const revision = useRef<number | undefined>(undefined)
@@ -81,6 +98,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
+  const [reviewing, review] = useState(false)
   const [syncedRevision, setSyncedRevision] = useState<number>()
   const [editing, rewrite] = useState<string>()
   const [exporting, transfer] = useState(false)
@@ -258,6 +276,30 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
       }
     }
   }
+  if (reviewing && current && row && page) {
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        <PagedReview
+          key={current.scene.id}
+          entry={{ ...entry, title: page.title }}
+          position={row.position}
+          initial={current}
+          user={user}
+          readOnly={!!readOnly}
+          onAccess={onAccess}
+          unsent={unsent}
+          close={(changed) => {
+            if (unsent) unsent.current = ""
+            review(false)
+            if (changed) {
+              revision.current = undefined
+              visit({ ...start, locate: current.scene.id, focus })
+            }
+          }}
+        />
+      </Suspense>
+    )
+  }
   const stale = (issue as { code?: string } | undefined)?.code === "conflict"
   const status = place.status ?? "all"
   const range =
@@ -298,6 +340,19 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
               </Icon>
             )}
             {!issue && entry.paged && (
+              <Button
+                size="sm"
+                variant={readOnly ? "primary" : "ghost"}
+                aria-label={t("notePanel")}
+                isDisabled={busy || !current || !!row?.omitted || listOnly}
+                onPress={() => review(true)}
+                className="pg-discuss"
+              >
+                <MessagesSquare size={15} />
+                <span>{t("notePanel")}</span>
+              </Button>
+            )}
+            {!issue && entry.paged && !readOnly && (
               <Button
                 size="sm"
                 aria-label={t("pgWrite")}
@@ -523,7 +578,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
                         numbered={false}
                         visits={false}
                         focus={focus}
-                        edit={busy ? undefined : rewrite}
+                        edit={busy || readOnly ? undefined : rewrite}
                       />
                       {!row.omitted && !current.scene.blocks.length && <small>{t("emptyScene")}</small>}
                       {!row.omitted && !!current.scene.choices.length && (

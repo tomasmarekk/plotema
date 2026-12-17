@@ -27,6 +27,7 @@ export function SceneLookup({
   start,
   selected,
   exclude,
+  occupied,
   pick,
   fail,
   label,
@@ -36,6 +37,7 @@ export function SceneLookup({
   start: string
   selected?: string
   exclude?: string
+  occupied?: ReadonlyMap<string, string>
   label?: string
   pick: (row: SceneRow) => void
   fail: (error: unknown) => void
@@ -98,7 +100,7 @@ export function SceneLookup({
           aria-label={label ?? t("pgTo")}
           onAction={(key) => {
             const next = page.rows.find((r) => r.id === key)
-            if (next && next.id !== exclude) pick(next)
+            if (next && next.id !== exclude && !occupied?.has(next.id)) pick(next)
           }}
         >
           {page.rows.map((item) => (
@@ -106,11 +108,14 @@ export function SceneLookup({
               key={item.id}
               id={item.id}
               textValue={item.title}
-              isDisabled={item.id === exclude}
+              isDisabled={item.id === exclude || occupied?.has(item.id)}
               aria-current={item.id === selected || undefined}
             >
               <small>{item.position + 1}</small>
-              <span className="ellipsis">{item.title}</span>
+              <span className="ellipsis">
+                {item.title}
+                {occupied?.has(item.id) && " · " + occupied.get(item.id)}
+              </span>
               {item.number && <small>{item.number}</small>}
               {item.id === selected && <Check size={14} aria-hidden />}
             </ListBox.Item>

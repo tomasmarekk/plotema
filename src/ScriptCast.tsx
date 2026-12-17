@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Download,
   Images,
+  Link2,
   ListTree,
   Mic,
   PanelLeft,
@@ -38,7 +39,7 @@ import { palette, type Character, type CharacterProfile, type Asset, type Projec
 import type { UnsentEdits } from "./sceneDraft"
 import type { SceneRow } from "./SceneLookup"
 import ScriptArcs from "./ScriptArcs"
-import type { ArcBackup } from "./ArcEditor"
+import ScriptRelationships from "./ScriptRelationships"
 import { Icon, Popup } from "./ui"
 import "./script-cast.css"
 
@@ -60,6 +61,7 @@ type Props = {
 const tabs = [
   ["castProfile", UserRound],
   ["castBiography", BookOpen],
+  ["castRelationships", Link2],
   ["caTitle", ChartSpline],
   ["castVoice", Mic],
   ["assets", Images],
@@ -121,12 +123,14 @@ function AppearancesList({
   id,
   revision,
   characterId,
+  peerId,
   visit,
   fail,
 }: {
   id: string
   revision: number
   characterId: string
+  peerId?: string
   visit: (row: Destination) => void
   fail: (e: unknown) => void
 }) {
@@ -143,6 +147,7 @@ function AppearancesList({
           id,
           revision,
           characterId,
+          peerId,
           offset,
           background: attempt < 20,
         })
@@ -159,7 +164,7 @@ function AppearancesList({
       live = false
       window.clearTimeout(timer)
     }
-  }, [id, revision, characterId, offset, fail])
+  }, [id, revision, characterId, peerId, offset, fail])
   if (!data) return <Spinner size="sm" aria-label={t("loading")} />
   if (!data.total) return <p className="sk-empty">{t("pgNoAppearances")}</p>
   return (
@@ -168,7 +173,7 @@ function AppearancesList({
         {t("scenes")} {data.total} · {t("lines")} {data.lines} · {t("listener")} {data.listening}
       </div>
       <ListBox
-        aria-label={t("castAppearances")}
+        aria-label={t(peerId ? "relMapShared" : "castAppearances")}
         className="sk-credits"
         onAction={(id) => {
           const row = data.rows.find((r) => r.scene.id === id)
@@ -312,7 +317,7 @@ export default function ScriptCast({
   const [intent, ask] = useState<Intent>()
   const [listOnly, list] = useState(false)
   const [stored, mark] = useState(false)
-  const [arcBackup] = useState<ArcBackup>({})
+  const [detailBackup] = useState<{ current?: object }>({})
   const [defaultNew, origin] = useState<Character>()
   const base = draft?.id ? book?.characters.find((c) => c.id === draft.id) : defaultNew
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(base)
@@ -378,9 +383,9 @@ export default function ScriptCast({
 
   useLayoutEffect(() => {
     function guard(e: Event) {
-      if (!dirty && !busy && !arcBackup.current) return
+      if (!dirty && !busy && !detailBackup.current) return
       e.preventDefault()
-      if (!busy && !arcBackup.current && e.type === "plotema:before-close") ask({ kind: "close" })
+      if (!busy && !detailBackup.current && e.type === "plotema:before-close") ask({ kind: "close" })
     }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
@@ -388,7 +393,7 @@ export default function ScriptCast({
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, busy, arcBackup])
+  }, [dirty, busy, detailBackup])
 
   // Do not include unrelated biographies, file contents or the source script
   // in a draft kept by a writer whose access has just been withdrawn.
@@ -407,15 +412,15 @@ export default function ScriptCast({
   }
   useLayoutEffect(() => {
     const profileChanged = dirty || !!(assigning && draft?.name)
-    if (!unsentEdits || (!profileChanged && tab !== "caTitle")) return
+    if (!unsentEdits || (!profileChanged && tab !== "caTitle" && tab !== "castRelationships")) return
     const scene = unsentEdits.current
     unsentEdits.current = () => {
-      if (!profileChanged && !arcBackup.current) return scene?.() ?? ""
+      if (!profileChanged && !detailBackup.current) return scene?.() ?? ""
       return JSON.stringify(
         {
           ...(scene ? { scene: JSON.parse(scene()) } : {}),
           character: profileChanged ? changes() : undefined,
-          arc: arcBackup.current,
+          [tab === "castRelationships" ? "relationship" : "arc"]: detailBackup.current,
         },
         null,
         2,
@@ -474,6 +479,20 @@ export default function ScriptCast({
   }
   function extra(i: number, key: "name" | "value", value: string) {
     update({ fields: extras.map((entry, j) => (i === j ? { ...entry, [key]: value } : entry)) })
+  }
+  const details = {
+    backup: detailBackup,
+    stale,
+    busy,
+    wait,
+    fail,
+    visit: (scene: SceneRow) => request({ kind: "visit", target: { scene } }),
+    saved: ({ revision, updatedAt }: Pick<Receipt, "revision" | "updatedAt">) => {
+      if (!book || !base) return
+      receive({ ...book, revision, updatedAt })
+      mark(true)
+      saved({ id, revision, updatedAt, character: base })
+    },
   }
   const title = t(assigning ? "newCharacter" : "characters")
 
@@ -564,7 +583,11 @@ export default function ScriptCast({
                     <Tabs.List aria-label={t("character")}>
                       {tabs
                         .filter(([key]) => key !== "castAppearances" || !!draft.id)
-                        .filter(([key]) => key !== "caTitle" || (!!current && !!draft.id && !assigning))
+                        .filter(
+                          ([key]) =>
+                            !["caTitle", "castRelationships"].includes(key) ||
+                            (!!current && !!draft.id && !assigning),
+                        )
                         .map(([key, Symbol]) => (
                           <Tabs.Tab key={key} id={key}>
                             <Symbol size={14} aria-hidden />
@@ -693,23 +716,32 @@ export default function ScriptCast({
                       />
                     </>
                   )}
+                  {tab === "castRelationships" && current && base && (!issue || stale) && (
+                    <ScriptRelationships
+                      book={book}
+                      character={base}
+                      current={current}
+                      {...details}
+                      shared={(peerId) => (
+                        <AppearancesList
+                          key={peerId}
+                          id={id}
+                          revision={book.revision}
+                          characterId={base.id}
+                          peerId={peerId}
+                          visit={(target) => request({ kind: "visit", target })}
+                          fail={fail}
+                        />
+                      )}
+                    />
+                  )}
                   {tab === "caTitle" && current && base && (!issue || stale) && (
                     <ScriptArcs
                       id={id}
                       revision={book.revision}
                       character={base}
                       current={current}
-                      backup={arcBackup}
-                      stale={stale}
-                      busy={busy}
-                      wait={wait}
-                      fail={fail}
-                      visit={(scene) => request({ kind: "visit", target: { scene } })}
-                      saved={({ revision, updatedAt }) => {
-                        receive({ ...book, revision, updatedAt })
-                        mark(true)
-                        saved({ id, revision, updatedAt, character: base })
-                      }}
+                      {...details}
                     />
                   )}
                   {tab === "castAppearances" && !issue && (

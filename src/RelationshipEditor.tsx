@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   Button,
   ComboBox,
@@ -11,8 +11,21 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@heroui/react"
-import { ArrowLeftRight, ArrowRight, Check, ChevronDown, GitBranch, Link2, Trash2, X } from "lucide-react"
-import { useT } from "./i18n"
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Download,
+  GitBranch,
+  Link2,
+  Trash2,
+  Unlink,
+  X,
+} from "lucide-react"
+import { failure, useT } from "./i18n"
+import { download } from "./api"
+import { SceneLookup, type SceneRow } from "./SceneLookup"
 import { Portrait } from "./CastPortrait"
 import {
   sceneLabel,
@@ -34,7 +47,14 @@ type Props = {
   project: Project
   edit: RelationshipEdit
   close: () => void
-  save: (next: Project, link?: Relationship, turn?: RelationshipTurn) => void
+  save: (next: Project, link?: Relationship, turn?: RelationshipTurn) => void | Promise<void>
+  paged?: {
+    current: SceneRow
+    locations: Map<string, SceneRow>
+    backup: { current?: object }
+    stale: boolean
+    busy: boolean
+  }
 }
 type Option = { id: string; name: string; detail?: string; color?: string; occupied?: boolean }
 const tones = Object.keys(toneKeys) as RelationshipTone[]
@@ -207,21 +227,48 @@ export function RelationshipEditor(props: Props) {
   return <Editor key={JSON.stringify(props.edit)} {...props} />
 }
 
-function Editor({ project, edit, save, close }: Props) {
+function Editor({ project, edit, save, close, paged }: Props) {
   const t = useT()
   const [original] = useState(() => initialData(project, edit))
   const { link, linkId, row } = original
   const [draft, setDraft] = useState(original.draft)
   const [confirm, ask] = useState<"delete" | "discard">()
+  const [picking, choose] = useState(false)
+  const [picked, pick] = useState<SceneRow>()
+  const [error, fail] = useState<unknown>()
+  const sending = useRef(false)
   const patch = (change: Partial<typeof draft>) => setDraft((prev) => ({ ...prev, ...change }))
   const turn = edit.kind === "turn"
   const title = t(turn ? (edit.id ? "relEditTurn" : "relAddTurn") : edit.id ? "relEdit" : "relNew")
   const remove = t(turn ? "relDeleteTurn" : "relDelete")
   const { from, to, label, description, tone, sceneId } = draft
+  const changed = JSON.stringify(draft) !== JSON.stringify(original.draft)
+  useLayoutEffect(() => {
+    if (!paged || !changed) return
+    // Keep only the writer's own changes if project access is revoked.
+    const fields = Object.fromEntries(
+      Object.entries(draft)
+        .filter(([key, value]) => Reflect.get(original.draft, key) !== value)
+        .map(([key, value]) => [key, value ?? null]),
+    )
+    paged.backup.current = { id: project.id, revision: project.revision, edit, fields }
+    function requestClose(event: Event) {
+      event.preventDefault()
+      if (!sending.current && !paged?.busy) {
+        choose(false)
+        ask("discard")
+      }
+    }
+    window.addEventListener("plotema:before-close", requestClose)
+    return () => {
+      window.removeEventListener("plotema:before-close", requestClose)
+      paged.backup.current = undefined
+    }
+  }, [changed, paged, project.id, project.revision, edit, original, draft])
   const cast = useMemo(() => new Map(project.characters.map((c) => [c.id, c])), [project.characters])
   const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
   const peers = useMemo(() => {
-    if (link) return
+    if (link || paged) return
     const people = project.characters.map((c) => ({
       id: c.id,
       name: c.name,
@@ -229,24 +276,30 @@ function Editor({ project, edit, save, close }: Props) {
       detail: c.profile?.role,
     }))
     return { from: people.filter((c) => c.id !== to), to: people.filter((c) => c.id !== from) }
-  }, [project.characters, link, from, to])
+  }, [project.characters, link, from, to, paged])
+  const used = useMemo(
+    () =>
+      new Map(
+        link?.turns
+          ?.filter((item) => item.sceneId && item.id !== edit.id)
+          .map((item) => [item.sceneId!, item.label]),
+      ),
+    [link, edit.id],
+  )
   const scenes = useMemo(() => {
-    if (!turn) return []
-    const used = new Map(
-      link?.turns
-        ?.filter((item) => item.sceneId && item.id !== edit.id)
-        .map((item) => [item.sceneId, item.label]),
-    )
+    if (!turn || paged) return []
     return project.scenes.map((s, i) => ({
       id: s.id,
       name: sceneLabel(s, i) + " · " + s.title,
       occupied: used.has(s.id),
       detail: used.get(s.id) ?? s.heading,
     }))
-  }, [turn, edit.id, link, project.scenes])
+  }, [turn, used, project.scenes, paged])
   const placed = useMemo(() => scenes.find((s) => s.id === sceneId), [scenes, sceneId])
+  const spot = picked?.id === sceneId ? picked : paged?.locations.get(sceneId)
   const relationships = project.relationships ?? []
   const stale =
+    !!paged?.stale ||
     project.id !== original.projectId ||
     (!!linkId && (!link || relationships.find((r) => r.id === linkId) !== link)) ||
     (!!edit.id && !row)
@@ -254,22 +307,35 @@ function Editor({ project, edit, save, close }: Props) {
   const invalid = !label.trim() || length > 240 || /\p{Cc}/u.test(label)
   const validPair = from !== to && cast.has(from) && cast.has(to)
   const issue =
-    stale || (sceneId && !placed)
+    stale || (sceneId && !placed && !spot)
       ? "staleEdit"
       : !validPair
         ? "castRelationHint"
-        : placed?.occupied
+        : used.has(sceneId)
           ? "relOccupied"
           : invalid && label
             ? "relLabelLimit"
             : undefined
   function leave() {
-    if (confirm) return
-    if (JSON.stringify(draft) !== JSON.stringify(original.draft)) ask("discard")
+    if (confirm || sending.current || paged?.busy) return
+    if (changed) ask("discard")
     else close()
   }
+  async function persist(next: Project, link?: Relationship, item?: RelationshipTurn) {
+    if (sending.current || stale || paged?.busy) return
+    sending.current = true
+    fail(undefined)
+    try {
+      await save(next, link, item)
+    } catch (e) {
+      ask(undefined)
+      fail(e)
+    } finally {
+      sending.current = false
+    }
+  }
   function commit(next: Relationship, item?: RelationshipTurn) {
-    save(
+    return persist(
       {
         ...project,
         relationships: link ? relationships.map((r) => (r === link ? next : r)) : [...relationships, next],
@@ -292,8 +358,8 @@ function Editor({ project, edit, save, close }: Props) {
   }
   function erase() {
     if (stale || !link || !row) return
-    if (turn) commit({ ...link, turns: link.turns?.filter((item) => item !== row) })
-    else save({ ...project, relationships: relationships.filter((r) => r !== link) })
+    if (turn) return commit({ ...link, turns: link.turns?.filter((item) => item !== row) })
+    return persist({ ...project, relationships: relationships.filter((r) => r !== link) })
   }
   function person(side: "from" | "to") {
     const label = t(side === "from" ? "relFrom" : "relTo")
@@ -322,27 +388,47 @@ function Editor({ project, edit, save, close }: Props) {
       )
     )
   }
+  if (picking && paged)
+    return (
+      <Popup title={t("relPlacement")} close={() => choose(false)}>
+        <SceneLookup
+          id={project.id}
+          revision={project.revision}
+          start={sceneId || paged.current.id}
+          selected={sceneId}
+          occupied={used}
+          label={t("relChooseScene")}
+          fail={fail}
+          pick={(scene) => {
+            pick(scene)
+            patch({ sceneId: scene.id })
+            choose(false)
+          }}
+        />
+        {!!error && <p role="alert">{failure(t, error)}</p>}
+      </Popup>
+    )
   return (
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={!!confirm}
+      isKeyboardDismissDisabled={!!confirm || paged?.busy}
       onOpenChange={(v) => {
         if (!v) leave()
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside">
         <Modal.Dialog className="re-editor" aria-label={title}>
-          <div className="re-head">
+          <div className="re-head" inert={paged?.busy}>
             {turn ? <GitBranch size={16} /> : <Link2 size={16} />}
             <Modal.Heading>{title}</Modal.Heading>
             <Icon label={t("close")} run={leave}>
               <X />
             </Icon>
           </div>
-          <div className="re-scroll">
+          <div className="re-scroll" inert={paged?.busy}>
             <section className="re-context">
-              <div className="re-pair" data-fixed={!!link}>
+              <div className="re-pair" data-fixed={!!link || !!paged}>
                 {person("from")}
                 {turn ? (
                   <ArrowRight size={17} aria-hidden />
@@ -372,13 +458,41 @@ function Editor({ project, edit, save, close }: Props) {
             <div className="re-fields">
               {turn && (
                 <section className="re-scene">
-                  <Lookup
-                    scene
-                    label={t("scene")}
-                    selected={sceneId}
-                    items={scenes}
-                    change={(sceneId) => patch({ sceneId })}
-                  />
+                  {paged ? (
+                    <>
+                      <div className="re-title">{t("scene")}</div>
+                      <div className="row sk-placement">
+                        <Button
+                          variant="secondary"
+                          isDisabled={stale}
+                          onPress={() => {
+                            fail(undefined)
+                            choose(true)
+                          }}
+                        >
+                          <Link2 size={15} />
+                          <span className="ellipsis">
+                            {spot
+                              ? (spot.number || spot.position + 1) + " · " + spot.title
+                              : t("relUnplaced")}
+                          </span>
+                        </Button>
+                        {sceneId && (
+                          <Icon label={t("clear") + " · " + t("scene")} run={() => patch({ sceneId: "" })}>
+                            <Unlink />
+                          </Icon>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <Lookup
+                      scene
+                      label={t("scene")}
+                      selected={sceneId}
+                      items={scenes}
+                      change={(sceneId) => patch({ sceneId })}
+                    />
+                  )}
                   <small>{t("relOnePerScene")}</small>
                 </section>
               )}
@@ -408,27 +522,41 @@ function Editor({ project, edit, save, close }: Props) {
                 <TextArea rows={3} dir="auto" />
               </TextField>
               {issue && <p role="alert">{t(issue)}</p>}
+              {!!error && !stale && <p role="alert">{failure(t, error)}</p>}
             </div>
           </div>
-          <div className="re-foot">
-            {row && (
+          <div className="re-foot" inert={paged?.busy}>
+            {paged && stale && changed ? (
               <Button
                 size="sm"
-                aria-label={remove}
-                variant="ghost"
-                className="re-delete"
-                onPress={() => ask("delete")}
-                isDisabled={stale}
+                variant="secondary"
+                onPress={() =>
+                  void download(title, "txt", JSON.stringify(paged.backup.current, null, 2)).catch(fail)
+                }
               >
-                <Trash2 />
-                <span>{t("delete")}</span>
+                <Download size={14} />
+                {t("export")}
               </Button>
+            ) : (
+              row && (
+                <Button
+                  size="sm"
+                  aria-label={remove}
+                  variant="ghost"
+                  className="re-delete"
+                  onPress={() => ask("delete")}
+                  isDisabled={stale}
+                >
+                  <Trash2 />
+                  <span>{t("delete")}</span>
+                </Button>
+              )
             )}
             <Button size="sm" variant="tertiary" onPress={leave}>
               {t("cancel")}
             </Button>
-            <Button size="sm" onPress={submit} isDisabled={!!issue || invalid}>
-              {t("save")}
+            <Button size="sm" onPress={submit} isDisabled={!!issue || invalid || paged?.busy}>
+              {t(paged?.busy ? "saving" : "save")}
             </Button>
           </div>
           {confirm === "delete" && row && (

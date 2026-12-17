@@ -1,0 +1,218 @@
+.sr-relationships {
+  container: relationships / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+  font-variant-numeric: tabular-nums;
+}
+.sr-relationships :is(.combo-box, .combo-box__input-group, .search-field, .search-field__group, input) {
+  min-width: 0;
+}
+.sr-relationships .search-field__input {
+  width: 0;
+  flex: 1;
+}
+.sr-pick,
+.sr-add,
+.sr-controls,
+.sr-caption,
+.sr-tone,
+.sr-direction,
+.sr-person {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.sr-pick {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.sr-pick .re-lookup {
+  flex: 1 1 180px;
+}
+.sr-pick > .button {
+  margin-bottom: 3px;
+}
+.sr-relationships .button:not(.tool) {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  max-width: 100%;
+}
+.sr-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  border-block: var(--hair);
+  padding: 16px 0;
+}
+.sr-person {
+  flex-direction: column;
+  font-weight: 550;
+  line-height: 1.25;
+}
+.sr-person .cast-portrait {
+  width: 38px;
+  height: 38px;
+}
+.sr-person bdi {
+  max-width: 100%;
+}
+.sr-state {
+  text-align: center;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.sr-state strong {
+  font-size: 15px;
+}
+.sr-state small,
+.sr-tone {
+  color: var(--secondary-text);
+}
+.sr-state .sr-tone {
+  justify-content: center;
+}
+.sr-pair[data-linked="true"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 17px minmax(0, 1fr);
+}
+.sr-direction {
+  gap: 0;
+}
+.sr-tone {
+  font-size: 12px;
+  gap: 5px;
+}
+.sr-controls,
+.sr-add {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sr-controls > span {
+  font-weight: 560;
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.sr-controls .toggle-button {
+  min-height: 30px;
+  height: auto;
+  white-space: normal;
+}
+.sr-timeline {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sr-add {
+  padding: 14px 0 8px;
+  border-top: var(--hair);
+  margin-top: 8px;
+}
+.sr-timeline .search-field {
+  margin-block: 6px;
+}
+.sr-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  padding: 9px 3px 12px 23px;
+  position: relative;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.sr-event::before,
+.sr-event::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+}
+.sr-event::before {
+  top: 0;
+  bottom: 0;
+  border-left: var(--edge);
+}
+.sr-event:first-child::before,
+.sr-add + .sr-event::before {
+  top: 17px;
+}
+.sr-event:last-child::before,
+.sr-event:first-child::before {
+  bottom: calc(100% - 17px);
+}
+.sr-event::after {
+  width: 8px;
+  height: 8px;
+  background: var(--secondary-text);
+  border-radius: 50%;
+  left: 2.5px;
+  top: 14px;
+}
+.sr-event[data-active="true"]::after {
+  background: var(--foreground);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.sr-caption {
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-top: 3px;
+}
+.sr-caption strong {
+  font-size: 14px;
+}
+.sr-event p {
+  margin-top: 4px;
+  color: var(--secondary-text);
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.sr-event .button.sr-scene {
+  padding: 3px 6px;
+  min-height: 24px;
+  margin: -3px 0 -2px -6px;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.sr-scene svg {
+  flex: none;
+}
+@container relationships (width >= 390px) {
+  .sr-pair[data-linked="true"] {
+    grid-template-columns: minmax(0, 1fr) 10% minmax(0, 1.5fr) 10% minmax(0, 1fr);
+    gap: 6px;
+  }
+  .sr-pair[data-linked="true"]::before,
+  .sr-direction::before {
+    content: "";
+    flex: 1;
+    border-top: var(--edge);
+  }
+  .sr-pair[data-linked="true"]::before {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
+@container relationships (width < 390px) {
+  .sr-pair {
+    gap: 5px;
+  }
+  .sr-person .cast-portrait {
+    width: 31px;
+    height: 31px;
+  }
+  .sr-state strong {
+    font-size: 13px;
+  }
+  .sr-pick,
+  .sr-add,
+  .sr-controls {
+    gap: 6px;
+  }
+  .sr-controls > span {
+    width: 100%;
+  }
+}

@@ -128,9 +128,23 @@ impl Script {
         let matches = |value: &Value| {
             serde_json::from_value::<Page>(value["scene"].clone()).is_ok_and(|p| p == self.scene)
         };
-        let saved = matches(&latest)
-            || (head > draft.revision + 1
-                && read(Some(draft.revision + 1)).as_ref().is_some_and(matches));
+        let mut saved = matches(&latest);
+        if !saved {
+            // Other scenes may have been committed before a reconciled save.
+            // Stop at the first change to this scene. A later coincidental
+            // match is not proof that this draft was ever saved. Keep older
+            // or unverifiable drafts available for comparison and export.
+            const RECEIPT_WINDOW: usize = 64;
+            for revision in (draft.revision + 1..head).take(RECEIPT_WINDOW) {
+                let Some(candidate) = read(Some(revision)) else {
+                    break;
+                };
+                if candidate["scene"] != base["scene"] {
+                    saved = matches(&candidate);
+                    break;
+                }
+            }
+        }
         json!({"script":self,"base":base,"latest":latest,"saved":saved})
     }
 }
@@ -724,6 +738,42 @@ mod tests {
         assert!(view["base"].is_null());
         assert_eq!(view["script"]["scene"]["blocks"][0]["text"], "A new draft.");
         assert_eq!(db.call("list", json!({})).unwrap()[0]["revision"], 3);
+    }
+
+    #[test]
+    fn recovery_follows_independent_saves_only_until_the_first_change_to_the_draft_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, packet, _, _) = paged(dir.path());
+        let draft = || serde_json::from_value::<Draft>(packet.clone()).unwrap();
+        for revision in 1..=3 {
+            db.call(
+                "saveScriptScene",
+                json!({"id":"p","sceneId":"end","revision":revision,
+                "position":1,"title":"Dock","heading":"","synopsis":"",
+                "notes":format!("Note {revision}"),"blocks":[],"removed":[]}),
+            )
+            .unwrap();
+        }
+        assert_eq!(draft().inspect(&mut db).unwrap()["saved"], false);
+        for (base, text) in [
+            (1, "A new draft."),
+            (5, "Not my draft."),
+            (6, "Later edit."),
+        ] {
+            db.call(
+                "saveParagraph",
+                json!({"id":"p","sceneId":"s","revision":base,
+                "reconcile":true,"position":0,"lineId":"b","text":text}),
+            )
+            .unwrap();
+        }
+        let view = draft().inspect(&mut db).unwrap();
+        assert_eq!(view["saved"], true);
+        assert_eq!(view["latest"]["revision"], 7);
+        let mut other = packet;
+        other["change"]["script"]["scene"]["blocks"][0]["text"] = json!("Not my draft.");
+        let other: Draft = serde_json::from_value(other).unwrap();
+        assert_eq!(other.inspect(&mut db).unwrap()["saved"], false);
     }
 
     #[test]

@@ -1733,6 +1733,8 @@ After an unexpected exit, the desktop app offers **Recover drafts** on the next 
 
 For a paged script, select a scene to compare the draft against the original wording. **Resume writing** opens the scene at the last active paragraph. If the project has a newer revision, **Review changes** opens the comparison first. Save the scene to create a revision. When the original scene or revision is unavailable, use **JSON** to keep the editable fields and paragraph order. This file omits production metadata and translations and cannot be imported as a project.
 
+If the app closed while saving a paged scene, it checks the latest version and looks for the first change to that scene within 64 revisions of your draft. This helps detect a completed save even if other authors saved first. If the result is uncertain, compare the draft before saving it again.
+
 For a regular project, choose what to keep.
 
 - Choose **Save as new revision** to keep the edits in the original project's history. If the project has changed, choose **Review changes** to compare and merge the two versions.

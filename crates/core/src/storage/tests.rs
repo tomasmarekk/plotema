@@ -677,6 +677,38 @@ fn preparing_once_checks_the_snapshot_without_rereading_unrelated_scenes_on_save
 }
 
 #[test]
+fn a_stale_paragraph_checks_the_paged_manifest_without_scanning_other_scenes() {
+    use super::scenes::GROUP_READS;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = paged_writer(&dir.path().join("draft.sqlite3"));
+    write_first(&mut store).unwrap();
+    GROUP_READS.set(0);
+    let receipt = store
+        .call(
+            "saveParagraph",
+            json!({"id":"coast","revision":1,"reconcile":true,
+        "position":128,"sceneId":"s128","lineId":"b128","text":"The ferry returns."}),
+        )
+        .unwrap();
+    assert_eq!(receipt["revision"], 3);
+    assert!(GROUP_READS.get() < 8);
+
+    let mut regular = Store::open(":memory:").unwrap();
+    let first = start(&mut regular);
+    let mut scene = first["scenes"][2].clone();
+    scene["title"] = json!("Terminal");
+    apply(&mut regular, 1, vec![scene]).unwrap();
+    assert!(matches!(
+        regular.call(
+            "saveParagraph",
+            json!({"id":"p","revision":1,"reconcile":true,
+        "position":0,"sceneId":"s0","lineId":"b0","text":"The train returns."})
+        ),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
 fn preparation_cannot_hide_damage_to_other_scenes_or_directory_pages() {
     let dir = tempfile::tempdir().unwrap();
     const DAMAGE: [&str; 2] = [

@@ -310,6 +310,12 @@ fn a_damaged_historical_page_blocks_backup_and_reuse_but_not_the_current_read() 
     // Only the original root still names the first page.
     db.execute("UPDATE script_manifest_parts SET contents=zeroblob(length(contents)) WHERE digest=(SELECT substr(document,49,32) FROM revisions WHERE revision=1)",[]).unwrap();
     assert_eq!(export(&store)[2]["blocks"][0]["text"], "A bell rings.");
+    let mut stale = draft();
+    stale["reconcile"] = json!(true);
+    assert!(matches!(
+        store.call("saveScriptScene", stale),
+        Err(Error::Corrupt)
+    ));
     let out = dir.path().join("invalid");
     assert!(backup::create(&path, &out).is_err());
     assert!(!out.exists());
@@ -484,6 +490,107 @@ fn draft() -> Value {
         "title":"Outgoing tide","heading":"EXT. OLD PIER - DAY","synopsis":"An unexpected visitor.","notes":"Wind.",
         "blocks":[{"id":"one","kind":"dialogue","speaker":"ren","text":"Wait here."}],
         "removed":[]})
+}
+
+#[test]
+fn independent_script_and_paragraph_edits_advance_from_their_stored_base() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&long_script(225))).unwrap();
+    let mut remote = json!({"id":"harbor","revision":1,"position":224,"sceneId":"extra-224",
+        "lineId":"action-224","text":"The ferry leaves.","reconcile":true});
+    let first = store.call("saveParagraph", remote.clone()).unwrap();
+    assert_eq!(first["revision"], 2);
+    assert!(first.get("reconciledFrom").is_none());
+    assert!(matches!(
+        store.call("saveScriptScene", draft()),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        store.call("saveParagraph", edit()),
+        Err(Error::Conflict)
+    ));
+
+    // A cold connection has no cached base and must use the immutable revision.
+    let mut writer = Store::open(&path).unwrap();
+    let mut scene = draft();
+    scene["reconcile"] = json!(true);
+    let second = writer.call("saveScriptScene", scene.clone()).unwrap();
+    assert_eq!(second["revision"], 3);
+    assert_eq!(second["reconciledFrom"], 1);
+    assert_eq!(second["speakers"]["ren"], "Ren");
+    assert_eq!(
+        second["scene"]["blocks"][0]["meta"],
+        story()[1]["blocks"][0]["meta"]
+    );
+    let third = store
+        .call(
+            "saveParagraph",
+            json!({"id":"harbor","revision":1,
+        "position":112,"sceneId":"extra-112","lineId":"action-112",
+        "text":"Lights appear.","reconcile":true}),
+        )
+        .unwrap();
+    assert_eq!(third["revision"], 4);
+    assert_eq!(third["reconciledFrom"], 1);
+    // An unchanged proposal returns the current head without a synthetic revision.
+    remote["revision"] = json!(2);
+    let same = store.call("saveParagraph", remote).unwrap();
+    assert_eq!(same["revision"], 4);
+    assert_eq!(same["reconciledFrom"], 2);
+    // A change to the scene heading alone also blocks a stale paragraph edit.
+    let mut paragraph = edit();
+    paragraph["reconcile"] = json!(true);
+    assert!(matches!(
+        store.call("saveParagraph", paragraph),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        writer.call("saveScriptScene", scene),
+        Err(Error::Conflict)
+    ));
+    let rows = export(&store);
+    assert_eq!(rows[1], second["scene"]);
+    assert_eq!(rows[113], third["scene"]);
+    assert_eq!(rows[225], first["scene"]);
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 4);
+}
+
+#[test]
+fn reconciliation_still_checks_provenance_position_and_cross_scene_ids() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let insert = json!({"id":"new-line","insert":true,"kind":"action","speaker":"","text":"Rain."});
+    let mut other = draft();
+    other["position"] = json!(1);
+    other["sceneId"] = json!("inn");
+    other["blocks"] = json!([story()[2]["blocks"][0], insert]);
+    store.call("saveScriptScene", other).unwrap();
+    let mut mine = draft();
+    mine["reconcile"] = json!(true);
+    for (field, value) in [
+        ("revision", json!(0)),
+        ("revision", json!(3)),
+        ("position", json!(1)),
+        ("sceneId", json!("inn")),
+        ("blocks", json!([mine["blocks"][0], insert])),
+    ] {
+        let mut invalid = mine.clone();
+        invalid[field] = value;
+        assert!(store.call("saveScriptScene", invalid).is_err(), "{field}");
+    }
+    let db = Connection::open(&path).unwrap();
+    db.execute("DELETE FROM revision_provenance WHERE revision=2", [])
+        .unwrap();
+    assert!(matches!(
+        store.call("saveScriptScene", mine),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
+    assert_eq!(export(&store)[1], story()[1]);
 }
 
 #[test]

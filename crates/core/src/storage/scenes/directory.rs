@@ -7,6 +7,7 @@ mod screenplay_edit;
 mod text;
 use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};
 use crate::{
+    Caller,
     Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
     model::{
@@ -14,6 +15,7 @@ use crate::{
         valid_id,
     },
     parse,
+    storage::SceneSave,
 };
 pub(in crate::storage) use edit::Batch;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -473,7 +475,7 @@ impl Store {
     }
 
     pub(crate) fn script_scene(&self, payload: Value) -> Result<Value> {
-        self.at_scene(&parse(payload)?, result)
+        self.at_scene(parse(payload)?, result)
     }
 
     /// Read a single immutable scene for local draft recovery. The current
@@ -546,17 +548,43 @@ impl Store {
 
     fn at_scene<T>(
         &self,
-        req: &SceneRequest,
+        mut req: SceneRequest,
+        read: impl FnOnce(&Scene, &Project) -> T,
+    ) -> Result<T> {
+        self.select_scene(&mut req, false, read)
+    }
+
+    // A write can opt in to advancing its base under the immediate transaction.
+    // Reads (including the receipt) always stay pinned to the requested revision.
+    fn select_scene<T>(
+        &self,
+        req: &mut SceneRequest,
+        reconcile: bool,
         read: impl FnOnce(&Scene, &Project) -> T,
     ) -> Result<T> {
         valid_id(&req.id)?;
         valid_id(&req.scene_id)?;
         let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
-        if revision != req.revision {
+        let stale = revision != req.revision;
+        if stale && (!reconcile || !paged::is_paged(&blob)) {
             return Err(Conflict);
         }
         let db = &self.0;
         let directory = Directory::open(db, &req.id, revision, &blob)?;
+        if stale {
+            let Directory::Shared { manifest, .. } = &directory else {
+                return Err(Conflict);
+            };
+            super::reconcile::paged_scene(
+                self,
+                &req.id,
+                req.position,
+                req.revision,
+                revision,
+                manifest,
+            )?;
+            req.revision = revision;
+        }
         if req.position >= directory.count() {
             return Err(NotFound);
         }
@@ -574,8 +602,34 @@ impl Store {
                 if item.id != req.scene_id {
                     return Err(NotFound);
                 }
+                if manifest.paged && (item.group != req.position || item.member != 0) {
+                    return Err(Corrupt);
+                }
                 self.read_member(req, manifest, item.group, item.member, read)
             }
         }
+    }
+
+    fn save_selected_scene(
+        &self,
+        req: &mut SceneRequest,
+        base: i64,
+        scene: Scene,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let mut saved = self.save_scenes(
+            SceneSave {
+                id: req.id.clone(),
+                revision: req.revision,
+                scenes: vec![scene],
+                reconcile: false,
+            },
+            caller,
+        )?;
+        if base != req.revision {
+            saved["reconciledFrom"] = json!(base);
+        }
+        req.revision = saved["revision"].as_i64().ok_or(Corrupt)?;
+        Ok(saved)
     }
 }

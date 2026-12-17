@@ -3,12 +3,11 @@
 use super::{SceneRequest, result};
 use crate::{
     Caller,
-    Error::{Corrupt, Invalid},
+    Error::Invalid,
     Result, Store, emphasis,
     merge::approvals::invalidate_words,
     model::{Block, Kind, Scene, Status, valid_id},
     parse, screenplay,
-    storage::SceneSave,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -19,6 +18,8 @@ use std::collections::HashMap;
 struct Edit {
     id: String,
     revision: i64,
+    #[serde(default)]
+    reconcile: bool,
     position: usize,
     scene_id: String,
     title: String,
@@ -156,7 +157,7 @@ fn rewrite(mut scene: Scene, edits: Vec<Paragraph>, removed: Vec<String>) -> Res
 
 impl Store {
     pub(crate) fn script_cast(&self, payload: Value) -> Result<Value> {
-        self.at_scene(&parse(payload)?, |_, project| {
+        self.at_scene(parse(payload)?, |_, project| {
             Value::Array(project.characters.iter().map(|c| {
                 json!({"id":c.id, "name":c.name, "color":c.color,
                     "aliases":c.profile.as_ref().and_then(|p| p.aliases.as_deref()).unwrap_or_default()})
@@ -168,6 +169,7 @@ impl Store {
         let Edit {
             id,
             revision,
+            reconcile,
             position,
             scene_id,
             title,
@@ -184,7 +186,7 @@ impl Store {
             scene_id,
         };
         let mut scene = rewrite(
-            self.at_scene(&req, |scene, _| scene.clone())?,
+            self.select_scene(&mut req, reconcile, |scene, _| scene.clone())?,
             blocks,
             removed,
         )?;
@@ -192,17 +194,8 @@ impl Store {
         scene.heading = heading;
         scene.synopsis = synopsis;
         scene.notes = notes;
-        let mut saved = self.save_scenes(
-            SceneSave {
-                id: req.id.clone(),
-                revision,
-                scenes: vec![scene],
-                reconcile: false,
-            },
-            caller,
-        )?;
-        req.revision = saved["revision"].as_i64().ok_or(Corrupt)?;
-        let mut content = self.at_scene(&req, result)?;
+        let mut saved = self.save_selected_scene(&mut req, revision, scene, caller)?;
+        let mut content = self.at_scene(req, result)?;
         saved["scene"] = content["scene"].take();
         saved["speakers"] = content["speakers"].take();
         Ok(saved)

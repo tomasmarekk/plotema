@@ -103,18 +103,7 @@ pub(in crate::storage) fn incoming(
     head: &[u8],
     edits: &HashMap<String, Scene>,
 ) -> Result<Vec<Scene>> {
-    // Never write through a restore, an archive cycle or an incomplete history.
-    if base >= revision
-        || store.0.query_row(
-            "SELECT COUNT(*) FROM revision_provenance
-         WHERE project_id=?1 AND revision>?2 AND revision<=?3 AND operation='save'",
-            params![id, base, revision],
-            |row| row.get::<_, i64>(0),
-        )? != revision - base
-    {
-        return Err(Conflict);
-    }
-    let (_, original) = store.revision_bytes(id, Some(base), true)?;
+    let original = original_document(store, id, base, revision)?;
     let (prior, latest) = changed_pairs(store, id, base, revision, &original, head)?;
     if prior.len() != latest.len() {
         return Err(Conflict);
@@ -146,4 +135,46 @@ pub(in crate::storage) fn incoming(
         incoming.push(new);
     }
     Ok(incoming)
+}
+
+fn original_document(store: &Store, id: &str, base: i64, revision: i64) -> Result<Vec<u8>> {
+    // Never write through a restore, an archive cycle or an incomplete history.
+    if base < 1
+        || base >= revision
+        || store.0.query_row(
+            "SELECT COUNT(*) FROM revision_provenance
+         WHERE project_id=?1 AND revision>?2 AND revision<=?3 AND operation='save'",
+            params![id, base, revision],
+            |row| row.get::<_, i64>(0),
+        )? != revision - base
+    {
+        return Err(Conflict);
+    }
+    let (_, original) = store.revision_bytes(id, Some(base), true)?;
+    Ok(original)
+}
+
+// In a paged script each digest covers one complete scene, including its
+// production data. The current directory and scene ID are checked separately.
+// Never use a title, visible text or a client-provided hash as proof of equality.
+pub(super) fn paged_scene(
+    store: &Store,
+    id: &str,
+    position: usize,
+    base: i64,
+    revision: i64,
+    head: &Manifest,
+) -> Result<()> {
+    let original = original_document(store, id, base, revision)?;
+    let before = Manifest::open(&store.0, id, &original)?
+        .filter(|m| m.paged)
+        .ok_or(Conflict)?;
+    if !head.paged
+        || before.count != head.count
+        || position >= head.count
+        || before.keys().nth(position) != head.keys().nth(position)
+    {
+        return Err(Conflict);
+    }
+    check_metadata(metadata(id, base, &before)?, metadata(id, revision, head)?)
 }

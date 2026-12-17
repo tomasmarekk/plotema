@@ -3,12 +3,11 @@
 use super::SceneRequest;
 use crate::{
     Caller,
-    Error::{Corrupt, Invalid, NotFound},
+    Error::{Invalid, NotFound},
     Result, Store, emphasis,
     merge::approvals::invalidate_words,
     model::{Kind, valid_id},
     parse,
-    storage::SceneSave,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,6 +17,8 @@ use serde_json::{Value, json};
 struct Edit {
     id: String,
     revision: i64,
+    #[serde(default)]
+    reconcile: bool,
     scene_id: String,
     position: usize,
     line_id: String,
@@ -29,6 +30,7 @@ impl Store {
         let Edit {
             id,
             revision,
+            reconcile,
             position,
             scene_id,
             line_id,
@@ -41,7 +43,7 @@ impl Store {
             position,
             scene_id,
         };
-        let mut scene = self.at_scene(&request, |s, _| s.clone())?;
+        let mut scene = self.select_scene(&mut request, reconcile, |s, _| s.clone())?;
         if scene.omitted {
             return Err(Invalid("Cannot edit an omitted paragraph"));
         }
@@ -65,19 +67,8 @@ impl Store {
                 invalidate_words(next, scene.status);
             }
         }
-        let mut saved = self.save_scenes(
-            SceneSave {
-                id: request.id.clone(),
-                revision,
-                scenes: vec![scene],
-                reconcile: false,
-            },
-            caller,
-        )?;
-        // Return the committed scene with authoritative translation and voice
-        // states, still under this write transaction.
-        request.revision = saved["revision"].as_i64().ok_or(Corrupt)?;
-        saved["scene"] = self.at_scene(&request, |s, _| json!(s))?;
+        let mut saved = self.save_selected_scene(&mut request, revision, scene, caller)?;
+        saved["scene"] = self.at_scene(request, |s, _| json!(s))?;
         Ok(saved)
     }
 }

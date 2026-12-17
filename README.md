@@ -177,6 +177,15 @@ Open **Characters** to edit the cast. The profile opens on the first speaker in 
 - While writing dialogue, press **F2**, type a name and choose **New character**. **Save and assign** adds the character to the project immediately. The speaker change belongs to your scene draft. Undo can revert that assignment while keeping the new profile. Save the scene to publish the line.
 - If another author saves first, use **Export** to keep your profile edits and **Load latest** to return to the script. Compare the changes before reapplying them. The exported draft contains field values and file references. Use a workspace backup to preserve the files themselves.
 
+To follow a change across scenes, open **Characters → Character arcs** on a saved profile. For example, create an arc named *Trust in the crew*, label the ends *Suspicion* and *Loyalty*, and give the character a starting level of −2. You can link the arc to a storyline.
+
+1. Choose **Add turning point**. The current scene is selected when available. Choose its name to find a different scene, even one where the character has no lines. Use **Unlink scene** to keep an idea unplaced.
+2. Write what motivates the decision, what the character does and what follows. Set **Level after the scene** to +3. Enable **Check the level on arrival** if this moment depends on the character still being at −2.
+3. Select a point on the timeline to read its notes. Use the arrow keys to move between points and Enter to edit. Each arc allows one point per scene. Unplaced points and points in omitted scenes stay in the list and do not affect the graph.
+4. The graph follows script order across alternate branches. Use **Play → Story tests** to check a particular route. A character who revisits a scene may arrive at a different level. The levels are writing notes and never unlock choices.
+
+Saving an arc or a point leaves unfinished profile edits in the form. Save the profile separately. If a revision conflict prevents a save, use **Export** inside the editor to keep your changed fields before loading the latest script.
+
 On desktop, choose **Keep local draft** when leaving an unfinished scene. Reopen it from [Recover drafts](#recovering-a-desktop-draft). The quick pencil dialog only saves a correction when you submit it.
 
 If another author saves a different scene first, you can still save yours. **Other scenes updated** confirms that your save includes those changes. Returning to the reader loads the latest scene list.

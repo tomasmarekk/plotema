@@ -178,9 +178,22 @@ pub(crate) fn check_outline<'a>(
     Ok(())
 }
 
+// Editors own translations. A paged verifier can borrow them from one
+// decoded record while using the same schema for the entire scene.
+type Translations = BTreeMap<String, Translation>;
+pub type Scene = SceneData<Translations>;
+pub type Block = BlockData<Translations>;
+pub type Choice = ChoiceData<Translations>;
+pub type LineMeta = LineMetaData<Translations>;
+pub type Translation = TranslationData<String>;
+
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Scene {
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "T: Deserialize<'de> + Default")
+)]
+pub struct SceneData<T> {
     pub id: String,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -195,8 +208,8 @@ pub struct Scene {
     pub synopsis: String,
     pub notes: String,
     pub status: Status,
-    pub blocks: Vec<Block>,
-    pub choices: Vec<Choice>,
+    pub blocks: Vec<BlockData<T>>,
+    pub choices: Vec<ChoiceData<T>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shots: Vec<Shot>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -255,14 +268,14 @@ impl Voice {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Translation {
-    pub text: String,
+pub struct TranslationData<Text> {
+    pub text: Text,
     pub status: Status,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct LineMeta {
+pub struct LineMetaData<T> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listener: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,14 +289,14 @@ pub struct LineMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice: Option<Voice>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub translations: Option<BTreeMap<String, Translation>>,
+    pub translations: Option<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub values: Option<BTreeMap<String, serde_json::Value>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Block {
+pub struct BlockData<T> {
     pub id: String,
     pub kind: Kind,
     pub speaker: String,
@@ -299,7 +312,7 @@ pub struct Block {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub meta: Option<LineMeta>,
+    pub meta: Option<LineMetaData<T>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -313,7 +326,7 @@ pub enum Kind {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Choice {
+pub struct ChoiceData<T> {
     pub id: String,
     pub label: String,
     pub target: String,
@@ -326,7 +339,7 @@ pub struct Choice {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logic: Option<ChoiceLogic>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub translations: Option<BTreeMap<String, Translation>>,
+    pub translations: Option<T>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -411,27 +424,29 @@ impl LineMeta {
     }
 }
 
-pub(super) fn validate_translations(
-    translations: Option<&BTreeMap<String, Translation>>,
+pub(super) fn validate_translations<K: std::borrow::Borrow<str> + Ord, Text: AsRef<str>>(
+    translations: Option<&BTreeMap<K, TranslationData<Text>>>,
 ) -> Result<()> {
-    if let Some(translations) = translations {
-        if translations.len() > 128 {
-            return Err(Invalid("Too many translations on one line"));
+    let Some(translations) = translations else {
+        return Ok(());
+    };
+    if translations.len() > 128 {
+        return Err(Invalid("Too many translations on one line"));
+    }
+    // Lowercase keys are already unique in the map. Only mixed-case
+    // tags need a folded copy and a check against both sets.
+    let mut folded = HashSet::new();
+    for (key, target) in translations {
+        let locale = key.borrow();
+        check_locale(locale)?;
+        if locale.bytes().any(|b| b.is_ascii_uppercase()) {
+            let lower = locale.to_ascii_lowercase();
+            if translations.contains_key(lower.as_str()) || !folded.insert(lower) {
+                return Err(Invalid("Duplicate language tag"));
+            }
         }
-        // Lowercase keys are already unique in the map. Only mixed-case
-        // tags need a folded copy and a check against both sets.
-        let mut folded = HashSet::new();
-        for (locale, target) in translations {
-            check_locale(locale)?;
-            if locale.bytes().any(|b| b.is_ascii_uppercase()) {
-                let lower = locale.to_ascii_lowercase();
-                if translations.contains_key(&lower) || !folded.insert(lower) {
-                    return Err(Invalid("Duplicate language tag"));
-                }
-            }
-            if target.text.len() > 65_536 {
-                return Err(Invalid("Translation exceeds 64 KiB"));
-            }
+        if target.text.as_ref().len() > 65_536 {
+            return Err(Invalid("Translation exceeds 64 KiB"));
         }
     }
     Ok(())
@@ -529,13 +544,12 @@ impl Project {
         if !paged && (self.scenes.is_empty() || self.scenes.len() > MAX_SCENES) {
             return Err(Invalid("A project must have between 1 and 10,000 scenes"));
         }
-        if self
+        let line_count = self
             .scenes
             .iter()
             .map(|s| s.blocks.len() + s.choices.len())
-            .sum::<usize>()
-            > if paged { PAGED_LINES } else { MAX_LINES }
-        {
+            .sum::<usize>();
+        if line_count > if paged { PAGED_LINES } else { MAX_LINES } {
             if paged {
                 return Err(Invalid("Paged script exceeds 400,000 blocks and choices"));
             }
@@ -546,7 +560,7 @@ impl Project {
         check_id(&mut HashSet::new(), &self.id)?;
         let mut speakers = HashSet::new();
         let mut scenes = HashSet::new();
-        let mut lines = HashSet::new();
+        let mut lines = HashSet::with_capacity(line_count);
         for character in &self.characters {
             check_id(&mut speakers, &character.id)?;
             check_name(&character.name)?;

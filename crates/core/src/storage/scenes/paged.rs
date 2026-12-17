@@ -7,14 +7,21 @@ use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid},
     Result, Store, line_history,
-    model::{PAGED_LINES, PAGED_SCENES, Project, Scene, valid_id, validate_translations},
+    model::{
+        PAGED_LINES, PAGED_SCENES, Project, Scene, SceneData, TranslationData, valid_id,
+        validate_translations,
+    },
     storage::{Commit, decode},
 };
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
-use std::io::{BufRead, Read, Write};
+use std::{
+    borrow::Borrow,
+    collections::BTreeMap,
+    io::{BufRead, Read, Write},
+};
 
 pub(super) const MAGIC: &[u8; 8] = b"PLTSCN\0\x02";
 pub(in crate::storage) const SCENE: usize = 4 * 1024 * 1024;
@@ -36,13 +43,20 @@ pub(crate) struct Checked {
     lines: usize,
 }
 
-fn without_translations(scene: &mut Scene) -> Result<usize> {
+fn strip_translations<K: Borrow<str> + Ord, Text: AsRef<str>>(
+    scene: &mut SceneData<BTreeMap<K, TranslationData<Text>>>,
+) -> Result<()> {
     for meta in scene.blocks.iter_mut().filter_map(|b| b.meta.as_mut()) {
         validate_translations(meta.translations.take().as_ref())?;
     }
     for choice in &mut scene.choices {
         validate_translations(choice.translations.take().as_ref())?;
     }
+    Ok(())
+}
+
+fn without_translations(scene: &mut Scene) -> Result<usize> {
+    strip_translations(scene)?;
     Ok(serde_json::to_vec(scene).map_err(|_| Corrupt)?.len())
 }
 

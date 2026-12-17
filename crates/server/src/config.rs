@@ -19,6 +19,7 @@ pub struct Config {
     pub dist: PathBuf,
     pub source: Option<PathBuf>,
     pub credentials: Credentials,
+    pub queue_metrics: bool,
 }
 
 impl Config {
@@ -70,7 +71,14 @@ impl Config {
             );
             None
         };
+        let queue_metrics = match env::var_os("PLOTEMA_QUEUE_METRICS").as_deref() {
+            None => false,
+            Some(v) if v == "1" => true,
+            Some(v) if v == "0" => false,
+            _ => return Err("PLOTEMA_QUEUE_METRICS must be 0 or 1".into()),
+        };
         Ok(Self {
+            queue_metrics,
             bind,
             origin,
             database,

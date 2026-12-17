@@ -66,6 +66,7 @@ fn workspace(directory: &Path, credentials: Credentials) -> Result<Router, plote
     fs::write(&source, "example source archive").unwrap();
     let config = Config {
         bind: "127.0.0.1:8787".parse().unwrap(),
+        queue_metrics: false,
         origin: ORIGIN.to_owned(),
         database,
         dist,

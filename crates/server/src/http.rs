@@ -1,5 +1,6 @@
 use std::{
-    sync::{Arc, Mutex},
+    io::Write,
+    sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
@@ -26,24 +27,91 @@ use crate::{
     config::Config,
 };
 
+// Only numeric admission data crosses this boundary. A blocked log sink
+// must never hold up an editor or retain requests, cookies or identities.
+#[derive(Debug)]
+struct QueueSample {
+    depth: usize,
+    elapsed: Duration,
+    outcome: &'static str,
+}
+
+fn queue_log() -> Result<mpsc::SyncSender<QueueSample>, plotema_core::Error> {
+    let (send, receive) = mpsc::sync_channel::<QueueSample>(1024);
+    std::thread::Builder::new()
+        .name("queue-metrics".into())
+        .spawn(move || {
+            for sample in receive {
+                let row = json!({"event":"plotema.queue", "depth":sample.depth,
+                    "waitUs":sample.elapsed.as_micros(), "outcome":sample.outcome});
+                if writeln!(std::io::stderr(), "{row}").is_err() {
+                    break;
+                }
+            }
+        })
+        .map_err(|_| plotema_core::Error::Invalid("Cannot start queue metrics"))?;
+    Ok(send)
+}
+
 // Wait for a bounded time before extracting JSON. Pending requests do not
 // hold parsed projects or blocking threads. Semaphore admission is FIFO.
 struct CallSlots {
     active: Arc<Semaphore>,
     waiting: Semaphore,
+    capacity: usize,
     deadline: Duration,
+    metrics: Option<mpsc::SyncSender<QueueSample>>,
 }
 
 impl CallSlots {
+    fn new(
+        active: usize,
+        capacity: usize,
+        deadline: Duration,
+        metrics: Option<mpsc::SyncSender<QueueSample>>,
+    ) -> Self {
+        Self {
+            active: Arc::new(Semaphore::new(active)),
+            waiting: Semaphore::new(capacity),
+            capacity,
+            deadline,
+            metrics,
+        }
+    }
+
     async fn enter(&self) -> Option<OwnedSemaphorePermit> {
+        let started = self.metrics.as_ref().map(|_| Instant::now());
+        let record = |depth, outcome| {
+            if let (Some(log), Some(start)) = (&self.metrics, started) {
+                let _ = log.try_send(QueueSample {
+                    depth,
+                    outcome,
+                    elapsed: start.elapsed(),
+                });
+            }
+        };
         if let Ok(slot) = self.active.clone().try_acquire_owned() {
+            record(0, "immediate");
             return Some(slot);
         }
-        let _waiting = self.waiting.try_acquire().ok()?;
-        timeout(self.deadline, self.active.clone().acquire_owned())
+        let Ok(_waiting) = self.waiting.try_acquire() else {
+            record(self.capacity, "full");
+            return None;
+        };
+        let depth = self.capacity - self.waiting.available_permits();
+        let slot = timeout(self.deadline, self.active.clone().acquire_owned())
             .await
-            .ok()?
             .ok()
+            .and_then(Result::ok);
+        record(
+            depth,
+            if slot.is_some() {
+                "admitted"
+            } else {
+                "timeout"
+            },
+        );
+        slot
     }
 }
 
@@ -82,11 +150,12 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
         source_available: config.source.is_some(),
         sessions: Mutex::default(),
         login_slots: Arc::new(Semaphore::new(2)),
-        call_slots: CallSlots {
-            active: Arc::new(Semaphore::new(8)),
-            waiting: Semaphore::new(24),
-            deadline: Duration::from_secs(2),
-        },
+        call_slots: CallSlots::new(
+            8,
+            24,
+            Duration::from_secs(2),
+            config.queue_metrics.then(queue_log).transpose()?,
+        ),
         store: Mutex::new(store),
     });
 
@@ -452,11 +521,35 @@ mod capacity {
     use super::*;
 
     fn single(deadline: Duration) -> CallSlots {
-        CallSlots {
-            active: Arc::new(Semaphore::new(1)),
-            waiting: Semaphore::new(1),
-            deadline,
+        CallSlots::new(1, 1, deadline, None)
+    }
+
+    #[tokio::test]
+    async fn admission_metrics_report_depth_and_outcome_without_blocking_on_a_full_log() {
+        let (send, log) = mpsc::sync_channel(3);
+        let slots = CallSlots::new(1, 1, Duration::from_millis(30), Some(send));
+        let permit = slots.enter().await.unwrap();
+        let next = slots.enter();
+        tokio::pin!(next);
+        tokio::select! {
+            biased;
+            _ = &mut next => panic!("busy"),
+            _ = std::future::ready(()) => {}
         }
+        assert!(slots.enter().await.is_none());
+        drop(permit);
+        drop(next.await.unwrap());
+        let busy = slots.enter().await.unwrap();
+        for pair in [(0, "immediate"), (1, "full"), (1, "admitted")] {
+            let row = log.try_recv().unwrap();
+            assert_eq!((row.depth, row.outcome), pair);
+        }
+        assert!(log.try_recv().is_err());
+        assert!(slots.enter().await.is_none());
+        let row = log.try_recv().unwrap();
+        assert_eq!((row.depth, row.outcome), (1, "timeout"));
+        assert!(row.elapsed >= slots.deadline);
+        drop(busy);
     }
 
     #[tokio::test]

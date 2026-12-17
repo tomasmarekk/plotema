@@ -154,12 +154,19 @@ fn main() {
     if let Some(stage) = env::args().nth(1) {
         return child(stage);
     }
+    for large in [false, true] {
+        check_workspace(large);
+    }
+}
+
+fn check_workspace(large: bool) {
     // A fresh process per launch also works on platforms whose UI event
     // loop may only be created once.
     let dir = tempfile::Builder::new()
         .prefix("plotema-desktop-")
         .tempdir()
         .unwrap();
+    let original = large.then(|| seed_script(dir.path()));
     for stage in ["edit", "quit", "conflict"] {
         fs::write(dir.path().join(".desktop-check"), stage).unwrap();
         let status = Command::new(env::current_exe().unwrap())
@@ -170,7 +177,7 @@ fn main() {
             .status()
             .unwrap();
         assert!(status.success(), "Desktop check failed during {stage}");
-        let (_, saved) = project(dir.path());
+        let (mut store, saved) = project(dir.path());
         let (revision, text) = if stage == "conflict" {
             (3, REMOTE)
         } else {
@@ -178,6 +185,43 @@ fn main() {
         };
         assert_eq!(saved["revision"], revision);
         assert_eq!(saved["scenes"][0]["blocks"][0]["text"], text);
-        println!("Passed {stage}, verified revision {revision}");
+        if let Some(first) = &original {
+            let history = store
+                .call("get", json!({"id":"coast","revision":1}))
+                .unwrap();
+            assert_eq!(&history, first);
+            assert_eq!(saved["scenes"][95], first["scenes"][95]);
+        }
+        println!("Passed {stage}, verified revision {revision}, seeded script: {large}");
     }
+}
+
+// Exercise the shared scene format in the actual WebView. The default
+// welcome project above also covers first launch and inline storage.
+fn seed_script(dir: &Path) -> Value {
+    let scenes: Vec<_> = (0..96)
+        .map(|i| {
+            let blocks: Vec<_> = (0..24)
+                .map(|j| {
+                    let text = format!(
+                        "Watch {i}, signal {j}. A light moves across the water. \
+                         Someone is standing on the pier, holding the end of a mooring line."
+                    );
+                    json!({"id": format!("b{i}-{j}"), "kind": "action", "speaker": "", "text": text})
+                })
+                .collect();
+            json!({
+                "id": format!("s{i}"), "title": format!("Night watch {i}"),
+                "heading": "EXT. PIER - NIGHT", "status": "draft", "notes": "",
+                "synopsis": "", "blocks": blocks, "choices": []
+            })
+        })
+        .collect();
+    let script = json!({
+        "id": "coast", "revision": 0, "updatedAt": 0,
+        "title": "The coast", "characters": [], "scenes": scenes
+    });
+    assert!(serde_json::to_vec(&script).unwrap().len() > 256 * 1024);
+    let mut store = Store::open(dir.join("workspace.sqlite3")).unwrap();
+    store.call("save", json!({"project":script})).unwrap()
 }

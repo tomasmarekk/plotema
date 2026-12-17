@@ -160,6 +160,8 @@ pub(super) struct Outcome<'a> {
     first: Option<Difference>,
     #[serde(skip_serializing_if = "Option::is_none")]
     turn: Option<Levels>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    turns: Vec<Option<Levels>>,
 }
 
 #[derive(Default)]
@@ -343,14 +345,16 @@ impl<'a> Engine<'a> {
                     status: "invalid",
                     first: Some(error),
                     turn: None,
+                    turns: baseline.turns.iter().map(|_| None).collect(),
                 });
             }
         };
         let mut first = None;
         let mut steps = 0;
         let mut offset = 0;
-        let mut watch = Watch::for_test(self.project, baseline);
-        let mut turn = None;
+        let checks = baseline.checks();
+        let mut watch = Watch::new(self.project, checks.iter().map(|c| c.arc_id.as_str()));
+        let mut turns = Vec::with_capacity(checks.len());
         let mut progress = baseline
             .journal
             .as_ref()
@@ -372,15 +376,17 @@ impl<'a> Engine<'a> {
             }
             // Keep observing after an earlier difference. Writers must be
             // able to see what a full recapture would actually accept.
-            if let Some(check) = &baseline.turn {
-                if steps == check.step {
-                    turn = watch.take().and_then(|w| w.finish(&scene.id));
-                    if first.is_none() {
-                        first = turn_difference(check, turn.as_ref());
-                    }
-                } else if let Some(w) = &mut watch {
-                    w.visit(steps, &scene.id);
+            while let Some(check) = checks.get(turns.len()).filter(|c| c.step == steps) {
+                let reading = (baseline.frames[steps].scene_id == scene.id)
+                    .then(|| watch.read(check, &scene.id))
+                    .flatten();
+                if first.is_none() {
+                    first = turn_difference(check, reading.as_ref());
                 }
+                turns.push(reading);
+            }
+            if turns.len() < checks.len() {
+                watch.leave(steps, &scene.id);
             }
             // A mismatch is not a stop condition. Still count every choice
             // and scene that can actually be exercised on the current draft.
@@ -396,6 +402,14 @@ impl<'a> Engine<'a> {
                 }
                 steps += 1;
             } else {
+                // Preserve a slot for each unreached check, even if an
+                // earlier choice was removed and replay ended early.
+                turns.resize_with(checks.len(), || None);
+                let turn = if turns.len() == 1 {
+                    turns.pop().flatten()
+                } else {
+                    None
+                };
                 return Ok(Outcome {
                     passed: first.is_none(),
                     steps,
@@ -403,6 +417,7 @@ impl<'a> Engine<'a> {
                     status: menu.status(),
                     first,
                     turn,
+                    turns,
                 });
             }
         }

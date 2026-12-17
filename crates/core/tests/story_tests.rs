@@ -71,6 +71,163 @@ fn checkpoint(expected: bool) -> Value {
     req
 }
 
+fn ensemble() -> Value {
+    let mut p = arc_project();
+    let mut resolve = p["characterArcs"][0].clone();
+    resolve["id"] = json!("resolve");
+    resolve["characterId"] = json!("b");
+    resolve["initial"] = json!(1);
+    resolve["points"][0]["value"] = json!(3);
+    resolve["points"][1]["value"] = json!(-2);
+    p["characterArcs"].as_array_mut().unwrap().push(resolve);
+    p
+}
+
+fn sequence() -> Value {
+    let mut req = create();
+    req["turns"] = json!([
+        {"step":1,"arcId":"trust","pointId":"last","useExpected":true},
+        {"step":1,"arcId":"resolve","pointId":"last","useExpected":false},
+        {"step":0,"arcId":"resolve","pointId":"first","useExpected":false}
+    ]);
+    req
+}
+
+#[test]
+fn simultaneous_turns_preserve_independent_intent_and_retime_together() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":ensemble()})).unwrap();
+    let case = db.call("storyTestSave", sequence()).unwrap();
+    assert!(case.get("turn").is_none());
+    assert_eq!(
+        case["turns"],
+        json!([
+            {"step":0,"arcId":"resolve","pointId":"first","characterId":"b","arrival":1,"after":3},
+            {"step":1,"arcId":"resolve","pointId":"last","characterId":"b","arrival":3,"after":-2},
+            {"step":1,"arcId":"trust","pointId":"last","characterId":"a","arrival":4,"after":2}
+        ])
+    );
+    let suite = export(&mut db, 1, &case);
+    let report = run_story_tests(p.clone(), suite.clone()).unwrap();
+    let result = &report["results"][0];
+    assert_eq!(result["first"]["turn"], case["turns"][2]);
+    assert_eq!(
+        result["turns"],
+        json!([
+            {"arrival":1,"after":3},{"arrival":3,"after":-2,"sourceStep":0},{"arrival":-4,"after":2,"sourceStep":0}
+        ])
+    );
+    let mut other = Store::open(":memory:").unwrap();
+    other.call("save", json!({"project":ensemble()})).unwrap();
+    let rows = preview(&mut other, &suite);
+    let imported = other
+        .call("storyTestImport", import_request(&suite, &rows, &[0]))
+        .unwrap();
+    assert_eq!(imported["tests"][0]["turns"], case["turns"]);
+    assert_eq!(imported["run"]["results"][0]["turns"], result["turns"]);
+
+    p["characterArcs"][1]["initial"] = json!(-1);
+    p["characterArcs"][1]["points"][1]["value"] = json!(0);
+    let draft = db.call("storyTestImpact", impact(&p)).unwrap();
+    assert_eq!(draft[0]["draft"]["first"]["at"], 0);
+    assert_eq!(draft[0]["draft"]["turns"][1]["after"], 0);
+    assert_eq!(draft[0]["draft"]["turns"][2]["arrival"], -4);
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    let accepted = db.call("storyTestUpdate", edit(2, &case, true)).unwrap();
+    assert_eq!(accepted["turns"][0]["arrival"], -1);
+    assert_eq!(accepted["turns"][1]["after"], 0);
+    assert_eq!(accepted["turns"][2]["arrival"], -4);
+    detour(&mut p, 0, "extra", "goNext");
+    db.call("save", json!({"project":p})).unwrap();
+    let req = select(3, &accepted);
+    let rows = db.call(PREVIEW_LINKS, req.clone()).unwrap();
+    let fixed = db.call(APPLY_LINKS, approve(req, &rows)).unwrap();
+    let turns = &fixed["tests"][0]["turns"];
+    assert_eq!(turns[0]["step"], 0);
+    assert_eq!(turns[1]["step"], 2);
+    assert_eq!(turns[2]["step"], 2);
+    assert_eq!(fixed["run"]["results"][0]["passed"], true);
+}
+
+#[test]
+fn a_missing_check_does_not_shift_later_results_or_allow_partial_recapture() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":ensemble()})).unwrap();
+    let case = db.call("storyTestSave", sequence()).unwrap();
+    p["characterArcs"][1]["points"][1]["id"] = json!("replacement");
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    let run = db.call("storyTestRun", select(2, &case)).unwrap();
+    let result = &run["results"][0];
+    assert_eq!(result["first"]["code"], "arcTurn");
+    assert_eq!(
+        result["turns"],
+        json!([{"arrival":1,"after":3},null,{"arrival":-4,"after":2,"sourceStep":0}])
+    );
+    assert!(db.call("storyTestUpdate", edit(2, &case, true)).is_err());
+    p["scenes"][0]["choices"] = json!([]);
+    db.call("save", json!({"project":p})).unwrap();
+    let run = db.call("storyTestRun", select(3, &case)).unwrap();
+    assert_eq!(
+        run["results"][0]["turns"],
+        json!([{"arrival":1,"after":3},null,null])
+    );
+    assert!(db.call("storyTestUpdate", edit(3, &case, true)).is_err());
+    assert_eq!(db.call("storyTestList", head(3)).unwrap()[0], case);
+}
+
+#[test]
+fn a_loop_can_check_each_visit_but_rejects_inconsistent_or_duplicate_targets() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = ensemble();
+    p["scenes"][1]["choices"] =
+        json!([{"id":"again","label":"Return","target":"start","condition":"","effect":""}]);
+    let p = db.call("save", json!({"project":p})).unwrap();
+    let mut req = sequence();
+    let entry = req["turns"][2].clone();
+    for values in [
+        json!([]),
+        json!([entry, entry]),
+        Value::Array(vec![entry.clone(); 2049]),
+    ] {
+        req["turns"] = values;
+        assert!(db.call("storyTestSave", req.clone()).is_err());
+    }
+    req["turns"] = json!([entry]);
+    req["turn"] = checkpoint(true)["turn"].clone();
+    assert!(db.call("storyTestSave", req.clone()).is_err());
+    req.as_object_mut().unwrap().remove("turn");
+    let single = db.call("storyTestSave", req.clone()).unwrap();
+    assert_eq!(single["turn"]["arrival"], 1);
+    assert!(single.get("turns").is_none());
+    req["route"]["path"] = json!(["go", "again"]);
+    req["turns"] = json!([entry, entry]);
+    req["turns"][1]["step"] = json!(2);
+    let case = db.call("storyTestSave", req).unwrap();
+    let suite = export(&mut db, 1, &case);
+    let result = run_story_tests(p.clone(), suite.clone()).unwrap();
+    assert_eq!(result["results"][0]["passed"], true);
+    assert_eq!(
+        result["results"][0]["turns"][1],
+        json!({"arrival":-2,"after":3,"sourceStep":1})
+    );
+    for (field, value) in [
+        ("pointId", json!("other")),
+        ("characterId", json!("a")),
+        ("step", json!(0)),
+        ("after", json!(1)),
+    ] {
+        let mut bad = suite.clone();
+        bad["tests"][0]["baseline"]["turns"][1][field] = value;
+        assert!(run_story_tests(p.clone(), bad).is_err(), "{field}");
+    }
+    let mut bad = suite.clone();
+    bad["tests"][0]["baseline"]["turns"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    assert!(run_story_tests(p, bad).is_err());
+}
+
 #[test]
 fn authored_and_observed_arrivals_remain_independent_across_edits_and_transfers() {
     let mut db = Store::open(":memory:").unwrap();

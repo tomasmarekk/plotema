@@ -80,15 +80,44 @@ impl Baseline {
 
     pub(crate) fn validate(&self) -> Result<()> {
         self.route.validate()?;
-        if let Some(turn) = &self.turn
-            && (turn.step > self.route.path.len()
+        if !self.turns.is_empty()
+            && (self.turn.is_some()
+                || !(2..=super::turn::MAX_CHECKS).contains(&self.turns.len())
+                || !self
+                    .turns
+                    .is_sorted_by(|a, b| (a.step, &a.arc_id) < (b.step, &b.arc_id)))
+        {
+            return Err(Invalid("Inconsistent story test turning point list"));
+        }
+        let mut people = HashMap::new();
+        let mut points = HashMap::new();
+        let mut placements = HashMap::new();
+        for turn in self.checks() {
+            let frame = self
+                .frames
+                .get(turn.step)
+                .ok_or(Invalid("Invalid turning point visit"))?;
+            if turn.step > self.route.path.len()
                 || !id(&turn.character_id)
                 || !id(&turn.arc_id)
                 || !id(&turn.point_id)
                 || !(-5..=5).contains(&turn.arrival)
-                || !(-5..=5).contains(&turn.after))
-        {
-            return Err(Invalid("Invalid story test turning point"));
+                || !(-5..=5).contains(&turn.after)
+                || people
+                    .insert(&turn.arc_id, &turn.character_id)
+                    .is_some_and(|old| old != &turn.character_id)
+                || points
+                    .insert(
+                        (&turn.arc_id, &turn.point_id),
+                        (&frame.scene_id, turn.after),
+                    )
+                    .is_some_and(|old| old != (&frame.scene_id, turn.after))
+                || placements
+                    .insert((&turn.arc_id, &frame.scene_id), &turn.point_id)
+                    .is_some_and(|old| old != &turn.point_id)
+            {
+                return Err(Invalid("Invalid story test turning point"));
+            }
         }
         if let Some(trace) = &self.journal {
             let mut closed = HashSet::new();

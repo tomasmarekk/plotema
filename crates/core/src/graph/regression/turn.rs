@@ -1,7 +1,11 @@
 //! A checkpoint belongs to one occurrence of a turning point. Its score is
 //! independent of dialogue and never participates in the choice guards.
-use super::{Baseline, Deserialize, HashMap, Invalid, Project, Result, Serialize, capture};
-use crate::character_arcs::{ArcPoint, CharacterArc};
+use super::{
+    Baseline, Deserialize, HashMap, HashSet, Invalid, Project, Result, Serialize, capture,
+};
+use crate::character_arcs::ArcPoint;
+
+pub(super) const MAX_CHECKS: usize = 2048;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -32,131 +36,175 @@ pub(super) struct Levels {
     source_step: Option<usize>,
 }
 
-fn resolve<'a>(
-    project: &'a Project,
-    arc_id: &str,
-    point_id: &str,
-    scene: &str,
-) -> Option<(&'a CharacterArc, &'a ArcPoint)> {
-    let arc = project
-        .character_arcs
-        .as_ref()?
-        .iter()
-        .find(|a| a.id == arc_id)?;
-    let point = arc
-        .points
-        .iter()
-        .find(|p| p.id == point_id && p.scene_id.as_deref() == Some(scene))?;
-    Some((arc, point))
+struct ArcState<'a> {
+    character: &'a str,
+    value: i8,
+    source: Option<usize>,
 }
 
+// Keep one state per selected arc. At a visit, read all checkpoints before
+// applying any exits. The amount of stored state is independent of loops.
+#[derive(Default)]
 pub(super) struct Watch<'a> {
-    turns: HashMap<&'a str, i8>,
-    scene: &'a str,
-    levels: Levels,
+    states: Vec<ArcState<'a>>,
+    points: HashMap<(&'a str, &'a str), (usize, &'a ArcPoint)>,
+    exits: HashMap<&'a str, Vec<(usize, i8)>>,
 }
 
 impl<'a> Watch<'a> {
-    fn new(arc: &'a CharacterArc, point: &'a ArcPoint) -> Self {
-        Self {
-            turns: arc
-                .points
-                .iter()
-                .filter_map(|p| Some((p.scene_id.as_deref()?, p.value)))
-                .collect(),
-            scene: point.scene_id.as_deref().unwrap_or_default(),
-            levels: Levels {
-                arrival: arc.initial,
-                after: point.value,
-                source_step: None,
-            },
+    pub(super) fn new<'b>(project: &'a Project, ids: impl Iterator<Item = &'b str>) -> Self {
+        let mut watch = Self::default();
+        let wanted: HashSet<_> = ids.collect();
+        if wanted.is_empty() {
+            return watch;
         }
-    }
-
-    pub(super) fn for_test(project: &'a Project, baseline: &Baseline) -> Option<Self> {
-        let check = baseline.turn.as_ref()?;
-        let (arc, point) = resolve(
-            project,
-            &check.arc_id,
-            &check.point_id,
-            &baseline.frames[check.step].scene_id,
-        )?;
-        (arc.character_id == check.character_id).then(|| Self::new(arc, point))
-    }
-
-    pub(super) fn visit(&mut self, step: usize, scene: &str) {
-        if let Some(value) = self.turns.get(scene) {
-            self.levels.arrival = *value;
-            self.levels.source_step = Some(step);
+        for arc in project
+            .character_arcs
+            .iter()
+            .flatten()
+            .filter(|a| wanted.contains(a.id.as_str()))
+        {
+            let slot = watch.states.len();
+            watch.states.push(ArcState {
+                character: &arc.character_id,
+                value: arc.initial,
+                source: None,
+            });
+            for point in &arc.points {
+                let Some(scene) = point.scene_id.as_deref().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                watch.points.insert((&arc.id, &point.id), (slot, point));
+                watch
+                    .exits
+                    .entry(scene)
+                    .or_default()
+                    .push((slot, point.value));
+            }
         }
+        watch
     }
 
-    pub(super) fn finish(self, scene: &str) -> Option<Levels> {
-        (scene == self.scene).then_some(self.levels)
+    fn resolve(
+        &self,
+        arc: &str,
+        point: &str,
+        scene: &str,
+    ) -> Option<(&ArcState<'a>, &'a ArcPoint)> {
+        let &(slot, p) = self.points.get(&(arc, point))?;
+        (p.scene_id.as_deref() == Some(scene)).then(|| (&self.states[slot], p))
+    }
+
+    pub(super) fn read(&self, check: &TurnCheck, scene: &str) -> Option<Levels> {
+        let (state, point) = self.resolve(&check.arc_id, &check.point_id, scene)?;
+        (state.character == check.character_id).then_some(Levels {
+            arrival: state.value,
+            after: point.value,
+            source_step: state.source,
+        })
+    }
+
+    pub(super) fn leave(&mut self, step: usize, scene: &str) {
+        if let Some(exits) = self.exits.get(scene) {
+            for &(slot, value) in exits {
+                self.states[slot].value = value;
+                self.states[slot].source = Some(step);
+            }
+        }
     }
 }
 
 impl Baseline {
-    pub(crate) fn turn(&self) -> Option<&TurnCheck> {
-        self.turn.as_ref()
+    // Preserve the portable shape of earlier tests. New multi-point cases
+    // always have a single canonical order regardless of selection order.
+    pub(crate) fn checks(&self) -> &[TurnCheck] {
+        self.turn.as_ref().map_or(&self.turns, std::slice::from_ref)
     }
 
-    // Only accept an identity and a choice of which authored value to use.
-    // Derive both numeric assertions from the same revision as the route.
-    pub(crate) fn check_turn(&mut self, project: &Project, target: TurnTarget) -> Result<()> {
-        let TurnTarget {
+    pub(crate) fn check_turns(
+        &mut self,
+        project: &Project,
+        mut targets: Vec<TurnTarget>,
+    ) -> Result<()> {
+        if !(1..=MAX_CHECKS).contains(&targets.len()) {
+            return Err(Invalid("Select 1–2,048 story test turning points"));
+        }
+        targets.sort_unstable_by(|a, b| (a.step, &a.arc_id).cmp(&(b.step, &b.arc_id)));
+        if targets
+            .windows(2)
+            .any(|w| w[0].step == w[1].step && w[0].arc_id == w[1].arc_id)
+        {
+            return Err(Invalid("Repeated arc check at the same visit"));
+        }
+        let mut watch = Watch::new(project, targets.iter().map(|t| t.arc_id.as_str()));
+        let mut next = 0;
+        let mut checks = Vec::with_capacity(targets.len());
+        for TurnTarget {
             arc_id,
             point_id,
             step,
             use_expected,
-        } = target;
-        let scene = self
-            .frames
-            .get(step)
-            .ok_or(Invalid("Unknown story test visit"))?;
-        let (arc, point) = resolve(project, &arc_id, &point_id, &scene.scene_id)
-            .ok_or(Invalid("Missing turning point at this story test visit"))?;
-        let arrival = if use_expected {
-            point
-                .expected
-                .ok_or(Invalid("The turning point has no expected arrival"))?
-        } else {
-            let mut watch = Watch::new(arc, point);
-            for (i, frame) in self.frames[..step].iter().enumerate() {
-                watch.visit(i, &frame.scene_id);
+        } in targets
+        {
+            let scene = self
+                .frames
+                .get(step)
+                .ok_or(Invalid("Unknown story test visit"))?;
+            while next < step {
+                watch.leave(next, &self.frames[next].scene_id);
+                next += 1;
             }
-            watch.levels.arrival
+            let (state, point) = watch
+                .resolve(&arc_id, &point_id, &scene.scene_id)
+                .ok_or(Invalid("Missing turning point at this story test visit"))?;
+            let arrival = if use_expected {
+                point
+                    .expected
+                    .ok_or(Invalid("The turning point has no expected arrival"))?
+            } else {
+                state.value
+            };
+            checks.push(TurnCheck {
+                arc_id,
+                character_id: state.character.to_owned(),
+                point_id,
+                step,
+                arrival,
+                after: point.value,
+            });
+        }
+        self.turn = if checks.len() == 1 {
+            checks.pop()
+        } else {
+            None
         };
-        self.turn = Some(TurnCheck {
-            arc_id,
-            character_id: arc.character_id.clone(),
-            point_id,
-            step,
-            arrival,
-            after: point.value,
-        });
+        self.turns = checks;
         Ok(())
     }
 
     pub(crate) fn recapture(&self, project: &Project) -> Result<Self> {
         let mut next = capture(project, self.route.clone())?;
-        if let Some(check) = &self.turn {
-            // Accepting new levels cannot move the check to another person,
-            // another point, or a different scene at the same step.
-            if Watch::for_test(project, self).is_none() {
-                return Err(Invalid(
-                    "The recorded turning point is no longer in this scene",
-                ));
-            }
-            next.check_turn(
-                project,
-                TurnTarget {
+        if !self.checks().is_empty() {
+            let targets = self
+                .checks()
+                .iter()
+                .map(|check| TurnTarget {
                     arc_id: check.arc_id.clone(),
                     point_id: check.point_id.clone(),
                     step: check.step,
                     use_expected: false,
-                },
-            )?;
+                })
+                .collect();
+            next.check_turns(project, targets)?;
+            // A fully playable route may still redirect a visit. Do not let
+            // recapture adopt a relocated point or a new owner.
+            for (before, after) in self.checks().iter().zip(next.checks()) {
+                if before.character_id != after.character_id
+                    || self.frames[before.step].scene_id != next.frames[after.step].scene_id
+                {
+                    return Err(Invalid("The recorded turning point changed owner or scene"));
+                }
+            }
         }
         Ok(next)
     }

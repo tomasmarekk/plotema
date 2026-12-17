@@ -110,8 +110,10 @@ impl Case {
         if let Some(revision) = self.source_revision {
             summary["sourceRevision"] = json!(revision);
         }
-        if let Some(check) = e.baseline.turn() {
-            summary["turn"] = json!(check);
+        match e.baseline.checks() {
+            [] => {}
+            [check] => summary["turn"] = json!(check),
+            checks => summary["turns"] = json!(checks),
         }
         summary
     }
@@ -125,6 +127,8 @@ struct Save {
     route: Route,
     #[serde(skip_serializing_if = "Option::is_none")]
     turn: Option<regression::TurnTarget>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turns: Option<Vec<regression::TurnTarget>>,
 }
 
 #[derive(Deserialize)]
@@ -465,12 +469,16 @@ impl Store {
                     notes,
                     route,
                     turn,
+                    turns,
                 } = named(payload)?;
                 let (name, notes) = metadata(name, notes)?;
                 let project = snapshot()?;
                 let mut baseline = regression::capture(&project, route)?;
-                if let Some(target) = turn {
-                    baseline.check_turn(&project, target)?;
+                match (turn, turns) {
+                    (None, None) => {}
+                    (Some(target), None) => baseline.check_turns(&project, vec![target])?,
+                    (None, Some(targets)) => baseline.check_turns(&project, targets)?,
+                    _ => return Err(Invalid("Specify turn or turns, not both")),
                 }
                 let entry = Entry {
                     test_id: Uuid::new_v4().to_string(),

@@ -169,7 +169,7 @@ impl<'a> Planner<'a> {
             if !self.retime(baseline, &offsets, original)? {
                 return Ok(Vec::new());
             }
-            if let Some(turn) = &mut baseline.turn {
+            for turn in baseline.turn.iter_mut().chain(&mut baseline.turns) {
                 turn.step = offsets[turn.step].1;
             }
             baseline.frames = frames;

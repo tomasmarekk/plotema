@@ -50,6 +50,8 @@ pub(crate) struct Baseline {
     journal: Option<Vec<Observed>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     turn: Option<TurnCheck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    turns: Vec<TurnCheck>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -396,6 +398,7 @@ fn try_capture(
         frames,
         menus,
         turn: None,
+        turns: Vec::new(),
         journal: (!journal.objectives().is_empty()).then(|| {
             timeline
                 .entries("")

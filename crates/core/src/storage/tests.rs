@@ -740,3 +740,114 @@ fn preparation_cannot_hide_damage_to_other_scenes_or_directory_pages() {
         }
     }
 }
+
+fn start_discussion(store: &mut Store) -> crate::Result<Value> {
+    store.call(
+        "reviewCreate",
+        json!({"id":"coast","requestId":uuid::Uuid::new_v4().to_string(),
+            "author":"Reader","priority":"normal","body":"Check the ferry.",
+            "anchor":{"revision":1,"position":1,"sceneId":"s1","kind":"scene","targetId":"s1"}}),
+    )
+}
+
+#[test]
+fn discussions_preserve_prepared_edits_verified_saves_and_script_search() {
+    use super::scenes::GROUP_READS;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = paged_writer(&dir.path().join("draft.sqlite3"));
+    let query = json!({"id":"coast","text":true,"query":"wait"});
+    let results = store.call("scriptPage", query.clone()).unwrap();
+    assert_eq!(results["matches"], 129);
+    store
+        .call("prepareScriptEdit", json!({"id":"coast","revision":1}))
+        .unwrap();
+    assert_eq!(start_discussion(&mut store).unwrap()["threadId"], 1);
+
+    GROUP_READS.set(0);
+    write_first(&mut store).unwrap();
+    assert!(GROUP_READS.get() < 8, "lost the prepared snapshot");
+    assert_eq!(
+        store.call("scriptPage", query.clone()).unwrap()["matches"],
+        128
+    );
+
+    let reply = json!({"id":"coast","threadId":1,"author":"Writer","body":"Checked.",
+        "requestId":uuid::Uuid::new_v4().to_string()});
+    let receipt = store.call("reviewReply", reply.clone()).unwrap();
+    assert_eq!(store.call("reviewReply", reply).unwrap(), receipt);
+    store
+        .call(
+            "reviewUpdate",
+            json!({"id":"coast","threadId":1,"author":"Reader",
+        "action":"resolve","version":2,"requestId":uuid::Uuid::new_v4().to_string()}),
+        )
+        .unwrap();
+    GROUP_READS.set(0);
+    assert_eq!(
+        store.call("scriptPage", query.clone()).unwrap()["matches"],
+        128
+    );
+    assert_eq!(GROUP_READS.get(), 0, "discarded the text index");
+    let saved = store
+        .call(
+            "saveParagraph",
+            json!({"id":"coast","revision":2,
+        "position":1,"sceneId":"s1","lineId":"b1","text":"They board."}),
+        )
+        .unwrap();
+    assert_eq!(saved["revision"], 3);
+    assert!(GROUP_READS.get() < 8, "lost the verified head");
+    assert_eq!(store.call("scriptPage", query).unwrap()["matches"], 127);
+}
+
+#[test]
+fn review_writes_cannot_mask_changes_to_the_script() {
+    let dir = tempfile::tempdir().unwrap();
+    const DAMAGE: &str = "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions)";
+    for case in ["local", "external", "trigger"] {
+        let path = dir.path().join(format!("{case}.sqlite3"));
+        let mut store = paged_writer(&path);
+        store
+            .call("prepareScriptEdit", json!({"id":"coast","revision":1}))
+            .unwrap();
+        match case {
+            "local" => assert_eq!(store.0.execute(DAMAGE, []).unwrap(), 1),
+            "external" => {
+                let db = rusqlite::Connection::open(&path).unwrap();
+                assert_eq!(db.execute(DAMAGE, []).unwrap(), 1);
+            }
+            _ => store
+                .0
+                .execute_batch(&format!(
+                    "CREATE TEMP TRIGGER change_script AFTER INSERT ON review_events
+                 BEGIN {DAMAGE}; END;"
+                ))
+                .unwrap(),
+        }
+        start_discussion(&mut store).unwrap();
+        assert!(
+            matches!(write_first(&mut store), Err(Error::Corrupt)),
+            "{case}"
+        );
+        assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    }
+}
+
+#[test]
+fn an_ignored_review_write_rolls_back_the_entire_discussion() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = paged_writer(&dir.path().join("draft.sqlite3"));
+    store
+        .0
+        .execute_batch(
+            "CREATE TEMP TRIGGER skip_receipt BEFORE INSERT ON review_events
+         BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+    assert!(matches!(
+        start_discussion(&mut store),
+        Err(Error::CorruptReview)
+    ));
+    store.0.execute_batch("DROP TRIGGER skip_receipt").unwrap();
+    assert_eq!(start_discussion(&mut store).unwrap()["threadId"], 1);
+}

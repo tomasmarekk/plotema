@@ -3,10 +3,9 @@
 use super::{Directory, Key, PAGE, PageRequest};
 use crate::{
     Error::Corrupt,
-    Result,
+    Result, Store,
     model::{MAX_LINES, PAGED_LINES, Scene, Status},
 };
-use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -112,11 +111,12 @@ impl Paragraph {
 impl TextIndex {
     pub(super) fn search(
         &mut self,
-        db: &Connection,
+        store: &Store,
         directory: &Directory,
         req: &PageRequest,
         revision: i64,
     ) -> Result<(usize, Vec<Value>)> {
+        let db = &store.0;
         let inline;
         let scenes: Vec<&Passage> = match directory {
             Directory::Inline(project) => {
@@ -132,17 +132,18 @@ impl TextIndex {
                 inline.iter().collect()
             }
             Directory::Shared { manifest, .. } => {
+                let local = store.script_changes();
                 let external =
                     db.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0))?;
                 if self.project != req.id
                     || self.external != external
-                    || (self.revision == revision && self.local != db.total_changes())
+                    || (self.revision == revision && self.local != local)
                 {
                     self.groups.clear();
                 }
                 self.project.clone_from(&req.id);
                 self.external = external;
-                self.local = db.total_changes();
+                self.local = local;
                 self.revision = revision;
                 let keys: HashSet<_> = manifest.keys().collect();
                 self.groups.retain(|key, _| keys.contains(key));

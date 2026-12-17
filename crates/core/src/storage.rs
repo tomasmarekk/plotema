@@ -7,7 +7,12 @@ use incremental::Attempt;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{cell::RefCell, collections::HashMap, path::Path, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    path::Path,
+    time::Duration,
+};
 
 mod incremental;
 pub(crate) mod scenes;
@@ -34,11 +39,14 @@ pub(super) struct SceneSave {
     reconcile: bool,
 }
 
-pub struct Store(
-    pub(super) Connection,
-    RefCell<incremental::Cache>,
-    RefCell<scenes::directory::TextIndex>,
-);
+pub struct Store(pub(super) Connection, ScriptCache);
+
+#[derive(Default)]
+struct ScriptCache {
+    edits: RefCell<incremental::Cache>,
+    text: RefCell<scenes::directory::TextIndex>,
+    review_rows: Cell<u64>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Commit {
@@ -83,7 +91,23 @@ fn verified_snapshot(
 
 impl Store {
     pub(crate) fn from_connection(db: Connection) -> Self {
-        Self(db, RefCell::default(), RefCell::default())
+        Self(db, ScriptCache::default())
+    }
+
+    fn script_changes(&self) -> u64 {
+        self.0.total_changes() - self.1.review_rows.get()
+    }
+
+    // Only for the single-row thread, event and counter writes. SQLite's
+    // total_changes also counts trigger and foreign key side effects. Discount
+    // just the direct row, so any other write still invalidates both caches.
+    // Both counts include completed statements even after a rollback.
+    pub(super) fn write_review_row(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
+        if self.0.execute(sql, params)? != 1 {
+            return Err(Error::CorruptReview);
+        }
+        self.1.review_rows.set(self.1.review_rows.get() + 1);
+        Ok(())
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {

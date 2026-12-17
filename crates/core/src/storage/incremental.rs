@@ -16,7 +16,6 @@ use crate::{
     model::{MAX_BYTES, MAX_LINES, PAGED_LINES, Project, Scene},
     production::Schema,
 };
-use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -29,14 +28,14 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn read(db: &Connection, blob: &[u8]) -> Result<Self> {
+    fn read(store: &Store, blob: &[u8]) -> Result<Self> {
         // Called inside the transaction containing the head read or write.
-        // total_changes includes this connection's own mutations, while
-        // data_version observes commits by other connections to the same DB.
         Ok(Self {
             manifest: Sha256::digest(blob).into(),
-            local: db.total_changes(),
-            external: db.pragma_query_value(None, "data_version", |r| r.get(0))?,
+            local: store.script_changes(),
+            external: store
+                .0
+                .pragma_query_value(None, "data_version", |r| r.get(0))?,
         })
     }
 }
@@ -220,8 +219,8 @@ impl Store {
         if !paged::is_paged(&head.blob) {
             return Ok(Value::Null);
         }
-        let stamp = Stamp::read(&self.0, &head.blob)?;
-        let mut cache = self.1.borrow_mut();
+        let stamp = Stamp::read(self, &head.blob)?;
+        let mut cache = self.1.edits.borrow_mut();
         if cache
             .verified
             .as_ref()
@@ -273,9 +272,9 @@ impl Store {
         size: usize,
         source: Option<usize>,
     ) -> Result<()> {
-        self.1.borrow_mut().verified = Some(Verified::new(
+        self.1.edits.borrow_mut().verified = Some(Verified::new(
             project,
-            Stamp::read(&self.0, blob)?,
+            Stamp::read(self, blob)?,
             size,
             source,
         ));
@@ -292,11 +291,11 @@ impl Store {
         reconciling: bool,
     ) -> Result<Attempt> {
         let db = &self.0;
-        let mut guard = self.1.borrow_mut();
+        let mut guard = self.1.edits.borrow_mut();
         // Compare the head and both connection counters inside the immediate
-        // save transaction. A different writer, local mutation or changed
-        // manifest invalidates preparation, including edits to unrelated rows.
-        let stamp = Stamp::read(db, &head.blob)?;
+        // save transaction. Only known local review rows are excluded.
+        // Commits by other connections still invalidate preparation.
+        let stamp = Stamp::read(self, &head.blob)?;
         // Retain the handle for any unrelated or superseded job until it
         // finishes. Rapid edits must not create unbounded detached workers.
         if guard
@@ -387,7 +386,7 @@ impl Store {
         self.publish_head(&after, Commit::Save)?;
         let blob = batch.publish(db, &after, &data)?;
         self.record_revision(&after, Some(&before), Commit::Save, caller, &blob)?;
-        base.stamp = Stamp::read(db, &blob)?;
+        base.stamp = Stamp::read(self, &blob)?;
         base.revision = after.revision;
         base.size = total;
         base.source = source;

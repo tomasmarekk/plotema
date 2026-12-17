@@ -412,7 +412,11 @@ impl Store {
         let mut offset = req.offset;
         let mut matches = 0;
         if paragraphs {
-            (matches, rows) = self.2.borrow_mut().search(db, &directory, &req, revision)?;
+            (matches, rows) = self
+                .1
+                .text
+                .borrow_mut()
+                .search(self, &directory, &req, revision)?;
         } else if query.is_empty() && req.status.is_none() {
             if let Some(target) = req.locate {
                 let mut found = false;

@@ -574,7 +574,7 @@ impl Store {
                     format!("{request_id}:{i}")
                 };
                 current.append(
-                    tx,
+                    self,
                     &id,
                     &mut thread,
                     old_bytes,
@@ -733,7 +733,7 @@ impl Store {
             created_at: event_time(tx)?,
         };
         current.append(
-            tx,
+            self,
             &id,
             &mut thread,
             old_bytes,
@@ -832,7 +832,7 @@ impl Store {
                 };
                 let digest = Sha256::digest(key.as_bytes());
                 bytes = current.append(
-                    tx,
+                    self,
                     id,
                     &mut thread,
                     bytes,
@@ -864,7 +864,7 @@ struct Receipt<'a> {
 impl State {
     fn append(
         &mut self,
-        tx: &Connection,
+        store: &Store,
         id: &str,
         thread: &mut Thread,
         old_bytes: i64,
@@ -884,7 +884,7 @@ impl State {
 
         // Replace only the header. Each event and its idempotency receipt are
         // immutable and share a single transaction with both version counters.
-        tx.execute(
+        store.write_review_row(
             "INSERT INTO review_threads(project_id, thread_id, revision, updated, header)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(project_id, thread_id) DO UPDATE SET
@@ -897,12 +897,12 @@ impl State {
                 header
             ],
         )?;
-        tx.execute(
+        store.write_review_row(
             "INSERT INTO review_events(project_id, version, thread_id, request_id, digest, event)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![id, self.version, thread.id, request_id, digest, event],
         )?;
-        tx.execute(
+        store.write_review_row(
             "INSERT INTO review_state(project_id, version, threads, bytes) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(project_id) DO UPDATE SET
                version = excluded.version, threads = excluded.threads, bytes = excluded.bytes",

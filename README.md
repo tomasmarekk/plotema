@@ -518,13 +518,25 @@ Targets are personal to the workspace login by default. People using one desktop
 
 Open **Storylines → Compare** and choose a storyline on each side. For example, to find scenes where the investigation overlaps a character’s return, set those as A and B and choose **Both**. **A only** and **B only** show where the threads diverge. **Neither** can include scenes belonging to other storylines. With one storyline, choose **Linked** or **Unlinked**.
 
-- The list follows script order and counts each scene once across all branches. **Include omitted scenes** brings back omitted scenes. For repeated visits on one particular route, use [Pacing](#comparing-storyline-pacing).
+- By default the list follows script order and counts each scene once across all branches. **Include omitted scenes** brings back omitted scenes. To inspect repeated visits, [choose a path](#comparing-storylines-along-a-path).
 - Search by scene title, number, section, synopsis, cast, location or the title of any beat in the selected storylines. The counts reflect the search. **Export matching scenes as CSV** includes every matching page, regardless of the checkboxes. Each storyline has separate columns for its direct link, beat titles and beat IDs.
 - A chain marks a direct link. A named beat also places a scene in that storyline. Open a beat to edit it, or use the menu beside the first beat to reach others in the same scene. The pencil at the end of a row edits direct assignments across all storylines.
 
 To move a group of direct links from A to B, select scenes and choose **Edit links**. Pick **Remove direct link** for A and **Add direct link** for B. The preview shows which scenes will change and which will stay linked through a beat. **Apply changes** saves the batch together. One **Undo** restores it. Beat order, line and choice anchors, and other storylines stay intact.
 
 Hold Shift when checking a second scene to select a range. **Select all matches** includes every page. Changing the pair, the filter or the search clears the selection.
+
+### Comparing storylines along a path
+
+A scene can offer two choices, each with its own beat. **Script order** shows both beats in the same scene. To see which one the reader encountered, open the **Script order** menu in **Compare** and choose the current script path or a [saved story test](#testing-a-story-after-a-rewrite). **Pacing** and **Compare** keep that path as you switch between them. **Refresh tests** updates the menu. Select a replacement test again to follow its new choices.
+
+Each row now represents a visit, including returns and visits to omitted scenes. For instance, if the reader takes A on the first visit and B on the second, the scene appears once under **A only** and once under **B only**. Neither visit appears under **Both** unless another beat or a direct link also connects the scene to the other storyline.
+
+- Click the scene title to write at that exact step. Click the choice to focus the corresponding decision in the script. The destination underneath it identifies the next scene.
+- Search for the choice text or a beat. **Export matching visits as CSV** retains step numbers, visit numbers, the chosen exits and their destinations even when the filter hides surrounding steps.
+- Check one visit to select the whole scene. **Edit links** counts each scene once. The preview shows the resulting number of linked visits out of all visits to that scene on this path, including those outside the filter. A direct link changes the scene on every path.
+
+When a rewrite breaks the route, the last verified arrival has no confirmed exit. The list ends there and shows why. You can open the verified part in the script. Choose a complete route or return to **Script order** to export or edit links in bulk.
 
 ## Comparing storyline pacing
 

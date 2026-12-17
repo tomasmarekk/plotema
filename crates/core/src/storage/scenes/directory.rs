@@ -347,7 +347,7 @@ fn result(scene: &Scene, project: &Project) -> Value {
         .filter(|c| speakers.contains(c.id.as_str()))
         .map(|c| (&c.id, &c.name))
         .collect();
-    json!({"revision":project.revision,"scene":scene,"speakers":names})
+    json!({"revision":project.revision,"updatedAt":project.updated_at,"scene":scene,"speakers":names})
 }
 
 impl Store {
@@ -454,6 +454,74 @@ impl Store {
         self.at_scene(&parse(payload)?, result)
     }
 
+    /// Read a single immutable scene for local draft recovery. The current
+    /// directory cannot address a historical version. Paged manifests bind
+    /// each position to exactly one scene and authenticate its contents.
+    /// This entry point is intentionally outside the shared command API.
+    pub fn paged_scene_at(
+        &mut self,
+        id: &str,
+        revision: Option<i64>,
+        position: usize,
+        scene_id: &str,
+    ) -> Result<Value> {
+        let tx = self.begin("scriptScene")?;
+        self.require_unmanaged()?;
+        valid_id(id)?;
+        valid_id(scene_id)?;
+        let (revision, blob) = self.revision_bytes(id, revision, true)?;
+        let manifest = Manifest::open(&self.0, id, &blob)?
+            .filter(|m| m.paged)
+            .ok_or(NotFound)?;
+        if position >= manifest.count {
+            return Err(NotFound);
+        }
+        let req = SceneRequest {
+            id: id.to_owned(),
+            revision,
+            position,
+            scene_id: scene_id.to_owned(),
+        };
+        let value = self.read_member(&req, &manifest, position, 0, |scene, project| {
+            let mut content = result(scene, project);
+            content["projectTitle"] = json!(project.title);
+            content
+        })?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    fn read_member<T>(
+        &self,
+        req: &SceneRequest,
+        manifest: &Manifest,
+        group: usize,
+        member: usize,
+        read: impl FnOnce(&Scene, &Project) -> T,
+    ) -> Result<T> {
+        let db = &self.0;
+        let revision = req.revision;
+        let (before, after) = manifest.metadata();
+        let project = super::super::decode(&req.id, revision, &[before, after].concat())?;
+        if !project.scenes.is_empty() {
+            return Err(Corrupt);
+        }
+        let key = manifest.keys().nth(group).ok_or(Corrupt)?;
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        let limit = if manifest.paged {
+            paged::SCENE
+        } else {
+            MAX_BYTES
+        };
+        let bytes = read_scene(&mut lookup, &req.id, key, limit)?.ok_or(Corrupt)?;
+        let scenes = decode_group(&bytes)?;
+        let scene = scenes.get(member).ok_or(Corrupt)?;
+        if scene.id != req.scene_id || (manifest.paged && scenes.len() != 1) {
+            return Err(Corrupt);
+        }
+        Ok(read(scene, &project))
+    }
+
     fn at_scene<T>(
         &self,
         req: &SceneRequest,
@@ -484,25 +552,7 @@ impl Store {
                 if item.id != req.scene_id {
                     return Err(NotFound);
                 }
-                let (before, after) = manifest.metadata();
-                let project = super::super::decode(&req.id, revision, &[before, after].concat())?;
-                if !project.scenes.is_empty() {
-                    return Err(Corrupt);
-                }
-                let key = manifest.keys().nth(item.group).ok_or(Corrupt)?;
-                let mut lookup = db.prepare_cached(LOOKUP)?;
-                let limit = if manifest.paged {
-                    paged::SCENE
-                } else {
-                    MAX_BYTES
-                };
-                let bytes = read_scene(&mut lookup, &req.id, key, limit)?.ok_or(Corrupt)?;
-                let scenes = decode_group(&bytes)?;
-                let scene = scenes.get(item.member).ok_or(Corrupt)?;
-                if scene.id != item.id {
-                    return Err(Corrupt);
-                }
-                Ok(read(scene, &project))
+                self.read_member(req, manifest, item.group, item.member, read)
             }
         }
     }

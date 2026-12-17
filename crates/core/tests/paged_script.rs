@@ -561,3 +561,32 @@ fn incomplete_or_forged_scene_edits_cannot_drop_or_replace_paragraphs() {
     assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
     assert_eq!(export(&store), story());
 }
+
+#[test]
+fn paged_recovery_reads_the_pinned_scene_only_in_local_workspaces() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let location = json!({"id":"harbor","revision":1,"sceneId":"pier","position":0});
+    let before = store.call("scriptScene", location.clone()).unwrap();
+    assert!(before["updatedAt"].as_i64().unwrap() > 0);
+    let saved = store.call("saveParagraph", edit()).unwrap();
+    let base = store.paged_scene_at("harbor", Some(1), 0, "pier").unwrap();
+    assert_eq!(base["scene"], before["scene"]);
+    assert_eq!(base["updatedAt"], before["updatedAt"]);
+    assert_eq!(base["projectTitle"], "A missing ferry");
+    let latest = store.paged_scene_at("harbor", None, 0, "pier").unwrap();
+    assert_eq!(latest["scene"], saved["scene"]);
+    assert_eq!(latest["updatedAt"], saved["updatedAt"]);
+    assert!(store.paged_scene_at("harbor", Some(1), 1, "pier").is_err());
+    assert!(store.paged_scene_at("harbor", Some(3), 0, "pier").is_err());
+    assert!(matches!(
+        store.call("scriptScene", location.clone()),
+        Err(Error::Conflict)
+    ));
+    assert!(store.call("pagedSceneAt", location).is_err());
+    store.enable_project_access().unwrap();
+    assert!(matches!(
+        store.paged_scene_at("harbor", Some(1), 0, "pier"),
+        Err(Error::Forbidden)
+    ));
+}

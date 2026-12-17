@@ -22,6 +22,8 @@ pub(in crate::storage) const METADATA: usize = 4 * 1024 * 1024;
 pub(in crate::storage) const TOTAL: usize = 1024 * 1024 * 1024;
 pub(in crate::storage) const SOURCE: usize = 128 * 1024 * 1024;
 const FORMAT: &str = "plotema-script/1";
+const PREPARE_BYTES: usize = 64 * 1024 * 1024;
+const PARALLEL_SCENES: usize = 128;
 
 pub(crate) fn is_paged(blob: &[u8]) -> bool {
     blob.starts_with(MAGIC) || blob.starts_with(super::parts::MAGIC)
@@ -95,6 +97,76 @@ pub(crate) fn verify(
     let manifest = Manifest::open(db, id, blob)?
         .filter(|m| m.paged)
         .ok_or(Corrupt)?;
+    let mut lookup = db.prepare_cached(LOOKUP)?;
+    let checked = check_manifest(
+        id,
+        revision,
+        &manifest,
+        |key| super::with_group(&mut lookup, id, key, |bytes| Ok(bytes.to_vec()))?.ok_or(Corrupt),
+        emit,
+    )?;
+    directory::verify_pages(db, &checked.project, blob)?;
+    Ok(checked)
+}
+
+// The worker owns a bounded copy of the compressed records from the same
+// SQLite transaction as the head. It never opens another database, holds
+// a database lock or follows a workspace path after the transaction ends.
+pub(in crate::storage) struct Snapshot {
+    manifest: Manifest,
+    groups: Vec<Vec<u8>>,
+}
+
+impl Snapshot {
+    pub(in crate::storage) fn capture(
+        db: &Connection,
+        id: &str,
+        blob: &[u8],
+    ) -> Result<Option<Self>> {
+        let manifest = Manifest::open(db, id, blob)?
+            .filter(|m| m.paged)
+            .ok_or(Corrupt)?;
+        if manifest.count < PARALLEL_SCENES {
+            return Ok(None);
+        }
+        let mut remaining = PREPARE_BYTES;
+        let mut groups = Vec::with_capacity(manifest.count);
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        for key in manifest.keys() {
+            let record = super::with_group(&mut lookup, id, key, |bytes| {
+                Ok(remaining.checked_sub(bytes.len()).map(|left| {
+                    remaining = left;
+                    bytes.to_vec()
+                }))
+            })?
+            .ok_or(Corrupt)?;
+            let Some(record) = record else {
+                return Ok(None);
+            };
+            groups.push(record);
+        }
+        Ok(Some(Self { manifest, groups }))
+    }
+
+    pub(in crate::storage) fn check(self, id: &str, revision: i64) -> Result<Checked> {
+        let mut groups = self.groups.into_iter();
+        check_manifest(
+            id,
+            revision,
+            &self.manifest,
+            |_| groups.next().ok_or(Corrupt),
+            |_| Ok(()),
+        )
+    }
+}
+
+fn check_manifest(
+    id: &str,
+    revision: i64,
+    manifest: &Manifest,
+    fetch: impl FnMut(&super::Key) -> Result<Vec<u8>>,
+    emit: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Checked> {
     let (prefix, suffix) = manifest.metadata();
     let metadata = [prefix, suffix].concat();
     let project = decode(id, revision, &metadata)?;
@@ -102,9 +174,8 @@ pub(crate) fn verify(
         return Err(Corrupt);
     }
     let mut checked = Checked::new(project, metadata.len()).map_err(|_| Corrupt)?;
-    scan::read(db, id, &manifest, &mut checked, emit)?;
+    scan::read(manifest, fetch, &mut checked, emit)?;
     checked.project.validate_paged().map_err(|_| Corrupt)?;
-    directory::verify_pages(db, &checked.project, blob)?;
     Ok(checked)
 }
 

@@ -36,7 +36,7 @@ pub(super) struct SceneSave {
 
 pub struct Store(
     pub(super) Connection,
-    RefCell<Option<incremental::Verified>>,
+    RefCell<incremental::Cache>,
     RefCell<scenes::directory::TextIndex>,
 );
 

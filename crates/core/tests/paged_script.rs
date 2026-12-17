@@ -196,12 +196,23 @@ fn local_transfer_never_bypasses_managed_workspace_access() {
         store.managed_call(&users[1], &users, "saveParagraph", edit()),
         Err(Error::Forbidden)
     ));
-    for action in ["saveScriptScene", "scriptCast"] {
+    for action in ["saveScriptScene", "scriptCast", "prepareScriptEdit"] {
         assert!(matches!(
             store.managed_call(&users[1], &users, action, draft()),
             Err(Error::Forbidden)
         ));
     }
+    assert_eq!(
+        store
+            .managed_call(
+                &users[0],
+                &users,
+                "prepareScriptEdit",
+                json!({"id":"harbor","revision":1})
+            )
+            .unwrap(),
+        Value::Null
+    );
     assert_eq!(
         store
             .managed_call(&users[0], &users, "saveParagraph", edit())

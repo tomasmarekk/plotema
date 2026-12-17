@@ -513,6 +513,7 @@ impl Store {
             | "saveScenes"
             | "saveParagraph"
             | "scriptCast"
+            | "prepareScriptEdit"
             | "saveScriptScene"
             | "openProject"
             | "openAssignment"
@@ -726,8 +727,8 @@ impl Store {
                 return Ok(json!(self.active_snapshot(id, true)?));
             }
             "get" | "scriptPage" | "scriptScene" | "saveScenes" | "saveParagraph"
-            | "scriptCast" | "saveScriptScene" | "restore" | "history" | "checkpointCreate"
-            | "lineHistory" | "restoreText" | "breakdownChanges"
+            | "scriptCast" | "prepareScriptEdit" | "saveScriptScene" | "restore" | "history"
+            | "checkpointCreate" | "lineHistory" | "restoreText" | "breakdownChanges"
                 if access != Access::Reviewer => {}
             "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete"
             | "collectionPreview"

@@ -1,5 +1,5 @@
 //! Decode immutable scenes on bounded workers. Only the caller touches
-//! SQLite, applies aggregate limits, and emits records in manifest order.
+//! the input, applies aggregate limits and emits records in manifest order.
 //! Each worker owns at most one scene. An early error drops both ends of
 //! every queue before the scope joins the workers.
 use super::{Checked, SCENE, without_translations};
@@ -7,9 +7,8 @@ use crate::{
     Error::Corrupt,
     Result,
     model::Scene,
-    storage::scenes::{Key, LOOKUP, Manifest, decode_scene, with_group},
+    storage::scenes::{Key, Manifest, decode_scene},
 };
-use rusqlite::Connection;
 use std::{collections::HashSet, sync::mpsc, thread};
 
 struct Record {
@@ -35,9 +34,8 @@ impl Record {
 }
 
 pub(super) fn read(
-    db: &Connection,
-    id: &str,
     manifest: &Manifest,
+    mut fetch: impl FnMut(&Key) -> Result<Vec<u8>>,
     checked: &mut Checked,
     mut emit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
@@ -47,9 +45,8 @@ pub(super) fn read(
             .map_err(|_| Corrupt)?;
         emit(&record.data)
     };
-    let mut lookup = db.prepare_cached(LOOKUP)?;
     let mut seen = HashSet::with_capacity(manifest.count);
-    let workers = if manifest.count < 128 {
+    let workers = if manifest.count < super::PARALLEL_SCENES {
         0
     } else {
         thread::available_parallelism().map_or(0, |n| n.get().saturating_sub(1).min(8))
@@ -77,16 +74,14 @@ pub(super) fn read(
                 return Err(Corrupt);
             }
             if lanes.is_empty() {
-                let record = with_group(&mut lookup, id, key, |bytes| Record::verify(key, bytes))?;
-                consume(record.ok_or(Corrupt)?)?;
+                consume(Record::verify(key, &fetch(key)?)?)?;
                 continue;
             }
             let (input, results) = &lanes[i % lanes.len()];
             if i >= lanes.len() {
                 consume(results.recv().map_err(|_| Corrupt)??)?;
             }
-            let bytes =
-                with_group(&mut lookup, id, key, |bytes| Ok(bytes.to_vec()))?.ok_or(Corrupt)?;
+            let bytes = fetch(key)?;
             input.send((*key, bytes)).map_err(|_| Corrupt)?;
         }
         // The final partial turn starts at the next worker, not always zero.

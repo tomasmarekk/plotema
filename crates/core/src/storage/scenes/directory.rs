@@ -193,21 +193,43 @@ pub(super) fn decode_group(bytes: &[u8]) -> Result<Vec<Scene>> {
 }
 
 pub(super) fn verify_pages(db: &Connection, project: &Project, blob: &[u8]) -> Result<()> {
-    let directory = Directory::open(db, &project.id, project.revision, blob)?;
-    if directory.count() != project.scenes.len() {
-        return Err(Corrupt);
+    ExpectedPages::new(project).check(db, &project.id, project.revision, blob)
+}
+
+// Keep the directory projection only until the first write transaction can
+// check it against the actual directory. No paragraphs are retained here.
+pub(in crate::storage) struct ExpectedPages(Vec<Entry>);
+
+impl ExpectedPages {
+    pub(in crate::storage) fn new(project: &Project) -> Self {
+        Self(
+            project
+                .scenes
+                .iter()
+                .enumerate()
+                .map(|(i, s)| Entry::new(s, i, 0))
+                .collect(),
+        )
     }
-    for (page, chunk) in project.scenes.chunks(PAGE).enumerate() {
-        let stored = directory.page(db, &project.id, page)?;
-        if chunk
-            .iter()
-            .enumerate()
-            .any(|(i, s)| stored[i] != Entry::new(s, page * PAGE + i, 0))
-        {
+
+    pub(in crate::storage) fn check(
+        self,
+        db: &Connection,
+        id: &str,
+        revision: i64,
+        blob: &[u8],
+    ) -> Result<()> {
+        let directory = Directory::open(db, id, revision, blob)?;
+        if directory.count() != self.0.len() {
             return Err(Corrupt);
         }
+        for (page, chunk) in self.0.chunks(PAGE).enumerate() {
+            if directory.page(db, id, page)? != chunk {
+                return Err(Corrupt);
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 enum Directory {

@@ -362,6 +362,7 @@ impl Store {
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
             "scriptCast" => self.script_cast(payload),
+            "prepareScriptEdit" => self.prepare_script_edit(payload),
             "saveScriptScene" => self.save_script_scene(payload, caller),
             "saveScenes" => self.save_scenes(parse(payload)?, caller),
             "saveParagraph" => self.save_paragraph(payload, caller),

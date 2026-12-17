@@ -3,7 +3,11 @@
 //! Never deserialize this proof from the workspace or accept it from a caller.
 use super::{
     Commit, SavedHead, Store,
-    scenes::{self, directory::Batch, paged},
+    scenes::{
+        self,
+        directory::{Batch, ExpectedPages},
+        paged,
+    },
 };
 use crate::{
     Caller,
@@ -17,7 +21,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Stamp {
     manifest: [u8; 32],
     local: u64,
@@ -37,7 +41,29 @@ impl Stamp {
     }
 }
 
-pub(super) struct Verified {
+// One speculative job per store. Only an explicit editor request starts it.
+// A read, search or client-supplied revision can never install a proof.
+#[derive(Default)]
+pub(super) struct Cache {
+    verified: Option<Verified>,
+    pending: Option<Preparation>,
+}
+
+struct Preparation {
+    project: String,
+    revision: i64,
+    stamp: Stamp,
+    job: std::thread::JoinHandle<Result<(Verified, ExpectedPages)>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    id: String,
+    revision: i64,
+}
+
+struct Verified {
     stamp: Stamp,
     project: String,
     revision: i64,
@@ -98,6 +124,30 @@ pub(super) fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
 }
 
 impl Verified {
+    fn new(project: &Project, stamp: Stamp, size: usize, source: Option<usize>) -> Self {
+        let count = project
+            .scenes
+            .iter()
+            .map(|s| s.blocks.len() + s.choices.len())
+            .sum();
+        let mut lines = HashSet::with_capacity(count);
+        lines.extend(ids(project).map(str::to_owned));
+        Self {
+            stamp,
+            project: project.id.clone(),
+            revision: project.revision,
+            size,
+            source,
+            positions: project
+                .scenes
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.id.clone(), i))
+                .collect(),
+            lines,
+        }
+    }
+
     fn validate(&self, before: &Project, after: &Project) -> Result<bool> {
         let anchors =
             before.storylines.is_some() || before.facts.is_some() || before.world_tracks.is_some();
@@ -158,6 +208,56 @@ impl Verified {
 }
 
 impl Store {
+    pub(crate) fn prepare_script_edit(&self, payload: Value) -> Result<Value> {
+        let Request { id, revision } = crate::parse(payload)?;
+        crate::model::valid_id(&id)?;
+        if revision < 1 {
+            return Err(Invalid("Expected a saved revision"));
+        }
+        let head = self
+            .load_head(&id, revision, Commit::Save)?
+            .ok_or(crate::Error::NotFound)?;
+        if !paged::is_paged(&head.blob) {
+            return Ok(Value::Null);
+        }
+        let stamp = Stamp::read(&self.0, &head.blob)?;
+        let mut cache = self.1.borrow_mut();
+        if cache
+            .verified
+            .as_ref()
+            .is_some_and(|v| v.project == id && v.revision == revision && v.stamp == stamp)
+            || cache.pending.as_ref().is_some_and(|p| {
+                !p.job.is_finished()
+                    || (p.project == id && p.revision == revision && p.stamp == stamp)
+            })
+        {
+            return Ok(Value::Null);
+        }
+        cache.pending = None;
+        if let Some(snapshot) = paged::Snapshot::capture(&self.0, &id, &head.blob)? {
+            let project = id.clone();
+            let proof = stamp.clone();
+            let job = std::thread::Builder::new()
+                .name("script-check".into())
+                .spawn(move || {
+                    let checked = snapshot.check(&id, revision)?;
+                    let pages = ExpectedPages::new(&checked.project);
+                    let verified =
+                        Verified::new(&checked.project, proof, checked.size, Some(checked.source));
+                    Ok((verified, pages))
+                });
+            if let Ok(job) = job {
+                cache.pending = Some(Preparation {
+                    project,
+                    revision,
+                    stamp,
+                    job,
+                });
+            }
+        }
+        Ok(Value::Null)
+    }
+
     pub(super) fn remember(&self, project: &Project, blob: &[u8], size: usize) -> Result<()> {
         self.cache_proof(project, blob, size, None)
     }
@@ -173,20 +273,12 @@ impl Store {
         size: usize,
         source: Option<usize>,
     ) -> Result<()> {
-        self.1.replace(Some(Verified {
-            stamp: Stamp::read(&self.0, blob)?,
-            project: project.id.clone(),
-            revision: project.revision,
+        self.1.borrow_mut().verified = Some(Verified::new(
+            project,
+            Stamp::read(&self.0, blob)?,
             size,
             source,
-            positions: project
-                .scenes
-                .iter()
-                .enumerate()
-                .map(|(i, s)| (s.id.clone(), i))
-                .collect(),
-            lines: ids(project).map(str::to_owned).collect(),
-        }));
+        ));
         Ok(())
     }
 
@@ -201,13 +293,27 @@ impl Store {
     ) -> Result<Attempt> {
         let db = &self.0;
         let mut guard = self.1.borrow_mut();
-        let Some(base) = guard.as_mut() else {
+        // Compare the head and both connection counters inside the immediate
+        // save transaction. A different writer, local mutation or changed
+        // manifest invalidates preparation, including edits to unrelated rows.
+        let stamp = Stamp::read(db, &head.blob)?;
+        // Retain the handle for any unrelated or superseded job until it
+        // finishes. Rapid edits must not create unbounded detached workers.
+        if guard
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.project == id && p.revision == revision && p.stamp == stamp)
+            && let Some(pending) = guard.pending.take()
+            && let Ok(result) = pending.job.join()
+        {
+            let (verified, pages) = result?;
+            pages.check(db, id, revision, &head.blob)?;
+            guard.verified = Some(verified);
+        }
+        let Some(base) = guard.verified.as_mut() else {
             return Ok(Attempt::Unverified);
         };
-        if base.project != id
-            || base.revision != revision
-            || base.stamp != Stamp::read(db, &head.blob)?
-        {
+        if base.project != id || base.revision != revision || base.stamp != stamp {
             return Ok(Attempt::Unverified);
         }
         if changes.keys().any(|s| !base.positions.contains_key(s)) {

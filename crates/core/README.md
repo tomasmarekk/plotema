@@ -8,6 +8,10 @@ A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. 
 
 For continuous writing, `scriptCast` takes the same revision and location as `scriptScene` and returns character IDs, names, aliases and colors. `saveScriptScene` accepts that location, `title`, `heading`, `synopsis`, `notes`, ordered `blocks` and explicit `removed` paragraph IDs. Send only `id`, `kind`, `speaker` and `text` per block, plus `insert: true` for new IDs. Every original ID must appear exactly once in the order or the removal list. The transaction retains production data on surviving IDs, rechecks dependent approvals and returns the saved scene and speaker names. A conflict leaves the active revision untouched.
 
+When a writer begins editing, clients may send `prepareScriptEdit` with the project `id` and observed `revision`. This optional hint returns `null` without changing the project. A successful response does not guarantee a completed check. Submit the save normally even if preparation is still running or failed.
+
+For paged scripts with at least 128 scenes, the store can copy up to 64 MiB of compressed scene records from the current transaction for background verification. Only one preparation may run per store. The worker has no database connection. The write transaction checks permissions, revision, manifest, local and external changes, and the scene directory before reusing its result. With no matching preparation or verified revision, the save performs the full check. These thresholds only affect preparation and leave the script size limits unchanged.
+
 Use `plotema-script` for local transfer. The tool runs on the database host and refuses managed workspaces. To start a managed production, import before enabling project permissions. The workspace must already contain every referenced media file. A full workspace backup also carries history, permissions and media.
 
 ```sh

@@ -613,3 +613,98 @@ fn patch_only_the_requested_paragraph_with_its_approval_context() {
         original
     );
 }
+
+fn paged_writer(path: &std::path::Path) -> Store {
+    let mut store = Store::open(path).unwrap();
+    let mut data = json!({"format":"plotema-script/1","sceneCount":129,
+        "project":{"id":"coast","revision":0,"updatedAt":0,"title":"At sea",
+        "characters":[],"scenes":[]}})
+    .to_string();
+    for i in 0..129 {
+        let scene = json!({"id":format!("s{i}"),"title":"Ferry","heading":"","notes":"","synopsis":"",
+            "status":"draft","blocks":[{"id":format!("b{i}"),"kind":"action","text":"Wait.","speaker":""}],
+            "choices":[]});
+        write!(&mut data, "\n{scene}").unwrap();
+    }
+    store.import_paged(data.as_bytes()).unwrap();
+    store
+}
+
+fn write_first(store: &mut Store) -> crate::Result<Value> {
+    store.call(
+        "saveParagraph",
+        json!({"id":"coast","revision":1,"position":0,
+        "sceneId":"s0","lineId":"b0","text":"The ferry departs."}),
+    )
+}
+
+#[test]
+fn preparing_once_checks_the_snapshot_without_rereading_unrelated_scenes_on_save() {
+    use super::scenes::GROUP_READS;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = paged_writer(&dir.path().join("draft.sqlite3"));
+    let req = json!({"id":"coast","revision":1});
+    GROUP_READS.set(0);
+    store
+        .call(
+            "scriptScene",
+            json!({"id":"coast","revision":1,"position":0,"sceneId":"s0"}),
+        )
+        .unwrap();
+    assert_eq!(GROUP_READS.get(), 1);
+    GROUP_READS.set(0);
+    assert_eq!(
+        store.call("prepareScriptEdit", req.clone()).unwrap(),
+        Value::Null
+    );
+    assert_eq!(GROUP_READS.get(), 129);
+    GROUP_READS.set(0);
+    store.call("prepareScriptEdit", req.clone()).unwrap();
+    assert_eq!(GROUP_READS.get(), 0);
+    let saved = write_first(&mut store).unwrap();
+    assert_eq!(saved["scene"]["blocks"][0]["text"], "The ferry departs.");
+    assert_eq!(saved["revision"], 2);
+    assert!(GROUP_READS.get() < 8);
+    assert!(matches!(
+        store.call("prepareScriptEdit", req),
+        Err(Error::Conflict)
+    ));
+    GROUP_READS.set(0);
+    store
+        .call("prepareScriptEdit", json!({"id":"coast","revision":2}))
+        .unwrap();
+    assert_eq!(GROUP_READS.get(), 0);
+}
+
+#[test]
+fn preparation_cannot_hide_damage_to_other_scenes_or_directory_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    const DAMAGE: [&str; 2] = [
+        "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions)",
+        "UPDATE script_directory SET contents=x'00' WHERE page=3",
+    ];
+    for (n, sql) in DAMAGE.into_iter().enumerate() {
+        for when in ["before", "same", "external"] {
+            let path = dir.path().join(format!("check-{n}-{when}.sqlite3"));
+            let mut store = paged_writer(&path);
+            if when == "before" {
+                assert_eq!(store.0.execute(sql, []).unwrap(), 1);
+            }
+            store
+                .call("prepareScriptEdit", json!({"id":"coast","revision":1}))
+                .unwrap();
+            if when == "same" {
+                assert_eq!(store.0.execute(sql, []).unwrap(), 1);
+            }
+            if when == "external" {
+                let db = rusqlite::Connection::open(&path).unwrap();
+                assert_eq!(db.execute(sql, []).unwrap(), 1);
+            }
+            assert!(
+                matches!(write_first(&mut store), Err(Error::Corrupt)),
+                "{n} {when}"
+            );
+            assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+        }
+    }
+}

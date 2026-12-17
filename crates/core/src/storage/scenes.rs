@@ -1,0 +1,288 @@
+//! Immutable groups of complete scenes for large revision snapshots.
+//! The revision row holds the exact JSON on either side of the scene list
+//! and the ordered SHA-256 keys. Each revision can be read independently.
+//! Existing compressed JSON rows remain readable and are never rewritten.
+use crate::{
+    Error::Corrupt,
+    Result,
+    model::{MAX_BYTES, MAX_SCENES},
+};
+use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
+use rusqlite::{Connection, params};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+
+type Key = [u8; 32];
+const MAGIC: &[u8; 8] = b"PLTSCN\0\x01";
+const THRESHOLD: usize = 256 * 1024;
+// A graph can have thousands of short nodes. Give neighboring small
+// scenes one digest and compression window to keep the manifest small.
+const SHORT_SCENE: usize = 1024;
+const GROUP_LIMIT: usize = 16;
+const COMPRESSED_LIMIT: usize = MAX_BYTES + 128 * 1024;
+
+pub(crate) fn create_table(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS scene_versions (
+            project_id TEXT NOT NULL REFERENCES projects(id),
+            digest BLOB NOT NULL CHECK(length(digest)=32),
+            content BLOB NOT NULL,
+            PRIMARY KEY(project_id, digest)
+         );",
+    )?;
+    Ok(())
+}
+
+pub(crate) struct Document {
+    pub(crate) data: Vec<u8>,
+    // These keys have been verified for this project inside the current transaction.
+    pub(super) keys: HashSet<Key>,
+}
+
+fn inflate(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
+    if bytes.len() > COMPRESSED_LIMIT || limit == 0 {
+        return Err(Corrupt);
+    }
+    decompress_to_vec_zlib_with_limit(bytes, limit).map_err(|_| Corrupt)
+}
+
+fn read_scene(
+    stmt: &mut rusqlite::Statement<'_>,
+    id: &str,
+    key: &Key,
+    limit: usize,
+) -> Result<Option<Vec<u8>>> {
+    let mut rows = stmt.query(params![id, key])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let bytes = row.get_ref(0)?.as_blob().map_err(|_| Corrupt)?;
+    let data = inflate(bytes, limit)?;
+    if Sha256::digest(&data).as_slice() != key {
+        return Err(Corrupt);
+    }
+    Ok(Some(data))
+}
+
+const LOOKUP: &str = "SELECT content FROM scene_versions WHERE project_id=?1 AND digest=?2";
+
+// Version 1 has a digest of the compressed manifest, then the manifest.
+// Its first two little-endian u32s are the JSON prefix length and
+// group count, followed by the keys, the JSON prefix and the JSON suffix.
+struct Manifest {
+    prefix: usize,
+    count: usize,
+    bytes: Vec<u8>,
+}
+
+impl Manifest {
+    fn read(blob: &[u8]) -> Result<Self> {
+        let (checksum, compressed) = blob.split_at_checked(32).ok_or(Corrupt)?;
+        if compressed.len() > COMPRESSED_LIMIT || Sha256::digest(compressed).as_slice() != checksum
+        {
+            return Err(Corrupt);
+        }
+        let bytes = inflate(compressed, MAX_BYTES)?;
+        let header = bytes.first_chunk::<8>().ok_or(Corrupt)?;
+        let prefix = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
+        let count = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
+        if !(1..=MAX_SCENES).contains(&count) {
+            return Err(Corrupt);
+        }
+        let metadata = bytes.get(8 + count * 32..).ok_or(Corrupt)?;
+        let (left, right) = metadata.split_at_checked(prefix).ok_or(Corrupt)?;
+        if !left.ends_with(b"[") || !right.starts_with(b"]") {
+            return Err(Corrupt);
+        }
+        Ok(Self {
+            prefix,
+            count,
+            bytes,
+        })
+    }
+
+    fn metadata(&self) -> (&[u8], &[u8]) {
+        self.bytes[8 + self.count * 32..].split_at(self.prefix)
+    }
+
+    fn keys(&self) -> impl Iterator<Item = &Key> {
+        self.bytes[8..8 + self.count * 32]
+            .as_chunks::<32>()
+            .0
+            .iter()
+    }
+}
+
+pub(crate) fn unpack(db: &Connection, id: &str, blob: &[u8]) -> Result<Document> {
+    let Some(payload) = blob.strip_prefix(MAGIC) else {
+        return Ok(Document {
+            data: inflate(blob, MAX_BYTES)?,
+            keys: HashSet::new(),
+        });
+    };
+    let manifest = Manifest::read(payload)?;
+    let (prefix, suffix) = manifest.metadata();
+    let mut data = prefix.to_vec();
+    let mut keys = HashSet::with_capacity(manifest.count);
+    let mut remaining = MAX_BYTES
+        .checked_sub(prefix.len() + suffix.len() + manifest.count - 1)
+        .ok_or(Corrupt)?;
+    let mut query = db.prepare_cached(LOOKUP)?;
+    for (position, key) in manifest.keys().enumerate() {
+        // Scene IDs are unique. The same serialized scene cannot occur twice.
+        if !keys.insert(*key) {
+            return Err(Corrupt);
+        }
+        let scene = read_scene(&mut query, id, key, remaining)?.ok_or(Corrupt)?;
+        remaining -= scene.len();
+        if position > 0 {
+            data.push(b',');
+        }
+        data.extend_from_slice(&scene);
+    }
+    data.extend_from_slice(suffix);
+    Ok(Document { data, keys })
+}
+
+#[derive(Deserialize)]
+struct Parts<'a> {
+    #[serde(borrow)]
+    scenes: Vec<&'a RawValue>,
+}
+
+pub(super) fn pack(
+    db: &Connection,
+    id: &str,
+    data: &[u8],
+    verified: &HashSet<Key>,
+) -> Result<Vec<u8>> {
+    if data.len() < THRESHOLD {
+        return Ok(compress_to_vec_zlib(data, 3));
+    }
+    let parts: Parts<'_> = serde_json::from_slice(data).map_err(|_| Corrupt)?;
+    if parts.scenes.len() < 2 {
+        return Ok(compress_to_vec_zlib(data, 3));
+    }
+    // RawValue borrows the exact ranges of the canonical JSON. No search
+    // for field names in screenplay text, no parsing into an extra JSON tree.
+    let first = parts.scenes[0].get();
+    let prefix = first
+        .as_ptr()
+        .addr()
+        .checked_sub(data.as_ptr().addr())
+        .ok_or(Corrupt)?;
+    let mut end = prefix;
+    let mut body = Vec::from((prefix as u32).to_le_bytes());
+    body.extend_from_slice(&[0; 4]);
+    create_table(db)?;
+    let mut query = db.prepare_cached(LOOKUP)?;
+    let mut insert = db.prepare_cached(
+        "INSERT INTO scene_versions(project_id,digest,content) VALUES (?1,?2,?3)",
+    )?;
+    let mut scenes = parts.scenes.as_slice();
+    let mut groups = 0u32;
+    while !scenes.is_empty() {
+        let n = scenes
+            .iter()
+            .take(GROUP_LIMIT)
+            .take_while(|s| s.get().len() < SHORT_SCENE)
+            .count()
+            .max(1);
+        let (group, rest) = scenes.split_at(n);
+        scenes = rest;
+        let start = end + usize::from(groups > 0);
+        end = start + group.iter().map(|s| s.get().len()).sum::<usize>() + n - 1;
+        let scene = data.get(start..end).ok_or(Corrupt)?;
+        if scene.as_ptr() != group[0].get().as_ptr()
+            || !scene.ends_with(group[n - 1].get().as_bytes())
+        {
+            return Err(Corrupt);
+        }
+        groups += 1;
+        let key: Key = Sha256::digest(scene).into();
+        body.extend_from_slice(&key);
+        if verified.contains(&key) {
+            continue;
+        }
+        // A revert can reuse an older version absent from the current head.
+        if read_scene(&mut query, id, &key, scene.len())?.is_none() {
+            insert.execute(params![id, key, compress_to_vec_zlib(scene, 3)])?;
+        }
+    }
+    body[4..8].copy_from_slice(&groups.to_le_bytes());
+    body.extend_from_slice(&data[..prefix]);
+    body.extend_from_slice(&data[end..]);
+    let compressed = compress_to_vec_zlib(&body, 3);
+    let mut blob = Vec::with_capacity(40 + compressed.len());
+    blob.extend_from_slice(MAGIC);
+    blob.extend_from_slice(&Sha256::digest(&compressed));
+    blob.extend_from_slice(&compressed);
+    Ok(blob)
+}
+
+// An older revision can be the only remaining reference to a scene.
+// Authenticate it before publishing a backup, even when the head is inline.
+// Cache only verified lengths, scoped to a single project and bounded by
+// a fixed number of keys. Heads receive full validation in backup::inspect.
+pub(crate) fn verify_history(db: &Connection) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Identity {
+        id: String,
+        revision: i64,
+    }
+    let mut query = db.prepare(
+        "SELECT r.id, r.revision, r.document FROM revisions r
+         JOIN projects p ON p.id=r.id WHERE r.revision<>p.revision
+         ORDER BY r.id, r.revision",
+    )?;
+    let mut rows = query.query([])?;
+    let mut project = String::new();
+    let mut cache = std::collections::HashMap::new();
+    while let Some(row) = rows.next()? {
+        let id = row.get_ref(0)?.as_str().map_err(|_| Corrupt)?;
+        if id != project {
+            cache.clear();
+            id.clone_into(&mut project);
+        }
+        let blob = row.get_ref(2)?.as_blob().map_err(|_| Corrupt)?;
+        let manifest = blob.strip_prefix(MAGIC).map(Manifest::read).transpose()?;
+        let metadata = if let Some(m) = &manifest {
+            let (prefix, suffix) = m.metadata();
+            [prefix, suffix].concat()
+        } else {
+            // This also rejects a damaged format tag on an older manifest.
+            inflate(blob, MAX_BYTES)?
+        };
+        let identity: Identity = serde_json::from_slice(&metadata).map_err(|_| Corrupt)?;
+        if identity.id != id || identity.revision != row.get::<_, i64>(1)? {
+            return Err(Corrupt);
+        }
+        let Some(manifest) = manifest else { continue };
+        let mut seen = HashSet::with_capacity(manifest.count);
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        let mut remaining = MAX_BYTES
+            .checked_sub(metadata.len() + manifest.count - 1)
+            .ok_or(Corrupt)?;
+        for key in manifest.keys() {
+            if !seen.insert(key) {
+                return Err(Corrupt);
+            }
+            let size = if let Some(size) = cache.get(key) {
+                *size
+            } else {
+                let size = read_scene(&mut lookup, id, key, remaining)?
+                    .ok_or(Corrupt)?
+                    .len();
+                if cache.len() >= 2 * MAX_SCENES {
+                    cache.clear();
+                }
+                cache.insert(*key, size);
+                size
+            };
+            remaining = remaining.checked_sub(size).ok_or(Corrupt)?;
+        }
+    }
+    Ok(())
+}

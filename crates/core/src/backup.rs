@@ -188,6 +188,14 @@ fn schema(db: &Connection) -> Result<()> {
     let has_assignments = present.exists(["scene_assignments"])?;
     let has_assignment_history = present.exists(["assignment_history"])?;
     let has_scene_reviews = present.exists(["scene_reviews"])?;
+    // Large snapshots add the whole scene table on first use. A workspace
+    // containing only inline revisions retains its original schema.
+    if present.exists(["scene_versions"])? {
+        if !has_scene_reviews {
+            return Err(BackupError::Invalid);
+        }
+        crate::storage::scenes::create_table(&known.0).map_err(|_| BackupError::Storage)?;
+    }
     if (has_collections && !has_templates)
         || (has_cast_views && !has_collections)
         || (has_targets && !has_cast_views)
@@ -274,6 +282,7 @@ fn inspect(image: &Path, created_at: u64, sha256: String) -> Result<Report> {
     {
         return Err(BackupError::Invalid);
     }
+    crate::storage::scenes::verify_history(db).map_err(|_| BackupError::Invalid)?;
     let mut heads = db.prepare(
         "SELECT p.id, p.revision, p.archived, r.title, r.updated_at, length(r.document),
                 (SELECT max(revision) FROM revisions WHERE id=p.id)

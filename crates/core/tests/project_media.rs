@@ -310,3 +310,34 @@ fn rejected_legacy_migration_leaves_no_partial_access_index() {
         0
     );
 }
+
+#[test]
+fn enrollment_includes_media_used_only_by_a_large_historical_snapshot() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("staged.db");
+    let mut store = Store::open(&path).unwrap();
+    let file = store.call("putAsset", image()).unwrap();
+    let key = json!({"hash":file["hash"]});
+    let mut p = attach(project("old"), file);
+    let mut second = p["scenes"][0].clone();
+    second["id"] = json!("end");
+    second["notes"] = json!("Water rising. ".repeat(21_000));
+    p["scenes"].as_array_mut().unwrap().push(second);
+    let mut saved = store.call("save", json!({"project":p})).unwrap();
+    saved["assets"] = json!([]);
+    saved["scenes"].as_array_mut().unwrap().truncate(1);
+    store.call("save", json!({"project":saved})).unwrap();
+    drop(store);
+    let mut managed = Store::open(&path).unwrap();
+    managed.enable_project_access().unwrap();
+    assert_eq!(
+        call(&mut managed, ADMIN, "getAsset", key.clone()).unwrap(),
+        image()
+    );
+    assert_eq!(
+        call(&mut managed, EDITOR, "getAsset", key)
+            .unwrap_err()
+            .code(),
+        "not_found"
+    );
+}

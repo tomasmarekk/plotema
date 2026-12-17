@@ -4,9 +4,9 @@
 use crate::{
     Account, Error, Result, Role, access,
     assets::{self, Asset},
-    model::{MAX_BYTES, Project},
+    model::Project,
+    storage::scenes,
 };
-use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 
@@ -43,10 +43,11 @@ pub(super) fn enable(db: &Connection) -> Result<()> {
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let compressed = row.get_ref(2)?.as_blob().map_err(|_| Error::Corrupt)?;
-        let bytes =
-            decompress_to_vec_zlib_with_limit(compressed, MAX_BYTES).map_err(|_| Error::Corrupt)?;
-        let revision: LegacyMedia = serde_json::from_slice(&bytes).map_err(|_| Error::Corrupt)?;
-        if revision.id != row.get::<_, String>(0)? || revision.revision != row.get::<_, i64>(1)? {
+        let id = row.get_ref(0)?.as_str().map_err(|_| Error::Corrupt)?;
+        let document = scenes::unpack(db, id, compressed)?;
+        let revision: LegacyMedia =
+            serde_json::from_slice(&document.data).map_err(|_| Error::Corrupt)?;
+        if revision.id != id || revision.revision != row.get::<_, i64>(1)? {
             return Err(Error::Corrupt);
         }
         let files = revision.assets.as_deref().unwrap_or_default();

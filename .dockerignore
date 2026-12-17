@@ -201,6 +201,7 @@
 !crates/core/src/sides.rs
 !crates/core/src/spreadsheet.rs
 !crates/core/src/storage.rs
+!crates/core/src/storage/scenes.rs
 !crates/core/src/story_tests.rs
 !crates/core/src/story_tests/echoes.rs
 !crates/core/src/story_tests/import.rs
@@ -301,6 +302,7 @@
 !crates/core/tests/views.rs
 !crates/core/tests/word_review.rs
 !crates/core/tests/workflows.rs
+!crates/core/tests/scene_storage.rs
 !crates/core/tests/workload.rs
 !crates/core/tests/workspace_backup.rs
 !crates/core/tests/world.rs

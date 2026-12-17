@@ -141,7 +141,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 
 Create a project with a fresh ID and revision zero. Subsequent writes require the exact head revision. A stale write returns `conflict`. Keep the edited document available so the user can merge, save a copy under a fresh ID or explicitly reload. The other error codes are `invalid`, `not_found`, `forbidden` and `storage`.
 
-SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Snapshots contain compressed JSON. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
+SQLite compares and updates the head in an immediate transaction. Identical ordinary saves reuse the existing revision. Restores and archive changes preserve all previous revisions. Small snapshots store compressed JSON inline. For projects of at least 256 KiB with two or more scenes, a revision stores the compressed project fields and ordered SHA-256 keys for immutable, compressed scene content in the same database. Adjacent scenes under 1 KiB share a compression window in groups of up to 16. A revision can open without replaying older edits. Keys are scoped to one project. Existing inline rows remain readable and a later save can switch formats in either direction. Full-project validation and the 8 MiB document limit still apply. History grows with use and the database is unencrypted. See [hosting and backups](../../docs/hosting.md) for operational guidance.
 
 ## Scene collections
 

@@ -2221,3 +2221,121 @@ fn cli_continuity_can_fail_a_green_suite_without_changing_its_recording() {
         );
     }
 }
+
+#[test]
+fn paged_cli_matches_the_editable_report_and_checks_continuity_on_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("draft.JSONL");
+    let tests = dir.path().join("checks.tests.json");
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":arc_project()})).unwrap();
+    let case = db.call("storyTestSave", create()).unwrap();
+    let suite = export(&mut db, 1, &case);
+    fs::write(&tests, suite.to_string()).unwrap();
+    let mut source = Vec::new();
+    db.export_paged("p", Some(1), &mut source).unwrap();
+    fs::write(&script, &source).unwrap();
+    let command = || {
+        let mut cmd = cli();
+        cmd.arg(&script).arg("--suite").arg(&tests);
+        cmd
+    };
+    let mut expected = run_story_tests(p.clone(), suite.clone()).unwrap();
+    expected["revision"] = json!(0);
+    assert_eq!(report(command().output().unwrap(), 0), expected);
+    let audited = report(command().arg("--continuity").output().unwrap(), 1);
+    let mut expected_audit = plotema_core::audit_story_tests(p.clone(), suite.clone()).unwrap();
+    expected_audit["revision"] = json!(0);
+    assert_eq!(audited, expected_audit);
+    assert_eq!(audited["failed"], 0);
+    assert_eq!(audited["continuity"]["failed"], 1);
+    assert!(!audited.to_string().contains("Private motive"));
+
+    p["scenes"][0]["choices"][0]["condition"] = json!("ticket");
+    let changed = db.call("save", json!({"project":p})).unwrap();
+    let mut revised = Vec::new();
+    db.export_paged("p", Some(2), &mut revised).unwrap();
+    let mut child = cli()
+        .arg("-")
+        .arg("--suite")
+        .arg(&tests)
+        .arg("--paged")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&revised).unwrap();
+    let result = report(child.wait_with_output().unwrap(), 1);
+    let mut changed_report = run_story_tests(changed, suite).unwrap();
+    changed_report["revision"] = json!(0);
+    assert_eq!(result, changed_report);
+    assert_eq!(result["results"][0]["first"]["code"], "locked");
+    assert_eq!(fs::read(&script).unwrap(), source);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn paged_cli_rejects_damaged_or_unrelated_sources_before_publishing_any_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("draft.data");
+    let tests = dir.path().join("checks.json");
+    let mut db = Store::open(":memory:").unwrap();
+    setup(&mut db);
+    let mut request = create();
+    request["route"]["path"] = json!([]);
+    let case = db.call("storyTestSave", request).unwrap();
+    let suite = export(&mut db, 1, &case).to_string();
+    fs::write(&tests, &suite).unwrap();
+    let mut bytes = Vec::new();
+    db.export_paged("p", Some(1), &mut bytes).unwrap();
+    let original = String::from_utf8(bytes).unwrap();
+    let mut lines = original
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    let encode = |rows: &[Value]| {
+        rows.iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\r\n")
+    };
+    let command = || {
+        let mut cmd = cli();
+        cmd.arg(&script).arg("--suite").arg(&tests).arg("--paged");
+        cmd
+    };
+    fs::write(&script, encode(&lines)).unwrap();
+    assert_eq!(report(command().output().unwrap(), 0)["passed"], 1);
+    let reject = |out: Output| {
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(!error.contains("Confidential line"));
+        assert!(!error.contains("Staff notes"));
+    };
+    reject(command().arg("--paged").output().unwrap());
+    lines[2]["blocks"] = json!([{"id":"unreached","kind":"action","speaker":"","text":"Confidential line",
+        "meta":{"translations":{"it":{"text":"Not reviewed","status":"unknown"}}}}]);
+    for invalid in [
+        encode(&lines),
+        encode(&lines[..2]),
+        format!("{original}{{}}\n"),
+        format!("{original}{}\n", " ".repeat(4 * 1024 * 1024 + 1)),
+        original.replace("\"id\":\"p\"", "\"id\":\"unrelated\""),
+        original.replace("\"revision\":0", "\"revision\":1"),
+    ] {
+        fs::write(&script, invalid).unwrap();
+        reject(command().output().unwrap());
+    }
+    fs::write(&script, &original).unwrap();
+    fs::write(
+        &tests,
+        suite.replacen("\"format\":", "\"format\":\"duplicate\",\"format\":", 1),
+    )
+    .unwrap();
+    reject(command().output().unwrap());
+    fs::write(&tests, [0xff, 0xfe]).unwrap();
+    reject(command().output().unwrap());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}

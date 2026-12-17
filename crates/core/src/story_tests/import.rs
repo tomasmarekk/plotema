@@ -29,7 +29,7 @@ struct Apply {
 
 const MALFORMED: &str = "Invalid story test suite";
 
-fn decode(text: &str) -> Result<Suite> {
+pub(super) fn decode(text: &str) -> Result<Suite> {
     if text.len() > MAX_SUITE {
         return Err(Invalid("Story test file exceeds 16 MiB"));
     }

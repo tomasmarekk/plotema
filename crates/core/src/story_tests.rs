@@ -771,6 +771,29 @@ pub fn audit_story_tests(project: Value, suite: Value) -> Result<Value> {
     offline_run(project, suite, true)
 }
 
+/// Check an exported Plotema JSON Lines script without creating a workspace.
+/// Validate even unvisited scenes. Only source data is kept for the run.
+/// A paged export has revision zero and no workspace history.
+pub fn run_paged_story_tests(
+    input: impl std::io::BufRead,
+    suite: impl std::io::Read,
+    continuity: bool,
+) -> Result<Value> {
+    use std::io::Read;
+    let mut text = String::new();
+    suite
+        .take(MAX_SUITE as u64 + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| Invalid("Could not read the story test suite as UTF-8"))?;
+    let suite = import::decode(&text)?;
+    drop(text);
+    let project = crate::storage::scenes::paged::read_source(input)?;
+    if suite.project_id != project.id {
+        return Err(Invalid("Expected a story test suite for this project"));
+    }
+    run_with(&project, &suite.tests, true, continuity)
+}
+
 fn offline_run(project: Value, suite: Value, continuity: bool) -> Result<Value> {
     let project: Project = parse(project)?;
     project.validate()?;

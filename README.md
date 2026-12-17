@@ -1633,12 +1633,15 @@ The receiving workspace assigns new test IDs, credits the importing editor and s
 
 ### Running tests outside the editor
 
-Choose **Export suite** and pair the suite with an editable JSON or portable project export that retains the same project ID. The suite contains the chosen test names, routes, state and expected outcomes. Keep test names and IDs suitable for the recipient. Notes, author identities, dialogue and media stay outside the suite. A project export includes private data, so keep it in a trusted build environment.
+Choose **Export suite** and pair the suite with an editable JSON, portable `.plotema` or paged `.jsonl` export that retains the same project ID. The suite contains the chosen test names, routes, state and expected outcomes. Keep test names and IDs suitable for the recipient. Notes, author identities, dialogue and media stay outside the suite. A project export includes private data, so keep it in a trusted build environment.
 
 ```sh
 cargo build --locked --release -p plotema-core --bin plotema-test
 target/release/plotema-test story.plotema --suite story.tests.json
+target/release/plotema-test story.jsonl --suite story.tests.json --continuity
 ```
+
+The runner reads a `.jsonl` export one scene at a time, validates the translations and keeps the source script for cross-scene checks. You can also pipe a paged export into `plotema-test - --suite story.tests.json --paged`. The report shows revision 0 for these exports because the file omits revision history. Keep the script and suite together with the report for the build you tested.
 
 On Windows use `target\release\plotema-test.exe`. The command prints a JSON report to standard output. Exit code 0 means every test passed, 1 means at least one test differed and 2 means invalid input, a limit or a file error. The [core contract](crates/core/README.md#story-tests) describes the limits and result fields.
 

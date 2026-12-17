@@ -291,24 +291,63 @@ pub(super) fn start_manifest(metadata: &[u8], count: usize) -> Result<Vec<u8>> {
     Ok(body)
 }
 
+fn read_header(input: &mut impl BufRead) -> Result<(Project, usize)> {
+    let Header {
+        format,
+        scene_count,
+        project,
+    } = record(input, METADATA + 1024)?;
+    if format != FORMAT
+        || !(1..=PAGED_SCENES).contains(&scene_count)
+        || project.revision != 0
+        || project.updated_at != 0
+        || !project.scenes.is_empty()
+    {
+        return Err(Invalid("Invalid paged script header"));
+    }
+    valid_id(&project.id)?;
+    Ok((project, scene_count))
+}
+
+// The offline runner and workspace importer must reject the same malformed
+// records, including translations in scenes the recorded paths never visit.
+// Only the importer consumes the full scene before its translations are dropped.
+fn read_scenes(
+    input: &mut impl BufRead,
+    checked: &mut Checked,
+    count: usize,
+    mut emit: impl FnMut(&Scene, &[u8]) -> Result<()>,
+) -> Result<()> {
+    for _ in 0..count {
+        let mut scene: Scene = record(input, SCENE)?;
+        let data = serde_json::to_vec(&scene).map_err(|_| Invalid("Invalid scene"))?;
+        emit(&scene, &data)?;
+        let source = without_translations(&mut scene)?;
+        checked.push(scene, data.len(), source)?;
+    }
+    if !input
+        .fill_buf()
+        .map_err(|_| Invalid("Could not read the script file"))?
+        .is_empty()
+    {
+        return Err(Invalid("Unexpected data after the last scene"));
+    }
+    checked.project.validate_paged()
+}
+
+pub(crate) fn read_source(mut input: impl BufRead) -> Result<Project> {
+    let (project, count) = read_header(&mut input)?;
+    let size = project.encoded()?.len();
+    let mut checked = Checked::new(project, size)?;
+    read_scenes(&mut input, &mut checked, count, |_, _| Ok(()))?;
+    Ok(checked.project)
+}
+
 impl Store {
     /// Import a versioned JSON Lines script as a new project. Operator access
     /// is local only. Existing projects and managed workspaces are protected.
     pub fn import_paged(&mut self, mut input: impl BufRead) -> Result<String> {
-        let Header {
-            format,
-            scene_count,
-            mut project,
-        } = record(&mut input, METADATA + 1024)?;
-        if format != FORMAT
-            || !(1..=PAGED_SCENES).contains(&scene_count)
-            || project.revision != 0
-            || project.updated_at != 0
-            || !project.scenes.is_empty()
-        {
-            return Err(Invalid("Invalid paged script header"));
-        }
-        valid_id(&project.id)?;
+        let (mut project, scene_count) = read_header(&mut input)?;
         let tx = self.begin("save")?;
         self.require_unmanaged()?;
         if self.load_head(&project.id, 0, Commit::Save)?.is_some() {
@@ -328,25 +367,14 @@ impl Store {
         {
             let mut query = tx.prepare_cached(LOOKUP)?;
             let mut insert = tx.prepare_cached(INSERT)?;
-            for _ in 0..scene_count {
-                let mut scene: Scene = record(&mut input, SCENE)?;
-                let data = serde_json::to_vec(&scene).map_err(|_| Invalid("Invalid scene"))?;
-                let key = Sha256::digest(&data).into();
-                line_history::record_added_scene(&tx, &id, &scene)?;
-                let source = without_translations(&mut scene)?;
-                checked.push(scene, data.len(), source)?;
-                put_group(&mut query, &mut insert, &id, &key, &data)?;
+            read_scenes(&mut input, &mut checked, scene_count, |scene, data| {
+                let key = Sha256::digest(data).into();
+                line_history::record_added_scene(&tx, &id, scene)?;
+                put_group(&mut query, &mut insert, &id, &key, data)?;
                 body.extend_from_slice(&key);
-            }
+                Ok(())
+            })?;
         }
-        if !input
-            .fill_buf()
-            .map_err(|_| Invalid("Could not read the script file"))?
-            .is_empty()
-        {
-            return Err(Invalid("Unexpected data after the last scene"));
-        }
-        checked.project.validate_paged()?;
         body.extend_from_slice(&metadata);
         let blob = encode_manifest(&tx, &id, &body, true)?;
         directory::publish(&tx, &checked.project, &blob, &vec![1; scene_count])?;

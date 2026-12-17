@@ -530,3 +530,53 @@ test("recover a lost reconciliation response without writing again", async ({ pa
   expect(attempts).toBe(2)
   expect((await api<Project>(page, "get", { id: p.id })).revision).toBe(p.revision + 2)
 })
+
+test("read the merged scenes in the activity panel, open one and clear the list without a save", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const draft = project()
+  for (const name of ["Signal box", "The old bridge", "First light", "The missing passenger", "Last stop"]) {
+    draft.scenes.push(makeScene(name))
+  }
+  const p = await save(page, draft)
+  await open(page, p)
+  const other = structuredClone(p)
+  for (const scene of other.scenes.slice(1)) scene.notes = "A radio plays in the distance."
+  await save(page, other)
+  const first = page.locator("#b-" + p.scenes[0].blocks[0].id)
+  await first.fill("Has anyone seen the conductor?")
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const head = await api<Project>(page, "get", { id: p.id })
+  head.scenes[1].blocks[1].text = "Someone is on the footbridge."
+  await save(page, head)
+  await first.fill("Has anyone seen the guard?")
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await expect(activity(page)).toHaveAttribute("data-state", "integrated")
+  await expect(activity(page).getByRole("status")).toHaveText("Merged scenes · 6")
+  await activity(page).click()
+  const view = panel(page)
+  const list = view.getByRole("region", { name: "Merged scenes" })
+  await expect(list.locator(".sa-integrated-scene")).toHaveCount(5)
+  const departure = list.getByRole("button", { name: /Departure hall/ })
+  await expect(departure).toContainText("#5")
+  for (const width of [1360, 390, 320]) {
+    await page.setViewportSize({ width, height: 740 })
+    await expect.poll(() => list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await button(list, "Merged scenes · 6–6").click()
+  await expect(list.locator(".sa-integrated-scene")).toContainText("Last stop")
+  await button(list, "Merged scenes · 1–5").click()
+  await departure.click()
+  await expect(view).toHaveCount(0)
+  await expect(page.locator(".scene-title")).toHaveText("Departure hall")
+  await expect(page.locator("#b-" + p.scenes[1].blocks[1].id)).toHaveValue("Someone is on the footbridge.")
+  await activity(page).click()
+  await button(view, "Mark as read").click()
+  await expect(list).toHaveCount(0)
+  await expect(activity(page)).toHaveAttribute("data-state", "quiet")
+  expect((await api<Project>(page, "get", { id: p.id })).revision).toBe(5)
+})

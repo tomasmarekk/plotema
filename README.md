@@ -1650,7 +1650,7 @@ A new passage retains its paragraph types, emphasis, page breaks and line IDs. N
 
 ## Checking project activity
 
-Open **Project activity** next to the project name in a browser workspace with named editors. The button shows the number of other writers sharing a scene. An amber icon indicates another editor in the scene you have selected. A new revision number takes priority when a newer save is available.
+Open **Project activity** next to the project name in a browser workspace with named editors. The people icon counts other writers sharing a scene. Amber indicates another editor in the scene you have selected. A merge icon counts scenes updated during your saves. A newer revision number takes priority when a save is waiting for review.
 
 1. Turn on **Share my current scene** to let other project editors see your name and selected scene. Sharing starts off for each open project. It follows the scene selection, including when you switch views. It never sends keystrokes or the contents of your draft.
 2. Choose another editor to open their scene in your copy. A scene added after your current revision might be unavailable. Check for incoming changes before jumping to it.
@@ -1662,7 +1662,11 @@ Scene sharing is advisory. Two people can still write in the same scene. A hidde
 
 ## Combining parallel edits
 
-Each editor works on a local draft. If another writer saves first, Plotema keeps the unsent draft open and offers **Review changes**. The comparison uses the revision you started from, your draft and the latest saved revision. To keep working on a separate project, choose **Save a copy** instead.
+Each editor works on a local draft. If you rewrite dialogue in one scene while another writer edits a different scene, Plotema can save both changes together. Open **Project activity → Merged scenes** to see which scenes your save picked up. Select a title to read the scene. The number beside it identifies the revision that brought the changes into your draft. **Mark as read** clears this list in the current tab without saving a revision. The list also clears when you reopen the project.
+
+**Undo** and **Redo** keep the other writer's changes. History stops at the first older step that could replace their work or change the project structure.
+
+When both writers edit the same scene, change the scene order or make incompatible changes to linked material, Plotema keeps the unsent draft open and offers **Review changes**. The comparison uses the revision you started from, your draft and the latest saved revision. To keep working on a separate project, choose **Save a copy** instead.
 
 1. Review conflicts in script order. For example, a rewrite follows its line when another writer splits the scene. When you both changed the same words, check the original and the surrounding lines. Choose **Keep mine**, **Keep latest** or **Write another version**.
 2. Use **Next unresolved** to move through conflicts. To handle several text edits together, filter the list and choose **Resolve matching text**. The count includes matching text on other pages. Existing decisions and structural conflicts stay separate.

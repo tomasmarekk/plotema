@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { Button, Tooltip } from "@heroui/react"
-import { GitPullRequestArrow, Users, WifiOff } from "lucide-react"
+import { GitMerge, GitPullRequestArrow, Users, WifiOff } from "lucide-react"
 import { call } from "./api"
 import { useT } from "./i18n"
 import { uid, type Project } from "./model"
@@ -16,6 +16,8 @@ export type ActivityProps = {
   named: boolean
   saved: boolean
   known: number
+  received: ReadonlyMap<string, number>
+  markSeen: () => void
   visible: boolean
   open: () => void
   close: () => void
@@ -121,15 +123,18 @@ export function SceneActivity(props: ActivityProps) {
   const latest = Math.max(known, session.revision, project.revision)
   const newer = latest > project.revision
   const same = session.people.filter((p) => p.sceneId === sceneId)
-  if (!named && !newer && !visible) return null
-  const Icon = newer ? GitPullRequestArrow : session.offline ? WifiOff : Users
+  const count = props.received.size
+  if (!named && !newer && !visible && !count) return null
+  const Icon = newer ? GitPullRequestArrow : session.offline ? WifiOff : count ? GitMerge : Users
   const label = newer
     ? t("saIncoming") + " · #" + latest
-    : same.length
-      ? t("saHere") + " · " + same.map((p) => p.displayName).join(", ")
-      : session.offline
-        ? t("saLost")
-        : t("saTitle")
+    : session.offline
+      ? t("saLost")
+      : count
+        ? t("saIntegrated") + " · " + count
+        : same.length
+          ? t("saHere") + " · " + same.map((p) => p.displayName).join(", ")
+          : t("saTitle")
   return (
     <>
       <Tooltip delay={350}>
@@ -144,17 +149,21 @@ export function SceneActivity(props: ActivityProps) {
               ? "new"
               : session.offline
                 ? "offline"
-                : same.length
-                  ? "here"
-                  : session.sharing
-                    ? "sharing"
-                    : "quiet"
+                : count
+                  ? "integrated"
+                  : same.length
+                    ? "here"
+                    : session.sharing
+                      ? "sharing"
+                      : "quiet"
           }
           onPress={open}
         >
           <Icon size={15} />
           {newer ? (
             <span>#{latest}</span>
+          ) : count && !session.offline ? (
+            <span>{count}</span>
           ) : session.people.length ? (
             <span>{session.people.length}</span>
           ) : null}

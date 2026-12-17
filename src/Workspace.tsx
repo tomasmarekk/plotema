@@ -341,6 +341,8 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   const {
     project,
     contentId,
+    received,
+    markSeen,
     change,
     undo,
     canUndo,
@@ -1929,6 +1931,8 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
               sceneId={scene.id}
               named={!!settings.user}
               known={reviews.latest}
+              received={received}
+              markSeen={markSeen}
               saved={state === "saved"}
               visible={dialog === "saTitle"}
               open={() => doAction("saTitle")}

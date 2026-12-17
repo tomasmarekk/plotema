@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Avatar, Button, Checkbox, Label, Modal, Spinner } from "@heroui/react"
-import { ArrowUpRight, Check, Download, GitCompare, RefreshCw, Users } from "lucide-react"
+import { ArrowUpRight, Check, Download, GitCompare, GitMerge, RefreshCw, Users } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project } from "./model"
@@ -73,6 +73,49 @@ function Saves({ review }: { review: Review }) {
         </div>
       )}
     </div>
+  )
+}
+
+function Integrated({ received, markSeen, project, go, updating }: Props & { updating: boolean }) {
+  const t = useT()
+  const rows = useMemo(() => {
+    const positions = new Map(project.scenes.map((s, i) => [s.id, i]))
+    return Array.from(received, ([id, revision]) => ({ id, revision, position: positions.get(id) })).sort(
+      (a, b) => b.revision - a.revision || (a.position ?? Infinity) - (b.position ?? Infinity),
+    )
+  }, [received, project.scenes])
+  return (
+    <section className="sa-integrated" aria-label={t("saIntegrated")}>
+      <h3>
+        <GitMerge /> {t("saIntegrated")} · {rows.length}
+      </h3>
+      <p>{t("saIntegratedHint")}</p>
+      <Windowed items={rows} size={5} label={t("saIntegrated")}>
+        {({ id, revision, position }) => {
+          const name =
+            position === undefined
+              ? t("saMissing")
+              : sceneLabel(project.scenes[position], position) + " · " + project.scenes[position].title
+          return (
+            <Button
+              key={id}
+              size="sm"
+              variant="ghost"
+              className="sa-integrated-scene"
+              isDisabled={updating || position === undefined}
+              onPress={() => go(id)}
+            >
+              <bdi>{name}</bdi>
+              <small>#{revision}</small>
+              <ArrowUpRight />
+            </Button>
+          )
+        }}
+      </Windowed>
+      <Button size="sm" variant="secondary" isDisabled={updating} onPress={markSeen}>
+        <Check /> {t("saMarkSeen")}
+      </Button>
+    </section>
   )
 }
 
@@ -235,6 +278,7 @@ export default function ActivityPanel(props: Props) {
           <Modal.Body>
             <div className="sa-content">
               <aside>
+                {!!props.received.size && <Integrated {...props} updating={busy} />}
                 {named && <People {...props} updating={busy} />}
                 {active && <Saves key={active.after.revision} review={active} />}
               </aside>

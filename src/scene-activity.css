@@ -10,6 +10,7 @@
   color: var(--secondary-text);
   font-variant-numeric: tabular-nums;
 }
+.sa-trigger[data-state="integrated"],
 .sa-trigger[data-state="new"],
 .sa-trigger[data-state="sharing"] {
   color: var(--accent-line);
@@ -133,6 +134,56 @@
   border-inline-end: var(--sa-rule);
   background: var(--paper);
   padding-inline: 17px;
+}
+.sa-integrated {
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: var(--sa-rule);
+}
+.sa-integrated h3 svg {
+  color: var(--accent-line);
+}
+.sa-integrated p {
+  color: var(--sa-tone);
+  margin-bottom: 9px;
+}
+.sa-integrated .play-pages {
+  flex-flow: row wrap;
+  gap: 4px;
+}
+.sa-integrated .pagination__summary {
+  align-self: center;
+  color: var(--sa-tone);
+}
+.sa-integrated .button {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.sa-integrated > .button:last-child {
+  margin-top: 10px;
+}
+.sa-integrated-scene.button {
+  width: 100%;
+  text-align: start;
+  padding: 7px 8px;
+  gap: 8px;
+  border-radius: 7px;
+}
+.sa-integrated-scene bdi {
+  flex: 1;
+  min-width: 0;
+  font-weight: 560;
+}
+.sa-integrated-scene small {
+  font-size: 12px;
+  color: var(--sa-tone);
+}
+.sa-integrated-scene svg {
+  color: var(--accent-line);
 }
 .sa-people .label {
   font-weight: 590;

@@ -79,6 +79,8 @@ export function useWorkspace(
   const [view, render] = useState(() => localEdit(initial))
   const [state, setState] = useState<"saved" | "saving" | "unsaved">("saved")
   const [error, setError] = useState<unknown>(null)
+  // Per-tab activity only. Keep the most recent integration revision per scene.
+  const [received, setReceived] = useState<ReadonlyMap<string, number>>(new Map())
   const current = useRef(view)
   const persisted = useRef(initial)
   const [journalProblem, warn] = useState(false)
@@ -113,6 +115,14 @@ export function useWorkspace(
             past.current = next.past
             future.current = next.future
             last.current.key = ""
+            const incoming = saved.incoming
+            if (incoming.length) {
+              setReceived((previous) => {
+                const entries = new Map(previous)
+                for (const scene of incoming) entries.set(scene.id, saved.revision)
+                return entries
+              })
+            }
           } else {
             persisted.current = acknowledgeSave(snapshot, saved).project
             current.current = acknowledgeSave(live, saved)
@@ -445,6 +455,11 @@ export function useWorkspace(
   return {
     project: view.project,
     contentId: view.identity,
+    received,
+    markSeen: () =>
+      setReceived(
+        (entries) => new Map([...entries].filter(([id, revision]) => received.get(id) !== revision)),
+      ),
     change,
     applyMerge,
     applyRecording,

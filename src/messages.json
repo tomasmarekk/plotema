@@ -1573,6 +1573,39 @@
       "ja": "プロジェクトの動き",
       "ko": "프로젝트 활동"
     },
+    "saIntegrated": {
+      "en": "Merged scenes",
+      "cs": "Sloučené scény",
+      "de": "Zusammengeführte Szenen",
+      "es": "Escenas combinadas",
+      "fr": "Scènes fusionnées",
+      "pt-BR": "Cenas mescladas",
+      "zh-CN": "已合并的场景",
+      "ja": "統合されたシーン",
+      "ko": "병합된 장면"
+    },
+    "saIntegratedHint": {
+      "en": "Your save included newer edits to these scenes. Select a scene to open it.",
+      "cs": "Při uložení se převzaly novější změny v těchto scénách. Výběrem scénu otevřete.",
+      "de": "Beim Speichern wurden neuere Änderungen an diesen Szenen übernommen. Wählen Sie eine Szene aus, um sie zu öffnen.",
+      "es": "Al guardar se incorporaron cambios más recientes en estas escenas. Selecciona una para abrirla.",
+      "fr": "Les dernières modifications de ces scènes ont été intégrées à l’enregistrement. Sélectionnez une scène pour l’ouvrir.",
+      "pt-BR": "Ao salvar, as alterações mais recentes destas cenas foram incorporadas. Selecione uma cena para abri-la.",
+      "zh-CN": "保存时已合并这些场景的最新修改。选择场景即可打开。",
+      "ja": "保存時にこれらのシーンの新しい変更を取り込みました。シーンを選択すると開きます。",
+      "ko": "저장할 때 다음 장면의 최신 변경 사항을 반영했습니다. 장면을 선택하면 열립니다."
+    },
+    "saMarkSeen": {
+      "en": "Mark as read",
+      "cs": "Označit jako přečtené",
+      "de": "Als gelesen markieren",
+      "es": "Marcar como leído",
+      "fr": "Marquer comme lu",
+      "pt-BR": "Marcar como lido",
+      "zh-CN": "标为已读",
+      "ja": "既読にする",
+      "ko": "읽음으로 표시"
+    },
     "saIncoming": {
       "en": "Incoming changes",
       "cs": "Příchozí změny",

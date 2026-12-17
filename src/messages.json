@@ -45430,6 +45430,94 @@
       "ja": "この経路の訪問のみを集計します。シーンの変更はすべての訪問に反映されます。",
       "ko": "이 경로의 방문만 집계합니다. 장면 변경 사항은 방문할 때마다 적용됩니다."
     },
+    "arReview": {
+      "en": "Review all arcs",
+      "cs": "Kontrola všech oblouků",
+      "de": "Alle Figurenbögen prüfen",
+      "es": "Revisar todos los arcos",
+      "fr": "Vérifier tous les arcs",
+      "pt-BR": "Revisar todos os arcos",
+      "zh-CN": "检查全部角色弧线",
+      "ja": "全アークを確認",
+      "ko": "모든 아크 검토"
+    },
+    "arStable": {
+      "en": "One arrival level",
+      "cs": "Jedna vstupní úroveň",
+      "de": "Ein Eingangswert",
+      "es": "Un nivel de llegada",
+      "fr": "Un niveau à l’arrivée",
+      "pt-BR": "Um nível de chegada",
+      "zh-CN": "单一到达值",
+      "ja": "到達レベルが一定",
+      "ko": "도착 수준 하나"
+    },
+    "arVaries": {
+      "en": "Varies by path",
+      "cs": "Liší se podle cesty",
+      "de": "Je nach Pfad verschieden",
+      "es": "Varía según la ruta",
+      "fr": "Varie selon le parcours",
+      "pt-BR": "Varia por caminho",
+      "zh-CN": "随路径变化",
+      "ja": "経路によって変化",
+      "ko": "경로에 따라 다름"
+    },
+    "arSingle": {
+      "en": "Check this arc only",
+      "cs": "Prověřit jen tento oblouk",
+      "de": "Nur diesen Bogen prüfen",
+      "es": "Verificar solo este arco",
+      "fr": "Vérifier cet arc seul",
+      "pt-BR": "Verificar só este arco",
+      "zh-CN": "仅检查此弧线",
+      "ja": "このアークだけ確認",
+      "ko": "이 아크만 검사"
+    },
+    "arFindPoint": {
+      "en": "Find a character, arc, scene or turn",
+      "cs": "Hledat postavu, oblouk, scénu nebo zlom",
+      "de": "Figur, Bogen, Szene oder Wendepunkt",
+      "es": "Buscar personaje, arco, escena o giro",
+      "fr": "Personnage, arc, scène ou tournant",
+      "pt-BR": "Buscar personagem, arco, cena ou virada",
+      "zh-CN": "搜索角色、弧线、场景或转折点",
+      "ja": "キャラクター、アーク、シーン、転機を検索",
+      "ko": "인물, 아크, 장면, 전환점 검색"
+    },
+    "arCsv": {
+      "en": "Export filtered results (CSV)",
+      "cs": "Exportovat filtrované výsledky (CSV)",
+      "de": "Gefilterte Ergebnisse exportieren (CSV)",
+      "es": "Exportar resultados filtrados (CSV)",
+      "fr": "Exporter les résultats filtrés (CSV)",
+      "pt-BR": "Exportar resultados filtrados (CSV)",
+      "zh-CN": "导出筛选结果 (CSV)",
+      "ja": "絞り込んだ結果を出力 (CSV)",
+      "ko": "필터링된 결과 내보내기 (CSV)"
+    },
+    "arEmpty": {
+      "en": "Add a turning point to check how each path reaches it.",
+      "cs": "Přidejte zlom a ověřte, jak k němu jednotlivé cesty vedou.",
+      "de": "Fügen Sie einen Wendepunkt hinzu, um die Pfade dorthin zu prüfen.",
+      "es": "Añade un giro para comprobar cómo llega cada ruta.",
+      "fr": "Ajoutez un tournant pour vérifier les parcours qui y mènent.",
+      "pt-BR": "Adicione uma virada para verificar os caminhos até ela.",
+      "zh-CN": "添加转折点，检查各条路径如何到达此处。",
+      "ja": "転機を追加すると、そこへ至る各経路を確認できます。",
+      "ko": "전환점을 추가해 각 경로가 어떻게 이어지는지 확인하세요."
+    },
+    "arIncomplete": {
+      "en": "Some paths remain unchecked. Review an individual arc to give it the full search budget.",
+      "cs": "Některé cesty ještě nejsou prověřené. Zkontrolujte samostatný oblouk s celým limitem hledání.",
+      "de": "Einige Pfade sind ungeprüft. Prüfen Sie einen einzelnen Bogen mit dem vollen Suchumfang.",
+      "es": "Quedan rutas sin comprobar. Revisa un arco por separado para dedicarle toda la búsqueda.",
+      "fr": "Certains parcours restent à vérifier. Relancez la recherche sur un seul arc pour lui consacrer toute la capacité disponible.",
+      "pt-BR": "Alguns caminhos ainda não foram verificados. Verifique um único arco para dedicar a ele toda a busca.",
+      "zh-CN": "部分路径尚未检查。单独检查一条弧线可将全部搜索额度用于该弧线。",
+      "ja": "未確認の経路があります。個別に確認すると、探索枠をそのアークだけに使えます。",
+      "ko": "일부 경로가 확인되지 않았습니다. 아크를 따로 검사하면 전체 탐색 한도를 사용할 수 있습니다."
+    },
     "ptDraft": {
       "en": "Discard the opening scene you wrote for this project?",
       "cs": "Zahodit rozepsanou úvodní scénu tohoto projektu?",

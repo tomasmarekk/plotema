@@ -371,6 +371,7 @@
 !src/ArcDetails.tsx
 !src/ArcEditor.tsx
 !src/ArcPaths.tsx
+!src/ArcReview.tsx
 !src/AssetBrowser.tsx
 !src/AssetLinks.tsx
 !src/Assets.tsx
@@ -637,6 +638,8 @@
 !src/alternates.css
 !src/api.ts
 !src/approval-impact.css
+!src/arc-review.css
+!src/arcReviewModel.ts
 !src/assetIndex.ts
 !src/assetLinks.css
 !src/assets.css
@@ -948,6 +951,8 @@
 !tests/alternateModel.test.mjs
 !tests/alternateReport.test.mjs
 !tests/alternates.spec.ts
+!tests/arcReview.spec.ts
+!tests/arcReviewModel.test.mjs
 !tests/arcTimeline.spec.ts
 !tests/assetIndex.test.mjs
 !tests/assignments.spec.ts

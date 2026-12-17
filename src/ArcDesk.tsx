@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   ChartSpline,
+  ListChecks,
   Check,
   ChevronDown,
   Columns2,
@@ -24,6 +25,7 @@ import { useT, failure } from "./i18n"
 import { download } from "./api"
 import { type Project, type CharacterArc, type Asset, type ArcPoint } from "./model"
 import { type ArcVisit, arcCsv, arcSequence, deleteArc, level, updateArc } from "./characterArc"
+import { ArcReview } from "./ArcReview"
 import { ArcChart } from "./ArcChart"
 import { ArcLedger, ArcDetail } from "./ArcDetails"
 import { type ArcPath, ArcPaths } from "./ArcPaths"
@@ -47,11 +49,12 @@ interface Props {
   open: (id: string) => void
   showStory: (id: string) => void
   go: (id: string) => void
+  writeArc: (path: import("./scriptPathModel").ScriptPath, person: string, visit: number) => void
   launch: (path: string[], name: string) => void
   replay: (test: TestPlay) => void
   close: () => void
 }
-type Dialog = "choose" | "compare" | "paths" | "csv"
+type Dialog = "review" | "choose" | "compare" | "paths" | "csv"
 function ArcPicker({
   project,
   assets,
@@ -133,6 +136,7 @@ export function ArcDesk({
   go,
   showStory,
   launch,
+  writeArc,
   replay,
 }: Props) {
   const t = useT()
@@ -220,6 +224,24 @@ export function ArcDesk({
     } else pick(key === "script" ? "" : key.slice(1))
     move(undefined)
   }
+  if (dialog === "review")
+    return (
+      <ArcReview
+        project={project}
+        change={change}
+        close={dismiss}
+        launch={launch}
+        write={writeArc}
+        follow={(arc, path) => {
+          choose(arc.id)
+          contrast("")
+          pick("")
+          follow({ project, visits: path.scenes, path: path.route.path })
+          move(path.scenes.length - 1)
+          dismiss()
+        }}
+      />
+    )
   return (
     <section
       aria-label={t("caTitle")}
@@ -245,6 +267,12 @@ export function ArcDesk({
           <ChevronDown />
         </Button>
         <span className="spacer" />
+        {!!arcs.length && (
+          <Button variant="secondary" size="sm" aria-label={t("arReview")} onPress={() => show("review")}>
+            <ListChecks />
+            <span>{t("arReview")}</span>
+          </Button>
+        )}
         {active && (
           <>
             <Button

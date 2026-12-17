@@ -147,6 +147,19 @@ export function arcChanges(a: Project, b: Project, t: Translate) {
   return rows
 }
 
+export function arcCsvWriter() {
+  const data: string[] = []
+  let bytes = 3 // UTF-8 BOM
+  function write(fields: (string | number | undefined)[]) {
+    const row = fields.map((c) => (typeof c === "number" ? String(c) : castCell(c ?? ""))).join(",") + "\r\n"
+    // A playable loop can repeat a long point thousands of times.
+    bytes += encoder.encode(row).length
+    if (bytes > 32 * 1024 * 1024) throw { code: "cpLimit" }
+    data.push(row)
+  }
+  return { data, write }
+}
+
 // Keep levels numeric for spreadsheet tools. Quote and protect every
 // user-controlled string, including names and single-line identifiers.
 export function arcCsv(
@@ -195,15 +208,7 @@ export function arcCsv(
     arc.high,
     arc.initial,
   ]
-  const data: string[] = []
-  let bytes = 3 // UTF-8 BOM
-  function write(fields: (string | number | undefined)[]) {
-    const row = fields.map((c) => (typeof c === "number" ? String(c) : castCell(c ?? ""))).join(",") + "\r\n"
-    // A playable loop can repeat a long point thousands of times.
-    bytes += encoder.encode(row).length
-    if (bytes > 32 * 1024 * 1024) throw { code: "cpLimit" }
-    data.push(row)
-  }
+  const { data, write } = arcCsvWriter()
   write(headers)
   function append(p?: ArcPoint, v?: ArcVisit) {
     const ref = v ?? (p?.sceneId ? sceneMap.get(p.sceneId) : undefined)

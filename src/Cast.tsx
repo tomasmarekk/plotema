@@ -110,6 +110,7 @@ interface Props {
   showStory: (id: string) => void
   initialNetwork?: { peer: string; edit: RelationshipEdit }
   sceneId: string
+  writeArc: (path: import("./scriptPathModel").ScriptPath, person: string, visit: number) => void
   launch: (path: string[], name: string) => void
   replay: (test: TestPlay) => void
   sides: (character: string) => void

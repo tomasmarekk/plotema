@@ -533,11 +533,20 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   const pathEditor = useScriptPath(project, scene.id, go, (test) =>
     play({ start: test.route.start, test, fromPath: true }),
   )
-  function editPath(path: ScriptPath, at: number) {
+  function editPath(path: ScriptPath, at: number, person?: string) {
     play(undefined)
     const begin = () => {
       readScenes(undefined)
       pathEditor.start(path, at)
+      if (person) {
+        hideReferences()
+        review(false)
+        focus(false)
+        pinCast(person)
+        setDetails("character")
+        if (width <= 920) setFlyout("right")
+        else configure({ right: true })
+      }
     }
     if (!protectRecording(begin)) begin()
   }
@@ -2145,6 +2154,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                       <Cast
                         session={castSheet}
                         initialArc={arcSeed}
+                        writeArc={(path, person, visit) => editPath(path, visit, person)}
                         collections={(character) => afterSave({ kind: "collections", seed: { character } })}
                         showStory={showStory}
                         sides={(character) => setDialog({ kind: "sides", character })}

@@ -1028,3 +1028,131 @@ fn idle_prefetch_cannot_mix_a_prepared_prefix_with_a_changed_database() {
     assert!(matches!(write_first(&mut store), Err(Error::Corrupt)));
     assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
 }
+
+fn managed_writer(path: &std::path::Path) -> (Store, [crate::Account; 2]) {
+    let mut store = paged_writer(path);
+    let users = [
+        ("Lead", crate::Role::Admin),
+        ("Writer", crate::Role::Editor),
+    ]
+    .map(|(name, role)| crate::Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    store.enable_project_access().unwrap();
+    change_membership(&mut store, &users, 0, true).unwrap();
+    (store, users)
+}
+
+fn change_membership(
+    store: &mut Store,
+    users: &[crate::Account],
+    version: i64,
+    grant: bool,
+) -> crate::Result<Value> {
+    let members = if grant {
+        json!([{"username":"Writer","access":"editor"}])
+    } else {
+        json!([])
+    };
+    store.managed_call(
+        &users[0],
+        users,
+        "updateProjectAccess",
+        json!({"id":"coast","version":version,"owner":"Lead","members":members}),
+    )
+}
+
+#[test]
+fn reusing_a_script_check_never_reuses_project_access() {
+    use super::scenes::GROUP_READS;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, users) = managed_writer(&dir.path().join("grants.sqlite3"));
+    let head = json!({"id":"coast","revision":1});
+    let query = json!({"id":"coast","text":true,"query":"wait"});
+    let save = json!({"id":"coast","revision":1,"position":0,
+        "sceneId":"s0","lineId":"b0","text":"The ferry departs."});
+    let writer = |store: &mut Store, command, payload| {
+        store.managed_call(&users[1], &users, command, payload)
+    };
+    writer(&mut store, "prepareScriptEdit", head.clone()).unwrap();
+    assert_eq!(
+        writer(&mut store, "scriptPage", query.clone()).unwrap()["matches"],
+        129
+    );
+    change_membership(&mut store, &users, 1, false).unwrap();
+    for (action, data) in [
+        ("prepareScriptEdit", head),
+        ("scriptPage", query.clone()),
+        ("saveParagraph", save.clone()),
+    ] {
+        assert!(matches!(
+            writer(&mut store, action, data),
+            Err(Error::Forbidden)
+        ));
+    }
+    change_membership(&mut store, &users, 2, true).unwrap();
+    GROUP_READS.set(0);
+    assert_eq!(
+        writer(&mut store, "scriptPage", query).unwrap()["matches"],
+        129
+    );
+    assert_eq!(GROUP_READS.get(), 0, "grants discarded the text index");
+    assert_eq!(
+        writer(&mut store, "saveParagraph", save).unwrap()["revision"],
+        2
+    );
+    assert!(GROUP_READS.get() < 8, "grants discarded the script check");
+}
+
+#[test]
+fn membership_side_effects_still_invalidate_prepared_scripts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, users) = managed_writer(&dir.path().join("effects.sqlite3"));
+    store.0.execute_batch(
+        "CREATE TEMP TRIGGER project_change AFTER UPDATE ON project_access
+         BEGIN UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions); END;"
+    ).unwrap();
+    store
+        .managed_call(
+            &users[1],
+            &users,
+            "prepareScriptEdit",
+            json!({"id":"coast","revision":1}),
+        )
+        .unwrap();
+    change_membership(&mut store, &users, 1, false).unwrap();
+    assert!(matches!(
+        store.managed_call(&users[0], &users, "saveParagraph",
+            json!({"id":"coast","revision":1,"position":0,"sceneId":"s0","lineId":"b0","text":"Leave."})),
+        Err(Error::Corrupt)
+    ));
+    assert_eq!(
+        store
+            .managed_call(&users[0], &users, "list", json!({}))
+            .unwrap()[0]["revision"],
+        1
+    );
+}
+
+#[test]
+fn incomplete_membership_replacements_cannot_report_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, users) = managed_writer(&dir.path().join("incomplete.sqlite3"));
+    store
+        .0
+        .execute_batch(
+            "CREATE TEMP TRIGGER incomplete BEFORE DELETE ON project_members
+         BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+    assert!(matches!(
+        change_membership(&mut store, &users, 1, false),
+        Err(Error::Corrupt)
+    ));
+    store.0.execute_batch("DROP TRIGGER incomplete").unwrap();
+    let result = change_membership(&mut store, &users, 1, false).unwrap();
+    assert_eq!(result["version"], 2);
+    assert_eq!(result["members"], json!([]));
+}

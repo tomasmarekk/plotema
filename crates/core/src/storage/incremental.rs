@@ -417,7 +417,7 @@ impl Store {
         let db = &self.0;
         let mut guard = self.1.edits.borrow_mut();
         // Compare the head and both connection counters inside the immediate
-        // save transaction. Only known local review rows are excluded.
+        // save transaction. Only direct local review and membership writes are excluded.
         // Commits by other connections still invalidate preparation.
         let stamp = Stamp::read(self, &head.blob)?;
         // Retain the handle for any unrelated or superseded job until it

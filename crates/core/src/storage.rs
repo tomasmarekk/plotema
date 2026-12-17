@@ -45,7 +45,7 @@ pub struct Store(pub(super) Connection, ScriptCache);
 struct ScriptCache {
     edits: RefCell<incremental::Cache>,
     text: RefCell<scenes::directory::TextIndex>,
-    review_rows: Cell<u64>,
+    discussion_and_access_rows: Cell<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,18 +95,23 @@ impl Store {
     }
 
     fn script_changes(&self) -> u64 {
-        self.0.total_changes() - self.1.review_rows.get()
+        self.0.total_changes() - self.1.discussion_and_access_rows.get()
     }
 
-    // Only for the single-row thread, event and counter writes. SQLite's
-    // total_changes also counts trigger and foreign key side effects. Discount
-    // just the direct row, so any other write still invalidates both caches.
-    // Both counts include completed statements even after a rollback.
+    // SQLite's total_changes includes trigger and foreign key side effects.
+    // Exclude only the direct row counts returned by execute for review and
+    // membership statements. Both counters include rolled-back statements.
+    // Neither the text index nor a verified script holds permission decisions.
+    pub(super) fn record_discussion_or_access_rows(&self, count: usize) {
+        let rows = &self.1.discussion_and_access_rows;
+        rows.set(rows.get() + count as u64);
+    }
+
     pub(super) fn write_review_row(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
         if self.0.execute(sql, params)? != 1 {
             return Err(Error::CorruptReview);
         }
-        self.1.review_rows.set(self.1.review_rows.get() + 1);
+        self.record_discussion_or_access_rows(1);
         Ok(())
     }
 

@@ -146,7 +146,7 @@ struct List {
     archived: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Member {
     username: String,
@@ -260,7 +260,7 @@ impl Store {
             id,
             owner,
             version,
-            members,
+            mut members,
         } = update;
         if version < 0 {
             return Err(Invalid("Invalid access version"));
@@ -301,25 +301,38 @@ impl Store {
                 return Err(Invalid("Invalid project member or access level"));
             }
         }
-        self.0.execute(
+        let next = version.checked_add(1).ok_or(crate::Error::Corrupt)?;
+        let mut changed = self.0.execute(
             "INSERT INTO project_access(project_id,version,owner) VALUES (?1,?2,?3)
              ON CONFLICT(project_id) DO UPDATE SET version = excluded.version, owner = excluded.owner",
-            params![id, version+1, owner],
+            params![id, next, owner],
         )?;
-        self.0
+        changed += self
+            .0
             .execute("DELETE FROM project_members WHERE project_id = ?1", [&id])?;
         let mut insert = self.0.prepare_cached(
             "INSERT INTO project_members(project_id,username,access) VALUES (?1,?2,?3)",
         )?;
-        for member in members {
+        for member in &members {
             let grant = match member.access {
                 Access::Reviewer => "reviewer",
                 Access::Editor => "editor",
                 Access::Owner => return Err(Invalid("Owner must be set separately")),
             };
-            insert.execute(params![id, member.username, grant])?;
+            changed += insert.execute(params![id, member.username, grant])?;
         }
-        self.permissions(&id, accounts)
+        // Read back every grant before committing. A partial replacement
+        // must not acknowledge a revocation that did not take effect.
+        let saved = self.permissions(&id, accounts)?;
+        members.sort_unstable_by(|a, b| a.username.cmp(&b.username));
+        if saved["version"] != next
+            || saved["owner"] != json!(owner)
+            || saved["members"] != json!(members)
+        {
+            return Err(crate::Error::Corrupt);
+        }
+        self.record_discussion_or_access_rows(changed);
+        Ok(saved)
     }
 }
 

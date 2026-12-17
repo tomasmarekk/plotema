@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
+import { pathToFileURL } from "node:url"
+import { gunzipSync } from "node:zlib"
 import { expect, type Page } from "@playwright/test"
 import { example } from "../src/example"
 import type { Project } from "../src/model"
@@ -60,6 +62,7 @@ test("resolve a delivery issue, verify exported bytes and play a localized route
   const issue = page.locator(".dl-issue").filter({ hasText: choice.label })
   await expect(issue).toContainText("Translation needs approval")
   await expect(publish).toBeDisabled()
+  await expect(button(page, "Download HTML")).toBeDisabled()
   await shot(page, "strict")
   await button(issue, "Localize").click()
   const edit = page.getByRole("textbox", { name: "Translation", exact: true })
@@ -167,4 +170,157 @@ test("review approved choice text after a writer revises the source", async ({ p
   await expect(page.locator(".dl-issue").filter({ hasText: "Answer in a whisper" })).toContainText(
     "Translation needs approval",
   )
+})
+
+test("a single offline HTML file returns a verified route to the delivery inspector", async ({
+  page,
+  signIn,
+  browser,
+}, info) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.scenes[0].notes = "Internal-only note 3405"
+  project.characters[0].description = "Internal-only profile 3405"
+  const literal = "A </script> <em>signal</em> & a light."
+  project.scenes[0].blocks[2].text = literal
+  const saved = await enter(page, project)
+  const digest = await page.locator(".dl-hash code").textContent()
+  const html = await download(page, "Download HTML")
+  const content = html.toString()
+  expect(content.startsWith("<!doctype html>")).toBe(true)
+  expect(content.includes("Internal-only")).toBe(false)
+  expect(content.includes(literal)).toBe(false)
+  const local = info.outputPath("story.html")
+  await writeFile(local, html)
+  const reader = await browser.newContext({
+    offline: true,
+    acceptDownloads: true,
+    viewport: { width: 390, height: 780 },
+  })
+  const opened = await reader.newPage()
+  const requests: string[] = []
+  opened.on("request", (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url())
+  })
+  const errors: string[] = []
+  opened.on("pageerror", (e) => errors.push(e.message.slice(0, 140)))
+  try {
+    await opened.goto(pathToFileURL(local).href)
+    await expect(opened.locator("h1")).toHaveText("The Night Watch")
+    await expect(opened.getByText(literal, { exact: true })).toBeVisible()
+    expect(await opened.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await opened.keyboard.press("1")
+    await expect(opened.locator("h1")).toHaveText("A Familiar Voice")
+    await button(opened, "Continue").click()
+    await expect(button(opened, "Ask Eli about the light")).toBeEnabled()
+    await expect(button(opened, "Show Ida the page")).toHaveCount(0)
+    const route = await download(opened, "Save route")
+    const path = [saved.scenes[0].choices[0].id, saved.scenes[1].choices[0].id]
+    expect(JSON.parse(route.toString())).toEqual({
+      format: "plotema-playtest-1",
+      sha256: digest,
+      path,
+      locale: "",
+    })
+    await button(opened, "Back").click()
+    await button(opened, "Back").click()
+    await button(opened, "Check the logbook").click()
+    await button(opened, "Continue").click()
+    await expect(button(opened, "Show Ida the page")).toBeEnabled()
+    await expect(button(opened, "Ask Eli about the light")).toHaveCount(0)
+    const file = { name: "route.json", mimeType: "application/json", buffer: route }
+    await button(opened, "Settings").click()
+    const chooser = opened.waitForEvent("filechooser")
+    await opened.getByRole("menuitem", { name: "Load route", exact: true }).click()
+    await (await chooser).setFiles(file)
+    await expect(button(opened, "Ask Eli about the light")).toBeEnabled()
+    await button(opened, "Keep the lamp burning").click()
+    await expect(opened.locator(".end")).toContainText("Ending")
+    expect(requests).toEqual([])
+    expect(errors).toEqual([])
+
+    await button(page, "Run test").click()
+    const upload = page.locator(".dl-debug input[type=file]")
+    await expect(button(page, "Load route")).toBeEnabled()
+    await upload.setInputFiles(file)
+    await expect(page.locator(".dl-transcript h2")).toHaveText(saved.scenes[3].title)
+    await expect(button(page, "Show Ida the page")).toBeDisabled()
+    const invalid = async (changes: object) =>
+      upload.setInputFiles({
+        ...file,
+        buffer: Buffer.from(JSON.stringify({ ...JSON.parse(route.toString()), ...changes })),
+      })
+    await invalid({ sha256: "0".repeat(64) })
+    await expect(page.locator(".dl-debug [role=alert]")).toContainText("different build")
+    await invalid({ path: [path[1]] })
+    await expect(page.locator(".dl-debug [role=alert]")).toContainText("Cannot read")
+    await expect(button(page, "Ask Eli about the light")).toBeEnabled()
+    await button(page, "Back").click()
+    await expect(page.locator(".dl-transcript h2")).toHaveText("A Familiar Voice")
+  } finally {
+    await reader.close()
+  }
+})
+
+test("offline reading supports translated choices, journal history, theme and the matching source archive", async ({
+  page,
+  signIn,
+  browser,
+}, info) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.objectives![0].published = true
+  project.scenes[0].choices[0].translations = { fr: { text: "Répondre à l’appel", status: "final" } }
+  await enter(page, project)
+  await button(page.locator(".dl-tags"), "fr").click()
+  await page.getByTitle("Fall back to source text").click()
+  const local = info.outputPath("translated.html")
+  await writeFile(local, await download(page, "Download HTML"))
+  const ctx = await browser.newContext({ offline: true, viewport: { width: 360, height: 716 } })
+  const reader = await ctx.newPage()
+  try {
+    await reader.goto(pathToFileURL(local).href)
+    await button(reader, "Language").click()
+    await reader.getByRole("menuitem", { name: /français/i }).click()
+    await button(reader, "Répondre à l’appel").click()
+    await expect(reader.locator("article")).toHaveAttribute("lang", "fr")
+    await expect(reader.locator(".original").first()).toHaveText("Source text")
+    await button(reader, "Journal").click()
+    await expect(reader.locator("aside")).toContainText("Eli wants me to turn off the light")
+    await reader.locator("aside").getByRole("button", { name: "Back · 1" }).click()
+    await expect(button(reader, "Répondre à l’appel")).toBeVisible()
+    await button(reader, "Settings").click()
+    await reader.getByRole("menuitem", { name: "Light", exact: true }).click()
+    await expect(reader.locator("html")).toHaveClass("light")
+    await button(reader, "Settings").click()
+    await reader.getByRole("menuitem", { name: "Larger text", exact: true }).click()
+    await expect(reader.locator("article")).toHaveAttribute("data-large", "true")
+    expect(await reader.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await button(reader, "Settings").click()
+    const pending = reader.waitForEvent("download")
+    await reader.getByRole("menuitem", { name: /Source code/ }).click()
+    const source = await readFile(await (await pending).path())
+    const archive = gunzipSync(source).toString("utf8")
+    for (const path of [
+      "crates/reader/src/lib.rs",
+      "src/reader/main.tsx",
+      "scripts/build-reader.mjs",
+      "LICENSE",
+      "NOTICES.txt",
+    ])
+      expect(archive.includes(path)).toBe(true)
+    expect(archive.includes("Répondre à l’appel")).toBe(false)
+    const bad = { format: "plotema-playtest-1", sha256: "wrong", locale: "", path: [] }
+    await reader
+      .locator("input")
+      .setInputFiles({
+        name: "bad.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(bad)),
+      })
+    await expect(reader.getByRole("alert")).toContainText("different build")
+    await expect(button(reader, "Répondre à l’appel")).toBeEnabled()
+  } finally {
+    await ctx.close()
+  }
 })

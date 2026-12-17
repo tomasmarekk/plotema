@@ -3,14 +3,19 @@ WORKDIR /build
 COPY . .
 RUN npm run source
 
+FROM rust:1-bookworm AS reader
+WORKDIR /build
+RUN rustup target add wasm32-unknown-unknown
+COPY . .
+RUN cargo build --release --locked -p plotema-reader --target wasm32-unknown-unknown
+
 FROM node:24-bookworm AS web
 WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY index.html theme.css tsconfig.json vite.config.ts ./
-COPY src/ src/
-COPY public/ public/
-RUN npm run build
+COPY . .
+COPY --from=reader /build/target/wasm32-unknown-unknown/release/plotema_reader.wasm ./target/wasm32-unknown-unknown/release/
+RUN node scripts/build-reader.mjs --prebuilt && npm run build:ui
 
 FROM rust:1-bookworm AS server
 WORKDIR /build

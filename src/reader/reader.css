@@ -1,0 +1,323 @@
+@import "tailwindcss" source(none);
+@import "@heroui/styles";
+@import "../../theme.css";
+
+@font-face {
+  font-family: "Public Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Public Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-024F, U+1E00-1EFF;
+  src: url("@fontsource-variable/public-sans/files/public-sans-latin-ext-wght-normal.woff2") format("woff2");
+}
+:root {
+  --sub: color-mix(in srgb, var(--foreground) 31%, var(--muted));
+  --rule: 1px solid var(--border);
+}
+.light {
+  color-scheme: light;
+}
+body {
+  margin: 0;
+  color: var(--foreground);
+  background: var(--background);
+  font: 400 15px/1.55 var(--font-sans);
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+header {
+  border-bottom: var(--rule);
+  background: var(--background);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.reader-actions,
+footer,
+.end > div,
+h2,
+.eyebrow,
+[role="alert"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.reader-actions {
+  width: min(100%, 712px);
+  margin: auto;
+  padding: 13px 0;
+}
+.page:has(aside) {
+  scroll-margin-top: 76px;
+}
+@media (min-width: 891px) {
+  header:has(+ .page[data-journal]) .reader-actions {
+    width: min(100% - 22px, 1092px);
+  }
+}
+.reader-actions strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.reader-actions .button {
+  font-size: 13px;
+  min-width: 32px;
+  gap: 7px;
+}
+.reader-actions .wide {
+  max-width: 130px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#loading,
+[role="alert"] {
+  max-width: 680px;
+  margin: 15px auto;
+  padding: 12px 18px;
+}
+[role="alert"] {
+  border: 1px solid var(--danger);
+  border-radius: 12px;
+  justify-content: space-between;
+}
+.page {
+  width: min(100% - 44px, 690px);
+  margin: clamp(34px, 7vh, 90px) auto 48px;
+}
+.page[data-journal] {
+  width: min(100% - 44px, 1070px);
+  display: grid;
+  grid-template-columns: minmax(0, 690px) minmax(250px, 1fr);
+  gap: clamp(30px, 5vw, 80px);
+}
+aside {
+  grid-area: 1/2;
+  position: sticky;
+  top: 82px;
+  align-self: start;
+  max-height: calc(100dvh - 110px);
+  overflow: auto;
+  padding: 12px 20px 0;
+  background: var(--surface);
+  border: var(--rule);
+  border-radius: var(--radius);
+}
+aside h2 {
+  justify-content: space-between;
+  position: sticky;
+  top: -12px;
+  padding: 8px 0;
+  background: var(--surface);
+}
+aside h2 .button {
+  margin-left: auto;
+}
+aside section {
+  padding: 14px 0;
+  border-top: var(--rule);
+}
+aside section p {
+  font-size: 14px;
+  white-space: pre-wrap;
+  margin: 4px 0 8px;
+}
+aside small,
+.original,
+footer {
+  color: var(--sub);
+  font-size: 12px;
+}
+h3 {
+  font-weight: 600;
+}
+.eyebrow,
+.choices h2 {
+  font: 600 11px/1.5 var(--font-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--sub);
+}
+h1 {
+  font:
+    500 clamp(34px, 5vw, 54px)/1.12 Georgia,
+    serif;
+  letter-spacing: -0.033em;
+  margin: 12px 0 35px;
+  outline: none;
+  text-wrap: balance;
+}
+h2 {
+  font-weight: 600;
+  font-size: 15px;
+}
+.script {
+  font-size: 18px;
+  line-height: 1.65;
+  letter-spacing: -0.008em;
+}
+article[data-large] .script {
+  font-size: 22px;
+}
+article[data-large] .option {
+  font-size: 19px;
+}
+.script > div {
+  margin-bottom: 1.15em;
+}
+.script p,
+.option span {
+  white-space: pre-wrap;
+}
+.script .action,
+.parenthetical {
+  color: var(--sub);
+}
+.script .parenthetical {
+  font-style: italic;
+  margin-bottom: 0.35em;
+}
+.script .transition {
+  text-align: right;
+  font-size: 0.85em;
+  letter-spacing: 0.025em;
+}
+.script b {
+  display: block;
+  font-size: 0.76em;
+  letter-spacing: 0.005em;
+  margin-bottom: 0.12em;
+  font-weight: 660;
+}
+.original {
+  margin-inline-start: 9px;
+  white-space: normal;
+}
+.choices,
+.end {
+  margin-top: 36px;
+  border-top: var(--rule);
+  padding-top: 24px;
+  display: grid;
+  gap: 10px;
+}
+.choices h2 {
+  margin-bottom: 5px;
+}
+.choices .option {
+  justify-content: flex-start;
+  gap: 16px;
+  width: 100%;
+  padding: 15px 18px;
+  min-height: 58px;
+  height: auto;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 510;
+  background: var(--surface);
+  border: var(--rule);
+  border-radius: var(--radius);
+  text-align: start;
+  transition: background 0.12s;
+}
+.option span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.choices .option:is(:hover, :focus-visible) {
+  background: var(--surface-secondary);
+  border-color: var(--muted);
+}
+.option kbd {
+  font: 500 12px/24px var(--font-sans);
+  min-width: 25px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--default);
+  color: var(--sub);
+  text-align: center;
+}
+.option svg {
+  color: var(--sub);
+}
+.end > div {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+footer {
+  justify-content: space-between;
+  align-items: baseline;
+  padding-top: 16px;
+  line-height: 1.5;
+  gap: 30px;
+}
+footer span:last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 890px) {
+  .page[data-journal] {
+    width: min(100% - 44px, 690px);
+    display: block;
+  }
+  aside {
+    position: static;
+    margin-bottom: 32px;
+    max-height: 50dvh;
+  }
+}
+@media (max-width: 660px) {
+  .reader-actions {
+    gap: 3px;
+    padding: 10px;
+  }
+  .wide,
+  .reader-actions .lucide-chevron-down {
+    display: none;
+  }
+  .reader-actions .button {
+    padding: 0 7px;
+  }
+  .reader-actions strong {
+    font-size: 14px;
+    padding-inline: 3px;
+  }
+  footer {
+    display: grid;
+    gap: 12px;
+  }
+  .script {
+    font-size: 17px;
+  }
+  .choices .option {
+    gap: 10px;
+    padding: 12px;
+    font-size: 15px;
+  }
+  .page,
+  .page[data-journal] {
+    width: calc(100% - 36px);
+  }
+}
+@media (max-height: 430px) {
+  header {
+    position: static;
+  }
+}

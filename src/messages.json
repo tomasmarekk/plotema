@@ -17314,6 +17314,127 @@
       "ja": "ビルドレポート",
       "ko": "빌드 보고서"
     },
+    "rdTitle": {
+      "en": "Offline playtest",
+      "cs": "Testování offline",
+      "de": "Offline-Spieltest",
+      "es": "Prueba sin conexión",
+      "fr": "Test hors ligne",
+      "pt-BR": "Teste offline",
+      "zh-CN": "离线试玩",
+      "ja": "オフラインテスト",
+      "ko": "오프라인 플레이 테스트"
+    },
+    "rdExport": {
+      "en": "Download HTML",
+      "cs": "Stáhnout HTML",
+      "de": "HTML herunterladen",
+      "es": "Descargar HTML",
+      "fr": "Télécharger le HTML",
+      "pt-BR": "Baixar HTML",
+      "zh-CN": "下载 HTML",
+      "ja": "HTML をダウンロード",
+      "ko": "HTML 다운로드"
+    },
+    "rdPrivacy": {
+      "en": "Send one file to a reader. It contains every included branch, source text and selected translation, even hidden choices. Audio files are excluded.",
+      "cs": "Čtenáři stačí jeden soubor. Obsahuje všechny zahrnuté větve, původní text i vybrané překlady včetně skrytých voleb. Zvukové soubory neobsahuje.",
+      "de": "Eine Datei für die Testleser. Sie enthält alle einbezogenen Zweige, Originaltexte und ausgewählten Übersetzungen, auch verborgene Optionen. Audiodateien sind nicht enthalten.",
+      "es": "Envía un solo archivo con todas las ramas incluidas, el texto original y las traducciones elegidas, incluso las opciones ocultas. No incluye archivos de audio.",
+      "fr": "Envoyez un fichier contenant toutes les branches incluses, le texte source et les traductions sélectionnées, y compris les choix cachés. Les fichiers audio sont exclus.",
+      "pt-BR": "Envie um arquivo com todas as ramificações incluídas, o texto original e as traduções selecionadas, até mesmo as escolhas ocultas. O áudio fica de fora.",
+      "zh-CN": "只需发送一个文件，其中包含所有导出的分支、原文和所选译文，包括隐藏选项。不含音频文件。",
+      "ja": "選択したすべての分岐、原文、翻訳を 1 ファイルで共有できます。非表示の選択肢も含まれます。音声ファイルは含まれません。",
+      "ko": "파일 하나로 공유하세요. 포함한 모든 분기, 원문, 선택한 번역과 숨겨진 선택지까지 담깁니다. 오디오 파일은 제외됩니다."
+    },
+    "rdSave": {
+      "en": "Save route",
+      "cs": "Uložit průchod",
+      "de": "Pfad speichern",
+      "es": "Guardar ruta",
+      "fr": "Enregistrer le parcours",
+      "pt-BR": "Salvar percurso",
+      "zh-CN": "保存路线",
+      "ja": "ルートを保存",
+      "ko": "경로 저장"
+    },
+    "rdLoad": {
+      "en": "Load route",
+      "cs": "Načíst průchod",
+      "de": "Pfad laden",
+      "es": "Cargar ruta",
+      "fr": "Charger un parcours",
+      "pt-BR": "Carregar percurso",
+      "zh-CN": "载入路线",
+      "ja": "ルートを読み込む",
+      "ko": "경로 불러오기"
+    },
+    "rdInvalid": {
+      "en": "Cannot read this playtest or replay its choices.",
+      "cs": "Test nelze otevřít nebo zopakovat jeho volby.",
+      "de": "Der Test oder seine Entscheidungen können nicht wiedergegeben werden.",
+      "es": "No se puede leer la prueba o reproducir sus decisiones.",
+      "fr": "Impossible de lire ce test ou de rejouer ses choix.",
+      "pt-BR": "Não foi possível ler este teste ou reproduzir as escolhas.",
+      "zh-CN": "无法读取此试玩文件或重放选项。",
+      "ja": "テストの読み込みまたは選択の再現ができません。",
+      "ko": "테스트를 읽거나 선택을 재현할 수 없습니다."
+    },
+    "rdWrong": {
+      "en": "This route belongs to a different build. Open the matching revision and build settings.",
+      "cs": "Průchod patří k jinému sestavení. Otevřete odpovídající revizi a nastavení sestavení.",
+      "de": "Dieser Pfad gehört zu einem anderen Build. Öffnen Sie die passende Revision mit den zugehörigen Build-Einstellungen.",
+      "es": "Esta ruta pertenece a otra compilación. Abre la revisión y los ajustes correspondientes.",
+      "fr": "Ce parcours appartient à une autre version. Ouvrez la révision et les paramètres de compilation correspondants.",
+      "pt-BR": "O percurso pertence a outra versão. Abra a revisão e as configurações de compilação correspondentes.",
+      "zh-CN": "路线属于另一构建。请打开相应的修订版本和构建设置。",
+      "ja": "別のビルドのルートです。対応するリビジョンとビルド設定を開いてください。",
+      "ko": "다른 빌드의 경로입니다. 일치하는 리비전 및 빌드 설정을 여세요."
+    },
+    "rdHelp": {
+      "en": "Save your route to resume later or send your choices to the author.",
+      "cs": "Uložte si průchod na později nebo pošlete své volby autorovi.",
+      "de": "Speichern Sie den Pfad, um später fortzufahren oder Ihre Entscheidungen an den Autor zu senden.",
+      "es": "Guarda la ruta para continuar más tarde o enviar tus decisiones al autor.",
+      "fr": "Enregistrez votre parcours pour le reprendre plus tard ou envoyer vos choix à l’auteur.",
+      "pt-BR": "Salve o percurso para continuar depois ou enviar suas escolhas ao autor.",
+      "zh-CN": "保存路线，稍后继续或将选择发送给作者。",
+      "ja": "ルートを保存すると、後から再開したり選択を作者に送ったりできます。",
+      "ko": "경로를 저장하면 나중에 이어서 하거나 작가에게 선택을 보낼 수 있습니다."
+    },
+    "rdSize": {
+      "en": "Larger text",
+      "cs": "Větší písmo",
+      "de": "Größere Schrift",
+      "es": "Texto más grande",
+      "fr": "Agrandir le texte",
+      "pt-BR": "Texto maior",
+      "zh-CN": "放大文字",
+      "ja": "文字を拡大",
+      "ko": "큰 글씨"
+    },
+    "rdLimit": {
+      "en": "Route limit reached",
+      "cs": "Dosažen limit průchodu",
+      "de": "Pfadlimit erreicht",
+      "es": "Límite de ruta alcanzado",
+      "fr": "Limite du parcours atteinte",
+      "pt-BR": "Limite do percurso atingido",
+      "zh-CN": "已达路线长度上限",
+      "ja": "ルートの上限に達しました",
+      "ko": "경로 한도에 도달했습니다"
+    },
+    "rdRestore": {
+      "en": "Open a route saved by a reader to replay their choices in Run test.",
+      "cs": "Načtěte průchod od čtenáře a zopakujte jeho volby v testu.",
+      "de": "Öffnen Sie den gespeicherten Pfad eines Lesers, um seine Entscheidungen im Test nachzuvollziehen.",
+      "es": "Abre la ruta de un lector para reproducir sus decisiones en la prueba.",
+      "fr": "Ouvrez le parcours d’un lecteur pour rejouer ses choix dans le test.",
+      "pt-BR": "Abra o percurso de um leitor para reproduzir as escolhas no teste.",
+      "zh-CN": "打开读者保存的路线，在测试中重放其选择。",
+      "ja": "読者が保存したルートを開き、テストで選択を再現します。",
+      "ko": "독자가 저장한 경로를 열어 테스트에서 선택을 재현합니다."
+    },
     "rtPackage": {
       "en": "Download JSON",
       "cs": "Stáhnout JSON",

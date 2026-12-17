@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { makeReader, readRoute } from "../src/reader/offline.ts"
 import { example } from "../src/example.ts"
 import { affectedApprovals, inspectLine } from "../src/lineChanges.ts"
 import { currentLine, wording } from "../src/historyModel.ts"
@@ -118,4 +119,32 @@ test("restoring choice wording previews its approvals and a rewrite keeps all au
     changes.some((item) => item.locale === "FR" && item.before === "final" && item.after === "review"),
   )
   assert.ok(changes.some((item) => item.before === c.label && item.after === "Listen"))
+})
+
+test("reader payloads preserve exact package bytes without interpreting script text as HTML", () => {
+  const data = {
+    language: "en",
+    words: { choices: "Options </script>" },
+    sha256: "f".repeat(64),
+    story: JSON.stringify({ title: "</SCRIPT><b>雪 & 🎬</b>", line: "First\r\nsecond" }),
+  }
+  const html = makeReader({ style: "", script: "", source: "", wasm: "", hash: "" }, data)
+  const payload = html.match(/id="story" type="application\/json">([^<]+)<\/script>/)
+  assert.deepEqual(JSON.parse(payload[1]), data)
+  assert.equal(html.includes("<b>"), false)
+  assert.match(html, /connect-src 'none'/)
+})
+
+test("route imports accept only the matching package, its languages and a bounded list of IDs", async () => {
+  const sha256 = "d".repeat(64)
+  const route = { format: "plotema-playtest-1", sha256, locale: "fr", path: ["c.1", "c_2", "c.1"] }
+  const read = (patch) => readRoute(new File([JSON.stringify({ ...route, ...patch })], "test.json"), sha256, ["fr"])
+  assert.deepEqual(await read({}), route)
+  assert.deepEqual((await read({ locale: "", path: [] })).path, [])
+  await assert.rejects(read({ sha256: "e".repeat(64) }), /mismatch/)
+  for (const patch of [
+    { format: "plotema-save-1" }, { locale: "de" }, { flags: ["secret"] }, { path: [""] },
+    { path: [3] }, { path: ["bad id"] }, { path: ["a".repeat(129)] }, { path: Array(100001).fill("a") },
+  ]) await assert.rejects(read(patch), /invalid/)
+  await assert.rejects(readRoute({ size: 16 * 1024 * 1024 + 1 }, sha256, []), /invalid/)
 })

@@ -306,6 +306,7 @@
 !crates/core/tests/writing_terms.rs
 !crates/core/tests/xliff.rs
 !crates/reader/Cargo.toml
+!crates/reader/README.md
 !crates/reader/src/browser.rs
 !crates/reader/src/lib.rs
 !crates/runtime/Cargo.toml
@@ -351,6 +352,7 @@
 !public/north-point.svg
 !public/plotema.svg
 !public/signal.svg
+!scripts/build-reader.mjs
 !scripts/source.mjs
 !src-tauri/Cargo.toml
 !src-tauri/build.rs
@@ -820,6 +822,9 @@
 !src/projectChanges.ts
 !src/projectTemplates.css
 !src/projectTemplates.ts
+!src/reader/main.tsx
+!src/reader/offline.ts
+!src/reader/reader.css
 !src/reading.css
 !src/reading.ts
 !src/reconnect.css

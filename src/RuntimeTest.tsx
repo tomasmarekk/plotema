@@ -1,5 +1,5 @@
 import { ObjectiveJournal } from "./ObjectiveJournal"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
@@ -11,8 +11,10 @@ import {
   LockKeyhole,
   RotateCcw,
   TriangleAlert,
+  Upload,
 } from "lucide-react"
 import { call } from "./api"
+import { readRoute } from "./reader/offline"
 import { useT, failure } from "./i18n"
 import { Icon, Menu, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
@@ -28,6 +30,7 @@ export function RuntimeTest({
   index,
   options,
   initial,
+  sha256,
   go,
   localize,
 }: {
@@ -35,6 +38,7 @@ export function RuntimeTest({
   index: DeliveryIndex
   options: BuildOptions
   initial: string
+  sha256: string
   go: (scene: string, id?: string) => void
   localize: (locale: string, id: string) => void
 }) {
@@ -42,6 +46,9 @@ export function RuntimeTest({
     [locale, set] = useState(options.locales.includes(initial.toLowerCase()) ? initial.toLowerCase() : "")
   const [path, travel] = useState<string[]>([]),
     [conditions, show] = useState(true)
+  const input = useRef<HTMLInputElement>(null)
+  const [file, selectFile] = useState<File>()
+  const [routeError, warn] = useState("")
   const [retry, again] = useState(0)
   const [result, display] = useState<{
     path: string[]
@@ -61,7 +68,32 @@ export function RuntimeTest({
   )
   const active = index.scenes.get(trail.at(-1)!)!
   const back = (n: number) => travel(path.slice(0, n))
+  // Never show an untrusted route in the inspector. Replay into a separate
+  // result, and leave the current path intact on failure or renewed navigation.
   useEffect(() => {
+    if (!file) return
+    let active = true
+    readRoute(file, sha256, options.locales)
+      .then(async ({ path, locale }) => {
+        const step = await call<Step>("runtimePlay", { project, options, path, locale })
+        if (active) {
+          display({ path, locale, retry, step })
+          set(locale)
+          travel(path)
+        }
+      })
+      .catch((e) => {
+        if (active) warn(t(e instanceof Error && e.message === "mismatch" ? "rdWrong" : "rdInvalid"))
+      })
+      .finally(() => {
+        if (active) selectFile(undefined)
+      })
+    return () => {
+      active = false
+    }
+  }, [file, project, options, sha256, retry, t])
+  useEffect(() => {
+    if (valid) return
     let active = true
     call<Step>("runtimePlay", { project, options, path, locale })
       .then((step) => {
@@ -73,10 +105,10 @@ export function RuntimeTest({
     return () => {
       active = false
     }
-  }, [project, options, path, locale, retry])
+  }, [project, options, path, locale, retry, valid])
   return (
-    <div className="dl-test">
-      <article>
+    <div className="dl-test" aria-busy={!!file}>
+      <article inert={!!file}>
         <div className="dl-row dl-test-tools">
           <Icon label={t("rtRestart")} disabled={!path.length} run={() => back(0)}>
             <RotateCcw />
@@ -243,7 +275,7 @@ export function RuntimeTest({
           </div>
         </div>
       </article>
-      <aside className="dl-debug">
+      <aside className="dl-debug" inert={!!file}>
         <section>
           <div className="dl-row">
             <h3>
@@ -252,6 +284,33 @@ export function RuntimeTest({
             <span className="spacer" />
             <CopyText label={t("rtRoute")} text={path.length ? JSON.stringify(path) : ""} />
           </div>
+          <input
+            type="file"
+            ref={input}
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              warn("")
+              selectFile(e.target.files?.[0])
+              e.target.value = ""
+            }}
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            isDisabled={!!file || !step}
+            onPress={() => input.current?.click()}
+          >
+            {file ? <Spinner size="sm" /> : <Upload />}
+            {t("rdLoad")}
+          </Button>
+          {routeError ? (
+            <p role="alert" className="dl-danger">
+              {routeError}
+            </p>
+          ) : (
+            <p>{t("rdRestore")}</p>
+          )}
           <Windowed items={trail} size={12} label={t("rtTrace")} last>
             {(id, i) => (
               <Button

@@ -1,8 +1,9 @@
 import type { ObjectiveFocus } from "./objectiveModel"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useMemo, useRef, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
   ArrowUpRight,
+  BookOpen,
   Boxes,
   ChevronDown,
   Download,
@@ -16,7 +17,8 @@ import {
   Upload,
 } from "lucide-react"
 import { call, download } from "./api"
-import { failure, useT, type Key } from "./i18n"
+import { failure, Language, useT, type Key } from "./i18n"
+import { labels, makeReader, type Words } from "./reader/offline"
 import { sceneStart } from "./outline"
 import { type Project, sceneLabel } from "./model"
 import { Bar } from "./Panels"
@@ -121,6 +123,7 @@ export function Delivery({
 }: Props) {
   const t = useT(),
     [page, view] = useState(initial ? "runtimeText" : "runtimeBuild")
+  const language = useContext(Language)
   const [locale, setLocale] = useState(initial?.locale ?? settings?.locales[0] ?? "")
   const [focus, reveal] = useState(initial?.id ?? "")
   const [entry, choose] = useState(false),
@@ -175,7 +178,7 @@ export function Delivery({
     reveal(id)
     view("runtimeText")
   }
-  async function exportPackage() {
+  async function exportPackage(reader = false) {
     if (!report || report.blocked || busy) return
     wait(true)
     try {
@@ -183,7 +186,20 @@ export function Delivery({
       if (saved.revision !== project.revision || saved.id !== project.id) throw { code: "staleEdit" }
       const data = await call<Build>("runtimeBuild", { project: saved, options, emit: true })
       if (!data.content || report.sha256 !== data.report.sha256) throw { code: "staleEdit" }
-      await download(project.title + "-r" + saved.revision + ".runtime", "json", data.content)
+      const name = project.title + "-r" + saved.revision
+      if (reader) {
+        const { default: bundle } = await import("../node_modules/.plotema/reader.json?raw")
+        const words = Object.fromEntries(labels.map((key) => [key, t(key)])) as Words
+        const html = makeReader(JSON.parse(bundle), {
+          story: data.content,
+          sha256: report.sha256,
+          language,
+          words,
+        })
+        await download(name + ".playtest", "html", html)
+      } else {
+        await download(name + ".runtime", "json", data.content)
+      }
     } catch (e) {
       fail(e)
     } finally {
@@ -235,7 +251,11 @@ export function Delivery({
           </Button>
         )}
         {checking && (
-          <Button size="sm" isDisabled={busy || !report || report.blocked} onPress={exportPackage}>
+          <Button
+            size="sm"
+            isDisabled={busy || !report || report.blocked}
+            onPress={() => void exportPackage()}
+          >
             {busy ? <Spinner size="sm" /> : <Download />}
             {t("rtPackage")}
           </Button>
@@ -406,6 +426,7 @@ export function Delivery({
             ) : (
               <RuntimeTest
                 key={report.sha256}
+                sha256={report.sha256}
                 {...{ project, index, options, go, localize }}
                 initial={locale}
               />
@@ -434,6 +455,24 @@ export function Delivery({
                   {t("rtSim")}
                 </Button>
               </div>
+              <section className="dl-reader">
+                <div>
+                  <h3>
+                    <BookOpen />
+                    {t("rdTitle")}
+                  </h3>
+                  <p>{t("rdPrivacy")}</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={busy || report.blocked}
+                  onPress={() => void exportPackage(true)}
+                >
+                  <Download />
+                  {t("rdExport")}
+                </Button>
+              </section>
               <BuildReport
                 index={index}
                 options={options}

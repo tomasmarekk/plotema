@@ -5,8 +5,9 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/build-reader.mjs && vite",
+    "build": "node scripts/build-reader.mjs && npm run build:ui",
+    "build:ui": "tsc --noEmit && vite build",
     "desktop": "tauri dev",
     "package": "tauri build",
     "test": "playwright test",

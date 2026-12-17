@@ -1376,6 +1376,8 @@ fn suggest_the_other_arrival_even_when_the_suite_already_visits_every_rule() {
             .iter()
             .any(|r| r["kind"] == "mismatch" && r["rule"]["eventId"] == "inspect")
     );
+    let slot = outcome(&report, "check", "mismatch").to_string();
+    assert_eq!(rows[0]["mismatches"][&slot], json!({"actual":false}));
     let save = proposal(&report);
     let saved = call(&mut db, "storyTestPlanSave", save.clone());
     assert_eq!(saved["run"]["results"][0]["passed"], true);
@@ -1443,6 +1445,11 @@ fn a_repeated_scene_can_cover_both_outcomes_in_one_test_and_a_locked_branch_is_e
             .iter()
             .any(|id| id == "bypass" || id == "leave")
     }));
+    let slot = outcome(&report, "collect", "mismatch").to_string();
+    assert_eq!(
+        row["mismatches"][&slot],
+        json!({"actual":"pocket","origin":{"step":1,"id":"collect"}})
+    );
     let saved = call(&mut db, "storyTestPlanSave", proposal(&report));
     let audit = &saved["run"]["continuity"];
     assert_eq!(check(audit, "collect")["failure"]["step"], 2);

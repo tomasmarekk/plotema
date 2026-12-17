@@ -98,20 +98,25 @@ pub(super) fn plan<'a>(
     // shortest example used a different prefix. Report those hits too and
     // remove them from the next round of proposals.
     let mut budget = MAX_WORK;
-    let candidates = choose(project, &tree, targets.len(), |baseline| {
+    let candidates = choose(project, &tree, targets.len(), |baseline, mismatches| {
         let path: Vec<_> = baseline
             .frames
             .iter()
             .map(|f| scenes[f.scene_id.as_str()])
             .collect();
         let mut first = BTreeMap::new();
-        book.read(&path, &mut budget, |i, at, actual, _| {
+        book.read(&path, &mut budget, |i, at, actual, origin| {
             let outcome = usize::from(actual != book.rules[i].expected);
             if let Some(slot) = slots[i][outcome]
                 && !targets[slot].covered
             {
                 targets[slot].found = true;
                 first.entry(slot).or_insert(at);
+                if outcome == 1 {
+                    mismatches
+                        .entry(slot)
+                        .or_insert(super::Mismatch { actual, origin });
+                }
             }
         })
         .ok_or(Invalid("Too many events on proposed continuity routes"))?;

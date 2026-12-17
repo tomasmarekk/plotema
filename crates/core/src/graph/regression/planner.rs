@@ -7,8 +7,9 @@ use super::{
     Baseline, CASE_OBSERVATIONS, CASE_STEPS, Engine, Graph, Project, Result, Route, SearchBudget,
     State, compare, draft, try_capture,
 };
+use crate::graph::continuity_suite::{Origin, ReadingValue};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 const BATCH: usize = 16;
 
@@ -247,7 +248,15 @@ fn best(tree: &[Step<'_>], included: &[bool], pruned: &[bool]) -> Option<usize> 
     winner
 }
 
-pub(crate) struct Candidate {
+#[derive(Serialize)]
+pub(crate) struct Mismatch<'a> {
+    actual: ReadingValue<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin<'a>>,
+}
+
+pub(crate) struct Candidate<'a> {
+    pub(crate) mismatches: BTreeMap<usize, Mismatch<'a>>,
     pub(crate) baseline: Baseline,
     pub(crate) hits: Vec<usize>,
     pub(crate) visits: Vec<usize>,
@@ -256,7 +265,7 @@ pub(crate) struct Candidate {
 pub(crate) struct Plan<'a> {
     pub(crate) complete: bool,
     pub(crate) targets: Vec<Target<'a>>,
-    pub(crate) candidates: Vec<Candidate>,
+    pub(crate) candidates: Vec<Candidate<'a>>,
     pub(crate) failed: usize,
     pub(crate) custom: usize,
 }
@@ -284,7 +293,7 @@ pub(crate) fn plan<'a>(
     if goals.targets.iter().any(|t| !t.covered) {
         let (tree, exhaustive) = explore(project, focus, &mut goals, SearchBudget::new());
         complete = exhaustive;
-        candidates = choose(project, &tree, goals.targets.len(), |baseline| {
+        candidates = choose(project, &tree, goals.targets.len(), |baseline, _| {
             Ok(goals.witnesses(baseline, focus))
         })?;
     }
@@ -297,12 +306,15 @@ pub(crate) fn plan<'a>(
     })
 }
 
-fn choose(
-    project: &Project,
+fn choose<'a>(
+    project: &'a Project,
     tree: &[Step<'_>],
     targets: usize,
-    mut witnesses: impl FnMut(&Baseline) -> Result<(Vec<usize>, Vec<usize>)>,
-) -> Result<Vec<Candidate>> {
+    mut witnesses: impl FnMut(
+        &Baseline,
+        &mut BTreeMap<usize, Mismatch<'a>>,
+    ) -> Result<(Vec<usize>, Vec<usize>)>,
+) -> Result<Vec<Candidate<'a>>> {
     let mut candidates = Vec::new();
     let mut included = vec![false; targets];
     let engine = Engine::new(project);
@@ -343,11 +355,13 @@ fn choose(
             pruned[cut] = true;
             continue;
         };
-        let (hits, visits) = witnesses(&baseline)?;
+        let mut mismatches = BTreeMap::new();
+        let (hits, visits) = witnesses(&baseline, &mut mismatches)?;
         for &slot in &hits {
             included[slot] = true;
         }
         candidates.push(Candidate {
+            mismatches,
             baseline,
             hits,
             visits,

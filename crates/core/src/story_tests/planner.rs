@@ -97,8 +97,12 @@ pub(super) fn process(
         entry.baseline.validate()?;
         let bytes = serde_json::to_vec(&entry).map_err(|_| Corrupt)?;
         digest.update(&bytes);
-        rows.push(json!({"path":entry.baseline.route().path,"hits":candidate.hits, "visits":candidate.visits,
-            "status":entry.baseline.status(),"observations":entry.baseline.observations(),"bytes":bytes.len()}));
+        let mut row = json!({"path":entry.baseline.route().path,"hits":candidate.hits, "visits":candidate.visits,
+            "status":entry.baseline.status(),"observations":entry.baseline.observations(),"bytes":bytes.len()});
+        if !candidate.mismatches.is_empty() {
+            row["mismatches"] = json!(candidate.mismatches);
+        }
+        rows.push(row);
         entries.push(entry);
     }
     let mut preview = json!({"focus":focus,"complete":report.complete,"remaining":usage.remaining(),

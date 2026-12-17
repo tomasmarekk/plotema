@@ -137,6 +137,9 @@ pub(super) struct Verified {
     lines: HashSet<String>,
     pub(super) branches: branches::Index,
     pub(super) cast: cast::Index,
+    // Direct scene links are immutable under paged text edits. Use scene IDs
+    // so moves never change membership. Story beats live in the header.
+    pub(super) story_scenes: HashMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Copy)]
@@ -240,6 +243,17 @@ impl Verified {
             .sum();
         let mut lines = HashSet::with_capacity(count);
         lines.extend(ids(project).map(str::to_owned));
+        let mut story_scenes = HashMap::<String, Vec<String>>::new();
+        if source.is_some() {
+            for scene in &project.scenes {
+                for id in scene.storyline_ids.iter().flatten() {
+                    story_scenes
+                        .entry(id.clone())
+                        .or_default()
+                        .push(scene.id.clone());
+                }
+            }
+        }
         Self {
             stamp,
             project: project.id.clone(),
@@ -255,6 +269,7 @@ impl Verified {
             lines,
             branches: branches::Index::new(project, source.is_some()),
             cast: cast::Index::new(project, source.is_some()),
+            story_scenes,
         }
     }
 

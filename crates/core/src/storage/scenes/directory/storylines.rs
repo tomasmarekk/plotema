@@ -1,0 +1,441 @@
+//! Story order belongs to the outline. Reordering beats never changes the
+//! script directory or the order of choices in a scene.
+use super::{PAGE, SceneRequest, fold, metadata::MetadataChange};
+use crate::{
+    Caller,
+    Error::{Invalid, NotFound},
+    Result, Store,
+    bible::{AnchorKind, Beat, BeatAnchor, Storyline},
+    model::{Project, Status, check_color, check_name},
+    parse,
+    storage::{decode, scenes::paged},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
+
+#[derive(Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum View {
+    #[default]
+    Beats,
+    Script,
+    Unplaced,
+    Current,
+    Scenes,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Query {
+    id: String,
+    revision: i64,
+    scene_id: String,
+    storyline_id: Option<String>,
+    #[serde(default)]
+    view: View,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    offset: usize,
+    locate: Option<String>,
+    #[serde(default)]
+    background: bool,
+}
+
+fn references(project: &Project, story: &str) -> usize {
+    project
+        .character_arcs
+        .iter()
+        .flatten()
+        .filter(|a| a.storyline_id.as_deref() == Some(story))
+        .count()
+        + project
+            .objectives
+            .iter()
+            .flatten()
+            .filter(|o| o.storyline_id.as_deref() == Some(story))
+            .count()
+        + project
+            .events
+            .iter()
+            .flatten()
+            .filter(|e| e.storyline_ids.iter().any(|id| id == story))
+            .count()
+}
+
+fn setups(project: &Project) -> HashSet<&str> {
+    project
+        .storylines
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.beats)
+        .filter_map(|b| b.payoff.as_ref())
+        .flat_map(|p| p.setups.iter().map(String::as_str))
+        .collect()
+}
+
+impl Store {
+    pub(crate) fn script_storylines(&self, payload: Value) -> Result<Value> {
+        let req: Query = parse(payload)?;
+        let id = &req.id;
+        let revision = req.revision;
+        let (head, directory, project, _) = self.script_metadata(id, revision)?;
+        if req.background
+            && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?
+        {
+            return Ok(json!({"pending":true}));
+        }
+        let verified = self.verified_paged(id, revision, &head)?;
+        let positions = &verified.positions;
+        if !positions.contains_key(&req.scene_id) {
+            return Err(NotFound);
+        }
+        let stories = project.storylines.as_deref().unwrap_or_default();
+        let mut selection = None;
+        let mut catalog = Vec::with_capacity(stories.len());
+        for story in stories {
+            let direct = verified.story_scenes.get(&story.id);
+            let placed = story.beats.iter().filter(|b| b.scene_id.is_some()).count();
+            let here = direct.is_some_and(|ids| ids.contains(&req.scene_id))
+                || story
+                    .beats
+                    .iter()
+                    .any(|b| b.scene_id.as_ref() == Some(&req.scene_id));
+            catalog.push(json!({
+                "id":story.id,"title":story.title,"color":story.color,"status":story.status,
+                "here":here,"count":story.beats.len(),"placed":placed
+            }));
+            if req
+                .storyline_id
+                .as_ref()
+                .map_or(here && selection.is_none(), |key| key == &story.id)
+            {
+                selection = Some(story);
+            }
+        }
+        if req.storyline_id.is_some() && selection.is_none() {
+            return Err(NotFound);
+        }
+        let Some(story) = selection.or_else(|| stories.first()) else {
+            return Ok(json!({"id":id,"revision":revision,"catalog":[]}));
+        };
+        let direct = verified.story_scenes.get(&story.id);
+        let mut scenes: HashMap<&str, usize> = HashMap::new();
+        for key in direct.into_iter().flatten() {
+            scenes.insert(key, 0);
+        }
+        for key in story.beats.iter().filter_map(|b| b.scene_id.as_deref()) {
+            *scenes.entry(key).or_default() += 1;
+        }
+        let mut sheet = json!({
+            "id":id,"revision":revision,"catalog":catalog,"storylineId":story.id,
+            "summary":story.summary,"pageSize":PAGE,"sceneCount":scenes.len(),
+            "references":references(&project,&story.id)+direct.map_or(0,Vec::len)
+        });
+        let mut offset = req.offset;
+        let mut beats = Vec::new();
+        let mut keys = Vec::new();
+        let total;
+        if req.view == View::Scenes {
+            let mut order: Vec<_> = scenes.keys().copied().collect();
+            order.sort_unstable_by_key(|key| positions[*key]);
+            total = order.len();
+            keys.extend(order.into_iter().skip(offset).take(PAGE));
+        } else {
+            let term = fold(&req.query);
+            let mut matches: Vec<_> = story
+                .beats
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| {
+                    let visible = match req.view {
+                        View::Unplaced => b.scene_id.is_none(),
+                        View::Current => b.scene_id.as_ref() == Some(&req.scene_id),
+                        _ => true,
+                    };
+                    visible
+                        && (term.is_empty()
+                            || [&b.title, &b.description, &b.id]
+                                .iter()
+                                .any(|s| fold(s).contains(&term)))
+                })
+                .collect();
+            if req.view == View::Script {
+                matches.sort_by_key(|(_, b)| {
+                    b.scene_id.as_ref().map_or(usize::MAX, |key| positions[key])
+                });
+            }
+            total = matches.len();
+            if let Some(index) = req
+                .locate
+                .and_then(|key| matches.iter().position(|(_, b)| b.id == key))
+            {
+                offset = index / PAGE * PAGE;
+            }
+            let required = setups(&project);
+            for (index, b) in matches.into_iter().skip(offset).take(PAGE) {
+                keys.extend(b.scene_id.as_deref());
+                beats.push(json!({"beat":b,"index":index,"used":required.contains(b.id.as_str())}));
+            }
+        }
+        let places = directory.selected(&self.0, id, positions, keys)?;
+        let rows: Vec<_> = places
+            .into_iter()
+            .map(|row| {
+                json!({
+                    "id":row.id,"position":positions[&row.id],"title":row.title,
+                    "number":row.number,"omitted":row.omitted,"count":scenes[row.id.as_str()]
+                })
+            })
+            .collect();
+        sheet["offset"] = json!(offset);
+        sheet["matches"] = json!(total);
+        sheet["beats"] = Value::Array(beats);
+        sheet["scenes"] = Value::Array(rows);
+        Ok(sheet)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Card {
+    title: String,
+    description: String,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Change {
+    Storyline {
+        title: String,
+        summary: String,
+        color: String,
+        status: Status,
+    },
+    Beat {
+        beat_id: Option<String>,
+        title: String,
+        description: String,
+        status: Status,
+        scene_id: Option<String>,
+        anchor: Option<BeatAnchor>,
+        index: Option<usize>,
+    },
+    Outline {
+        cards: Vec<Card>,
+    },
+    RemoveBeat {
+        beat_id: String,
+    },
+    RemoveStoryline,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Edit {
+    id: String,
+    revision: i64,
+    storyline_id: Option<String>,
+    change: Change,
+}
+
+fn fresh() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn apply(next: &mut Project, key: &str, new: bool, change: Change) -> Result<Option<String>> {
+    if new && !matches!(change, Change::Storyline { .. }) {
+        return Err(NotFound);
+    }
+    if let Change::RemoveBeat { beat_id } = &change
+        && setups(next).contains(beat_id.as_str())
+    {
+        return Err(Invalid("Another beat still uses this setup"));
+    }
+    let stories = next.storylines.get_or_insert_default();
+    let index = stories.iter().position(|s| s.id == key);
+    if !new && index.is_none() {
+        return Err(NotFound);
+    }
+    if let Change::Storyline {
+        title,
+        summary,
+        color,
+        status,
+    } = change
+    {
+        check_name(&title)?;
+        check_color(&color)?;
+        if let Some(i) = index {
+            let story = &mut stories[i];
+            story.title = title;
+            story.summary = summary;
+            story.color = color;
+            story.status = status;
+        } else {
+            stories.push(Storyline {
+                id: key.into(),
+                title,
+                color,
+                summary,
+                status,
+                beats: vec![],
+            });
+        }
+        return Ok(None);
+    }
+    let i = index.ok_or(NotFound)?;
+    let beats = &mut stories[i].beats;
+    match change {
+        Change::Beat {
+            beat_id,
+            title,
+            description,
+            status,
+            scene_id,
+            anchor,
+            index,
+        } => {
+            check_name(&title)?;
+            let existing = beat_id
+                .map(|id| beats.iter().position(|b| b.id == id).ok_or(NotFound))
+                .transpose()?;
+            let at = index.or(existing).unwrap_or(beats.len());
+            let (id, payoff) = if let Some(n) = existing {
+                let old = beats.remove(n);
+                (old.id, old.payoff)
+            } else {
+                (fresh(), None)
+            };
+            if at > beats.len() {
+                return Err(Invalid("Beat position outside storyline"));
+            }
+            beats.insert(
+                at,
+                Beat {
+                    id: id.clone(),
+                    title,
+                    description,
+                    status,
+                    scene_id,
+                    anchor,
+                    payoff,
+                },
+            );
+            Ok(Some(id))
+        }
+        Change::Outline { cards } => {
+            if cards.is_empty() || cards.len() > 10_000 {
+                return Err(Invalid("Expected 1 to 10000 beats"));
+            }
+            let start = beats.len();
+            for card in cards {
+                check_name(&card.title)?;
+                beats.push(Beat {
+                    id: fresh(),
+                    title: card.title,
+                    description: card.description,
+                    status: Status::Draft,
+                    scene_id: None,
+                    anchor: None,
+                    payoff: None,
+                });
+            }
+            Ok(Some(beats[start].id.clone()))
+        }
+        Change::RemoveBeat { beat_id } => {
+            let index = beats.iter().position(|b| b.id == beat_id).ok_or(NotFound)?;
+            beats.remove(index);
+            Ok(None)
+        }
+        Change::RemoveStoryline => {
+            if !beats.is_empty() {
+                return Err(Invalid("Remove the beats before deleting this storyline"));
+            }
+            stories.remove(i);
+            if stories.is_empty() {
+                next.storylines = None;
+            }
+            Ok(None)
+        }
+        Change::Storyline { .. } => unreachable!(),
+    }
+}
+
+impl Store {
+    pub(crate) fn save_script_storyline(
+        &self,
+        payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let Edit {
+            id,
+            revision,
+            storyline_id,
+            change,
+        } = parse(payload)?;
+        let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
+        let new = storyline_id.is_none();
+        let key = storyline_id.unwrap_or_else(fresh);
+        let remove = matches!(change, Change::RemoveStoryline);
+        {
+            let verified = self.verified_paged(&id, revision, &head)?;
+            if remove
+                && (verified.story_scenes.contains_key(&key) || references(&previous, &key) > 0)
+            {
+                return Err(Invalid("This storyline is still in use"));
+            }
+            // The previous snapshot is verified. Only the new target of this
+            // beat needs to be read, even when other beats have line anchors.
+            if let Change::Beat {
+                scene_id, anchor, ..
+            } = &change
+            {
+                if let Some(scene_id) = scene_id {
+                    let position = *verified.positions.get(scene_id).ok_or(NotFound)?;
+                    if let Some(anchor) = anchor {
+                        let location = SceneRequest {
+                            id: id.clone(),
+                            revision,
+                            position,
+                            scene_id: scene_id.clone(),
+                        };
+                        let valid = self.at_scene(location, |scene, _| match anchor.kind {
+                            AnchorKind::Line => scene.blocks.iter().any(|b| b.id == anchor.id),
+                            AnchorKind::Choice => scene.choices.iter().any(|c| c.id == anchor.id),
+                        })?;
+                        if !valid {
+                            return Err(Invalid("Choose a line or choice in the beat's scene"));
+                        }
+                    }
+                } else if anchor.is_some() {
+                    return Err(Invalid("A beat anchor needs a scene"));
+                }
+            }
+        }
+        let mut next = decode(&id, revision, &data)?;
+        let beat_id = apply(&mut next, &key, new, change)?;
+        let saved = self.publish_metadata_change(
+            MetadataChange {
+                head,
+                directory,
+                previous,
+                data,
+                next,
+            },
+            caller,
+            None,
+        )?;
+        Ok(
+            json!({"id":id,"revision":saved.revision,"updatedAt":saved.updated_at,
+            "storylineId":(!remove).then_some(key),"beatId":beat_id}),
+        )
+    }
+}

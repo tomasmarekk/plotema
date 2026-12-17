@@ -1,17 +1,16 @@
 //! Character metadata can change independently of immutable scene records.
 //! The command never accepts the directory, an existing asset, or a new ID
 //! for an existing character from the caller.
-use super::{Directory, PAGE, library};
+use super::{PAGE, metadata::MetadataChange};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
     assets::Asset,
     bible::{Profile, optional_ref, references},
-    line_history,
-    model::{Character, Project, check_color, check_id, check_name, valid_id},
+    model::{Character, Project, check_color, check_id, check_name},
     parse,
-    storage::{Commit, SavedHead, decode, scenes::paged},
+    storage::{decode, scenes::paged},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -87,31 +86,10 @@ fn attach(project: &mut Project, person: &Character, new: Vec<Asset>) -> Result<
     references(links, &files, "Unknown asset")
 }
 
-pub(super) struct CastChange {
-    pub head: SavedHead,
-    pub directory: Directory,
-    pub previous: Project,
-    pub data: Vec<u8>,
-    pub next: Project,
-}
-
 impl Store {
-    pub(super) fn cast_metadata(
-        &self,
-        id: &str,
-        revision: i64,
-    ) -> Result<(SavedHead, Directory, Project, Vec<u8>)> {
-        valid_id(id)?;
-        let head = self
-            .load_head(id, revision, Commit::Save)?
-            .ok_or(NotFound)?;
-        let (directory, project, data) = library::metadata(&self.0, id, revision, &head)?;
-        Ok((head, directory, project, data))
-    }
-
     pub(crate) fn script_characters(&self, payload: Value) -> Result<Value> {
         let Roster { id, revision } = parse(payload)?;
-        let (_, _, project, _) = self.cast_metadata(&id, revision)?;
+        let (_, _, project, _) = self.script_metadata(&id, revision)?;
         Ok(
             json!({"id":id,"title":project.title,"revision":revision,"updatedAt":project.updated_at,
             "characters":project.characters,"assets":project.assets.unwrap_or_default()}),
@@ -127,7 +105,7 @@ impl Store {
             offset,
             background,
         } = parse(payload)?;
-        let (head, directory, project, _) = self.cast_metadata(&id, revision)?;
+        let (head, directory, project, _) = self.script_metadata(&id, revision)?;
         if !project.characters.iter().any(|c| c.id == character_id)
             || peer_id.as_ref().is_some_and(|peer| {
                 peer == &character_id || !project.characters.iter().any(|c| &c.id == peer)
@@ -196,7 +174,7 @@ impl Store {
         } = parse(payload)?;
         check_name(&fields.name)?;
         check_color(&fields.color)?;
-        let (head, directory, previous, data) = self.cast_metadata(&id, revision)?;
+        let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         let mut next = decode(&id, revision, &data)?;
         let slot = character_id
             .as_ref()
@@ -226,8 +204,8 @@ impl Store {
         } else {
             next.characters.push(person);
         }
-        let saved = self.publish_cast_change(
-            CastChange {
+        let saved = self.publish_metadata_change(
+            MetadataChange {
                 head,
                 directory,
                 previous,
@@ -240,60 +218,5 @@ impl Store {
         Ok(
             json!({"id":id,"revision":saved.revision,"updatedAt":saved.updated_at,"character":saved.characters[index]}),
         )
-    }
-
-    pub(super) fn publish_cast_change(
-        &self,
-        change: CastChange,
-        caller: Caller<'_>,
-        renamed: Option<String>,
-    ) -> Result<Project> {
-        let CastChange {
-            head,
-            directory,
-            previous,
-            data,
-            mut next,
-        } = change;
-        let id = &previous.id;
-        let mut verified = self.verified_paged(id, previous.revision, &head)?;
-        let cast = next.characters.iter().map(|c| c.id.as_str()).collect();
-        let scenes = verified.positions.keys().map(String::as_str).collect();
-        next.validate_relationships(&cast, &scenes)?;
-        next.validate_character_arcs(
-            &cast,
-            &scenes,
-            &next
-                .storylines
-                .iter()
-                .flatten()
-                .map(|s| s.id.as_str())
-                .collect(),
-        )?;
-        self.require_media(&next, caller)?;
-        if next.encoded()? == data {
-            return Ok(next);
-        }
-        self.advance(&mut next)?;
-        let encoded = next.encoded()?;
-        let Directory::Shared {
-            manifest, header, ..
-        } = directory
-        else {
-            return Err(Corrupt);
-        };
-        let db = &self.0;
-        let blob = library::rebind(db, id, &encoded, &manifest, &header)?;
-        self.publish_head(&next, Commit::Save)?;
-        self.record_revision(&next, Some(&previous), Commit::Save, caller, &blob)?;
-        if let Some(key) = renamed {
-            let affected = verified
-                .cast
-                .appearances(&key)
-                .flat_map(|(_, credit)| credit.ids.iter().map(|line| line.as_ref()));
-            line_history::renamed(db, &next, affected)?;
-        }
-        verified.ordered(self, &blob, &next, data.len(), encoded.len(), 0)?;
-        Ok(next)
     }
 }

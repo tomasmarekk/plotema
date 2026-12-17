@@ -930,6 +930,15 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
                 json!({"id":"harbor","revision":1,"characterId":"ren",
                 "change":{"kind":"arc","title":"Trust","description":"","low":"","high":"","initial":0}}),
             ),
+            (
+                "scriptStorylines",
+                json!({"id":"harbor","revision":1,"sceneId":"pier"}),
+            ),
+            (
+                "saveScriptStoryline",
+                json!({"id":"harbor","revision":1,
+                "change":{"kind":"storyline","title":"The ferry","status":"draft","color":"#883342","summary":""}}),
+            ),
             ("saveScriptCharacter", new_person()),
             ("reviewUpdate", page.clone()),
             ("prepareScriptEdit", page.clone()),
@@ -2939,4 +2948,162 @@ fn paged_relationships_follow_both_ends_without_rewriting_dialogue() {
             .unwrap(),
         7
     );
+}
+
+#[test]
+fn paged_storylines_order_anchored_beats_without_rewriting_scenes() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("stories.db");
+    let mut db = Store::open(&path).unwrap();
+    let rows = long_script(126);
+    db.import_paged(stream(&rows)).unwrap();
+    let read = "scriptStorylines";
+    let save = "saveScriptStoryline";
+    let query = |rev| json!({"id":"harbor","revision":rev,"sceneId":"pier"});
+    assert_eq!(db.call(read, query(1)).unwrap()["catalog"], json!([]));
+    let create = json!({"kind":"storyline","title":"Evacuation","summary":"Who will stay?","color":"#9933aa","status":"draft"});
+    let id = db
+        .call(save, json!({"id":"harbor","revision":1,"change":create}))
+        .unwrap()["storylineId"]
+        .clone();
+    let write =
+        |rev, change: Value| json!({"id":"harbor","revision":rev,"storylineId":id,"change":change});
+    assert_eq!(
+        db.call(save, write(2, create.clone())).unwrap()["revision"],
+        2
+    );
+    assert!(matches!(
+        db.call(save, write(1, create)),
+        Err(Error::Conflict)
+    ));
+    let mut cards: Vec<_> = (0..83)
+        .map(|n| json!({"title":format!("Crossing {n}"),"description":"A launch."}))
+        .collect();
+    cards[82]["title"] = json!(" ");
+    assert!(
+        db.call(save, write(2, json!({"kind":"outline","cards":cards})))
+            .is_err()
+    );
+    assert_eq!(db.call(read, query(2)).unwrap()["matches"], 0);
+    cards[82]["title"] = json!("Lights");
+    db.call(save, write(2, json!({"kind":"outline","cards":cards})))
+        .unwrap();
+    let mut q = query(3);
+    let first = db.call(read, q.clone()).unwrap();
+    assert_eq!(first["beats"].as_array().unwrap().len(), 40);
+    assert_eq!(first["matches"], 83);
+    q["offset"] = json!(80);
+    let tail = db.call(read, q).unwrap();
+    let last = &tail["beats"][2]["beat"]["id"];
+    let mut change = json!({"kind":"beat","beatId":last,"index":0,"sceneId":"extra-125","anchor":{"kind":"line","id":"one"},
+        "title":"Lights","description":"The signal returns.","status":"final"});
+    assert!(db.call(save, write(3, change.clone())).is_err());
+    change["anchor"]["id"] = json!("action-125");
+    db.call(save, write(3, change.clone())).unwrap();
+    let mut other = change.clone();
+    other["beatId"] = first["beats"][0]["beat"]["id"].clone();
+    other["sceneId"] = json!("pier");
+    other["index"] = json!(82);
+    other["anchor"] = json!({"kind":"choice","id":"c"});
+    db.call(save, write(4, other)).unwrap();
+    let mut q = query(5);
+    let now = db.call(read, q.clone()).unwrap();
+    assert_eq!(now["beats"][0]["beat"]["id"], *last);
+    assert_eq!(now["scenes"][0]["position"], 125);
+    assert_eq!(now["sceneCount"], 2);
+    assert_eq!(now["catalog"][0]["placed"], 2);
+    assert_eq!(now["catalog"][0]["here"], true);
+    q["view"] = json!("script");
+    let ordered = db.call(read, q.clone()).unwrap();
+    assert_eq!(ordered["beats"][0]["index"], 82);
+    assert_eq!(ordered["beats"][1]["index"], 0);
+    q["view"] = json!("current");
+    assert_eq!(db.call(read, q.clone()).unwrap()["matches"], 1);
+    q["view"] = json!("unplaced");
+    assert_eq!(db.call(read, q.clone()).unwrap()["matches"], 81);
+    q["locate"] = first["beats"][1]["beat"]["id"].clone();
+    q["offset"] = json!(80);
+    assert_eq!(db.call(read, q.clone()).unwrap()["offset"], 0);
+    q["view"] = json!("beats");
+    q["offset"] = json!(0);
+    q["query"] = json!("SIGnal");
+    assert_eq!(db.call(read, q).unwrap()["matches"], 2);
+    assert!(
+        db.call(save, write(5, json!({"kind":"removeStoryline"})))
+            .is_err()
+    );
+    change["index"] = json!(83);
+    assert!(db.call(save, write(5, change)).is_err());
+    drop(db);
+    let reopened = Store::open(&path).unwrap();
+    let mut actual = export(&reopened);
+    let stories = actual[0]["project"]
+        .as_object_mut()
+        .unwrap()
+        .remove("storylines")
+        .unwrap();
+    assert_eq!(stories[0]["beats"][82]["anchor"]["id"], "c");
+    assert_eq!(stories[0]["beats"][0]["anchor"]["id"], "action-125");
+    assert_eq!(actual, rows);
+    assert_eq!(
+        Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT count(*) FROM scene_versions", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        126
+    );
+}
+
+#[test]
+fn paged_storylines_protect_direct_links_and_cross_story_setups() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path().join("threads.db")).unwrap();
+    let mut rows = story();
+    rows[0]["project"]["storylines"] = json!([
+        {"id":"promise","title":"Promise","summary":"","status":"draft","color":"#118822",
+        "beats":[{"id":"key","title":"Key","description":"","status":"review","sceneId":"inn"}]},
+        {"id":"return","title":"Return","summary":"","status":"draft","color":"#552211",
+        "beats":[{"id":"open","title":"Open","description":"","status":"draft","payoff":{"setups":["key"],"origins":{"key":"promise"},"mode":"all","required":true}}]},
+        {"id":"silent","title":"Silence","summary":"","status":"draft","color":"#5511ff","beats":[]}
+    ]);
+    rows[1]["storylineIds"] = json!(["silent"]);
+    rows[2]["storylineIds"] = json!(["promise"]);
+    db.import_paged(stream(&rows)).unwrap();
+    let read = "scriptStorylines";
+    let save = "saveScriptStoryline";
+    let mut q = json!({"id":"harbor","revision":1,"sceneId":"pier","view":"scenes"});
+    let linked = db.call(read, q.clone()).unwrap();
+    assert_eq!(linked["storylineId"], "silent");
+    assert_eq!(linked["references"], 1);
+    assert_eq!(linked["scenes"][0]["count"], 0);
+    let edit = |story: &str, change: Value| json!({"id":"harbor","revision":1,"storylineId":story,"change":change});
+    assert!(
+        db.call(save, edit("silent", json!({"kind":"removeStoryline"})))
+            .is_err()
+    );
+    q["storylineId"] = json!("promise");
+    q["view"] = json!("beats");
+    let info = db.call(read, q).unwrap();
+    assert_eq!(info["sceneCount"], 1);
+    assert_eq!(info["beats"][0]["used"], true);
+    assert!(
+        db.call(
+            save,
+            edit("promise", json!({"kind":"removeBeat","beatId":"key"}))
+        )
+        .is_err()
+    );
+    let mut paid = json!({"kind":"beat","beatId":"open","title":"Unlock","status":"final","description":"The gates open."});
+    assert!(db.call(save, edit("promise", paid.clone())).is_err());
+    paid["anchor"] = json!({"kind":"line","id":"one"});
+    assert!(db.call(save, edit("return", paid.clone())).is_err());
+    paid["sceneId"] = json!("pier");
+    db.call(save, edit("return", paid)).unwrap();
+    let after = export(&db);
+    assert_eq!(
+        after[0]["project"]["storylines"][1]["beats"][0]["payoff"],
+        rows[0]["project"]["storylines"][1]["beats"][0]["payoff"]
+    );
+    assert_eq!(&after[1..], &rows[1..]);
 }

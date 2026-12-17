@@ -1,7 +1,7 @@
 //! A pair is addressed from either character. Read only its history and
 //! linked scene headings. The cast index counts each shared scene once,
 //! regardless of the number of lines or whether anyone speaks.
-use super::characters::CastChange;
+use super::metadata::MetadataChange;
 use crate::{
     Caller,
     Error::{Invalid, NotFound},
@@ -201,7 +201,7 @@ impl Store {
             peer_id,
             background,
         } = parse(payload)?;
-        let (head, directory, project, _) = self.cast_metadata(&id, revision)?;
+        let (head, directory, project, _) = self.script_metadata(&id, revision)?;
         require_pair(&project, &character_id, peer_id.as_deref())?;
         if background
             && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?
@@ -263,12 +263,12 @@ impl Store {
             peer_id,
             change,
         } = parse(payload)?;
-        let (head, directory, previous, data) = self.cast_metadata(&id, revision)?;
+        let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         require_pair(&previous, &character_id, Some(&peer_id))?;
         let mut next = decode(&id, revision, &data)?;
         let (relationship_id, turn_id) = apply(&mut next, character_id, peer_id, change)?;
-        let saved = self.publish_cast_change(
-            CastChange {
+        let saved = self.publish_metadata_change(
+            MetadataChange {
                 head,
                 directory,
                 previous,

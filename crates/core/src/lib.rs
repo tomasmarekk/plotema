@@ -272,6 +272,7 @@ impl Store {
             | "saveScriptCharacter"
             | "saveScriptArc"
             | "saveScriptRelationship"
+            | "saveScriptStoryline"
             | "copyScript"
             | "createPagedScript"
             | "mergeApply"
@@ -371,6 +372,8 @@ impl Store {
             "scriptCast" => self.script_cast(payload),
             "scriptCharacterArcs" => self.script_character_arcs(payload),
             "saveScriptArc" => self.save_script_arc(payload, caller),
+            "scriptStorylines" => self.script_storylines(payload),
+            "saveScriptStoryline" => self.save_script_storyline(payload, caller),
             "scriptRelationships" => self.script_relationships(payload),
             "saveScriptRelationship" => self.save_script_relationship(payload, caller),
             "scriptCharacters" => self.script_characters(payload),

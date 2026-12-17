@@ -1,6 +1,6 @@
 //! Character development is metadata. Only fetch directory pages that contain
 //! a linked point, including links to omitted scenes and non-speaking roles.
-use super::characters::CastChange;
+use super::metadata::MetadataChange;
 use crate::{
     Caller,
     Error::NotFound,
@@ -180,7 +180,7 @@ impl Store {
             character_id,
             background,
         } = parse(payload)?;
-        let (head, directory, project, _) = self.cast_metadata(&id, revision)?;
+        let (head, directory, project, _) = self.script_metadata(&id, revision)?;
         require_character(&project, &character_id)?;
         if background
             && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?
@@ -225,12 +225,12 @@ impl Store {
             character_id,
             change,
         } = parse(payload)?;
-        let (head, directory, previous, data) = self.cast_metadata(&id, revision)?;
+        let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         require_character(&previous, &character_id)?;
         let mut next = decode(&id, revision, &data)?;
         let (arc_id, point_id) = apply(&mut next, character_id, change)?;
-        let saved = self.publish_cast_change(
-            CastChange {
+        let saved = self.publish_metadata_change(
+            MetadataChange {
                 head,
                 directory,
                 previous,

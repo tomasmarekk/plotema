@@ -29,6 +29,42 @@ export function scenePayload(id: string, position: number, revision: number, bas
   }
 }
 
+// Keep an export callback while the editor is open. Only compute a diff if
+// access is lost, without retaining a second copy on every keystroke.
+export type UnsentEdits = { current: (() => string) | undefined }
+
+export function sceneEdits(id: string, position: number, revision: number, base: Scene, draft: Scene) {
+  const original = new Map(base.blocks.map((block) => [block.id, block]))
+  const fields = Object.fromEntries(
+    sceneFields.filter((key) => base[key] !== draft[key]).map((key) => [key, draft[key]]),
+  )
+  const changes = draft.blocks.flatMap(({ id, kind, speaker, text }, index) => {
+    const prior = original.get(id)
+    original.delete(id)
+    if (prior && prior.kind === kind && prior.speaker === speaker && prior.text === text) return []
+    return [
+      {
+        id,
+        line: index + 1,
+        insert: prior ? undefined : true,
+        kind: prior?.kind === kind ? undefined : kind,
+        speaker: prior?.speaker === speaker ? undefined : speaker,
+        text: prior?.text === text ? undefined : text,
+      },
+    ]
+  })
+  return {
+    id,
+    sceneId: base.id,
+    position,
+    revision,
+    fields,
+    changes,
+    order: sameOrder(base, draft) ? undefined : draft.blocks.map((b) => b.id),
+    removed: [...original.keys()],
+  }
+}
+
 function equal(a: Block, b: Block) {
   return a.text === b.text && a.kind === b.kind && a.speaker === b.speaker
 }

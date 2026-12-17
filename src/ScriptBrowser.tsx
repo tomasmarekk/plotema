@@ -61,6 +61,7 @@ type Props = {
   readOnly?: boolean
   onAccess?: AccessCheck
   unsent?: { current: string }
+  unsentEdits?: import("./sceneDraft").UnsentEdits
   updated?: (previous: number, saved: SavedParagraph) => void
   close: () => void
   open: (project: Project, sceneId: string, access: Access) => void
@@ -82,6 +83,7 @@ export default function ScriptBrowser({
   readOnly,
   onAccess,
   unsent,
+  unsentEdits,
   open,
   close,
   updated,
@@ -675,6 +677,7 @@ export default function ScriptBrowser({
           )}
           {writing && current && row && (
             <SceneWriter
+              unsentEdits={unsentEdits}
               id={id}
               projectTitle={page?.title ?? entry.title}
               position={row.position}
@@ -691,6 +694,7 @@ export default function ScriptBrowser({
           )}
           {editing && current && row && (
             <ScriptRewrite
+              unsentEdits={unsentEdits}
               id={id}
               paged={entry.paged}
               position={row.position}

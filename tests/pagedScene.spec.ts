@@ -660,3 +660,47 @@ test("a paged review keeps the unsent comment when the quote changes and access 
     await reader.close()
   }
 })
+
+for (const whole of [true, false]) {
+  test(
+    "revocation preserves unsent text from the " + (whole ? "scene editor" : "paragraph editor"),
+    async ({ page, browser, signIn }) => {
+      await signIn(page, "admin")
+      await grant(page, "editor")
+      const writerPage = await browser.newPage()
+      try {
+        await signIn(writerPage, "editor")
+        await button(writerPage, "Salt Line").click()
+        const mine = "The captain will hear you."
+        if (whole) {
+          await button(writerPage, "Edit scene").click()
+          await writer(writerPage).getByLabel("Dialogue 2", { exact: true }).fill(mine)
+        } else {
+          await button(writerPage.locator(".read-chapter"), "Edit paragraph · 2").click()
+          await writerPage
+            .getByRole("dialog", { name: "Edit paragraph", exact: true })
+            .getByRole("textbox")
+            .fill(mine)
+        }
+        await grant(page, "editor", false)
+        await writerPage.bringToFront()
+        // Wake the library membership check without waiting for its 30 s poll.
+        await writerPage.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        const keep = button(writerPage, "Download draft")
+        await expect(keep).toBeVisible()
+        const download = writerPage.waitForEvent("download")
+        await keep.click()
+        const local = await readFile(await (await download).path(), "utf8")
+        const patch = JSON.parse(local)
+        expect(patch).toMatchObject({ ...location, revision: 1 })
+        expect(patch.changes).toEqual([{ id: "radio", text: mine, ...(whole ? { line: 2 } : {}) }])
+        expect(local).not.toMatch(/Daniel|Is anyone|static|harbour|recorded|translations|camera/)
+        await expect(button(writerPage, "Salt Line")).toHaveCount(0)
+        await expect(writerPage.locator(".read-chapter")).toHaveCount(0)
+        expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+      } finally {
+        await writerPage.close()
+      }
+    },
+  )
+}

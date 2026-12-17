@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 import { Button, Checkbox, Kbd, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
 import { Check, Save } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Scene } from "./model"
+import type { UnsentEdits } from "./sceneDraft"
 import { keys } from "./shortcuts"
 
 type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
@@ -26,6 +27,7 @@ export function ScriptRewrite({
   position,
   current,
   paged,
+  unsentEdits,
   lineId,
   cancel,
   saved,
@@ -34,6 +36,7 @@ export function ScriptRewrite({
   position: number
   current: Content
   paged?: boolean
+  unsentEdits?: UnsentEdits
   lineId: string
   cancel: () => void
   saved: (previous: number, receipt: SavedParagraph, speakers: Content["speakers"]) => void
@@ -53,6 +56,24 @@ export function ScriptRewrite({
   const changed = !!latest && line.text !== original.text && line.text !== text
   const disabled = busy || !dirty || (changed && !approved)
   const sceneId = current.scene.id
+  useLayoutEffect(() => {
+    if (!unsentEdits || !dirty) return
+    unsentEdits.current = () =>
+      JSON.stringify(
+        {
+          id,
+          sceneId,
+          position,
+          revision: current.revision,
+          changes: [{ id: lineId, text }],
+        },
+        null,
+        2,
+      )
+    return () => {
+      unsentEdits.current = undefined
+    }
+  }, [unsentEdits, id, sceneId, position, current.revision, dirty, lineId, text])
   useEffect(() => {
     if (!dirty && !busy) return
     const guard = (event: Event) => {

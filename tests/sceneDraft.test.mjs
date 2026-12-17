@@ -8,6 +8,7 @@ import {
   draftImpact,
   sameDraft,
   scenePayload,
+  sceneEdits,
   travel,
 } from "../src/sceneDraft.ts"
 
@@ -122,4 +123,30 @@ test("typing coalesces by field, undo restores the active paragraph and a fresh 
   assert.equal(travel(undo, false).frame.scene.title, base.title)
   assert.equal(travel(undo, true).frame.active, base.blocks[1].id)
   assert.equal(change(undo, original.frame).next.length, 0)
+})
+
+test("an interrupted writing session exports only changed fields and structural operations", () => {
+  const saved = scene()
+  const draft = structuredClone(saved)
+  draft.heading = "EXT. PIER"
+  draft.notes = ""
+  draft.blocks[1].speaker = "new"
+  draft.blocks[2].text = "Wind."
+  const added = makeBlock("dialogue", "Wake up.", "voice")
+  draft.blocks = [added, draft.blocks[2], draft.blocks[1]]
+  const patch = JSON.parse(JSON.stringify(sceneEdits("ferry", 2, 42, saved, draft)))
+  assert.equal(patch.revision, 42)
+  assert.equal(patch.sceneId, saved.id)
+  assert.deepEqual(patch.fields, { heading: "EXT. PIER", ...(saved.notes ? { notes: "" } : {}) })
+  assert.deepEqual(patch.changes, [
+    { id: added.id, line: 1, insert: true, kind: "dialogue", text: "Wake up.", speaker: "voice" },
+    { id: saved.blocks[2].id, line: 2, text: "Wind." },
+    { id: saved.blocks[1].id, line: 3, speaker: "new" },
+  ])
+  assert.deepEqual(
+    patch.order,
+    draft.blocks.map((b) => b.id),
+  )
+  assert.deepEqual(patch.removed, [saved.blocks[0].id])
+  assert.doesNotMatch(JSON.stringify(patch), /Come in|Hier\.|recorded|into the radio|The crossing/)
 })

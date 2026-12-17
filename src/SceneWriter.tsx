@@ -38,6 +38,8 @@ import {
   sameDraft,
   sceneFields,
   scenePayload,
+  sceneEdits,
+  type UnsentEdits,
   travel,
   type Difference,
 } from "./sceneDraft"
@@ -54,6 +56,7 @@ type Props = {
   current: Content
   projectTitle: string
   resumed?: ResumedScene
+  unsentEdits?: UnsentEdits
   focus?: string
   close: (receipt?: Receipt, focus?: string, refresh?: boolean) => void
 }
@@ -64,7 +67,16 @@ const symbols = {
   transition: AlignRight,
 }
 
-export default function SceneWriter({ id, position, current, focus, close, projectTitle, resumed }: Props) {
+export default function SceneWriter({
+  id,
+  position,
+  current,
+  focus,
+  close,
+  projectTitle,
+  resumed,
+  unsentEdits,
+}: Props) {
   const t = useT()
   const [base, setBase] = useState(current)
   const [saved, acknowledge] = useState<Receipt>()
@@ -102,6 +114,16 @@ export default function SceneWriter({ id, position, current, focus, close, proje
   const caret = useRef<{ id: string; offset?: number } | undefined>({ id: active })
   const layout = useMemo(() => dualLayout(blocks), [blocks])
   const dirty = !sameDraft(scene, base.scene)
+  const pending = useRef<Scene | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!unsentEdits || (!dirty && !saving)) return
+    // If an undo overtakes a pending save, include the restored wording.
+    const from = !dirty && saving && pending.current ? pending.current : base.scene
+    unsentEdits.current = () => JSON.stringify(sceneEdits(id, position, base.revision, from, scene), null, 2)
+    return () => {
+      unsentEdits.current = undefined
+    }
+  }, [unsentEdits, dirty, saving, id, position, base, scene])
   const cut = useMemo(() => {
     const ids = new Set(blocks.map((b) => b.id))
     return base.scene.blocks.filter((b) => !ids.has(b.id))
@@ -289,6 +311,7 @@ export default function SceneWriter({ id, position, current, focus, close, proje
       return
     }
     ask(undefined)
+    pending.current = scene
     wait(true)
     fail(undefined)
     try {

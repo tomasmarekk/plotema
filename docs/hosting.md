@@ -41,6 +41,8 @@ Use [plotema-script](../crates/core/README.md#paged-scripts) on the database hos
 
 For a managed installation, import the script before enrolling the workspace. Use the administrator's Projects screen to assign ownership and grant editor or reviewer access after enrollment. The transfer command refuses a managed database. Active editors can read and revise paragraphs in the browser. Reviewers can browse active paged scripts, post comments and reply. Use workspace backups for complete migrations.
 
+When access changes during a paged edit, the browser offers **Download draft** for unsaved changes. This JSON file records the project, base revision, scene and changed fields or paragraphs. Structural edits include ordering and removed IDs. Use it to recover the work manually after checking the latest version. The file cannot be imported as a project. Unsent comments and replies can be downloaded separately as text.
+
 ### Sign-in setup
 
 Each password must be at least 16 characters and at most 512 UTF-8 bytes. Use unique passwords from a password manager. The `hash-password` command prompts twice without echoing the password and returns an [Argon2id verifier](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#argon2id). Choose **one** of the following setups.

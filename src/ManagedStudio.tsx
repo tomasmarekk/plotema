@@ -33,21 +33,28 @@ import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
 type View = Opened & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
-type Board = { view?: View; notice?: Key; recovery?: Project; comments?: string; wording?: string }
+type Board = {
+  view?: View
+  notice?: Key
+  recovery?: Project
+  edits?: string
+  comments?: string
+  wording?: string
+}
 
 export function ManagedStudio({ user, settings }: Props) {
   const t = useT()
   const counter = useRef(0)
-  const [{ view, notice, recovery, comments, wording }, set] = useState<Board>({})
+  const [{ view, notice, recovery, edits, comments, wording }, set] = useState<Board>({})
   useEffect(() => {
-    if (!recovery && !comments && !wording) return
+    if (!recovery && !edits && !comments && !wording) return
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = true
     }
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
-  }, [recovery, comments, wording])
+  }, [recovery, edits, comments, wording])
   function enter(next: Opened, sceneId?: string, origin?: View["origin"]) {
     set({ view: { ...next, sceneId, origin, instance: ++counter.current } })
   }
@@ -60,7 +67,13 @@ export function ManagedStudio({ user, settings }: Props) {
           enter={enter}
           notice={notice}
           dismiss={() => set({})}
-          lost={(comments) => set({ notice: "accessChanged", comments })}
+          lost={(comments, edits) =>
+            set((previous) => ({
+              notice: "accessChanged",
+              comments: comments || previous.comments,
+              edits: edits || previous.edits,
+            }))
+          }
         />
         {wording ? (
           <Popup
@@ -87,13 +100,13 @@ export function ManagedStudio({ user, settings }: Props) {
             <p>{t("accessNotesHint")}</p>
           </Popup>
         ) : (
-          recovery && (
+          (recovery || edits) && (
             <Popup
               title={t("accessChanged")}
               button={t("accessDownload")}
               close={() => set({ notice })}
               submit={async () => {
-                await download(recovery.title, "json", JSON.stringify(recovery))
+                await download(recovery?.title ?? t("pgWrite"), "json", edits ?? JSON.stringify(recovery))
                 set({ notice })
               }}
             >
@@ -171,7 +184,7 @@ function Projects({
   dismiss,
   lost,
 }: Props & {
-  lost: (comments: string) => void
+  lost: (comments: string, edits?: string) => void
   enter: (next: Opened, sceneId?: string, origin?: View["origin"]) => void
   notice?: Key
   dismiss: () => void
@@ -184,8 +197,9 @@ function Projects({
   const [archive, archived] = useState(false)
   const [preview, read] = useState<Entry>()
   const unsent = useRef("")
+  const unsentEdits = useRef<(() => string) | undefined>(undefined)
   function closePreview(interrupted = false) {
-    if (interrupted) lost(unsent.current)
+    if (interrupted) lost(unsent.current, unsentEdits.current?.())
     unsent.current = ""
     read(undefined)
     refresh()
@@ -571,6 +585,7 @@ function Projects({
           user={user}
           readOnly={preview.access === "reviewer"}
           unsent={unsent}
+          unsentEdits={unsentEdits}
           onAccess={(access) => {
             if (!access || (access === "reviewer") !== (preview.access === "reviewer")) closePreview(true)
           }}

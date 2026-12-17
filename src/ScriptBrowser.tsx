@@ -13,7 +13,7 @@ import {
   Pencil,
   Undo2,
 } from "lucide-react"
-import { call, desktop } from "./api"
+import { call, desktop, prepareScriptEdit } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, Opened } from "./projectAccess"
@@ -210,6 +210,9 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
 
   const current =
     content && content.revision === page?.revision && content.scene.id === row?.id ? content : undefined
+  useEffect(() => {
+    if (entry.paged && editing && current) prepareScriptEdit(id, current.revision)
+  }, [entry.paged, editing, current, id])
   const focus = row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
   useLayoutEffect(() => {
     if (current && focus && !listOnly) {

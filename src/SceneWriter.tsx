@@ -19,7 +19,7 @@ import {
   Undo2,
 } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
-import { call, desktop, download, type Failure } from "./api"
+import { call, desktop, download, prepareScriptEdit, type Failure } from "./api"
 import { draftJournal, resumeScene, type ResumedScene, type SceneContent as Content } from "./draftJournal"
 import { dualLayout } from "./dualDialogue"
 import { reword } from "./emphasis"
@@ -116,12 +116,11 @@ export default function SceneWriter({ id, position, current, focus, close, proje
     report(undefined)
     void call<Person[]>("scriptCast", { id, sceneId, revision: rosterRevision, position })
       .then((people) => {
-        if (live)
-          setCast(
-            new Map(
-              people.map(({ aliases, ...p }) => [p.id, { ...p, description: "", profile: { aliases } }]),
-            ),
-          )
+        if (!live) return
+        setCast(
+          new Map(people.map(({ aliases, ...p }) => [p.id, { ...p, description: "", profile: { aliases } }])),
+        )
+        prepareScriptEdit(id, rosterRevision)
       })
       .catch((error) => {
         if (live) report(error)

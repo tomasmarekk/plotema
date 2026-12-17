@@ -49,6 +49,12 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
     : request<T>(path, { action, payload, username: actor })
 }
 
+// Preparation is optional. A slow or unavailable worker must never hold up
+// typing, suppress a save, or change how actual write errors are reported.
+export function prepareScriptEdit(id: string, revision: number) {
+  void call("prepareScriptEdit", { id, revision }).catch(() => {})
+}
+
 export async function download(
   title: string,
   format:

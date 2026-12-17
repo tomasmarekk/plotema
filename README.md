@@ -150,7 +150,7 @@ For a regular project, use **Open scene in script** for structural edits, speake
 
 ### Working with a paged script
 
-Choose this format when an existing script with many translation tracks no longer fits in the full editor. In **Projects** select a project labeled **Paged script** to start reading. Use the pencil to change a paragraph, follow a choice to another scene or find text anywhere in the source script. The first search and the first save after reopening may take several seconds.
+Choose this format when an existing script with many translation tracks no longer fits in the full editor. In **Projects** select a project labeled **Paged script** to start reading. Use the pencil to change a paragraph, follow a choice to another scene or find text anywhere in the source script. The first search may take several seconds. Opening an editor starts a background check on large scripts. You can type immediately. The first save may take longer if the check is still running, another writer has changed the workspace, or the script needs a full check at save time.
 
 - On desktop, use **Projects → Import → Import paged script** and select a Plotema JSONL file. This creates a new project with the IDs in the file. Importing an existing project ID is blocked. Add any referenced media to the destination workspace first.
 - To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.

@@ -271,3 +271,36 @@ test("compact light layout preserves text through a failed request, retry and sp
   await expect(dialog.getByLabel("Scene title")).toBeVisible()
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
 })
+
+test("preparing an edit is optional and only starts when writing", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  const requests: unknown[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "prepareScriptEdit") return route.continue()
+    requests.push(payload)
+    return route.fulfill({ status: 503, json: { code: "busy", message: "Try later" } })
+  })
+  await button(page, "Salt Line").click()
+  const chapter = page.locator(".read-chapter")
+  await expect(chapter).toContainText("Is anyone still out there?")
+  expect(requests).toHaveLength(0)
+  await button(chapter, "Edit paragraph · 2").click()
+  const correction = page.getByRole("dialog", { name: "Edit paragraph", exact: true })
+  await expect.poll(() => requests).toEqual([{ id: "salt", revision: 1 }])
+  await correction.getByRole("textbox").fill("Where is the ferry?")
+  await button(correction, "Save changes").click()
+  await expect(chapter).toContainText("Where is the ferry?")
+  await button(page, "Edit scene").click()
+  await expect.poll(() => requests).toEqual([
+    { id: "salt", revision: 1 },
+    { id: "salt", revision: 2 },
+  ])
+  const dialog = writer(page)
+  await dialog.getByLabel("Action 1", { exact: true }).fill("The signal returns.")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  const { scene } = await read(page, 3)
+  expect(scene.blocks[0].text).toBe("The signal returns.")
+  expect(scene.blocks[1].text).toBe("Where is the ferry?")
+})

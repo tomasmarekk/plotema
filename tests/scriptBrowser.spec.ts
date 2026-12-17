@@ -234,6 +234,32 @@ test("a late scene response cannot replace a newer selection in the light theme"
 
 test.describe("workspace library", () => {
   test.use({ managed: false })
+  test("handle shortcuts as soon as a reopened script can receive keys", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    await expect(page.locator(".scene-title")).toBeVisible()
+    await page.addInitScript(() => {
+      // Dispatch once, at the first DOM checkpoint with an editable paragraph.
+      // Waiting for a second event loop turn can hide a late listener on GTK.
+      const ready = new MutationObserver(() => {
+        if (!document.querySelector(".manuscript .paragraph textarea")) return
+        ready.disconnect()
+        const event = new KeyboardEvent("keydown", {
+          key: "k",
+          code: "KeyK",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+        window.dispatchEvent(event)
+        document.documentElement.dataset.firstKeyHandled = String(event.defaultPrevented)
+      })
+      ready.observe(document, { childList: true, subtree: true })
+    })
+    await page.reload()
+    await expect(page.locator("html")).toHaveAttribute("data-first-key-handled", "true")
+    await expect(page.getByRole("dialog")).toBeVisible()
+  })
+
   test("open a different project at the scene selected in the reader", async ({ page, signIn }) => {
     await signIn(page, "editor")
     await expect(page.locator(".scene-title")).toBeVisible()

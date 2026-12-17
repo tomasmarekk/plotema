@@ -70,6 +70,7 @@ import type { Reproduction } from "./issueRoutes"
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useCallback,
@@ -1451,7 +1452,9 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       }
     />
   )
-  useEffect(() => {
+  // A native window may receive its first key immediately after the script
+  // mounts. Register before paint, alongside the workspace close handler.
+  useLayoutEffect(() => {
     const shortcuts = (e: KeyboardEvent) => {
       if (
         busy ||

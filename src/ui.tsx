@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent, type ComponentProps } from "react"
 import {
   Button,
   Checkbox,
@@ -17,6 +17,34 @@ import { CircleCheck, CircleDashed, CircleDot, ChevronDown } from "lucide-react"
 import { failure, useT } from "./i18n"
 import type { Emphasis, Status } from "./model"
 import { Emphasized } from "./Emphasized"
+
+// Opening a combo box can focus its input again after the first keystroke.
+// Select the saved label on entry, never the query that just opened the list.
+export function LookupInput({ onInput, ...props }: ComponentProps<typeof Input>) {
+  const typing = useRef(false)
+  return (
+    <Input
+      {...props}
+      onMouseDown={(e) => {
+        const input = e.currentTarget
+        if (e.button !== 0 || input === input.ownerDocument.activeElement) return
+        // WebKit otherwise puts the caret back at the end after focus.
+        e.preventDefault()
+        input.focus()
+      }}
+      onFocus={(e) => {
+        if (!typing.current) e.currentTarget.select()
+      }}
+      onInput={(e) => {
+        typing.current = true
+        onInput?.(e)
+      }}
+      onBlur={() => {
+        typing.current = false
+      }}
+    />
+  )
+}
 
 export function Icon({
   label,

@@ -39,7 +39,7 @@ import {
   type ObjectiveDraft,
   type ObjectiveEdit,
 } from "./objectiveForm"
-import { Icon, Popup, SelectionMark } from "./ui"
+import { LookupInput, Icon, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import "./objectiveEditor.css"
 
@@ -110,10 +110,9 @@ function Lookup({
         >
           <Label>{label}</Label>
           <ComboBox.InputGroup>
-            <Input
+            <LookupInput
               placeholder={t("worldFindLink")}
               autoComplete="off"
-              onFocus={(e) => e.target.select()}
               onInput={(e) => {
                 search(e.currentTarget.value)
                 expand(batch)

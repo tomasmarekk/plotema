@@ -25,7 +25,7 @@ import { RelationshipMap } from "./RelationshipMap"
 import { RelationshipEditor, type RelationshipEdit } from "./RelationshipEditor"
 import { RelationshipHistory } from "./RelationshipHistory"
 import { PathsView } from "./RelationshipPaths"
-import { Icon, Menu } from "./ui"
+import { LookupInput, Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
 import { Portrait } from "./CastPortrait"
 import "./relationships.css"
@@ -86,8 +86,7 @@ function Find({
       }}
     >
       <ComboBox.InputGroup>
-        <Input
-          onFocus={(e) => e.target.select()}
+        <LookupInput
           onInput={(e) => {
             search(e.currentTarget.value)
             limit(60)

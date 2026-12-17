@@ -22,7 +22,7 @@ import {
   successorIds,
   withinEventLimits,
 } from "./chronologyModel"
-import { Icon, Picker, Popup, SelectionMark } from "./ui"
+import { LookupInput, Icon, Picker, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import "./chronologyForm.css"
 
@@ -154,9 +154,8 @@ function Lookup({
       >
         <Label>{label}</Label>
         <ComboBox.InputGroup>
-          <Input
+          <LookupInput
             placeholder={t(branch === undefined ? "none" : "allBranches")}
-            onFocus={(e) => e.target.select()}
             onInput={(e) => {
               find(e.currentTarget.value)
               expand(80)

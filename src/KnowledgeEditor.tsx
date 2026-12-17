@@ -16,7 +16,7 @@ import {
 } from "./knowledgeModel"
 import { number, sceneLabel, uid, type Block, type Fact, type KnowledgeEvent, type Project } from "./model"
 import { fold } from "./navigation"
-import { Icon, Picker } from "./ui"
+import { LookupInput, Icon, Picker } from "./ui"
 import { Windowed } from "./Windowed"
 
 const hints = {
@@ -79,10 +79,9 @@ export function Lookup({
     >
       <Label>{label}</Label>
       <ComboBox.InputGroup>
-        <Input
+        <LookupInput
           placeholder={placeholder}
           autoComplete="off"
-          onFocus={(e) => e.currentTarget.select()}
           onInput={(e) => {
             search(e.currentTarget.value)
             show(40)

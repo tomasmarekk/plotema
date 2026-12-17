@@ -10,7 +10,6 @@ import {
   Label,
   Link,
   ComboBox,
-  Input,
   ListBox,
 } from "@heroui/react"
 import { Trash2, ChevronDown, Route, BetweenVerticalStart, GitFork, ListChecks } from "lucide-react"
@@ -40,7 +39,7 @@ import { historyIndex, validPrior } from "./priorChoices"
 import { fold } from "./navigation"
 import { validLogic } from "./stateModel"
 import { screenplaySource } from "./pageProof"
-import { Field, Picker, Popup, SelectionMark } from "./ui"
+import { LookupInput, Field, Picker, Popup, SelectionMark } from "./ui"
 
 type Close = { close: () => void }
 export function NameDialog({
@@ -124,9 +123,8 @@ function ChoiceDestination({
       >
         <Label>{t("target")}</Label>
         <ComboBox.InputGroup>
-          <Input
+          <LookupInput
             autoComplete="off"
-            onFocus={(e) => e.currentTarget.select()}
             onInput={(e) => {
               search(e.currentTarget.value)
               show(40)

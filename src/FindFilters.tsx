@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Button, ComboBox, Input, ListBox } from "@heroui/react"
+import { Button, ComboBox, ListBox } from "@heroui/react"
 import {
   Archive,
   Brain,
@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react"
 import { useT } from "./i18n"
-import { Icon, Menu } from "./ui"
+import { LookupInput, Icon, Menu } from "./ui"
 import { runtimeLocales } from "./runtimeText"
 import {
   areaKeys,
@@ -106,10 +106,9 @@ function NarrowList({
         }}
       >
         <ComboBox.InputGroup>
-          <Input
+          <LookupInput
             placeholder={label}
             autoComplete="off"
-            onFocus={(e) => e.target.select()}
             onInput={(e) => {
               search(e.currentTarget.value)
               more(40)

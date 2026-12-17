@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react"
-import { ComboBox, Input, Label, ListBox } from "@heroui/react"
+import { ComboBox, Label, ListBox } from "@heroui/react"
 import { ChevronDown } from "lucide-react"
 import { useT } from "./i18n"
 import { call, download } from "./api"
-import { Field, Picker, Popup, SelectionMark } from "./ui"
+import { LookupInput, Field, Picker, Popup, SelectionMark } from "./ui"
 import { validTitle } from "./outline"
 import type { Project, Scene, Status } from "./model"
 import {
@@ -68,9 +68,8 @@ export function CardSelect({
     >
       <Label>{label}</Label>
       <ComboBox.InputGroup>
-        <Input
+        <LookupInput
           autoComplete="off"
-          onFocus={(e) => e.target.select()}
           onInput={(e) => {
             search(e.currentTarget.value)
             more(60)

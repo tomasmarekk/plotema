@@ -15,6 +15,8 @@ use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
+pub(crate) mod directory;
+
 type Key = [u8; 32];
 const MAGIC: &[u8; 8] = b"PLTSCN\0\x01";
 const THRESHOLD: usize = 256 * 1024;
@@ -191,10 +193,11 @@ struct Parts<'a> {
 
 pub(super) fn pack(
     db: &Connection,
-    id: &str,
+    project: &crate::model::Project,
     data: &[u8],
     verified: &HashSet<Key>,
 ) -> Result<Vec<u8>> {
+    let id = project.id.as_str();
     if data.len() < THRESHOLD {
         return Ok(compress_to_vec_zlib(data, 3));
     }
@@ -220,6 +223,7 @@ pub(super) fn pack(
     )?;
     let mut scenes = parts.scenes.as_slice();
     let mut groups = 0u32;
+    let mut lengths = Vec::new();
     while !scenes.is_empty() {
         let n = scenes
             .iter()
@@ -238,6 +242,7 @@ pub(super) fn pack(
             return Err(Corrupt);
         }
         groups += 1;
+        lengths.push(n);
         let key: Key = Sha256::digest(scene).into();
         body.extend_from_slice(&key);
         if verified.contains(&key) {
@@ -256,6 +261,7 @@ pub(super) fn pack(
     blob.extend_from_slice(MAGIC);
     blob.extend_from_slice(&Sha256::digest(&compressed));
     blob.extend_from_slice(&compressed);
+    directory::publish(db, project, &blob, &lengths)?;
     Ok(blob)
 }
 

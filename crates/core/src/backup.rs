@@ -196,6 +196,13 @@ fn schema(db: &Connection) -> Result<()> {
         }
         crate::storage::scenes::create_table(&known.0).map_err(|_| BackupError::Storage)?;
     }
+    if present.exists(["script_directory"])? {
+        if !present.exists(["scene_versions"])? {
+            return Err(BackupError::Invalid);
+        }
+        crate::storage::scenes::directory::create_table(&known.0)
+            .map_err(|_| BackupError::Storage)?;
+    }
     if (has_collections && !has_templates)
         || (has_cast_views && !has_collections)
         || (has_targets && !has_cast_views)

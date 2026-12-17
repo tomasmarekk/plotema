@@ -689,3 +689,22 @@ fn scene_saves_recheck_current_editor_membership_and_project_scope() {
     let saved = call(&mut store, OWNER, "get", json!({"id":"p"}));
     assert_eq!(saved["scenes"][0], scene);
 }
+
+#[test]
+fn script_pages_recheck_membership_for_every_request() {
+    let mut store = Store::open(":memory:").unwrap();
+    initialize(&mut store);
+    call(&mut store, OWNER, "updateProjectAccess", acl(1));
+    let page = json!({"id":"p","revision":1});
+    let scene = json!({"id":"p","revision":1,"position":0,"sceneId":"s"});
+    for (action, data) in [("scriptPage", &page), ("scriptScene", &scene)] {
+        call(&mut store, WRITER, action, data.clone());
+        denied(&mut store, OTHER, action, data.clone());
+        denied(&mut store, READER, action, data.clone());
+    }
+    let mut membership = acl(2);
+    membership["members"] = json!([]);
+    call(&mut store, OWNER, "updateProjectAccess", membership);
+    denied(&mut store, WRITER, "scriptPage", page);
+    denied(&mut store, WRITER, "scriptScene", scene);
+}

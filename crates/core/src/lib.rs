@@ -357,6 +357,8 @@ impl Store {
 
     fn dispatch(&self, action: &str, payload: Value, caller: Caller<'_>) -> Result<Value> {
         match action {
+            "scriptPage" => self.script_page(payload),
+            "scriptScene" => self.script_scene(payload),
             "saveScenes" => self.save_scenes(parse(payload)?, caller),
             "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
             "mergeWording" => merge::wording::preview(parse(payload)?),

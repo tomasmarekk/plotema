@@ -1,0 +1,440 @@
+//! Paged access to the current script. The directory is a derived projection,
+//! never a source of revisions or authorization. Positions locate a group in
+//! the authenticated manifest. A scene ID must also match inside that group.
+use super::{GROUP_LIMIT, Key, LOOKUP, MAGIC, Manifest, read_scene};
+use crate::{
+    Error::{Conflict, Corrupt, Invalid, NotFound},
+    Result, Store,
+    model::{MAX_BYTES, MAX_SCENES, Project, Scene, Status, valid_id},
+    parse,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use unicode_normalization::UnicodeNormalization;
+
+const PAGE: usize = 40;
+const PAGE_BYTES: usize = 1024 * 1024;
+const TABLE: &str = "main.script_directory";
+const TEMP: &str = "temp.read_directory";
+
+pub(crate) fn create_table(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS script_directory (
+            project_id TEXT NOT NULL REFERENCES projects(id),
+            page INTEGER NOT NULL,
+            binding BLOB,
+            contents BLOB NOT NULL,
+            PRIMARY KEY(project_id, page)
+        ) WITHOUT ROWID;",
+    )?;
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    id: String,
+    title: String,
+    heading: String,
+    number: Option<String>,
+    status: Status,
+    omitted: bool,
+    blocks: usize,
+    choices: usize,
+    group: usize,
+    member: usize,
+}
+
+impl Entry {
+    fn new(scene: &Scene, group: usize, member: usize) -> Self {
+        Self {
+            id: scene.id.clone(),
+            title: scene.title.clone(),
+            // The full heading belongs to the selected scene. An arbitrarily
+            // long heading must not turn a directory page into a full script.
+            heading: scene.heading.chars().take(256).collect(),
+            number: scene.production_number.clone(),
+            status: scene.status,
+            omitted: scene.omitted,
+            blocks: scene.blocks.len(),
+            choices: scene.choices.len(),
+            group,
+            member,
+        }
+    }
+    fn summary(&self, position: usize) -> Value {
+        json!({"id":self.id,"title":self.title,"heading":self.heading,"number":self.number,
+        "status":self.status,"omitted":self.omitted,"blocks":self.blocks,"choices":self.choices,
+        "position":position})
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Header {
+    count: usize,
+    pages: Vec<Key>,
+}
+
+fn binding(id: &str, manifest: &[u8], header: &[u8]) -> Key {
+    Sha256::new()
+        .chain_update(id.as_bytes())
+        .chain_update([0])
+        .chain_update(manifest)
+        .chain_update(header)
+        .finalize()
+        .into()
+}
+
+// The small header binds page hashes to a specific project and immutable
+// manifest. Only pages whose contents changed need to be rewritten.
+fn write(db: &Connection, table: &str, id: &str, blob: &[u8], entries: &[Entry]) -> Result<Header> {
+    let mut put = db.prepare_cached(&format!(
+        "INSERT INTO {table}(project_id,page,binding,contents) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(project_id,page) DO UPDATE SET binding=excluded.binding,contents=excluded.contents
+         WHERE binding IS NOT excluded.binding OR contents IS NOT excluded.contents"
+    ))?;
+    let mut header = Header {
+        count: entries.len(),
+        pages: Vec::new(),
+    };
+    for (page, chunk) in entries.chunks(PAGE).enumerate() {
+        let data = serde_json::to_vec(chunk).map_err(|_| Corrupt)?;
+        if data.len() > PAGE_BYTES {
+            return Err(Corrupt);
+        }
+        header.pages.push(Sha256::digest(&data).into());
+        put.execute(params![id, page as i64, None::<Key>, data])?;
+    }
+    let data = serde_json::to_vec(&header).map_err(|_| Corrupt)?;
+    put.execute(params![id, -1, binding(id, blob, &data), data])?;
+    db.execute(
+        &format!("DELETE FROM {table} WHERE project_id=?1 AND page>=?2"),
+        params![id, header.pages.len() as i64],
+    )?;
+    Ok(header)
+}
+
+pub(super) fn publish(
+    db: &Connection,
+    project: &Project,
+    manifest: &[u8],
+    groups: &[usize],
+) -> Result<()> {
+    create_table(db)?;
+    let mut entries = Vec::with_capacity(project.scenes.len());
+    for (group, &count) in groups.iter().enumerate() {
+        for member in 0..count {
+            let scene = project.scenes.get(entries.len()).ok_or(Corrupt)?;
+            entries.push(Entry::new(scene, group, member));
+        }
+    }
+    if entries.len() != project.scenes.len() {
+        return Err(Corrupt);
+    }
+    write(db, TABLE, &project.id, manifest, &entries)?;
+    Ok(())
+}
+
+fn header(db: &Connection, table: &str, id: &str, blob: &[u8]) -> Result<Option<Header>> {
+    let row: Option<(Key, Vec<u8>)> = db.query_row(
+        &format!("SELECT binding,contents FROM {table} WHERE project_id=?1 AND page=-1 AND length(contents)<=?2"),
+        params![id,PAGE_BYTES as i64], |r|Ok((r.get(0)?,r.get(1)?))
+    ).optional()?;
+    let Some((stored, data)) = row else {
+        return Ok(None);
+    };
+    if binding(id, blob, &data) != stored {
+        return Ok(None);
+    }
+    let h: Header = serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+    if !(1..=MAX_SCENES).contains(&h.count) || h.pages.len() != h.count.div_ceil(PAGE) {
+        return Err(Corrupt);
+    }
+    Ok(Some(h))
+}
+
+fn decode_group(bytes: &[u8]) -> Result<Vec<Scene>> {
+    let group = [b"[".as_slice(), bytes, b"]"].concat();
+    let scenes: Vec<Scene> = serde_json::from_slice(&group).map_err(|_| Corrupt)?;
+    if !(1..=GROUP_LIMIT).contains(&scenes.len()) {
+        return Err(Corrupt);
+    }
+    Ok(scenes)
+}
+
+enum Directory {
+    Inline(Box<Project>),
+    Shared {
+        table: &'static str,
+        header: Header,
+        manifest: Manifest,
+    },
+}
+
+impl Directory {
+    fn open(db: &Connection, id: &str, revision: i64, blob: &[u8]) -> Result<Self> {
+        let Some(payload) = blob.strip_prefix(MAGIC) else {
+            let project = super::super::decode(id, revision, &super::inflate(blob, MAX_BYTES)?)?;
+            project.validate().map_err(|_| Corrupt)?;
+            return Ok(Self::Inline(Box::new(project)));
+        };
+        let manifest = Manifest::read(payload)?;
+        if db
+            .prepare_cached("SELECT 1 FROM main.sqlite_schema WHERE name='script_directory'")?
+            .exists([])?
+            && let Some(header) = header(db, TABLE, id, blob)?
+        {
+            return Ok(Self::Shared {
+                table: TABLE,
+                header,
+                manifest,
+            });
+        }
+        // Older workspaces get a single disposable directory on this connection.
+        // Never migrate an old revision or take a main-database write lock on read.
+        db.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS read_directory (
+            project_id TEXT NOT NULL, page INTEGER NOT NULL, binding BLOB, contents BLOB NOT NULL,
+            PRIMARY KEY(project_id,page)) WITHOUT ROWID;",
+        )?;
+        let header = if let Some(header) = header(db, TEMP, id, blob)? {
+            header
+        } else {
+            let (before, after) = manifest.metadata();
+            let metadata = super::super::decode(id, revision, &[before, after].concat())?;
+            if !metadata.scenes.is_empty() {
+                return Err(Corrupt);
+            }
+            let mut entries = Vec::new();
+            let mut group = 0;
+            manifest.visit(db, id, &mut HashMap::new(), |bytes| {
+                for (member, scene) in decode_group(bytes)?.iter().enumerate() {
+                    if entries.len() >= MAX_SCENES {
+                        return Err(Corrupt);
+                    }
+                    entries.push(Entry::new(scene, group, member));
+                }
+                group += 1;
+                Ok(false)
+            })?;
+            db.execute("DELETE FROM temp.read_directory", [])?;
+            write(db, TEMP, id, blob, &entries)?
+        };
+        Ok(Self::Shared {
+            table: TEMP,
+            header,
+            manifest,
+        })
+    }
+
+    fn count(&self) -> usize {
+        match self {
+            Self::Inline(p) => p.scenes.len(),
+            Self::Shared { header, .. } => header.count,
+        }
+    }
+
+    fn page(&self, db: &Connection, id: &str, page: usize) -> Result<Vec<Entry>> {
+        match self {
+            Self::Inline(p) => Ok(p
+                .scenes
+                .iter()
+                .skip(page * PAGE)
+                .take(PAGE)
+                .map(|s| Entry::new(s, 0, 0))
+                .collect()),
+            Self::Shared { table, header, .. } => {
+                let expected = header.pages.get(page).ok_or(NotFound)?;
+                let data:Vec<u8>=db.prepare_cached(&format!(
+                    "SELECT contents FROM {table} WHERE project_id=?1 AND page=?2 AND length(contents)<=?3"
+                ))?.query_row(params![id,page as i64,PAGE_BYTES as i64],|r|r.get(0)).optional()?.ok_or(Corrupt)?;
+                if Sha256::digest(&data).as_slice() != expected {
+                    return Err(Corrupt);
+                }
+                let items: Vec<Entry> = serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+                if items.len() != PAGE.min(header.count - page * PAGE) {
+                    return Err(Corrupt);
+                }
+                Ok(items)
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PageRequest {
+    id: String,
+    revision: Option<i64>,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    query: String,
+    status: Option<Status>,
+    locate: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SceneRequest {
+    id: String,
+    revision: i64,
+    position: usize,
+    scene_id: String,
+}
+
+fn fold(text: &str) -> String {
+    text.trim().nfc().collect::<String>().to_lowercase()
+}
+
+fn result(scene: &Scene, project: &Project) -> Value {
+    let speakers: HashSet<_> = scene.blocks.iter().map(|b| b.speaker.as_str()).collect();
+    let names: HashMap<_, _> = project
+        .characters
+        .iter()
+        .filter(|c| speakers.contains(c.id.as_str()))
+        .map(|c| (&c.id, &c.name))
+        .collect();
+    json!({"revision":project.revision,"scene":scene,"speakers":names})
+}
+
+impl Store {
+    pub(crate) fn script_page(&self, payload: Value) -> Result<Value> {
+        let req: PageRequest = parse(payload)?;
+        valid_id(&req.id)?;
+        if req.query.chars().count() > 160
+            || req.offset >= MAX_SCENES
+            || !req.offset.is_multiple_of(PAGE)
+        {
+            return Err(Invalid("Invalid script page or filter"));
+        }
+        if let Some(id) = &req.locate {
+            valid_id(id)?;
+            if req.offset != 0 || !req.query.is_empty() || req.status.is_some() {
+                return Err(Invalid("Cannot locate a scene inside a filtered page"));
+            }
+        }
+        let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
+        if req.revision.is_some_and(|expected| expected != revision) {
+            return Err(Conflict);
+        }
+        let db = &self.0;
+        let title: String = db.query_row(
+            "SELECT title FROM revisions WHERE id=?1 AND revision=?2",
+            params![req.id, revision],
+            |r| r.get(0),
+        )?;
+        let directory = Directory::open(db, &req.id, revision, &blob)?;
+        let total = directory.count();
+        let query = fold(&req.query);
+        let mut rows = Vec::new();
+        let mut offset = req.offset;
+        let mut matches = 0;
+        if query.is_empty() && req.status.is_none() {
+            if let Some(target) = req.locate {
+                let mut found = false;
+                for page in 0..total.div_ceil(PAGE) {
+                    let entries = directory.page(db, &req.id, page)?;
+                    if entries.iter().any(|e| e.id == target) {
+                        offset = page * PAGE;
+                        rows = entries
+                            .iter()
+                            .enumerate()
+                            .map(|(i, e)| e.summary(offset + i))
+                            .collect();
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    return Err(NotFound);
+                }
+            } else if offset < total {
+                rows = directory
+                    .page(db, &req.id, offset / PAGE)?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| e.summary(offset + i))
+                    .collect();
+            }
+            matches = total;
+        } else {
+            for page in 0..total.div_ceil(PAGE) {
+                for (i, e) in directory.page(db, &req.id, page)?.into_iter().enumerate() {
+                    if req.status.is_some_and(|s| e.status.label() != s.label()) {
+                        continue;
+                    }
+                    let position = page * PAGE + i;
+                    if !query.is_empty()
+                        && ![
+                            e.title.as_str(),
+                            &e.heading,
+                            &e.id,
+                            e.number.as_deref().unwrap_or_default(),
+                        ]
+                        .iter()
+                        .any(|s| fold(s).contains(&query))
+                        && query != (position + 1).to_string()
+                    {
+                        continue;
+                    }
+                    if matches >= offset && rows.len() < PAGE {
+                        rows.push(e.summary(position));
+                    }
+                    matches += 1;
+                }
+            }
+        }
+        Ok(
+            json!({"id":req.id,"title":title,"revision":revision,"total":total,"matches":matches,
+            "offset":offset,"pageSize":PAGE,"rows":rows}),
+        )
+    }
+
+    pub(crate) fn script_scene(&self, payload: Value) -> Result<Value> {
+        let req: SceneRequest = parse(payload)?;
+        valid_id(&req.id)?;
+        valid_id(&req.scene_id)?;
+        let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
+        if revision != req.revision {
+            return Err(Conflict);
+        }
+        let db = &self.0;
+        let directory = Directory::open(db, &req.id, revision, &blob)?;
+        if req.position >= directory.count() {
+            return Err(NotFound);
+        }
+        match &directory {
+            Directory::Inline(project) => {
+                let scene = &project.scenes[req.position];
+                if scene.id != req.scene_id {
+                    return Err(NotFound);
+                }
+                Ok(result(scene, project))
+            }
+            Directory::Shared { manifest, .. } => {
+                let entries = directory.page(db, &req.id, req.position / PAGE)?;
+                let item = entries.get(req.position % PAGE).ok_or(Corrupt)?;
+                if item.id != req.scene_id {
+                    return Err(NotFound);
+                }
+                let (before, after) = manifest.metadata();
+                let project = super::super::decode(&req.id, revision, &[before, after].concat())?;
+                if !project.scenes.is_empty() {
+                    return Err(Corrupt);
+                }
+                let key = manifest.keys().nth(item.group).ok_or(Corrupt)?;
+                let mut lookup = db.prepare_cached(LOOKUP)?;
+                let bytes = read_scene(&mut lookup, &req.id, key, MAX_BYTES)?.ok_or(Corrupt)?;
+                let scenes = decode_group(&bytes)?;
+                let scene = scenes.get(item.member).ok_or(Corrupt)?;
+                if scene.id != item.id {
+                    return Err(Corrupt);
+                }
+                Ok(result(scene, &project))
+            }
+        }
+    }
+}

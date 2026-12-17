@@ -298,7 +298,7 @@ impl Store {
              ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, archived = excluded.archived",
             params![project.id, project.revision, mode == Commit::Archive]
         )?;
-        let bytes = scenes::pack(tx, &project.id, &data, &verified)?;
+        let bytes = scenes::pack(tx, &project, &data, &verified)?;
         tx.execute(
             "INSERT INTO revisions(id, revision, title, updated_at, document)
              VALUES (?1, ?2, ?3, ?4, ?5)",

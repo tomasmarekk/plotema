@@ -311,3 +311,185 @@ fn line_history_follows_moved_lines_and_revision_specific_names_across_storage_f
         one["scenes"][0]["blocks"][0]["text"]
     );
 }
+
+fn browse_project(large: bool) -> Value {
+    let mut p = project("p");
+    p["scenes"] = json!(
+        (0..103)
+            .map(|i| json!({
+                "id":format!("scene-{i}"),"title":if i==86 {"The CAFÉ"}else{"The ferry"},
+                "heading":format!("INT. TOWER {i}"),"status":if i%2==0{"review"}else{"draft"},
+                "notes":if large && i%17==0{"Rising water. ".repeat(4096)}else{String::new()},
+                "synopsis":"","choices":[],
+                "blocks":[{"kind":"dialogue","id":format!("reply-{i}"),"speaker":"keeper",
+                "text":format!("Stop number {i}")}]
+            }))
+            .collect::<Vec<_>>()
+    );
+    p
+}
+
+fn read_at(i: usize, rev: i64) -> Value {
+    json!({"id":"p","revision":rev,"position":i,"sceneId":format!("scene-{i}")})
+}
+
+#[test]
+fn browse_inline_and_shared_scene_pages_across_filters_reordering_and_archiving() {
+    for large in [false, true] {
+        let mut s = Store::open(":memory:").unwrap();
+        let mut p = save(&mut s, &browse_project(large));
+        let a = s.call("scriptPage", json!({"id":"p","offset":80})).unwrap();
+        assert_eq!(a["total"], 103);
+        assert_eq!(a["matches"], 103);
+        assert_eq!(a["rows"][0]["position"], 80);
+        assert_eq!(a["rows"].as_array().unwrap().len(), 23);
+        assert!(a["rows"][0]["blocks"].is_number());
+        let by_title = s
+            .call(
+                "scriptPage",
+                json!({"id":"p","revision":1,"query":"cafe\u{301}"}),
+            )
+            .unwrap();
+        assert_eq!(by_title["matches"], 1);
+        assert_eq!(by_title["rows"][0]["id"], "scene-86");
+        let filtered = s
+            .call(
+                "scriptPage",
+                json!({"id":"p","query":"tower","status":"review","offset":40}),
+            )
+            .unwrap();
+        assert_eq!(filtered["matches"], 52);
+        assert_eq!(filtered["rows"][0]["position"], 80);
+        let target = s
+            .call("scriptPage", json!({"id":"p","locate":"scene-102"}))
+            .unwrap();
+        assert_eq!(target["offset"], 80);
+        assert_eq!(target["rows"], a["rows"]);
+        for i in [0, 1, 16, 17, 18, 39, 40, 79, 80, 102] {
+            let item = s.call("scriptScene", read_at(i, 1)).unwrap();
+            assert_eq!(item["scene"], p["scenes"][i]);
+            assert_eq!(item["speakers"], json!({"keeper":"Sam"}));
+        }
+        let mut mismatch = read_at(1, 1);
+        mismatch["sceneId"] = json!("scene-2");
+        assert_eq!(
+            s.call("scriptScene", mismatch).unwrap_err().code(),
+            "not_found"
+        );
+        p["scenes"].as_array_mut().unwrap().swap(1, 80);
+        let changed = save(&mut s, &p);
+        assert_eq!(
+            s.call("scriptScene", read_at(1, 1)).unwrap_err().code(),
+            "conflict"
+        );
+        assert_eq!(
+            s.call("scriptPage", json!({"id":"p","revision":1}))
+                .unwrap_err()
+                .code(),
+            "conflict"
+        );
+        let a = s
+            .call("scriptPage", json!({"id":"p","locate":"scene-1"}))
+            .unwrap();
+        assert_eq!(a["rows"][0]["id"], "scene-1");
+        assert_eq!(a["revision"], changed["revision"]);
+        s.call("archive", json!({"id":"p","revision":2})).unwrap();
+        assert_eq!(
+            s.call("scriptPage", json!({"id":"p"})).unwrap_err().code(),
+            "not_found"
+        );
+    }
+}
+
+#[test]
+fn reading_one_group_does_not_fetch_unrelated_scene_bodies_or_another_projects_data() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("isolation.db");
+    let mut s = Store::open(&file).unwrap();
+    let p = save(&mut s, &browse_project(true));
+    let mut second = browse_project(true);
+    second["id"] = json!("other");
+    save(&mut s, &second);
+    drop(s);
+    let db = Connection::open(&file).unwrap();
+    let manifest = blob(&db, "p", 1);
+    let plain = miniz_oxide::inflate::decompress_to_vec_zlib(&manifest[40..]).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE scene_versions SET content=x'00' WHERE project_id='p' AND digest=?1",
+            [&plain[8..40]]
+        )
+        .unwrap(),
+        1
+    );
+    let mut s = Store::open(&file).unwrap();
+    assert_eq!(
+        s.call("scriptPage", json!({"id":"p","query":"ferry"}))
+            .unwrap()["matches"],
+        102
+    );
+    assert_eq!(
+        s.call("scriptScene", read_at(102, 1)).unwrap()["scene"],
+        p["scenes"][102]
+    );
+    assert!(s.call("scriptScene", read_at(0, 1)).is_err());
+    assert!(s.call("get", json!({"id":"p"})).is_err());
+    assert!(backup::create(&file, &dir.path().join("bad")).is_err());
+}
+
+#[test]
+fn older_shared_scripts_build_disposable_pages_and_reindex_on_the_next_edit() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("legacy.db");
+    let mut s = Store::open(&file).unwrap();
+    let p = save(&mut s, &browse_project(true));
+    drop(s);
+    let db = Connection::open(&file).unwrap();
+    db.execute("DROP TABLE script_directory", []).unwrap();
+    let before = blob(&db, "p", 1);
+    let mut s = Store::open(&file).unwrap();
+    assert_eq!(
+        s.call("scriptPage", json!({"id":"p","offset":40})).unwrap()["rows"][0]["id"],
+        "scene-40"
+    );
+    assert_eq!(
+        s.call("scriptScene", read_at(99, 1)).unwrap()["scene"],
+        p["scenes"][99]
+    );
+    assert!(
+        !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='script_directory'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    assert_eq!(before, blob(&db, "p", 1));
+    backup::create(&file, &dir.path().join("old")).unwrap();
+    let mut edit = p["scenes"][99].clone();
+    edit["title"] = json!("Breakwater");
+    s.call("saveScenes", json!({"id":"p","revision":1,"scenes":[edit]}))
+        .unwrap();
+    let result = s
+        .call("scriptPage", json!({"id":"p","query":"breakwater"}))
+        .unwrap();
+    assert_eq!(result["rows"][0]["id"], "scene-99");
+    assert_eq!(result["revision"], 2);
+    let archive = dir.path().join("current");
+    backup::create(&file, &archive).unwrap();
+    let copy = dir.path().join("copy.db");
+    backup::restore(&archive, &copy, None, false).unwrap();
+    let mut restored = Store::open(copy).unwrap();
+    assert_eq!(
+        restored.call("scriptScene", read_at(99, 2)).unwrap()["scene"],
+        edit
+    );
+    db.execute(
+        "UPDATE script_directory SET contents=x'00' WHERE project_id='p' AND page=2",
+        [],
+    )
+    .unwrap();
+    assert!(s.call("scriptScene", read_at(99, 2)).is_err());
+    assert_eq!(
+        s.call("get", json!({"id":"p"})).unwrap()["scenes"][99],
+        edit
+    );
+}

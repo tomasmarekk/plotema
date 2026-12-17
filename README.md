@@ -361,7 +361,25 @@ For an excerpt that includes `ELI (V.O.)`, select **Keep voice cues beside speak
 
 In a dialogue paragraph, press **F2** or **Ctrl+2**. Type a name, alias or ID, move with the arrow keys and press **Enter**. **Escape** returns to the original text selection. **New character** starts with the name you typed. The list puts recent speakers and the scene cast first.
 
-Splitting a line keeps its speaker. At the end of a dialogue line, **Enter** starts a reply. Plotema suggests the listener if specified, then looks at earlier speakers and the cast. Use **F2** to change the suggestion.
+Splitting a line keeps its speaker. By default, **Enter** at the end of a dialogue line starts a reply. Plotema suggests the listener if specified, then looks at earlier speakers and the cast. Use **F2** to change the suggestion.
+
+### Choosing what Enter and Tab do
+
+Open **View → Writing keys** or **Settings → Writing keys**. Select a preset, adjust individual rules for the four paragraph types and choose **Save**. The settings apply to all projects on this device. Changing a preset leaves the script and other writers' settings alone. Select **Plotema** to restore the original rules.
+
+| Preset | Enter after dialogue | Tab after dialogue | Tab on an action |
+| --- | --- | --- | --- |
+| Plotema (default) | Suggest a speaker for the reply | Cycle the paragraph type | Cycle the paragraph type |
+| Screenplay | Start an action | Insert a direction | Choose a speaker |
+| Conversation | Choose a speaker | Insert a direction | Choose a speaker |
+
+**Choose speaker** opens the cast search. Type a name or alias, then press **Enter**. Press **Escape** to return without creating a line. Choosing **New character** adds the character and dialogue together, so one undo removes both. Tab on a blank action uses that paragraph for the new speech. On a nonempty action, move to the end first.
+
+For example, in **Screenplay**, place the caret between two sentences of a speech and press **Tab**. Type a direction such as `whispering`, then press **Enter** to resume the second sentence. The new speech keeps the same speaker, voice extension and text emphasis. At the start of a speech, Tab puts the direction before it. At the end, it also prepares a blank continuation.
+
+Use **Same speaker** on dialogue to start another line in the same voice. On a parenthetical it advances to the following dialogue when the cue matches. **Move focus** leaves Tab available for keyboard navigation. Rules apply at the end of a paragraph unless you choose **Cycle types** or use Tab for **Insert direction**. Enter inside a paragraph still splits the text. Shift+Enter adds a line break. A selected writing suggestion takes priority.
+
+Turn on **Show key hints below the script** to see the rules for the current paragraph type. Select the hints to edit them again. **Keyboard shortcuts** also lists custom rules by paragraph type.
 
 ### Placing a voice off screen
 
@@ -1822,7 +1840,7 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Shortcut | Action |
 | --- | --- |
 | Enter / Shift+Enter | Start a new block / insert a line break |
-| Tab | Cycle block type in the script |
+| Tab | Cycle the paragraph type by default. See [Writing keys](#choosing-what-enter-and-tab-do). |
 | Ctrl+Space or ⇧⌘Space on macOS | Show writing suggestions at the caret |
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
 | F2 or Ctrl+2 in dialogue | Choose a speaker or change voice placement |

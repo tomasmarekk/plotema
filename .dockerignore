@@ -398,6 +398,7 @@
 !src/BackupAccess.tsx
 !src/BackupDialog.tsx
 !src/BeatLinks.tsx
+!src/BeatCoverage.tsx
 !src/Bookmarks.tsx
 !src/Branches.tsx
 !src/BreakdownChanges.tsx
@@ -673,6 +674,8 @@
 !src/backup.css
 !src/beat-links.css
 !src/beatAnchors.ts
+!src/beatCoverage.css
+!src/beatCoverageModel.ts
 !src/bookmarkModel.ts
 !src/bookmarks.css
 !src/branches.css
@@ -1170,6 +1173,8 @@
 !tests/speakerPicker.spec.ts
 !tests/state.test.mjs
 !tests/storyPacing.spec.ts
+!tests/beatCoverage.spec.ts
+!tests/beatCoverage.test.mjs
 !tests/storyTests.spec.ts
 !tests/storyTests.test.mjs
 !tests/storyboard.spec.ts

@@ -457,7 +457,13 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   const { left, right, bottom, l, r, h, dock } = layout
   const [focused, focus] = useState(false),
     [playing, play] = useState<
-      string | Reproduction | { start: string; test?: TestPlay; worldBlock?: string; fromPath?: true }
+      string | Reproduction | {
+        start: string
+        test?: TestPlay
+        worldBlock?: string
+        fromPath?: true
+        storyReturn?: "ctReturn" | "btcReturn"
+      }
     >()
   const [testFocus, focusTest] = useState({ id: "", serial: 0 })
   const [reading, read] = useState<string[] | null>()
@@ -2254,9 +2260,10 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                         current={scene.id}
                         session={pathEditor.active}
                         write={editPath}
-                        replay={(path, name) =>
+                        replay={(path, name, storyReturn = "ctReturn") =>
                           play({
                             start: "",
+                            storyReturn,
                             test: { name, route: { start: "", path, initial: [], initialValues: {} } },
                           })
                         }
@@ -2714,9 +2721,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
           fromKnowledge={
             page === "knowledge" && typeof playing === "object" && "test" in playing && !!playing.test
           }
-          fromContinuity={
-            page === "storylines" && typeof playing === "object" && "test" in playing && !!playing.test
-          }
+          storyReturn={typeof playing === "object" && "storyReturn" in playing ? playing.storyReturn : undefined}
           fromMap={
             page === "characters" && typeof playing === "object" && "test" in playing && !!playing.test
           }

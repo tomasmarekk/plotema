@@ -11,6 +11,182 @@
     "ko": "한국어"
   },
   "ui": {
+    "btcReturn": {
+      "en": "Back to beat coverage",
+      "cs": "Zpět na pokrytí bodů děje",
+      "de": "Zurück zur Beat-Abdeckung",
+      "es": "Volver a la cobertura de hitos",
+      "fr": "Retour à la couverture des temps forts",
+      "pt-BR": "Voltar à cobertura de marcos",
+      "zh-CN": "返回情节点覆盖",
+      "ja": "ビートの網羅状況に戻る",
+      "ko": "비트 도달 현황으로 돌아가기"
+    },
+    "btcTitle": {
+      "en": "Beat coverage",
+      "cs": "Pokrytí bodů děje",
+      "de": "Beat-Abdeckung",
+      "es": "Cobertura de hitos",
+      "fr": "Couverture des temps forts",
+      "pt-BR": "Cobertura de marcos",
+      "zh-CN": "情节点覆盖",
+      "ja": "ビートの網羅状況",
+      "ko": "비트 도달 현황"
+    },
+    "btcAll": {
+      "en": "All endings",
+      "cs": "Všechny konce",
+      "de": "Alle Enden",
+      "es": "Todos los finales",
+      "fr": "Toutes les fins",
+      "pt-BR": "Todos os finais",
+      "zh-CN": "所有结局",
+      "ja": "すべての結末",
+      "ko": "모든 결말"
+    },
+    "btcAlways": {
+      "en": "Always",
+      "cs": "Vždy",
+      "de": "Immer",
+      "es": "Siempre",
+      "fr": "Toujours",
+      "pt-BR": "Sempre",
+      "zh-CN": "必经",
+      "ja": "必ず通る",
+      "ko": "항상 포함"
+    },
+    "btcSometimes": {
+      "en": "Sometimes",
+      "cs": "Někdy",
+      "de": "Manchmal",
+      "es": "A veces",
+      "fr": "Parfois",
+      "pt-BR": "Às vezes",
+      "zh-CN": "有时",
+      "ja": "一部のみ",
+      "ko": "일부만 포함"
+    },
+    "btcNever": {
+      "en": "Never",
+      "cs": "Nikdy",
+      "de": "Nie",
+      "es": "Nunca",
+      "fr": "Jamais",
+      "pt-BR": "Nunca",
+      "zh-CN": "从不",
+      "ja": "通らない",
+      "ko": "포함 안 됨"
+    },
+    "btcNoEnding": {
+      "en": "No route",
+      "cs": "Bez cesty",
+      "de": "Kein Weg",
+      "es": "Sin ruta",
+      "fr": "Aucun chemin",
+      "pt-BR": "Sem rota",
+      "zh-CN": "无可行路径",
+      "ja": "経路なし",
+      "ko": "경로 없음"
+    },
+    "btcHint": {
+      "en": "Only paths from the opening scene to an ending count. Select a cell to inspect a path.",
+      "cs": "Počítají se jen cesty z úvodní scény do konce. Výběrem buňky zobrazíš cestu.",
+      "de": "Nur Wege von der Eröffnungsszene bis zu einem Ende zählen. Wähle eine Zelle, um den Weg zu prüfen.",
+      "es": "Solo cuentan las rutas desde la escena inicial hasta un final. Selecciona una celda para ver una ruta.",
+      "fr": "Seuls les chemins de la scène initiale à une fin comptent. Sélectionnez une cellule pour examiner un chemin.",
+      "pt-BR": "Só contam as rotas da cena inicial até um final. Selecione uma célula para examinar uma rota.",
+      "zh-CN": "只统计从开场到结局的路径。选择单元格查看路径。",
+      "ja": "冒頭から結末まで到達した経路のみを集計します。セルを選ぶと経路を確認できます。",
+      "ko": "첫 장면에서 결말까지 이어진 경로만 집계합니다. 셀을 선택해 경로를 확인하세요."
+    },
+    "btcHit": {
+      "en": "With this beat",
+      "cs": "S tímto bodem",
+      "de": "Mit diesem Beat",
+      "es": "Con este hito",
+      "fr": "Avec ce temps fort",
+      "pt-BR": "Com este marco",
+      "zh-CN": "包含此情节点",
+      "ja": "このビートを通る",
+      "ko": "이 비트 포함"
+    },
+    "btcMiss": {
+      "en": "Without this beat",
+      "cs": "Bez tohoto bodu",
+      "de": "Ohne diesen Beat",
+      "es": "Sin este hito",
+      "fr": "Sans ce temps fort",
+      "pt-BR": "Sem este marco",
+      "zh-CN": "跳过此情节点",
+      "ja": "このビートを通らない",
+      "ko": "이 비트 건너뜀"
+    },
+    "btcNoRoute": {
+      "en": "No playable path reaches this ending from the opening scene.",
+      "cs": "K tomuto konci nevede z úvodní scény žádná průchozí cesta.",
+      "de": "Von der Eröffnungsszene aus führt kein spielbarer Weg zu diesem Ende.",
+      "es": "No hay una ruta jugable desde la escena inicial hasta este final.",
+      "fr": "Aucun chemin jouable ne mène de la scène initiale à cette fin.",
+      "pt-BR": "Nenhuma rota jogável leva da cena inicial até este final.",
+      "zh-CN": "从开场出发无法到达此结局。",
+      "ja": "冒頭からこの結末に到達できる経路がありません。",
+      "ko": "첫 장면에서 이 결말까지 도달할 수 있는 경로가 없습니다."
+    },
+    "btcNoFinish": {
+      "en": "No path reaches an ending. A scene with only locked choices is not an ending.",
+      "cs": "Žádná cesta nevede do konce. Scéna se samými zamčenými volbami se za konec nepovažuje.",
+      "de": "Kein Weg erreicht ein Ende. Eine Szene mit ausschließlich gesperrten Optionen zählt nicht als Ende.",
+      "es": "Ninguna ruta llega a un final. Una escena con todas las opciones bloqueadas no es un final.",
+      "fr": "Aucun chemin ne mène à une fin. Une scène dont tous les choix sont bloqués ne compte pas comme une fin.",
+      "pt-BR": "Nenhuma rota chega a um final. Uma cena com todas as escolhas bloqueadas não conta como final.",
+      "zh-CN": "没有路径到达结局。所有选项均锁定的场景不算结局。",
+      "ja": "結末まで到達できる経路がありません。選択肢がすべてロックされたシーンは結末に含みません。",
+      "ko": "결말에 도달하는 경로가 없습니다. 모든 선택지가 잠긴 장면은 결말로 간주하지 않습니다."
+    },
+    "btcPlace": {
+      "en": "Link this beat to a scene, line or choice to check its paths.",
+      "cs": "Pro kontrolu cest přiřaď bod ke scéně, replice nebo volbě.",
+      "de": "Verknüpfe diesen Beat mit einer Szene, Zeile oder Entscheidung, um die Wege zu prüfen.",
+      "es": "Vincula este hito a una escena, línea o elección para revisar sus rutas.",
+      "fr": "Associez ce temps fort à une scène, une réplique ou un choix pour vérifier ses chemins.",
+      "pt-BR": "Vincule este marco a uma cena, fala ou escolha para verificar as rotas.",
+      "zh-CN": "将情节点关联到场景、台词或选项以检查路径。",
+      "ja": "ビートをシーン、セリフ、選択肢のいずれかに紐付けて経路を確認します。",
+      "ko": "경로를 확인하려면 이 비트를 장면, 대사 또는 선택지에 연결하세요."
+    },
+    "btcPartial": {
+      "en": "The search reached its limit. Check a single ending for a more focused result.",
+      "cs": "Hledání dosáhlo limitu. Pro přesnější výsledek vyber konkrétní konec.",
+      "de": "Das Suchlimit ist erreicht. Prüfe ein einzelnes Ende für ein genaueres Ergebnis.",
+      "es": "La búsqueda alcanzó el límite. Prueba con un solo final para acotar el resultado.",
+      "fr": "La recherche a atteint sa limite. Examinez une seule fin pour affiner le résultat.",
+      "pt-BR": "A busca atingiu o limite. Verifique um único final para refinar o resultado.",
+      "zh-CN": "已达到搜索上限。选择单个结局以缩小范围。",
+      "ja": "検索の上限に達しました。結末を一つに絞って確認してください。",
+      "ko": "검색 한도에 도달했습니다. 결말 하나를 선택하여 범위를 좁혀 보세요."
+    },
+    "btcScope": {
+      "en": "Filter by ending",
+      "cs": "Filtrovat podle konce",
+      "de": "Nach Ende filtern",
+      "es": "Filtrar por final",
+      "fr": "Filtrer par fin",
+      "pt-BR": "Filtrar por final",
+      "zh-CN": "按结局筛选",
+      "ja": "結末で絞り込む",
+      "ko": "결말로 필터링"
+    },
+    "btcEmpty": {
+      "en": "Add a beat to see which paths include it.",
+      "cs": "Přidej bod děje a zjisti, které cesty ho obsahují.",
+      "de": "Füge einen Beat hinzu, um seine Wege zu sehen.",
+      "es": "Añade un hito para ver qué rutas lo incluyen.",
+      "fr": "Ajoutez un temps fort pour voir les chemins qui le traversent.",
+      "pt-BR": "Adicione um marco para ver quais rotas o incluem.",
+      "zh-CN": "添加情节点以查看哪些路径包含它。",
+      "ja": "ビートを追加すると、そのビートを通る経路を確認できます。",
+      "ko": "비트를 추가하면 해당 비트가 포함된 경로를 확인할 수 있습니다."
+    },
     "wkTitle": {
       "en": "Writing keys",
       "cs": "Klávesy pro psaní",

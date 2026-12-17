@@ -34,6 +34,7 @@ import {
   ArrowUpRight,
   ChartNoAxesGantt,
   ChartSpline,
+  ChartNoAxesColumnIncreasing,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -89,6 +90,7 @@ import { useStorylineSource } from "./StorylineSource"
 import "./storylines.css"
 
 const BeatSequence = lazy(() => import("./BeatSequence"))
+const BeatCoverage = lazy(() => import("./BeatCoverage"))
 const StorylineArcs = lazy(() => import("./StorylineArcs"))
 const StorylineCompare = lazy(() => import("./StorylineCompare"))
 const StoryPacing = lazy(() => import("./StoryPacing"))
@@ -109,7 +111,7 @@ type Props = {
   play: (sceneId: string) => void
   create: (storylineId: string) => void
   collections: (storyline: string) => void
-  replay: (path: string[], name: string) => void
+  replay: (path: string[], name: string, storyReturn?: "ctReturn" | "btcReturn") => void
 }
 type Dialog =
   | { kind: "sequence"; story: Storyline }
@@ -694,9 +696,9 @@ export function Storylines({
   })
   const [query, search] = useState("")
   const [only, limit] = useState(false)
-  const [view, switchView] = useState<"board" | "order" | "continuity" | "pacing" | "compare" | "arcs">(
-    "board",
-  )
+  const [view, switchView] = useState<
+    "board" | "order" | "continuity" | "coverage" | "pacing" | "compare" | "arcs"
+  >("board")
   const source = useStorylineSource(
     project,
     content,
@@ -840,6 +842,19 @@ export function Storylines({
           <Tooltip delay={400}>
             <Button
               size="sm"
+              variant={view === "coverage" ? "tertiary" : "ghost"}
+              aria-pressed={view === "coverage"}
+              onPress={() => switchView("coverage")}
+              aria-label={t("btcTitle")}
+            >
+              <ChartNoAxesColumnIncreasing />
+              <span className="arc-view-label">{t("btcTitle")}</span>
+            </Button>
+            <Tooltip.Content>{t("btcTitle")}</Tooltip.Content>
+          </Tooltip>
+          <Tooltip delay={400}>
+            <Button
+              size="sm"
               variant={view === "pacing" ? "tertiary" : "ghost"}
               aria-pressed={view === "pacing"}
               onPress={() => switchView("pacing")}
@@ -943,6 +958,15 @@ export function Storylines({
             {t("arcNew")}
           </Button>
         </div>
+      ) : view === "coverage" ? (
+        <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+          <BeatCoverage
+            project={content}
+            edit={({ story, beat }) => editBeat(board.byId.get(story.id)!, beat)}
+            replay={(path, name) => replay(path, name, "btcReturn")}
+            {...{ go, write }}
+          />
+        </Suspense>
       ) : view === "arcs" ? (
         <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
           <StorylineArcs

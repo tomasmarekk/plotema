@@ -81,7 +81,7 @@ export function Playback({
   fromObjectives,
   fromKnowledge,
   worldBlock,
-  fromContinuity,
+  storyReturn,
   fromConversations,
   previewChoice,
   previewReturn,
@@ -103,7 +103,7 @@ export function Playback({
   fromObjectives?: boolean
   fromKnowledge?: boolean
   worldBlock?: string
-  fromContinuity?: boolean
+  storyReturn?: "ctReturn" | "btcReturn"
   fromConversations?: boolean
   onCaptured?: (id: string) => void
   go?: (scene: string) => void
@@ -170,7 +170,7 @@ export function Playback({
     fromKnowledge ||
     fromMap ||
     fromObjectives ||
-    fromContinuity ||
+    !!storyReturn ||
     fromConversations
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
@@ -186,8 +186,8 @@ export function Playback({
               ? "wctReturn"
               : fromKnowledge
                 ? "knReturn"
-                : fromContinuity
-                  ? "ctReturn"
+                : storyReturn
+                  ? storyReturn
                   : fromConversations
                     ? "conversations"
                     : "returnScript",

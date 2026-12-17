@@ -851,3 +851,89 @@ fn an_ignored_review_write_rolls_back_the_entire_discussion() {
     store.0.execute_batch("DROP TRIGGER skip_receipt").unwrap();
     assert_eq!(start_discussion(&mut store).unwrap()["threadId"], 1);
 }
+
+fn prepare_prefix(store: &Store, count: i64) {
+    let tx = store.begin("prepareScriptEdit").unwrap();
+    let bytes = store
+        .0
+        .query_row(
+            "SELECT coalesce(sum(length(content)),0) FROM
+         (SELECT content FROM scene_versions ORDER BY rowid LIMIT ?1)",
+            [count],
+            |row| row.get::<_, u32>(0),
+        )
+        .unwrap();
+    store
+        .prepare_script_edit_with_limit(json!({"id":"coast","revision":1}), bytes as usize)
+        .unwrap();
+    tx.commit().unwrap();
+}
+
+#[test]
+fn an_oversized_snapshot_only_rereads_the_unchecked_suffix_on_save() {
+    use super::scenes::GROUP_READS;
+    let dir = tempfile::tempdir().unwrap();
+    for count in [0, 1, 64, 128, 129] {
+        let mut store = paged_writer(&dir.path().join(format!("prefix-{count}.sqlite3")));
+        GROUP_READS.set(0);
+        prepare_prefix(&store, count);
+        assert_eq!(GROUP_READS.get(), (count as usize + 1).min(129));
+        start_discussion(&mut store).unwrap();
+        GROUP_READS.set(0);
+        assert_eq!(write_first(&mut store).unwrap()["revision"], 2);
+        let remaining = 129 - count as usize;
+        assert!(
+            (remaining..remaining + 8).contains(&GROUP_READS.get()),
+            "prefix {count}, read {} groups",
+            GROUP_READS.get()
+        );
+    }
+}
+
+#[test]
+fn partial_preparation_rejects_damage_before_and_after_the_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    for (index, damage) in [
+        "UPDATE scene_versions SET content=zeroblob(length(content)) WHERE rowid=(SELECT min(rowid) FROM scene_versions)",
+        "UPDATE scene_versions SET content=zeroblob(length(content)) WHERE rowid=(SELECT max(rowid) FROM scene_versions)",
+        "UPDATE script_directory SET contents=x'00' WHERE page=3",
+    ].into_iter().enumerate() {
+        for after in [false, true] {
+            let path = dir.path().join(format!("damage-{index}-{after}.sqlite3"));
+            let mut store = paged_writer(&path);
+            if !after { assert_eq!(store.0.execute(damage, []).unwrap(), 1); }
+            prepare_prefix(&store, 128);
+            if after {
+                let db = rusqlite::Connection::open(&path).unwrap();
+                assert_eq!(db.execute(damage, []).unwrap(), 1);
+            }
+            assert!(matches!(write_first(&mut store), Err(Error::Corrupt)), "damage {index}, after {after}");
+            assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+        }
+    }
+}
+
+#[test]
+fn preparation_checks_inserted_ids_against_both_sides_of_the_split() {
+    let dir = tempfile::tempdir().unwrap();
+    for (position, other) in [(0, 128), (128, 0)] {
+        let mut store = paged_writer(&dir.path().join(format!("ids-{position}.sqlite3")));
+        prepare_prefix(&store, 64);
+        let mut scene = json!({
+            "id":"coast","revision":1,"position":position,"sceneId":format!("s{position}"),
+            "title":"Ferry","heading":"","synopsis":"","notes":"","removed":[],
+            "blocks":[
+                {"id":format!("b{position}"),"kind":"action","speaker":"","text":"Wait."},
+                {"id":format!("b{other}"),"insert":true,"kind":"action","speaker":"","text":"Leave."}
+            ]
+        });
+        assert!(matches!(
+            store.call("saveScriptScene", scene.clone()),
+            Err(Error::Invalid("Duplicate ID"))
+        ));
+        scene["blocks"][1]["id"] = json!("new-line");
+        let saved = store.call("saveScriptScene", scene).unwrap();
+        assert_eq!(saved["revision"], 2);
+        assert_eq!(saved["scene"]["blocks"][1]["text"], "Leave.");
+    }
+}

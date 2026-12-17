@@ -9,7 +9,7 @@ use crate::{
     model::Scene,
     storage::scenes::{Key, Manifest, decode_scene},
 };
-use std::{collections::HashSet, sync::mpsc, thread};
+use std::{sync::mpsc, thread};
 
 struct Record {
     scene: Scene,
@@ -35,18 +35,23 @@ impl Record {
 
 pub(super) fn read(
     manifest: &Manifest,
+    count: usize,
     mut fetch: impl FnMut(&Key) -> Result<Vec<u8>>,
     checked: &mut Checked,
     mut emit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
+    let offset = checked.project.scenes.len();
+    // The final worker drain must never wait on a record we did not submit.
+    if count > manifest.count.checked_sub(offset).ok_or(Corrupt)? {
+        return Err(Corrupt);
+    }
     let mut consume = |record: Record| {
         checked
             .push(record.scene, record.data.len(), record.source)
             .map_err(|_| Corrupt)?;
         emit(&record.data)
     };
-    let mut seen = HashSet::with_capacity(manifest.count);
-    let workers = if manifest.count < super::PARALLEL_SCENES {
+    let workers = if count < super::PARALLEL_SCENES {
         0
     } else {
         thread::available_parallelism().map_or(0, |n| n.get().saturating_sub(1).min(8))
@@ -69,10 +74,7 @@ pub(super) fn read(
             lanes.push((input, results));
         }
 
-        for (i, key) in manifest.keys().enumerate() {
-            if !seen.insert(key) {
-                return Err(Corrupt);
-            }
+        for (i, key) in manifest.keys().skip(offset).take(count).enumerate() {
             if lanes.is_empty() {
                 consume(Record::verify(key, &fetch(key)?)?)?;
                 continue;
@@ -85,7 +87,7 @@ pub(super) fn read(
             input.send((*key, bytes)).map_err(|_| Corrupt)?;
         }
         // The final partial turn starts at the next worker, not always zero.
-        for i in manifest.count..manifest.count + lanes.len() {
+        for i in count..count + lanes.len() {
             let (_, results) = &lanes[i % lanes.len()];
             consume(results.recv().map_err(|_| Corrupt)??)?;
         }

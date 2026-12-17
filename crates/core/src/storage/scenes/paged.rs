@@ -22,7 +22,7 @@ pub(in crate::storage) const METADATA: usize = 4 * 1024 * 1024;
 pub(in crate::storage) const TOTAL: usize = 1024 * 1024 * 1024;
 pub(in crate::storage) const SOURCE: usize = 128 * 1024 * 1024;
 const FORMAT: &str = "plotema-script/1";
-const PREPARE_BYTES: usize = 64 * 1024 * 1024;
+pub(in crate::storage) const PREPARE_BYTES: usize = 64 * 1024 * 1024;
 const PARALLEL_SCENES: usize = 128;
 
 pub(crate) fn is_paged(blob: &[u8]) -> bool {
@@ -97,14 +97,7 @@ pub(crate) fn verify(
     let manifest = Manifest::open(db, id, blob)?
         .filter(|m| m.paged)
         .ok_or(Corrupt)?;
-    let mut lookup = db.prepare_cached(LOOKUP)?;
-    let checked = check_manifest(
-        id,
-        revision,
-        &manifest,
-        |key| super::with_group(&mut lookup, id, key, |bytes| Ok(bytes.to_vec()))?.ok_or(Corrupt),
-        emit,
-    )?;
+    let checked = Scan::new(id, revision, manifest)?.read_remaining(db, id, emit)?;
     directory::verify_pages(db, &checked.project, blob)?;
     Ok(checked)
 }
@@ -122,6 +115,7 @@ impl Snapshot {
         db: &Connection,
         id: &str,
         blob: &[u8],
+        mut remaining: usize,
     ) -> Result<Option<Self>> {
         let manifest = Manifest::open(db, id, blob)?
             .filter(|m| m.paged)
@@ -129,7 +123,6 @@ impl Snapshot {
         if manifest.count < PARALLEL_SCENES {
             return Ok(None);
         }
-        let mut remaining = PREPARE_BYTES;
         let mut groups = Vec::with_capacity(manifest.count);
         let mut lookup = db.prepare_cached(LOOKUP)?;
         for key in manifest.keys() {
@@ -141,42 +134,82 @@ impl Snapshot {
             })?
             .ok_or(Corrupt)?;
             let Some(record) = record else {
-                return Ok(None);
+                break;
             };
             groups.push(record);
         }
-        Ok(Some(Self { manifest, groups }))
+        Ok((!groups.is_empty()).then_some(Self { manifest, groups }))
     }
 
-    pub(in crate::storage) fn check(self, id: &str, revision: i64) -> Result<Checked> {
+    pub(in crate::storage) fn check(self, id: &str, revision: i64) -> Result<Scan> {
+        let mut scan = Scan::new(id, revision, self.manifest)?;
         let mut groups = self.groups.into_iter();
-        check_manifest(
-            id,
-            revision,
-            &self.manifest,
+        scan::read(
+            &scan.manifest,
+            groups.len(),
             |_| groups.next().ok_or(Corrupt),
+            &mut scan.checked,
             |_| Ok(()),
-        )
+        )?;
+        Ok(scan)
     }
 }
 
-fn check_manifest(
-    id: &str,
-    revision: i64,
-    manifest: &Manifest,
-    fetch: impl FnMut(&super::Key) -> Result<Vec<u8>>,
-    emit: impl FnMut(&[u8]) -> Result<()>,
-) -> Result<Checked> {
-    let (prefix, suffix) = manifest.metadata();
-    let metadata = [prefix, suffix].concat();
-    let project = decode(id, revision, &metadata)?;
-    if project.encoded()? != metadata {
-        return Err(Corrupt);
+// A prefix contains validated scene records, never a proof of the whole
+// project. Do not release Checked until the final cross-scene checks pass.
+pub(in crate::storage) struct Scan {
+    manifest: Manifest,
+    checked: Checked,
+}
+
+impl Scan {
+    fn new(id: &str, revision: i64, manifest: Manifest) -> Result<Self> {
+        let (prefix, suffix) = manifest.metadata();
+        let metadata = [prefix, suffix].concat();
+        let project = decode(id, revision, &metadata)?;
+        if project.encoded()? != metadata {
+            return Err(Corrupt);
+        }
+        let checked = Checked::new(project, metadata.len()).map_err(|_| Corrupt)?;
+        // Check identities across the split, even when only one side fits.
+        let mut seen = std::collections::HashSet::with_capacity(manifest.count);
+        if manifest.keys().any(|key| !seen.insert(key)) {
+            return Err(Corrupt);
+        }
+        Ok(Self { manifest, checked })
     }
-    let mut checked = Checked::new(project, metadata.len()).map_err(|_| Corrupt)?;
-    scan::read(manifest, fetch, &mut checked, emit)?;
-    checked.project.validate_paged().map_err(|_| Corrupt)?;
-    Ok(checked)
+
+    pub(in crate::storage) fn complete(&self) -> bool {
+        self.checked.project.scenes.len() == self.manifest.count
+    }
+
+    pub(in crate::storage) fn finish(self) -> Result<Checked> {
+        if !self.complete() {
+            return Err(Corrupt);
+        }
+        self.checked.project.validate_paged().map_err(|_| Corrupt)?;
+        Ok(self.checked)
+    }
+
+    pub(in crate::storage) fn read_remaining(
+        mut self,
+        db: &Connection,
+        id: &str,
+        emit: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<Checked> {
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        let remaining = self.manifest.count - self.checked.project.scenes.len();
+        scan::read(
+            &self.manifest,
+            remaining,
+            |key| {
+                super::with_group(&mut lookup, id, key, |bytes| Ok(bytes.to_vec()))?.ok_or(Corrupt)
+            },
+            &mut self.checked,
+            emit,
+        )?;
+        self.finish()
+    }
 }
 
 #[derive(Deserialize, Serialize)]

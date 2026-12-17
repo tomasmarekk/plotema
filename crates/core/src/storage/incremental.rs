@@ -52,7 +52,18 @@ struct Preparation {
     project: String,
     revision: i64,
     stamp: Stamp,
-    job: std::thread::JoinHandle<Result<(Verified, ExpectedPages)>>,
+    job: std::thread::JoinHandle<Result<PreparationResult>>,
+}
+
+enum PreparationResult {
+    Ready(Box<(Verified, ExpectedPages)>),
+    Prefix(Box<paged::Scan>),
+}
+
+fn proof(checked: paged::Checked, stamp: Stamp) -> (Verified, ExpectedPages) {
+    let pages = ExpectedPages::new(&checked.project);
+    let verified = Verified::new(&checked.project, stamp, checked.size, Some(checked.source));
+    (verified, pages)
 }
 
 #[derive(serde::Deserialize)]
@@ -208,6 +219,14 @@ impl Verified {
 
 impl Store {
     pub(crate) fn prepare_script_edit(&self, payload: Value) -> Result<Value> {
+        self.prepare_script_edit_with_limit(payload, paged::PREPARE_BYTES)
+    }
+
+    pub(super) fn prepare_script_edit_with_limit(
+        &self,
+        payload: Value,
+        limit: usize,
+    ) -> Result<Value> {
         let Request { id, revision } = crate::parse(payload)?;
         crate::model::valid_id(&id)?;
         if revision < 1 {
@@ -233,17 +252,21 @@ impl Store {
             return Ok(Value::Null);
         }
         cache.pending = None;
-        if let Some(snapshot) = paged::Snapshot::capture(&self.0, &id, &head.blob)? {
+        if let Some(snapshot) = paged::Snapshot::capture(&self.0, &id, &head.blob, limit)? {
             let project = id.clone();
-            let proof = stamp.clone();
+            let prepared_stamp = stamp.clone();
             let job = std::thread::Builder::new()
                 .name("script-check".into())
                 .spawn(move || {
-                    let checked = snapshot.check(&id, revision)?;
-                    let pages = ExpectedPages::new(&checked.project);
-                    let verified =
-                        Verified::new(&checked.project, proof, checked.size, Some(checked.source));
-                    Ok((verified, pages))
+                    let scan = snapshot.check(&id, revision)?;
+                    if scan.complete() {
+                        Ok(PreparationResult::Ready(Box::new(proof(
+                            scan.finish()?,
+                            prepared_stamp,
+                        ))))
+                    } else {
+                        Ok(PreparationResult::Prefix(Box::new(scan)))
+                    }
                 });
             if let Ok(job) = job {
                 cache.pending = Some(Preparation {
@@ -305,7 +328,15 @@ impl Store {
             && let Some(pending) = guard.pending.take()
             && let Ok(result) = pending.job.join()
         {
-            let (verified, pages) = result?;
+            // A prefix retains only the source projection. Read its suffix
+            // inside the matching save transaction, then validate the whole
+            // script before installing anything in the verified cache.
+            let (verified, pages) = match result? {
+                PreparationResult::Ready(proof) => *proof,
+                PreparationResult::Prefix(scan) => {
+                    proof(scan.read_remaining(db, id, |_| Ok(()))?, pending.stamp)
+                }
+            };
             pages.check(db, id, revision, &head.blob)?;
             guard.verified = Some(verified);
         }

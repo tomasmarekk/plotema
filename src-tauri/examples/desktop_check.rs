@@ -14,6 +14,7 @@ use tauri::{Manager, RunEvent, WebviewWindow};
 
 const SAVED: &str = "The last ferry leaves at nine.";
 const LOCAL: &str = "Wait for the lighthouse keeper.";
+const RECOVERED: &str = "The floodlights have gone out.";
 const REMOTE: &str = "An edit from another window.";
 const LINE: &str = "document.querySelector('.manuscript .paragraph textarea')";
 
@@ -68,16 +69,69 @@ fn edit(window: &WebviewWindow, value: &str) {
 }
 
 fn exercise(window: WebviewWindow, stage: &str) {
+    if stage == "recover" {
+        wait(
+            &window,
+            "Boolean(document.querySelector('.dr-editor .merge-changes'))",
+        );
+        assert!(evaluate(
+            &window,
+            &format!(
+                "document.querySelector('.dr-editor .merge-changes').textContent.includes({})",
+                json!(RECOVERED)
+            )
+        ));
+        assert!(evaluate(
+            &window,
+            r#"(() => {
+            const save = [...document.querySelectorAll('.dr-editor footer button')]
+              .find(b => b.textContent.trim() === 'Save as new revision')
+            if (!save) return false
+            save.click()
+            return true
+        })()"#
+        ));
+        wait(&window, &format!("{LINE}?.value === {}", json!(RECOVERED)));
+        window.close().unwrap();
+        return;
+    }
     wait(&window, &format!("Boolean({LINE}?.value)"));
+    if stage == "unavailable" {
+        // Make only the recovery directory unavailable after a clean startup.
+        fs::File::create_new("Drafts").unwrap();
+        edit(&window, SAVED);
+        wait(
+            &window,
+            "document.querySelector('.problem[role=alert]')?.textContent.includes('Local draft recovery is unavailable') === true",
+        );
+        window.close().unwrap();
+        return;
+    }
     if stage == "edit" {
         edit(&window, SAVED);
         window.close().unwrap();
         return;
     }
     assert!(
-        evaluate(&window, &format!("{LINE}.value === {}", json!(SAVED))),
+        evaluate(
+            &window,
+            &format!(
+                "{LINE}.value === {}",
+                json!(if stage == "conflict" {
+                    RECOVERED
+                } else {
+                    SAVED
+                })
+            )
+        ),
         "Saved line missing after restart"
     );
+    if stage == "interrupt" {
+        edit(&window, RECOVERED);
+        // The parent terminates this process once the local draft is durable.
+        thread::park();
+        return;
+    }
     if stage == "quit" {
         assert!(
             evaluate(
@@ -110,7 +164,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
 
 fn child(stage: String) {
     let dir = env::current_dir().unwrap();
-    assert!(matches!(stage.as_str(), "edit" | "quit" | "conflict"));
+    assert!(matches!(
+        stage.as_str(),
+        "edit" | "quit" | "interrupt" | "recover" | "conflict" | "unavailable"
+    ));
     assert_eq!(
         fs::canonicalize(&dir).unwrap(),
         fs::canonicalize(env::var_os("PLOTEMA_WORKSPACE").unwrap()).unwrap()
@@ -154,12 +211,14 @@ fn main() {
     if let Some(stage) = env::args().nth(1) {
         return child(stage);
     }
+    let stages = ["edit", "quit", "interrupt", "recover", "conflict"];
     for large in [false, true] {
-        check_workspace(large);
+        check_workspace(large, &stages);
     }
+    check_workspace(false, &["unavailable"]);
 }
 
-fn check_workspace(large: bool) {
+fn check_workspace(large: bool, stages: &[&str]) {
     // A fresh process per launch also works on platforms whose UI event
     // loop may only be created once.
     let dir = tempfile::Builder::new()
@@ -167,21 +226,60 @@ fn check_workspace(large: bool) {
         .tempdir()
         .unwrap();
     let original = large.then(|| seed_script(dir.path()));
-    for stage in ["edit", "quit", "conflict"] {
+    for &stage in stages {
         fs::write(dir.path().join(".desktop-check"), stage).unwrap();
-        let status = Command::new(env::current_exe().unwrap())
+        let mut child = Command::new(env::current_exe().unwrap())
             .arg(stage)
             .current_dir(dir.path())
             .env("PLOTEMA_WORKSPACE", dir.path())
             .env("WEBVIEW2_USER_DATA_FOLDER", dir.path().join("profile"))
-            .status()
+            .spawn()
             .unwrap();
-        assert!(status.success(), "Desktop check failed during {stage}");
-        let (mut store, saved) = project(dir.path());
-        let (revision, text) = if stage == "conflict" {
-            (3, REMOTE)
+        let drafts = dir.path().join("Drafts");
+        let pending = || {
+            drafts.read_dir().into_iter().flatten().find_map(|f| {
+                let path = f.unwrap().path();
+                (path.extension()? == "draft").then_some(path)
+            })
+        };
+        if stage == "interrupt" {
+            let start = Instant::now();
+            while pending().is_none() {
+                assert!(
+                    child.try_wait().unwrap().is_none(),
+                    "Editor exited before local draft"
+                );
+                if start.elapsed() > Duration::from_secs(30) {
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    panic!("No durable local draft");
+                }
+                thread::sleep(Duration::from_millis(8));
+            }
+            child.kill().unwrap();
+            assert!(!child.wait().unwrap().success());
+            if large {
+                let bytes = pending().unwrap().metadata().unwrap().len();
+                assert!(
+                    bytes < 32 * 1024,
+                    "Expected only the edited scene, got {bytes} bytes"
+                );
+                println!("Journal for one of 96 scenes: {bytes} bytes");
+            }
         } else {
-            (2, SAVED)
+            let status = child.wait().unwrap();
+            assert!(status.success(), "Desktop check failed during {stage}");
+            if stage == "unavailable" {
+                assert!(drafts.is_file());
+            } else if stage != "conflict" {
+                assert!(pending().is_none(), "Stale local draft after {stage}");
+            }
+        }
+        let (mut store, saved) = project(dir.path());
+        let (revision, text) = match stage {
+            "conflict" => (4, REMOTE),
+            "recover" => (3, RECOVERED),
+            _ => (2, SAVED),
         };
         assert_eq!(saved["revision"], revision);
         assert_eq!(saved["scenes"][0]["blocks"][0]["text"], text);

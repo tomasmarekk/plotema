@@ -289,3 +289,21 @@ test("recovered copies have their own schedule, history and storage alerts", asy
     { kind: "disable" },
   ])
 })
+
+test("desktop Command-comma opens settings without passing the key to the editor", async ({
+  page,
+  signIn,
+}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }))
+  await signIn(page, "editor")
+  await desktop(page)
+  const line = page.locator(".manuscript .paragraph textarea").first()
+  const original = await line.inputValue()
+  await line.press("Meta+,")
+  const settings = page.getByRole("dialog", { name: "Settings" })
+  await expect(settings).toBeVisible()
+  await expect(settings).toContainText("⇧⌘Space")
+  await page.keyboard.press("Escape")
+  await expect(settings).toHaveCount(0)
+  await expect(line).toHaveValue(original)
+})

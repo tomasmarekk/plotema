@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react"
 import type { KeyboardEvent, FormEvent, FocusEvent } from "react"
 import { Spinner } from "@heroui/react"
 import { BookA, BookPlus, ListFilter, NotebookPen } from "lucide-react"
+import { matchesShortcut } from "./shortcuts"
 import { useT } from "./i18n"
 import { Menu } from "./ui"
 import { writingWords, type WritingWord } from "./writingWords"
@@ -174,7 +175,7 @@ export function useWritingAssist({
       return
     }
     const ctrl = e.ctrlKey || e.metaKey
-    const invoke = !e.shiftKey && ctrl && !e.altKey && e.key === " "
+    const invoke = matchesShortcut(e, "wcPrompt")
     const act = live && valid(live)
     if (invoke) show(input, true)
     else if (e.key === "Escape" && act && (matches.length || live.manual)) close()

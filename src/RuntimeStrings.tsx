@@ -17,6 +17,7 @@ import {
   SearchX,
   X,
 } from "lucide-react"
+import { accelerator } from "./shortcuts"
 import { languages, useGridLabels, useT, type Translate } from "./i18n"
 import { sceneLabel, type Project, type Status } from "./model"
 import { Field, Icon, Menu, Popup, revealEntry, StatusIcon } from "./ui"
@@ -531,7 +532,7 @@ function TranslationDesk({ project, change, locale, setLocale, go, focus, histor
                 onPress={() => activate(next, true)}
               >
                 <span className="ellipsis">{t("rsNext")}</span>
-                <kbd>Ctrl ↵</kbd>
+                <kbd>{accelerator("↵")}</kbd>
                 <ArrowDown />
               </Button>
             </footer>

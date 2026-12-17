@@ -32,6 +32,8 @@ import {
   type Visit,
 } from "./navigation"
 import { languageTags } from "./localization"
+import { desktop } from "./api"
+import { accelerator, keys } from "./shortcuts"
 import { viewIcons } from "./viewIcons"
 import { Icon, type Item } from "./ui"
 import type { Page, Project } from "./model"
@@ -51,23 +53,7 @@ type Props = {
   clear: () => void
   close: () => void
 }
-const keys: Record<string, string> = {
-  save: "Ctrl S",
-  undo: "Ctrl Z",
-  redo: "Ctrl Shift Z",
-  replace: "Ctrl H",
-  showOutline: "Ctrl B",
-  search: "Ctrl K",
-  dock: "Ctrl J",
-  current: "Ctrl Enter",
-  spPages: "Ctrl P",
-  navBack: "Ctrl [",
-  navForward: "Ctrl ]",
-  navBookmarkHere: "Ctrl Alt B",
-  altTitle: "Ctrl Shift L",
-  pasteScript: "Ctrl Alt V",
-  refToggle: "Ctrl \\",
-}
+const bindings: Record<string, string> = { ...keys, settings: desktop ? keys.settings : "" }
 const tabIcons = { navAll: <LayoutGrid />, navCommands: <Command />, navRecent: <History /> }
 const modes = Object.keys(tabIcons) as (keyof typeof tabIcons)[]
 
@@ -272,7 +258,7 @@ export function Navigator({
           {!tile && row.detail && <small>{row.detail}</small>}
         </span>
         {tile && page && counts[page] !== undefined && <small>{counts[page]}</small>}
-        {row.command && keys[row.command] && <kbd>{keys[row.command]}</kbd>}
+        {row.command && bindings[row.command] && <kbd>{bindings[row.command]}</kbd>}
         {!tile && <ArrowUpRight className="nav-enter" />}
       </Button>
     )
@@ -285,7 +271,7 @@ export function Navigator({
         {!adding && (
           <Icon
             className="nav-mark"
-            label={t("refAlongside") + " · " + row.title + " · Ctrl Enter"}
+            label={t("refAlongside") + " · " + row.title + " · " + keys.current}
             run={() => alongside(point)}
           >
             <Columns2 />
@@ -402,7 +388,7 @@ export function Navigator({
               <Button variant="ghost" size="sm" aria-label={t(add)} onPress={() => mark(target)}>
                 {add === "bookmarkEdit" ? <BookmarkCheck /> : <BookmarkPlus />}
                 <span>{t(add)}</span>
-                <kbd>Ctrl D</kbd>
+                <kbd>{accelerator("D")}</kbd>
               </Button>
             ) : (
               here && (

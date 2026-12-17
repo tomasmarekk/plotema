@@ -1,6 +1,7 @@
 import { Button, Popover, Tooltip } from "@heroui/react"
 import { Bold, Italic, Underline, RemoveFormatting, Type } from "lucide-react"
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react"
+import { accelerator } from "./shortcuts"
 import { useT } from "./i18n"
 import type { Block } from "./model"
 import {
@@ -206,7 +207,7 @@ export function EmphasisTools({ mask, toggle }: ReturnType<typeof useScriptEmpha
   const [open, show] = useState(false)
   const controls = actions.map(([key, Glyph, letter]) => {
     const pressed = key === "clearFormatting" ? undefined : !!(mask & flags[key])
-    const shortcut = letter ? "Ctrl / ⌘ + " + letter : ""
+    const shortcut = letter ? accelerator(letter) : ""
     return (
       <Tooltip key={key} delay={400}>
         <Button

@@ -24,6 +24,7 @@ import {
   UserRound,
   X,
 } from "lucide-react"
+import { keys } from "./shortcuts"
 import { useT, Language, failure } from "./i18n"
 import { Field, Icon, Menu, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
@@ -299,7 +300,7 @@ function Inbox({ reviews: r }: Props) {
           <div className="note-empty">
             <MessagesSquare size={25} />
             <strong>{t("noteEmpty")}</strong>
-            {!r.readOnly && <span>{t("noteShortcut")}</span>}
+            {!r.readOnly && <span>{t("noteShortcut").replace("{shortcut}", keys.noteAdd)}</span>}
             <Button size="sm" variant="secondary" onPress={() => r.start(sceneAnchor(r.sceneId))}>
               <MessageSquarePlus />
               {t("noteAdd")}

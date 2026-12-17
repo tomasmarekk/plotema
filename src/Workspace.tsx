@@ -115,6 +115,7 @@ import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
 import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { call, desktop, download } from "./api"
+import { accelerator, commandKey, keys, mac, matchesShortcut } from "./shortcuts"
 import { Language, useT, failure, type Key } from "./i18n"
 import { dualShortcut } from "./DualRow"
 import {
@@ -1424,14 +1425,19 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         return
       }
       if (!(e.ctrlKey || e.metaKey) || playing) return
-      const k = e.key.toLowerCase()
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || (e.ctrlKey && e.metaKey) || (!mac && e.getModifierState("AltGraph"))) return
+      const k = commandKey(e)
+      if (desktop && k === "," && !e.altKey && !e.shiftKey && (mac ? e.metaKey : e.ctrlKey)) {
+        e.preventDefault()
+        setDialog("settings")
+        return
+      }
       if (desktop && k === "q" && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault()
         if (!e.repeat) void quit()
         return
       }
-      if (page === "script" && k === "x" && e.altKey && !e.shiftKey && !e.getModifierState("AltGraph")) {
+      if (page === "script" && k === "x" && e.altKey && !e.shiftKey) {
         e.preventDefault()
         doAction("cutTitle")
         return
@@ -1444,7 +1450,6 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         e.altKey &&
         !e.shiftKey &&
         k === "t" &&
-        !e.getModifierState("AltGraph") &&
         e.target instanceof HTMLTextAreaElement &&
         e.target.id.startsWith("b-")
       ) {
@@ -1452,14 +1457,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         command("bdTagLine", e.target.id.slice(2))
         return
       }
-      if (
-        page === "script" &&
-        !inReferences &&
-        !e.shiftKey &&
-        e.altKey &&
-        k === "v" &&
-        !e.getModifierState("AltGraph")
-      ) {
+      if (page === "script" && !inReferences && !e.shiftKey && e.altKey && k === "v") {
         if (e.target instanceof HTMLElement && e.target.closest(".review-panel,.production-grid")) return
         e.preventDefault()
         command("pasteScript")
@@ -1489,7 +1487,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       }
       if (
         inReferences &&
-        (k === "enter" || (e.altKey && k === "m") || (selectedRef?.revision && ["z", "y"].includes(k)))
+        (k === "enter" || matchesShortcut(e, "noteAdd") || (selectedRef?.revision && ["z", "y"].includes(k)))
       ) {
         e.preventDefault()
         return
@@ -1516,14 +1514,15 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       }
       if (e.target instanceof HTMLElement && e.target.closest(".review-panel,.recording-workspace")) return
       if (page === "recordings" && !inReferences && ["z", "y", "s"].includes(k)) return
-      if (k === "m" && e.altKey) comment()
+      if (matchesShortcut(e, "noteAdd")) comment()
+      else if (matchesShortcut(e, "replace")) setDialog("replace")
+      else if (e.altKey) return
       else if (k === "s") void flush().catch(() => {})
       else if (k === "z" || k === "y") {
         if (e.target instanceof HTMLInputElement && !e.target.classList.contains("slug")) return
         undo(k === "y" || e.shiftKey)
       } else if (k === "k" || k === "f") setDialog("search")
       else if (k === "p") setDialog("spPages")
-      else if (k === "h") setDialog("replace")
       else if (k === "enter") command("play")
       else if (k === "j") doAction("dock")
       else if (k === "b") doAction("showOutline")
@@ -1723,7 +1722,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
             >
               <Search />
               <span>{t("projectSearch")}</span>
-              <kbd>Ctrl K</kbd>
+              <kbd>{keys.search}</kbd>
             </Button>
             <div className="row nav-stars">
               <Icon label={t("bookmarks")} run={() => markHere()}>
@@ -3120,37 +3119,38 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
           {[
             [t("enterHint"), "Enter"],
             [t("tabHint"), "Tab"],
-            [t("lineHint"), "Shift + Enter"],
-            [t("block"), "Ctrl / ⌘ + 1–4"],
-            [t("wcPrompt"), "Ctrl / ⌘ + Space"],
-            [t("bold"), "Ctrl / ⌘ + B"],
-            [t("italic"), "Ctrl / ⌘ + I"],
-            [t("underline"), "Ctrl / ⌘ + U"],
-            [t("navPalette"), "Ctrl / ⌘ + G"],
-            [t("navCommands"), "Ctrl / ⌘ + Shift + P"],
-            [t("navBack"), "Ctrl / ⌘ + ["],
-            [t("navForward"), "Ctrl / ⌘ + ]"],
-            [t("navBookmarkHere"), "Ctrl / ⌘ + Alt + B"],
-            [t("refToggle"), "Ctrl / ⌘ + \\"],
-            [t("refAlongside"), "Ctrl / ⌘ + G → Ctrl / ⌘ + Enter"],
-            [t("cbBeats"), "Ctrl / ⌘ + Shift + Enter"],
-            [t("altTitle"), "Ctrl / ⌘ + Shift + L"],
-            [t("pasteScript"), "Ctrl / ⌘ + Alt + V"],
-            [t("pgSelect"), "Alt + Shift + ↑ / ↓"],
+            [t("lineHint"), mac ? "⇧Enter" : "Shift + Enter"],
+            [t("block"), accelerator("1–4")],
+            [t("wcPrompt"), keys.wcPrompt],
+            [t("bold"), accelerator("B")],
+            [t("italic"), accelerator("I")],
+            [t("underline"), accelerator("U")],
+            [t("navPalette"), keys.navPalette],
+            [t("navCommands"), keys.navCommands],
+            [t("navBack"), keys.navBack],
+            [t("navForward"), keys.navForward],
+            [t("navBookmarkHere"), keys.navBookmarkHere],
+            [t("refToggle"), keys.refToggle],
+            [t("refAlongside"), keys.navPalette + " → " + keys.current],
+            [t("cbBeats"), accelerator("Enter", "Shift")],
+            [t("altTitle"), keys.altTitle],
+            [t("pasteScript"), keys.pasteScript],
+            [t("pgSelect"), mac ? "⌥⇧↑ / ↓" : "Alt + Shift + ↑ / ↓"],
             [t("dualTitle"), dualShortcut],
-            [t("pgMove"), "Alt + ↑ / ↓"],
-            [t("cutRemove"), "Ctrl / ⌘ + Shift + X"],
-            [t("cutTitle"), "Ctrl / ⌘ + Alt + X"],
-            [t("bdTagLine"), "Ctrl / ⌘ + Alt + T"],
+            [t("pgMove"), mac ? "⌥↑ / ↓" : "Alt + ↑ / ↓"],
+            [t("cutRemove"), keys.cutRemove],
+            [t("cutTitle"), keys.cutTitle],
+            [t("bdTagLine"), keys.bdTagLine],
+            [t("noteAdd"), keys.noteAdd],
             [t("spkQuick"), "F2"],
-            [t("projectSearch"), "Ctrl / ⌘ + K / F"],
-            [t("replace"), "Ctrl / ⌘ + H"],
-            [t("dock"), "Ctrl / ⌘ + J"],
-            [t("save"), "Ctrl / ⌘ + S"],
-            ...(desktop ? [[t("quitApp"), "Ctrl / ⌘ + Q"]] : []),
-            [t("current"), "Ctrl / ⌘ + Enter"],
-            [t("undo"), "Ctrl / ⌘ + Z"],
-            [t("redo"), "Ctrl / ⌘ + Shift + Z"],
+            [t("projectSearch"), keys.search + " / " + accelerator("F")],
+            [t("replace"), keys.replace],
+            [t("dock"), keys.dock],
+            [t("save"), keys.save],
+            ...(desktop ? [[t("settings"), keys.settings], [t("quitApp"), keys.quitApp]] : []),
+            [t("current"), keys.current],
+            [t("undo"), keys.undo],
+            [t("redo"), keys.redo],
           ].map(([label, key]) => (
             <div key={key} className="row spread">
               {label}

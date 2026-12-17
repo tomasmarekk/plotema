@@ -850,6 +850,7 @@
 !src/sessionRecovery.ts
 !src/sheetImport.css
 !src/sheetModel.ts
+!src/shortcuts.ts
 !src/shot-editor.css
 !src/shotModel.ts
 !src/sides.css

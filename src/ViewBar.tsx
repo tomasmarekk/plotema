@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react"
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react"
+import { keys } from "./shortcuts"
 import { Language, useT, type Translate } from "./i18n"
 import { type Page } from "./model"
 import { Icon, Menu, type Item } from "./ui"
@@ -251,7 +252,7 @@ export function ViewBar({
         <Button className="nav-switch" size="sm" variant="ghost" aria-label={t("navPalette")} onPress={go}>
           <LayoutGrid />
           <span>{t("navGo")}</span>
-          <kbd>Ctrl G</kbd>
+          <kbd>{keys.navPalette}</kbd>
         </Button>
         <div className="vs-controls">
           {tools.map(({ id, icon, label, disabled, className }) => (

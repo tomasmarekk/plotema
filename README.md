@@ -228,7 +228,7 @@ The selection stays stable while you write, even if you remove a search term. Op
 
 In **Script**, type the first few letters of a name, place or phrase. For example, type `Mar` in **The Last Signal**, press the down arrow to highlight **Mara Vale**, then press Enter or Tab to insert the name. You can also click or tap a result. Escape closes the list. Until you highlight an automatic suggestion, Enter and Tab keep their usual script actions.
 
-- **Ctrl+Space** opens the list with the first match highlighted, even in an empty field. If your system uses that shortcut, choose **Writing suggestions → Show suggestions** from the book icon beside the scene number. **Settings → Writing suggestions** lets you choose all script elements, headings and transitions, or requests only. This preference stays on your device.
+- **Ctrl+Space** (⇧⌘Space on macOS) opens the list with the first match highlighted, even in an empty field. If your system uses that shortcut, choose **Writing suggestions → Show suggestions** from the book icon beside the scene number. **Settings → Writing suggestions** lets you choose all script elements, headings and transitions, or requests only. This preference stays on your device.
 - In a scene heading, try `INT. LI` for locations or type a spaced dash and `NI` for **NIGHT**. Suggestions can also complete a previous heading without its trailing production number. Parentheticals and transitions draw on other directions of the same type.
 - Names come from the cast, aliases, locations, world entries, production elements and source glossary. The current scene and the person addressed in a line affect the order. The list skips omitted scenes and the field you are editing. It does not collect dialogue, action paragraphs, notes, actor details, translations or file names.
 - Inserting a name edits the words at the caret. To change the speaker, use **F2**. A location suggestion leaves the scene's location link alone. **Undo** reverses the insertion separately from your typing. Changing a recorded line flags it for a pickup and returns approved wording and translations to review.
@@ -391,7 +391,7 @@ Use **Search project** or **Ctrl+K** to find wording, a name or an ID. For examp
 - Use the case, whole word and regular expression buttons separately or together. Spaces count. Regular expressions use Rust syntax. A pattern must consume text and cannot use lookaround or backreferences.
 - Opening a result or preparing an edit keeps the search and matching options in the current workspace's recent list. **Clear recent searches** removes the list. Search history stays out of project files.
 
-**Ctrl+H** opens **Find and replace** with script text selected. Choose another area or **All** to change the scope. Read-only matches such as IDs are hidden. The replacement is literal, including dollar signs. An empty replacement removes the matches.
+**Ctrl+H** (⇧⌘F on macOS) opens **Find and replace** with script text selected. Choose another area or **All** to change the scope. Read-only matches such as IDs are hidden. The replacement is literal, including dollar signs. An empty replacement removes the matches.
 
 1. Uncheck any occurrences to keep. The checkbox above the results covers every page. To start from an empty selection, clear it and tick the occurrences to change. Changing the query or filters resets the selection.
 2. Select **Replace all** or **Replace selection** to inspect the proposed wording. Click a single result to preview just that occurrence. The summary distinguishes changed fields from individual matches and reports new recording pickups and approvals that would need review.
@@ -1483,7 +1483,7 @@ Use the separate **Restore** action at the bottom of a project comparison to bri
 
 ## Reviewing a script
 
-1. Open **Comments** in the top bar. In the margin, choose the speech bubble beside a scene, paragraph or choice. To quote specific words, select them in the script and press **Ctrl+Alt+M**. In the desktop app and shared-password mode, enter a display name. Named server accounts use the signed-in identity.
+1. Open **Comments** in the top bar. In the margin, choose the speech bubble beside a scene, paragraph or choice. To quote specific words, select them in the script and press **Ctrl+Alt+M** (⇧⌘M on macOS). In the desktop app and shared-password mode, enter a display name. Named server accounts use the signed-in identity.
 2. Enter a comment, optionally mark it as high priority and assign it to a name or `@username`. The assignment is a label, with no email or access changes. Filter the queue by status, assignee, scene, priority or changed material. Search includes authors, messages and quoted text.
 3. Choose a discussion to reveal the passage. Use **Ctrl+Enter** to post a reply. Updates appear when you refresh or during periodic checks. If another writer changes the script during a review, refresh the script to check the latest wording before posting.
 4. A moved paragraph keeps its discussion. If its wording changes, compare the original with the current text. A deleted paragraph leaves the discussion available under **Removed**. Editors can use **More actions → Reattach** to select a new scene, paragraph or choice. The old quote remains in the activity history.
@@ -1491,7 +1491,7 @@ Use the separate **Restore** action at the bottom of a project comparison to bri
 
 ### Suggesting and deciding on edits
 
-Select words in a paragraph and press **Ctrl+Alt+M**, or open a comment on a whole paragraph or a choice. In the reader, select the words and use the plus icon in the margin. Choose **Suggest an edit** and enter the proposed wording. The comparison shows the change in context. For a shorter line, **Delete selected words** removes just the selection. The resulting paragraph or choice must still contain text.
+Select words in a paragraph and press **Ctrl+Alt+M** (⇧⌘M on macOS), or open a comment on a whole paragraph or a choice. In the reader, select the words and use the plus icon in the margin. Choose **Suggest an edit** and enter the proposed wording. The comparison shows the change in context. For a shorter line, **Delete selected words** removes just the selection. The resulting paragraph or choice must still contain text.
 
 Use the optional comment to explain the change. **Send suggestion** starts a discussion and leaves the manuscript untouched. In **Comments**, choose **Filter → Suggestions** to work through the queue. Search includes proposed text as well as messages. A reviewer can contribute suggestions and replies. An editor makes the decision.
 
@@ -1695,7 +1695,7 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | --- | --- |
 | Enter / Shift+Enter | Start a new block / insert a line break |
 | Tab | Cycle block type in the script |
-| Ctrl+Space | Show writing suggestions at the caret |
+| Ctrl+Space or ⇧⌘Space on macOS | Show writing suggestions at the caret |
 | Ctrl+1 through Ctrl+4 | Action, dialogue, parenthetical, transition |
 | F2 or Ctrl+2 in dialogue | Choose a speaker or change voice placement |
 | Ctrl+Alt+V | Preview and insert script paragraphs or scenes |
@@ -1705,22 +1705,23 @@ The current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,0
 | Ctrl+[ / Ctrl+] | Go back / go forward |
 | Ctrl+Alt+B | Bookmark the current location or edit its bookmark |
 | Ctrl+D in Go to | Bookmark the highlighted result or edit its bookmark |
-| Ctrl+K or Ctrl+F / Ctrl+H | Search the project / preview replacements |
+| Ctrl+K or Ctrl+F / Ctrl+H (⇧⌘F on macOS) | Search the project / preview replacements |
 | Ctrl+B / Ctrl+I / Ctrl+U in a script paragraph | Toggle bold / italic / underline |
 | Ctrl+B outside a script paragraph / Ctrl+J | Toggle the outline / bottom panel |
 | Arrow keys / Home / End | Navigate outline rows while a row has focus |
 | Alt+Up / Alt+Down | Move the focused scene or group among its siblings |
 | Ctrl+Alt+T | Tag a selected passage or open the scene breakdown |
-| Ctrl+Alt+M | Comment on selected text or the active paragraph |
+| Ctrl+Alt+M or ⇧⌘M on macOS | Comment on selected text or the active paragraph |
 | Ctrl+Enter | Play from the current scene or send a reply in Comments |
 | Ctrl+P | Preview screenplay pages |
 | Ctrl+S | Save immediately |
+| Ctrl+, | Open settings in the desktop editor |
 | Ctrl+Q | Save and quit the desktop editor |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 
 In the desktop editor, **File → Quit Plotema** and closing the window both wait for pending project edits to save. If another window has saved a newer revision, the editor stays open so you can resolve the conflict or save a copy. Apply changes in open forms before quitting. Forced termination can still lose edits.
 
-Use Command on macOS. Some browsers reserve shortcuts. The menus provide equivalent actions. Settings include dark and light appearance, writing font and size, and interface language. The default is English. Interface language and dialogue translation are independent.
+On macOS, use Command (⌘) for Ctrl and Option (⌥) for Alt unless a separate shortcut is listed. ⇧ means Shift. Some browsers reserve shortcuts. The menus provide equivalent actions. Settings include dark and light appearance, writing font and size, and interface language. The default is English. Interface language and dialogue translation are independent.
 
 ## Architecture and checks
 

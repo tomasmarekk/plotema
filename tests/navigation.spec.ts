@@ -266,3 +266,25 @@ test("permanent cue and event lists leave shortcuts active while a modal keeps t
     await expect(title(page)).toHaveText("The Night Watch")
   }
 })
+
+for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
+  test(`keyboard help and command results agree on ${platform}`, async ({ page, signIn }) => {
+    const apple = platform === "MacIntel"
+    await page.addInitScript((value) => Object.defineProperty(navigator, "platform", { value }), platform)
+    await signIn(page, "editor")
+    await enter(page, example())
+    await expect(page.locator(".global-search kbd")).toHaveText(apple ? "⌘K" : "Ctrl K")
+    await page.keyboard.press(apple ? "Meta+Shift+p" : "Control+Shift+p")
+    await field(page).fill("Replace")
+    const replace = apple ? "⇧⌘F" : "Ctrl H"
+    await expect(dialog(page).getByText(replace, { exact: true })).toHaveCount(1)
+    await field(page).fill("Keyboard shortcuts")
+    await field(page).press("Enter")
+    const help = page.getByRole("dialog", { name: "Keyboard shortcuts" })
+    await expect(help).toBeVisible()
+    for (const key of [replace, apple ? "⇧⌘M" : "Ctrl Alt M", apple ? "⇧⌘Space" : "Ctrl Space"]) {
+      await expect(help.getByText(key, { exact: true })).toHaveCount(1)
+    }
+    await expect(help).not.toContainText(apple ? "Ctrl /" : "⌘")
+  })
+}

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Button, Tooltip } from "@heroui/react"
 import { Columns2, Unlink2, Link2Off, ArrowDown } from "lucide-react"
+import { mac } from "./shortcuts"
 import type { Block } from "./model"
 import { desktop } from "./api"
 import { useT } from "./i18n"
@@ -8,7 +9,7 @@ import { dualLayout, nextPair, pairChange } from "./dualDialogue"
 import { Popup } from "./ui"
 import "./dual-dialogue.css"
 
-const nativeMac = desktop && /Mac/.test(navigator.platform)
+const nativeMac = desktop && mac
 export const dualShortcut = nativeMac ? "⌘ + D" : "Ctrl + Alt + D"
 
 export function readingRows(blocks: Block[], rows: ReactNode[]) {

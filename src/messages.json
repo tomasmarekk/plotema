@@ -9868,15 +9868,15 @@
       "ko": "댓글은 이 작업 공간에 보관되며 프로젝트 내보내기에서 제외됩니다."
     },
     "noteShortcut": {
-      "en": "Select text and press Ctrl+Alt+M to comment on a passage.",
-      "cs": "Vyberte text a stiskněte Ctrl+Alt+M pro přidání komentáře.",
-      "de": "Text auswählen und mit Strg+Alt+M kommentieren.",
-      "es": "Selecciona texto y pulsa Ctrl+Alt+M para comentarlo.",
-      "fr": "Sélectionnez le texte et utilisez Ctrl+Alt+M pour le commenter.",
-      "pt-BR": "Selecione um texto e pressione Ctrl+Alt+M para comentar.",
-      "zh-CN": "选中文本并按 Ctrl+Alt+M 添加评论。",
-      "ja": "テキストを選択し Ctrl+Alt+M でコメントできます。",
-      "ko": "텍스트를 선택하고 Ctrl+Alt+M을 눌러 댓글을 작성하세요."
+      "en": "Select text and press {shortcut} to comment on a passage.",
+      "cs": "Vyberte text a stiskněte {shortcut} pro přidání komentáře.",
+      "de": "Text auswählen und mit {shortcut} kommentieren.",
+      "es": "Selecciona texto y pulsa {shortcut} para comentarlo.",
+      "fr": "Sélectionnez le texte et utilisez {shortcut} pour le commenter.",
+      "pt-BR": "Selecione um texto e pressione {shortcut} para comentar.",
+      "zh-CN": "选中文本并按 {shortcut} 添加评论。",
+      "ja": "テキストを選択し {shortcut} でコメントできます。",
+      "ko": "텍스트를 선택하고 {shortcut}을 눌러 댓글을 작성하세요."
     },
     "readerRefresh": {
       "en": "Refresh script",
@@ -37060,15 +37060,15 @@
       "ko": "대본에서"
     },
     "wcTip": {
-      "en": "Press Ctrl+Space in the script to choose a suggestion. The vocabulary is shared with project editors.",
-      "cs": "Ve scénáři stiskněte Ctrl+mezerník a vyberte návrh. Slovník sdílíte s editory projektu.",
-      "de": "Drücken Sie im Drehbuch Strg+Leertaste, um einen Vorschlag auszuwählen. Alle, die das Projekt bearbeiten, teilen sich das Wörterbuch.",
-      "es": "Pulsa Ctrl+Espacio en el guion para elegir una sugerencia. El vocabulario se comparte con los editores del proyecto.",
-      "fr": "Dans le scénario, appuyez sur Ctrl+Espace pour choisir une suggestion. Le lexique est partagé avec les éditeurs du projet.",
-      "pt-BR": "Pressione Ctrl+Espaço no roteiro para escolher uma sugestão. O vocabulário é compartilhado com os editores do projeto.",
-      "zh-CN": "在剧本中按 Ctrl+空格键即可选择建议。项目编辑者共用此词库。",
-      "ja": "脚本で Ctrl+スペースを押すと候補を選べます。辞書はプロジェクトの編集者と共有されます。",
-      "ko": "대본에서 Ctrl+스페이스바를 눌러 추천 항목을 선택하세요. 프로젝트 편집자들이 이 어휘집을 함께 사용합니다."
+      "en": "Press {shortcut} in the script to choose a suggestion. The vocabulary is shared with project editors.",
+      "cs": "Ve scénáři stiskněte {shortcut} a vyberte návrh. Slovník sdílíte s editory projektu.",
+      "de": "Drücken Sie im Drehbuch {shortcut}, um einen Vorschlag auszuwählen. Alle, die das Projekt bearbeiten, teilen sich das Wörterbuch.",
+      "es": "Pulsa {shortcut} en el guion para elegir una sugerencia. El vocabulario se comparte con los editores del proyecto.",
+      "fr": "Dans le scénario, appuyez sur {shortcut} pour choisir une suggestion. Le lexique est partagé avec les éditeurs du projet.",
+      "pt-BR": "Pressione {shortcut} no roteiro para escolher uma sugestão. O vocabulário é compartilhado com os editores do projeto.",
+      "zh-CN": "在剧本中按 {shortcut}即可选择建议。项目编辑者共用此词库。",
+      "ja": "脚本で {shortcut}を押すと候補を選べます。辞書はプロジェクトの編集者と共有されます。",
+      "ko": "대본에서 {shortcut}를 눌러 추천 항목을 선택하세요. 프로젝트 편집자들이 이 어휘집을 함께 사용합니다."
     },
     "wcAction": {
       "en": "Save selection to vocabulary",

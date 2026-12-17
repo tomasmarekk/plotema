@@ -239,3 +239,49 @@ test("passive prompts leave Enter and Tab to the screenplay and dismiss on Escap
   await expect(second).toHaveValue("Mar")
   await expect(list).toHaveCount(0)
 })
+
+test("Mac shortcuts leave Hide, Spotlight and Minimize All to the OS and route writing commands", async ({
+  page,
+  signIn,
+}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }))
+  await signIn(page, "editor")
+  await prepare(page)
+  const input = line(page, 2)
+  await select(input, 7)
+  const passed = await input.evaluate((el) =>
+    [
+      { key: "h" },
+      { key: " " },
+      { key: "m", altKey: true },
+      { key: "µ", code: "KeyM", altKey: true },
+      { key: "f", ctrlKey: true },
+      { key: "F", shiftKey: true, isComposing: true },
+      { key: "," },
+    ].map((key) =>
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          metaKey: true,
+          ...key,
+        }),
+      ),
+    ),
+  )
+  expect(passed.every(Boolean)).toBe(true)
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(popup(page)).toHaveCount(0)
+  await input.press("Meta+Shift+Space")
+  await expect(popup(page).getByRole("option").first()).toContainText("Mara Vale")
+  await input.press("Enter")
+  await expect(input).toHaveValue("Call Mara Vale, please.")
+  await input.press("Meta+Shift+f")
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByLabel("Replace", { exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await select(input, 5, 14)
+  await input.press("Meta+Shift+m")
+  await expect(dialog.locator(".note-excerpt p")).toContainText("Mara Vale")
+})

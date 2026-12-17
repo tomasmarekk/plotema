@@ -1,3 +1,4 @@
+import { accelerator } from "./shortcuts"
 import { sceneMarks, type Moment } from "./scriptBeats"
 import { anchorKey } from "./beatAnchors"
 import type { CutEditor } from "./cutModel"
@@ -896,7 +897,7 @@ export function Script({
             return (
               <Icon
                 key={id}
-                label={t(id) + " · Ctrl " + (i + 1)}
+                label={t(id) + " · " + accelerator(String(i + 1))}
                 className={"tool-kind " + (kind === id ? "chosen" : "")}
                 run={() => (current ? changeKind(current, id) : insert(-1, id))}
               >

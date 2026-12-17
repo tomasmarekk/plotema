@@ -38,6 +38,7 @@ import {
   UserRound,
   X,
 } from "lucide-react"
+import { accelerator } from "./shortcuts"
 import { call, download } from "./api"
 import {
   dialogueRows,
@@ -1058,7 +1059,7 @@ function DialogueTable({
             </Pagination>
             {!compact && (
               <span className="pg-hint">
-                <kbd>F2</kbd> {l("editHint")} <kbd>Ctrl ↵</kbd> {l("open")}
+                <kbd>F2</kbd> {l("editHint")} <kbd>{accelerator("↵")}</kbd> {l("open")}
               </span>
             )}
           </Table.Footer>

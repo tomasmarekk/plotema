@@ -143,6 +143,11 @@ fn historical_damage_blocks_backups_and_cannot_substitute_another_projects_scene
     assert_eq!(delete, 1);
     assert!(store.call("get", json!({"id":"p","revision":1})).is_err());
     assert_eq!(revision(&mut store, "other", 1), other);
+    assert!(
+        store
+            .call("lineHistory", json!({"id":"p","lineId":"b0","revision":2}))
+            .is_err()
+    );
     assert_eq!(revision(&mut store, "p", 2), head);
     let broken = dir.path().join("broken.plotema-backup");
     assert_eq!(
@@ -228,6 +233,11 @@ fn short_neighbors_share_a_compression_window_and_retain_scene_boundaries() {
     edit["scenes"][25]["choices"][0]["label"] = json!("Continue");
     let second = save(&mut store, &edit);
     assert_eq!(count(&db, "p"), 9 + 4);
+    let result = store
+        .call("lineHistory", json!({"id":"p","lineId":"c16","revision":2}))
+        .unwrap();
+    assert_eq!(result["entries"][0]["line"]["text"], "Continue");
+    assert_eq!(result["entries"][1]["line"]["text"], "Wait");
     assert_eq!(revision(&mut store, "p", 1), first);
     assert_eq!(revision(&mut store, "p", 2), second);
 }
@@ -255,4 +265,49 @@ fn a_broken_format_tag_in_an_old_revision_stops_backup_publication() {
         "backupInvalid"
     );
     assert!(!archive.exists());
+}
+
+#[test]
+fn line_history_follows_moved_lines_and_revision_specific_names_across_storage_formats() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project("p");
+    p["scenes"].as_array_mut().unwrap().truncate(1);
+    let one = save(&mut store, &p);
+    let mut draft = one.clone();
+    draft["scenes"] = project("p")["scenes"].take();
+    draft["scenes"][0]["blocks"][0]["text"] = json!("The shore is clear.");
+    let mut two = save(&mut store, &draft);
+    two["characters"][0]["name"] = json!("Alex");
+    let mut three = save(&mut store, &two);
+    let line = three["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    three["scenes"][8]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(line);
+    three["scenes"].as_array_mut().unwrap().reverse();
+    let mut four = save(&mut store, &three);
+    four["scenes"][0]["blocks"].as_array_mut().unwrap().pop();
+    save(&mut store, &four);
+    let result = store
+        .call("lineHistory", json!({"id":"p","lineId":"b0","revision":5}))
+        .unwrap();
+    let entries = result["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 5);
+    assert_eq!(entries[0]["changes"], json!(["removed"]));
+    assert!(entries[0].get("line").is_none());
+    assert_eq!(entries[1]["line"]["sceneId"], "s8");
+    assert_eq!(entries[1]["line"]["speaker"], "Alex");
+    assert_eq!(entries[2]["line"]["sceneId"], "s0");
+    assert_eq!(entries[2]["line"]["speaker"], "Alex");
+    assert_eq!(entries[3]["line"]["speaker"], "Sam");
+    assert_eq!(entries[3]["line"]["text"], "The shore is clear.");
+    assert_eq!(entries[3]["line"]["translations"]["fr"]["status"], "review");
+    assert_eq!(entries[4]["line"]["translations"]["fr"]["status"], "final");
+    assert_eq!(
+        entries[4]["line"]["text"],
+        one["scenes"][0]["blocks"][0]["text"]
+    );
 }

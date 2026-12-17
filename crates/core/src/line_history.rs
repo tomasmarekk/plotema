@@ -152,6 +152,7 @@ impl Store {
         let mut output_size = 0;
         let mut examined = 0;
         let mut legacy: Option<Project> = None;
+        let mut reader = crate::storage::scenes::LineReader::new(self, &id, &line_id);
         while at > 0 {
             let covered: Option<(i64, i64)> = range
                 .query_row(params![id, at], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -185,12 +186,18 @@ impl Store {
                     .map_err(|_| Corrupt)?;
                 item["locales"] = json!(keys);
                 if flags != REMOVED {
-                    let current = match legacy.take().filter(|p| p.revision == at) {
-                        Some(p) => p,
-                        None => self.snapshot(&id, Some(at), true)?,
+                    item["line"] = if let Some(p) = legacy.take().filter(|p| p.revision == at) {
+                        decoded += count(&p);
+                        changes::projection(&p.characters, &p.scenes, &line_id)?
+                    } else {
+                        let context = reader.read(at)?;
+                        decoded += context.examined;
+                        changes::projection(
+                            &context.characters,
+                            std::slice::from_ref(&context.scene),
+                            &line_id,
+                        )?
                     };
-                    decoded += count(&current);
-                    item["line"] = changes::projection(&current, &line_id)?;
                 }
             } else {
                 // Older revisions have no events. Walk only a bounded window

@@ -2,7 +2,7 @@
 //! indexing and the bounded compatibility reader use this same classification.
 use crate::{
     Error, Result,
-    model::{Block, Choice, Kind, LineMeta, Project, Scene, Translation, Voice},
+    model::{Block, Character, Choice, Kind, LineMeta, Project, Scene, Translation, Voice},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -151,25 +151,28 @@ impl<'a> Line<'a> {
 pub(super) type Index<'a> = HashMap<&'a str, Line<'a>>;
 
 pub(super) fn index(project: &Project) -> Index<'_> {
-    collect(project, None)
+    collect(&project.characters, &project.scenes, None)
 }
 
-pub(super) fn projection(project: &Project, id: &str) -> Result<Value> {
-    collect(project, Some(id))
+pub(super) fn projection(characters: &[Character], scenes: &[Scene], id: &str) -> Result<Value> {
+    collect(characters, scenes, Some(id))
         .get(id)
         .map(Line::projection)
         .ok_or(Error::Corrupt)
 }
 
-fn collect<'a>(project: &'a Project, filter: Option<&str>) -> Index<'a> {
-    let names: HashMap<_, _> = project
-        .characters
+fn collect<'a>(
+    characters: &'a [Character],
+    scenes: &'a [Scene],
+    filter: Option<&str>,
+) -> Index<'a> {
+    let names: HashMap<_, _> = characters
         .iter()
         .map(|c| (c.id.as_str(), c.name.as_str()))
         .collect();
     let name = |s: &str| names.get(s).copied().unwrap_or_default();
     let mut result = Index::new();
-    for scene in &project.scenes {
+    for scene in scenes {
         let partners = crate::screenplay::partners(scene);
         for (index, b) in scene.blocks.iter().enumerate() {
             if filter.is_some_and(|id| id != b.id) {

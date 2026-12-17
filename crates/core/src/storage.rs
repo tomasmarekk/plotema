@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, path::Path, time::Duration};
 
 pub(crate) mod scenes;
+#[cfg(test)]
+mod tests;
 
 struct Head {
     updated_at: i64,
@@ -144,14 +146,13 @@ impl Store {
         Ok(project)
     }
 
-    pub(super) fn snapshot(
+    fn revision_bytes(
         &self,
         id: &str,
         revision: Option<i64>,
         active_only: bool,
-    ) -> Result<Project> {
-        let (stored_revision, bytes): (i64, Vec<u8>) = self
-            .0
+    ) -> Result<(i64, Vec<u8>)> {
+        self.0
             .query_row(
                 "SELECT r.revision, r.document FROM projects p JOIN revisions r
                  ON r.id = p.id AND r.revision = COALESCE(?2, p.revision)
@@ -160,7 +161,16 @@ impl Store {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
-            .ok_or(Error::NotFound)?;
+            .ok_or(Error::NotFound)
+    }
+
+    pub(super) fn snapshot(
+        &self,
+        id: &str,
+        revision: Option<i64>,
+        active_only: bool,
+    ) -> Result<Project> {
+        let (stored_revision, bytes) = self.revision_bytes(id, revision, active_only)?;
         let document = scenes::unpack(&self.0, id, &bytes)?;
         let project = decode(id, stored_revision, &document.data)?;
         project.validate().map_err(|_| Error::Corrupt)?;

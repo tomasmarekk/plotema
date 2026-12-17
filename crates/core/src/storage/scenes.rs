@@ -5,14 +5,14 @@
 use crate::{
     Error::Corrupt,
     Result,
-    model::{MAX_BYTES, MAX_SCENES},
+    model::{Character, MAX_BYTES, MAX_SCENES, Scene},
 };
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib_with_limit};
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 type Key = [u8; 32];
 const MAGIC: &[u8; 8] = b"PLTSCN\0\x01";
@@ -101,6 +101,42 @@ impl Manifest {
             count,
             bytes,
         })
+    }
+
+    // A caller can mark a group fully examined for the rest of this
+    // traversal. Its verified length still counts toward every snapshot.
+    fn visit(
+        &self,
+        db: &Connection,
+        id: &str,
+        cache: &mut HashMap<Key, usize>,
+        mut inspect: impl FnMut(&[u8]) -> Result<bool>,
+    ) -> Result<()> {
+        let mut seen = HashSet::with_capacity(self.count);
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        let (prefix, suffix) = self.metadata();
+        let mut remaining = MAX_BYTES
+            .checked_sub(prefix.len() + suffix.len() + self.count - 1)
+            .ok_or(Corrupt)?;
+        for key in self.keys() {
+            if !seen.insert(key) {
+                return Err(Corrupt);
+            }
+            let size = if let Some(size) = cache.get(key) {
+                *size
+            } else {
+                let bytes = read_scene(&mut lookup, id, key, remaining)?.ok_or(Corrupt)?;
+                if inspect(&bytes)? {
+                    if cache.len() >= 2 * MAX_SCENES {
+                        cache.clear();
+                    }
+                    cache.insert(*key, bytes.len());
+                }
+                bytes.len()
+            };
+            remaining = remaining.checked_sub(size).ok_or(Corrupt)?;
+        }
+        Ok(())
     }
 
     fn metadata(&self) -> (&[u8], &[u8]) {
@@ -239,7 +275,7 @@ pub(crate) fn verify_history(db: &Connection) -> Result<()> {
     )?;
     let mut rows = query.query([])?;
     let mut project = String::new();
-    let mut cache = std::collections::HashMap::new();
+    let mut cache = HashMap::new();
     while let Some(row) = rows.next()? {
         let id = row.get_ref(0)?.as_str().map_err(|_| Corrupt)?;
         if id != project {
@@ -260,29 +296,82 @@ pub(crate) fn verify_history(db: &Connection) -> Result<()> {
             return Err(Corrupt);
         }
         let Some(manifest) = manifest else { continue };
-        let mut seen = HashSet::with_capacity(manifest.count);
-        let mut lookup = db.prepare_cached(LOOKUP)?;
-        let mut remaining = MAX_BYTES
-            .checked_sub(metadata.len() + manifest.count - 1)
-            .ok_or(Corrupt)?;
-        for key in manifest.keys() {
-            if !seen.insert(key) {
-                return Err(Corrupt);
-            }
-            let size = if let Some(size) = cache.get(key) {
-                *size
-            } else {
-                let size = read_scene(&mut lookup, id, key, remaining)?
-                    .ok_or(Corrupt)?
-                    .len();
-                if cache.len() >= 2 * MAX_SCENES {
-                    cache.clear();
-                }
-                cache.insert(*key, size);
-                size
-            };
-            remaining = remaining.checked_sub(size).ok_or(Corrupt)?;
-        }
+        manifest.visit(db, id, &mut cache, |_| Ok(true))?;
     }
     Ok(())
+}
+
+// One read transaction, one project, one line. A group that does not
+// contain this ID can be skipped even when scenes move between revisions.
+// Never cache names or text. They must come from the requested revision.
+pub(crate) struct LineReader<'a> {
+    store: &'a super::Store,
+    id: &'a str,
+    line: &'a str,
+    absent: HashMap<Key, usize>,
+}
+
+pub(crate) struct LineContext {
+    pub(crate) characters: Vec<Character>,
+    pub(crate) scene: Scene,
+    pub(crate) examined: usize,
+}
+
+impl<'a> LineReader<'a> {
+    pub(crate) fn new(store: &'a super::Store, id: &'a str, line: &'a str) -> Self {
+        Self {
+            store,
+            id,
+            line,
+            absent: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn read(&mut self, revision: i64) -> Result<LineContext> {
+        let (_, blob) = self.store.revision_bytes(self.id, Some(revision), true)?;
+        let mut selected = None;
+        let mut examined = 0;
+        let mut inspect = |scenes: Vec<Scene>| -> Result<bool> {
+            let mut absent = true;
+            for scene in scenes {
+                examined += scene.blocks.len() + scene.choices.len();
+                if scene.blocks.iter().any(|b| b.id == self.line)
+                    || scene.choices.iter().any(|c| c.id == self.line)
+                {
+                    if selected.replace(scene).is_some() {
+                        return Err(Corrupt);
+                    }
+                    absent = false;
+                }
+            }
+            Ok(absent)
+        };
+        let characters = if let Some(payload) = blob.strip_prefix(MAGIC) {
+            let manifest = Manifest::read(payload)?;
+            let (prefix, suffix) = manifest.metadata();
+            let metadata = super::decode(self.id, revision, &[prefix, suffix].concat())?;
+            if !metadata.scenes.is_empty() {
+                return Err(Corrupt);
+            }
+            manifest.visit(&self.store.0, self.id, &mut self.absent, |bytes| {
+                let group = [b"[".as_slice(), bytes, b"]"].concat();
+                let scenes: Vec<Scene> = serde_json::from_slice(&group).map_err(|_| Corrupt)?;
+                if !(1..=GROUP_LIMIT).contains(&scenes.len()) {
+                    return Err(Corrupt);
+                }
+                inspect(scenes)
+            })?;
+            metadata.characters
+        } else {
+            let project = super::decode(self.id, revision, &inflate(&blob, MAX_BYTES)?)?;
+            project.validate().map_err(|_| Corrupt)?;
+            inspect(project.scenes)?;
+            project.characters
+        };
+        Ok(LineContext {
+            characters,
+            scene: selected.ok_or(Corrupt)?,
+            examined,
+        })
+    }
 }

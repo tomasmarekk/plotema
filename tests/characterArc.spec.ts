@@ -279,3 +279,43 @@ test("open the selected speaker’s second arc at the current script scene and r
   await expect(page.locator(".scene-title")).toHaveText(scene.title)
   expect(await request(page, "get", { id: original.id })).toEqual(original)
 })
+
+test("a point removal preview distinguishes the two visits to a later scene across saved paths", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = await request(page, "save", { project: example() })
+  const [watch, answer, log] = story.scenes
+  for (const [choice, next, name] of [
+    [watch.choices[0], answer, "Trust the voice"],
+    [watch.choices[1], log, "Read the logbook"],
+  ] as const) {
+    await request<unknown>(page, "storyTestSave", {
+      id: story.id,
+      revision: story.revision,
+      name,
+      notes: "",
+      route: { start: "", initial: [], initialValues: {}, path: [choice.id, next.choices[0].id] },
+      turns: [{ arcId: "faith", pointId: "key", step: 2, useExpected: false }],
+    })
+  }
+  await button(page, "Refresh projects").click()
+  await open(page, story)
+  await desk(page).locator('.ca-column[aria-label*="A Familiar Voice"]').click()
+  await button(desk(page), "Edit turning point").click()
+  const form = dialog(page, "Edit turning point")
+  await button(form, "Delete turning point").click()
+  const remove = dialog(page, "Delete turning point")
+  await button(remove, "Story test impact · New failures · 1").click()
+  const report = dialog(page, "Story test impact")
+  await expect(report.locator(".ai-check")).toHaveCount(1)
+  await expect(report.locator(".ai-check")).toContainText("Trust the voice")
+  await expect(report.locator(".ai-levels strong")).toHaveText(["+4 → +2", "+4 → +2", "+1 → +2"])
+  await report.getByRole("tab", { name: "All · 2" }).click()
+  await expect(report.locator('[data-effect="ixPass"]')).toContainText("Read the logbook")
+  await button(report, "Back").click()
+  await button(remove, "Cancel").click()
+  await expect(form.getByLabel("Title", { exact: true })).toHaveValue("The bus fare")
+  expect((await request(page, "get", { id: story.id })).revision).toBe(story.revision)
+})

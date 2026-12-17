@@ -1608,6 +1608,172 @@ test.describe("paged cast", () => {
     return { arcId, pointId, panel }
   }
 
+  test("preview a new failure and a repair before writing an earlier unchecked point", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const { panel, arcId, pointId } = await seedArc(page)
+    const record = async (name: string, useExpected: boolean) =>
+      api(page, "storyTestSave", {
+        id: "salt",
+        revision: 3,
+        route: { start: "quay", initial: [], initialValues: {}, path: ["board"] },
+        name,
+        notes: "Private test note",
+        turns: [{ step: 1, arcId, pointId, useExpected }],
+      })
+    const a = await record("Observed at the landing", false)
+    const b = await record("Planned at the landing", true)
+    const tests = [a, b].map(({ testId, version }) => ({ testId, version }))
+    const run = async (revision: number) =>
+      (await api(page, "storyTestRun", { id: "salt", revision, tests })).results.map(
+        (v: { passed: boolean }) => v.passed,
+      )
+    expect(await run(3)).toEqual([true, false])
+    const requests: string[] = []
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/call") && request.postDataJSON()?.action === "storyTestArcVisits")
+        requests.push(request.postData()!)
+    })
+    await button(panel, "Add turning point").click()
+    const turn = page.getByRole("dialog", { name: "Add turning point" })
+    await turn.getByLabel("Title", { exact: true }).fill("Notice the warning")
+    const slider = turn.getByRole("slider")
+    await slider.press("ArrowRight")
+    await slider.press("ArrowRight")
+    await expect(slider).toHaveValue("1")
+    await button(turn, "Story test impact · New failures · 1").click()
+    const report = page.getByRole("dialog", { name: "Story test impact" })
+    const broken = report.locator('[data-effect="ixNew"]')
+    const fixed = report.locator('[data-effect="ixFixed"]')
+    await expect(broken).toContainText("Observed at the landing")
+    await expect(fixed).toContainText("Planned at the landing")
+    await expect(broken.locator(".ai-levels strong")).toHaveText(["-1 → +4", "-1 → +4", "+1 → +4"])
+    await expect(fixed.locator(".ai-levels strong")).toHaveText(["+1 → +4", "-1 → +4", "+1 → +4"])
+    await expect(broken).toContainText("Last change · Visit 1")
+    await expect(report).not.toContainText("Private test note")
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/impact.png", animations: "disabled" })
+    expect(requests).toHaveLength(1)
+    expect(JSON.parse(requests[0]).payload).toEqual({ id: "salt", revision: 3, arcId })
+    expect(await run(3)).toEqual([true, false])
+    await button(report, "Back").click()
+    await expect(turn.getByLabel("Title", { exact: true })).toHaveValue("Notice the warning")
+    await expect(slider).toHaveValue("1")
+    await button(turn, "Create").click()
+    await expect(panel.getByText("Revision 4", { exact: true })).toBeVisible()
+    expect(await run(4)).toEqual([false, true])
+    await button(panel, "Edit character arc").click()
+    await button(page.getByRole("dialog", { name: "Edit character arc" }), "Delete character arc").click()
+    const remove = page.getByRole("dialog", { name: "Delete character arc" })
+    await button(remove, "Story test impact · New failures · 1").click()
+    await expect(fixed).toHaveCount(0)
+    await expect(broken).toContainText("Planned at the landing")
+    await expect(broken.locator(".ai-levels strong").last()).toHaveText("Missing")
+    await page.keyboard.press("Escape")
+    await expect(remove).toBeVisible()
+    await button(remove, "Cancel").click()
+    expect(await run(4)).toEqual([false, true])
+  })
+
+  test("refresh saved checkpoints and clear a narrow impact search without dismissing the draft", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const { panel, arcId, pointId } = await seedArc(page)
+    const record = async (name: string) =>
+      api(page, "storyTestSave", {
+        id: "salt",
+        revision: 3,
+        route: { start: "quay", initial: [], initialValues: {}, path: ["board"] },
+        name,
+        notes: "",
+        turns: [{ step: 1, arcId, pointId, useExpected: false }],
+      })
+    await record("North crew")
+    await button(panel, "Edit turning point · Testimony").click()
+    const turn = page.getByRole("dialog", { name: "Edit turning point" })
+    await turn.getByRole("slider").first().press("Home")
+    await button(turn, "Story test impact · New failures · 1").click()
+    const report = page.getByRole("dialog", { name: "Story test impact" })
+    await expect(report.locator(".ai-check")).toHaveCount(1)
+    for (const name of ["East crew", "South crew", "West crew"]) await record(name)
+    await button(report, "Refresh tests").click()
+    await expect(report.locator(".ai-check")).toHaveCount(4)
+    await page.setViewportSize({ width: 320, height: 660 })
+    const search = report.getByRole("searchbox")
+    await search.fill("South")
+    await expect(report.locator(".ai-check")).toHaveCount(1)
+    await expect(report.locator(".ai-check")).toContainText("South crew")
+    const clear = button(report, "Clear")
+    await expect
+      .poll(() =>
+        clear.evaluate((button) => {
+          const r = button.getBoundingClientRect(),
+            field = button.parentElement!.getBoundingClientRect()
+          return r.left >= field.left && r.right <= field.right && r.width >= 14
+        }),
+      )
+      .toBe(true)
+    await clear.click()
+    await expect(search).toHaveValue("")
+    await expect(report.locator(".ai-check")).toHaveCount(4)
+    await button(report, "Back").click()
+    await expect(turn.getByRole("slider").first()).toHaveValue("-5")
+    await expect(button(turn, "Story test impact · New failures · 4")).toBeVisible()
+  })
+
+  test("keep the impact preview closed through a slow save and preserve an interrupted turn", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const { panel, arcId, pointId } = await seedArc(page)
+    await api(page, "storyTestSave", {
+      id: "salt",
+      revision: 3,
+      route: { start: "quay", initial: [], initialValues: {}, path: ["board"] },
+      name: "Watch",
+      notes: "",
+      turns: [{ step: 1, arcId, pointId, useExpected: false }],
+    })
+    await button(panel, "Edit turning point · Testimony").click()
+    const turn = page.getByRole("dialog", { name: "Edit turning point" })
+    await turn.getByLabel("Motivation").fill("Listen to the first officer")
+    await turn.getByRole("slider").first().press("Home")
+    const impact = button(turn, "Story test impact · New failures · 1")
+    await expect(impact).toBeEnabled()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let held = false
+    await page.route("**/api/call", async (route) => {
+      if (held || route.request().postDataJSON()?.action !== "saveScriptArc") return route.continue()
+      held = true
+      await pending
+      await route.abort("failed")
+    })
+    try {
+      await button(turn, "Save").click()
+      await expect.poll(() => held).toBe(true)
+      await expect(impact).toBeDisabled()
+    } finally {
+      release()
+    }
+    await expect(turn.getByRole("alert")).toBeVisible()
+    await expect(impact).toBeEnabled()
+    await expect(turn.getByLabel("Motivation")).toHaveValue("Listen to the first officer")
+    await impact.click()
+    await button(page.getByRole("dialog", { name: "Story test impact" }), "Back").click()
+    await button(turn, "Save").click()
+    await expect(panel.getByText("Revision 4", { exact: true })).toBeVisible()
+    const saved = await api(page, "scriptCharacterArcs", { id: "salt", revision: 4, characterId: "dan" })
+    expect(saved.arcs[0].points[0]).toMatchObject({ motivation: "Listen to the first officer", value: -5 })
+  })
+
   test("edit, unlink and remove a turn and its arc on a narrow screen", async ({ page, signIn }) => {
     await signIn(page, "admin")
     const { panel, pointId } = await seedArc(page)

@@ -369,6 +369,25 @@ fn write_arc(window: &WebviewWindow) {
         return true
     })()"#
     ));
+    click(window, ".ca-edit .ca-remove");
+    click(window, ".ai-trigger[data-warn=true]");
+    wait(
+        window,
+        "document.querySelector('.ai-check[data-effect=ixNew]')?.textContent.includes('Final watch') === true",
+    );
+    wait(
+        window,
+        "document.querySelector('.ai-levels > div:last-child strong')?.textContent === 'Missing'",
+    );
+    click(window, ".ai-report .button");
+    click(
+        window,
+        ".dialog-form:has(.ai-trigger) .modal__footer .button--tertiary",
+    );
+    wait(
+        window,
+        "document.querySelector('.ca-edit textarea')?.value === 'The watch has ended.'",
+    );
     click(window, ".dialog-form:has(.ca-edit) button[type=submit]");
     wait(
         window,
@@ -955,6 +974,18 @@ fn check_workspace(large: bool, stages: &[&str]) {
         )
     });
     for &stage in stages {
+        if stage == "arc" {
+            let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
+            db.call(
+                "storyTestSave",
+                json!({
+                    "id":"coast","revision":1,"name":"Final watch","notes":"",
+                    "route":{"start":"s95","path":[],"initial":[],"initialValues":{}},
+                    "turns":[{"arcId":"trust","pointId":"signal","step":0,"useExpected":false}]
+                }),
+            )
+            .unwrap();
+        }
         if stage == "scene-moved" {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let saved = db

@@ -1,37 +1,31 @@
-import { useState, useMemo, useEffect, type CSSProperties } from "react"
+import { useState, useMemo, type CSSProperties } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
 import {
   ArrowUpRight,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
   Download,
-  FileText,
   Info,
   Layers3,
   Link2,
-  ListChecks,
   MapPin,
   PencilLine,
   Plus,
   RefreshCw,
-  Route,
   Search,
   SkipBack,
   SkipForward,
-  TriangleAlert,
 } from "lucide-react"
 import { call, download } from "./api"
-import { failure, useT, type Translate } from "./i18n"
+import { useT, type Translate } from "./i18n"
 import { sceneLabel, type Beat, type Project, type Scene } from "./model"
 import type { ScriptPath } from "./scriptPathModel"
-import type { StoryTest } from "./storyTests"
+import { SourceMenu, SourceNotice, type StorylineSource } from "./StorylineSource"
 import type { storylineBoard, Track } from "./storylineBoard"
 import { throughVisit } from "./scriptPathModel"
-import { stopLabel } from "./ScriptPath"
 import { formatClock } from "./timing"
-import { Icon, Menu, Popup, StatusIcon } from "./ui"
+import { Icon, Popup, StatusIcon } from "./ui"
 import { Windowed } from "./Windowed"
 import {
   coverage as trackCoverage,
@@ -52,15 +46,13 @@ type Props = {
   board: ReturnType<typeof storylineBoard>
   active: Track
   current: string
-  session?: { path: ScriptPath; at: number }
+  source: StorylineSource
   choose: (id: string) => void
   assign: (scene: Scene) => void
   beat: (track: Track, value?: Beat, sceneId?: string) => void
   open: (id: string) => void
   write: (path: ScriptPath, at: number) => void
 }
-type Request = { project: Project; path?: { route: ScriptPath["route"]; scenes: string[] } }
-type Answer = { request: Request; data?: Pacing; error?: unknown }
 const tone = (track: Track) => ({ "--thread": track.story.color }) as CSSProperties
 const measure = (basis: Scale, value: number) =>
   basis === "durationMs" ? formatClock(value).replace(/\.000$/, "") : value.toLocaleString()
@@ -70,70 +62,17 @@ const label = (scale: Scale, t: Translate, path: boolean) =>
 
 export default function StoryPacing(props: Props) {
   const t = useT()
-  const { project, active, session } = props
+  const { project, active, source } = props
+  const { report, path, request } = source
   const [basis, setBasis] = useState<Scale>("visits")
-  const [path, pick] = useState<ScriptPath>()
-  const [suite, list] = useState<StoryTest[]>([])
-  const [retry, reload] = useState(0)
-  const [suiteError, failed] = useState<unknown>()
-  const [answer, receive] = useState<Answer>()
   const [at, move] = useState<number>()
   const [busy, wait] = useState(false)
   const [error, warn] = useState<unknown>()
   const [help, explain] = useState(false)
   const [jump, find] = useState(false)
-  // Pin the actual route the author picked even if a test is replaced.
-  // Refresh only the available choices. Validate the route against every draft.
-  useEffect(() => {
-    let live = true
-    failed(undefined)
-    list([])
-    if (project.revision)
-      call<StoryTest[]>("storyTestList", { id: project.id, revision: project.revision })
-        .then((rows) => {
-          if (live) list(rows)
-        })
-        .catch((e) => {
-          if (live) failed(e)
-        })
-    return () => {
-      live = false
-    }
-  }, [project.id, project.revision, retry])
-  const request = useMemo<Request>(
-    () => ({ project, path: path ? { route: path.route, scenes: path.scenes } : undefined }),
-    [project, path],
-  )
-  useEffect(() => {
-    let live = true
-    warn(undefined)
-    call<Pacing>("storyPacing", request)
-      .then((data) => {
-        if (live) receive({ request, data })
-      })
-      .catch((error) => {
-        if (live) receive({ request, error })
-      })
-    return () => {
-      live = false
-    }
-  }, [request, retry])
-  const report = answer?.request === request ? answer.data : undefined
-  const issue = error || (answer?.request === request ? answer.error : undefined)
-  const origins = [
-    { id: "script", label: t("scriptOrder"), icon: <FileText /> },
-    ...(session ? [{ id: "current", label: t("rpTitle") + " · " + session.path.name, icon: <Route /> }] : []),
-    ...suite.map((test) => ({ id: "test:" + test.testId, label: test.name, icon: <ListChecks /> })),
-  ]
-  function scope(id: string) {
-    const choice = id === "current" ? session?.path : suite.find((row) => "test:" + row.testId === id)
-    if (id !== "script" && !choice) return
-    pick(choice)
-    move(id === "current" ? session?.at : undefined)
-    find(false)
-  }
+  const issue = error || source.issue
   async function save() {
-    if (!report || busy || report.stop || !report.sequence.length) return
+    if (!request || !report || busy || report.stop || !report.sequence.length) return
     warn(undefined)
     wait(true)
     try {
@@ -146,15 +85,19 @@ export default function StoryPacing(props: Props) {
     }
   }
   const initial = report?.sequence.findIndex((i) => project.scenes[i].id === props.current) ?? -1
-  const index = Math.max(0, Math.min((report?.sequence.length ?? 0) - 1, at ?? initial))
+  const index = Math.max(0, Math.min((report?.sequence.length ?? 0) - 1, at ?? source.at ?? initial))
   return (
     <section className="pc" aria-label={t("pcTitle")}>
       <div className="pc-tools">
-        <Menu style="pc-source" items={origins} label={t("pcScope")} select={scope}>
-          {path ? <Route /> : <FileText />}
-          <strong className="ellipsis">{path?.name || t("scriptOrder")}</strong>
-          <ChevronDown />
-        </Menu>
+        <SourceMenu
+          source={source}
+          pacing
+          reset={() => {
+            move(undefined)
+            find(false)
+            warn(undefined)
+          }}
+        />
         <div className="pc-switch">
           {(["visits", "words", "durationMs"] as const).map((s) => (
             <Button size="sm" key={s} variant="ghost" aria-pressed={basis === s} onPress={() => setBasis(s)}>
@@ -167,7 +110,7 @@ export default function StoryPacing(props: Props) {
         <Icon label={t("cpColumns")} run={() => find(true)} disabled={!report?.sequence.length}>
           <Search />
         </Icon>
-        <Icon label={t("qaRefresh")} run={() => reload((i) => i + 1)}>
+        <Icon label={t("qaRefresh")} run={source.refresh}>
           <RefreshCw />
         </Icon>
         <Icon
@@ -181,28 +124,7 @@ export default function StoryPacing(props: Props) {
           <Info />
         </Icon>
       </div>
-      {!!(issue || suiteError) && (
-        <div className="pc-warn" role="alert">
-          <TriangleAlert size={15} />
-          {issue ? failure(t, issue) : t("storyTests") + " · " + failure(t, suiteError)}
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => {
-              warn(undefined)
-              reload((i) => i + 1)
-            }}
-          >
-            {t("retry")}
-          </Button>
-        </div>
-      )}
-      {report?.stop && (
-        <div className="pc-warn" role="alert">
-          <TriangleAlert size={15} />
-          {t("pcPartial")} · {report.sequence.length} / {path?.scenes.length} · {stopLabel(report.stop, t)}
-        </div>
-      )}
+      <SourceNotice source={source} style="pc-warn" error={error} clear={() => warn(undefined)} />
       {report ? (
         report.sequence.length ? (
           <PacingView {...props} report={report} basis={basis} path={path} at={index} move={move} />

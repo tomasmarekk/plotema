@@ -84,7 +84,10 @@ function crossing() {
   return project
 }
 const panel = (page: Page) => page.getByRole("region", { name: "Compare", exact: true })
-const row = (page: Page, title: string) => panel(page).locator(".scx-row").filter({ hasText: title })
+const row = (page: Page, title: string) =>
+  panel(page)
+    .locator(".scx-row")
+    .filter({ has: page.locator(".scx-scene").getByText(title, { exact: true }) })
 const box = (page: Page, name: string) => panel(page).getByRole("checkbox", { name, exact: true })
 async function enter(page: Page, project = crossing()) {
   const saved = await request(page, "save", { project })
@@ -263,4 +266,156 @@ test("single storyline at compact widths shows every action without horizontal s
   }
   await button(list, "Edit links").click()
   await expect(page.getByRole("dialog").locator(".select__trigger")).toHaveCount(1)
+})
+
+async function visits(page: Page, redirect = false, destination?: string) {
+  const p = crossing()
+  if (destination) p.scenes[6].title = destination
+  const exit = (id: string, label: string, target: string) => ({
+    id,
+    label,
+    target,
+    condition: "",
+    effect: "",
+  })
+  p.scenes[0].choices = [exit("ask", "Send for Ellis", "s1"), exit("leave", "Follow Jo", "s6")]
+  p.scenes[1].choices = [exit("back", "Turn back", "s0")]
+  p.scenes[6].choices = [exit("retry", "Try again", "s0")]
+  p.storylines![0].beats[0].anchor = { kind: "choice", id: "ask" }
+  p.storylines![1].beats[0].anchor = { kind: "choice", id: "leave" }
+  let saved = await request(page, "save", { project: p })
+  await request(page, "storyTestSave", {
+    id: saved.id,
+    revision: saved.revision,
+    name: "River crossing",
+    notes: "",
+    route: { start: "", initial: [], initialValues: {}, path: ["ask", "back", "leave", "retry"] },
+  })
+  if (redirect) {
+    saved.scenes[0].choices[1].target = "s2"
+    saved = await request(page, "save", { project: saved })
+  }
+  await button(page, "Refresh projects").click()
+  await button(page, saved.title).click()
+  await page.getByRole("tab", { name: "Storylines", exact: true }).click()
+  await button(page, "Compare").click()
+  await button(panel(page), "Comparison source").click()
+  await page.getByRole("menuitem", { name: "River crossing", exact: true }).click()
+  await expect(button(panel(page), redirect ? "All 3" : "All 5")).toBeVisible()
+  return { saved, head: () => request(page, "get", { id: saved.id }) }
+}
+
+test("choice beats follow the taken exit through loops, export and exact script navigation", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, head } = await visits(page)
+  const list = panel(page)
+  await expect(button(list, "Both 0")).toBeVisible()
+  await expect(button(list, "A only 3")).toBeVisible()
+  await expect(button(list, "B only 1")).toBeVisible()
+  await expect(button(list, "Neither 1")).toBeVisible()
+  await expect(list.locator(".scx-totals")).toContainText("Visits 5 · Scenes 3")
+  const loop = row(page, "Black ice")
+  await expect(loop).toHaveCount(3)
+  await expect(loop.nth(0)).toContainText("Cracks in the ice")
+  await expect(loop.nth(0)).not.toContainText("An old promise")
+  await expect(loop.nth(1)).toContainText("An old promise")
+  await expect(loop.nth(1)).not.toContainText("Cracks in the ice")
+  await expect(loop.last()).not.toContainText("An old promise")
+  await expect(loop.last()).not.toContainText("Cracks in the ice")
+  await expect(row(page, "Forgotten route")).toContainText("Omitted")
+  await button(page, "Pacing").click()
+  await expect(button(page, "Pacing source")).toContainText("River crossing")
+  await button(page, "Compare").click()
+  await expect(button(list, "Comparison source")).toContainText("River crossing")
+  await list.getByRole("textbox", { name: "Find a scene, beat, choice or character" }).fill("Follow Jo")
+  await expect(loop).toHaveCount(1)
+  await expect(loop).toContainText("Visit 2 / 3")
+  const download = page.waitForEvent("download")
+  await button(list, "Export matching visits as CSV").click()
+  const text = await readFile(await (await download).path(), "utf8")
+  expect(text.trim().split("\r\n")).toHaveLength(2)
+  expect(text).toContain('"River crossing","3","2","leave","Follow Jo","s6","Forgotten route","s0","1"')
+  expect(text).toContain("An old promise")
+  expect(text).not.toContain("Cracks in the ice")
+  await button(list, "Edit path in script · Step 3 · 01 · Black ice").click()
+  await expect(page.locator(".flow-bar .flow-index")).toHaveText("3 / 5")
+  await page.getByRole("tab", { name: "Storylines", exact: true }).click()
+  await button(page, "Compare").click()
+  await button(list, "Comparison source").click()
+  await page.getByRole("menuitem", { name: /Script path · River crossing/ }).click()
+  await expect(button(list, "All 5")).toBeVisible()
+  expect(await head()).toEqual(saved)
+})
+test("selecting a visit edits the scene once, including visits hidden by the filter", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, head } = await visits(page)
+  const list = panel(page)
+  await button(list, "B only 1").click()
+  await box(page, "Select all matches").press("Space")
+  await button(list, "Edit links").click()
+  const modal = page.getByRole("dialog", { name: "Edit links" })
+  await button(modal, "No change The frozen river").click()
+  await page.getByRole("option", { name: "Add direct link" }).click()
+  await expect(modal.locator(".scx-diff")).toContainText("3 / 3")
+  await button(modal, "Apply changes").click()
+  await expect.poll(async () => (await head()).revision).toBe(saved.revision + 1)
+  await expect(button(list, "Both 1")).toBeVisible()
+  await button(list, "All 5").click()
+  await box(page, "Select scene · Step 3 · 01 · Black ice").press("Space")
+  await expect(list.locator(".scx-actions")).toContainText("Selected scenes 1")
+  await expect(row(page, "Black ice").locator("input:checked")).toHaveCount(3)
+  await button(list, "Edit links").click()
+  await button(modal, "No change The frozen river").click()
+  await page.getByRole("option", { name: "Remove direct link" }).click()
+  await expect(modal.locator(".scx-diff")).toHaveCount(1)
+  await expect(modal.locator(".scx-diff")).toContainText("1 / 3")
+  await button(modal, "Apply changes").click()
+  await expect.poll(async () => (await head()).revision).toBe(saved.revision + 2)
+  expect((await head()).storylines).toEqual(saved.storylines)
+  await expect(button(list, "Both 0")).toBeVisible()
+  await expect(button(list, "B only 1")).toBeVisible()
+})
+test("a redirected route stops before the unverified exit and cannot be exported as complete", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, head } = await visits(page, true)
+  const list = panel(page)
+  await expect(list.getByRole("alert")).toContainText("3 / 5")
+  await expect(button(list, "Export matching visits as CSV")).toBeDisabled()
+  await expect(button(list, "B only 0")).toBeVisible()
+  await expect(row(page, "Black ice").last()).not.toContainText("Follow Jo")
+  await expect(row(page, "Black ice").last()).not.toContainText("An old promise")
+  await button(list, "Edit path in script · Step 3 · 01 · Black ice").click()
+  await expect(page.locator(".flow-bar .flow-index")).toHaveText("3 / 3")
+  expect(await head()).toEqual(saved)
+})
+
+test("open the precise decision independently of the scene on compact and wide layouts", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { saved, head } = await visits(page, false, "Forgotten route " + "X".repeat(80))
+  const list = panel(page)
+  const target = button(list, "Edit choice · Step 3 · Follow Jo")
+  await expect(target).toContainText("Forgotten route")
+  await expect(target.locator(".scx-title")).toHaveAttribute("title", "Follow Jo → " + saved.scenes[6].title)
+  for (const width of [1440, 800, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(target).toBeVisible()
+    expect(
+      await list.locator(".scx-list").evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1)
+  }
+  await target.press("Enter")
+  await expect(page.locator("#review-choice-leave .branch-heading button").first()).toBeFocused()
+  expect(await head()).toEqual(saved)
 })

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import { Button, Tooltip } from "@heroui/react"
+import { Button, Spinner, Tooltip } from "@heroui/react"
 import {
   ArrowLeftRight,
+  CornerDownRight,
   ArrowUpRight,
   ChevronDown,
   ChevronLeft,
@@ -12,17 +13,22 @@ import {
   ListOrdered,
   ArrowRight,
   PencilLine,
+  RefreshCw,
   Plus,
   X,
 } from "lucide-react"
 import { download } from "./api"
-import { failure, useT } from "./i18n"
+import { useT } from "./i18n"
 import { Lookup } from "./KnowledgeEditor"
 import { number, sceneLabel, type Beat, type Project, type Scene } from "./model"
+import { throughVisit, type ScriptPath } from "./scriptPathModel"
+import { SourceMenu, SourceNotice, type StorylineSource } from "./StorylineSource"
 import type { storylineBoard, Track } from "./storylineBoard"
 import {
   applyLinks,
   compareStorylines,
+  compareVisits,
+  uniqueScenes,
   comparisonCsv,
   planLinks,
   type ComparisonRow,
@@ -37,11 +43,13 @@ import "./storylineCompare.css"
 
 type Props = {
   project: Project
+  source: StorylineSource
+  write: (path: ScriptPath, at: number) => void
   board: ReturnType<typeof storylineBoard>
   active: Track
   choose: (id: string) => void
   change: (project: Project) => void
-  open: (id: string) => void
+  open: (id: string, blockId?: string, choiceId?: string) => void
   assign: (scene: Scene) => void
   edit: (track: Track, beat?: Beat, sceneId?: string) => void
 }
@@ -94,9 +102,10 @@ function EditLinks({
         ))}
       </div>
       <small>{t("scxKeepBeat")}</small>
+      {rows[0]?.visit && <small>{t("scxShared")}</small>}
       <div className="scx-summary" aria-live="polite">
         <span>
-          {t("takeSelected")} <b>{rows.length}</b>
+          {t(rows[0]?.visit ? "scenes" : "takeSelected")} <b>{rows.length}</b>
         </span>
         <span>
           {t("changes")} <b>{plan.length}</b>
@@ -108,17 +117,22 @@ function EditLinks({
       {plan.length > 0 && (
         <div className="scx-preview" key={actions.join("-")}>
           <Windowed items={plan} label={t("changes")} size={25}>
-            {({ scene, index, changes }) => (
+            {({ scene, index, changes, total }) => (
               <div key={scene.id} className="scx-diff">
                 <strong dir="auto">
                   {sceneLabel(scene, index)} · {scene.title}
                 </strong>
                 <div>
-                  {changes.map(({ id, track, add, hasBeat }) => (
+                  {changes.map(({ id, track, add, hasBeat, after }) => (
                     <span key={id}>
                       <Badge track={pair[track]!} index={track} />
                       <ArrowRight size={14} />
                       {add ? t("scxDirect") : hasBeat ? t("arcBeatLink") : t("worldUnlinked")}
+                      {total !== undefined && (
+                        <b>
+                          {after} / {total}
+                        </b>
+                      )}
                     </span>
                   ))}
                 </div>
@@ -240,9 +254,14 @@ export default function StorylineCompare({ active, board, choose, ...props }: Pr
     b: t("scxB"),
     neither: b ? t("scxNeither") : t("worldUnlinked"),
   }
+  const { path, report } = props.source
+  const visits = useMemo(
+    () => (path ? (report ? compareVisits(board.columns, pair, path, report.sequence) : []) : undefined),
+    [board, pair, path, report],
+  )
   const { rows, counts } = useMemo(
-    () => compareStorylines(board.columns, pair, query, omitted),
-    [board, pair, query, omitted],
+    () => compareStorylines(board.columns, pair, query, omitted, visits),
+    [board, pair, query, omitted, visits],
   )
   const matches = useMemo(
     () => (current === "all" ? rows : rows.filter((row) => row.scope === current)),
@@ -292,13 +311,19 @@ export default function StorylineCompare({ active, board, choose, ...props }: Pr
           ))}
         </div>
         <div className="scx-tools">
-          <WorldSearch label={t("scxFind")} value={query} update={search} />
-          <SelectionMark label={t("cbOmitted")} checked={omitted} set={include} caption />
+          <WorldSearch label={t(path ? "scxRouteFind" : "scxFind")} value={query} update={search} />
+          {!path && <SelectionMark label={t("cbOmitted")} checked={omitted} set={include} caption />}
           <Tooltip delay={250}>
-            <Button variant="ghost" size="sm" isIconOnly aria-label={t("scriptOrder")} className="tool">
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label={t(path ? "rpTitle" : "scriptOrder")}
+              className="tool"
+            >
               <Info />
             </Button>
-            <Tooltip.Content className="scx-hint">{t("scxHint")}</Tooltip.Content>
+            <Tooltip.Content className="scx-hint">{t(path ? "scxRouteHint" : "scxHint")}</Tooltip.Content>
           </Tooltip>
         </div>
       </div>
@@ -309,6 +334,8 @@ export default function StorylineCompare({ active, board, choose, ...props }: Pr
 
 function Results({
   project,
+  source,
+  write,
   pair,
   rows,
   change,
@@ -341,7 +368,15 @@ function Results({
   }, [page, rows])
   const first = page * pageSize
   const end = Math.min(rows.length, first + pageSize)
-  const all = selected.size > 0 && selected.size === rows.length
+  const { path, report } = source
+  const loading = !!path && !report && !source.issue
+  const scenes = useMemo(() => uniqueScenes(rows), [rows])
+  const all = selected.size > 0 && selected.size === scenes.length
+  const exportLabel = t(path ? "scxRouteCsv" : "scxExport")
+  const pathToEdit = useMemo(
+    () => (path && report?.stop ? throughVisit(path, report.sequence.length - 1) : path),
+    [path, report],
+  )
   function mark(index: number, on: boolean) {
     const next = new Set(selected)
     const from = shift.current && anchor !== undefined ? anchor : index
@@ -355,17 +390,18 @@ function Results({
     shift.current = false
   }
   function markAll(on: boolean) {
-    set(new Set(on ? rows.map(({ scene }) => scene.id) : []))
+    set(new Set(on ? scenes.map(({ scene }) => scene.id) : []))
     start(undefined)
   }
   async function exportRows() {
+    if (report?.stop || !rows.length) return
     wait(true)
     warn(undefined)
     try {
       await download(
         [project.title, t("arcTitle"), t("compare")].join(" - "),
         "csv",
-        comparisonCsv(rows, pair, t),
+        comparisonCsv(rows, pair, t, path),
       )
     } catch (e) {
       warn(e)
@@ -376,21 +412,34 @@ function Results({
   return (
     <>
       <div className="scx-actions">
-        {!!rows.length && (
+        {!!rows.length && !report?.stop && (
           <SelectionMark label={t("axAll")} checked={all} partial={!!selected.size && !all} set={markAll} />
         )}
+        <SourceMenu source={source} />
+        <Icon label={t("qaRefresh")} run={source.refresh}>
+          <RefreshCw />
+        </Icon>
         {selected.size ? (
           <>
             <span aria-live="polite">
-              {t("takeSelected")} <b>{selected.size}</b>
+              {t(path ? "cbSelection" : "takeSelected")} <b>{selected.size}</b>
             </span>
             <Icon label={t("lkReset")} run={() => markAll(false)}>
               <X />
             </Icon>
           </>
         ) : (
-          <span>
-            {t("scriptOrder")} · {rows.length}
+          <span className="scx-totals" aria-live="polite">
+            {path && report && (
+              <>
+                {t("cpVisited")} <b>{rows.length}</b> ·{" "}
+              </>
+            )}
+            {(!path || report) && (
+              <>
+                {t("scenes")} <b>{scenes.length}</b>
+              </>
+            )}
           </span>
         )}
         <Button
@@ -416,15 +465,20 @@ function Results({
             </Icon>
           </div>
         )}
-        <Icon label={t("scxExport")} disabled={!rows.length || busy} run={exportRows}>
+        <Icon label={exportLabel} disabled={!rows.length || busy || !!report?.stop} run={exportRows}>
           <Download />
         </Icon>
       </div>
-      {!!error && <p role="alert">{failure(t, error)}</p>}
-      <div className="scx-list" ref={pane}>
+      <SourceNotice source={source} style="scx-warn" error={error} clear={() => warn(undefined)} />
+      <div className="scx-list" data-path={!!path} ref={pane}>
         <div className="scx-grid scx-header">
           <span />
-          <span>{t("scene")}</span>
+          <span>{path ? t("qaStep") + " · " + t("scene") : t("scene")}</span>
+          {path && (
+            <span>
+              {t("objChoice")} <ArrowRight /> {t("target")}
+            </span>
+          )}
           {pair.map((track, i) => (
             <span key={track.story.id}>
               <Badge track={track} index={i} />
@@ -435,13 +489,14 @@ function Results({
           ))}
         </div>
         {rows.slice(first, end).map((row, j) => {
-          const { scene, index, location } = row
-          const label = sceneLabel(scene, index) + " · " + scene.title
+          const { scene, index, location, visit } = row
+          const step = visit ? t("qaStep") + " " + (visit.at + 1) + " · " : ""
+          const label = step + sceneLabel(scene, index) + " · " + scene.title
           const checked = selected.has(scene.id)
           return (
             <div
               className="scx-grid scx-row"
-              key={scene.id}
+              key={visit?.at ?? scene.id}
               data-selected={checked}
               onPointerDownCapture={(e) => {
                 shift.current = e.shiftKey
@@ -450,35 +505,77 @@ function Results({
                 shift.current = e.shiftKey
               }}
             >
-              <SelectionMark
-                label={t("cbMarked") + " · " + label}
-                checked={checked}
-                set={(on) => mark(first + j, on)}
-              />
+              {report?.stop ? (
+                <span />
+              ) : (
+                <SelectionMark
+                  label={t("cbMarked") + " · " + label}
+                  checked={checked}
+                  set={(on) => mark(first + j, on)}
+                />
+              )}
               <Button
                 size="sm"
                 variant="ghost"
                 className="scx-scene"
-                aria-label={t("open") + " · " + label}
-                onPress={() => open(scene.id)}
+                aria-label={t(visit ? "rpEdit" : "open") + " · " + label}
+                onPress={() => (visit && pathToEdit ? write(pathToEdit, visit.at) : open(scene.id))}
               >
-                <span className="scx-number">{sceneLabel(scene, index)}</span>
+                <span className="scx-number">{visit ? number(visit.at) : sceneLabel(scene, index)}</span>
                 <StatusIcon status={scene.status} />
                 <span
                   className="scx-title"
-                  title={[scene.title, scene.synopsis, row.cast.join(", ")].filter(Boolean).join("\n")}
+                  title={[scene.title, visit?.exit?.label, scene.synopsis, row.cast.join(", ")]
+                    .filter(Boolean)
+                    .join("\n")}
                 >
                   <strong dir="auto" className="ellipsis">
                     {scene.title}
                   </strong>
                   <small dir="auto" className="ellipsis">
-                    {[scene.omitted ? t("spOmitted") : "", scene.section, location]
+                    {[
+                      scene.omitted ? t("spOmitted") : "",
+                      ...(visit
+                        ? [
+                            t("scene") + " " + sceneLabel(scene, index),
+                            visit.visits.total > 1
+                              ? t("cpStep") + " " + visit.occurrence + " / " + visit.visits.total
+                              : "",
+                            visit.visits.total === 1 ? location : "",
+                          ]
+                        : [scene.section, location]),
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
                 </span>
                 <ArrowUpRight />
               </Button>
+              {visit &&
+                (visit.exit ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="scx-choice"
+                    aria-label={t("editChoice") + " · " + step + (visit.exit.label || t("objChoice"))}
+                    onPress={() => open(scene.id, undefined, visit.exit?.id)}
+                  >
+                    <span className="scx-title" title={[visit.exit.label, visit.destination].join(" → ")}>
+                      <strong className="ellipsis" dir="auto">
+                        {visit.exit.label || t("objChoice")}
+                      </strong>
+                      <small>
+                        <CornerDownRight />
+                        <span className="ellipsis" dir="auto">
+                          {visit.destination}
+                        </span>
+                      </small>
+                    </span>
+                    <ArrowUpRight />
+                  </Button>
+                ) : (
+                  <span className="scx-last">{t(report?.stop ? "qaStop" : "rpLast")}</span>
+                ))}
               {pair.map((track, i) => (
                 <Evidence key={track.story.id} track={track} index={i} row={row} edit={edit} />
               ))}
@@ -488,12 +585,16 @@ function Results({
             </div>
           )
         })}
-        {!rows.length && <p>{t("noResults")}</p>}
+        {loading ? (
+          <Spinner aria-label={t("loading")} />
+        ) : (
+          !rows.length && !source.issue && <p>{t("noResults")}</p>
+        )}
       </div>
       {preview && (
         <EditLinks
           pair={pair}
-          rows={rows.filter(({ scene }) => selected.has(scene.id))}
+          rows={scenes.filter(({ scene }) => selected.has(scene.id))}
           close={() => show(false)}
           apply={(plan) => {
             change(applyLinks(project, plan))

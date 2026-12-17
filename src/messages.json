@@ -5621,6 +5621,61 @@
       "ja": "登場シーンはまだありません。",
       "ko": "아직 등장한 장면이 없습니다."
     },
+    "scxSource": {
+      "en": "Comparison source",
+      "cs": "Zdroj porovnání",
+      "de": "Vergleichsquelle",
+      "es": "Fuente de comparación",
+      "fr": "Source de comparaison",
+      "pt-BR": "Fonte da comparação",
+      "zh-CN": "对比来源",
+      "ja": "比較元",
+      "ko": "비교 기준"
+    },
+    "scxRouteFind": {
+      "en": "Find a scene, beat, choice or character",
+      "cs": "Najít scénu, dějový bod, volbu nebo postavu",
+      "de": "Szene, Beat, Entscheidung oder Figur suchen",
+      "es": "Buscar una escena, beat, opción o personaje",
+      "fr": "Chercher une scène, un temps fort, un choix ou un personnage",
+      "pt-BR": "Buscar cena, beat, escolha ou personagem",
+      "zh-CN": "查找场景、节拍、选项或角色",
+      "ja": "シーン、ビート、選択肢、登場人物を検索",
+      "ko": "장면, 비트, 선택지 또는 인물 찾기"
+    },
+    "scxRouteHint": {
+      "en": "Each visit counts separately. A beat on a choice counts only when that choice was taken. Select a scene to open that visit in the script.",
+      "cs": "Každá návštěva se počítá zvlášť. Dějový bod u volby se započítá jen při jejím výběru. Kliknutím na scénu otevřete danou návštěvu ve scénáři.",
+      "de": "Jeder Besuch zählt einzeln. Beats an einer Entscheidung zählen nur bei der gewählten Option. Öffnen Sie eine Szene, um diesen Besuch im Skript zu sehen.",
+      "es": "Cada visita cuenta por separado. El beat de una opción solo cuenta si se eligió. Selecciona la escena para abrir esa visita en el guion.",
+      "fr": "Chaque visite compte séparément. Un temps fort lié à un choix compte uniquement si ce choix a été fait. Sélectionnez une scène pour ouvrir cette visite dans le scénario.",
+      "pt-BR": "Cada visita conta separadamente. O beat de uma opção só conta se ela foi escolhida. Selecione uma cena para abrir essa visita no roteiro.",
+      "zh-CN": "每次访问单独计数。只有实际做出选择时，才计入该选项的节拍。选择场景可在剧本中打开本次访问。",
+      "ja": "訪問ごとに集計します。選択肢に付いたビートは、その選択肢を選んだ場合のみ数えます。シーンを選ぶと、該当する訪問を脚本で開きます。",
+      "ko": "방문마다 따로 집계합니다. 선택지의 비트는 실제로 선택했을 때만 포함됩니다. 장면을 선택하면 대본에서 해당 방문이 열립니다."
+    },
+    "scxShared": {
+      "en": "Links change for the whole scene on every path. The counts below show how many visits on this path will remain linked.",
+      "cs": "Vazby se změní pro celou scénu ve všech průchodech. Čísla níže ukazují, kolik návštěv v tomto průchodu zůstane propojených.",
+      "de": "Verknüpfungen gelten für die gesamte Szene auf allen Pfaden. Die Zahlen zeigen, wie viele Besuche auf diesem Pfad verknüpft bleiben.",
+      "es": "Los enlaces cambian en toda la escena y en todas las rutas. Las cifras muestran cuántas visitas seguirán vinculadas en esta ruta.",
+      "fr": "Les liens changent pour toute la scène sur tous les parcours. Les chiffres indiquent combien de visites resteront liées sur ce parcours.",
+      "pt-BR": "Os vínculos mudam para a cena inteira em todos os caminhos. Os números mostram quantas visitas continuarão vinculadas neste caminho.",
+      "zh-CN": "关联变更会影响所有路径中的整个场景。下方数字表示此路径中仍保持关联的访问次数。",
+      "ja": "リンクの変更は全ルートでシーン全体に反映されます。下の数字は、このルートでリンクが残る訪問数です。",
+      "ko": "연결 변경은 모든 경로에서 장면 전체에 적용됩니다. 아래 숫자는 이 경로에서 연결이 유지될 방문 횟수입니다."
+    },
+    "scxRouteCsv": {
+      "en": "Export matching visits as CSV",
+      "cs": "Exportovat odpovídající návštěvy do CSV",
+      "de": "Gefundene Besuche als CSV exportieren",
+      "es": "Exportar visitas filtradas como CSV",
+      "fr": "Exporter les visites filtrées en CSV",
+      "pt-BR": "Exportar visitas filtradas como CSV",
+      "zh-CN": "将匹配的访问导出为 CSV",
+      "ja": "一致する訪問を CSV で書き出す",
+      "ko": "일치하는 방문을 CSV로 내보내기"
+    },
     "scxDirect": {
       "en": "Direct link",
       "cs": "Přímá vazba",

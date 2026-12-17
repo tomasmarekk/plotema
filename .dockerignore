@@ -565,6 +565,7 @@
 !src/Storyboard.tsx
 !src/StoryboardReport.tsx
 !src/StorylineCompare.tsx
+!src/StorylineSource.tsx
 !src/Storylines.tsx
 !src/SubtitleExport.tsx
 !src/Suggestion.tsx

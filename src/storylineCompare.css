@@ -13,6 +13,12 @@
 .scx[data-single="true"] {
   --scx-columns: 28px minmax(0, 1.45fr) minmax(0, 1fr) 30px;
 }
+.scx-list[data-path="true"] {
+  --scx-columns: 28px minmax(0, 1.33fr) minmax(0, 1.05fr) repeat(2, minmax(0, 1fr)) 30px;
+}
+.scx[data-single="true"] .scx-list[data-path="true"] {
+  --scx-columns: 28px minmax(0, 1.33fr) minmax(0, 1.05fr) minmax(0, 1fr) 30px;
+}
 .scx svg {
   flex: none;
 }
@@ -179,6 +185,42 @@
   color: var(--secondary-text);
   border-bottom: var(--arc-border);
 }
+.scx-actions .scx-source {
+  max-width: min(360px, 45%);
+  padding: 0 7px;
+  color: var(--foreground);
+  background: var(--surface-secondary);
+}
+.scx-source strong {
+  font-weight: 550;
+}
+.scx-totals {
+  margin-inline: 4px;
+  white-space: nowrap;
+}
+.scx-totals b {
+  font-weight: 550;
+  color: var(--foreground);
+}
+.scx-warn {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px var(--scx-pad);
+  background: color-mix(in srgb, var(--warning) 10%, var(--panel));
+  border-bottom: var(--arc-border);
+  overflow-wrap: anywhere;
+}
+.scx-list > .spinner {
+  display: flex;
+  margin: 22px auto;
+}
+.scx-diff b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .scx-actions > .checkbox {
   margin-right: 5px;
 }
@@ -232,6 +274,7 @@
   background: color-mix(in srgb, var(--accent-line) 9%, transparent);
 }
 .scx-row .scx-scene,
+.scx-row .scx-choice,
 .scx-evidence .scx-beat {
   max-width: 100%;
   min-width: 0;
@@ -246,11 +289,31 @@
   width: 100%;
   gap: 9px;
 }
+.scx-choice small {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+.scx-row .scx-choice small svg {
+  width: 12px;
+  height: 12px;
+}
+.scx-choice .scx-title strong {
+  font-size: 12px;
+  font-weight: 450;
+}
+.scx-last {
+  padding-left: 7px;
+  color: var(--muted);
+}
+.scx-choice > svg:last-child,
 .scx-scene > svg:last-child {
   opacity: 0;
   color: var(--muted);
 }
-.scx-row:is(:hover, :focus-within) .scx-scene > svg:last-child {
+.scx-choice:is(:hover, :focus-visible) > svg:last-child,
+.scx-scene:is(:hover, :focus-visible) > svg:last-child {
   opacity: 1;
 }
 .scx-number {
@@ -262,6 +325,7 @@
 }
 .scx-title {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   flex: 1;
   gap: 2px;
@@ -391,6 +455,13 @@
   .scx-header {
     display: none;
   }
+  .scx-choice,
+  .scx-last {
+    grid-column: 2;
+  }
+  .scx-last {
+    padding-block: 4px;
+  }
   .scx-evidence {
     grid-column: 2;
     padding-inline: 6px;
@@ -417,7 +488,7 @@
   .scx-tools {
     gap: 6px;
   }
-  .scx-tools .world-search {
+  .scx-tools:has(.checkbox) .world-search {
     flex-basis: 100%;
   }
   .scx-tools > .tool {

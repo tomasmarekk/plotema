@@ -83,6 +83,7 @@ import {
   type Column,
   type Track,
 } from "./storylineBoard"
+import { useStorylineSource } from "./StorylineSource"
 import "./storylines.css"
 
 const StorylineCompare = lazy(() => import("./StorylineCompare"))
@@ -685,6 +686,12 @@ export function Storylines({
   const [query, search] = useState("")
   const [only, limit] = useState(false)
   const [view, switchView] = useState<"board" | "order" | "continuity" | "pacing" | "compare">("board")
+  const source = useStorylineSource(
+    project,
+    content,
+    session,
+    active && (view === "pacing" || view === "compare") ? view : undefined,
+  )
   const [inspect, setInspect] = useState<string>()
   const order = view === "order"
   const continuity = view === "continuity"
@@ -914,6 +921,8 @@ export function Storylines({
       ) : view === "compare" ? (
         <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
           <StorylineCompare
+            source={source}
+            write={write}
             project={project}
             board={board}
             active={active}
@@ -931,7 +940,7 @@ export function Storylines({
             board={board}
             active={active}
             current={current}
-            session={session}
+            source={source}
             choose={choose}
             assign={(scene) => show({ kind: "assign", scene })}
             beat={editBeat}

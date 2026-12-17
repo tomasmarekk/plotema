@@ -1519,9 +1519,12 @@ To check the draft's current rules in the same run, append `--continuity` after 
 Install stable Rust, a current Node.js 24 LTS release with npm, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for the target system. Run the following in the repository root.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm ci
 npm run desktop
 ```
+
+The UI build compiles the offline reader for WebAssembly using Cargo and packages its sources with `tar`. Install the target once per Rust toolchain and keep `tar` on the path. Restart the development server after changing the standalone reader.
 
 Build on the target operating system. Packaging uses the local toolchain. Distribution signing and notarization require separate credentials.
 
@@ -1777,6 +1780,19 @@ Open **File → Delivery** to build a standalone story for a game, an interactiv
 
 By default the package includes dialogue, choices and published objectives. Private objectives, stage names, author notes and editorial links are excluded. When a build covers only part of the story, stages outside that selection are removed along with any stages that would lose a required prerequisite. **Include action and directions** adds the other script paragraphs. Removing them preserves pauses. **Include audio references** adds hashes, types and offsets for linked clips. Deliver the matching audio files separately. The host handles scheduling, sound and presentation.
 
+### Sending an offline playtest
+
+To ask a reader to try a branch, open **File → Delivery → Build**. Pick the entry scene, language and scope. Include **action and directions** if the reader needs visual context. Resolve blocking issues, then choose **Download HTML**. Keep the file alongside your build settings and the matching project revision.
+
+- Send the HTML file to the reader. It runs locally in a modern browser with JavaScript and WebAssembly enabled. No account, installation or network access is needed. Download the file before opening it if a mail or chat preview disables scripts.
+- Click a choice or use **1** through **9**. **Back** restores the previous decision and its effects. The journal shows updates from published objectives. Choose **Language** to read a translation. Any missing translation that the build allowed falls back to the source and carries a label.
+- **Save route** downloads a small JSON file. It contains the package fingerprint, selected language and ordered choice IDs. Closing the page discards unsaved progress. Use **Settings → Load route** in the same HTML file to resume.
+- To reproduce a reader's decisions, open **Delivery → Test build → Load route** in the editor and select the returned JSON file. Inspect the visited scenes, flags, variables and journal. Jump back to any visit to explore another outcome. This does not edit the script.
+
+The player checks the SHA-256 fingerprint of the compiled package and replays each choice from the entry scene. A different revision, project copy or build scope can produce a different fingerprint. If the editor has moved on, open the original HTML file to review a returned route. An invalid or mismatched route leaves the current test untouched.
+
+**Review the full contents before sharing.** Readers can inspect all branches included in the file, even choices they cannot take during play. The HTML contains source text, selected translations, rules and the same runtime data as **Download JSON**. Audio files stay outside the export. **Settings → Source code** downloads the [reader's program sources and notices](crates/reader/README.md).
+
 ### Automated builds
 
 Build the two command-line programs from the repository root. Add `target/release` to your PATH or use the full executable paths. On Windows the executables end in `.exe`. Use a project JSON or portable project export and the settings saved in **Build**.
@@ -1886,6 +1902,7 @@ On macOS, use Command (⌘) for Ctrl and Option (⌥) for Alt unless a separate 
 The [Rust core](crates/core) owns persistence, validation, story analysis, playback and interchange. The [Tauri desktop shell](src-tauri) and [Axum server](crates/server) call that core. The shared [React and TypeScript interface](src) uses the free HeroUI v3 components, Tailwind CSS and the project theme. Domain-specific surfaces include the graph, manuscript and storyline board.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 cargo fmt --all -- --check
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings

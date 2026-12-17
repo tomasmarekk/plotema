@@ -26,9 +26,10 @@ Access to a project includes its notes, world data and review discussions. Revie
 
 ## Run locally
 
-From the repository root, install Rust with Cargo, a C compiler for bundled SQLite and Node.js 24.2+ or 26 with npm. Build the UI, the Rust server and the local backup tool.
+From the repository root, install Rust with Cargo, a C compiler for bundled SQLite, tar and Node.js 24.2+ or 26 with npm. Build the UI, the Rust server and the local backup tool.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm ci
 npm run build
 cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-backup

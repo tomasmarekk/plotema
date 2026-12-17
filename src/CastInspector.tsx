@@ -1,51 +1,209 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Button, Input, Label, Popover, TextField } from "@heroui/react"
+import { ArrowUpRight, ChevronDown, Pin, PinOff, Route, Users } from "lucide-react"
 import { Portrait } from "./CastPortrait"
 import { AtScene } from "./RelationshipContext"
-import { useMemo, useState } from "react"
-import { Button, Input, Label, TextField } from "@heroui/react"
-import { ArrowUpRight, Plus } from "lucide-react"
+import { Lookup } from "./RelationshipEditor"
 import { AssetPicker } from "./Assets"
-import { indexCast, patchCharacter, patchProfile } from "./castModel"
+import { patchCharacter, patchProfile } from "./castModel"
+import { castAppearances, castHistory, type scenePeople, type CastPath } from "./castContext"
+import { InspectorArcs } from "./InspectorArcs"
 import { useT } from "./i18n"
-import { sceneLabel, type Character, type Project } from "./model"
-import { WritingArea } from "./ui"
+import { sceneLabel, type Character, type Project, type Scene } from "./model"
+import { Icon, WritingArea } from "./ui"
+import { Windowed } from "./Windowed"
 import "./cast.css"
+import "./cast-context.css"
 
 interface Props {
   project: Project
-  person: Character
-  sceneId: string
+  scene: Scene
+  people: ReturnType<typeof scenePeople>
+  ordered: Character[]
+  selected?: Character
+  path?: CastPath
+  pinnedCast: string
+  pinCast: (id: string) => void
   change: (next: Project, key?: string) => void
   go: (sceneId: string, blockId?: string) => void
-  open: () => void
-  showArc: (arc: string) => void
+  open: (person: Character) => void
+  showArc: (id: string, arc: string) => void
 }
 
-export function CastInspector({ project, person: c, sceneId, change, go, open, showArc }: Props) {
+export function CastInspector(props: Props) {
+  const { project, scene, people, ordered, selected: c, pinnedCast, pinCast, open, path } = props
   const t = useT()
-  const [limit, show] = useState(6)
-  const credits = useMemo(
-    () => indexCast(project.scenes, project.storylines).get(c.id),
-    [project.scenes, project.storylines, c.id],
-  )
-  const arcs = project.characterArcs?.filter((a) => a.characterId === c.id) ?? []
-  const profile = c.profile ?? {}
+  const [choosing, choose] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
   const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
-  const prefix = "cast/" + c.id + "/"
-  const edit = (key: "role" | "actor" | "voice" | "arc", value: string) =>
-    change(patchProfile(project, c.id, { [key]: value }), prefix + key)
-  const appearances = credits?.appearances ?? []
-  return (
-    <div className="inspector cast-context">
-      <div className="cast-context-title row">
-        <Portrait character={c} assets={assets} />
-        <div>
-          <strong>{c.name}</strong>
-          <Button size="sm" variant="ghost" onPress={open} aria-label={t("castProfile") + " · " + c.name}>
-            {t("castProfile")}
-            <ArrowUpRight />
-          </Button>
-        </div>
+  const pinned = !!c && c.id === pinnedCast
+  const title = t("ciChoose")
+  const items = () =>
+    ordered.map((person) => ({
+      id: person.id,
+      name: person.name,
+      color: person.color,
+      detail: [t(people.get(person.id) ?? "ciOutside"), person.profile?.role, person.profile?.aliases]
+        .filter(Boolean)
+        .join(" · "),
+    }))
+  function select(id: string) {
+    pinCast(id)
+    choose(false)
+  }
+  useLayoutEffect(() => {
+    const container = root.current?.closest(".property-scroll")
+    if (container) container.scrollTop = 0
+  }, [c?.id, scene.id, path?.at])
+  if (!c)
+    return (
+      <div ref={root} className="inspector cast-context ci-empty">
+        <Users size={22} />
+        <p>{t("ciNobody")}</p>
+        <Lookup label={title} items={items()} selected="" change={select} />
       </div>
+    )
+  return (
+    <div className="inspector cast-context" ref={root}>
+      <header className="ci-head">
+        <Popover isOpen={choosing} onOpenChange={choose}>
+          <Button variant="ghost" className="ci-person" aria-label={title + " · " + c.name}>
+            <Portrait character={c} assets={assets} />
+            <span>
+              <strong className="ellipsis" title={c.name}>
+                {c.name}
+              </strong>
+              <small>{t(people.get(c.id) ?? "ciOutside")}</small>
+            </span>
+            <ChevronDown />
+          </Button>
+          <Popover.Content placement="bottom end" className="ci-people">
+            <Popover.Dialog aria-label={title}>
+              {choosing && (
+                <>
+                  <Lookup label={title} items={items()} selected={c.id} change={select} />
+                  {ordered
+                    .filter((person) => people.has(person.id) && person.id !== c.id)
+                    .slice(0, 5)
+                    .map((person) => (
+                      <Button key={person.id} size="sm" variant="ghost" onPress={() => select(person.id)}>
+                        <Portrait character={person} assets={assets} />
+                        <span className="ellipsis">{person.name}</span>
+                        <small>{t(people.get(person.id)!)}</small>
+                      </Button>
+                    ))}
+                </>
+              )}
+            </Popover.Dialog>
+          </Popover.Content>
+        </Popover>
+        <Icon
+          label={t(pinned ? "ciFollow" : "ciPin") + " · " + c.name}
+          className={pinned ? "ci-pinned" : ""}
+          run={() => pinCast(pinned ? "" : c.id)}
+        >
+          {pinned ? <PinOff /> : <Pin />}
+        </Icon>
+        <Icon label={t("castProfile") + " · " + c.name} run={() => open(c)}>
+          <ArrowUpRight />
+        </Icon>
+      </header>
+      <Details key={c.id} {...props} person={c} />
+    </div>
+  )
+}
+
+function Details({
+  project,
+  person: c,
+  scene,
+  path,
+  change,
+  go,
+  showArc,
+  pinCast,
+}: Props & { person: Character }) {
+  const t = useT()
+  const sceneId = scene.id
+  const { visits, blocks } = useMemo(
+    () => castAppearances(project.scenes, c.id, path),
+    [project.scenes, c.id, path?.present, path?.through],
+  )
+  const outline = path ? undefined : project.scenes
+  const history = useMemo(
+    () => castHistory(outline ?? [], sceneId, path),
+    [outline, sceneId, path?.path, path?.at, path?.through],
+  )
+  const profile = c.profile ?? {}
+  const prefix = "cast/" + c.id + "/"
+  const edit = (key: "goals" | "conflict" | "role" | "actor" | "voice" | "arc", value: string) =>
+    change(patchProfile(project, c.id, { [key]: value }), prefix + key)
+  return (
+    <>
+      {path && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="ci-path"
+          onPress={() => path.open(path.at)}
+          aria-label={t("rpCheck")}
+        >
+          <Route />
+          <span className="ellipsis" title={path.path.name}>
+            {path.path.name}
+          </span>
+          <small>
+            {t("cpStep")} {path.at + 1}
+          </small>
+        </Button>
+      )}
+      {history ? (
+        <>
+          <InspectorArcs
+            change={change}
+            project={project}
+            person={c.id}
+            history={history}
+            path={path}
+            show={(id) => showArc(c.id, id)}
+            jump={(id, visit) => {
+              pinCast(c.id)
+              if (path) path.visit(visit)
+              else go(id)
+            }}
+          />
+          <AtScene project={project} person={c.id} history={history} onPath={!!path} change={change} />
+        </>
+      ) : (
+        path && (
+          <p role="status" className="ci-warning">
+            {t(path.error ? "qaUnavailable" : path.report ? "rpBeyond" : "loading")}
+          </p>
+        )
+      )}
+      <section>
+        <h3>{t("castGoals")}</h3>
+        <WritingArea
+          label={t("castGoals")}
+          placeholder={t("write")}
+          value={profile.goals ?? ""}
+          change={(v) => edit("goals", v)}
+        />
+        <h3>{t("castConflict")}</h3>
+        <WritingArea
+          label={t("castConflict")}
+          placeholder={t("write")}
+          value={profile.conflict ?? ""}
+          change={(v) => edit("conflict", v)}
+        />
+        <h3>{t("castVoiceDirection")}</h3>
+        <WritingArea
+          label={t("castVoiceDirection")}
+          placeholder={t("write")}
+          value={profile.voice ?? ""}
+          change={(v) => edit("voice", v)}
+        />
+      </section>
       <section className="cast-context-fields">
         <TextField fullWidth value={profile.role ?? ""} onChange={(v) => edit("role", v)}>
           <Label>{t("castRole")}</Label>
@@ -73,38 +231,7 @@ export function CastInspector({ project, person: c, sceneId, change, go, open, s
           value={profile.arc ?? ""}
           change={(v) => edit("arc", v)}
         />
-        <div className="cast-arc-links">
-          {(arcs.length ? arcs.slice(0, 4) : [undefined]).map((a) => {
-            const point = a?.points.find((p) => p.sceneId === sceneId)
-            return (
-              <Button
-                key={a?.id ?? ""}
-                variant="ghost"
-                size="sm"
-                onPress={() => showArc(a?.id ?? "")}
-                aria-label={[t("caTitle"), a?.title].filter(Boolean).join(" · ")}
-              >
-                <span className="ellipsis">{a?.title ?? t("caTitle")}</span>
-                {point && (
-                  <strong>
-                    {point.value > 0 ? "+" : ""}
-                    {point.value}
-                  </strong>
-                )}
-                <ArrowUpRight />
-              </Button>
-            )
-          })}
-        </div>
-        <h3>{t("castVoiceDirection")}</h3>
-        <WritingArea
-          label={t("castVoiceDirection")}
-          placeholder={t("write")}
-          value={profile.voice ?? ""}
-          change={(v) => edit("voice", v)}
-        />
       </section>
-      <AtScene project={project} person={c.id} sceneId={sceneId} change={change} />
       <section>
         <h3>{t("castMedia")}</h3>
         <AssetPicker
@@ -115,35 +242,41 @@ export function CastInspector({ project, person: c, sceneId, change, go, open, s
           apply={(next, assetIds, portrait) => change(patchProfile(next, c.id, { assetIds, portrait }))}
         />
       </section>
-      <section className="cast-context-scenes">
-        <h3>
-          {t("castAppearances")} · {appearances.length}
-        </h3>
-        {appearances.slice(0, limit).map(({ scene, index, lines }) => {
-          const first = lines.find((line) => line.spoken)
-          return (
-            <Button
-              key={scene.id}
-              size="sm"
-              variant="ghost"
-              aria-current={scene.id === sceneId || undefined}
-              onPress={() => go(scene.id, first?.block.id)}
-            >
-              <span className="ordinal">{sceneLabel(scene, index)}</span>
-              <span className="ellipsis" title={scene.title}>
-                {scene.title}
-              </span>
-              <ArrowUpRight />
-            </Button>
-          )
-        })}
-        {appearances.length > limit && (
-          <Button size="sm" variant="ghost" onPress={() => show(limit + 12)}>
-            <Plus />
-            {Math.min(12, appearances.length - limit)} {t("scenes")}
-          </Button>
-        )}
-      </section>
-    </div>
+
+      {!!visits.length && (
+        <section className="cast-context-scenes">
+          <h3>
+            {t("castAppearances")} · {visits.length}
+          </h3>
+          <Windowed items={visits} size={6} label={t("castAppearances")}>
+            {({ index, at }) => {
+              const scene = project.scenes[index]
+              const first = blocks.get(index)
+              return (
+                <Button
+                  key={at ?? scene.id}
+                  size="sm"
+                  variant="ghost"
+                  aria-current={(at === undefined ? scene.id === sceneId : at === path?.at) || undefined}
+                  onPress={() => {
+                    pinCast(c.id)
+                    if (at !== undefined && path) path.visit(at, first)
+                    else go(scene.id, first)
+                  }}
+                >
+                  <span className="ordinal">
+                    {at === undefined ? sceneLabel(scene, index) : t("cpStep") + " " + (at + 1)}
+                  </span>
+                  <span className="ellipsis" title={scene.title}>
+                    {scene.title}
+                  </span>
+                  <ArrowUpRight />
+                </Button>
+              )
+            }}
+          </Windowed>
+        </section>
+      )}
+    </>
   )
 }

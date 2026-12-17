@@ -1,11 +1,12 @@
 import { IssueReport, type CheckActions } from "./IssueReport"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button, Tabs } from "@heroui/react"
 import { ChevronDown, Copy, Check, ArrowUpRight } from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key } from "./i18n"
 import { Icon, Menu, StatusIcon, WritingArea } from "./ui"
 import { CastInspector } from "./CastInspector"
+import { orderedCast, scenePeople, type CastPath } from "./castContext"
 import { Inspector, type ScriptProps } from "./Script"
 import { AlternateButton } from "./AlternateLinks"
 import { flagMap } from "./workflow"
@@ -113,13 +114,19 @@ export function Bar({
 }
 
 export function Properties({
-  lineMode,
-  setMode,
+  details,
+  setDetails,
+  pinnedCast,
+  pinCast,
+  path,
   ...props
 }: ScriptProps & {
   brief?: ReactNode
-  lineMode: boolean
-  setMode: (v: boolean) => void
+  details: "scene" | "line" | "character"
+  setDetails: (v: "scene" | "line" | "character") => void
+  pinnedCast: string
+  pinCast: (id: string) => void
+  path?: CastPath
   showArc: (id: string, arc: string) => void
 }) {
   const t = useT()
@@ -137,40 +144,43 @@ export function Properties({
   const speaker = (id?: string) => characters.find((c) => c.id === id)?.label ?? t("none")
   const person =
     block?.kind === "dialogue" ? project.characters.find((c) => c.id === block.speaker) : undefined
-  const [profile, inspect] = useState(false)
-  const active = lineMode && profile ? person : undefined
+  const lineMode = details === "line"
+  const hasCast = project.characters.length > 0
+  const inspecting = hasCast && details === "character"
   const tabs: [Key, ReactNode][] = [
     ["scene", null],
     ["line", null],
   ]
-  if (person) tabs.push(["character", null])
-  useEffect(() => {
-    if (!person || !lineMode) inspect(false)
-  }, [person, lineMode])
-  const id = active?.id ?? (lineMode ? block?.id : scene.id)
+  if (hasCast) tabs.push(["character", null])
+  const people = useMemo(
+    () => (inspecting ? scenePeople(scene, block) : undefined),
+    [scene, block, inspecting],
+  )
+  const ordered = useMemo(
+    () => (people ? orderedCast(project.characters, people) : []),
+    [people, project.characters],
+  )
+  const active = ordered.find((p) => p.id === pinnedCast) ?? ordered.find((p) => people?.has(p.id))
+  const id = inspecting ? active?.id : lineMode ? block?.id : scene.id
   const status = meta.status ?? scene.status,
     voice = meta.voice ?? "pending"
   return (
-    <aside className={person ? "properties cast-context-tabs" : "properties"}>
+    <aside className={hasCast ? "properties cast-context-tabs" : "properties"}>
       <Bar
         label={t("details")}
         tabs={tabs}
-        value={active ? "character" : lineMode ? "line" : "scene"}
-        set={(v) => {
-          inspect(v === "character")
-          setMode(v !== "scene")
-        }}
+        value={inspecting ? "character" : lineMode ? "line" : "scene"}
+        set={(v) => setDetails(v === "character" || v === "line" ? v : "scene")}
       />
-      <div className="property-scroll" key={active?.id}>
-        {active ? (
+      <div className="property-scroll" key={inspecting ? "cast" : "details"}>
+        {people ? (
           <CastInspector
-            project={project}
-            person={active}
-            sceneId={scene.id}
+            {...{ project, scene, people, ordered, path, pinnedCast, pinCast }}
+            selected={active}
             go={props.go}
             change={props.change}
-            open={() => props.character(active)}
-            showArc={(arc) => props.showArc(active.id, arc)}
+            open={props.character}
+            showArc={props.showArc}
           />
         ) : !lineMode ? (
           <Inspector {...props} />

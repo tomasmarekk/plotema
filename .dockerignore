@@ -449,6 +449,7 @@
 !src/GroupDialogs.tsx
 !src/History.tsx
 !src/InsertScene.tsx
+!src/InspectorArcs.tsx
 !src/IssueReport.tsx
 !src/KnowledgeDesk.tsx
 !src/KnowledgeEditor.tsx
@@ -659,8 +660,10 @@
 !src/cardWall.css
 !src/cards.css
 !src/caretBox.ts
+!src/cast-context.css
 !src/cast-names.css
 !src/cast.css
+!src/castContext.ts
 !src/castCopy.css
 !src/castCopyModel.ts
 !src/castMerge.css
@@ -958,6 +961,8 @@
 !tests/breakdownIndex.test.mjs
 !tests/breakdownModel.test.mjs
 !tests/cast.test.mjs
+!tests/castContext.spec.ts
+!tests/castContext.test.mjs
 !tests/castCopy.spec.ts
 !tests/castCopyModel.test.mjs
 !tests/castMerge.spec.ts

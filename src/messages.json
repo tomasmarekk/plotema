@@ -45364,6 +45364,72 @@
       "ja": "脚本本文の外でアウトラインを切り替え",
       "ko": "대본 본문 밖에서 개요 전환"
     },
+    "ciPin": {
+      "en": "Pin character",
+      "cs": "Připnout postavu",
+      "de": "Figur anheften",
+      "es": "Fijar personaje",
+      "fr": "Épingler le personnage",
+      "pt-BR": "Fixar personagem",
+      "zh-CN": "固定角色",
+      "ja": "キャラクターを固定",
+      "ko": "캐릭터 고정"
+    },
+    "ciFollow": {
+      "en": "Follow speaker",
+      "cs": "Sledovat mluvčího",
+      "de": "Sprechender Figur folgen",
+      "es": "Seguir a quien habla",
+      "fr": "Suivre le personnage qui parle",
+      "pt-BR": "Seguir quem fala",
+      "zh-CN": "跟随说话者",
+      "ja": "話者を追跡",
+      "ko": "화자 따라가기"
+    },
+    "ciChoose": {
+      "en": "Choose a character to pin",
+      "cs": "Vyberte postavu k připnutí",
+      "de": "Figur zum Anheften wählen",
+      "es": "Elegir un personaje para fijar",
+      "fr": "Choisir un personnage à épingler",
+      "pt-BR": "Escolher personagem para fixar",
+      "zh-CN": "选择要固定的角色",
+      "ja": "固定するキャラクターを選択",
+      "ko": "고정할 캐릭터 선택"
+    },
+    "ciOutside": {
+      "en": "Outside this scene",
+      "cs": "Mimo tuto scénu",
+      "de": "Außerhalb dieser Szene",
+      "es": "Fuera de esta escena",
+      "fr": "Hors de cette scène",
+      "pt-BR": "Fora desta cena",
+      "zh-CN": "不在本场景中",
+      "ja": "このシーンには登場しません",
+      "ko": "이 장면에 등장하지 않음"
+    },
+    "ciNobody": {
+      "en": "This scene has no cast yet. Pin a character to keep their profile in view while you write.",
+      "cs": "Tato scéna zatím nemá obsazení. Připněte si postavu, abyste při psaní viděli její profil.",
+      "de": "Diese Szene hat noch keine Besetzung. Heften Sie eine Figur an, um ihr Profil beim Schreiben im Blick zu behalten.",
+      "es": "Esta escena aún no tiene reparto. Fija un personaje para ver su perfil mientras escribes.",
+      "fr": "Cette scène n’a pas encore de distribution. Épinglez un personnage pour garder sa fiche sous les yeux pendant l’écriture.",
+      "pt-BR": "Esta cena ainda não tem elenco. Fixe um personagem para ver o perfil enquanto escreve.",
+      "zh-CN": "此场景尚无角色。固定角色即可在写作时查看其资料。",
+      "ja": "このシーンに登場するキャラクターはまだいません。キャラクターを固定すると、執筆中にプロフィールを表示できます。",
+      "ko": "아직 이 장면에 등장하는 캐릭터가 없습니다. 캐릭터를 고정하면 집필하는 동안 프로필을 볼 수 있습니다."
+    },
+    "ciPathHelp": {
+      "en": "Only visits on this path count. Changes to this scene apply on every visit.",
+      "cs": "Započítávají se jen návštěvy na této cestě. Změny ve scéně platí při každé návštěvě.",
+      "de": "Nur Besuche auf diesem Pfad zählen. Änderungen an der Szene gelten bei jedem Besuch.",
+      "es": "Solo cuentan las visitas de esta ruta. Los cambios de la escena se aplican en cada visita.",
+      "fr": "Seules les visites de ce parcours comptent. Les modifications de la scène s’appliquent à chaque visite.",
+      "pt-BR": "Só contam as visitas neste caminho. As alterações na cena valem para todas as visitas.",
+      "zh-CN": "仅计算此路径上的访问。场景更改对每次访问都有效。",
+      "ja": "この経路の訪問のみを集計します。シーンの変更はすべての訪問に反映されます。",
+      "ko": "이 경로의 방문만 집계합니다. 장면 변경 사항은 방문할 때마다 적용됩니다."
+    },
     "ptDraft": {
       "en": "Discard the opening scene you wrote for this project?",
       "cs": "Zahodit rozepsanou úvodní scénu tohoto projektu?",

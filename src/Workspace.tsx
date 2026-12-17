@@ -412,7 +412,12 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     switchPage("storylines")
   }
   const [blockId, pick] = useState(opening.place?.blockId ?? "")
-  const [lineMode, setMode] = useState(false)
+  const [details, setDetails] = useState<"scene" | "line" | "character">("scene")
+  const [pinnedCast, pinCast] = useState("")
+  useEffect(() => {
+    if (pinnedCast && !project.characters.some((c) => c.id === pinnedCast)) pinCast("")
+    if (!project.characters.length && details === "character") setDetails("scene")
+  }, [pinnedCast, project.characters, details])
   const [page, setPage] = useState<Page>("script"),
     [dialog, setDialog] = useState<Dialog | undefined>(
       initialReview ? { kind: "inboxReview", origin: initialReview } : undefined,
@@ -509,7 +514,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     select(id)
     selectGroup("")
     pick(b)
-    setMode(!!b)
+    setDetails((value) => (value === "character" ? value : b ? "line" : "scene"))
     if (innerWidth <= 920) setFlyout(undefined)
   }, [])
   const outlineSelect = useCallback(
@@ -589,7 +594,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     focus(false)
     setFlyout(undefined)
     if (mode === "map") {
-      setMode(false)
+      setDetails("scene")
       if (page !== "map" && scope && !pathToScene(outlineTree(project), scene.id).some((g) => g.id === scope))
         setScope("")
     }
@@ -598,7 +603,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         scene.blocks.find((b) => b.id === selected && b.kind === "dialogue") ??
         scene.blocks.find((b) => b.kind === "dialogue")
       if (next) pick(next.id)
-      setMode(true)
+      setDetails("line")
     }
   }
   function update(patch: Partial<Scene>, field?: string) {
@@ -2435,8 +2440,11 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                     />
                   )
                 }
-                lineMode={lineMode}
-                setMode={setMode}
+                details={details}
+                setDetails={setDetails}
+                pinnedCast={pinnedCast}
+                pinCast={pinCast}
+                path={page === "script" ? pathEditor.active : undefined}
                 showArc={(id, arc) => {
                   setArcSeed(arc)
                   showCast(id)

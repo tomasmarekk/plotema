@@ -663,34 +663,6 @@
   height: 25px;
   padding: 0;
 }
-.cast-context-title {
-  padding: 14px 0;
-  gap: 11px;
-}
-.cast-context-title .cast-portrait {
-  width: 42px;
-  height: 42px;
-  font-size: 15px;
-}
-.cast-context-title > div {
-  min-width: 0;
-}
-.cast-context-title strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 610;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.cast-context-title button {
-  height: 23px;
-  min-width: 0;
-  font-size: 12px;
-  padding: 0;
-  color: var(--accent-line);
-  gap: 4px;
-}
-.cast-context-title button svg,
 .cast-context-scenes button svg {
   width: 13px;
   height: 13px;

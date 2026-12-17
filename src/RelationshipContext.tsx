@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { Button } from "@heroui/react"
 import { Pencil, Plus } from "lucide-react"
+import type { CastHistory } from "./castContext"
 import { connections } from "./castModel"
 import { useT } from "./i18n"
 import type { Project } from "./model"
@@ -12,17 +13,17 @@ import "./relationshipContext.css"
 
 interface ContextProps {
   project: Project
-  sceneId: string
+  history: CastHistory
+  onPath: boolean
   person: string
   change: (next: Project) => void
 }
-export function AtScene({ project, sceneId, person, change }: ContextProps) {
+export function AtScene({ project, history, onPath, person, change }: ContextProps) {
   const t = useT()
   const [edit, write] = useState<RelationshipEdit>()
   const links = useMemo(() => connections(project, person), [project.relationships, person])
   const names = useMemo(() => castNames(project.characters), [project.characters])
-  const order = useMemo(() => new Map(project.scenes.map((s, i) => [s.id, i])), [project.scenes])
-  const index = order.get(sceneId) ?? -1
+  const { sceneId, prior } = history
   if (names.size < 2) return null
   return (
     <section className="rel-scene">
@@ -35,17 +36,18 @@ export function AtScene({ project, sceneId, person, change }: ContextProps) {
           <Plus />
         </Icon>
       </div>
-      {!!links.length && <small>{t("relSceneHelp")}</small>}
+      {!!links.length && <small>{t(onPath ? "ciPathHelp" : "relSceneHelp")}</small>}
       <Windowed items={links} label={t("castRelationships")} size={4}>
         {(link) => {
-          const current = currentTurn(link, order, index)
-          const here = current?.sceneId === sceneId ? current : undefined
-          const state = current ?? link
+          const incoming = currentTurn(link, prior) ?? link
+          const here = link.turns?.find((turn) => turn.sceneId === sceneId)
+          const state = here ?? incoming
           const pair = pairName(link, names)
           return (
             <article key={link.id}>
               <small>{pair}</small>
               <div>
+                {here && <small>{incoming.label} → </small>}
                 <strong>{state.label}</strong>
                 {state.tone && <small>{t(toneKeys[state.tone])}</small>}
               </div>

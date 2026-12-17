@@ -266,6 +266,37 @@ fn write_scene(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn write_character(window: &WebviewWindow) {
+    click(window, ".library-item button.project-row");
+    click(window, ".pg-head .pg-cast");
+    wait(
+        window,
+        "Boolean(document.querySelector('.sk-details input'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const name = document.querySelector(".sk-details input")
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(name, "Elias Reed")
+        name.dispatchEvent(new Event("input", {bubbles:true}))
+        return true
+    })()"#
+    ));
+    click(window, ".sk-footer button:last-child");
+    wait(
+        window,
+        "document.querySelector('.sk-identity > small')?.textContent === 'Revision 2'",
+    );
+    click(window, ".sk-footer button:first-of-type");
+    wait(window, "!document.querySelector('.sk-catalog')");
+    click(window, ".pg-head .pg-cast");
+    wait(
+        window,
+        "document.querySelector('.sk-details input')?.value === 'Elias Reed'",
+    );
+    window.close().unwrap();
+}
+
 fn write_choice(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".pg-choices > .row:first-child button");
@@ -442,6 +473,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
         recover_scene(&window, stage);
         return;
     }
+    if stage == "character" {
+        write_character(&window);
+        return;
+    }
     if stage == "choice" {
         write_choice(&window);
         return;
@@ -588,6 +623,7 @@ fn child(stage: String) {
             | "paged"
             | "writing"
             | "choice"
+            | "character"
             | "scene-interrupt"
             | "scene-keep"
             | "scene-resume"
@@ -650,6 +686,7 @@ fn main() {
     check_workspace(true, &["paged"]);
     check_workspace(true, &["writing"]);
     check_workspace(true, &["choice"]);
+    check_workspace(true, &["character"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
     check_workspace(true, &["scene-interrupt", "scene-moved"]);
@@ -668,7 +705,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
             dir.path(),
             matches!(
                 stages,
-                ["paged"] | ["writing"] | ["choice"] | ["scene-interrupt", ..]
+                ["paged"] | ["writing"] | ["choice"] | ["character"] | ["scene-interrupt", ..]
             ),
         )
     });
@@ -771,12 +808,20 @@ fn check_workspace(large: bool, stages: &[&str]) {
             println!("Passed {stage}, verified paged revision {revision}");
             continue;
         }
-        if matches!(stage, "paged" | "writing" | "choice") {
+        if matches!(stage, "paged" | "writing" | "choice" | "character") {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let mut output = Vec::new();
             assert_eq!(db.export_paged("coast", Some(2), &mut output).unwrap(), 96);
             let mut expected = original.as_ref().unwrap()["scenes"].clone();
-            if stage == "choice" {
+            if stage == "character" {
+                let roster = db
+                    .call("scriptCharacters", json!({"id":"coast","revision":2}))
+                    .unwrap();
+                let people = roster["characters"].as_array().unwrap();
+                assert_eq!(people.len(), 1);
+                assert_eq!(people[0]["name"], "Elias Reed");
+                assert!(!people[0]["id"].as_str().unwrap().is_empty());
+            } else if stage == "choice" {
                 let head = db.paged_scene_at("coast", Some(2), 0, "s0").unwrap();
                 let key = head["scene"]["choices"][0]["id"].as_str().unwrap();
                 assert!(!key.is_empty());

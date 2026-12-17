@@ -589,6 +589,7 @@
 !src/Script.tsx
 !src/ScriptBrowser.tsx
 !src/ScriptRewrite.tsx
+!src/SceneUpdates.tsx
 !src/SceneWriter.tsx
 !src/scene-writer.css
 !src/sceneDraft.ts

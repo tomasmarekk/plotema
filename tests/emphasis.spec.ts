@@ -296,3 +296,41 @@ test("carry emphasis through a reading copy, page preview and selectable SVG tex
     "Fog at the window. Fog in the hall.",
   )
 })
+
+test("the manuscript follows line wraps, shrinking text and a width change without clipping the caret", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await prepare(page, true)
+  const input = line(page, 0)
+  const measure = () =>
+    input.evaluate((e: HTMLTextAreaElement) => ({
+      height: e.clientHeight,
+      clipped: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1,
+      native: CSS.supports("field-sizing", "content"),
+      inlineHeight: e.style.height,
+    }))
+  await page.evaluate(() => document.fonts.ready)
+  const first = await measure()
+  expect(first.height).toBeGreaterThan(10)
+  const original = await input.inputValue()
+  await input.press("Control+End")
+  const more = " A horn sounds across the water.".repeat(18)
+  await page.keyboard.insertText(more)
+  await expect(input).toHaveValue(original + more)
+  await expect.poll(async () => (await measure()).height).toBeGreaterThan(first.height * 4)
+  const wide = await measure()
+  expect(wide.clipped).toBe(false)
+  if (wide.native) expect(wide.inlineHeight).toBe("")
+  await page.setViewportSize({ width: 900, height: 760 })
+  await expect.poll(async () => (await measure()).height).toBeGreaterThan(wide.height)
+  await expect.poll(async () => (await measure()).clipped).toBe(false)
+  await expect(input).toBeFocused()
+  expect(await input.evaluate((e: HTMLTextAreaElement) => e.selectionEnd)).toBe(original.length + more.length)
+  await input.fill("Fog.")
+  await expect.poll(async () => (await measure()).height).toBeLessThanOrEqual(first.height + 1)
+  await input.fill("")
+  await expect.poll(async () => (await measure()).height).toBeGreaterThan(10)
+  await expect.poll(async () => (await measure()).clipped).toBe(false)
+})

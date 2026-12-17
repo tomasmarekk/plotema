@@ -200,6 +200,14 @@ export function Field({
   )
 }
 
+// Let the browser lay out text and the caret in one pass where supported.
+// Older WebViews still need explicit sizing, including after a font swap.
+const growsWithText = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")
+function fitText(input: HTMLTextAreaElement) {
+  input.style.height = "0px"
+  input.style.height = input.scrollHeight + "px"
+}
+
 export function WritingArea({
   value,
   placeholder,
@@ -223,23 +231,26 @@ export function WritingArea({
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
+    if (!growsWithText) fitText(ref.current!)
+  }, [value, style])
+  useLayoutEffect(() => {
+    if (growsWithText) return
     const input = ref.current!
-    const resize = () => {
-      input.style.height = "0px"
-      input.style.height = input.scrollHeight + "px"
-    }
-    resize()
     let width = input.clientWidth
     const observer = new ResizeObserver(() => {
       if (input.clientWidth !== width) {
         width = input.clientWidth
-        resize()
+        fitText(input)
       }
     })
     observer.observe(input)
-    document.fonts.ready.then(resize)
-    return () => observer.disconnect()
-  }, [value, style])
+    const onFonts = () => fitText(input)
+    document.fonts.addEventListener("loadingdone", onFonts)
+    return () => {
+      document.fonts.removeEventListener("loadingdone", onFonts)
+      observer.disconnect()
+    }
+  }, [])
   const input = (
     <TextArea
       key="input"

@@ -408,7 +408,9 @@ button.speaker {
 textarea.writing {
   resize: none;
   overflow: hidden;
-  field-sizing: fixed;
+  field-sizing: content;
+  min-width: 0;
+  min-height: 1lh;
 }
 textarea.writing:focus-visible,
 textarea.slug:focus-visible {

@@ -171,7 +171,7 @@ fn header(db: &Connection, table: &str, id: &str, blob: &[u8]) -> Result<Option<
         return Ok(None);
     }
     let h: Header = serde_json::from_slice(&data).map_err(|_| Corrupt)?;
-    let max = if blob.starts_with(paged::MAGIC) {
+    let max = if paged::is_paged(blob) {
         PAGED_SCENES
     } else {
         MAX_SCENES
@@ -220,7 +220,7 @@ enum Directory {
 
 impl Directory {
     fn open(db: &Connection, id: &str, revision: i64, blob: &[u8]) -> Result<Self> {
-        let Some(manifest) = Manifest::open(blob)? else {
+        let Some(manifest) = Manifest::open(db, id, blob)? else {
             let project = super::super::decode(id, revision, &super::inflate(blob, MAX_BYTES)?)?;
             project.validate().map_err(|_| Corrupt)?;
             return Ok(Self::Inline(Box::new(project)));
@@ -355,7 +355,7 @@ impl Store {
         valid_id(&req.id)?;
         let paragraphs = req.text && !req.query.trim().is_empty();
         let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
-        let max = match (blob.starts_with(paged::MAGIC), paragraphs) {
+        let max = match (paged::is_paged(&blob), paragraphs) {
             (true, true) => PAGED_LINES,
             (true, false) => PAGED_SCENES,
             (false, true) => MAX_LINES,

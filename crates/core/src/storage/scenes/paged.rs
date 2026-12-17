@@ -1,4 +1,4 @@
-//! Version two keeps exactly one scene per digest. A script may contain
+//! Paged storage keeps exactly one scene per digest. A script may contain
 //! millions of translated lines. Check the translations one scene at a time,
 //! retaining only the source script for cross-scene and story bible rules.
 use super::{INSERT, LOOKUP, Manifest, create_table, directory, encode_manifest, put_group};
@@ -18,12 +18,16 @@ use std::{
     io::{BufRead, Read, Write},
 };
 
-pub(crate) const MAGIC: &[u8; 8] = b"PLTSCN\0\x02";
+pub(super) const MAGIC: &[u8; 8] = b"PLTSCN\0\x02";
 pub(in crate::storage) const SCENE: usize = 4 * 1024 * 1024;
 pub(in crate::storage) const METADATA: usize = 4 * 1024 * 1024;
 pub(in crate::storage) const TOTAL: usize = 1024 * 1024 * 1024;
 pub(in crate::storage) const SOURCE: usize = 128 * 1024 * 1024;
 const FORMAT: &str = "plotema-script/1";
+
+pub(crate) fn is_paged(blob: &[u8]) -> bool {
+    blob.starts_with(MAGIC) || blob.starts_with(super::parts::MAGIC)
+}
 
 pub(crate) struct Checked {
     pub project: Project,
@@ -90,7 +94,9 @@ pub(crate) fn verify(
     blob: &[u8],
     mut emit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<Checked> {
-    let manifest = Manifest::open(blob)?.filter(|m| m.paged).ok_or(Corrupt)?;
+    let manifest = Manifest::open(db, id, blob)?
+        .filter(|m| m.paged)
+        .ok_or(Corrupt)?;
     let (prefix, suffix) = manifest.metadata();
     let metadata = [prefix, suffix].concat();
     let project = decode(id, revision, &metadata)?;
@@ -218,7 +224,7 @@ impl Store {
         }
         checked.project.validate_paged()?;
         body.extend_from_slice(&metadata);
-        let blob = encode_manifest(&body, true);
+        let blob = encode_manifest(&tx, &id, &body, true)?;
         directory::publish(&tx, &checked.project, &blob, &vec![1; scene_count])?;
         if tx.execute(
             "UPDATE revisions SET document=?2 WHERE id=?1 AND revision=1 AND length(document)=0",
@@ -253,9 +259,9 @@ impl Store {
                 .and_then(|_| output.write_all(b"\n"))
                 .map_err(|_| error())
         };
-        let paged = blob.starts_with(MAGIC);
+        let paged = is_paged(&blob);
         let (mut project, count) = if paged {
-            let manifest = Manifest::open(&blob)?.ok_or(Corrupt)?;
+            let manifest = Manifest::open(&tx, id, &blob)?.ok_or(Corrupt)?;
             let (prefix, suffix) = manifest.metadata();
             (
                 decode(id, revision, &[prefix, suffix].concat())?,
@@ -296,7 +302,7 @@ impl Store {
 
     pub(crate) fn inspect_head(&self, id: &str, revision: i64) -> Result<Project> {
         let (_, blob) = self.revision_bytes(id, None, false)?;
-        if blob.starts_with(MAGIC) {
+        if is_paged(&blob) {
             Ok(verify(&self.0, id, revision, &blob, |_| Ok(()))?.project)
         } else {
             self.snapshot(id, None, false)

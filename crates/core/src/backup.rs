@@ -203,6 +203,12 @@ fn schema(db: &Connection) -> Result<()> {
         crate::storage::scenes::directory::create_table(&known.0)
             .map_err(|_| BackupError::Storage)?;
     }
+    if present.exists(["script_manifest_parts"])? {
+        if !present.exists(["script_directory"])? {
+            return Err(BackupError::Invalid);
+        }
+        crate::storage::scenes::parts::create_table(&known.0).map_err(|_| BackupError::Storage)?;
+    }
     if (has_collections && !has_templates)
         || (has_cast_views && !has_collections)
         || (has_targets && !has_cast_views)

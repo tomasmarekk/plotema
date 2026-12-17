@@ -45,7 +45,7 @@ impl Batch {
         if header.count != positions.len() {
             return Err(Corrupt);
         }
-        let manifest = Manifest::open(blob)?.ok_or(Corrupt)?;
+        let manifest = Manifest::open(db, id, blob)?.ok_or(Corrupt)?;
         let directory = Directory::Shared {
             table: TABLE,
             header,
@@ -165,7 +165,7 @@ impl Batch {
         if self.manifest.paged && prefix + data.len() - end > paged::METADATA {
             return Err(crate::Error::Invalid("Paged script metadata exceeds 4 MiB"));
         }
-        let blob = encode_manifest(&body, self.manifest.paged);
+        let blob = encode_manifest(db, id, &body, self.manifest.paged)?;
         let mut put = upsert(db, TABLE)?;
         for (page, mut entries) in self.pages {
             for item in &mut entries {

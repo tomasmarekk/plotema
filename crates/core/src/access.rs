@@ -218,7 +218,7 @@ impl Store {
                     "updatedAt":row.get::<_,i64>(3)?,
                     "access":access,
                 });
-                if row.get::<_, Vec<u8>>(6)? == crate::storage::scenes::paged::MAGIC {
+                if crate::storage::scenes::paged::is_paged(&row.get::<_, Vec<u8>>(6)?) {
                     info["paged"] = json!(true);
                 }
                 result.push(info);

@@ -24,6 +24,8 @@ A UTF-8 file has one JSON object per line. Use LF or CRLF, with an optional fina
 
 Import creates revision 1 in one transaction. Project IDs must be new. A duplicate identity, broken reference, missing scene or failed media check cancels the entire import. Export preserves the active content and stable IDs. It refuses existing destinations. The compact project may occupy up to 1 GiB with 20,000 scenes, 400,000 blocks and choices combined, 4 MiB of project metadata and 4 MiB per scene. Scene records excluding paragraph and choice translations have a combined budget of 128 MiB. Keep each input scene line within 4 MiB, including whitespace. The first edit may scan all records to validate the base. A paged project requires a version of Plotema that understands this storage format. Keep a backup before migrating a workspace.
 
+Paged storage version 3 shares immutable pages of scene digests and the cast and production metadata between revisions. Every revision has its own checksummed root and can be opened independently. Version 2 projects remain readable. The next content change creates a version 3 revision without rewriting earlier revisions. Use a current build for every client that opens the SQLite file directly, including backup and restore tools. The JSONL transfer format remains `plotema-script/1`.
+
 ## Command contract
 
 The payload and result are JSON values. See [the Rust model](src/model.rs) for field types and [the integration tests](tests/workflows.rs) for runnable examples.

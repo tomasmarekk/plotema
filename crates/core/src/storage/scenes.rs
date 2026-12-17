@@ -1,6 +1,6 @@
 //! Immutable groups of complete scenes for large revision snapshots.
-//! The revision row holds the exact JSON on either side of the scene list
-//! and the ordered SHA-256 keys. Each revision can be read independently.
+//! Each revision binds the JSON on either side of the scene list to
+//! ordered SHA-256 keys. Each revision can be read independently.
 //! Existing compressed JSON rows remain readable and are never rewritten.
 use crate::{
     Error::Corrupt,
@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) mod directory;
 pub(crate) mod paged;
+pub(crate) mod parts;
 pub(super) mod reconcile;
 
 type Key = [u8; 32];
@@ -91,7 +92,10 @@ struct Manifest {
 }
 
 impl Manifest {
-    fn open(blob: &[u8]) -> Result<Option<Self>> {
+    fn open(db: &Connection, id: &str, blob: &[u8]) -> Result<Option<Self>> {
+        if let Some(payload) = blob.strip_prefix(parts::MAGIC) {
+            return parts::open(db, id, payload).map(Some);
+        }
         if let Some(payload) = blob.strip_prefix(paged::MAGIC) {
             return Self::parse(payload, true).map(Some);
         }
@@ -108,13 +112,21 @@ impl Manifest {
         {
             return Err(Corrupt);
         }
-        let bytes = inflate(compressed, MAX_BYTES)?;
+        Self::from_bytes(inflate(compressed, MAX_BYTES)?, paged)
+    }
+
+    fn header(bytes: &[u8], paged: bool) -> Result<(usize, usize)> {
         let header = bytes.first_chunk::<8>().ok_or(Corrupt)?;
         let prefix = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         let count = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
         if !(1..=if paged { PAGED_SCENES } else { MAX_SCENES }).contains(&count) {
             return Err(Corrupt);
         }
+        Ok((prefix, count))
+    }
+
+    fn from_bytes(bytes: Vec<u8>, paged: bool) -> Result<Self> {
+        let (prefix, count) = Self::header(&bytes, paged)?;
         let metadata = bytes.get(8 + count * 32..).ok_or(Corrupt)?;
         let (left, right) = metadata.split_at_checked(prefix).ok_or(Corrupt)?;
         if !left.ends_with(b"[")
@@ -188,7 +200,7 @@ impl Manifest {
 }
 
 pub(crate) fn unpack(db: &Connection, id: &str, blob: &[u8]) -> Result<Document> {
-    if blob.starts_with(paged::MAGIC) {
+    if paged::is_paged(blob) {
         return Err(crate::Error::Invalid(
             "Open this project in the paged script reader",
         ));
@@ -233,13 +245,16 @@ pub(super) fn grouped(blob: &[u8]) -> bool {
     blob.starts_with(MAGIC)
 }
 
-fn encode_manifest(body: &[u8], paged: bool) -> Vec<u8> {
+fn encode_manifest(db: &Connection, id: &str, body: &[u8], paged: bool) -> Result<Vec<u8>> {
+    if paged {
+        return parts::encode(db, id, body);
+    }
     let compressed = compress_to_vec_zlib(body, 3);
     let mut blob = Vec::with_capacity(40 + compressed.len());
-    blob.extend_from_slice(if paged { paged::MAGIC } else { MAGIC });
+    blob.extend_from_slice(MAGIC);
     blob.extend_from_slice(&Sha256::digest(&compressed));
     blob.extend_from_slice(&compressed);
-    blob
+    Ok(blob)
 }
 
 fn put_group(
@@ -318,7 +333,7 @@ pub(super) fn pack(
     body[4..8].copy_from_slice(&groups.to_le_bytes());
     body.extend_from_slice(&data[..prefix]);
     body.extend_from_slice(&data[end..]);
-    let blob = encode_manifest(&body, false);
+    let blob = encode_manifest(db, id, &body, false)?;
     directory::publish(db, project, &blob, &lengths)?;
     Ok(blob)
 }
@@ -352,7 +367,7 @@ pub(crate) fn visit_verified_revisions(
             id.clone_into(&mut project);
         }
         let blob = row.get_ref(2)?.as_blob().map_err(|_| Corrupt)?;
-        let manifest = Manifest::open(blob)?;
+        let manifest = Manifest::open(db, id, blob)?;
         let metadata = if let Some(m) = &manifest {
             let (prefix, suffix) = m.metadata();
             [prefix, suffix].concat()
@@ -417,7 +432,7 @@ impl<'a> LineReader<'a> {
             }
             Ok(absent)
         };
-        let characters = if let Some(manifest) = Manifest::open(&blob)? {
+        let characters = if let Some(manifest) = Manifest::open(&self.store.0, self.id, &blob)? {
             let (prefix, suffix) = manifest.metadata();
             let metadata = super::decode(self.id, revision, &[prefix, suffix].concat())?;
             if !metadata.scenes.is_empty() {

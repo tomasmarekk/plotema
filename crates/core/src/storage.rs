@@ -146,7 +146,7 @@ impl Store {
                 "title": row.get::<_, String>(2)?,
                 "updatedAt": row.get::<_, i64>(3)?,
             });
-            if row.get::<_, Vec<u8>>(4)? == scenes::paged::MAGIC {
+            if scenes::paged::is_paged(&row.get::<_, Vec<u8>>(4)?) {
                 info["paged"] = json!(true);
             }
             Ok(info)
@@ -242,7 +242,7 @@ impl Store {
         let head = self
             .load_head(&input.id, revision, Commit::Save)?
             .ok_or(Error::NotFound)?;
-        let paged = head.blob.starts_with(scenes::paged::MAGIC);
+        let paged = scenes::paged::is_paged(&head.blob);
         if paged && (revision != input.revision || input.scenes.len() != 1) {
             return Err(if revision != input.revision {
                 Error::Conflict

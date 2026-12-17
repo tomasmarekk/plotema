@@ -203,3 +203,223 @@ fn local_transfer_never_bypasses_managed_workspace_access() {
         2
     );
 }
+
+fn long_script(count: usize) -> Vec<Value> {
+    let mut rows = story();
+    rows[0]["sceneCount"] = json!(count);
+    for i in 2..count {
+        let mut scene = rows[2].clone();
+        scene["id"] = json!(format!("extra-{i}"));
+        scene["blocks"][0]["id"] = json!(format!("action-{i}"));
+        rows.push(scene);
+    }
+    rows
+}
+
+#[test]
+fn edits_share_unchanged_manifest_pages_across_boundaries_and_reverts() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    let mut rows = long_script(225);
+    store.import_paged(stream(&rows)).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let parts = || {
+        db.query_row("SELECT count(*) FROM script_manifest_parts", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(parts(), 4); // Three key pages and the cast.
+    for (i, pos) in [111, 112, 224, 111].into_iter().enumerate() {
+        let text = if i == 3 {
+            "A storm begins."
+        } else {
+            "A bell rings."
+        };
+        let ack = store
+            .call(
+                "saveParagraph",
+                json!({
+                    "id":"harbor","position":pos,"sceneId":format!("extra-{pos}"),
+                    "lineId":format!("action-{pos}"),"revision":i+1,"text":text
+                }),
+            )
+            .unwrap();
+        assert_eq!(ack["revision"], i + 2);
+        assert_eq!(parts(), (5 + i as i64).min(7));
+        rows[pos + 1]["blocks"][0]["text"] = json!(text);
+    }
+    assert_eq!(export(&store), rows);
+    drop(store);
+    let largest: i64 = db
+        .query_row("SELECT max(length(document)) FROM revisions", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(largest < 512, "root should not include all 225 digests");
+    let mut reopened = Store::open(&path).unwrap();
+    assert_eq!(export(&reopened), rows);
+    let history = reopened
+        .call(
+            "lineHistory",
+            json!({"id":"harbor","lineId":"action-111","revision":5}),
+        )
+        .unwrap();
+    let entries = history["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    for (i, revision) in [5, 2, 1].into_iter().enumerate() {
+        assert_eq!(entries[i]["revision"], revision);
+        assert_eq!(
+            entries[i]["line"]["text"],
+            if i == 1 {
+                "A bell rings."
+            } else {
+                "A storm begins."
+            }
+        );
+    }
+}
+
+#[test]
+fn a_damaged_historical_page_blocks_backup_and_reuse_but_not_the_current_read() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let mut change = json!({"id":"harbor","position":1,"sceneId":"inn","lineId":"two","revision":1,"text":"A bell rings."});
+    store.call("saveParagraph", change.clone()).unwrap();
+    // Only the original root still names the first page.
+    db.execute("UPDATE script_manifest_parts SET contents=zeroblob(length(contents)) WHERE digest=(SELECT substr(document,49,32) FROM revisions WHERE revision=1)",[]).unwrap();
+    assert_eq!(export(&store)[2]["blocks"][0]["text"], "A bell rings.");
+    let out = dir.path().join("invalid");
+    assert!(backup::create(&path, &out).is_err());
+    assert!(!out.exists());
+    change["revision"] = json!(2);
+    change["text"] = json!("A storm begins.");
+    assert!(matches!(
+        store.call("saveParagraph", change),
+        Err(Error::Corrupt)
+    ));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
+    assert_eq!(export(&store)[2]["blocks"][0]["text"], "A bell rings.");
+}
+
+#[test]
+fn missing_or_corrupt_manifest_parts_never_back_an_edit_or_export() {
+    for sql in [
+        "DELETE FROM script_manifest_parts WHERE length(contents)=64",
+        "UPDATE script_manifest_parts SET contents=zeroblob(length(contents)) WHERE length(contents)<>64",
+        "UPDATE revisions SET document=substr(document,1,length(document)-1)",
+    ] {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("db");
+        let mut store = Store::open(&path).unwrap();
+        store.import_paged(stream(&story())).unwrap();
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(db.execute(sql, []).unwrap(), 1);
+        assert!(matches!(
+            store.call("saveParagraph", edit()),
+            Err(Error::Corrupt)
+        ));
+        assert!(matches!(
+            store.export_paged("harbor", None, Vec::new()),
+            Err(Error::Corrupt)
+        ));
+        assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    }
+}
+
+#[test]
+fn a_version_two_workspace_upgrades_only_the_next_changed_revision() {
+    use miniz_oxide::deflate::compress_to_vec_zlib;
+    use sha2::{Digest, Sha256};
+
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    Store::open(&path)
+        .unwrap()
+        .import_paged(stream(&story()))
+        .unwrap();
+    let db = Connection::open(&path).unwrap();
+    let revision_one = || {
+        db.query_row("SELECT document FROM revisions WHERE revision=1", [], |r| {
+            r.get::<_, Vec<u8>>(0)
+        })
+        .unwrap()
+    };
+    // Rebuild the legacy single-page snapshot and its directory binding.
+    let root = revision_one();
+    let part = |digest: &[u8]| {
+        db.query_row(
+            "SELECT contents FROM script_manifest_parts WHERE digest=?1",
+            [digest],
+            |r| r.get::<_, Vec<u8>>(0),
+        )
+        .unwrap()
+    };
+    let body = [
+        &root[40..48],
+        &part(&root[48..80]),
+        &root[112..],
+        &part(&root[80..112]),
+    ]
+    .concat();
+    let compressed = compress_to_vec_zlib(&body, 3);
+    let old = [
+        b"PLTSCN\0\x02".as_slice(),
+        Sha256::digest(&compressed).as_slice(),
+        &compressed,
+    ]
+    .concat();
+    let header: Vec<u8> = db
+        .query_row(
+            "SELECT contents FROM script_directory WHERE page=-1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let binding = Sha256::new()
+        .chain_update(b"harbor\0")
+        .chain_update(&old)
+        .chain_update(header)
+        .finalize();
+    db.execute("UPDATE revisions SET document=?1", [&old])
+        .unwrap();
+    db.execute(
+        "UPDATE script_directory SET binding=?1 WHERE page=-1",
+        [binding.as_slice()],
+    )
+    .unwrap();
+    db.execute_batch("DROP TABLE script_manifest_parts")
+        .unwrap();
+
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(export(&store), story());
+    let mut same = edit();
+    same["text"] = json!("Wait here.");
+    assert_eq!(store.call("saveParagraph", same).unwrap()["revision"], 1);
+    assert!(
+        !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='script_manifest_parts'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    assert_eq!(store.call("saveParagraph", edit()).unwrap()["revision"], 2);
+    assert_eq!(revision_one(), old);
+    drop(store);
+    let out = dir.path().join("mixed");
+    let copy = dir.path().join("restored");
+    backup::create(&path, &out).unwrap();
+    backup::restore(&out, &copy, None, false).unwrap();
+    let mut store = Store::open(&copy).unwrap();
+    assert_eq!(export(&store)[1]["blocks"][0]["text"], "Keep watch.");
+    let history = store
+        .call(
+            "lineHistory",
+            json!({"id":"harbor","lineId":"one","revision":2}),
+        )
+        .unwrap();
+    assert_eq!(history["entries"][1]["line"]["text"], "Wait here.");
+}

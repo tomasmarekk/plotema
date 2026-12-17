@@ -1365,6 +1365,19 @@ Open **Play**, make a decision and choose **Save as test**. Give the run a name 
 
 The checks compare scene IDs, available and locked choices, flags, variable values and outcomes at every step. Rewriting dialogue, changing a translation or reordering the same choices will not fail a test on its own. Use version history to review those changes.
 
+### Finding continuity errors across saved paths
+
+A route can still lead to the right ending while a character acts on information they never received. **Run all** or **Run selected** checks both the saved results and the current draft's continuity rules. The two reports answer different questions. **Test cases** compares each path with its saved baseline. **Continuity** checks the expected level at each character turn, who knows a fact when they use or share it, and the expected state of a tracked object.
+
+1. Save the two paths above before editing the first decision. Run both and open **Continuity**. Choose **Seen both ways** to find rules that pass on one visit and fail on another.
+2. Open **Trust in the caller** at *Footsteps Below*. Mara arrives at −4 after reading the logbook and at +4 after answering the call. The turn expects +4. Follow **Last change** on the failing side to open *The Logbook* with Mara in the inspector.
+3. **Compare paths** opens the two visits at the point of disagreement, even if they occur at different positions or on different visits to the same scene. Clear the search to see other differences. For knowledge or object checks, **Open source line** takes you to the exact paragraph.
+4. Revise the scene, the route or the rule, then rerun the tests. Accepting a new baseline leaves the current draft's continuity rules intact.
+
+Pass and failure totals count every check on every visit. The detail view keeps the first example of each outcome. **Untested** counts rules that no visit reached, including unplaced rules. The report only covers paths in the last run. A custom starting scene uses the initial continuity values and skips earlier events.
+
+After a missing or redirected scene, the report covers only the matching part of each recorded path. Use **View test** to inspect the first interrupted case. When all paths can be followed, **Export filtered results (CSV)** saves one row per matching rule with counts, stable IDs and examples. Review the names and labels before sharing it.
+
 ### Checking character arcs along a path
 
 In *The Last Signal*, Mara leaves **Footsteps Below** at +2 whether she took the call or read the logbook. A check of the exit alone would miss two different starting attitudes.
@@ -1441,6 +1454,8 @@ target/release/plotema-test story.plotema --suite story.tests.json
 ```
 
 On Windows use `target\release\plotema-test.exe`. The command prints a JSON report to standard output. Exit code 0 means every test passed, 1 means at least one test differed and 2 means invalid input, a limit or a file error. The [core contract](crates/core/README.md#story-tests) describes the limits and result fields.
+
+To check the draft's current rules in the same run, append `--continuity` after the suite filename. The JSON gains a `continuity` report. This mode also exits 1 if any rule fails or a path or report is incomplete. Untested rules alone do not change the exit code. Check `continuity.untested` separately if every rule needs a recorded example.
 
 ## Desktop development
 

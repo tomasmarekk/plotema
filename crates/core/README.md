@@ -85,7 +85,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `storyTestSave` | `id`, `revision`, `name`, `notes`, `route`, optional `turn` or `turns` | New test captured from the saved script |
 | `storyTestUpdate` | `id`, `revision`, `testId`, `version`, `name`, `notes`, boolean `recapture` | Updated test, optionally with a new expectation for the same route |
 | `storyTestDelete` | `id`, `revision`, `testId`, `version` | Null |
-| `storyTestRun` | `id`, `revision`, `tests` | Ordered results and observed coverage |
+| `storyTestRun` | `id`, `revision`, `tests`, optional `continuity` | Ordered results, observed coverage and optional continuity checks |
 | `storyTestExport` | `id`, `revision`, `tests` | Portable suite as JSON text |
 | `storyTestImportPreview` | `id`, `revision`, `text` | Replay a portable suite, check for duplicates and show available capacity |
 | `storyTestImport` | `id`, `revision`, `text`, `stamp`, `picks`, `allowCopy` | Add selected expectations together and replay the imported tests |
@@ -1163,6 +1163,14 @@ For import, pass the original UTF-8 JSON string in `text` (up to 16 MiB). The pr
 The run and export commands take a nonempty `tests` array of distinct `{testId, version}` pairs. Results follow that order. Each run result has `testId`, `passed`, `steps` taken in this run, `sceneId`, `status` and an optional `first` difference. The difference contains the zero-based path position `at` (0 is the starting state), a `code`, an affected `key` when applicable, and string values `expected` and `actual`. A changed effect can precede a later locked choice. Replay retains the first difference and continues while decisions remain valid. Missing starts or invalid overrides produce `invalid` status. Other statuses are `playing`, `blocked` and `ending`.
 
 The report's `coverage` contains distinct IDs in project order. The `scenes` array includes initial and final visits. The `taken` array records successful decisions. The `allowed` and `denied` arrays record the outcomes of each whole choice guard at visited states, including choices the player never took. An ID may appear in both. The CLI adds test names, project ID, revision, totals and `coverageTotals`. Its `plotema-tests-1` input is a regression suite for the same project ID. Preserve the exported JSON as a unit.
+
+Set `continuity: true` on `storyTestRun`, call `audit_story_tests(project, suite)` in Rust or pass `--continuity` after the suite filename in `plotema-test`. The additional `continuity` field is independent of the saved baselines. The original `results`, `coverage` and CLI totals retain their existing meanings.
+
+- Each case starts with the project's initial character levels, knowledge and world states. Checks use the state immediately before the event. A failed handoff of information leaves the recipient's knowledge unchanged. An explicit object state change still takes effect after a failed check. Only points with an expected level, knowledge assertions, disclosures and world events with an expected state register checks.
+- `through[i]` is the zero-based last matching visit for `results[i]`, or −1 if the starting scene could not be verified. The first missing, blocked or redirected transition ends this reading. A changed flag alone allows further checks while the same scenes remain playable. `complete` means every recorded visit was verified. It does not imply every rule was reached.
+- Each entry of `checks` has a `kind` (`arc`, `fact` or `track`), parent `id`, `eventId`, `expected` and counts `passed` and `failed`. The expected and actual values are signed levels, knowledge booleans or state IDs. The top-level counts in `continuity` sum all visits. `untested` counts checks with zero visits, including detached events.
+- Optional `success` and `failure` are the earliest examples in request order, then visit order. Each gives the zero-based result index `test`, visit `step` and `actual` value. An optional `origin` gives the preceding event `id` within the same parent and its visit `step`. The UI and CSV number visits from one.
+- The budget is 2,000,000 event applications across all cases, including state changes without assertions, and 16 MiB for the report. On exhaustion the only continuity fields are `limited: true` and `complete: false`. In continuity mode the CLI also exits 1 for a failed check or an incomplete reading. Unreached rules alone allow success.
 
 | Limit | Maximum |
 | --- | ---: |

@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Button } from "@heroui/react"
 import {
   ArrowDownRight,
@@ -34,6 +35,7 @@ import {
   playableSteps,
   reasons,
   turnName,
+  turnResults,
   type RunResult,
   type StoryTest,
   type TestIndex,
@@ -80,20 +82,7 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
     }),
   ]
   const hint = d ? Math.min(d.at, Math.max(0, count)) : 0
-  const turn = test.turn
-  const source = result?.passed || d?.turn ? result?.turn?.sourceStep : undefined
-  const turnLink = (at: number, label: string) => {
-    const scene = index.scenes.get(test.scenes[at])?.scene
-    if (!scene || !turn || !index.cast.has(turn.characterId)) return null
-    return (
-      <Button variant="ghost" size="sm" isDisabled={busy} onPress={() => write(at, turn.characterId)}>
-        <FilePenLine />
-        <span className="ellipsis">
-          {label} · {t("qaStep")} {at} · {scene.title}
-        </span>
-      </Button>
-    )
-  }
+  const turn = test.turn ?? test.turns?.[0]
   return (
     <>
       <header className="qt-line qt-heading">
@@ -194,35 +183,7 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
           </section>
         )}
         {turn && (
-          <section className="qt-turn" aria-label={t("qtCheck")}>
-            <div className="qt-line">
-              <ChartSpline />
-              <h3>{turnName(turn, index)}</h3>
-            </div>
-            <div className="qt-levels">
-              <span />
-              <small>{t("caArrival")}</small>
-              <small>{t("caAfter")}</small>
-              <small>{t("qaExpected")}</small>
-              <b>{level(turn.arrival)}</b>
-              <b>{level(turn.after)}</b>
-              {result?.turn && (
-                <>
-                  <small>{t("qaActual")}</small>
-                  <b className={turn.arrival !== result.turn.arrival ? "qt-bad" : ""}>
-                    {level(result.turn.arrival)}
-                  </b>
-                  <b className={turn.after !== result.turn.after ? "qt-bad" : ""}>
-                    {level(result.turn.after)}
-                  </b>
-                </>
-              )}
-            </div>
-            <div className="qt-line">
-              {turnLink(turn.step, t("relTurn"))}
-              {source !== undefined && turnLink(source, t("caVia"))}
-            </div>
-          </section>
+          <TurnResults key={test.version + ":" + !!result} {...{ test, result, index, busy, write }} />
         )}
         <div
           className="qt-outcome"
@@ -258,14 +219,14 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
                 </div>
                 <div className="qt-line qt-why">
                   <strong>{t(reasons[d.code])}</strong>
-                  {diff.subject && !d.turn && <bdi title={d.key}>{diff.subject}</bdi>}
+                  {diff.subject && (!d.turn || test.turns) && <bdi title={d.key}>{diff.subject}</bdi>}
                   {target && (
                     <Icon label={t("editChoice")} run={() => edit(target.scene.id, target.choice)}>
                       <Pencil />
                     </Icon>
                   )}
                 </div>
-                {!d.turn && (
+                {(!d.turn || test.turns) && (
                   <div className="qt-values">
                     <div>
                       <small>{t("qaExpected")}</small>
@@ -393,5 +354,146 @@ export function TestPath({ index, test, result, busy, check, replay, go, edit, a
         </section>
       </div>
     </>
+  )
+}
+
+function TurnResults({
+  test,
+  result,
+  index,
+  busy,
+  write,
+}: Pick<Props, "test" | "result" | "index" | "busy" | "write">) {
+  const t = useT()
+  const all = turnResults(test, result)
+  const changed = all.filter((row) => row.status !== "qaPassed" && row.status !== "qaIdle")
+  const [differences, filter] = useState(false)
+  const [selection, select] = useState((changed[0] ?? all[0]).turn)
+  const rows = differences && changed.length ? changed : all
+  const position = Math.max(
+    0,
+    rows.findIndex((row) => row.turn === selection),
+  )
+  const { turn, reading, status } = rows[position]
+  // Source steps after a divergence might refer to different scenes on the
+  // new path. Only link to the portion known to match the recorded route.
+  const source =
+    reading?.sourceStep !== undefined && (!result?.first || reading.sourceStep < result.first.at)
+      ? reading.sourceStep
+      : undefined
+  const turnLink = (at: number, label: string) => {
+    const scene = index.scenes.get(test.scenes[at])?.scene
+    if (!scene || !turn || !index.cast.has(turn.characterId)) return null
+    return (
+      <Button variant="ghost" size="sm" isDisabled={busy} onPress={() => write(at, turn.characterId)}>
+        <FilePenLine />
+        <span className="ellipsis">
+          {label} · {t("qaStep")} {at} · {scene.title}
+        </span>
+      </Button>
+    )
+  }
+
+  return (
+    <section className="qt-turn" aria-label={t("relTurns")}>
+      {all.length > 1 && (
+        <div className="qt-turn-list">
+          <div className="qt-line">
+            <h3>
+              {t("relTurns")} · {all.length}
+            </h3>
+            {result && (
+              <small>
+                {t("qaPassed")} · {all.length - changed.length}
+              </small>
+            )}
+            {changed.length > 0 && (
+              <Button
+                size="sm"
+                variant={differences ? "secondary" : "ghost"}
+                aria-pressed={differences}
+                onPress={() => {
+                  filter(!differences)
+                  if (!differences) select(changed[0].turn)
+                }}
+              >
+                {t("cxDifferences")} · {changed.length}
+              </Button>
+            )}
+          </div>
+          <Windowed
+            items={rows}
+            label={t("relTurns")}
+            size={4}
+            cursor={{ index: position, select: (row) => select(row.turn) }}
+          >
+            {(row) => {
+              const active = row.turn === turn
+              const title = turnName(row.turn, index)
+              const scene = test.scenes[row.turn.step]
+              const name = index.scenes.get(scene)?.scene.title || scene
+              const idle = row.status === "qaIdle",
+                pass = row.status === "qaPassed"
+              const Mark = idle ? CircleDashed : pass ? CheckCircle2 : TriangleAlert
+              return (
+                <Button
+                  key={row.turn.step + ":" + row.turn.arcId}
+                  className="qt-turn-row"
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={active}
+                  onPress={() => select(row.turn)}
+                >
+                  <Mark className={idle ? "qt-idle" : pass ? "qt-good" : "qt-bad"} />
+                  <span title={title + " · " + name}>
+                    <strong className="ellipsis">{title}</strong>
+                    <small className="ellipsis">
+                      {t("qaStep")} {row.turn.step} · {name}
+                    </small>
+                  </span>
+                  <span className="qt-turn-scores">
+                    <small>
+                      {t("qaExpected")}　{level(row.turn.arrival)} → {level(row.turn.after)}
+                    </small>
+                    {row.reading && !pass && (
+                      <small className="qt-bad">
+                        {t("qaActual")}　{level(row.reading.arrival)} → {level(row.reading.after)}
+                      </small>
+                    )}
+                  </span>
+                  <small className={idle || pass ? "" : "qt-bad"}>{t(row.status)}</small>
+                </Button>
+              )
+            }}
+          </Windowed>
+        </div>
+      )}
+      <div className="qt-line">
+        <ChartSpline />
+        <h3>{turnName(turn, index)}</h3>
+      </div>
+      {!reading && result && (
+        <small className="qt-bad">{t(status === "objUnreached" ? "objUnreached" : "qtTurnMissing")}</small>
+      )}
+      <div className="qt-levels">
+        <span />
+        <small>{t("caArrival")}</small>
+        <small>{t("caAfter")}</small>
+        <small>{t("qaExpected")}</small>
+        <b>{level(turn.arrival)}</b>
+        <b>{level(turn.after)}</b>
+        {reading && (
+          <>
+            <small>{t("qaActual")}</small>
+            <b className={turn.arrival !== reading.arrival ? "qt-bad" : ""}>{level(reading.arrival)}</b>
+            <b className={turn.after !== reading.after ? "qt-bad" : ""}>{level(reading.after)}</b>
+          </>
+        )}
+      </div>
+      <div className="qt-line">
+        {turnLink(turn.step, t("relTurn"))}
+        {source !== undefined && turnLink(source, t("caVia"))}
+      </div>
+    </section>
   )
 }

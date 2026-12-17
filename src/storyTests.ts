@@ -58,6 +58,46 @@ export function routeArrivals(arc: CharacterArc, trail: string[]) {
   })
 }
 
+export const maxTurnChecks = 2048
+export type SelectedTurn = {
+  item: RoutePoint
+  step: number
+  arrival: number
+  useExpected: boolean
+}
+
+// Stop at the first excess visit before calculating arrivals. A filtered
+// selection either fits in full or leaves the existing choices untouched.
+export function addTurns(selected: SelectedTurn[], items: RoutePoint[], trail: string[], visit?: number) {
+  const taken = new Set(selected.map(({ item, step }) => turnKey(item, step)))
+  const groups = new Map<CharacterArc, { item: RoutePoint; step: number }[]>()
+  for (const item of items) {
+    for (const step of item.visits) {
+      if (visit !== undefined && visit !== step) continue
+      const key = turnKey(item, step)
+      if (taken.has(key)) continue
+      if (taken.size === maxTurnChecks) return undefined
+      taken.add(key)
+      if (!groups.has(item.arc)) groups.set(item.arc, [])
+      groups.get(item.arc)!.push({ item, step })
+    }
+  }
+  const next = selected.slice()
+  for (const [arc, rows] of groups) {
+    const values = routeArrivals(arc, trail)
+    for (const { item, step } of rows) {
+      const expected = item.point.expected
+      const arrival = values[step]
+      next.push({ item, step, arrival, useExpected: expected !== undefined && expected !== arrival })
+    }
+  }
+  return next.sort(
+    (a, b) => a.step - b.step || (a.item.arc.id < b.item.arc.id ? -1 : a.item.arc.id > b.item.arc.id ? 1 : 0),
+  )
+}
+
+export const turnKey = (item: RoutePoint, step: number) => step + ":" + item.arc.id
+
 export type StoryTest = {
   testId: string
   name: string
@@ -70,6 +110,7 @@ export type StoryTest = {
   scenes: string[]
   status: Outcome
   turn?: TurnCheck
+  turns?: TurnCheck[]
 }
 export const reasons = {
   start: "qaStart",
@@ -105,6 +146,25 @@ export type RunResult = {
   status: Outcome | "invalid"
   first?: Difference
   turn?: TurnReading
+  turns?: (TurnReading | null)[]
+}
+
+export const checksOf = (test: StoryTest) => test.turns ?? (test.turn ? [test.turn] : [])
+export function turnResults(test: StoryTest, result?: RunResult) {
+  const reached = playableSteps(test, result)
+  return checksOf(test).map((turn, i) => {
+    const reading = test.turn ? result?.turn : result?.turns?.[i]
+    const status = !result
+      ? "qaIdle"
+      : turn.step > reached
+        ? "objUnreached"
+        : !reading
+          ? "locMissing"
+          : turn.arrival !== reading.arrival || turn.after !== reading.after
+            ? "qaFailed"
+            : "qaPassed"
+    return { turn, reading, status } as const
+  })
 }
 export type Coverage = {
   scenes: string[]
@@ -156,7 +216,16 @@ export function testIndex(project: Project, fallback = "Continue") {
     objectives,
     stages,
     cast: new Map(project.characters?.map((c) => [c.id, c.name])),
-    arcs: new Map(project.characterArcs?.map((a) => [a.id, a])),
+    arcs: new Map(
+      project.characterArcs?.map((a) => [
+        a.id,
+        {
+          title: a.title,
+          characterId: a.characterId,
+          points: new Map(a.points.map((p) => [p.id, p.title])),
+        },
+      ]),
+    ),
   }
 }
 
@@ -166,8 +235,7 @@ export function turnName(turn: TurnCheck, index: TestIndex) {
   const arc = index.arcs.get(turn.arcId)
   const owner = index.cast.get(turn.characterId) || turn.characterId
   const matched = arc?.characterId === turn.characterId ? arc : undefined
-  const point = matched?.points.find((p) => p.id === turn.pointId)
-  return [owner, matched?.title || turn.arcId, point?.title || turn.pointId].join(" · ")
+  return [owner, matched?.title || turn.arcId, matched?.points.get(turn.pointId) || turn.pointId].join(" · ")
 }
 
 // Resolve IDs in the current revision. A renamed or removed record must
@@ -256,7 +324,8 @@ export function canAccept(test: StoryTest, result?: RunResult) {
     !!result &&
     !result.passed &&
     playableSteps(test, result) === test.route.path.length &&
-    (!test.turn || !!result.turn)
+    (!test.turn || !!result.turn) &&
+    (!test.turns || (result.turns?.length === test.turns.length && result.turns.every(Boolean)))
   )
 }
 export function testFilter(
@@ -274,10 +343,9 @@ export function testFilter(
     return (
       !term ||
       [test.name, test.notes, test.author, test.testId].some(match) ||
-      (test.turn &&
-        [test.turn.characterId, test.turn.arcId, test.turn.pointId, turnName(test.turn, index)].some(
-          match,
-        )) ||
+      checksOf(test).some((turn) =>
+        [turn.characterId, turn.arcId, turn.pointId, turnName(turn, index)].some(match),
+      ) ||
       test.scenes.some((id) => match(id) || match(index.scenes.get(id)?.scene.title ?? "")) ||
       test.route.path.some((id) => match(id) || match(index.choices.get(id)?.choice.label ?? ""))
     )

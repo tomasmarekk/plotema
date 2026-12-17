@@ -2,6 +2,9 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
 import {
+  addTurns,
+  maxTurnChecks,
+  turnResults,
   canAccept,
   coverageIndex,
   coverageRows,
@@ -138,6 +141,65 @@ const other = {
   route: { start: "dawn", initial: [], initialValues: {}, path: [] },
   scenes: ["dawn"],
 }
+test("batch selection keeps individual decisions, visit order and distinct owners with the same point ID", () => {
+  const trail = ["watch", "log", "stairs", "watch", "answer", "stairs"]
+  const rows = routePoints(project, trail)
+  const turns = rows.filter((r) => r.point.sceneId === "stairs")
+  const picked = addTurns([], [turns.find((r) => r.arc.id === "faith")], trail, 2)
+  assert.equal(picked.length, 1)
+  assert.equal(picked[0].arrival, -4)
+  assert.equal(picked[0].useExpected, true)
+  picked[0].useExpected = false
+  const next = addTurns(picked, [...turns, ...turns], trail)
+  assert.deepEqual(
+    next.map((r) => [r.step, r.item.arc.id, r.arrival, r.useExpected]),
+    [
+      [2, "duty", 5, false],
+      [2, "faith", -4, false],
+      [2, "silence", -5, false],
+      [5, "duty", -2, false],
+      [5, "faith", 4, false],
+      [5, "silence", 0, false],
+    ],
+  )
+  assert.equal(next[1], picked[0])
+  assert.equal(picked.length, 1)
+  assert.deepEqual(addTurns(next, turns, trail), next)
+})
+
+test("selection does not accept a partial batch at the limit", () => {
+  const trail = Array(maxTurnChecks).fill("watch")
+  const rows = routePoints(project, trail)
+  const next = addTurns([], [rows[0]], trail)
+  assert.equal(next.length, maxTurnChecks)
+  assert.equal(addTurns(next, rows, trail), undefined)
+  assert.equal(next.length, maxTurnChecks)
+  assert.equal(next.at(-1).arrival, 1)
+})
+
+test("all saved points can be found and only a complete set of observations can be accepted", () => {
+  const turns = [
+    { step: 0, arcId: "faith", pointId: "recognition", characterId: "mara", arrival: -2, after: 1 },
+    { step: 2, arcId: "faith", pointId: "key", characterId: "mara", arrival: 4, after: 2 },
+    { step: 2, arcId: "silence", pointId: "key", characterId: "ida", arrival: -5, after: 0 },
+  ]
+  const saved = { ...full, turns }
+  const run = {
+    status: "playing",
+    passed: false,
+    steps: 2,
+    turns: [turns[0], null, { arrival: -3, after: 0 }],
+  }
+  const statuses = (r) => turnResults(saved, r).map((v) => v.status)
+  assert.deepEqual(testFilter([saved, full], new Map(), "all", "Break the silence", index), [saved])
+  assert.deepEqual(statuses(), ["qaIdle", "qaIdle", "qaIdle"])
+  assert.deepEqual(statuses(run), ["qaPassed", "locMissing", "qaFailed"])
+  assert.deepEqual(statuses({ ...run, steps: 1 }), ["qaPassed", "objUnreached", "objUnreached"])
+  assert.equal(canAccept(saved, run), false)
+  assert.equal(canAccept(saved, { ...run, turns: [turns[0]] }), false)
+  assert.equal(canAccept(saved, { ...run, turns: [turns[0], turns[1], run.turns[2]] }), true)
+})
+
 test("inspect a shorter prefix without mutating overrides or the saved route", () => {
   assert.deepEqual(versionOf(full), { testId: "saved", version: 3 })
   assert.equal(customStart(full), true)

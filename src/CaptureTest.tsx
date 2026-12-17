@@ -29,6 +29,10 @@ import { sceneLabel, type Project } from "./model"
 import type { Frame } from "./PlayState"
 import { valueLabel } from "./stateModel"
 import {
+  addTurns,
+  maxTurnChecks,
+  turnKey,
+  type SelectedTurn,
   outcomes,
   routeArrivals,
   routePoints,
@@ -165,12 +169,14 @@ function Summary({ project, route, frame }: Capture) {
 function TurnPicker({
   capture,
   items,
+  selected,
   select,
   close,
 }: {
   capture: Capture
   items: RoutePoint[]
-  select: (target: VisitTarget) => void
+  selected: SelectedTurn[]
+  select: (items: RoutePoint[], step?: number) => void
   close: () => void
 }) {
   const t = useT()
@@ -183,8 +189,12 @@ function TurnPicker({
   const label = ({ arc, point }: RoutePoint) =>
     [people.get(arc.characterId), arc.title, point.title, scenes.get(point.sceneId!)].join(" · ")
   const filtered = term ? items.filter((item) => fold(label(item)).includes(term)) : items
-  const pick = ({ arc, point }: RoutePoint, step: number) =>
-    select({ arcId: arc.id, pointId: point.id, step })
+  const taken = new Set(selected.map(({ item, step }) => turnKey(item, step)))
+  const chosen = new Map<RoutePoint, number>()
+  for (const { item } of selected) chosen.set(item, (chosen.get(item) ?? 0) + 1)
+  const options = repeated ? [repeated] : filtered
+  const count = options.reduce((n, item) => n + item.visits.length - (chosen.get(item) ?? 0), 0)
+  const over = selected.length + count > maxTurnChecks
   const levels = useMemo(() => (repeated ? routeArrivals(repeated.arc, frame.trail) : []), [repeated, frame])
   return (
     <section className="capture-turn turn-pick">
@@ -199,6 +209,20 @@ function TurnPicker({
           {t(repeated ? "back" : "cancel")}
         </Button>
       </div>
+      {count > 1 && (
+        <Button
+          type="button"
+          variant="tertiary"
+          size="sm"
+          className="turn-batch"
+          isDisabled={over}
+          onPress={() => select(options)}
+        >
+          <ListChecks size={15} />
+          {t(repeated ? "qtVisits" : term ? "qtMatching" : "qtAll")} · {count}
+        </Button>
+      )}
+      {over && <small role="status">{t("qtLimit")}</small>}
       {repeated ? (
         <>
           <small>{label(repeated)}</small>
@@ -209,7 +233,8 @@ function TurnPicker({
                 key={step}
                 size="sm"
                 variant="secondary"
-                onPress={() => pick(repeated, step)}
+                isDisabled={taken.has(turnKey(repeated, step))}
+                onPress={() => select([repeated], step)}
               >
                 {t("cpStep")} {step + 1} · {level(levels[step])} → {level(repeated.point.value)}
               </Button>
@@ -238,7 +263,8 @@ function TurnPicker({
                 aria-label={label(item)}
                 size="sm"
                 variant="secondary"
-                onPress={() => (item.visits.length > 1 ? choose(item) : pick(item, item.visits[0]))}
+                isDisabled={chosen.get(item) === item.visits.length}
+                onPress={() => (item.visits.length > 1 ? choose(item) : select([item]))}
               >
                 <span className="turn-choice" title={label(item)}>
                   <strong className="ellipsis">{item.point.title}</strong>
@@ -268,24 +294,19 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
   const [name, rename] = useState(capture.name ?? ""),
     [notes, note] = useState("")
   const [picking, showPicker] = useState(false)
-  const [target, select] = useState(capture.turn)
-  const [preferIntent, prefer] = useState(true)
   const points = useMemo(() => routePoints(project, capture.frame.trail), [project, capture.frame])
-  const item = useMemo(
-    () =>
-      target &&
-      points.find(
-        (p) => p.arc.id === target.arcId && p.point.id === target.pointId && p.visits.includes(target.step),
-      ),
-    [points, target],
-  )
-  const arrival = useMemo(
-    () => item && target && routeArrivals(item.arc, capture.frame.trail)[target.step],
-    [item, target, capture.frame],
-  )
-  const expected = item?.point.expected
-  const differs = expected !== undefined && expected !== arrival
-  const useExpected = differs && preferIntent
+  const [selected, select] = useState<SelectedTurn[]>(() => {
+    const target = capture.turn
+    if (!target) return []
+    const item = points.find(({ arc, point }) => arc.id === target.arcId && point.id === target.pointId)
+    return item ? (addTurns([], [item], capture.frame.trail, target.step) ?? []) : []
+  })
+  const [cursor, focus] = useState(0)
+  const people = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project])
+  const scenes = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project])
+  const planned = selected.filter((v) => v.useExpected).length
+  const total = useMemo(() => points.reduce((n, item) => n + item.visits.length, 0), [points])
+  const [missing] = useState(!!capture.turn && !selected.length)
   const [baseline, setBaseline] = useState<Project>()
   const [problem, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
@@ -323,21 +344,26 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
     (problem as Failure)?.code === "conflict" ||
     !matches(project, current) ||
     (!!baseline && (!matches(project, baseline) || current.revision > baseline.revision))
-  const disabled =
-    !baseline || conflict || tooLarge || badName || badNotes || busy || picking || (!!target && !item)
+  const disabled = !baseline || conflict || tooLarge || badName || badNotes || busy || picking || missing
   async function submit() {
     if (disabled || saving.current || !baseline || saved) return
     saving.current = true
     setBusy(true)
     fail(undefined)
     try {
+      const turns = selected.map(({ item, step, useExpected }) => ({
+        arcId: item.arc.id,
+        pointId: item.point.id,
+        step,
+        useExpected,
+      }))
       const test = await call<StoryTest>("storyTestSave", {
         id: baseline.id,
         revision: baseline.revision,
         name: title,
         notes,
         route,
-        ...(target && { turn: { ...target, useExpected } }),
+        ...(turns.length === 1 ? { turn: turns[0] } : turns.length ? { turns } : {}),
       })
       finish(test)
       savedTest?.(test.testId)
@@ -352,86 +378,142 @@ export function CaptureTest({ capture, current, flush, savedTest, view, close }:
     <TurnPicker
       capture={capture}
       items={points}
+      selected={selected}
       close={() => showPicker(false)}
-      select={(v) => {
-        prefer(true)
-        select(v)
+      select={(rows, step) => {
+        const next = addTurns(selected, rows, capture.frame.trail, step)
+        if (!next) return
+        const previous = new Set(selected)
+        const added = next.filter((v) => !previous.has(v))
+        const first = added.find((v) => v.useExpected) ?? added[0]
+        focus(Math.max(0, next.indexOf(first)))
+        select(next)
         showPicker(false)
       }}
     />
-  ) : item && target && arrival !== undefined ? (
-    <section className="capture-turn">
-      <div className="row">
-        <ChartSpline size={16} />
-        <strong>
-          {project.characters.find((c) => c.id === item.arc.characterId)?.name} · {item.arc.title}
-        </strong>
-        {!saved && (
-          <Button
-            isIconOnly
-            aria-label={t("qtRemove")}
-            type="button"
-            variant="ghost"
-            size="sm"
-            isDisabled={busy}
-            onPress={() => select(undefined)}
-          >
-            <X size={15} />
-          </Button>
-        )}
-      </div>
-      <small>
-        {t("cpStep")} {target.step + 1} · {project.scenes.find((s) => s.id === item.point.sceneId)?.title} ·{" "}
-        {item.point.title}
-      </small>
-      {differs && !saved ? (
-        <RadioGroup
-          aria-label={t("caArrival")}
-          value={useExpected ? "intent" : "seen"}
-          isDisabled={busy}
-          onChange={(v) => prefer(v === "intent")}
-        >
-          {(["intent", "seen"] as const).map((id) => (
-            <Radio key={id} value={id}>
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                <Label>
-                  {t(id === "intent" ? "qtIntent" : "qtObserved")} ·{" "}
-                  <span className="turn-pair">
-                    {level(id === "intent" ? expected : arrival)} → {level(item.point.value)}
-                  </span>
-                </Label>
-              </Radio.Content>
-            </Radio>
-          ))}
-        </RadioGroup>
-      ) : (
-        <strong>
-          {t("caArrival")} {level(useExpected ? expected : arrival)} → {t("caAfter")}{" "}
-          {level(item.point.value)}
-        </strong>
-      )}
-      {useExpected && (
-        <small className="turn-warn" role="status">
-          {t("qtWillFail")}
-        </small>
-      )}
-    </section>
   ) : (
-    !saved &&
-    !!points.length && (
-      <Button type="button" size="sm" variant="secondary" isDisabled={busy} onPress={() => showPicker(true)}>
-        <ChartSpline size={15} />
-        {t("qtCheck")}
-      </Button>
-    )
+    <>
+      {!!selected.length && (
+        <section className="capture-turn">
+          <div className="row">
+            <ChartSpline size={16} />
+            <strong>
+              {t("relTurns")} · {selected.length}
+            </strong>
+            {!saved && selected.length > 1 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                type="button"
+                isDisabled={busy}
+                onPress={() => {
+                  select([])
+                  focus(0)
+                }}
+              >
+                {t("qtClear")}
+              </Button>
+            )}
+          </div>
+          {planned > 0 && (
+            <small className="turn-warn" role="status">
+              {planned > 1 && planned + " · "}
+              {t("qtWillFail")}
+            </small>
+          )}
+          <Windowed
+            items={selected}
+            label={t("relTurns")}
+            size={3}
+            cursor={{ index: cursor, select: (row) => focus(selected.indexOf(row)) }}
+          >
+            {(row, i) => {
+              const { item, step, arrival, useExpected } = row
+              const { expected, value, title, sceneId } = item.point
+              const key = turnKey(item, step)
+              const label = [people.get(item.arc.characterId), item.arc.title].join(" · ")
+              return (
+                <div key={key} className="turn-entry">
+                  <div className="row">
+                    <strong>{label}</strong>
+                    {!saved && (
+                      <Button
+                        isIconOnly
+                        aria-label={t("qtRemove") + " · " + title + " · " + (step + 1)}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        isDisabled={busy}
+                        onPress={() => {
+                          select(selected.filter((v) => v !== row))
+                          focus(Math.max(0, Math.min(i, selected.length - 2)))
+                        }}
+                      >
+                        <X size={15} />
+                      </Button>
+                    )}
+                  </div>
+                  <small>
+                    {t("cpStep")} {step + 1} · {scenes.get(sceneId!)} · {title}
+                  </small>
+                  {expected !== undefined && expected !== arrival && !saved ? (
+                    <RadioGroup
+                      aria-label={t("caArrival") + " · " + title + " · " + (step + 1)}
+                      name={"visit-" + key}
+                      value={useExpected ? "intent" : "seen"}
+                      isDisabled={busy}
+                      onChange={(v) =>
+                        select(selected.map((s) => (s === row ? { ...s, useExpected: v === "intent" } : s)))
+                      }
+                    >
+                      {(["intent", "seen"] as const).map((id) => (
+                        <Radio key={id} value={id}>
+                          <Radio.Content>
+                            <Radio.Control>
+                              <Radio.Indicator />
+                            </Radio.Control>
+                            <Label>
+                              {t(id === "intent" ? "qtIntent" : "qtObserved")} ·{" "}
+                              <span className="turn-pair">
+                                {level(id === "intent" ? expected : arrival)} → {level(value)}
+                              </span>
+                            </Label>
+                          </Radio.Content>
+                        </Radio>
+                      ))}
+                    </RadioGroup>
+                  ) : (
+                    <strong>
+                      {t("caArrival")} {level(useExpected ? expected! : arrival)} → {t("caAfter")}{" "}
+                      {level(value)}
+                    </strong>
+                  )}
+                </div>
+              )
+            }}
+          </Windowed>
+        </section>
+      )}
+      {!saved && selected.length < total && (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          isDisabled={busy || selected.length === maxTurnChecks}
+          onPress={() => showPicker(true)}
+        >
+          <ChartSpline size={15} />
+          {t("qtCheck")}
+        </Button>
+      )}
+      {selected.length === maxTurnChecks && selected.length < total && <small>{t("qtLimit")}</small>}
+      {missing && <p role="alert">{t("qtTurnMissing")}</p>}
+    </>
   )
   return (
     <Modal.Backdrop
       isOpen
-      isDismissable={!busy && ((!name && !notes && !target && !picking) || !!saved)}
+      isDismissable={!busy && ((!name && !notes && !selected.length && !picking) || !!saved)}
       isKeyboardDismissDisabled={busy}
       onOpenChange={(open) => {
         if (!open && !busy) close()

@@ -154,6 +154,104 @@ test("keeping a path's actual arrival tracks its exit through an explicit recapt
   await expect(button(page, "Accept new result")).toHaveCount(0)
 })
 
+test("a full cast shares one route while each turn keeps its own arrival and result", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.characterArcs![2].points[0].expected = 3
+  const p = await enter(page, project)
+  const dialog = await reviewTest(page, "The two keepers")
+  await dialog.getByText(/Keep this path’s arrival/).click()
+  await button(dialog, "Check a turning point").click()
+  await button(dialog, "Check all turning points · 6").click()
+  await expect(dialog.locator(".capture-turn")).toContainText("Turning points · 7")
+  await shot(page, "ensemble")
+  await button(dialog, "Save test").click()
+  await button(dialog, "View test").click()
+  const [test] = await cases(page, p)
+  expect(test.turn).toBeUndefined()
+  expect(test.turns).toHaveLength(7)
+  expect(test.turns!.slice(4).map((t) => [t.arcId, t.step, t.arrival, t.after])).toEqual([
+    ["duty", 2, 5, 1],
+    ["faith", 2, -4, 2],
+    ["silence", 2, 3, 0],
+  ])
+  await button(page, "Run test").click()
+  const list = page.locator(".qt-turn-list")
+  const rows = list.locator(".qt-turn-row")
+  await expect(list).toContainText("Passed · 6")
+  await expect(list.locator('[aria-pressed="true"]')).toContainText("Break the silence")
+  await expect(page.locator(".qt-levels b")).toHaveText(["+3", "0", "-5", "0"])
+  await shot(page, "ensemble-run")
+  await button(list, "Differences only · 1").click()
+  await expect(rows).toHaveCount(1)
+  await button(list, "Differences only · 1").click()
+  await rows.filter({ hasText: "Ida has heard him too" }).click()
+  await expect(page.locator(".qt-levels b")).toHaveText(["-4", "+2", "-4", "+2"])
+  await expect(button(page, "Last change · Step 1 · The Logbook")).toBeVisible()
+  p.characterArcs![0].points.find((pt) => pt.id === "key")!.value = -3
+  const next = await invoke(page, "save", { project: p })
+  await open(page, next)
+  await button(page, "Run all").click()
+  await button(list, "Differences only · 2").click()
+  await expect(rows).toHaveCount(2)
+  await button(page, "Accept new result").click()
+  const replacement = dialog.locator(".qt-replace")
+  await expect(replacement).toHaveCount(2)
+  await expect(replacement.first()).toContainText("+2 → -3")
+  await expect(replacement.last()).toContainText("+3 → -5")
+  await button(dialog, "Accept new result").click()
+  await expect(page.locator(".qt-baseline")).toContainText("Revision 2")
+  await button(page, "Run test").click()
+  await expect(list).toContainText("Passed · 7")
+  next.characterArcs![1].points = next.characterArcs![1].points.filter((pt) => pt.id !== "doubt")
+  const cut = await invoke(page, "save", { project: next })
+  await open(page, cut)
+  await button(page, "Run all").click()
+  await expect(list).toContainText("Missing")
+  await expect(button(page, "Accept new result")).toHaveCount(0)
+  await expect(rows.filter({ hasText: "Break the silence" })).toContainText("Passed")
+})
+
+test("filtering checks and removing one visit leaves the other visit on a loop intact", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = example()
+  p.scenes[1].title = "On the air"
+  p.scenes[1].choices[0].target = "watch"
+  p.scenes[1].choices[0].label = "Call again"
+  const saved = await enter(page, p)
+  await button(page, "Play").click()
+  for (const label of ["Answer the call", "Call again", "Check the logbook"])
+    await button(page.locator(".player"), label).click()
+  await button(page, "Save as test").click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("textbox", { name: "Test name" }).fill("On the second call")
+  await page.setViewportSize({ width: 390, height: 780 })
+  await button(dialog, "Check a turning point").click()
+  await dialog.locator(".search-field__input").fill("A familiar voice")
+  await button(dialog, "Check all matches · 2").click()
+  await expect(dialog.locator(".turn-entry")).toHaveCount(2)
+  await button(dialog, "Remove the check from this test · A familiar voice · 1").click()
+  await button(dialog, "Check a turning point").click()
+  await dialog.locator(".search-field__input").fill("Her own handwriting")
+  await dialog.getByRole("button", { name: /Trust in the caller · Her own handwriting/ }).click()
+  await expect(dialog.locator(".turn-entry").first()).toContainText("Visit 3")
+  await button(dialog, "Save test").click()
+  await button(dialog, "View test").click()
+  await button(page, "Run test").click()
+  await expect(page.locator(".qt-turn-list")).toContainText("Passed · 2")
+  const [test] = await cases(page, saved)
+  expect(test.turns!.map((t) => [t.step, t.arrival, t.after])).toEqual([
+    [2, 4, 1],
+    [3, 1, -4],
+  ])
+})
+
 test("a player can check a middle visit on a loop without trimming the rest of the route", async ({
   page,
   signIn,

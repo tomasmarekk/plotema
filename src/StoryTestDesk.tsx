@@ -37,6 +37,9 @@ import {
   customStart,
   testFilter,
   testIndex,
+  turnResults,
+  turnName,
+  type TestIndex,
   versionOf,
   routeTo,
   type TestPlay,
@@ -62,12 +65,14 @@ const filters = ["all", "qaFailed", "qaPassed", "qaIdle"] as const
 
 function TestForm({
   action,
+  index,
   result,
   reference,
   close,
   changed,
 }: {
   action: Selection
+  index: TestIndex
   result?: RunResult
   reference: { id: string; revision: number }
   close: () => void
@@ -81,6 +86,10 @@ function TestForm({
   const badName = !name.trim() || [...name.trim()].length > 120 || /\p{Cc}/u.test(name)
   const badNotes = [...notes].length > 2000 || /\p{Cc}/u.test(notes.replace(/[\n\r\t]/g, ""))
   const invalid = badName || badNotes
+  const changes =
+    task === "qaUpdate"
+      ? turnResults(test, result).filter((v) => v.reading && (test.turn || v.status === "qaFailed"))
+      : []
   return (
     <Popup
       title={t(task)}
@@ -121,17 +130,23 @@ function TestForm({
               {t("revision")} {reference.revision}
             </div>
           )}
-          {task === "qaUpdate" && test.turn && result?.turn && (
-            <div className="qt-replace">
-              <strong>
-                {t("relTurn")} · {t("qaStep")} {test.turn.step}
-              </strong>
-              <div>
-                {t("caArrival")}　{level(test.turn.arrival)} → {level(result.turn.arrival)}
-              </div>
-              <div>
-                {t("caAfter")}　{level(test.turn.after)} → {level(result.turn.after)}
-              </div>
+          {!!changes.length && (
+            <div className="qt-replacements">
+              <Windowed items={changes} size={4} label={t("relTurns")}>
+                {({ turn, reading }) => (
+                  <div className="qt-replace" key={turn.step + ":" + turn.arcId}>
+                    <strong>
+                      {t("qaStep")} {turn.step} · {turnName(turn, index)}
+                    </strong>
+                    <div>
+                      {t("caArrival")}　{level(turn.arrival)} → {level(reading!.arrival)}
+                    </div>
+                    <div>
+                      {t("caAfter")}　{level(turn.after)} → {level(reading!.after)}
+                    </div>
+                  </div>
+                )}
+              </Windowed>
             </div>
           )}
           <p>{t(remove ? "qaRemove" : "qaReplace")}</p>
@@ -498,6 +513,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
                               {item.sourceRevision ? t("qsOrigin") : t("revision")}{" "}
                               {item.sourceRevision ?? item.revision}
                               {customStart(item) ? " · " + t("qaManual") : ""}
+                              {item.turns && " · " + t("relTurns") + " " + item.turns.length}
                               {item.turn &&
                                 " · " + (index.cast.get(item.turn.characterId) || item.turn.characterId)}
                             </small>
@@ -554,7 +570,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
       )}
       {action && (
         <TestForm
-          {...{ action, reference }}
+          {...{ action, reference, index }}
           result={results.get(action.test.testId)}
           close={() => ask(undefined)}
           changed={update}

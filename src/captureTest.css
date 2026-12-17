@@ -217,6 +217,26 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
+.capture-turn .turn-entry {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  border-top: var(--edge);
+  padding-top: 7px;
+}
+.capture-turn .turn-entry .row {
+  gap: 6px;
+}
+.capture-turn .turn-entry .row .button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  flex: none;
+}
+.capture-turn .radio .label {
+  display: inline;
+  min-width: 0;
+}
 .capture-turn .row > strong {
   flex: 1;
   min-width: 0;
@@ -246,6 +266,9 @@
   border-radius: 7px;
 }
 .turn-pick > .button {
+  width: 100%;
+}
+.turn-pick > .button:not(.turn-batch) {
   display: flex;
   gap: 7px;
   border-radius: 7px;
@@ -266,12 +289,12 @@
 .turn-pick > .button > small {
   flex-shrink: 0;
 }
-.turn-pick .play-pages {
+.capture-turn .play-pages {
   flex-direction: row;
   gap: 8px;
   justify-content: space-between;
 }
-.turn-pick .pagination__summary {
+.capture-turn .pagination__summary {
   width: auto;
 }
 .capture-share {

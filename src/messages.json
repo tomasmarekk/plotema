@@ -19063,6 +19063,61 @@
       "ja": "テストを選択",
       "ko": "테스트 선택"
     },
+    "qtAll": {
+      "en": "Check all turning points",
+      "cs": "Zkontrolovat všechny zlomy",
+      "de": "Alle Wendepunkte prüfen",
+      "es": "Comprobar todos los puntos de inflexión",
+      "fr": "Vérifier tous les tournants",
+      "pt-BR": "Verificar todos os pontos de virada",
+      "zh-CN": "检查所有转折点",
+      "ja": "すべての転機を確認",
+      "ko": "모든 전환점 확인"
+    },
+    "qtMatching": {
+      "en": "Check all matches",
+      "cs": "Zkontrolovat všechny výsledky",
+      "de": "Alle Treffer prüfen",
+      "es": "Comprobar todas las coincidencias",
+      "fr": "Vérifier tous les résultats",
+      "pt-BR": "Verificar todos os resultados",
+      "zh-CN": "检查所有匹配项",
+      "ja": "一致する項目をすべて確認",
+      "ko": "일치하는 모든 항목 확인"
+    },
+    "qtVisits": {
+      "en": "Check all visits",
+      "cs": "Zkontrolovat všechny návštěvy",
+      "de": "Alle Besuche prüfen",
+      "es": "Comprobar todas las visitas",
+      "fr": "Vérifier tous les passages",
+      "pt-BR": "Verificar todas as visitas",
+      "zh-CN": "检查每次到访",
+      "ja": "すべての訪問を確認",
+      "ko": "모든 방문 확인"
+    },
+    "qtClear": {
+      "en": "Remove all checks",
+      "cs": "Odebrat všechny kontroly",
+      "de": "Alle Prüfungen entfernen",
+      "es": "Quitar todas las comprobaciones",
+      "fr": "Retirer toutes les vérifications",
+      "pt-BR": "Remover todas as verificações",
+      "zh-CN": "移除所有检查",
+      "ja": "すべての確認項目を削除",
+      "ko": "모든 검사 제거"
+    },
+    "qtLimit": {
+      "en": "Each test can check up to 2,048 turning point visits. Narrow the selection or save a separate test.",
+      "cs": "Jeden test může zkontrolovat až 2 048 návštěv zlomových bodů. Zúžte výběr nebo uložte samostatný test.",
+      "de": "Pro Test sind bis zu 2.048 Besuche von Wendepunkten möglich. Grenze die Auswahl ein oder speichere einen weiteren Test.",
+      "es": "Cada prueba admite hasta 2048 visitas a puntos de inflexión. Reduce la selección o guarda otra prueba.",
+      "fr": "Chaque test peut vérifier jusqu’à 2 048 passages par des tournants. Réduisez la sélection ou enregistrez un autre test.",
+      "pt-BR": "Cada teste aceita até 2.048 visitas a pontos de virada. Reduza a seleção ou salve outro teste.",
+      "zh-CN": "每个测试最多可检查 2,048 次转折点访问。请缩小选择范围或另存为其他测试。",
+      "ja": "1 件のテストで確認できる転機への訪問は 2,048 回までです。選択を絞るか、別のテストを保存してください。",
+      "ko": "테스트 하나에서 전환점 방문을 최대 2,048회까지 확인할 수 있습니다. 선택 범위를 좁히거나 별도의 테스트를 저장하세요."
+    },
     "qtCheck": {
       "en": "Check a turning point",
       "cs": "Zkontrolovat zlomový bod",

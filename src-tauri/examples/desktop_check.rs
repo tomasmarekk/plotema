@@ -528,7 +528,17 @@ fn write_choice(window: &WebviewWindow) {
             return true
         })()"#,
     ));
-    click(window, ".dialog-form button[type=submit]");
+    click(window, ".capture-test .modal__body > button");
+    click(window, ".turn-pick button[aria-label*='Signals the coast']");
+    wait(
+        window,
+        "document.querySelector('.turn-entry')?.textContent.includes('Signals the coast') === true",
+    );
+    click(window, ".capture-test button[type=submit]");
+    wait(
+        window,
+        "document.querySelector('.st-turn')?.textContent.includes('Signals the coast') === true",
+    );
     wait(
         window,
         "document.querySelector('.st-detail .st-good')?.textContent === 'Passed'",
@@ -890,6 +900,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     | ["copy-script"]
                     | ["scene-interrupt", ..]
             ),
+            stages == ["choice"],
         )
     });
     for &stage in stages {
@@ -1062,6 +1073,13 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     .find(|t| t["name"] == "Night crossing")
                     .unwrap();
                 assert_eq!(saved["route"]["path"], json!([key]));
+                assert_eq!(
+                    saved["turn"],
+                    json!({
+                        "characterId":"lee","arcId":"trust","pointId":"signal","step":1,
+                        "arrival":-1,"after":3
+                    })
+                );
                 let report = db
                     .call(
                         "storyTestRun",
@@ -1145,7 +1163,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
 
 // Exercise the shared scene format in the actual WebView. The default
 // welcome project above also covers first launch and inline storage.
-fn seed_script(dir: &Path, paged: bool) -> Value {
+fn seed_script(dir: &Path, paged: bool, with_turn: bool) -> Value {
     let scenes: Vec<_> = (0..96)
         .map(|i| {
             let blocks: Vec<_> = (0..24)
@@ -1164,10 +1182,19 @@ fn seed_script(dir: &Path, paged: bool) -> Value {
             })
         })
         .collect();
-    let script = json!({
+    let mut script = json!({
         "id": "coast", "revision": 0, "updatedAt": 0,
         "title": "The coast", "characters": [], "scenes": scenes
     });
+    if with_turn {
+        script["characters"] =
+            json!([{"id":"lee","name":"Lee","description":"","color":"#225588"}]);
+        script["characterArcs"] = json!([{
+            "id":"trust","characterId":"lee","title":"Trust","initial":-1,"description":"",
+            "low":"","high":"","points":[{"id":"signal","sceneId":"s95","title":"Signals the coast",
+                "motivation":"","action":"","outcome":"","value":3}]
+        }]);
+    }
     assert!(serde_json::to_vec(&script).unwrap().len() > 256 * 1024);
     let mut store = Store::open(dir.join("workspace.sqlite3")).unwrap();
     if paged {

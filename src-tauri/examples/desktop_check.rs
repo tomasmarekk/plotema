@@ -266,6 +266,83 @@ fn write_scene(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn write_choice(window: &WebviewWindow) {
+    click(window, ".library-item button.project-row");
+    click(window, ".pg-choices > .row:first-child button");
+    wait(
+        window,
+        "Boolean(document.querySelector('.pc-body textarea'))",
+    );
+    assert!(evaluate(
+        window,
+        &format!(
+            r#"(() => {{
+        const field = document.querySelector(".pc-body textarea")
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, {})
+        field.dispatchEvent(new Event("input", {{bubbles:true}}))
+        return true
+    }})()"#,
+            json!(LOCAL)
+        )
+    ));
+    click(window, ".pc-target button");
+    wait(
+        window,
+        "Boolean(document.querySelector('.pc-picker input'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const query = document.querySelector(".pc-picker input")
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(query, "Night watch 95")
+        query.dispatchEvent(new Event("input", {bubbles:true}))
+        return true
+    })()"#
+    ));
+    wait(
+        window,
+        "document.querySelector('.pc-picker [role=option]')?.textContent.includes('Night watch 95') === true",
+    );
+    click(window, ".pc-picker [role=option]");
+    wait(
+        window,
+        "document.querySelector('.pc-target button')?.textContent.includes('Night watch 95') === true",
+    );
+    window.close().unwrap();
+    click(window, ".dialog-form .modal__footer button:first-of-type");
+    wait(window, "!document.querySelector('.dialog-form')");
+    assert!(evaluate(
+        window,
+        &format!(
+            "document.querySelector('.pc-body textarea')?.value === {}",
+            json!(LOCAL)
+        )
+    ));
+    click(window, ".pc-dialog .modal__footer button:last-child");
+    wait(
+        window,
+        &format!(
+            "document.querySelector('.pg-follow')?.textContent === {}",
+            json!(LOCAL)
+        ),
+    );
+    // Saving must return to the edited branch at the bottom of a long scene.
+    wait(
+        window,
+        r#"(() => {
+        const sheet = document.querySelector(".pg-scroll").getBoundingClientRect()
+        const branch = document.querySelector(".pg-follow").getBoundingClientRect()
+        return branch.top >= sheet.top - 1 && branch.bottom <= sheet.bottom + 1
+    })()"#,
+    );
+    click(window, ".pg-follow");
+    wait(
+        window,
+        "document.querySelector('.pg-scroll')?.getAttribute('aria-label') === 'Night watch 95'",
+    );
+    window.close().unwrap();
+}
+
 fn recover_scene(window: &WebviewWindow, stage: &str) {
     const TEXT: &str = "document.querySelector('.scene-writer .paragraph textarea')";
     if stage == "scene-interrupt" {
@@ -363,6 +440,10 @@ fn recover_scene(window: &WebviewWindow, stage: &str) {
 fn exercise(window: WebviewWindow, stage: &str) {
     if stage.starts_with("scene-") {
         recover_scene(&window, stage);
+        return;
+    }
+    if stage == "choice" {
+        write_choice(&window);
         return;
     }
     if stage == "writing" {
@@ -506,6 +587,7 @@ fn child(stage: String) {
             | "paragraph"
             | "paged"
             | "writing"
+            | "choice"
             | "scene-interrupt"
             | "scene-keep"
             | "scene-resume"
@@ -567,6 +649,7 @@ fn main() {
     check_workspace(true, &["paragraph"]);
     check_workspace(true, &["paged"]);
     check_workspace(true, &["writing"]);
+    check_workspace(true, &["choice"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
     check_workspace(true, &["scene-interrupt", "scene-moved"]);
@@ -583,7 +666,10 @@ fn check_workspace(large: bool, stages: &[&str]) {
     let original = large.then(|| {
         seed_script(
             dir.path(),
-            matches!(stages, ["paged"] | ["writing"] | ["scene-interrupt", ..]),
+            matches!(
+                stages,
+                ["paged"] | ["writing"] | ["choice"] | ["scene-interrupt", ..]
+            ),
         )
     });
     for &stage in stages {
@@ -685,12 +771,19 @@ fn check_workspace(large: bool, stages: &[&str]) {
             println!("Passed {stage}, verified paged revision {revision}");
             continue;
         }
-        if matches!(stage, "paged" | "writing") {
+        if matches!(stage, "paged" | "writing" | "choice") {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let mut output = Vec::new();
             assert_eq!(db.export_paged("coast", Some(2), &mut output).unwrap(), 96);
             let mut expected = original.as_ref().unwrap()["scenes"].clone();
-            if stage == "writing" {
+            if stage == "choice" {
+                let head = db.paged_scene_at("coast", Some(2), 0, "s0").unwrap();
+                let key = head["scene"]["choices"][0]["id"].as_str().unwrap();
+                assert!(!key.is_empty());
+                expected[0]["choices"] = json!([{
+                    "id":key, "target":"s95", "label":LOCAL, "condition":"", "effect":""
+                }]);
+            } else if stage == "writing" {
                 let inserted = db
                     .call(
                         "scriptScene",

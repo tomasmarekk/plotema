@@ -1776,3 +1776,193 @@ test.describe("paged cast navigation", () => {
     await expect(page.locator(".read-chapter")).toContainText("Actor 85 arrived.")
   })
 })
+
+test.describe("play a paged script", () => {
+  const [header, pier, deck] = script.split("\n").map((line) => JSON.parse(line))
+  header.project.variables = [
+    {
+      id: "charge",
+      name: "Radio batteries",
+      description: "",
+      kind: "number",
+      min: 0,
+      max: 6,
+      initial: 3,
+    },
+  ]
+  const board = pier.choices[0]
+  board.once = true
+  board.effect = "aboard"
+  board.logic = {
+    mode: "all",
+    tests: [{ variable: "charge", op: "ge", value: 2 }],
+    effects: [{ variable: "charge", op: "add", value: -2 }],
+  }
+  pier.choices.push({
+    id: "call",
+    label: "Call for help",
+    condition: "aboard",
+    effect: "",
+    target: "deck",
+    prior: { mode: "all", tests: [{ choice: "board", taken: true }] },
+  })
+  deck.choices = [
+    {
+      id: "return",
+      label: "Return to shore",
+      condition: "",
+      effect: "",
+      target: "quay",
+    },
+  ]
+  test.use({
+    pagedScript: [header, pier, deck].map((row) => JSON.stringify(row)).join("\n"),
+  })
+  const player = (page: Page) => page.getByRole("dialog", { name: "Playback", exact: true })
+  async function preview(page: Page) {
+    await button(page, "Salt Line").click()
+    await button(page, "Play from here").click()
+    const view = player(page)
+    await expect(button(view, "Take the ferry")).toBeEnabled()
+    return view
+  }
+
+  test("replay repeated visits, inspect a lock, rewind, then open the active scene in the script", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const calls: string[] = []
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/call")) calls.push(request.postDataJSON().action)
+    })
+    const view = await preview(page)
+    const lock = (id: string) => view.locator('.play-blocked[data-choice="' + id + '"]')
+    await expect(lock("call")).toContainText("Take the ferry")
+    await expect(lock("call")).toContainText("aboard")
+    await expect(view.locator(".pp-action")).toContainText("Radio batteries")
+    await button(view, "Take the ferry").click()
+    await expect(view.locator(".play-change")).toContainText(/Radio batteries\s*3\s*1/)
+    await expect(view.locator(".play-current-flags")).toContainText("aboard")
+    await button(view, "Return to shore").click()
+    await expect(button(view, "Call for help")).toBeEnabled()
+    await expect(lock("board")).toContainText("Once per playthrough")
+    await expect(lock("board")).toContainText("Actual value · 1")
+    await button(view, "Undo").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await view.locator(".play-trace button").first().click()
+    await expect(button(view, "Take the ferry")).toBeEnabled()
+    await expect(lock("call")).toBeVisible()
+    await expect(view.locator(".play-variable strong")).toHaveText("3")
+    await button(view, "Take the ferry").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await button(view, "Open scene in script").click()
+    await expect(view).toHaveCount(0)
+    await expect(page.locator(".pg-scroll .read-chapter")).toHaveAccessibleName("On deck")
+    await button(page, "Play from here").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await expect(view.locator(".play-variable strong")).toHaveText("3")
+    await button(view, "Play from start").click()
+    await expect(button(view, "Take the ferry")).toBeEnabled()
+    await page.keyboard.press("Escape")
+    await expect(view).toHaveCount(0)
+    await expect(page.locator(".pg-scroll .read-chapter")).toHaveAccessibleName("On deck")
+    expect(calls).toContain("scriptPlay")
+    expect(
+      calls.filter((a) =>
+        ["play", "openProject", "get", "saveScriptChoice", "save", "copyScript"].includes(a),
+      ),
+    ).toEqual([])
+    expect((await read(page, 1)).scene).toEqual(pier)
+  })
+
+  test("apply initial values without changing project defaults, including in a narrow window", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await page.setViewportSize({ width: 390, height: 780 })
+    const view = await preview(page)
+    await button(view, "Inspect path").click()
+    await button(view, "Initial values").click()
+    const form = page.getByRole("dialog", {
+      name: "Initial values",
+      exact: true,
+    })
+    await form.getByLabel("Radio batteries", { exact: true }).fill("1")
+    await button(form, "Apply and restart").click()
+    await expect(view.locator('.play-blocked[data-choice="board"]')).toContainText("Actual value · 1")
+    await expect(button(view, "Take the ferry")).toHaveCount(0)
+    await expect(view.locator(".pp-menu")).toContainText("No available choices")
+    await button(view, "Back").click()
+    await button(page, "Play from here").click()
+    await expect(button(view, "Take the ferry")).toBeEnabled()
+    await expect(view.locator(".pp-menu")).not.toContainText("No available choices")
+  })
+
+  test("retry the same path after a lost reply without applying the effect twice", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const view = await preview(page)
+    const paths: string[][] = []
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      if (action !== "scriptPlay") return route.continue()
+      paths.push(payload.route.path)
+      if (paths.length > 1) return route.continue()
+      const response = await route.fetch()
+      expect(response.ok()).toBe(true)
+      return route.abort()
+    })
+    await button(view, "Take the ferry").click()
+    await button(view, "Try again").click()
+    await expect(button(view, "Return to shore")).toBeEnabled()
+    await expect(view.locator(".play-variable strong")).toHaveText("1")
+    expect(paths).toEqual([["board"], ["board"]])
+  })
+
+  test("remove the player and scene text when an author loses access mid-run", async ({
+    page,
+    signIn,
+    browser,
+  }) => {
+    await signIn(page, "admin")
+    await grant(page, "editor")
+    const author = await browser.newPage()
+    try {
+      await signIn(author, "editor")
+      const view = await preview(author)
+      await grant(page, "editor", false)
+      const denied = author.waitForResponse(
+        (r) => r.url().endsWith("/api/call") && r.request().postDataJSON().action === "scriptPlay",
+      )
+      await button(view, "Take the ferry").click()
+      expect((await denied).status()).toBe(403)
+      await expect(view).toHaveCount(0)
+      await expect(author.locator(".read-chapter")).toHaveCount(0)
+    } finally {
+      await author.close()
+    }
+  })
+
+  test("refuse an intervening revision and reopen the latest script without mixing decisions", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const view = await preview(page)
+    await api(page, "saveParagraph", {
+      ...location,
+      lineId: "start",
+      revision: 1,
+      text: "A second ship appears.",
+    })
+    await button(view, "Take the ferry").click()
+    await expect(view.getByRole("alert")).toContainText("The script changed")
+    await button(view, "Load latest").click()
+    await expect(view).toHaveCount(0)
+    await expect(page.locator(".pg-scroll .read-chapter")).toContainText("A second ship appears.")
+  })
+})

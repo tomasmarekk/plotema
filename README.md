@@ -197,6 +197,13 @@ At the end of a scene, choose **Add choice** or use the pencil beside an existin
 - Changing the text or destination sends approved translations back for review. Deleting a choice removes its translations and leaves the destination scene intact. **Used by** identifies dependencies that must be removed first. A reference from a beat or objective stage requires editing the original project.
 - If someone else edits the same scene, use **Export** to keep a text file of your changes before loading the new version. Reapply them manually. The choice dialog warns before closing an unsaved edit. Desktop draft recovery covers the scene writer only in this format.
 
+To test the saved rules as an editor, select **Play** in the reader toolbar. Playback starts at the selected scene. Choose **Play from start** to use the project's entry scene. On a long page, **Choices** jumps to the decisions below the text.
+
+- A locked option shows what prevented it, including missing earlier decisions, one-time use and the values that failed a condition. Available options list their conditions and effects.
+- **Inspect path** shows the current variables, most recent changes, objective updates and visits in order. Select an earlier step to rewind or choose **Undo** to go back one decision. You can take a different route from there.
+- **Initial values** and the flags encountered during this run let you test different starting conditions. Applying either restarts the run. **Restart** keeps these overrides. Close playback to discard them. The project stays unchanged.
+- **Back** or Escape returns to the original page. **Open scene** takes you to the current scene in the reader. If the script changes during playback, **Load latest** ends the run and opens the current revision.
+
 A new scene starts without choices. The full screenplay editor, replacement suggestions, character relationship editing and changing the definitions of previously saved variables are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes

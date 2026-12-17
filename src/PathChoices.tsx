@@ -36,16 +36,18 @@ export function usePathChoices(
       ),
     [project.scenes, fallback, locale, finalOnly],
   )
-  return useMemo(() => {
-    // Rust returns a sorted set of relevant decisions. Keep trace order here
-    // and rewind before the first use even if the player chose it many times.
-    const remaining = new Set(taken)
-    const first = new Map<string, number>()
-    for (let i = 0; i < path.length && remaining.size; i++) {
-      if (remaining.delete(path[i])) first.set(path[i], i)
-    }
-    return { names, first, ids: Array.from(first.keys()) }
-  }, [names, path, taken])
+  return useMemo(() => indexPathChoices(names, path, taken), [names, path, taken])
+}
+
+export function indexPathChoices(names: Map<string, string>, path: string[], taken?: string[]) {
+  // Rust returns a sorted set of relevant decisions. Keep trace order here
+  // and rewind before the first use even if the player chose it many times.
+  const remaining = new Set(taken)
+  const first = new Map<string, number>()
+  for (let i = 0; i < path.length && remaining.size; i++) {
+    if (remaining.delete(path[i])) first.set(path[i], i)
+  }
+  return { names, first, ids: Array.from(first.keys()) }
 }
 
 type History = {

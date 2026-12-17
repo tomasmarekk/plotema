@@ -14,6 +14,7 @@ import {
   MoveVertical,
   Plus,
   PanelLeft,
+  Play,
   Pencil,
   Undo2,
   UsersRound,
@@ -81,6 +82,7 @@ const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
 const ScriptCast = lazy(() => import("./ScriptCast"))
+const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 const ScriptChoice = lazy(() => import("./ScriptChoice"))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
 
@@ -109,6 +111,7 @@ export default function ScriptBrowser({
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
+  const [playing, play] = useState(false)
   const [characters, showCast] = useState(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
@@ -372,10 +375,20 @@ export default function ScriptBrowser({
       isOpen
       isDismissable={false}
       isKeyboardDismissDisabled={
-        busy || !!editing || writing || !!placing || !!branch || characters || exporting
+        busy || !!editing || writing || !!placing || !!branch || playing || characters || exporting
       }
       onOpenChange={(visible) => {
-        if (!visible && !busy && !editing && !writing && !placing && !branch && !characters && !exporting)
+        if (
+          !visible &&
+          !busy &&
+          !editing &&
+          !writing &&
+          !placing &&
+          !branch &&
+          !playing &&
+          !characters &&
+          !exporting
+        )
           close()
       }}
     >
@@ -402,6 +415,19 @@ export default function ScriptBrowser({
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
                 <Download />
               </Icon>
+            )}
+            {!issue && canBranch && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="pg-play"
+                aria-label={t("current")}
+                isDisabled={busy || !current || !!row?.omitted || listOnly}
+                onPress={() => play(true)}
+              >
+                <Play size={15} />
+                <span>{t("play")}</span>
+              </Button>
             )}
             {!issue && canBranch && (
               <Button
@@ -797,6 +823,30 @@ export default function ScriptBrowser({
                   list(false)
                   revision.current = undefined
                   visit({ ...start, locate: target?.scene.id ?? current.scene.id, focus: target?.first })
+                }}
+              />
+            </Suspense>
+          )}
+          {playing && current && canBranch && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptPlayback
+                id={id}
+                revision={current.revision}
+                start={current.scene.id}
+                close={() => play(false)}
+                locate={(target, latest) => {
+                  play(false)
+                  list(false)
+                  if (latest) {
+                    revision.current = undefined
+                    remember([])
+                    visit({ ...start, locate: target })
+                  } else if (target !== current.scene.id) follow(target)
+                }}
+                denied={() => {
+                  play(false)
+                  onAccess?.(null)
+                  fail({ code: "forbidden" })
                 }}
               />
             </Suspense>

@@ -634,3 +634,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 1150px) {
+  .pg-head .pg-play span {
+    display: none;
+  }
+  .pg-head .pg-play {
+    min-width: 32px;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 380px) {
+  .script-browser .pg-head {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+  .pg-head > button {
+    width: 30px;
+    min-width: 30px;
+  }
+}

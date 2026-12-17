@@ -130,7 +130,7 @@ function InitialValues({
   )
 }
 
-function BlockedChoice({
+export function BlockedChoice({
   reason,
   choice,
   variables,
@@ -209,7 +209,47 @@ function BlockedChoice({
   )
 }
 
-export function PlayState({
+type PlayControls = {
+  scene?: Scene
+  frame?: Frame
+  initial: string[]
+  initialValues: Values
+  path: string[]
+  highlight?: string[]
+  stageId?: string
+  rewind: (index: number) => void
+  flags: (next: string[]) => void
+  apply: (next: Values) => void
+}
+
+export function PlayState(props: PlayControls & { project: Project }) {
+  const { project, initial, path, frame } = props
+  const t = useT()
+  const projectFlags = useMemo(() => Array.from(flagMap(project).keys()), [project.scenes])
+  // Saved paths may still start with flags no longer referenced by a choice.
+  const names = useMemo(() => [...new Set([...projectFlags, ...initial])], [projectFlags, initial])
+  const titles = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project.scenes])
+  const history = usePathChoices(project, path, frame?.taken)
+  const fallback = t("continue")
+  const captions = useMemo(() => {
+    const labels = new Map<string, string>()
+    for (const source of project.scenes)
+      for (const choice of source.choices) labels.set(choice.id, choice.label || fallback)
+    return labels
+  }, [project.scenes, fallback])
+  return (
+    <PlayInspector
+      {...props}
+      definitions={project.variables}
+      names={names}
+      history={history}
+      titles={titles}
+      captions={captions}
+    />
+  )
+}
+
+export function PlayInspector({
   project,
   scene,
   frame,
@@ -221,35 +261,25 @@ export function PlayState({
   rewind,
   flags,
   apply,
-}: {
-  project: Project
-  scene?: Scene
-  frame?: Frame
-  initial: string[]
-  initialValues: Values
-  path: string[]
-  highlight?: string[]
-  stageId?: string
-  rewind: (index: number) => void
-  flags: (next: string[]) => void
-  apply: (next: Values) => void
+  definitions,
+  names,
+  history,
+  titles,
+  captions,
+  inlineLocks,
+}: PlayControls & {
+  project?: Project
+  definitions?: Variable[]
+  names: string[]
+  history: ReturnType<typeof usePathChoices>
+  titles: Map<string, string>
+  captions: Map<string, string>
+  inlineLocks?: boolean
 }) {
   const t = useT()
   const [editing, edit] = useState(false)
-  const variables = useMemo(() => variableIndex(project.variables), [project.variables])
-  const projectFlags = useMemo(() => Array.from(flagMap(project).keys()), [project.scenes])
-  // Saved paths may still start with flags no longer referenced by a choice.
-  const names = useMemo(() => [...new Set([...projectFlags, ...initial])], [projectFlags, initial])
-  const titles = useMemo(() => new Map(project.scenes.map((s) => [s.id, s.title])), [project.scenes])
+  const variables = useMemo(() => variableIndex(definitions), [definitions])
   const choices = useMemo(() => new Map(scene?.choices.map((c) => [c.id, c])), [scene])
-  const history = usePathChoices(project, path, frame?.taken)
-  const fallback = t("continue")
-  const captions = useMemo(() => {
-    const labels = new Map<string, string>()
-    for (const source of project.scenes)
-      for (const choice of source.choices) labels.set(choice.id, choice.label || fallback)
-    return labels
-  }, [project.scenes, fallback])
   const blocked = useMemo(() => {
     if (!frame) return []
     if (!highlight?.length) return frame.blocked
@@ -270,7 +300,7 @@ export function PlayState({
         project={project}
         rewind={rewind}
       />
-      {!!project.variables?.length && (
+      {!!definitions?.length && (
         <section>
           <div className="row spread play-heading">
             <h2>
@@ -282,7 +312,7 @@ export function PlayState({
             </Button>
           </div>
           <div className="play-values">
-            <VariableList variables={project.variables}>
+            <VariableList variables={definitions}>
               {(v) => (
                 <div key={v.id} className="play-variable" data-variable={v.id}>
                   <div>
@@ -302,7 +332,7 @@ export function PlayState({
           </div>
           {editing && (
             <InitialValues
-              variables={project.variables}
+              variables={definitions}
               initial={initialValues}
               apply={apply}
               close={() => edit(false)}
@@ -333,7 +363,7 @@ export function PlayState({
           })}
         </section>
       )}
-      {frame && <OnPath project={project} trail={frame.trail} />}
+      {frame && project && <OnPath project={project} trail={frame.trail} />}
       {(names.length > 0 || !variables.size) && (
         <section>
           <h2>{t("initial")}</h2>
@@ -365,31 +395,33 @@ export function PlayState({
       )}
       {frame && scene && (
         <>
-          <section>
-            <h2>
-              {t("blockedChoices")} · {frame.blocked.length}
-            </h2>
-            {!frame.blocked.length && <small>{t("none")}</small>}
-            <Windowed items={blocked} label={t("blockedChoices")} size={8}>
-              {(reason) => {
-                const choice = choices.get(reason.id)
-                return (
-                  choice && (
-                    <BlockedChoice
-                      key={reason.id}
-                      reason={reason}
-                      choice={choice}
-                      values={frame.values}
-                      variables={variables}
-                      destination={titles.get(choice.target)}
-                      history={history}
-                      rewind={rewind}
-                    />
+          {!inlineLocks && (
+            <section>
+              <h2>
+                {t("blockedChoices")} · {frame.blocked.length}
+              </h2>
+              {!frame.blocked.length && <small>{t("none")}</small>}
+              <Windowed items={blocked} label={t("blockedChoices")} size={8}>
+                {(reason) => {
+                  const choice = choices.get(reason.id)
+                  return (
+                    choice && (
+                      <BlockedChoice
+                        key={reason.id}
+                        reason={reason}
+                        choice={choice}
+                        values={frame.values}
+                        variables={variables}
+                        destination={titles.get(choice.target)}
+                        history={history}
+                        rewind={rewind}
+                      />
+                    )
                   )
-                )
-              }}
-            </Windowed>
-          </section>
+                }}
+              </Windowed>
+            </section>
+          )}
           <section className="play-trace">
             <h2>
               {t("trace")} · {frame.trail.length}

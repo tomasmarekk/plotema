@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { acknowledgeSave, localEdit, sceneChanges, workspaceChange } from "./workspaceChange"
+import { acknowledgeSave, confirmsSave, localEdit, sceneChanges, workspaceChange } from "./workspaceChange"
 import { call, desktop } from "./api"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
@@ -70,6 +70,7 @@ export function useWorkspace(
   const [error, setError] = useState<unknown>(null)
   const current = useRef(view)
   const persisted = useRef(initial)
+  const unconfirmed = useRef<typeof view | null>(null)
   const pending = useRef<Promise<Project> | null>(null)
   const applying = useRef(false)
   const dirty = useRef(false)
@@ -84,18 +85,36 @@ export function useWorkspace(
     setState("saving")
     pending.current = (async () => {
       try {
-        while (dirty.current) {
-          const snapshot = current.current
-          const changes = sceneChanges(persisted.current, snapshot.project)
-          const saved = changes
-            ? await call<Pick<Project, "id" | "revision" | "updatedAt">>("saveScenes", changes)
-            : await call<Project>("save", { project: snapshot.project })
-          // Use the exact draft that was sent as the next baseline. Edits
-          // made during the request still need to go over the wire.
+        type SaveReceipt = Pick<Project, "id" | "revision" | "updatedAt">
+        const accept = (snapshot: typeof view, saved: SaveReceipt) => {
+          // Keep edits made while either the save or the recovery read was in flight.
           persisted.current = acknowledgeSave(snapshot, saved).project
           dirty.current = current.current !== snapshot
           current.current = acknowledgeSave(current.current, saved)
           render(current.current)
+        }
+        const sent = unconfirmed.current
+        if (sent) {
+          // A transport failure leaves the outcome unknown. Resolve it before
+          // submitting another draft. A failed read must remain retryable.
+          const head = await call<Project>("get", { id: sent.project.id })
+          unconfirmed.current = null
+          if (confirmsSave(sent.project, head)) accept(sent, head)
+          else if (head.id !== sent.project.id || head.revision !== sent.project.revision)
+            throw { code: "conflict" }
+        }
+        while (dirty.current) {
+          const snapshot = current.current
+          const changes = sceneChanges(persisted.current, snapshot.project)
+          try {
+            const saved = changes
+              ? await call<SaveReceipt>("saveScenes", changes)
+              : await call<Project>("save", { project: snapshot.project })
+            accept(snapshot, saved)
+          } catch (error) {
+            if (!desktop && error instanceof Error) unconfirmed.current = snapshot
+            throw error
+          }
         }
         setState("saved")
         setError(null)
@@ -164,6 +183,7 @@ export function useWorkspace(
         last.current.key = ""
         current.current = localEdit(saved)
         persisted.current = saved
+        unconfirmed.current = null
         dirty.current = false
         render(current.current)
         setError(null)

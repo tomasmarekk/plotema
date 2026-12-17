@@ -3,7 +3,13 @@ import assert from "node:assert/strict"
 import { makeProject, makeBlock } from "../src/model.ts"
 import { editText, updateLines } from "../src/grid.ts"
 import { blankEntry, storeEntry } from "../src/worldModel.ts"
-import { acknowledgeSave, localEdit, sceneChanges, workspaceChange } from "../src/workspaceChange.ts"
+import {
+  acknowledgeSave,
+  confirmsSave,
+  localEdit,
+  sceneChanges,
+  workspaceChange,
+} from "../src/workspaceChange.ts"
 
 function fixture() {
   const project = makeProject("Off season", "The pier")
@@ -132,4 +138,24 @@ test("a second edit during a save uses the sent snapshot even when the first edi
   const base = acknowledgeSave(sent, receipt).project
   const pending = acknowledgeSave(undone, receipt).project
   assert.deepEqual(sceneChanges(base, pending), { id: p.id, revision: 8, scenes: p.scenes })
+})
+
+test("a missing receipt requires the same whole draft at exactly the next revision", () => {
+  const draft = attach(fixture().project)
+  const head = {
+    ...structuredClone(draft),
+    revision: draft.revision + 1,
+    updatedAt: 201,
+  }
+  head.scenes[0] = Object.fromEntries(Object.entries(head.scenes[0]).reverse())
+  assert.equal(confirmsSave(draft, head), true)
+  for (const fields of [
+    { id: "another" },
+    { revision: draft.revision },
+    { revision: draft.revision + 2 },
+    { assets: [] },
+    { title: "Different" },
+    { scenes: [{ ...head.scenes[0], blocks: [] }] },
+  ])
+    assert.equal(confirmsSave(draft, { ...head, ...fields }), false)
 })

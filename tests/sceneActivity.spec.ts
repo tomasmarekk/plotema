@@ -252,3 +252,107 @@ test("save only changed scenes, keep edits in flight and persist undo", async ({
   await expect(state).toHaveText("Saved")
   expect((await current()).scenes[0].blocks[0].text).toBe(await line.inputValue())
 })
+
+test("recover a lost save response without writing twice or losing a later edit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const line = page.locator("#b-" + p.scenes[0].blocks[0].id)
+  const writes: number[] = []
+  await page.route("**/api/call", async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action === "saveScenes") {
+      writes.push(body.payload.revision)
+      if (writes.length < 3) {
+        const sent = await route.fetch()
+        expect(sent.status()).toBe(200)
+        await route.abort()
+        return
+      }
+    }
+    await route.continue()
+  })
+  const retry = button(page.locator(".problem[role=alert]"), "Try again")
+  const state = page.locator(".save-state")
+  await line.fill("One more train.")
+  await page.keyboard.press("Control+s")
+  await retry.click()
+  await expect(state).toHaveText("Saved")
+  expect(writes).toEqual([p.revision])
+  await line.fill("The last train is here.")
+  await page.keyboard.press("Control+s")
+  await expect(retry).toBeVisible()
+  await line.fill("The last train is here. Go!")
+  await page.keyboard.press("Control+s")
+  await expect(state).toHaveText("Saved")
+  expect(writes).toEqual([p.revision, p.revision + 1, p.revision + 2])
+  const saved = await api<Project>(page, "get", { id: p.id })
+  expect(saved.revision).toBe(p.revision + 3)
+  expect(saved.scenes[0].blocks[0].text).toBe("The last train is here. Go!")
+})
+
+test("a dropped write cannot acknowledge a different edit on a new head", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const line = page.locator("#b-" + p.scenes[0].blocks[0].id)
+  let writes = 0
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action === "saveScenes" && ++writes === 1) {
+      await route.abort()
+      return
+    }
+    await route.continue()
+  })
+  await line.fill("Local draft.")
+  await page.keyboard.press("Control+s")
+  const retry = button(page.locator(".problem[role=alert]"), "Try again")
+  await expect(retry).toBeVisible()
+  const remote = await save(page, revise(p))
+  await retry.click()
+  await expect(button(page, "Review changes")).toBeVisible()
+  expect(writes).toBe(1)
+  await expect(line).toHaveValue("Local draft.")
+  expect(await api<Project>(page, "get", { id: p.id })).toEqual(remote)
+})
+
+test("keep an unconfirmed edit through a second outage and retry against the original base", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await setup(page)
+  const line = page.locator("#b-" + p.scenes[0].blocks[0].id)
+  const writes: number[] = []
+  const interrupted = Promise.withResolvers<void>()
+  let offline = true
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScenes") {
+      writes.push(payload.revision)
+      if (offline) return route.abort()
+    }
+    if (action === "get" && payload.id === p.id && offline && writes.length) {
+      await route.abort()
+      interrupted.resolve()
+      return
+    }
+    await route.continue()
+  })
+  await line.fill("Keep the ticket.")
+  await page.keyboard.press("Control+s")
+  const retry = button(page.locator(".problem[role=alert]"), "Try again")
+  await retry.click()
+  await interrupted.promise
+  await expect(page.locator(".save-state")).toHaveText("Unsaved changes")
+  await expect(line).toHaveValue("Keep the ticket.")
+  expect(writes).toEqual([p.revision])
+  offline = false
+  await retry.click()
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  expect(writes).toEqual([p.revision, p.revision])
+  const saved = await api<Project>(page, "get", { id: p.id })
+  expect(saved.revision).toBe(p.revision + 1)
+  expect(saved.scenes[0].blocks[0].text).toBe("Keep the ticket.")
+})

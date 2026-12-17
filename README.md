@@ -1694,6 +1694,10 @@ Open **Version history** to see who saved a revision, when it was saved and what
 
 Use the separate **Restore** action at the bottom of a project comparison to bring back the entire selected snapshot. It creates a new revision and keeps the intervening versions. If another writer saves first, reopen the project to compare against the new head. The workspace database holds history and checkpoints. Back it up to preserve them.
 
+### Retrying after a connection failure
+
+If the browser loses its connection while saving, keep the tab open. Reconnect and choose **Try again** in the save alert. Plotema checks whether the server already saved that exact draft. If it did, only subsequent edits need saving. When the server is still on the original revision, the editor can send your current draft. If the saved content has changed independently, choose **Review changes** to compare both versions. Wait for **Saved** before closing the tab. Closing or reloading it can discard unconfirmed edits.
+
 ## Reviewing a script
 
 1. Open **Comments** in the top bar. In the margin, choose the speech bubble beside a scene, paragraph or choice. To quote specific words, select them in the script and press **Ctrl+Alt+M** (⇧⌘M on macOS). In the desktop app and shared-password mode, enter a display name. Named server accounts use the signed-in identity.

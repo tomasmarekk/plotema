@@ -42,3 +42,21 @@ export function sceneChanges(base: Project, draft: Project) {
   }
   if (scenes.length) return { id: draft.id, revision: draft.revision, scenes }
 }
+
+// A response can be lost after the server commits. Compare the actual JSON
+// draft, including fields outside the edited scene. Object order can change
+// across serialization, while the order of scenes, choices and blocks matters.
+export function confirmsSave(sent: Project, head: Project) {
+  if (head.id !== sent.id || head.revision !== sent.revision + 1) return false
+  const content = (project: Project) =>
+    JSON.stringify(project, (_key, value) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, value[key]]),
+          )
+        : value,
+    )
+  return content({ ...sent, revision: head.revision, updatedAt: head.updatedAt }) === content(head)
+}

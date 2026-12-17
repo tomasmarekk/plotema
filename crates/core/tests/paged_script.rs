@@ -883,6 +883,7 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("saveScriptScene", draft()),
             ("saveScriptChoice", declare_switch(1, 0, "lamp", "Lantern")),
             ("scriptChoiceContext", location.clone()),
+            ("scriptPlay", preview(&[])),
             (
                 "saveScriptChoice",
                 change_choice(1, 0, "pier", json!({"kind":"remove","id":"c"})),
@@ -2063,4 +2064,134 @@ fn library_new_script_rejects_replacing_existing_or_oversized_inputs() {
             .len(),
         2
     );
+}
+
+fn preview(path: &[&str]) -> Value {
+    json!({"id":"harbor","revision":1,"setup":true,
+        "route":{"start":"pier","initial":[],"initialValues":{},"path":path}})
+}
+
+#[test]
+fn paged_play_replays_the_same_decisions_state_and_journal_as_the_full_script() {
+    let mut rows = story();
+    rows[0]["project"]["variables"] = json!([
+        {"id":"cash","name":"Coins","kind":"number","min":0,"max":6,"initial":3,"description":""},
+        {"id":"wet","name":"Wet","kind":"switch","initial":0,"description":""},
+        {"id":"sky","name":"Sky","kind":"enum","initial":0,"options":["Rain","Snow"],"description":""}
+    ]);
+    rows[0]["project"]["startSceneId"] = json!("inn");
+    rows[0]["project"]["objectives"] = json!([{"id":"goal","title":"Safe passage","notes":"","published":true,
+         "stages":[{"id":"stage","title":"Reach port","notes":"","text":"Arrive safely","mode":"all",
+         "requires":[],"outcome":"active","trigger":{"kind":"choice","target":"c"}}]}]);
+    rows[1]["choices"][0]["once"] = json!(true);
+    rows[1]["choices"][0]["effect"] = json!("paid");
+    rows[1]["choices"][0]["logic"] = json!({"mode":"any","tests":[
+        {"variable":"cash","op":"ge","value":2},{"variable":"wet","op":"eq","value":1}],
+        "effects":[{"variable":"cash","op":"add","value":-2},{"variable":"wet","op":"toggle","value":0},
+        {"variable":"sky","op":"set","value":1}]});
+    rows[2]["choices"] = json!([
+        {"id":"exit","target":"pier","condition":"","effect":"!paid","label":"Return"},
+        {"id":"again","target":"inn","condition":"paid","effect":"","label":"Wait",
+        "prior":{"mode":"all","tests":[{"choice":"c","taken":true}]},
+        "logic":{"mode":"all","tests":[],"effects":[{"variable":"cash","op":"add","value":4}]}}
+    ]);
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&rows)).unwrap();
+    let mut full = rows[0]["project"].clone();
+    full["scenes"] = json!(&rows[1..]);
+    for path in [
+        &[][..],
+        &["c"],
+        &["c", "again"],
+        &["c", "again", "again"],
+        &["c", "exit"],
+        &["c"],
+        &[],
+    ] {
+        let page = store.call("scriptPlay", preview(path)).unwrap();
+        let frame = store
+            .call("play", json!({"project":full,"path":path,"start":"pier"}))
+            .unwrap();
+        assert_eq!(page["frame"], frame);
+        assert_eq!(page["scene"]["id"], frame["sceneId"]);
+        assert_eq!(
+            page["scene"],
+            rows[1 + page["position"].as_u64().unwrap() as usize]
+        );
+        assert_eq!(page["variables"], full["variables"]);
+        if path.last() == Some(&"exit") {
+            assert_eq!(frame["blocked"][0]["consumed"], true);
+            assert_eq!(frame["flags"], json!([]));
+        }
+    }
+    let mut req = preview(&[]);
+    req["route"]["start"] = json!("");
+    req["setup"] = json!(false);
+    let default = store.call("scriptPlay", req).unwrap();
+    assert_eq!(default["scene"]["id"], "inn");
+    assert_eq!(default["frame"]["blocked"][0]["priorFailed"], json!([0]));
+    assert_eq!(default["prior"]["c"], "Enter");
+    assert!(default.get("variables").is_none());
+    let mut req = preview(&["c"]);
+    req["route"]["initialValues"] = json!({"cash":0,"wet":1});
+    req["route"]["initial"] = json!(["night"]);
+    let frame = store.call("scriptPlay", req).unwrap()["frame"].take();
+    assert_eq!(frame["values"], json!({"cash":0,"wet":0,"sky":1}));
+    assert_eq!(frame["flags"], json!(["night", "paid"]));
+    assert_eq!(export(&store), rows);
+}
+
+#[test]
+fn paged_play_rejects_invalid_steps_and_refreshes_unchanged_labels_on_edit() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let mut req = preview(&["c"]);
+    req["route"]["start"] = json!("");
+    assert_eq!(
+        store.call("scriptPlay", req.clone()).unwrap()["scene"]["id"],
+        "inn"
+    );
+    for (field, value) in [
+        ("start", json!("missing")),
+        ("path", json!(["one"])),
+        ("path", json!(["c", "c"])),
+        ("initialValues", json!({"coins":3})),
+        ("initial", json!(["!flag"])),
+        ("path", json!(vec!["c"; 100_001])),
+        ("values", json!({})),
+    ] {
+        let mut bad = preview(&[]);
+        bad["route"][field] = value;
+        assert!(
+            matches!(store.call("scriptPlay", bad), Err(Error::Invalid(_))),
+            "{field}"
+        );
+    }
+    let request = change_choice(
+        1,
+        0,
+        "pier",
+        json!({"kind":"update","id":"c","index":0,
+        "fields":{"label":"Enter","target":"pier","condition":"ticket","effect":"!ticket","once":true}}),
+    );
+    store.call("saveScriptChoice", request).unwrap();
+    assert!(matches!(
+        store.call("scriptPlay", req.clone()),
+        Err(Error::Conflict)
+    ));
+    req["revision"] = json!(2);
+    assert!(matches!(
+        store.call("scriptPlay", req.clone()),
+        Err(Error::Invalid(_))
+    ));
+    req["route"]["initial"] = json!(["ticket"]);
+    let page = store.call("scriptPlay", req.clone()).unwrap();
+    assert_eq!(page["frame"]["trail"], json!(["pier", "pier"]));
+    assert_eq!(page["frame"]["flags"], json!([]));
+    assert_eq!(page["frame"]["blocked"][0]["consumed"], true);
+    req["route"]["path"] = json!(["c", "c"]);
+    assert!(matches!(
+        store.call("scriptPlay", req),
+        Err(Error::Invalid(_))
+    ));
 }

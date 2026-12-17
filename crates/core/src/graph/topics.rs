@@ -49,23 +49,12 @@ impl<'a> Index<'a> {
     }
 
     pub fn gate(&self, c: &'a Choice, target: usize) -> Gate<'a> {
-        let mut tests = Vec::new();
-        if let Some(prior) = &c.prior {
-            for test in &prior.tests {
-                let token = (self.readers[test.choice.as_str()], test.choice.as_str());
-                tests.push((token, test.taken));
-            }
-        }
-        Gate {
-            remember: self
-                .readers
-                .get(c.id.as_str())
-                .map(|&last| (last, c.id.as_str())),
-            once: c.once,
-            mode: c.prior.as_ref().map_or(Mode::All, |p| p.mode),
-            tests,
-            destination: self.component[target],
-        }
+        Gate::build(
+            c,
+            self.component[target],
+            self.readers.get(c.id.as_str()).copied(),
+            |id| self.readers[id],
+        )
     }
 }
 
@@ -78,6 +67,28 @@ pub(super) struct Gate<'a> {
 }
 
 impl<'a> Gate<'a> {
+    pub(super) fn build(
+        c: &'a Choice,
+        destination: usize,
+        remember: Option<usize>,
+        last: impl Fn(&str) -> usize,
+    ) -> Self {
+        let mut tests = Vec::new();
+        if let Some(prior) = &c.prior {
+            for test in &prior.tests {
+                let token = (last(&test.choice), test.choice.as_str());
+                tests.push((token, test.taken));
+            }
+        }
+        Gate {
+            remember: remember.map(|last| (last, c.id.as_str())),
+            once: c.once,
+            mode: c.prior.as_ref().map_or(Mode::All, |p| p.mode),
+            tests,
+            destination,
+        }
+    }
+
     pub fn consumed(&self, taken: &Taken<'a>) -> bool {
         self.once && self.remember.is_some_and(|id| taken.contains(&id))
     }

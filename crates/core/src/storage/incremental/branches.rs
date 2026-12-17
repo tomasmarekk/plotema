@@ -15,7 +15,7 @@ use std::{
 
 struct Entry {
     scene: Arc<str>,
-    label: String,
+    choice: Choice,
 }
 
 #[derive(Default)]
@@ -77,7 +77,17 @@ impl Index {
                 c.id.clone(),
                 Entry {
                     scene: owner.clone(),
-                    label: c.label.chars().take(120).collect(),
+                    choice: Choice {
+                        label: c.label.chars().take(120).collect(),
+                        translations: None,
+                        id: c.id.clone(),
+                        target: c.target.clone(),
+                        condition: c.condition.clone(),
+                        effect: c.effect.clone(),
+                        once: c.once,
+                        logic: c.logic.clone(),
+                        prior: c.prior.clone(),
+                    },
                 },
             );
             for id in references(c) {
@@ -91,15 +101,8 @@ impl Index {
 
     pub(super) fn refresh(&mut self, before: &Project, after: &Project) {
         for (old, next) in before.scenes.iter().zip(&after.scenes) {
-            if old.choices.len() == next.choices.len()
-                && old
-                    .choices
-                    .iter()
-                    .zip(&next.choices)
-                    .all(|(a, b)| a.id == b.id && a.label == b.label && a.prior == b.prior)
-            {
-                continue;
-            }
+            // A rule or redirect can change even when all names and prior
+            // references are unchanged. Replace the entire affected menu.
             for c in &old.choices {
                 self.choices.remove(&c.id);
                 for key in references(c) {
@@ -139,9 +142,19 @@ impl Index {
         Ok(())
     }
 
+    pub(in crate::storage) fn lookup(&self, id: &str) -> Option<(&str, &Choice)> {
+        self.choices
+            .get(id)
+            .map(|entry| (entry.scene.as_ref(), &entry.choice))
+    }
+
+    pub(in crate::storage) fn observed(&self, id: &str) -> bool {
+        self.dependents.contains_key(id)
+    }
+
     pub(in crate::storage) fn describe(&self, id: &str) -> Result<Value> {
         let entry = self.choices.get(id).ok_or(Corrupt)?;
-        Ok(json!({"id":id,"sceneId":entry.scene.as_ref(),"label":entry.label}))
+        Ok(json!({"id":id,"sceneId":entry.scene.as_ref(),"label":entry.choice.label}))
     }
 
     pub(in crate::storage) fn context(&self, project: &Project, choice: &Choice) -> Result<Value> {

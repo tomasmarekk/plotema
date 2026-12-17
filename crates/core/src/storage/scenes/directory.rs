@@ -6,6 +6,7 @@ mod choices;
 mod edit;
 mod library;
 mod paragraph;
+mod playback;
 mod screenplay_edit;
 mod structure;
 mod text;

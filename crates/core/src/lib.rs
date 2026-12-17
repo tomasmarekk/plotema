@@ -374,6 +374,7 @@ impl Store {
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
             "scriptChoiceContext" => self.script_choice_context(payload),
+            "scriptPlay" => self.script_play(payload),
             "saveScriptChoice" => self.save_script_choice(payload, caller),
             "prepareScriptEdit" => self.prepare_script_edit(payload),
             "saveScriptScene" => self.save_script_scene(payload, caller),

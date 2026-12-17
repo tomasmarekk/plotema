@@ -6,6 +6,7 @@ mod continuity_suite;
 mod guarded;
 pub(crate) mod knowledge;
 pub(crate) mod lead_ins;
+pub(crate) mod paged;
 pub(crate) mod path_plan;
 pub(crate) mod regression;
 pub(crate) mod relationship;
@@ -18,7 +19,7 @@ use crate::{
     Error::Invalid,
     Result,
     logic::{Effect, Mode, Test, Variable, Variables},
-    model::{Kind, MAX_BYTES, MAX_ID_BYTES, MAX_LINES, Project, Scene},
+    model::{Choice, Kind, MAX_BYTES, MAX_ID_BYTES, MAX_LINES, Project, Scene},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -116,6 +117,7 @@ impl<'a> State<'a> {
 struct Link<'a> {
     source: usize,
     target: usize,
+    target_id: &'a str,
     condition: Rule,
     effect: Rule,
     mode: Option<Mode>,
@@ -125,6 +127,38 @@ struct Link<'a> {
 }
 
 impl<'a> Link<'a> {
+    fn compile(
+        choice: &'a Choice,
+        source: usize,
+        target: usize,
+        gate: topics::Gate<'a>,
+        names: &mut HashMap<&'a str, usize>,
+        variables: &Variables<'a>,
+    ) -> Self {
+        let logic = choice.logic.as_ref();
+        let tests = logic
+            .into_iter()
+            .flat_map(|l| &l.tests)
+            .map(|test| (test, variables[test.variable.as_str()]))
+            .collect();
+        let effects = logic
+            .into_iter()
+            .flat_map(|l| &l.effects)
+            .map(|effect| (effect, variables[effect.variable.as_str()]))
+            .collect();
+        Self {
+            source,
+            target,
+            target_id: &choice.target,
+            gate,
+            condition: Rule::parse(&choice.condition, names),
+            effect: Rule::parse(&choice.effect, names),
+            mode: logic.map(|l| l.mode),
+            tests,
+            effects,
+        }
+    }
+
     fn allowed(&self, state: &State) -> bool {
         self.condition.matches(&state.flags)
             && !self.gate.consumed(&state.taken)
@@ -182,30 +216,17 @@ impl<'a> Graph<'a> {
         let variables = project.variables();
         for (source, scene) in project.scenes.iter().enumerate() {
             for choice in &scene.choices {
-                let logic = choice.logic.as_ref();
-                let tests = logic
-                    .into_iter()
-                    .flat_map(|l| &l.tests)
-                    .map(|test| (test, variables[test.variable.as_str()]))
-                    .collect();
-                let effects = logic
-                    .into_iter()
-                    .flat_map(|l| &l.effects)
-                    .map(|effect| (effect, variables[effect.variable.as_str()]))
-                    .collect();
                 let target = scenes[&choice.target];
                 links.insert(
                     choice.id.as_str(),
-                    Link {
+                    Link::compile(
+                        choice,
                         source,
                         target,
-                        gate: topics.gate(choice, target),
-                        condition: Rule::parse(&choice.condition, &mut names),
-                        effect: Rule::parse(&choice.effect, &mut names),
-                        mode: logic.map(|l| l.mode),
-                        tests,
-                        effects,
-                    },
+                        topics.gate(choice, target),
+                        &mut names,
+                        &variables,
+                    ),
                 );
             }
         }
@@ -307,8 +328,26 @@ pub fn play(
     initial: &[String],
     initial_values: &BTreeMap<String, i32>,
 ) -> Result<Value> {
-    let (graph, mut scene, mut state) = begin(project, start, path, initial, initial_values)?;
-    let mut trail = vec![&project.scenes[scene].id];
+    let (graph, scene, state) = begin(project, start, path, initial, initial_values)?;
+    replay(
+        project,
+        &graph,
+        state,
+        path,
+        (scene, &project.scenes[scene].id),
+        |i| Ok(&project.scenes[i]),
+    )
+}
+
+fn replay<'a>(
+    project: &Project,
+    graph: &Graph<'a>,
+    mut state: State<'a>,
+    path: &[String],
+    (mut scene, start): (usize, &'a str),
+    resolve: impl Fn(usize) -> Result<&'a Scene>,
+) -> Result<Value> {
+    let mut trail = vec![start];
     let journal = crate::runtime::journal::draft(project.objectives.iter().flatten())?;
     let mut progress = journal.start(trail[0]);
     let mut last_changes = Vec::new();
@@ -320,11 +359,11 @@ pub fn play(
             }
         });
         scene = link.target;
-        progress.advance(id, &project.scenes[scene].id);
-        trail.push(&project.scenes[scene].id);
+        progress.advance(id, link.target_id);
+        trail.push(link.target_id);
     }
-    let scene = &project.scenes[scene];
-    let (available, blocked) = choice_menu(&graph, scene, &state);
+    let scene = resolve(scene)?;
+    let (available, blocked) = choice_menu(graph, scene, &state);
     let mut names: Vec<_> = graph
         .names
         .iter()

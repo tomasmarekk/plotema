@@ -139,11 +139,14 @@ pub(super) struct Verified {
     pub(super) cast: cast::Index,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Edit {
+#[derive(Clone, Copy)]
+pub(super) enum Edit<'a> {
     Scene,
     Reconcile,
-    Choice,
+    Choice {
+        added: &'a [crate::logic::Variable],
+        stale: bool,
+    },
 }
 
 pub(super) enum Attempt {
@@ -541,10 +544,10 @@ impl Store {
         head: &SavedHead,
         changes: &HashMap<String, Scene>,
         caller: Caller<'_>,
-        edit: Edit,
+        edit: Edit<'_>,
     ) -> Result<Attempt> {
         let db = &self.0;
-        let mut base = if edit == Edit::Choice {
+        let mut base = if matches!(edit, Edit::Choice { .. }) {
             self.verified_paged(id, revision, head)?
         } else if let Some(base) = self.verified_base(id, revision, head)? {
             base
@@ -559,7 +562,7 @@ impl Store {
         else {
             return Ok(Attempt::Full);
         };
-        if edit == Edit::Reconcile {
+        if matches!(edit, Edit::Reconcile) {
             for scene in &before.scenes {
                 if let Some(next) = changes.get(&scene.id) {
                     scenes::reconcile::check_edit(scene, next)?;
@@ -569,7 +572,23 @@ impl Store {
         if before.updated_at != head.updated_at {
             return Ok(Attempt::Full);
         }
-        let valid = if edit == Edit::Choice {
+        let valid = if let Edit::Choice { added, stale } = edit {
+            // The proof for unchanged scenes stays valid because existing
+            // variable IDs, domains and defaults can never be replaced here.
+            if !added.is_empty() {
+                after
+                    .variables
+                    .get_or_insert_default()
+                    .extend_from_slice(added);
+                if let Err(error) = after.validate_variables() {
+                    // A concurrent declaration can reserve the same name or
+                    // the final slot. Keep the writer's draft for comparison.
+                    if stale {
+                        return Err(crate::Error::Conflict);
+                    }
+                    return Err(error);
+                }
+            }
             base.branches.validate_change(&before, &after)?;
             base.validate_lines(&before, &after)?
         } else {

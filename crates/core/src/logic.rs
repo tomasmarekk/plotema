@@ -17,7 +17,7 @@ pub(super) enum VariableKind {
     Enum,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Variable {
     pub id: String,

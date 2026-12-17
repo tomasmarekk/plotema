@@ -5,7 +5,7 @@ use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
-    logic::{ChoiceLogic, Prior},
+    logic::{ChoiceLogic, Prior, Variable},
     model::{Choice, Scene, valid_id},
     parse,
     storage::{
@@ -39,6 +39,8 @@ struct Request {
     scene_id: String,
     position: usize,
     change: Change,
+    #[serde(default)]
+    new_variables: Vec<Variable>,
     #[serde(default)]
     reconcile: bool,
 }
@@ -74,6 +76,28 @@ struct Fields {
 }
 
 impl Change {
+    fn check_declarations(&self, variables: &[Variable]) -> Result<()> {
+        if variables.is_empty() {
+            return Ok(());
+        }
+        let logic = match self {
+            Self::Add { fields, .. } | Self::Update { fields, .. } => fields.logic.as_ref(),
+            Self::Remove { .. } => None,
+        }
+        .ok_or(Invalid("New variables require a choice rule"))?;
+        // At most 32 conditions and 32 effects. Check the exact choice,
+        // never an unrelated rule in another scene from the request.
+        if variables.len() > 64
+            || variables.iter().any(|v| {
+                !logic.tests.iter().any(|r| r.variable == v.id)
+                    && !logic.effects.iter().any(|r| r.variable == v.id)
+            })
+        {
+            return Err(Invalid("Each new variable must be used by this choice"));
+        }
+        Ok(())
+    }
+
     fn apply(self, scene: &mut Scene) -> Result<String> {
         let choices = &mut scene.choices;
         let mut take = |id: &str| {
@@ -196,8 +220,10 @@ impl Store {
             scene_id,
             position,
             change,
+            new_variables,
             reconcile,
         } = parse(payload)?;
+        change.check_declarations(&new_variables)?;
         let mut location = SceneRequest {
             id: id.clone(),
             revision: base,
@@ -217,12 +243,15 @@ impl Store {
         }
         let key = change.apply(&mut scene)?;
         let changes = HashMap::from([(scene.id.clone(), scene)]);
-        let mut saved =
-            match self.try_scene_save(&id, revision, &head, &changes, caller, Edit::Choice)? {
-                Attempt::Saved(saved) => saved,
-                Attempt::Unverified => return Err(Conflict),
-                Attempt::Full => return Err(Corrupt),
-            };
+        let edit = Edit::Choice {
+            added: &new_variables,
+            stale: base != revision,
+        };
+        let mut saved = match self.try_scene_save(&id, revision, &head, &changes, caller, edit)? {
+            Attempt::Saved(saved) => saved,
+            Attempt::Unverified => return Err(Conflict),
+            Attempt::Full => return Err(Corrupt),
+        };
         if base != revision {
             saved["reconciledFrom"] = json!(base);
         }

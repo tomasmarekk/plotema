@@ -881,6 +881,7 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
         assert_eq!(run(i, "scriptScene", location.clone()).unwrap(), current);
         for (action, data) in [
             ("saveScriptScene", draft()),
+            ("saveScriptChoice", declare_switch(1, 0, "lamp", "Lantern")),
             ("scriptChoiceContext", location.clone()),
             (
                 "saveScriptChoice",
@@ -1189,6 +1190,193 @@ fn scene_placement_rejects_ambiguous_requests_and_invalidates_a_stale_proof() {
 
 fn change_choice(revision: i64, position: usize, scene: &str, change: Value) -> Value {
     json!({"id":"harbor","revision":revision,"position":position,"sceneId":scene,"change":change,"reconcile":true})
+}
+
+fn declare_switch(revision: i64, position: usize, key: &str, name: &str) -> Value {
+    let (scene, target) = if position == 0 {
+        ("pier", "inn")
+    } else {
+        ("inn", "pier")
+    };
+    let mut request = change_choice(
+        revision,
+        position,
+        scene,
+        json!({
+            "kind":"add","index":0,"fields":{
+                "label":"Remember this","target":target,"condition":"","effect":"",
+                "logic":{"mode":"all","tests":[{"variable":key,"op":"eq","value":0}],
+                    "effects":[{"variable":key,"op":"toggle","value":0}]}
+            }
+        }),
+    );
+    request["newVariables"] = json!([{"id":key,"name":name,"description":"One flag per visit","kind":"switch","initial":0}]);
+    request
+}
+
+#[test]
+fn choice_and_declarations_share_one_revision_and_survive_fresh_reads() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("variables.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut expected = story();
+    store.import_paged(stream(&expected)).unwrap();
+    let mut request = declare_switch(1, 0, "gate", "Gate unlocked");
+    request["newVariables"].as_array_mut().unwrap().extend([
+        json!({"id":"keys","kind":"number","min":-2,"max":5,"initial":1,"name":"Keys","description":""}),
+        json!({"id":"weather","kind":"enum","options":["Rain","Snow"],"initial":0,"name":"Weather","description":""}),
+    ]);
+    let mut choice = request["change"]["fields"].clone();
+    choice["label"] = json!("Enter");
+    choice["logic"]["tests"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"variable":"keys","op":"ge","value":1}));
+    choice["logic"]["effects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"variable":"weather","op":"set","value":1}));
+    request["change"] = json!({"kind":"update","index":0,"id":"c","fields":choice});
+    let receipt = store.call("saveScriptChoice", request.clone()).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(receipt["choiceId"], "c");
+    assert!(matches!(
+        store.call("saveScriptChoice", request.clone()),
+        Err(Error::Conflict)
+    ));
+    expected[0]["project"]["variables"] = request["newVariables"].clone();
+    expected[1]["choices"][0]["logic"] = choice["logic"].clone();
+    assert_eq!(export(&store), expected);
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(export(&store), expected);
+    let info = store
+        .call(
+            "scriptChoiceContext",
+            json!({"id":"harbor","revision":2,"sceneId":"inn","position":1}),
+        )
+        .unwrap();
+    assert_eq!(info["variables"], request["newVariables"]);
+    let mut reuse = declare_switch(2, 1, "gate", "Gate unlocked");
+    reuse.as_object_mut().unwrap().remove("newVariables");
+    assert_eq!(
+        store.call("saveScriptChoice", reuse).unwrap()["revision"],
+        3
+    );
+    assert_eq!(export(&store)[0], expected[0]);
+    let full = store
+        .call(
+            "copyScript",
+            json!({"id":"harbor","revision":3,"title":"Second draft","paged":false}),
+        )
+        .unwrap();
+    let project = store.call("get", json!({"id":full["id"]})).unwrap();
+    assert_eq!(project["variables"], request["newVariables"]);
+    assert_eq!(
+        project["scenes"][0]["choices"][0],
+        expected[1]["choices"][0]
+    );
+}
+
+#[test]
+fn unrelated_saves_preserve_concurrent_declarations_but_collisions_require_review() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let first = declare_switch(1, 1, "gate", "Gate");
+    let second = declare_switch(1, 0, "light", "Light");
+    store.call("saveScriptChoice", first.clone()).unwrap();
+    for collision in [
+        declare_switch(1, 0, "other", " gate "),
+        declare_switch(1, 0, "gate", "Different"),
+    ] {
+        assert!(matches!(
+            store.call("saveScriptChoice", collision),
+            Err(Error::Conflict)
+        ));
+    }
+    let result = store.call("saveScriptChoice", second.clone()).unwrap();
+    assert_eq!(result["reconciledFrom"], 1);
+    assert_eq!(result["revision"], 3);
+    let saved = export(&store);
+    assert_eq!(
+        saved[0]["project"]["variables"],
+        json!([first["newVariables"][0], second["newVariables"][0]])
+    );
+    for row in [1, 2] {
+        let key = &saved[0]["project"]["variables"][2 - row]["id"];
+        assert_eq!(
+            saved[row]["choices"][0]["logic"]["tests"][0]["variable"],
+            *key
+        );
+    }
+    let mut paragraph = edit();
+    paragraph["revision"] = json!(3);
+    paragraph["reconcile"] = json!(true);
+    store
+        .call("saveScriptChoice", declare_switch(3, 1, "bell", "Bell"))
+        .unwrap();
+    assert_eq!(
+        store.call("saveParagraph", paragraph).unwrap()["reconciledFrom"],
+        3
+    );
+    assert_eq!(
+        export(&store)[0]["project"]["variables"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[test]
+fn invalid_declarations_and_late_metadata_failures_roll_back_the_entire_choice() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("atomic.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut rows = story();
+    rows[0]["project"]["variables"] =
+        json!([{"id":"first","name":"Gate","description":"","kind":"switch","initial":0}]);
+    store.import_paged(stream(&rows)).unwrap();
+    let valid = declare_switch(1, 0, "lamp", "Lantern");
+    let mut invalid = vec![
+        declare_switch(1, 0, "first", "New name"),
+        declare_switch(1, 0, "switch", "GATE"),
+    ];
+    for (pointer, value) in [
+        ("/newVariables/0/id", json!("unused")),
+        ("/newVariables/0/initial", json!(2)),
+        (
+            "/newVariables/0/description",
+            json!("d".repeat(4 * 1024 * 1024)),
+        ),
+        ("/change/fields/logic/tests/0/value", json!(2)),
+        ("/change", json!({"kind":"remove","id":"c"})),
+        (
+            "/newVariables",
+            json!([valid["newVariables"][0], valid["newVariables"][0]]),
+        ),
+    ] {
+        let mut bad = valid.clone();
+        *bad.pointer_mut(pointer).unwrap() = value;
+        invalid.push(bad);
+    }
+    let stats = || {
+        Connection::open(&path).unwrap().query_row("SELECT (SELECT COUNT(*) FROM scene_versions),(SELECT COUNT(*) FROM revision_provenance),(SELECT COUNT(*) FROM line_history_events)", [], |row| Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?,row.get::<_,i64>(2)?))).unwrap()
+    };
+    let original = stats();
+    for request in invalid {
+        assert!(matches!(
+            store.call("saveScriptChoice", request),
+            Err(Error::Invalid(_))
+        ));
+        assert_eq!(stats(), original);
+        assert_eq!(export(&store), rows);
+    }
+    assert_eq!(
+        store.call("saveScriptChoice", valid).unwrap()["revision"],
+        2
+    );
+    assert_eq!(stats().0, original.0 + 1);
 }
 
 #[test]

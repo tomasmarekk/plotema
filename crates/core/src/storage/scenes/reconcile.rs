@@ -193,6 +193,15 @@ pub(super) fn paged_scene(
     prior.outline = None;
     let mut latest = latest;
     latest.outline = None;
+    // A choice on a different scene may have introduced more variables.
+    // Each edit starts from the current head. The old declarations must
+    // still be present in order, with all their original values.
+    let old = prior.variables.as_deref().unwrap_or_default();
+    let current_variables = latest.variables.as_deref().unwrap_or_default();
+    if current_variables.len() > old.len() && current_variables.starts_with(old) {
+        prior.variables = None;
+        latest.variables = None;
+    }
     check_metadata(prior, latest)?;
     Ok(current)
 }

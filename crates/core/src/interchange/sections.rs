@@ -1,6 +1,6 @@
 use super::*;
 
-// Fountain encodes relative nesting with the number of leading hashes.
+// Fountain hashes and Final Draft outline elements both encode rank.
 // Keep only actual ancestors on the stack, including at a jump from # to ###.
 #[derive(Default)]
 pub(super) struct Sections {
@@ -51,10 +51,7 @@ impl Sections {
         self.attached = scenes.len();
     }
 
-    pub(super) fn open(&mut self, line: &str, scenes: &mut [Scene]) -> Result<()> {
-        let rest = line.trim_start_matches('#');
-        let rank = line.len() - rest.len();
-        let title = rest.trim();
+    pub(super) fn open(&mut self, rank: usize, title: &str, scenes: &mut [Scene]) -> Result<()> {
         check_name(title)?;
         self.attach(scenes);
         self.close_to(rank);
@@ -83,12 +80,16 @@ impl Sections {
         }
     }
 
-    pub(super) fn finish(mut self, project: &mut Project) {
+    pub(super) fn finish(mut self, script: &mut Script) -> Result<()> {
         if self.groups == 0 {
-            return;
+            return Ok(());
         }
-        self.attach(&mut project.scenes);
+        // A plan can arrive before the first page of script. Give the writer
+        // one editable scene in the last group and retain all empty groups.
+        script.scene()?;
+        self.attach(&mut script.project.scenes);
         self.close_to(0);
-        project.outline = Some(self.roots);
+        script.project.outline = Some(self.roots);
+        Ok(())
     }
 }

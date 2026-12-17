@@ -151,7 +151,9 @@ fn read_dual(group: Node, script: &mut Script) -> Result<()> {
                 continue;
             }
         }
-        read_notes(p, script)?;
+        for note in notes(p) {
+            script.note(&note)?;
+        }
     }
     if !interrupted
         && characters == 2
@@ -162,11 +164,69 @@ fn read_dual(group: Node, script: &mut Script) -> Result<()> {
     Ok(())
 }
 
-fn read_notes(p: Node, script: &mut Script) -> Result<()> {
-    for note in p.children().filter(|n| n.has_tag_name("ScriptNote")) {
-        for line in note.children().filter(|n| n.has_tag_name("Paragraph")) {
-            script.note(&text(line))?;
+fn notes(p: Node<'_, '_>) -> impl Iterator<Item = String> {
+    p.children()
+        .filter(|n| n.has_tag_name("ScriptNote"))
+        .flat_map(|n| n.children().filter(|line| line.has_tag_name("Paragraph")))
+        .map(text)
+}
+
+fn read_paragraph(
+    p: Node,
+    script: &mut Script,
+    speaker: &mut String,
+    value: String,
+    marks: Vec<Emphasis>,
+) -> Result<()> {
+    match p.attribute("Type") {
+        Some("Scene Heading" | "Omitted Scene") => {
+            speaker.clear();
+            let properties = p.children().find(|n| n.has_tag_name("SceneProperties"));
+            let number = p.attribute("Number").filter(|s| !s.is_empty());
+            let alternate = properties
+                .and_then(|n| n.attribute("Number"))
+                .filter(|s| !s.is_empty());
+            if number.is_some() && alternate.is_some() && number != alternate {
+                return Err(Invalid(
+                    "Conflicting production numbers in FDX scene heading",
+                ));
+            }
+            let omitted = p.attribute("Type") == Some("Omitted Scene")
+                || enabled(p.attribute("Omitted"))
+                || properties.is_some_and(|n| enabled(n.attribute("Omitted")))
+                || p.descendants().any(|n| n.has_tag_name("OmittedScene"));
+            script.numbered_heading(&value, number.or(alternate), omitted)?;
+            if !script.omitted()
+                && let Some(properties) = properties
+            {
+                if let Some(title) = properties
+                    .attribute("Title")
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    script.scene()?.title = title.into();
+                }
+                if let Some(summary) = properties.children().find(|n| n.has_tag_name("Summary")) {
+                    script.scene()?.synopsis = summary
+                        .children()
+                        .filter(|n| n.has_tag_name("Paragraph"))
+                        .map(text)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                }
+            }
         }
+        Some("Character") => *speaker = script.speaker(&value)?,
+        Some("Parenthetical") => script.styled_block(Kind::Parenthetical, speaker, value, marks)?,
+        Some("Dialogue") => script.styled_block(Kind::Dialogue, speaker, value, marks)?,
+        Some("Transition") => {
+            speaker.clear();
+            script.styled_block(Kind::Transition, "", value, marks)?;
+        }
+        _ if !value.trim().is_empty() => {
+            speaker.clear();
+            script.styled_block(Kind::Action, "", value, marks)?;
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -191,82 +251,90 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
         .find(|n| n.has_tag_name("Content"))
         .ok_or(Invalid("Missing FDX content"))?;
     let mut speaker = String::new();
+    let mut sections = sections::Sections::default();
+    let mut after_section = false;
+    let mut pending = Vec::new();
     for p in content.children() {
-        if p.has_tag_name("DualDialogue") {
-            speaker.clear();
-            read_dual(p, script)?;
+        let kind = p.attribute("Type");
+        let dual = if p.has_tag_name("DualDialogue") {
+            Some(p)
+        } else if !p.has_tag_name("Paragraph") {
             continue;
-        }
-        if !p.has_tag_name("Paragraph") {
-            continue;
-        }
-        script.page_break |= enabled(p.attribute("StartsNewPage"));
-        if matches!(
-            p.attribute("Type"),
+        } else if matches!(
+            kind,
             None | Some("" | "General" | "DualDialogue" | "Dual Dialogue")
-        ) && let Some(group) = p.children().find(|n| n.has_tag_name("DualDialogue"))
-        {
-            speaker.clear();
-            read_dual(group, script)?;
-            read_notes(p, script)?;
-            continue;
-        }
+        ) {
+            p.children().find(|n| n.has_tag_name("DualDialogue"))
+        } else {
+            None
+        };
         let (value, marks) = styled_text(p);
-        match p.attribute("Type") {
-            Some("Scene Heading" | "Omitted Scene") => {
-                speaker.clear();
-                let properties = p.children().find(|n| n.has_tag_name("SceneProperties"));
-                let number = p.attribute("Number").filter(|s| !s.is_empty());
-                let alternate = properties
-                    .and_then(|n| n.attribute("Number"))
-                    .filter(|s| !s.is_empty());
-                if number.is_some() && alternate.is_some() && number != alternate {
-                    return Err(Invalid(
-                        "Conflicting production numbers in FDX scene heading",
-                    ));
+        // Planning elements never consume a production page break or become
+        // dialogue/action. A note above a slug belongs to the upcoming scene.
+        match kind {
+            Some(level @ ("Outline 1" | "Outline 2" | "Outline 3")) => {
+                if !value.trim().is_empty() {
+                    let rank = match level {
+                        "Outline 1" => 1,
+                        "Outline 2" => 2,
+                        _ => 3,
+                    };
+                    if !script.pasting {
+                        sections.open(rank, value.trim(), &mut script.project.scenes)?;
+                    }
+                    after_section = true;
+                    speaker.clear();
+                    script.cue_extension = None;
                 }
-                let omitted = p.attribute("Type") == Some("Omitted Scene")
-                    || enabled(p.attribute("Omitted"))
-                    || properties.is_some_and(|n| enabled(n.attribute("Omitted")))
-                    || p.descendants().any(|n| n.has_tag_name("OmittedScene"));
-                script.numbered_heading(&value, number.or(alternate), omitted)?;
-                if script.omitted() {
+            }
+            Some("Summary") if after_section => sections.summarize(&value),
+            Some("Summary") => script.synopsis(&value)?,
+            Some("Note") => {
+                if !value.trim().is_empty() {
+                    if after_section || script.project.scenes.is_empty() {
+                        pending.push(value);
+                    } else {
+                        script.note(&value)?;
+                    }
+                }
+            }
+            _ => {
+                let heading = matches!(kind, Some("Scene Heading" | "Omitted Scene"));
+                if !heading && dual.is_none() && value.trim().is_empty() && after_section {
                     continue;
                 }
-                if let Some(properties) = properties {
-                    if let Some(title) = properties
-                        .attribute("Title")
-                        .filter(|s| !s.trim().is_empty())
-                    {
-                        script.scene()?.title = title.into();
-                    }
-                    if let Some(summary) = properties.children().find(|n| n.has_tag_name("Summary"))
-                    {
-                        script.scene()?.synopsis = summary
-                            .children()
-                            .filter(|n| n.has_tag_name("Paragraph"))
-                            .map(text)
-                            .collect::<Vec<_>>()
-                            .join("\n");
+                script.page_break |= enabled(p.attribute("StartsNewPage"));
+                if std::mem::take(&mut after_section)
+                    && !heading
+                    && !script.pasting
+                    && !script.omitted()
+                {
+                    script.heading("")?;
+                }
+                if let Some(group) = dual {
+                    speaker.clear();
+                    read_dual(group, script)?;
+                } else {
+                    read_paragraph(p, script, &mut speaker, value, marks)?;
+                }
+                if !script.project.scenes.is_empty() {
+                    for note in pending.drain(..) {
+                        script.note(&note)?;
                     }
                 }
             }
-            Some("Character") => speaker = script.speaker(&value)?,
-            Some("Parenthetical") => {
-                script.styled_block(Kind::Parenthetical, &speaker, value, marks)?
-            }
-            Some("Dialogue") => script.styled_block(Kind::Dialogue, &speaker, value, marks)?,
-            Some("Transition") => {
-                speaker.clear();
-                script.styled_block(Kind::Transition, "", value, marks)?;
-            }
-            _ if !value.trim().is_empty() => {
-                speaker.clear();
-                script.styled_block(Kind::Action, "", value, marks)?;
-            }
-            _ => {}
         }
-        read_notes(p, script)?;
+        if after_section || script.project.scenes.is_empty() {
+            pending.extend(notes(p));
+        } else {
+            for note in notes(p) {
+                script.note(&note)?;
+            }
+        }
+    }
+    sections.finish(script)?;
+    for note in pending {
+        script.note(&note)?;
     }
     Ok(())
 }

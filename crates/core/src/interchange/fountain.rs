@@ -1,5 +1,4 @@
 mod inline;
-mod sections;
 
 use super::*;
 use std::fmt::Write;
@@ -108,8 +107,6 @@ fn paragraph(lines: &[&str], script: &mut Script, after_section: bool) -> Result
         script.numbered_heading(heading, number, false)?;
     } else if script.omitted() {
         return Ok(());
-    } else if let Some(synopsis) = line.strip_prefix('=') {
-        script.scene()?.synopsis = synopsis.trim().into();
     } else if let Some(transition) = line.strip_prefix('>').filter(|_| !line.ends_with('<')) {
         block(script, Kind::Transition, "", transition.trim())?;
     } else if line.ends_with("TO:") && !line.starts_with(['!', '@']) && line == line.to_uppercase()
@@ -184,21 +181,29 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
         // A section marker occupies one line. Only recognize it at the
         // beginning of a paragraph so a cue can still speak a literal hash.
         if lines.is_empty() && br.starts_with('#') {
-            if !br.trim_start_matches('#').trim().is_empty() {
+            let rest = br.trim_start_matches('#');
+            if !rest.trim().is_empty() {
                 // Inserting an excerpt always inherits its destination group.
                 if !script.pasting {
-                    sections.open(br, &mut script.project.scenes)?;
+                    sections.open(
+                        br.len() - rest.len(),
+                        rest.trim(),
+                        &mut script.project.scenes,
+                    )?;
                 }
                 after_section = true;
             }
             continue;
         }
-        if after_section
-            && lines.is_empty()
+        if lines.is_empty()
             && !page_break
             && let Some(summary) = br.strip_prefix('=')
         {
-            sections.summarize(summary);
+            if after_section {
+                sections.summarize(summary);
+            } else {
+                script.synopsis(summary)?;
+            }
             continue;
         }
         if page_break || (br.is_empty() && line != "  ") {
@@ -220,8 +225,7 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
             lines.push(line);
         }
     }
-    sections.finish(&mut script.project);
-    Ok(())
+    sections.finish(script)
 }
 
 // A standalone excerpt has no partner outside its boundaries. Preserve a

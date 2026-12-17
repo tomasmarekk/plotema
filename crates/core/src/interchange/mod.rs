@@ -5,6 +5,7 @@ mod fountain;
 pub(crate) mod html;
 pub(crate) mod passage;
 mod paste;
+mod sections;
 pub(crate) mod sheet;
 pub mod translations;
 pub(crate) mod twine;
@@ -304,6 +305,17 @@ impl Script {
             .scenes
             .last_mut()
             .ok_or(Invalid("Missing scene"))
+    }
+
+    fn synopsis(&mut self, text: &str) -> Result<()> {
+        if !self.omitted() {
+            let synopsis = &mut self.scene()?.synopsis;
+            if !synopsis.is_empty() {
+                synopsis.push('\n');
+            }
+            synopsis.push_str(text.trim());
+        }
+        Ok(())
     }
 
     fn note(&mut self, text: &str) -> Result<()> {

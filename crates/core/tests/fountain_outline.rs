@@ -138,3 +138,86 @@ fn inserting_a_selection_inherits_its_destination_without_dummy_scenes_or_group_
     assert_eq!(result["scenes"][1]["blocks"][0]["text"], "A step.");
     assert!(!result.to_string().contains("Elsewhere"));
 }
+
+fn fdx(content: &str) -> Value {
+    json!({"format":"fdx","title":"Drift","text":format!("<FinalDraft><Content>{content}</Content></FinalDraft>")})
+}
+
+#[test]
+fn fdx_outline_and_notes_follow_their_scenes_and_never_become_action() {
+    let mut store = Store::open(":memory:").unwrap();
+    let input = fdx(r#"
+        <Paragraph Type="Scene Heading"><Text>EXT. SHORE</Text></Paragraph>
+        <Paragraph Type="Outline 1" StartsNewPage="Yes"><Text>Act </Text><Text>Two</Text></Paragraph>
+        <Paragraph Type="Summary"><Text>Setup</Text></Paragraph>
+        <Paragraph Type="Note"><Text>Question</Text></Paragraph>
+        <Paragraph Type="Outline 3"><Text>Harbor</Text></Paragraph>
+        <Paragraph Type="Summary"><Text>Tide</Text><ScriptNote><Paragraph><Text>Research</Text></Paragraph></ScriptNote></Paragraph>
+        <Paragraph Type="Summary"><Text>Storm</Text></Paragraph>
+        <Paragraph Type="Scene Heading" Number="3B"><SceneProperties Title="Float"><Summary><Paragraph><Text>Clouds</Text></Paragraph></Summary></SceneProperties><Text>EXT. PIER</Text></Paragraph>
+        <Paragraph Type="Summary"><Text>Wind</Text></Paragraph>
+        <Paragraph Type="Character"><Text>FINN</Text></Paragraph>
+        <Paragraph Type="Note"><Text>Whisper</Text></Paragraph>
+        <Paragraph Type="Dialogue"><Text Style="Bold">Run.</Text></Paragraph>
+        <Paragraph Type="Outline 2"><Text>Inland</Text></Paragraph>
+        <Paragraph Type="Action"><Text>Sunrise.</Text></Paragraph>
+        <Paragraph Type="Omitted Scene" Number="4"><Text>Missing</Text></Paragraph>
+        <Paragraph Type="Summary"><Text>Secret</Text></Paragraph>
+        <Paragraph Type="Note"><Text>Secret</Text></Paragraph>"#);
+    let p = store.call("import", input).unwrap();
+    let scenes = p["scenes"].as_array().unwrap();
+    assert_eq!(scenes.len(), 4);
+    assert_eq!(scenes[0]["notes"], "");
+    let group = &p["outline"][1];
+    assert_eq!(group["title"], "Act Two");
+    assert_eq!(group["summary"], "Setup");
+    assert_eq!(group["children"][0]["summary"], "Tide\nStorm");
+    assert_eq!(scenes[1]["section"], "Harbor");
+    assert_eq!(scenes[1]["productionNumber"], "3B");
+    assert_ne!(scenes[1]["pageBreakBefore"], true);
+    assert_eq!(scenes[1]["notes"], "Question\nResearch\nWhisper");
+    assert_eq!(scenes[1]["synopsis"], "Clouds\nWind");
+    assert_eq!(scenes[1]["blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(scenes[1]["blocks"][0]["text"], "Run.");
+    assert_eq!(scenes[1]["blocks"][0]["speaker"], p["characters"][0]["id"]);
+    assert_eq!(scenes[2]["section"], "Inland");
+    assert_eq!(scenes[2]["blocks"][0]["text"], "Sunrise.");
+    assert_eq!(scenes[3]["omitted"], true);
+    assert!(!p.to_string().contains("Secret"));
+}
+
+#[test]
+fn outline_only_drafts_start_with_one_editable_scene_and_paste_inherits_the_destination() {
+    let mut store = Store::open(":memory:").unwrap();
+    let plan = r#"<Paragraph Type="Outline 1"><Text>North</Text></Paragraph>
+        <Paragraph Type="Outline 2"><Text>Pier</Text></Paragraph>
+        <Paragraph Type="Summary"><Text>Plan</Text></Paragraph>"#;
+    for source in [fdx(plan), upload("# North\n## Pier\n= Plan")] {
+        let project = store.call("import", source).unwrap();
+        assert_eq!(project["scenes"].as_array().unwrap().len(), 1);
+        assert_eq!(project["scenes"][0]["blocks"], json!([]));
+        assert_eq!(project["scenes"][0]["section"], "Pier");
+        assert_eq!(project["outline"][0]["children"][0]["summary"], "Plan");
+    }
+    let dest = store
+        .call("import", upload("# Home\n\nEXT. OUTPOST"))
+        .unwrap();
+    let saved = store.call("save", json!({"project":dest})).unwrap();
+    let mut request = fdx(&format!(
+        r#"{plan}
+        <Paragraph Type="Scene Heading"><Text>EXT. DOCK</Text></Paragraph>
+        <Paragraph Type="Summary"><Text>Arrival</Text></Paragraph>
+        <Paragraph Type="Action"><Text>A horn sounds.</Text></Paragraph>"#
+    ));
+    request.as_object_mut().unwrap().remove("title");
+    request["id"] = saved["id"].clone();
+    request["revision"] = saved["revision"].clone();
+    request["sceneId"] = saved["scenes"][0]["id"].clone();
+    request["position"] = json!("append");
+    request["mode"] = json!("scenes");
+    let p = store.call("pasteApply", request).unwrap();
+    assert_eq!(p["scenes"][1]["section"], "Home");
+    assert_eq!(p["scenes"][1]["synopsis"], "Arrival");
+    assert_eq!(p["scenes"][1]["blocks"][0]["text"], "A horn sounds.");
+    assert!(!p.to_string().contains("Plan"));
+}

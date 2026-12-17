@@ -633,6 +633,27 @@ A path counts each visit, including returns and visits to omitted scenes. A repe
 
 If a draft change breaks a recorded path, the chart ends at the last verified visit. **Export storyline pacing as CSV** needs a complete, nonempty sequence. It includes a row for each visit, even during gaps, with scene IDs, titles, start times, durations, word counts and links to the selected storyline.
 
+## Checking which beats reach an ending
+
+Can a reader finish the story without learning a crucial fact? Open **Storylines → Beat coverage**. In *The Last Signal*, find **The bus fare** and select **Sometimes** under **First Light**.
+
+1. Compare **With this beat** and **Without this beat**. Both reach the same ending. One reader answers the call. The other opens the logbook and misses the conversation about the coins. **First difference** marks the decision where those examples diverge.
+2. Choose **Play** to replay that route. **Back to beat coverage** returns to the selected example. In the list of steps, choose a scene to write at that visit or choose a decision to open its source in the script.
+3. **Edit path in script** opens the first occurrence of the beat. On a path without the beat, it opens the first different decision or the opening scene if there is no other example. The pencil edits the beat itself. A change to a shared scene affects every path using it.
+
+**All endings** includes every finish, even those outside the two displayed columns. If there are more than two endings, use **Ending A** and **Ending B** to change the comparison. Select a column's cell or use **Filter by ending** to set the scope for the counts. Choose a result to filter the rows. Search matches beat titles, descriptions, IDs, storylines, linked scenes and anchor captions. **Export filtered results (CSV)** includes every matching page, placement IDs and results for the displayed columns. The export leaves out descriptions and script text.
+
+| Result | What it means for the selected ending or group of endings |
+| --- | --- |
+| Always | Every completed path includes the beat. |
+| Sometimes | At least one completed path includes the beat and another misses it. |
+| Never | There are completed paths, but none include the beat. |
+| No route | No playable path reaches the selected ending or any ending in the group. |
+| Unplaced | The beat has no scene. Link it to a scene, paragraph or choice to check it. |
+| Search incomplete | A limit prevented a conclusion. Select an individual ending to focus the search. |
+
+The check starts at the opening scene with the project's initial values. A scene with no outgoing choices is an ending. A scene with locked choices and a loop with no exit are not endings. A paragraph or scene beat counts on arrival, even in an omitted scene visited during play. A choice beat counts only on a visit that takes that exit. The check looks for at least one occurrence anywhere on the path. To require an earlier setup before a specific reveal, use **Setups and payoffs**.
+
 ## Checking setups and payoffs
 
 In **The Last Signal**, Eli mentions two coins during the radio conversation. In **First Light**, Mara finds them in her coat. A reader who starts with the logbook can reach the same ending without hearing that conversation.

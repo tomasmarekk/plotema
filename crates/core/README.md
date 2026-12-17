@@ -72,6 +72,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `planPath` | `project`, `stops`, optional `avoid`, `ending` and `prefix` | Shortest playable continuation through ordered scenes and choices |
 | `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` and `continuity` | Last playable visit, first interruption, choice menu and optional narrative state at a visit |
+| `beatCoverage` | `project`, optional `endingIds` and `beatId` | Beat occurrence across completed paths or playable examples for one cell |
 | `storyPacing` | `project`, optional `path` | Storyline coverage, per-scene measures and verified visit order |
 | `pacingCsv` | `project`, `storylineId`, optional `path` | Timing and coverage of one storyline for each visit, including gaps |
 | `sceneLeadIns` | `project`, `sceneId` | [Playable lead-ins](#scene-lead-ins) with shortest examples through silent scenes |
@@ -1087,6 +1088,16 @@ Set `details: true` to include state on arrival in `menu.details`. Indexes are z
 - `journal` lists triggered stages as `{ id, step, outcome }` in firing order. The step is the arrival visit, including 0 for stages reached at the start. A choice event and the destination it leads to share an arrival step.
 
 For example, after the first decision sets a flag and advances a stage, requesting visit 1 returns flag step 0 and journal step 1. Compare two paths by inspecting one visit on each. Include only decisions strictly before the returned visit when counting previous selections.
+
+## Beat coverage
+
+`beatCoverage` validates the draft and requires editing access. It leaves the revision unchanged. All queries use the opening scene and default state. The analysis respects conditions, effects, past choices, one-use choices and repeat visits. Only a scene with no choices finishes a path.
+
+Supply up to two distinct terminal scene IDs in `endingIds`. The response has `complete` and `results` in storyline and beat order. Each row has `beatId` and `cells`. The first cell covers all endings. Following cells cover the requested endings in order. For a placed beat, `always`, `sometimes` and `never` describe occurrence on completed routes. `noEnding` means no completed route in scope. An unattached beat yields `unplaced`. Finding a path both with and without the beat proves `sometimes` even in a partial search. Other inconclusive results use `unknown`.
+
+To inspect one cell, supply a placed `beatId` and zero or one IDs in `endingIds`. The response has `complete`, `status`, `withBeat` and `withoutBeat`. Each example is a list of choice IDs suitable for `play`, or null if none was found. An empty list reaches an ending at the opening scene. A focused ending drops branches with no structural route to it before evaluating choices. The examples are shortest within the explored graph.
+
+The summary propagates separate presence and absence flags for up to 64 distinct placements at once over the guarded state graph. The propagation budget is 12 million node and edge visits across batches. A focused search retains both histories per state and reconstructs examples only for the requested beat. An absent example in an incomplete report cannot prove absence across all routes.
 
 ## Storyline pacing
 

@@ -431,10 +431,33 @@ fn title_field(out: &mut String, kind: &str, value: &str) {
     }
 }
 
+fn write_sections(
+    out: &mut String,
+    headings: &mut sections::Headings,
+    index: usize,
+    options: &ScreenplayOptions,
+) -> Result<()> {
+    for item in headings.before(index) {
+        if item.depth > 3 {
+            return Err(Invalid("FDX supports up to three outline levels"));
+        }
+        paragraph(out, &format!("Outline {}", item.depth), item.title, false);
+        if options.summaries {
+            for line in item.summary.lines() {
+                paragraph(out, "Summary", line, false);
+                check_size(out)?;
+            }
+        }
+        check_size(out)?;
+    }
+    Ok(())
+}
+
 pub(super) fn write(
     project: &Project,
     names: &Names,
     first_scene_number: Option<usize>,
+    options: &ScreenplayOptions,
 ) -> Result<String> {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<FinalDraft DocumentType=\"Script\" Template=\"No\" Version=\"1\">\n<Content>\n",
@@ -442,7 +465,9 @@ pub(super) fn write(
     let titles = scene_titles(project);
     let variables = project.variables();
     let labels = topic_labels(project);
+    let mut headings = sections::Headings::new(project, options)?;
     for (i, scene) in project.scenes.iter().enumerate() {
+        write_sections(&mut out, &mut headings, i, options)?;
         out.push_str("<Paragraph Type=\"Scene Heading\"");
         let label = number(scene, first_scene_number, i);
         if let Some(label) = &label {
@@ -454,27 +479,34 @@ pub(super) fn write(
             check_size(&out)?;
             continue;
         }
-        write!(
-            out,
-            "><SceneProperties Title=\"{}\"/>",
-            escape(&scene.title)
-        )
-        .unwrap();
-        for choice in &scene.choices {
-            if let Some(note) = choice_note(
-                choice,
-                &titles,
-                project.scenes.get(i + 1),
-                &variables,
-                &labels,
-            ) {
-                write!(
-                    out,
-                    "<ScriptNote><Paragraph><Text>{}</Text></Paragraph></ScriptNote>",
-                    escape(&note)
-                )
-                .unwrap();
+        write!(out, "><SceneProperties Title=\"{}\"", escape(&scene.title)).unwrap();
+        if options.summaries && !scene.synopsis.trim().is_empty() {
+            out.push_str("><Summary>");
+            for line in scene.synopsis.lines() {
+                write!(out, "<Paragraph><Text>{}</Text></Paragraph>", escape(line)).unwrap();
                 check_size(&out)?;
+            }
+            out.push_str("</Summary></SceneProperties>");
+        } else {
+            out.push_str("/>");
+        }
+        if options.branch_notes {
+            for choice in &scene.choices {
+                if let Some(note) = choice_note(
+                    choice,
+                    &titles,
+                    project.scenes.get(i + 1),
+                    &variables,
+                    &labels,
+                ) {
+                    write!(
+                        out,
+                        "<ScriptNote><Paragraph><Text>{}</Text></Paragraph></ScriptNote>",
+                        escape(&note)
+                    )
+                    .unwrap();
+                    check_size(&out)?;
+                }
             }
         }
         writeln!(
@@ -527,6 +559,7 @@ pub(super) fn write(
             }
         }
     }
+    write_sections(&mut out, &mut headings, project.scenes.len(), options)?;
     out.push_str("</Content>\n<TitlePage><Content>\n");
     // Keep an ordinary visible title page in editors that ignore field types.
     const GAP: &str = "<Paragraph Alignment=\"Center\"><Text/></Paragraph>\n";

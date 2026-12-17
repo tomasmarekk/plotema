@@ -93,3 +93,82 @@ impl Sections {
         Ok(())
     }
 }
+
+// Neither format has a closing section marker. A scene following its own
+// subgroup would silently move inside that subgroup on a subsequent import.
+pub(super) struct Heading<'a> {
+    before: usize,
+    pub depth: usize,
+    pub title: &'a str,
+    pub summary: &'a str,
+}
+
+pub(super) struct Headings<'a>(std::collections::VecDeque<Heading<'a>>);
+
+impl<'a> Headings<'a> {
+    pub fn new(project: &'a Project, options: &ScreenplayOptions) -> Result<Self> {
+        let mut list = Self(Default::default());
+        if options.sections {
+            if let Some(items) = &project.outline {
+                list.visit(items, 0, &mut 0)?;
+            } else {
+                let mut previous = None;
+                for (before, scene) in project.scenes.iter().enumerate() {
+                    let title = scene
+                        .section
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    if title != previous {
+                        let title = title.ok_or(UNSUPPORTED)?;
+                        check_name(title)?;
+                        list.0.push_back(Heading {
+                            before,
+                            depth: 1,
+                            title,
+                            summary: "",
+                        });
+                    }
+                    previous = title;
+                }
+            }
+        }
+        Ok(list)
+    }
+
+    fn visit(&mut self, items: &'a [OutlineItem], depth: usize, scene: &mut usize) -> Result<()> {
+        for item in items {
+            match item {
+                OutlineItem::Scene { .. } => {
+                    if self.0.back().is_some_and(|h| h.depth > depth) {
+                        return Err(UNSUPPORTED);
+                    }
+                    *scene += 1;
+                }
+                OutlineItem::Group {
+                    title,
+                    summary,
+                    children,
+                    ..
+                } => {
+                    self.0.push_back(Heading {
+                        before: *scene,
+                        depth: depth + 1,
+                        title,
+                        summary,
+                    });
+                    self.visit(children, depth + 1, scene)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn before(&mut self, index: usize) -> impl Iterator<Item = Heading<'a>> {
+        std::iter::from_fn(move || self.0.pop_front_if(|h| h.before == index))
+    }
+}
+
+const UNSUPPORTED: crate::Error = Invalid(
+    "Cannot close an outline group before a scene. Export without sections or use Plotema JSON",
+);

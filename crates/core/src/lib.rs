@@ -233,6 +233,7 @@ struct Work {
     line_ids: Option<Vec<String>>,
     locale: Option<String>,
     first_scene_number: Option<usize>,
+    screenplay: Option<interchange::ScreenplayOptions>,
 }
 
 #[derive(Deserialize)]
@@ -550,6 +551,7 @@ impl Store {
                     line_ids,
                     locale,
                     first_scene_number,
+                    screenplay,
                 } = parse(payload)?;
                 project.validate()?;
                 match action {
@@ -565,6 +567,7 @@ impl Store {
                         line_ids.as_deref(),
                         locale.as_deref().filter(|s| !s.is_empty()),
                         first_scene_number,
+                        screenplay,
                     )
                     .map(Value::String),
                 }

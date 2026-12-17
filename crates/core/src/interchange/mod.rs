@@ -134,13 +134,38 @@ fn retain_pairs(scene: &mut Scene) {
     }
 }
 
+// By default keep the public screenplay free of planning material. Choice
+// notes remain enabled for compatibility with existing reading copies.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub(crate) struct ScreenplayOptions {
+    sections: bool,
+    summaries: bool,
+    branch_notes: bool,
+}
+
+impl Default for ScreenplayOptions {
+    fn default() -> Self {
+        Self {
+            sections: false,
+            summaries: false,
+            branch_notes: true,
+        }
+    }
+}
+
 pub fn export(
     project: &Project,
     format: &str,
     line_ids: Option<&[String]>,
     locale: Option<&str>,
     first_scene_number: Option<usize>,
+    screenplay: Option<ScreenplayOptions>,
 ) -> Result<String> {
+    if screenplay.is_some() && !matches!(format, "fountain" | "fdx") {
+        return Err(Invalid("Screenplay options require Fountain or FDX"));
+    }
+    let options = screenplay.unwrap_or_default();
     if format != "csv" && (line_ids.is_some() || locale.is_some()) {
         return Err(Invalid("Line selection and locale require CSV"));
     }
@@ -159,8 +184,8 @@ pub fn export(
     let names = cast(project);
     match format {
         "json" => serde_json::to_string(project).map_err(|_| Invalid("Cannot encode JSON")),
-        "fountain" => fountain::write(project, &names, first_scene_number),
-        "fdx" => fdx::write(project, &names, first_scene_number),
+        "fountain" => fountain::write(project, &names, first_scene_number, &options),
+        "fdx" => fdx::write(project, &names, first_scene_number, &options),
         "csv" => csv(project, &names, line_ids, locale),
         _ => Err(Invalid("Unknown export format")),
     }

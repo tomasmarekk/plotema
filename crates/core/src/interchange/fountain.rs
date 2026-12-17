@@ -321,10 +321,50 @@ pub(super) fn write_blocks(
     Ok(())
 }
 
+fn planning_text(value: &str) -> Result<&str> {
+    if value.contains("[[") || value.contains("/*") {
+        return Err(Invalid(
+            "Fountain outline text cannot contain note or comment markers",
+        ));
+    }
+    Ok(value)
+}
+
+fn write_synopsis(out: &mut String, value: &str) -> Result<()> {
+    for line in planning_text(value)?.lines() {
+        writeln!(out, "= {line}").unwrap();
+        check_size(out)?;
+    }
+    Ok(())
+}
+
+fn write_sections(
+    out: &mut String,
+    headings: &mut sections::Headings,
+    index: usize,
+    options: &ScreenplayOptions,
+) -> Result<()> {
+    for item in headings.before(index) {
+        writeln!(
+            out,
+            "\n{} {}",
+            "#".repeat(item.depth),
+            planning_text(item.title)?
+        )
+        .unwrap();
+        if options.summaries {
+            write_synopsis(out, item.summary)?;
+        }
+        check_size(out)?;
+    }
+    Ok(())
+}
+
 pub(super) fn write(
     project: &Project,
     names: &Names,
     first_scene_number: Option<usize>,
+    options: &ScreenplayOptions,
 ) -> Result<String> {
     let mut out = format!("Title: {}\n", project.title);
     if let Some(page) = &project.title_page {
@@ -345,7 +385,9 @@ pub(super) fn write(
     let titles = scene_titles(project);
     let variables = project.variables();
     let labels = topic_labels(project);
+    let mut headings = sections::Headings::new(project, options)?;
     for (i, scene) in project.scenes.iter().enumerate() {
+        write_sections(&mut out, &mut headings, i, options)?;
         if scene.page_break_before {
             out.push_str("\n===\n");
         }
@@ -361,19 +403,26 @@ pub(super) fn write(
         if scene.omitted {
             continue;
         }
+        if options.summaries && !scene.synopsis.trim().is_empty() {
+            out.push('\n');
+            write_synopsis(&mut out, &scene.synopsis)?;
+        }
         write_blocks(&mut out, scene, names, None)?;
-        for choice in &scene.choices {
-            if let Some(note) = choice_note(
-                choice,
-                &titles,
-                project.scenes.get(i + 1),
-                &variables,
-                &labels,
-            ) {
-                writeln!(out, "\n[[{}]]", note.replace("]]", "] ]")).unwrap();
-                check_size(&out)?;
+        if options.branch_notes {
+            for choice in &scene.choices {
+                if let Some(note) = choice_note(
+                    choice,
+                    &titles,
+                    project.scenes.get(i + 1),
+                    &variables,
+                    &labels,
+                ) {
+                    writeln!(out, "\n[[{}]]", note.replace("]]", "] ]")).unwrap();
+                    check_size(&out)?;
+                }
             }
         }
     }
+    write_sections(&mut out, &mut headings, project.scenes.len(), options)?;
     Ok(out)
 }

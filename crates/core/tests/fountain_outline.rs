@@ -221,3 +221,91 @@ fn outline_only_drafts_start_with_one_editable_scene_and_paste_inherits_the_dest
     assert_eq!(p["scenes"][1]["blocks"][0]["text"], "A horn sounds.");
     assert!(!p.to_string().contains("Plan"));
 }
+
+#[test]
+fn writers_choose_what_travels_with_a_linear_copy() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = store.call("import", upload("EXT. SAND - DAY\n\n# North & South\n= Opening\n= Depart\n\n## Pier\n= Dock\n\nINT. CABIN #2B#\n\n= First <tide>\n= Last wave\n\n[[Internal]]\n\n@Finn\nGo.\n\n.OMITTED #3#\n\n# Future\n= Return")).unwrap();
+    p["scenes"][0]["choices"][0]["label"] = json!("Embark");
+    p["scenes"][2]["synopsis"] = json!("Hidden");
+    for format in ["fdx", "fountain"] {
+        let send = |store: &mut Store, options: Value| {
+            let data = store
+                .call(
+                    "export",
+                    json!({"format":format,"project":p,"screenplay":options}),
+                )
+                .unwrap();
+            let text = data.as_str().unwrap();
+            assert!(!text.contains("Internal") && !text.contains("Hidden"));
+            store
+                .call(
+                    "import",
+                    json!({"title":"Draft","format":format,"text":text}),
+                )
+                .unwrap()
+        };
+        let default = send(&mut store, json!({}));
+        assert!(default.get("outline").is_none());
+        assert!(
+            default["scenes"][0]["notes"]
+                .as_str()
+                .unwrap()
+                .contains("Embark")
+        );
+        assert_eq!(default["scenes"][1]["synopsis"], "");
+        let scenes = send(&mut store, json!({"summaries":true}));
+        assert!(scenes.get("outline").is_none());
+        assert_eq!(scenes["scenes"][1]["synopsis"], "First <tide>\nLast wave");
+        let titles = send(&mut store, json!({"sections":true}));
+        assert_eq!(titles["outline"][1]["summary"], "");
+        assert_eq!(titles["scenes"][1]["synopsis"], "");
+        let copy = send(
+            &mut store,
+            json!({"sections":true,"summaries":true,"branchNotes":false}),
+        );
+        assert_eq!(copy["outline"][0]["type"], "scene");
+        assert_eq!(copy["outline"][1]["title"], "North & South");
+        assert_eq!(copy["outline"][1]["summary"], "Opening\nDepart");
+        assert_eq!(copy["outline"][1]["children"][0]["summary"], "Dock");
+        assert_eq!(copy["outline"][2]["summary"], "Return");
+        assert_eq!(copy["outline"][2]["children"], json!([]));
+        assert_eq!(copy["scenes"][0]["notes"], "");
+        assert_eq!(copy["scenes"][1]["section"], "Pier");
+        assert_eq!(copy["scenes"][1]["productionNumber"], "2B");
+        assert_eq!(copy["scenes"][1]["synopsis"], "First <tide>\nLast wave");
+        assert_eq!(copy["scenes"][1]["blocks"][0]["text"], "Go.");
+        assert_eq!(copy["scenes"][2]["omitted"], true);
+    }
+}
+
+#[test]
+fn unsafe_outline_conversions_fail_without_blocking_plain_exports() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = store
+        .call(
+            "import",
+            upload("# One\n## Two\n### Three\n#### Four\nEXT. DAY\n\nEXT. NIGHT"),
+        )
+        .unwrap();
+    let request = |project: &Value, format: &str| json!({"format":format,"project":project,"screenplay":{"sections":true,"summaries":true}});
+    assert!(store.call("export", request(&p, "fdx")).is_err());
+    assert!(store.call("export", request(&p, "json")).is_err());
+    assert!(store.call("export", request(&p, "fountain")).is_ok());
+    p["scenes"][0]["synopsis"] = json!("Open [[");
+    assert!(store.call("export", request(&p, "fountain")).is_err());
+    p["scenes"][0]["synopsis"] = json!("");
+    p["outline"] = json!([{"type":"group","id":"a","kind":"act","title":"Opening","summary":"","children":[{"type":"scene","id":p["scenes"][0]["id"]}]},{"type":"scene","id":p["scenes"][1]["id"]}]);
+    for format in ["fdx", "fountain"] {
+        assert!(store.call("export", request(&p, format)).is_err());
+        assert!(
+            store
+                .call("export", json!({"project":p,"format":format}))
+                .is_ok()
+        );
+    }
+    p.as_object_mut().unwrap().remove("outline");
+    p["scenes"][1]["section"] = json!("New");
+    let text = store.call("export", request(&p, "fountain")).unwrap();
+    assert!(text.as_str().unwrap().contains("# New"));
+}

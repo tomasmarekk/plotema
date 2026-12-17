@@ -99,7 +99,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `eventShift` | `project`, `ids`, `delta`, `cascade` | Proposed event starts in minutes |
 | `eventCsv` | `project`, `ids` | UTF-8 schedule in the requested order |
 | `runtimeBuild` | `project`, `options`, boolean `emit` | Delivery report and optional compiled JSON text |
-| `runtimePlay` | `project`, `options`, `path`, `locale` | Resolved scene, choices and runtime state |
+| `runtimePlay` | `project`, `options`, `path`, `locale`, optional `feedback` | Resolved scene, choices, runtime state and optional feedback contexts |
 | `responseRehearse` | `id`, `revision`, `eventId`, `seed`, `steps` | Single-event history, last decision and variable values, or a blocking report |
 | `responseTrace` | `id`, `revision`, `trace` | Replay a JSON trace across events and return the inputs, per-call decisions and effects, and final values |
 | `responseTestList` | `id`, `revision` | Shared dialogue test summaries for the active project |
@@ -1237,6 +1237,8 @@ The optional `translations` field on a choice uses the same language-to-text-and
 The `runtimeBuild` response contains a `report` with counts, per-language coverage, `blocked`, `issues` and `truncated`. Invalid flag syntax blocks delivery. Missing or ineligible translations block delivery unless fallback is allowed. Omitted scenes, empty dialogue and missing speakers are warnings. The first 500 findings are returned. Counts and blocking status cover the entire selection. Successful builds include `bytes` and `sha256` for the UTF-8 package before transport encoding. Only a successful request with `emit: true` returns the JSON string in `content`. The package limit is 16 MiB.
 
 For `runtimePlay`, send an ordered array of choice IDs in `path` and an included language tag or the empty source locale in `locale`. Every step must be available when taken. The response includes the resulting scene ID, resolved lines and choices, fallback markers, enabled IDs in `available`, flags, variable values and a status of `playing`, `blocked` or `ending`. See [runtime tests](tests/runtime.rs) and the [player contract](../runtime/README.md).
+
+To inspect a [playtest with feedback](../reader/README.md#returned-feedback), send the file's `sha256` and `notes` together in the optional `feedback` object. The runtime checks the package digest and replays each note independently. A successful response adds one entry to `contexts` per note, in order. Each entry includes the scene ID, a short title, an excerpt in the selected language and a fallback flag. A hidden choice, missing line or invalid path rejects the request. This operation never posts a comment.
 
 ## Reactive dialogue
 

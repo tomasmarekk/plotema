@@ -1786,12 +1786,24 @@ To ask a reader to try a branch, open **File → Delivery → Build**. Pick the 
 
 - Send the HTML file to the reader. It runs locally in a modern browser with JavaScript and WebAssembly enabled. No account, installation or network access is needed. Download the file before opening it if a mail or chat preview disables scripts.
 - Click a choice or use **1** through **9**. **Back** restores the previous decision and its effects. The journal shows updates from published objectives. Choose **Language** to read a translation. Any missing translation that the build allowed falls back to the source and carries a label.
-- **Save route** downloads a small JSON file. It contains the package fingerprint, selected language and ordered choice IDs. Closing the page discards unsaved progress. Use **Settings → Load route** in the same HTML file to resume.
+- **Save route** downloads a JSON file containing the package fingerprint, selected language, ordered choice IDs and any feedback you added. Closing the page discards unsaved progress. Use **Settings → Load route** in the same HTML file to resume.
 - To reproduce a reader's decisions, open **Delivery → Test build → Load route** in the editor and select the returned JSON file. Inspect the visited scenes, flags, variables and journal. Jump back to any visit to explore another outcome. This does not edit the script.
 
 The player checks the SHA-256 fingerprint of the compiled package and replays each choice from the entry scene. A different revision, project copy or build scope can produce a different fingerprint. If the editor has moved on, open the original HTML file to review a returned route. An invalid or mismatched route leaves the current test untouched.
 
 **Review the full contents before sharing.** Readers can inspect all branches included in the file, even choices they cannot take during play. The HTML contains source text, selected translations, rules and the same runtime data as **Download JSON**. Audio files stay outside the export. **Settings → Source code** downloads the [reader's program sources and notices](crates/reader/README.md).
+
+### Reviewing feedback from several branches
+
+A reader can take a call, comment on the next choice, rewind and check the logbook instead. When both routes lead back to the same room, the author can see which question was available after the call and what the reader saw in the other version.
+
+1. In the HTML file, open **Feedback**. Choose **Add comment · Scene** for a general observation about this visit. Use a speech bubble beside a line or a choice to point to that exact text.
+2. Pick **Question**, **Problem**, **Highlight** or **Comment**. Write the note and choose **Save** or press **Ctrl+Enter** (**Command+Enter** on macOS). Saving a comment keeps it in the open page. You can edit or delete it in **Feedback**.
+3. Choose **Save route** to download the file before closing the page. It contains **all feedback and the paths to those notes**, even after going back or restarting. Review the list before sharing. To keep two tests separate, open a fresh copy of the HTML for the second test.
+4. Open the returned JSON in **Delivery → Test build → Load route**. Search by wording, scene title or language code and filter by reaction. **Replay visit** restores the note's route and language, highlights the passage and shows the available choices, variables and journal. **Return to saved route** restores the reader's last saved position.
+5. Choose **Draft comment** to bring one note to the corresponding scene, line or choice. Check the quote and revise the draft before sending it under your workspace identity. The script stays unchanged. Return to **Delivery → Test build** to continue reviewing the same build. Keep the JSON for the next session.
+
+Each route holds up to 128 comments of 2,000 characters each. Their paths may contain up to 100,000 choices in total, and the notes including their paths must fit in 2 MiB. If you reach a limit, save your route before removing older comments. Earlier files without feedback still open. Use the current reader or editor to load a file containing feedback.
 
 ### Automated builds
 

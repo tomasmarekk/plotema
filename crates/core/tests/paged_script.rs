@@ -601,3 +601,38 @@ fn paged_recovery_reads_the_pinned_scene_only_in_local_workspaces() {
         Err(Error::Forbidden)
     ));
 }
+
+#[test]
+fn locale_folding_checks_lowercase_and_mixed_case_tags_on_lines_and_choices() {
+    for (kind, first, second) in [
+        ("blocks", "en-GB", "en-gb"),
+        ("choices", "EN-gb", "en-GB"),
+        ("blocks", "It", "IT"),
+    ] {
+        let mut store = Store::open(":memory:").unwrap();
+        let mut rows = story();
+        let translations = json!({
+            (first): {"text":"First","status":"review"},
+            (second): {"text":"Second","status":"draft"}
+        });
+        if kind == "blocks" {
+            rows[1][kind][0]["meta"]["translations"] = translations;
+        } else {
+            rows[1][kind][0]["translations"] = translations;
+        }
+        assert!(matches!(
+            store.import_paged(stream(&rows)),
+            Err(Error::Invalid("Duplicate language tag"))
+        ));
+        assert_eq!(store.call("list", json!({})).unwrap(), json!([]));
+    }
+    let mut rows = story();
+    rows[1]["blocks"][0]["meta"]["translations"] = json!({
+        "en-GB":{"text":"First","status":"review"},
+        "en-us":{"text":"Second","status":"draft"},
+        "zh-Hant-TW":{"text":"Third","status":"final"}
+    });
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&rows)).unwrap();
+    assert_eq!(export(&store)[1], rows[1]);
+}

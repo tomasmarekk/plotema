@@ -418,11 +418,16 @@ pub(super) fn validate_translations(
         if translations.len() > 128 {
             return Err(Invalid("Too many translations on one line"));
         }
-        let mut seen = HashSet::new();
+        // Lowercase keys are already unique in the map. Only mixed-case
+        // tags need a folded copy and a check against both sets.
+        let mut folded = HashSet::new();
         for (locale, target) in translations {
             check_locale(locale)?;
-            if !seen.insert(locale.to_ascii_lowercase()) {
-                return Err(Invalid("Duplicate language tag"));
+            if locale.bytes().any(|b| b.is_ascii_uppercase()) {
+                let lower = locale.to_ascii_lowercase();
+                if translations.contains_key(&lower) || !folded.insert(lower) {
+                    return Err(Invalid("Duplicate language tag"));
+                }
             }
             if target.text.len() > 65_536 {
                 return Err(Invalid("Translation exceeds 64 KiB"));

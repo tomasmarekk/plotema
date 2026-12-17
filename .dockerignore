@@ -469,6 +469,7 @@
 !src/DraftLibrary.tsx
 !src/DraftPlacement.tsx
 !src/DraftRecovery.tsx
+!src/SceneDraftPreview.tsx
 !src/DualRow.tsx
 !src/EditionPacket.tsx
 !src/EditionSetup.tsx

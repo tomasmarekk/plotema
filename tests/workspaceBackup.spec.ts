@@ -81,17 +81,22 @@ async function desktop(page: Page, mode: "ready" | "damaged" | "copy" = "ready")
                 latest: number
               }[]
               if (kind === "list") return { entries: rows.map((d) => d.row), damaged: 0 }
-              if (kind === "inspect") {
+              if (kind === "clear" && sessionStorage.getItem("draftLocked")) throw { code: "drUnavailable" }
+              if (kind === "inspect" || kind === "resume") {
                 const found = rows.find((r) => r.row.token === token)
                 if (!found) throw { code: "drInvalid" }
+                if ("script" in found) return found
                 const latest = Number(sessionStorage.getItem("draftHead")) || found.latest
                 return { ...found, latest, valid: true, saved: false }
               }
-              if (kind === "discard") {
-                sessionStorage.setItem("draftFixture", JSON.stringify(rows.filter((d) => d.row.token !== token)))
+              if (kind === "discard" || kind === "clear") {
+                sessionStorage.setItem(
+                  "draftFixture",
+                  JSON.stringify(rows.filter((d) => d.row.token !== token)),
+                )
                 return null
               }
-              if (kind === "write" || kind === "clear") return null
+              if (kind === "write") return null
               throw Error(kind)
             }
             if (command !== "workspace_backup") throw Error(command)
@@ -447,4 +452,55 @@ test("a concurrent save during preview rechecks the selected draft without overw
   await expect(recovery).toContainText("Original · #" + original.revision)
   await expect(recovery.getByRole("option")).toHaveCount(2)
   expect(await persisted(page, "get", { id: original.id })).toEqual(head)
+})
+
+test("a resumed scene stays open if the disk refuses to discard its draft", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await button(page, "File").waitFor()
+  const [summary] = await persisted<{ id: string }[]>(page, "list", {})
+  const original = await persisted<Project>(page, "get", { id: summary.id })
+  const { id, title, revision, updatedAt } = original
+  const before = original.scenes[0]
+  const base = { revision, updatedAt, scene: before, speakers: {} }
+  const scene = structuredClone(before)
+  scene.blocks[0].text = draftText
+  scene.notes = "Listen for the ship's bell."
+  const fixture = {
+    row: { token: "one", title, sceneTitle: scene.title, id, revision, time: 1761412345678, digest },
+    script: { position: 0, scene, active: scene.blocks[0].id },
+    base,
+    latest: base,
+    saved: false,
+  }
+  await page.evaluate((fixture) => {
+    sessionStorage.setItem("draftLocked", "true")
+    sessionStorage.setItem("draftFixture", JSON.stringify([fixture]))
+  }, fixture)
+  await desktop(page)
+  const recovery = page.getByRole("dialog", { name: draftTitle, exact: true })
+  await expect(recovery).toContainText(draftText)
+  await expect(recovery).toContainText(before.blocks[0].text)
+  await expect(recovery).toContainText(scene.notes)
+  if (process.env.PLOTEMA_DRAFT_SHOTS) {
+    await page.screenshot({ path: process.env.PLOTEMA_DRAFT_SHOTS + "/scene.png", animations: "disabled" })
+  }
+  await page.setViewportSize({ width: 680, height: 720 })
+  const resume = button(recovery, "Resume writing")
+  await expect(resume).toBeInViewport()
+  if (process.env.PLOTEMA_DRAFT_SHOTS) {
+    await page.screenshot({ path: process.env.PLOTEMA_DRAFT_SHOTS + "/compact.png", animations: "disabled" })
+  }
+  await resume.click()
+  const writer = page.locator(".scene-writer")
+  const line = writer.locator(".paragraph textarea").first()
+  await expect(line).toHaveValue(draftText)
+  await button(writer, "Read script").click()
+  await button(page, "Discard").click()
+  await expect(writer).toContainText("Local draft recovery is unavailable")
+  await expect(line).toHaveValue(draftText)
+  await page.evaluate(() => sessionStorage.removeItem("draftLocked"))
+  await button(writer, "Read script").click()
+  await button(page, "Discard").click()
+  await expect(recovery).toContainText("No drafts need recovery.")
+  expect(await persisted(page, "get", { id })).toEqual(original)
 })

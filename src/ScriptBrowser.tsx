@@ -50,7 +50,7 @@ type Place = {
   locate?: string
   index?: number
 }
-type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
+type Content = import("./draftJournal").SceneContent
 type Props = {
   entry: Summary
   managed?: boolean
@@ -218,7 +218,12 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
   }, [current, focus, listOnly])
 
   function saved(previous: number, receipt: SavedParagraph, speakers: Content["speakers"], target = editing) {
-    committed.current = { revision: receipt.revision, scene: receipt.scene, speakers }
+    committed.current = {
+      revision: receipt.revision,
+      updatedAt: receipt.updatedAt,
+      scene: receipt.scene,
+      speakers,
+    }
     updated?.(previous, receipt)
     revision.current = receipt.revision
     rewrite(undefined)
@@ -559,6 +564,7 @@ export default function ScriptBrowser({ entry, managed, open, close, updated }: 
           {writing && current && row && (
             <SceneWriter
               id={id}
+              projectTitle={page?.title ?? entry.title}
               position={row.position}
               current={current}
               focus={focus}

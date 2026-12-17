@@ -158,6 +158,8 @@ Choose this format when an existing script with many translation tracks no longe
 
 Choose **Edit scene** to write several paragraphs in one revision. Enter splits a line or adds the next one. Shift+Enter keeps a line break in the same paragraph. Tab cycles paragraph types. On dialogue, use F2 to search the cast by name, alias or ID. Use Alt+Up or Alt+Down to move the current paragraph. Change the title, synopsis and notes in **Scene details**. Save with Ctrl+S or Command+S and keep writing. Removing saved paragraphs requires confirmation before saving. This also removes their production data from the current revision and clears local undo history.
 
+On desktop, choose **Keep local draft** when leaving an unfinished scene. Reopen it from [Recover drafts](#recovering-a-desktop-draft). The quick pencil dialog only saves a correction when you submit it.
+
 If another author saves first, review the combined draft. Choose the wording for any paragraph both of you changed, then save again. Incompatible edits to the order or a deleted line require manual reconciliation. Export your draft as plain text before leaving the editor in that case.
 
 Paged projects support writing within an existing scene and branching navigation. The full screenplay editor, changes to the scene order, cast creation, archive, duplicate and reviewer tools are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
@@ -1726,6 +1728,10 @@ Use the separate **Restore** action at the bottom of a project comparison to bri
 ### Recovering a desktop draft
 
 After an unexpected exit, the desktop app offers **Recover drafts** on the next launch. Select a project and time to compare the last local edits with the revision you were editing. **Decide later** leaves the draft on this computer. Reopen it from **File → Recover drafts**.
+
+For a paged script, select a scene to compare the draft against the original wording. **Resume writing** opens the scene at the last active paragraph. If the project has a newer revision, **Review changes** opens the comparison first. Save the scene to create a revision. When the original scene or revision is unavailable, use **JSON** to keep the editable fields and paragraph order. This file omits production metadata and translations and cannot be imported as a project.
+
+For a regular project, choose what to keep.
 
 - Choose **Save as new revision** to keep the edits in the original project's history. If the project has changed, choose **Review changes** to compare and merge the two versions.
 - Choose **Save a copy** for a separate project, or **JSON** to keep the draft as a file. An invalid draft may need repair before it can be imported.

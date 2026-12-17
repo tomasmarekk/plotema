@@ -59,3 +59,31 @@
     padding: 6px 10px;
   }
 }
+
+.dr-scene h2 {
+  font-size: 16px;
+  font-weight: 580;
+  margin-top: 24px;
+}
+.dr-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+  margin-top: 9px;
+}
+.dr-columns section {
+  background: var(--panel);
+  border: var(--hair);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.dr-columns small {
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.dr-columns p {
+  font: 15px/1.55 var(--script);
+  margin-top: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

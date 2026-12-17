@@ -3,7 +3,16 @@ import { Button, ListBox, Modal, Spinner } from "@heroui/react"
 import { invoke } from "@tauri-apps/api/core"
 import { ArrowLeft, CheckCircle2, Copy, Download, FileClock, GitMerge, Save, Trash2 } from "lucide-react"
 import { call, download } from "./api"
-import type { DraftList, DraftRequest, DraftRow, DraftView } from "./draftJournal"
+import type {
+  DraftList,
+  DraftRequest,
+  DraftRow,
+  DraftView,
+  ResumedScene,
+  SceneDraftView,
+} from "./draftJournal"
+import SceneWriter from "./SceneWriter"
+import { SceneDraftPreview } from "./SceneDraftPreview"
 import { failure, Language, useT } from "./i18n"
 import { MergeEditor } from "./MergeEditor"
 import { Comparison } from "./MergeSummary"
@@ -26,7 +35,8 @@ export default function DraftRecovery({ open, close }: Props) {
   const locale = useContext(Language)
   const [list, show] = useState<DraftList>()
   const [selected, select] = useState("")
-  const [detail, preview] = useState<Detail>()
+  const [detail, preview] = useState<Detail | (SceneDraftView & { row: DraftRow })>()
+  const [resumed, resume] = useState<ResumedScene>()
   const [loading, wait] = useState(true)
   const [busy, block] = useState(false)
   const [issue, fail] = useState<unknown>()
@@ -35,7 +45,9 @@ export default function DraftRecovery({ open, close }: Props) {
   const [merging, merge] = useState(false)
   const [completed, finish] = useState<Project>()
   const current = list?.entries.find((row) => row.token === selected)
-  const view = detail && detail.row === current ? detail : undefined
+  const selectedDraft = detail && detail.row === current ? detail : undefined
+  const view = selectedDraft && "project" in selectedDraft ? selectedDraft : undefined
+  const scene = selectedDraft && "script" in selectedDraft ? selectedDraft : undefined
   const stale = view && view.latest !== view.project.revision
 
   useEffect(() => {
@@ -72,7 +84,11 @@ export default function DraftRecovery({ open, close }: Props) {
     preview(undefined)
     void (async () => {
       try {
-        const reading = await request<DraftView>({ kind: "inspect", ...reference(current) })
+        const reading = await request<DraftView | SceneDraftView>({ kind: "inspect", ...reference(current) })
+        if ("script" in reading) {
+          if (active) preview({ ...reading, row: current })
+          return
+        }
         const base = reading.valid
           ? await call<Project>("get", { id: current.id, revision: current.revision })
           : undefined
@@ -112,6 +128,22 @@ export default function DraftRecovery({ open, close }: Props) {
     }
     open(saved)
   }
+
+  if (resumed)
+    return (
+      <SceneWriter
+        id={resumed.row.id}
+        projectTitle={resumed.row.title}
+        position={resumed.script.position}
+        current={resumed.base}
+        resumed={resumed}
+        close={() => {
+          resume(undefined)
+          preview(undefined)
+          refresh((v) => v + 1)
+        }}
+      />
+    )
 
   if (completed)
     return (
@@ -208,6 +240,7 @@ export default function DraftRecovery({ open, close }: Props) {
                       <ListBox.Item id={row.token} key={row.token} textValue={row.title} isDisabled={busy}>
                         <div>
                           <strong>{row.title}</strong>
+                          {row.sceneTitle !== undefined && <small>{row.sceneTitle || t("siScene")}</small>}
                           <small>
                             {stamp(row.time)} · #{row.revision}
                           </small>
@@ -237,6 +270,7 @@ export default function DraftRecovery({ open, close }: Props) {
                       </p>
                     </>
                   )}
+                  {scene && <SceneDraftPreview view={scene} />}
                   {view && (
                     <>
                       <p className="dr-hint">
@@ -279,6 +313,41 @@ export default function DraftRecovery({ open, close }: Props) {
               </Button>
             )}
             <span className="spacer" />
+            {scene && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  isDisabled={busy}
+                  onPress={() =>
+                    void run(() =>
+                      download(
+                        scene.script.scene.title || scene.row.title,
+                        "json",
+                        JSON.stringify(scene.script, null, 2),
+                      ),
+                    )
+                  }
+                >
+                  <Download /> JSON
+                </Button>
+                {!scene.saved && scene.base && scene.latest && (
+                  <Button
+                    size="sm"
+                    isDisabled={busy}
+                    onPress={() =>
+                      void run(async () => {
+                        const draft = await request<ResumedScene>({ kind: "resume", ...reference(scene.row) })
+                        resume({ ...draft, row: scene.row })
+                      })
+                    }
+                  >
+                    {scene.latest.revision === scene.base.revision ? <FileClock /> : <GitMerge />}
+                    {t(scene.latest.revision === scene.base.revision ? "drResumeScene" : "mergeOpen")}
+                  </Button>
+                )}
+              </>
+            )}
             {view && (
               <>
                 <Button

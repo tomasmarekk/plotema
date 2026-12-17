@@ -18,7 +18,9 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react"
-import { call, download, type Failure } from "./api"
+import { invoke } from "@tauri-apps/api/core"
+import { call, desktop, download, type Failure } from "./api"
+import { draftJournal, resumeScene, type ResumedScene, type SceneContent as Content } from "./draftJournal"
 import { dualLayout } from "./dualDialogue"
 import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
@@ -43,13 +45,14 @@ import { Field, Icon, Menu, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
 import "./scene-writer.css"
 
-type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
 type Receipt = SavedParagraph & Content
 type Person = Pick<Character, "id" | "name" | "color"> & { aliases: string }
 type Props = {
   id: string
   position: number
   current: Content
+  projectTitle: string
+  resumed?: ResumedScene
   focus?: string
   close: (receipt?: Receipt, focus?: string, refresh?: boolean) => void
 }
@@ -60,11 +63,25 @@ const symbols = {
   transition: AlignRight,
 }
 
-export default function SceneWriter({ id, position, current, focus, close }: Props) {
+export default function SceneWriter({ id, position, current, focus, close, projectTitle, resumed }: Props) {
   const t = useT()
   const [base, setBase] = useState(current)
   const [saved, acknowledge] = useState<Receipt>()
-  const [history, write] = useState(() => begin(current.scene, focus))
+  const [history, write] = useState(() => {
+    if (!resumed) return begin(current.scene, focus)
+    const recovered = resumeScene(current.scene, resumed.script.scene)
+    return begin(
+      recovered,
+      recovered.blocks.some((b) => b.id === resumed.script.active) ? resumed.script.active : undefined,
+    )
+  })
+  const [journalProblem, warn] = useState(false)
+  const [journal] = useState(() =>
+    desktop
+      ? draftJournal((request) => invoke("draft_recovery", { request }), warn, 150, resumed?.row.token)
+      : undefined,
+  )
+  const [closing, leaving] = useState(false)
   const { scene, active } = history.frame
   const { blocks } = scene
   const index = blocks.findIndex((b) => b.id === active)
@@ -73,7 +90,9 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
   const [saving, wait] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit">()
   const [issue, fail] = useState<unknown>()
-  const [remote, compare] = useState<Content>()
+  const [remote, compare] = useState<Content | undefined>(
+    resumed && resumed.latest.revision !== current.revision ? resumed.latest : undefined,
+  )
   const [refresh, reload] = useState(false)
   const [picking, pick] = useState<{ anchor: HTMLElement; index: number }>()
   const [cast, setCast] = useState<Map<string, Character>>()
@@ -87,10 +106,10 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
     return base.scene.blocks.filter((b) => !ids.has(b.id))
   }, [blocks, base])
   const impact = useMemo(() => draftImpact(base.scene, blocks), [base, blocks])
-  const locked = !!confirm || !!remote || (saving && cut.length > 0)
+  const locked = closing || !!confirm || !!remote || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
-  const [rosterRevision, updateRoster] = useState(revision)
+  const [rosterRevision, updateRoster] = useState(resumed?.latest.revision ?? revision)
 
   useEffect(() => {
     let live = true
@@ -112,11 +131,27 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
     }
   }, [id, sceneId, position, rosterRevision, attempt])
 
+  useLayoutEffect(() => {
+    if (!journal) return
+    // While a write is pending, undoing all the way back to the original
+    // text is also an edit if the in-flight revision reaches the database.
+    if (dirty || saving) journal.captureScene(id, projectTitle, base, position, active, scene)
+    else void journal.clear()
+  }, [journal, id, projectTitle, base, position, active, scene, dirty, saving])
+
   useEffect(() => {
-    if (!dirty && !saving) return
+    if (!journal) return
+    const flush = () => {
+      if (document.hidden) void journal.commit()
+    }
+    document.addEventListener("visibilitychange", flush)
+    return () => document.removeEventListener("visibilitychange", flush)
+  }, [journal])
+  useEffect(() => {
+    if (!dirty && !saving && !closing) return
     function guard(e: Event) {
       e.preventDefault()
-      if (e.type === "plotema:before-close" && !saving && !remote) ask("exit")
+      if (e.type === "plotema:before-close" && !saving && !remote && !closing) ask("exit")
     }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
@@ -124,7 +159,7 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, saving, remote])
+  }, [dirty, saving, remote, closing])
 
   function go(id: string, offset?: number) {
     caret.current = { id, offset }
@@ -257,6 +292,9 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
     wait(true)
     fail(undefined)
     try {
+      // Persist the current checkpoint before the database lock is taken.
+      // A failed journal must never prevent an ordinary save.
+      if (journal) await journal.commit()
       const receipt = await call<Receipt>(
         "saveScriptScene",
         scenePayload(id, position, revision, base.scene, scene),
@@ -292,15 +330,28 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
       wait(false)
     }
   }
-  function exit() {
+  async function exit(keep = false) {
+    if (closing) return
+    if (journal) {
+      leaving(true)
+      if (keep) journal.captureScene(id, projectTitle, base, position, active, scene)
+      const done = keep ? await journal.keep() : await journal.clear()
+      // Don't confirm discarding unsaved work when the local file remains.
+      // A failed cleanup must still allow a saved scene to close.
+      if (!done && dirty) {
+        leaving(false)
+        ask(undefined)
+        return
+      }
+    }
     close(saved, active, refresh)
   }
   function dismiss() {
-    if (saving || picking) return
+    if (saving || picking || closing) return
     if (confirm) ask(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
-    else exit()
+    else void exit()
   }
   function hotkey(e: KeyboardEvent) {
     if (locked || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return
@@ -442,6 +493,11 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
                     <Trash2 />
                   </Icon>
                 </div>
+                {journalProblem && (
+                  <div role="alert" className="row sw-error">
+                    {t("drUnavailable")}
+                  </div>
+                )}
                 {!!(issue || castError) && (
                   <div role="alert" className="row sw-error">
                     <span>{failure(t, issue || castError)}</span>
@@ -621,11 +677,16 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
             <Modal.Backdrop
               isOpen
               isDismissable={false}
+              isKeyboardDismissDisabled={closing}
               onOpenChange={(open) => {
                 if (!open) ask(undefined)
               }}
             >
-              <Modal.Container placement="center" size="sm" scroll="inside">
+              <Modal.Container
+                placement="center"
+                size={confirm === "exit" && journal ? "lg" : "sm"}
+                scroll="inside"
+              >
                 <Modal.Dialog aria-label={t(confirm === "cut" ? "delete" : "unsaved")}>
                   <Modal.Header>
                     <Modal.Heading>{t(confirm === "cut" ? "delete" : "unsaved")}</Modal.Heading>
@@ -644,16 +705,23 @@ export default function SceneWriter({ id, position, current, focus, close }: Pro
                       scene.title
                     )}
                   </Modal.Body>
-                  <Modal.Footer>
-                    <Button variant="secondary" onPress={() => ask(undefined)}>
+                  <Modal.Footer className="flex-wrap">
+                    <Button isDisabled={closing} variant="secondary" onPress={() => ask(undefined)}>
                       {t("wcKeep")}
                     </Button>
                     <Button
                       variant="danger-soft"
-                      onPress={() => (confirm === "exit" ? exit() : void submit(true))}
+                      isDisabled={closing}
+                      onPress={() => (confirm === "exit" ? void exit() : void submit(true))}
                     >
                       {t(confirm === "exit" ? "recDrop" : "accessSave")}
                     </Button>
+                    {journal && confirm === "exit" && (
+                      <Button isDisabled={closing} onPress={() => void exit(true)}>
+                        {closing ? <Spinner size="sm" /> : <Save size={15} />}
+                        {t("drKeepScene")}
+                      </Button>
+                    )}
                   </Modal.Footer>
                 </Modal.Dialog>
               </Modal.Container>

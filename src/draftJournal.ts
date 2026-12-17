@@ -1,4 +1,5 @@
-import type { Project } from "./model"
+import type { Block, Project, Scene } from "./model"
+import { reword } from "./emphasis.ts"
 import { sceneChanges } from "./workspaceChange.ts"
 
 export type DraftRow = {
@@ -8,18 +9,48 @@ export type DraftRow = {
   token: string
   digest: string
   time: number
+  sceneTitle?: string
 }
 export type DraftList = { entries: DraftRow[]; damaged: number }
 export type DraftView = { project: Project; valid: boolean; latest: number; saved: boolean }
 
+export type SceneContent = {
+  revision: number
+  updatedAt: number
+  scene: Scene
+  speakers: Record<string, string>
+}
+export type LocalScene = Pick<Scene, "id" | "title" | "heading" | "synopsis" | "notes"> & {
+  blocks: Pick<Block, "id" | "kind" | "speaker" | "text">[]
+}
+export type SceneCheckpoint = { position: number; active: string; scene: LocalScene }
+export type SceneDraftView = {
+  script: SceneCheckpoint
+  base?: SceneContent
+  latest?: SceneContent
+  saved: boolean
+}
+export type ResumedScene = SceneDraftView & { base: SceneContent; latest: SceneContent; row: DraftRow }
+
+export function resumeScene(base: Scene, draft: LocalScene): Scene {
+  if (base.id !== draft.id) throw Error("Unrelated scene")
+  const original = new Map(base.blocks.map((b) => [b.id, b]))
+  const { title, heading, synopsis, notes } = draft
+  const blocks = draft.blocks.map(({ id, kind, speaker, text }) => {
+    const block = original.get(id)
+    return block ? { ...block, kind, speaker, ...reword(block, text) } : { id, kind, speaker, text }
+  })
+  return { ...base, title, heading, synopsis, notes, blocks }
+}
+
 type Packet = Pick<Project, "id" | "revision" | "updatedAt" | "title"> & {
-  change: { scenes: Project["scenes"] } | { project: Project }
+  change: { scenes: Project["scenes"] } | { project: Project } | { script: SceneCheckpoint }
 }
 export type DraftRequest =
   | { kind: "write"; token: string; draft: Packet }
-  | { kind: "clear"; token: string }
+  | { kind: "clear" | "release"; token: string }
   | { kind: "list" }
-  | { kind: "inspect" | "discard"; token: string; digest: string }
+  | { kind: "inspect" | "discard" | "resume"; token: string; digest: string }
 
 function packet(base: Project, project: Project): Packet {
   const { id, revision, updatedAt, title } = project
@@ -34,12 +65,14 @@ export function draftJournal(
   send: (request: DraftRequest) => Promise<unknown>,
   problem: (failed: boolean) => void,
   interval = 150,
+  resumedToken?: string,
 ) {
-  const token = crypto.randomUUID()
-  let next: { base: Project; project: Project } | "clear" | undefined
+  const token = resumedToken ?? crypto.randomUUID()
+  let next: (() => Packet) | "clear" | undefined
   let active: Promise<void> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  let written = false
+  let written = !!resumedToken
+  let failed = false
 
   async function drain() {
     while (next) {
@@ -51,11 +84,13 @@ export function draftJournal(
           written = false
         } else {
           written = true
-          await send({ kind: "write", token, draft: packet(request.base, request.project) })
+          await send({ kind: "write", token, draft: request() })
         }
+        failed = false
         problem(false)
       } catch {
         // A full disk or a locked directory must never prevent normal saves.
+        failed = true
         problem(true)
       }
     }
@@ -73,15 +108,60 @@ export function draftJournal(
     return active
   }
 
+  function schedule(build: () => Packet) {
+    next = build
+    timer ??= setTimeout(commit, interval)
+  }
   return {
     capture(base: Project, project: Project) {
-      next = { base, project }
-      timer ??= setTimeout(commit, interval)
+      schedule(() => packet(base, project))
+    },
+    captureScene(
+      id: string,
+      title: string,
+      base: SceneContent,
+      position: number,
+      active: string,
+      scene: Scene,
+    ) {
+      // Project only when the write is due. Typing never serializes a scene
+      // full of translations or queues a series of intermediate copies.
+      schedule(() => {
+        const blocks = scene.blocks.map(({ id, kind, speaker, text }) => ({ id, kind, speaker, text }))
+        const local = {
+          id: scene.id,
+          title: scene.title,
+          heading: scene.heading,
+          notes: scene.notes,
+          synopsis: scene.synopsis,
+          blocks,
+        }
+        return {
+          id,
+          title,
+          revision: base.revision,
+          updatedAt: base.updatedAt,
+          change: { script: { position, active, scene: local } },
+        }
+      })
+    },
+    async keep() {
+      await commit()
+      if (failed || !written) return false
+      try {
+        await send({ kind: "release", token })
+        written = false
+        return true
+      } catch {
+        problem(true)
+        return false
+      }
     },
     commit,
-    clear() {
+    async clear() {
       next = "clear"
-      return commit()
+      await commit()
+      return !failed && !written
     },
   }
 }

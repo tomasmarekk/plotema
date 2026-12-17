@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { draftJournal } from "../src/draftJournal.ts"
+import { draftJournal, resumeScene } from "../src/draftJournal.ts"
 import { asCopy, makeProject, makeScene } from "../src/model.ts"
 
 const base = makeProject("Until dawn", "On the river")
@@ -117,4 +117,133 @@ test("writing continues on a fixed cadence and reports a failed checkpoint witho
   assert.deepEqual(warnings, [true, false])
   assert.equal(calls[1].draft.change.scenes[0].notes, "abc")
   await journal.clear()
+})
+
+test("paged drafts carry only editable text and order with one revision and the active ID", async () => {
+  const calls = []
+  const journal = draftJournal(
+    async (r) => calls.push(r),
+    () => {},
+  )
+  const scene = structuredClone(base.scenes[0])
+  const meta = { voice: "recorded", translations: { fr: { text: "Private target", status: "final" } } }
+  const original = { ...scene.blocks[0], text: "First", meta }
+  const second = { id: "second", kind: "dialogue", speaker: "dan", text: "What now?" }
+  scene.blocks = [original, second]
+  const revision = { scene, revision: 8, updatedAt: 1234, speakers: { dan: "Dan" } }
+  const next = {
+    ...scene,
+    title: "Cut",
+    blocks: [
+      second,
+      { ...original, text: "Revised" },
+      { id: "new", kind: "action", text: "The fog clears.", speaker: "" },
+    ],
+  }
+  journal.captureScene(base.id, base.title, revision, 12000, original.id, next)
+  assert.equal(await journal.keep(), true)
+  assert.deepEqual(
+    calls.map((c) => c.kind),
+    ["write", "release"],
+  )
+  assert.equal(calls[1].token, calls[0].token)
+  const { draft } = calls[0]
+  const { script } = draft.change
+  assert.equal(script.position, 12000)
+  assert.equal(script.active, original.id)
+  assert.equal(draft.revision, 8)
+  assert.equal(draft.updatedAt, 1234)
+  assert.equal(draft.title, base.title)
+  assert(!JSON.stringify(script).includes("Private target"))
+  assert.deepEqual(resumeScene(scene, script.scene), next)
+  assert.throws(() => resumeScene({ ...scene, id: "other" }, script.scene), /Unrelated/)
+  await journal.clear()
+  assert.equal(calls.length, 2)
+})
+
+test("an unavailable disk cannot release a resumed draft or acknowledge newer unsaved text", async () => {
+  const calls = [],
+    warnings = []
+  const token = crypto.randomUUID()
+  let full = true
+  const journal = draftJournal(
+    async (r) => {
+      calls.push(r)
+      if (full) throw Error("Full")
+    },
+    (v) => warnings.push(v),
+    150,
+    token,
+  )
+  const scene = base.scenes[0]
+  journal.captureScene(base.id, base.title, base, 1, "", scene)
+  assert.equal(await journal.keep(), false)
+  assert.deepEqual(
+    calls.map((r) => r.kind),
+    ["write"],
+  )
+  assert.deepEqual(warnings, [true])
+  full = false
+  journal.captureScene(base.id, base.title, base, 1, "", { ...scene, notes: "Last words" })
+  assert.equal(await journal.keep(), true)
+  assert.deepEqual(
+    calls.map((r) => r.kind),
+    ["write", "write", "release"],
+  )
+  assert.equal(calls[1].draft.change.script.scene.notes, "Last words")
+  assert(calls.every((r) => r.token === token))
+})
+
+test("a failed discard keeps the resumed token available for retry", async () => {
+  const token = crypto.randomUUID()
+  const warnings = []
+  const calls = []
+  const journal = draftJournal(
+    async (request) => {
+      calls.push(request)
+      if (calls.length === 1) throw Error("File in use")
+    },
+    (v) => warnings.push(v),
+    150,
+    token,
+  )
+  assert.equal(await journal.clear(), false)
+  assert.equal(await journal.clear(), true)
+  assert.equal(await journal.clear(), true)
+  assert.deepEqual(calls, [
+    { kind: "clear", token },
+    { kind: "clear", token },
+  ])
+  assert.deepEqual(warnings, [true, false, false])
+})
+
+test("a late scene receipt cannot erase edits queued against a newer base", async () => {
+  const hold = Promise.withResolvers()
+  const calls = []
+  const journal = draftJournal(
+    async (r) => {
+      calls.push(r)
+      if (calls.length === 1) await hold.promise
+    },
+    () => {},
+  )
+  const scene = base.scenes[0]
+  journal.captureScene(base.id, base.title, base, 1, "", scene)
+  const pending = journal.commit()
+  void journal.clear()
+  journal.captureScene(base.id, base.title, { ...base, revision: 9, updatedAt: 2468 }, 1, "", {
+    ...scene,
+    notes: "Still writing",
+  })
+  hold.resolve()
+  await pending
+  assert.deepEqual(
+    calls.map((r) => r.kind),
+    ["write", "write"],
+  )
+  assert.equal(calls[1].draft.revision, 9)
+  assert.equal(calls[1].draft.updatedAt, 2468)
+  assert.equal(calls[1].draft.change.script.scene.notes, "Still writing")
+  await journal.clear()
+  assert.equal(calls.at(-1).kind, "clear")
 })

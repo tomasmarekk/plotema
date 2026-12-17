@@ -1408,6 +1408,7 @@ Open **Tools → Story tests → Plan tests**. You can start with an empty suite
 | **Scenes** | A player reaches the scene, including the opening scene. |
 | **Endings** | A player reaches a scene with no outgoing choices. A menu with all choices locked is a blocked path. |
 | **Choice availability** | Each conditional choice has two separate targets. A player sees it available or sees it locked. |
+| **Continuity** | A player's visit meets the expected character level, knowledge or object state, or exposes a mismatch. Each outcome counts separately. |
 
 For example, record **Answer the call → Continue → Ask Eli about the light → Cut the power** in **The Last Signal**. In **Choice availability**, search for *Ask Eli*. Follow the path number beside the locked result. At **Footsteps Below**, the player has read the logbook. **Show Ida the page** is available and **Ask Eli about the light** is locked. Select the play icon beside this visit to inspect the menu. **Back to tests** returns to your draft.
 
@@ -1418,6 +1419,16 @@ For example, record **Answer the call → Continue → Ask Eli about the light �
 The planner counts playable steps from the normal project start, including the steps that still play in a failing test. It excludes tests with a custom start or initial overrides. **Unreachable** means the search finished without finding a way to reach a target. **Unconfirmed** means the search stopped at a limit. In that case the meter counts only targets found so far.
 
 Each plan suggests up to 16 paths. Reopen the planner after saving to find more. A project can hold up to 128 shared tests, subject to recording size limits. Full coverage of a tab can still leave combinations of decisions, variable values or dialogue variants untested.
+
+#### Planning a test for a continuity rule
+
+In *The Last Signal*, record **Answer the call → Continue** and run that test. Open **Continuity** and choose **Trust in the caller** at *Footsteps Below*. On this visit, Mara's trust is +4. A passing example alone leaves open whether every other arrival also works.
+
+1. Choose **Plan paths for this rule**. The right pane narrows to the outcomes for the selected turn. The planner considers all saved tests from the normal project start, even if you ran only a selection. Choose **All** to see the other targets.
+2. In the proposed route through *The Logbook*, the highlighted visit shows an expected level of +4 and an actual level of −4. Use **Last change** to play from the earlier visit that set the level. **Back to tests** returns to the proposal. A value that has never changed is marked **Initial state**.
+3. Check the proposed path and choose **Add tests**. In **Continuity**, open **Compare paths** to examine the two arrivals together. The new test records the route so future runs can check it against the draft's current rules. A mismatch adds coverage and remains visible for review.
+
+A rule can have a matching visit, a conflicting visit or both. If the search finishes without finding a conflicting visit, the planner omits that outcome. A rule with no matching visit stays visible so you can investigate a blocked scene, an unplaced event or an expectation that can never hold. One loop can demonstrate both outcomes. The planner counts each once per rule.
 
 ### Reconnecting a recorded path after a split
 

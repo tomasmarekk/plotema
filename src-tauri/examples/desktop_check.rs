@@ -449,6 +449,28 @@ fn write_choice(window: &WebviewWindow) {
         window,
         "document.querySelector('.script-playback .pg-scroll')?.getAttribute('aria-label') === 'Night watch 95'",
     );
+    click(window, ".script-playback button[aria-label='Story tests']");
+    click(window, ".script-tests .st-tools button");
+    wait(
+        window,
+        "Boolean(document.querySelector('.dialog-form input'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+            const field = document.querySelector('.dialog-form input')
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'Night crossing')
+            field.dispatchEvent(new Event('input', {bubbles: true}))
+            return true
+        })()"#,
+    ));
+    click(window, ".dialog-form button[type=submit]");
+    wait(
+        window,
+        "document.querySelector('.st-detail .st-good')?.textContent === 'Passed'",
+    );
+    click(window, ".script-tests button[aria-label='Close']");
+    wait(window, "!document.querySelector('.script-tests')");
     click(window, ".script-playback button[aria-label='Back']");
     wait(window, "!document.querySelector('.script-playback')");
     click(window, ".pg-follow");
@@ -961,6 +983,25 @@ fn check_workspace(large: bool, stages: &[&str]) {
                         "initial":0,"min":0,"max":100
                     }])
                 );
+                let tests = db
+                    .call("storyTestList", json!({"id":"coast","revision":2}))
+                    .unwrap();
+                assert_eq!(tests.as_array().unwrap().len(), 1);
+                let saved = &tests[0];
+                assert_eq!(saved["name"], "Night crossing");
+                assert_eq!(saved["route"]["path"], json!([key]));
+                let report = db
+                    .call(
+                        "storyTestRun",
+                        json!({
+                            "id":"coast","revision":2,
+                            "tests":[{"testId":saved["testId"],"version":saved["version"]}]
+                        }),
+                    )
+                    .unwrap();
+                assert_eq!(report["results"][0]["passed"], true);
+                assert_eq!(report["results"][0]["sceneId"], "s95");
+                assert_eq!(report["script"]["scenes"], 96);
                 expected[0]["choices"] = json!([{
                     "id":key, "target":"s95", "label":LOCAL, "condition":"", "effect":"",
                     "logic":{"mode":"all","tests":[{"variable":variable,"op":"eq","value":0}],"effects":[]}

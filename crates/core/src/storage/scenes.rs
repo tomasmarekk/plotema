@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) mod directory;
+pub(super) mod reconcile;
 
 type Key = [u8; 32];
 const MAGIC: &[u8; 8] = b"PLTSCN\0\x01";

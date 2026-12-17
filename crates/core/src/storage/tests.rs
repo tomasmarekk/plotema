@@ -324,3 +324,146 @@ fn failure_after_directory_update_rolls_back_the_new_groups_and_all_revision_ind
     store.0.execute_batch("DROP TRIGGER reject_line").unwrap();
     assert_eq!(apply(&mut store, 1, vec![changed]).unwrap()["revision"], 2);
 }
+
+fn reconcile(store: &mut Store, base: i64, scenes: Vec<Value>) -> crate::Result<Value> {
+    store.call(
+        "saveScenes",
+        json!({"id":"p","revision":base,"scenes":scenes,"reconcile":true}),
+    )
+}
+
+#[test]
+fn independent_writers_share_a_group_without_reading_the_rest_of_the_script() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = start(&mut store);
+    let mut peer = p["scenes"][0].clone();
+    peer["blocks"][0]["text"] = json!("There is no service tonight.");
+    apply(&mut store, 1, vec![peer.clone()]).unwrap();
+    let mut mine = p["scenes"][1].clone();
+    mine["notes"] = json!("Start on the platform.");
+    assert!(matches!(
+        apply(&mut store, 1, vec![mine.clone()]),
+        Err(Error::Conflict)
+    ));
+    super::scenes::GROUP_READS.with(|count| count.set(0));
+    let ack = reconcile(&mut store, 1, vec![mine.clone()]).unwrap();
+    assert_eq!(super::scenes::GROUP_READS.with(|count| count.get()), 3);
+    assert_eq!(ack["revision"], 3);
+    peer["blocks"][0]["meta"]["translations"]["fr"]["status"] = json!("review");
+    assert_eq!(ack["incoming"], json!([peer]));
+    let mut other = p["scenes"][73].clone();
+    other["blocks"][0]["text"] = json!("I saw the train leave.");
+    let ack = reconcile(&mut store, 1, vec![other]).unwrap();
+    assert_eq!(ack["revision"], 4);
+    assert_eq!(ack["incoming"], json!([peer, mine]));
+    let head = store.call("get", json!({"id":"p"})).unwrap();
+    assert_eq!(head["scenes"][0], peer);
+    assert_eq!(head["scenes"][1], mine);
+    assert_eq!(
+        head["scenes"][73]["blocks"][0]["meta"]["translations"]["fr"]["status"],
+        "review"
+    );
+    assert_eq!(
+        head["scenes"][73]["blocks"][0]["text"],
+        "I saw the train leave."
+    );
+    assert_eq!(
+        store.call("get", json!({"id":"p","revision":1})).unwrap(),
+        p
+    );
+    assert_eq!(
+        event_log(&store)
+            .iter()
+            .filter(|(_, rev, _, _)| *rev == 2)
+            .count(),
+        1
+    );
+    assert_eq!(
+        event_log(&store)
+            .iter()
+            .filter(|(_, rev, _, _)| *rev == 4)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn overlapping_and_structural_writes_never_partially_reconcile() {
+    for grouped in [false, true] {
+        let mut store = Store::open(":memory:").unwrap();
+        let mut source = script();
+        if !grouped {
+            source["scenes"].as_array_mut().unwrap().truncate(3);
+        }
+        let initial = store.call("save", json!({"project":source})).unwrap();
+        let mut first = initial["scenes"][0].clone();
+        first["notes"] = json!("Leave the station.");
+        apply(&mut store, 1, vec![first]).unwrap();
+        let mut mine = initial["scenes"][1].clone();
+        mine["synopsis"] = json!("The train returns.");
+        let mut collision = initial["scenes"][0].clone();
+        collision["title"] = json!("There and back");
+        let mut reroute = mine.clone();
+        reroute["choices"][0]["target"] = json!("s2");
+        let mut renumber = mine.clone();
+        renumber["productionNumber"] = json!("10A");
+        for scenes in [vec![mine.clone(), collision], vec![reroute], vec![renumber]] {
+            assert!(matches!(
+                reconcile(&mut store, 1, scenes),
+                Err(Error::Conflict)
+            ));
+        }
+        assert!(matches!(
+            reconcile(&mut store, 3, vec![mine.clone()]),
+            Err(Error::Conflict)
+        ));
+        let ack = reconcile(&mut store, 1, vec![mine.clone()]).unwrap();
+        assert_eq!(ack["revision"], 3);
+        assert_eq!(ack["incoming"].as_array().unwrap().len(), 1);
+        let mut p = store.call("get", json!({"id":"p"})).unwrap();
+        for step in 0..3 {
+            let revision = p["revision"].as_i64().unwrap();
+            let mut local = p["scenes"][1].clone();
+            local["notes"] = json!("One more take.");
+            match step {
+                0 => p["scenes"][0]["choices"][0]["target"] = json!("s2"),
+                1 => p["characters"][0]["name"] = json!("Ruth"),
+                _ => p["scenes"].as_array_mut().unwrap().swap(0, 2),
+            }
+            p = store.call("save", json!({"project":p})).unwrap();
+            assert!(matches!(
+                reconcile(&mut store, revision, vec![local]),
+                Err(Error::Conflict)
+            ));
+            assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), p);
+        }
+    }
+}
+
+#[test]
+fn reconcile_after_a_restart_handles_repacking_and_refuses_an_archive_cycle() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("team.db");
+    let mut a = Store::open(&file).unwrap();
+    let mut p = start(&mut a);
+    let mut local = p["scenes"][2].clone();
+    local["notes"] = json!("Bring in the lights.");
+    p["scenes"][1]["notes"] = json!("m".repeat(2000));
+    a.call("save", json!({"project":p})).unwrap();
+    drop(a);
+    let mut b = Store::open(&file).unwrap();
+    let receipt = reconcile(&mut b, 1, vec![local.clone()]).unwrap();
+    assert_eq!(receipt["incoming"], json!([p["scenes"][1]]));
+    assert_eq!(receipt["revision"], 3);
+    b.call("archive", json!({"id":"p","revision":3})).unwrap();
+    assert!(matches!(
+        reconcile(&mut b, 3, vec![local.clone()]),
+        Err(Error::Conflict)
+    ));
+    b.call("unarchive", json!({"id":"p","revision":4})).unwrap();
+    assert!(matches!(
+        reconcile(&mut b, 3, vec![local]),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(b.call("get", json!({"id":"p"})).unwrap()["revision"], 5);
+}

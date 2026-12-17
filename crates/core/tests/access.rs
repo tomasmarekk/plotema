@@ -683,6 +683,9 @@ fn scene_saves_recheck_current_editor_membership_and_project_scope() {
     let mut access = acl(2);
     access["members"][1]["access"] = json!("reviewer");
     call(&mut store, OWNER, "updateProjectAccess", access);
+    input["reconcile"] = json!(true);
+    denied(&mut store, WRITER, "saveScenes", input.clone());
+    denied(&mut store, OTHER, "saveScenes", input.clone());
     input["revision"] = json!(2);
     input["scenes"][0]["notes"] = json!("No longer allowed");
     denied(&mut store, WRITER, "saveScenes", input);

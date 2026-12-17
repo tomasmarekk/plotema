@@ -171,7 +171,7 @@ fn header(db: &Connection, table: &str, id: &str, blob: &[u8]) -> Result<Option<
     Ok(Some(h))
 }
 
-fn decode_group(bytes: &[u8]) -> Result<Vec<Scene>> {
+pub(super) fn decode_group(bytes: &[u8]) -> Result<Vec<Scene>> {
     let group = [b"[".as_slice(), bytes, b"]"].concat();
     let scenes: Vec<Scene> = serde_json::from_slice(&group).map_err(|_| Corrupt)?;
     if !(1..=GROUP_LIMIT).contains(&scenes.len()) {

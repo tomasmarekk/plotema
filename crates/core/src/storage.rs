@@ -29,6 +29,8 @@ pub(super) struct SceneSave {
     id: String,
     revision: i64,
     scenes: Vec<Scene>,
+    #[serde(default)]
+    reconcile: bool,
 }
 
 pub struct Store(
@@ -199,13 +201,26 @@ impl Store {
 
     // Replace existing scenes by identity under the same immediate transaction
     // as a full save. Reordering, adding and removing scenes require a full
-    // document. Never apply a patch to a different author's newer head.
+    // document. A stale write requires explicit support for receiving the
+    // other authors' scenes, and a verified comparison with its stored base.
     pub(super) fn save_scenes(&self, input: SceneSave, caller: Caller<'_>) -> Result<Value> {
         if input.revision < 1 || input.scenes.is_empty() {
             return Err(Error::Invalid("Expected a revision and changed scenes"));
         }
+        let revision = if input.reconcile {
+            self.0
+                .query_row(
+                    "SELECT revision FROM projects WHERE id = ?1",
+                    [&input.id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?
+                .ok_or(Error::NotFound)?
+        } else {
+            input.revision
+        };
         let head = self
-            .load_head(&input.id, input.revision, Commit::Save)?
+            .load_head(&input.id, revision, Commit::Save)?
             .ok_or(Error::NotFound)?;
         let mut changes = HashMap::with_capacity(input.scenes.len());
         for scene in input.scenes {
@@ -213,16 +228,38 @@ impl Store {
                 return Err(Error::Invalid("Duplicate scene in save"));
             }
         }
-        if let Some(receipt) =
-            self.try_scene_save(&input.id, input.revision, &head, &changes, caller)?
+        let incoming = if revision != input.revision {
+            Some(scenes::reconcile::incoming(
+                self,
+                &input.id,
+                input.revision,
+                revision,
+                &head.blob,
+                &changes,
+            )?)
+        } else {
+            None
+        };
+        let reconciling = incoming.is_some();
+        let receipt = |mut saved: Value| {
+            if let Some(scenes) = incoming {
+                saved["incoming"] = json!(scenes);
+            }
+            saved
+        };
+        if let Some(saved) =
+            self.try_scene_save(&input.id, revision, &head, &changes, caller, reconciling)?
         {
-            return Ok(receipt);
+            return Ok(receipt(saved));
         }
         let current = self.unpack_head(&input.id, head)?;
-        let mut project = decode(&input.id, input.revision, &current.document.data)?;
+        let mut project = decode(&input.id, revision, &current.document.data)?;
         project.validate().map_err(|_| Error::Corrupt)?;
         for scene in &mut project.scenes {
             if let Some(next) = changes.remove(&scene.id) {
+                if reconciling {
+                    scenes::reconcile::check_edit(scene, &next)?;
+                }
                 *scene = next;
             }
         }
@@ -231,7 +268,9 @@ impl Store {
         }
         project.validate()?;
         let saved = self.persist(project, Commit::Save, caller, Some(current))?;
-        Ok(json!({"id":saved.id,"revision":saved.revision,"updatedAt":saved.updated_at}))
+        Ok(receipt(
+            json!({"id":saved.id,"revision":saved.revision,"updatedAt":saved.updated_at}),
+        ))
     }
 
     pub(super) fn write(

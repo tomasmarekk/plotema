@@ -56,7 +56,7 @@ fn ids(project: &Project) -> impl Iterator<Item = &str> {
     })
 }
 
-fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
+pub(super) fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
     // Changes to the global numbering, maps, story bible, picture track
     // or choice identities and dependencies require whole-project validation.
     if old.id != new.id
@@ -167,6 +167,7 @@ impl Store {
         head: &SavedHead,
         changes: &HashMap<String, Scene>,
         caller: Caller<'_>,
+        reconciling: bool,
     ) -> Result<Option<Value>> {
         let db = &self.0;
         let mut guard = self.1.borrow_mut();
@@ -187,6 +188,13 @@ impl Store {
         else {
             return Ok(None);
         };
+        if reconciling {
+            for scene in &before.scenes {
+                if let Some(next) = changes.get(&scene.id) {
+                    scenes::reconcile::check_edit(scene, next)?;
+                }
+            }
+        }
         if before.updated_at != head.updated_at || !base.validate(&before, &after)? {
             return Ok(None);
         }

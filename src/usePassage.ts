@@ -110,9 +110,11 @@ export function usePassage({
       if (a.top < p.top + 10 || a.bottom > p.bottom - 10)
         pane.scrollTop += a.top - p.top - Math.max(12, (p.height - a.height) / 2)
     })
-  // Focus after React has mounted the destination run, even on a delayed save.
+  // Transfer keyboard focus as soon as the text field becomes a passage.
+  // Keep the frame for scrolling and for virtual rows that mount later.
   useLayoutEffect(() => {
     if (!range || task || busy) return
+    document.getElementById("passage-" + range.cursor)?.focus({ preventScroll: true })
     const frame = reveal(range.cursor)
     return () => cancelAnimationFrame(frame)
   }, [range, task, busy])

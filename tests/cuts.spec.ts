@@ -296,7 +296,23 @@ test("compact library keeps the reader and insert controls usable in landscape",
 test("a stale cut is rejected atomically and leaves no new library entry", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const p = await enter(page)
-  await line(page, 2).press("Alt+Shift+ArrowDown")
+  // A second shortcut can arrive before the next animation frame.
+  const [focused] = await Promise.all([
+    page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const observer = new MutationObserver(() => {
+            const end = document.getElementById("passage-3")
+            if (!end) return
+            observer.disconnect()
+            resolve(document.activeElement === end)
+          })
+          observer.observe(document.body, { childList: true, subtree: true })
+        }),
+    ),
+    line(page, 2).press("Alt+Shift+ArrowDown"),
+  ])
+  expect(focused).toBe(true)
   await page.keyboard.press("Control+Shift+x")
   const submit = button(modal(page), "Cut and save")
   await expect(submit).toBeEnabled()

@@ -209,6 +209,8 @@
 !crates/core/src/storage/scenes/directory/paragraph.rs
 !crates/core/src/storage/scenes/directory/text.rs
 !crates/core/src/storage/scenes/paged.rs
+!crates/core/src/storage/scenes/paged/scan.rs
+!crates/core/src/storage/scenes/parts.rs
 !crates/core/src/storage/scenes/reconcile.rs
 !crates/core/src/storage/tests.rs
 !crates/core/src/story_tests.rs

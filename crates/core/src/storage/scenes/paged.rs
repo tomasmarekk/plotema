@@ -1,6 +1,7 @@
 //! Paged storage keeps exactly one scene per digest. A script may contain
-//! millions of translated lines. Check the translations one scene at a time,
-//! retaining only the source script for cross-scene and story bible rules.
+//! millions of translated lines. Only retain the source script for
+//! cross-scene and story bible rules after checking translations.
+mod scan;
 use super::{INSERT, LOOKUP, Manifest, create_table, directory, encode_manifest, put_group};
 use crate::{
     Caller,
@@ -13,10 +14,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::HashMap,
-    io::{BufRead, Read, Write},
-};
+use std::io::{BufRead, Read, Write};
 
 pub(super) const MAGIC: &[u8; 8] = b"PLTSCN\0\x02";
 pub(in crate::storage) const SCENE: usize = 4 * 1024 * 1024;
@@ -65,7 +63,7 @@ impl Checked {
         })
     }
 
-    fn push(&mut self, mut scene: Scene, bytes: usize) -> Result<()> {
+    fn push(&mut self, scene: Scene, bytes: usize, source: usize) -> Result<()> {
         self.lines += scene.blocks.len() + scene.choices.len();
         if self.lines > PAGED_LINES {
             return Err(Invalid("Paged script exceeds 400,000 blocks and choices"));
@@ -76,7 +74,7 @@ impl Checked {
                 "Paged script exceeds 1 GiB or one scene exceeds 4 MiB",
             ));
         }
-        self.source += without_translations(&mut scene)?;
+        self.source += source;
         if self.source > SOURCE {
             return Err(Invalid("Scene data without translations exceeds 128 MiB"));
         }
@@ -92,7 +90,7 @@ pub(crate) fn verify(
     id: &str,
     revision: i64,
     blob: &[u8],
-    mut emit: impl FnMut(&[u8]) -> Result<()>,
+    emit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<Checked> {
     let manifest = Manifest::open(db, id, blob)?
         .filter(|m| m.paged)
@@ -104,15 +102,7 @@ pub(crate) fn verify(
         return Err(Corrupt);
     }
     let mut checked = Checked::new(project, metadata.len()).map_err(|_| Corrupt)?;
-    manifest.visit(db, id, &mut HashMap::new(), |_, data| {
-        let scene: Scene = serde_json::from_slice(data).map_err(|_| Corrupt)?;
-        if serde_json::to_vec(&scene).map_err(|_| Corrupt)? != data {
-            return Err(Corrupt);
-        }
-        checked.push(scene, data.len()).map_err(|_| Corrupt)?;
-        emit(data)?;
-        Ok(false)
-    })?;
+    scan::read(db, id, &manifest, &mut checked, emit)?;
     checked.project.validate_paged().map_err(|_| Corrupt)?;
     directory::verify_pages(db, &checked.project, blob)?;
     Ok(checked)
@@ -206,11 +196,12 @@ impl Store {
             let mut query = tx.prepare_cached(LOOKUP)?;
             let mut insert = tx.prepare_cached(INSERT)?;
             for _ in 0..scene_count {
-                let scene: Scene = record(&mut input, SCENE)?;
+                let mut scene: Scene = record(&mut input, SCENE)?;
                 let data = serde_json::to_vec(&scene).map_err(|_| Invalid("Invalid scene"))?;
                 let key = Sha256::digest(&data).into();
                 line_history::record_added_scene(&tx, &id, &scene)?;
-                checked.push(scene, data.len())?;
+                let source = without_translations(&mut scene)?;
+                checked.push(scene, data.len(), source)?;
                 put_group(&mut query, &mut insert, &id, &key, &data)?;
                 body.extend_from_slice(&key);
             }

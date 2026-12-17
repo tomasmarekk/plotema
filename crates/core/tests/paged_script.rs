@@ -423,3 +423,41 @@ fn a_version_two_workspace_upgrades_only_the_next_changed_revision() {
         .unwrap();
     assert_eq!(history["entries"][1]["line"]["text"], "Wait here.");
 }
+
+#[test]
+fn a_failed_output_or_late_invalid_scene_cancels_the_scan_without_publishing() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut rows = long_script(259);
+    rows[128]["notes"] = json!("longer".repeat(100_000));
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&rows)).unwrap();
+    // Fail after the header with other scenes still in flight. A subsequent
+    // attempt must stream every record once in the original order.
+    let mut output = [0u8; 2048];
+    assert!(matches!(
+        store.export_paged("harbor", None, &mut output[..]),
+        Err(Error::Invalid("Could not write the script file"))
+    ));
+    assert_eq!(export(&store), rows);
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(db.execute(
+        "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions)",
+        []
+    ).unwrap(),1);
+    assert!(matches!(
+        store.call("saveParagraph", edit()),
+        Err(Error::Corrupt)
+    ));
+    assert!(matches!(
+        store.export_paged("harbor", None, Vec::new()),
+        Err(Error::Corrupt)
+    ));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    assert!(
+        !db.prepare("SELECT 1 FROM revisions WHERE revision>1")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}

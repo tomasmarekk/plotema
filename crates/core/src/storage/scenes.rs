@@ -65,6 +65,15 @@ fn read_scene(
     key: &Key,
     limit: usize,
 ) -> Result<Option<Vec<u8>>> {
+    with_group(stmt, id, key, |bytes| decode_scene(bytes, key, limit))
+}
+
+fn with_group<T>(
+    stmt: &mut rusqlite::Statement<'_>,
+    id: &str,
+    key: &Key,
+    read: impl FnOnce(&[u8]) -> Result<T>,
+) -> Result<Option<T>> {
     let mut rows = stmt.query(params![id, key])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
@@ -72,11 +81,18 @@ fn read_scene(
     let bytes = row.get_ref(0)?.as_blob().map_err(|_| Corrupt)?;
     #[cfg(test)]
     GROUP_READS.with(|reads| reads.set(reads.get() + 1));
+    if bytes.len() > COMPRESSED_LIMIT {
+        return Err(Corrupt);
+    }
+    read(bytes).map(Some)
+}
+
+fn decode_scene(bytes: &[u8], key: &Key, limit: usize) -> Result<Vec<u8>> {
     let data = inflate(bytes, limit)?;
     if Sha256::digest(&data).as_slice() != key {
         return Err(Corrupt);
     }
-    Ok(Some(data))
+    Ok(data)
 }
 
 const LOOKUP: &str = "SELECT content FROM scene_versions WHERE project_id=?1 AND digest=?2";

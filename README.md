@@ -701,6 +701,15 @@ Filter characters by **Shared voice actor** to check where two speaking roles ha
 
 **Export** uses every matching character across pages. **Character totals (CSV)** counts repeated visits. **Scene credits (CSV)** lists each matching role once per distinct scene, with a visit count for replay analysis. Both files include stable IDs and revision information. Actor names, notes and dialogue text stay out of these files. Check character names and scene titles before sharing.
 
+## Keeping a character in view while writing
+
+Open **Script → Character** in the right panel. The panel follows the speaker as you move between lines. Choose **Pin character** to keep that person in view across scenes, including action paragraphs. Select the name above the profile to pin a listener, a silent role or someone outside the scene. Search by name, alias or ID. **Follow speaker** releases the pin. The pin lasts for this workspace session and leaves the speaker assignments unchanged.
+
+In *The Last Signal*, choose **Play → Answer the call → Continue → Edit path in script**. Select Mara's line in **Footsteps Below**. Her trust changes from +4 to +2 and she believes Eli. Try **Check the logbook** instead. She arrives at −4, suspects a trap and misses the expected arrival level. Select the previous turning point to jump to the visit that set her trust.
+
+- Without an active path, the panel uses **Script order**, which can include several branches. On a path, **Appearances** lists verified visits separately, including returns. If a choice becomes unavailable, later visits stay editable but their arc and relationship history is hidden until the path works again.
+- Use the plus or pencil next to an arc to add or revise a turning point for the current scene. Changes to a scene apply on every visit. Edits to goals, voice direction and assets update the character across the project. Select the arc title to open its full chart.
+
 ## Following a character arc
 
 Open **Characters → Character arcs**. From **Script**, select a line of dialogue and open the speaker's arc in the **Character** inspector.

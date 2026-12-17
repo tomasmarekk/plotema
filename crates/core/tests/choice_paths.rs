@@ -199,6 +199,7 @@ fn unknown_targets_invalid_projects_and_simulated_start_overrides_are_rejected()
 fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
     let mut p = project(vec![scene("start", &[("retry", "start")])]);
     p["storylines"] = json!([{"id":"plot","title":"Plot","color":"#abcd12","summary":"","status":"draft","beats":[]}]);
+    check_access("beatCoverage", &p, json!({"project":p}));
     check_access("storyPacing", &p, json!({"project":p}));
     check_access("pacingCsv", &p, json!({"project":p,"storylineId":"plot"}));
     check_access(

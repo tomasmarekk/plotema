@@ -499,10 +499,10 @@ impl Store {
             | "screenplayPdf" | "sceneTiming" | "subtitles" | "tableRead" | "chronology"
             | "eventShift" | "eventReview" | "eventCsv" | "relationshipPaths" | "arcPaths"
             | "arcReview" | "choicePaths" | "sceneLeadIns" | "scriptPath" | "planPath"
-            | "continuity" | "storyPacing" | "pacingCsv" | "knowledge" | "knowledgeAt"
-            | "worldContinuity" | "worldContinuityAt" | "runtimeBuild" | "runtimePlay"
-            | "breakdownCheck" | "breakdownSuggest" | "breakdownReport" | "storyboardReport"
-            | "localizationCheck" | "xliffExport" | "xliffPreview" => true,
+            | "continuity" | "beatCoverage" | "storyPacing" | "pacingCsv" | "knowledge"
+            | "knowledgeAt" | "worldContinuity" | "worldContinuityAt" | "runtimeBuild"
+            | "runtimePlay" | "breakdownCheck" | "breakdownSuggest" | "breakdownReport"
+            | "storyboardReport" | "localizationCheck" | "xliffExport" | "xliffPreview" => true,
             "get"
             | "openProject"
             | "openAssignment"
@@ -637,6 +637,7 @@ impl Store {
                         | "sceneLeadIns"
                         | "scriptPath"
                         | "planPath"
+                        | "beatCoverage"
                         | "storyPacing"
                         | "pacingCsv"
                         | "continuity"

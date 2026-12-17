@@ -519,6 +519,7 @@ impl Store {
             "sceneLeadIns" => graph::lead_ins::analyze(parse(payload)?),
             "scriptPath" => graph::script_path::inspect(parse(payload)?),
             "planPath" => graph::path_plan::plan(parse(payload)?),
+            "beatCoverage" => graph::beat_coverage::report(parse(payload)?),
             "storyPacing" | "pacingCsv" => pacing::report(action, parse(payload)?),
             "continuity" => graph::continuity::check(parse(payload)?),
             "knowledge" => graph::knowledge::check(parse(payload)?),

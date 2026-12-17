@@ -68,6 +68,7 @@
 !crates/core/src/facts.rs
 !crates/core/src/graph.rs
 !crates/core/src/graph/arc_paths.rs
+!crates/core/src/graph/beat_coverage.rs
 !crates/core/src/graph/choice_paths.rs
 !crates/core/src/graph/choice_paths/diagnosis.rs
 !crates/core/src/graph/continuity.rs
@@ -229,6 +230,7 @@
 !crates/core/tests/assignments.rs
 !crates/core/tests/atlas_handoff.rs
 !crates/core/tests/backup_cli.rs
+!crates/core/tests/beat_coverage.rs
 !crates/core/tests/bible.rs
 !crates/core/tests/bookmarks.rs
 !crates/core/tests/breakdown.rs

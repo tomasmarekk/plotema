@@ -1,4 +1,5 @@
 pub(crate) mod arc_paths;
+pub(crate) mod beat_coverage;
 pub(crate) mod choice_paths;
 pub(crate) mod continuity;
 mod continuity_suite;

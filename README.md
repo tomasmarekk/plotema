@@ -722,6 +722,25 @@ Open **Characters → Character arcs**. From **Script**, select a line of dialog
 
 Each arc supports one turn per scene and up to 10,000 turns. A project can hold 2,000 arcs and 50,000 turns. Editors share arcs through the editable project and revision history. Reviewer copies, actor sides and playable builds omit them. **Export arc data** writes the entire selected arc to CSV, including private notes on turns outside the current sequence. The export is limited to 32 MiB.
 
+### Reviewing all arcs after a rewrite
+
+Choose **Characters → Character arcs → Review all arcs**. The review checks every turning point against playable routes from the project's opening scene and default values. Each arc is independent. Its levels describe the character without setting playback conditions.
+
+1. In *The Last Signal*, select **Footsteps Below** under **Trust in the caller**. The detail opens on **Ida has heard him too**. The expected trust level is +4. Select −4 to trace the decision to check the logbook. Select +4 to see how answering the call changes the same scene.
+2. Choose **Replay path** to try that route or **Follow a path** to see it on the arc chart. **Edit path in script** pins the character and opens the selected visit. The arrow on an earlier step goes straight to that visit and keeps the rest of the route.
+3. Select the pencil to revise a turning point. The check runs again after you save or undo. Search by character, arc, scene, turning point or ID. Use the arrow keys, Page Up, Page Down, Home and End to move through the filtered list.
+
+| Status | Meaning |
+| --- | --- |
+| Unexpected arrival | A playable route reaches the scene with a level different from the author's expectation. Another route may still match. |
+| Varies by path | The character can arrive at different levels. This may be intentional. |
+| Search incomplete | The search stopped before it could rule out additional arrivals. Use **Check this arc only** to focus the search. |
+| Unreachable | No playable route reaches the scene with the project's starting values. |
+| Unplaced | This turning point has no scene yet. |
+| One arrival level | All playable arrivals have the same level. Several routes can share that value. |
+
+The review keeps one shortest example per level. A partial search can still establish a conflict or variation. **Export filtered results (CSV)** includes all matching pages, stable IDs, titles and scores. The **Search incomplete** column marks partial results with 1. Private notes, dialogue and choice text stay out of the file. The export limit is 32 MiB.
+
 ## Tracking relationships through a story
 
 Open **Characters → Relationship map**. Pick a focal character and select another portrait to see their shared scenes and the history of each relationship between them. The arrow shows whose perspective the label describes. Give the other character a separate link if they feel differently. The shared scene count includes speakers, listeners and people assigned to the scene without lines. It covers the whole manuscript.

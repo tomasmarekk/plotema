@@ -150,7 +150,14 @@ For a regular project, use **Open scene in script** for structural edits, speake
 
 ### Working with a paged script
 
-Choose this format when an existing script with many translation tracks no longer fits in the full editor. In **Projects** select a project labeled **Paged script** to start reading. Use the pencil to change a paragraph, follow a choice to another scene or find text anywhere in the source script. The first search may take several seconds. Opening an editor starts a background check on large scripts. You can type immediately. The first save may take longer if the check is still running, another writer has changed the workspace, or the script needs a full check at save time.
+Use **Paged script** for large manuscripts or scripts with many translation tracks. This format loads individual scenes as you work.
+
+- **New project** opens the template chooser. Select **Paged script** above the preview and enter the opening text as usual. The default is the full editor.
+- In **Projects**, choose **Duplicate** beside a saved project. Check the source revision and scene count, name the copy and choose **Full editor** or **Paged script**. The dialog checks size and count limits for each format before you commit. If another author saves in the meantime, **Load latest** keeps your chosen name and format. Check the new revision before selecting **Create copy**.
+- A copy starts at revision 1 with its own project ID. It preserves scene and line IDs, project settings, character profiles, media references, choices and translations. History, discussions, scene assignments and sharing settings stay with the original. In a managed workspace you own the new copy. Share it separately.
+- **Archive** moves the project to **Archived**. Choose **Unarchive** there to reopen it. Both operations preserve revision history. Use a workspace backup for an independent copy of the database and its media.
+
+In **Projects** select a project labeled **Paged script** to start reading. Use the pencil to change a paragraph, follow a choice to another scene or find text anywhere in the source script. The first search may take several seconds. Opening an editor starts a background check on large scripts. You can type immediately. The first save may take longer if the check is still running, another writer has changed the workspace, or the script needs a full check at save time.
 
 - On desktop, use **Projects → Import → Import paged script** and select a Plotema JSONL file. This creates a new project with the IDs in the file. Importing an existing project ID is blocked. Add any referenced media to the destination workspace first.
 - To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
@@ -187,7 +194,7 @@ At the end of a scene, choose **Add choice** or use the pencil beside an existin
 - Changing the text or destination sends approved translations back for review. Deleting a choice removes its translations and leaves the destination scene intact. **Used by** identifies dependencies that must be removed first. A reference from a beat or objective stage requires editing the original project.
 - If someone else edits the same scene, use **Export** to keep a text file of your changes before loading the new version. Reapply them manually. The choice dialog warns before closing an unsaved edit. Desktop draft recovery covers the scene writer only in this format.
 
-A new scene starts without choices. The full screenplay editor, replacement suggestions, character relationships, variable creation, archive and duplicate are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+A new scene starts without choices. The full screenplay editor, replacement suggestions, character relationship editing and variable creation are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Individual scenes and project metadata each have a 4 MiB limit. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 

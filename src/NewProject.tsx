@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react"
 import { call } from "./api"
+import { PagedOption } from "./ScriptFormat"
 import { type Project, type Summary, uid } from "./model"
 import { type DraftProfile, copyDraftLinks, draftScenes, populateDraft, sceneCredits } from "./openingPlan"
 import type { Entry } from "./projectAccess"
@@ -61,6 +62,7 @@ type Props = {
   active?: Summary
   shared?: boolean
   save?: (project: Project) => Promise<void>
+  openPaged: (entry: Summary) => void
 }
 
 const marks = {
@@ -74,9 +76,10 @@ const marks = {
   hub: MessagesSquare,
 }
 
-export default function NewProject({ save, close, active, shared = false }: Props) {
+export default function NewProject({ save, openPaged, close, active, shared = false }: Props) {
   const t = useT()
   const [title, rename] = useState("")
+  const [paged, setPaged] = useState(false)
   const [selection, pick] = useState<Selection>(save ? { kind: "builtin", key: "blank" } : { kind: "source" })
   const [values, update] = useState<Adjustments>({})
   const [sequence, connect] = useState(true)
@@ -106,7 +109,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
   const loaded = useResult<Stored>("templateGet", request)
   const projectRequest = useMemo(() => (from ? {} : undefined), [from, cycle])
   const projects = useResult<(Summary & Partial<Pick<Entry, "access">>)[]>("list", projectRequest)
-  const sources = useMemo(() => projects.data?.filter((p) => p.access !== "reviewer"), [projects.data])
+  const sources = useMemo(() => projects.data?.filter((p) => !p.paged && p.access !== "reviewer"), [projects.data])
   const source = sources?.find((p) => p.id === sourceId) ?? (sourceId ? undefined : sources?.[0])
   const defaultName = t("wtNew"),
     sceneLabel = t("scene"),
@@ -196,7 +199,9 @@ export default function NewProject({ save, close, active, shared = false }: Prop
       first.heading = opening.heading
       first.synopsis = opening.synopsis
       first.blocks[0].text = opening.action
-      await save(populateDraft(project, profiles, scenes))
+      const draft = populateDraft(project, profiles, scenes)
+      if (paged) openPaged(await call<Summary>("createPagedScript", { project: draft }))
+      else await save(draft)
     })
   }
   function readFile(file: File) {
@@ -423,6 +428,7 @@ export default function NewProject({ save, close, active, shared = false }: Prop
                       />
                     )}
                   </div>
+                  {save && <PagedOption value={paged} change={setPaged} />}
                   <TemplatePreview
                     key={builtin ?? key ?? source?.id ?? "import"}
                     template={template}

@@ -1,6 +1,6 @@
 import { recastLine } from "./dualDialogue"
 import { BackupAccess, BackupIndicator } from "./BackupAccess"
-import type { TagAnchor } from "./model"
+import type { Summary, TagAnchor } from "./model"
 import { setElement, setTag, validTagAnchor } from "./breakdownModel"
 import { detachBeatTargets, lostBeatNames } from "./beatAnchors"
 import { detachTrackBlocks } from "./worldTrackModel"
@@ -218,6 +218,7 @@ type Dialog =
   | "newProject"
   | "ptSave"
   | "library"
+  | { kind: "paged"; entry: Summary }
   | "backupTitle"
   | "drTitle"
   | "wlibOpen"
@@ -276,6 +277,7 @@ type Props = {
   managed?: {
     access: Access
     user: TeamUser
+    openPaged: (entry: Summary) => void
     onAccess: (next: Access | null, local?: Project, comments?: string, wording?: string) => void
   }
   initial: Project
@@ -2664,6 +2666,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       )}
       {(dialog === "newProject" || dialog === "ptSave") && (
         <NewProject
+          openPaged={(entry) => managed ? managed.openPaged(entry) : setDialog({ kind: "paged", entry })}
           shared={!desktop && !settings.user}
           active={project}
           close={close}
@@ -2808,8 +2811,9 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         </Suspense>
       )}
       {dialog === "backupTitle" && <BackupAccess close={close} flush={flush} />}
-      {dialog === "library" && (
+      {(dialog === "library" || (typeof dialog === "object" && dialog.kind === "paged")) && (
         <Library
+          initialPreview={typeof dialog === "object" ? dialog.entry : undefined}
           updated={receiveParagraph}
           user={settings.user}
           shared={!desktop && !settings.user}

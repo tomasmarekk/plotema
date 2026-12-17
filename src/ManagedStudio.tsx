@@ -23,7 +23,8 @@ import { Settings } from "./dialogs"
 import { example } from "./example"
 import { failure, Language, useGridLabels, useT, type Key } from "./i18n"
 import { ImportProject, NewProject, ScriptPreview, WritingInbox } from "./Library"
-import { asCopy, type Project } from "./model"
+import { asCopy, type Project, type Summary } from "./model"
+import { CopyProject } from "./ScriptFormat"
 import { roleKey, type Access, type Entry, type Opened } from "./projectAccess"
 import { ProjectAccessDialog } from "./ProjectAccessDialog"
 import { Reviewer } from "./Reviewer"
@@ -34,6 +35,7 @@ import "./access.css"
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
 type View = Opened & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
 type Board = {
+  paged?: Entry
   view?: View
   notice?: Key
   recovery?: Project
@@ -45,7 +47,7 @@ type Board = {
 export function ManagedStudio({ user, settings }: Props) {
   const t = useT()
   const counter = useRef(0)
-  const [{ view, notice, recovery, edits, comments, wording }, set] = useState<Board>({})
+  const [{ view, paged, notice, recovery, edits, comments, wording }, set] = useState<Board>({})
   useEffect(() => {
     if (!recovery && !edits && !comments && !wording) return
     const warn = (e: BeforeUnloadEvent) => {
@@ -62,6 +64,7 @@ export function ManagedStudio({ user, settings }: Props) {
     return (
       <>
         <Projects
+          initialPreview={paged}
           user={user}
           settings={settings}
           enter={enter}
@@ -160,12 +163,12 @@ export function ManagedStudio({ user, settings }: Props) {
             )
           : set({})
       }
-      managed={{ access, user, onAccess: check }}
+      managed={{ access, user, onAccess: check, openPaged: (entry) => set({ paged: { ...entry, access: "owner" } }) }}
     />
   )
 }
 
-type Dialog = "inbox" | "new" | "import" | "settings" | { kind: "share" | "archive"; entry: Entry }
+type Dialog = "inbox" | "new" | "import" | "settings" | { kind: "share" | "archive" | "copy"; entry: Entry }
 type Filter = "all" | Access
 const filters: Filter[] = ["all", "owner", "editor", "reviewer"]
 const pageSize = 30
@@ -177,6 +180,7 @@ const columns = [
 ] as const
 type Sort = { column: (typeof columns)[number][0]; direction: "ascending" | "descending" }
 function Projects({
+  initialPreview,
   user,
   settings,
   enter,
@@ -184,6 +188,7 @@ function Projects({
   dismiss,
   lost,
 }: Props & {
+  initialPreview?: Entry
   lost: (comments: string, edits?: string) => void
   enter: (next: Opened, sceneId?: string, origin?: View["origin"]) => void
   notice?: Key
@@ -195,7 +200,7 @@ function Projects({
   const writing = user.role !== "reviewer"
   const [dialog, show] = useState<Dialog>()
   const [archive, archived] = useState(false)
-  const [preview, read] = useState<Entry>()
+  const [preview, read] = useState<Entry | undefined>(initialPreview)
   const unsent = useRef("")
   const unsentEdits = useRef<(() => string) | undefined>(undefined)
   function closePreview(interrupted = false) {
@@ -285,9 +290,21 @@ function Projects({
       wait(false)
     }
   }
+  const created = (p: Summary) => {
+    close()
+    archived(false)
+    list(undefined)
+    refresh()
+    if (p.paged) read({ ...p, access: "owner" })
+    else void run(async () => enter(await call<Opened>("openProject", { id: p.id })))
+  }
   const open = (p: Entry) =>
     void run(async () => {
-      if (p.paged) return read(p)
+      if (p.paged) {
+        if (archive) created(await call<Summary>("unarchive", { id: p.id, revision: p.revision }))
+        else read(p)
+        return
+      }
       if (archive) {
         await call("unarchive", { id: p.id, revision: p.revision })
       }
@@ -512,25 +529,16 @@ function Projects({
                               <BookOpen />
                             </Icon>
                           )}
-                          {!archive && !p.paged && p.access !== "reviewer" && (
+                          {!archive && p.access !== "reviewer" && (
                             <Icon
                               label={t("duplicate") + " · " + p.title}
                               disabled={pending}
-                              run={() =>
-                                void run(async () =>
-                                  save(
-                                    asCopy(
-                                      await call<Project>("get", { id: p.id }),
-                                      p.title + " – " + t("copyTitle"),
-                                    ),
-                                  ),
-                                )
-                              }
+                              run={() => show({ kind: "copy", entry: p })}
                             >
                               <Copy />
                             </Icon>
                           )}
-                          {!archive && !p.paged && p.access === "owner" && (
+                          {!archive && p.access === "owner" && (
                             <Icon
                               label={t("archive") + " · " + p.title}
                               disabled={pending}
@@ -595,10 +603,12 @@ function Projects({
       )}
       {dialog === "inbox" && <WritingInbox username={user.username} close={close} open={enter} />}
       {dialog === "settings" && <Settings {...settings} close={close} />}
-      {dialog === "new" && <NewProject save={save} close={close} />}
+      {dialog === "new" && <NewProject openPaged={created} save={save} close={close} />}
       {dialog === "import" && <ImportProject save={save} close={close} />}
       {typeof dialog === "object" &&
-        (dialog.kind === "share" ? (
+        (dialog.kind === "copy" ? (
+          <CopyProject entry={dialog.entry} created={created} close={() => { close(); refresh() }} />
+        ) : dialog.kind === "share" ? (
           <ProjectAccessDialog
             id={dialog.entry.id}
             title={dialog.entry.title}

@@ -46,24 +46,22 @@ async function capture(page: Page, name: string) {
   })
 }
 
-test("the paged project row opens directly without full editor actions", async ({ page, signIn }) => {
+test("a paged project opens directly and offers revision-scoped library actions", async ({ page, signIn }) => {
   await signIn(page, "editor")
-  const p = await save(page)
+  const { origin } = new URL(page.url())
+  const result = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { action: "createPagedScript", payload: { project: script() }, username: users.editor.username },
+  })
+  expect(result.ok()).toBe(true)
   const requests: string[] = []
-  // Exercise the routing contract separately from the Rust JSONL importer.
-  await page.route("**/api/call", async (route) => {
-    const { action } = route.request().postDataJSON()
-    requests.push(action)
-    if (action !== "list") return route.continue()
-    const response = await route.fetch()
-    const rows = await response.json()
-    const entry = rows.find((row: { id: string }) => row.id === p.id)
-    if (entry) entry.paged = true
-    await route.fulfill({ response, json: rows })
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/call")) requests.push(request.postDataJSON().action)
   })
   await button(page, "Refresh projects").click()
-  await expect(button(page, "Duplicate · Tide Table")).toHaveCount(0)
-  await expect(button(page, "Archive · Tide Table")).toHaveCount(0)
+  await expect(button(page, "Duplicate · Tide Table")).toBeEnabled()
+  await expect(button(page, "Archive · Tide Table")).toBeEnabled()
+  await expect(button(page, "Read script · Tide Table")).toHaveCount(0)
   await button(page, "Tide Table").click()
   const dialog = panel(page)
   await expect(dialog.locator(".read-chapter")).toContainText("channel 1?")
@@ -440,4 +438,103 @@ test("a removed paragraph never redirects a correction to its neighbor", async (
   await button(panel(page), "Load latest").click()
   await expect(panel(page).locator(".read-block p").first()).toHaveText("(into the radio)")
   await expect(panel(page).locator(".pg-head")).toContainText("Revision 2")
+})
+
+test("copy limits follow escaped UTF-8 bytes in the proposed title before submission", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await save(page)
+  await button(page, "Refresh projects").click()
+  let writes = 0
+  await page.route("**/api/call", async (route) => {
+    const action = route.request().postDataJSON().action
+    if (action === "copyScript") writes++
+    if (action !== "scriptCopyInfo") return route.continue()
+    const response = await route.fetch()
+    const info = await response.json()
+    // Leave four bytes for a title without a multi-megabyte browser fixture.
+    if (!info.pending) info.limits.bytes = info.bytes + 4
+    await route.fulfill({ response, json: info })
+  })
+  await button(page, "Duplicate · Tide Table").click()
+  const dialog = page.getByRole("dialog", { name: "Duplicate", exact: true })
+  const name = dialog.getByLabel("Project name")
+  const full = dialog.getByRole("radio", { name: "Full editor" })
+  const submit = button(dialog, "Create copy")
+  await expect(full).toBeDisabled()
+  await expect(submit).toBeDisabled()
+  await expect(dialog.locator(".sf-limit")).toContainText("Limit exceeded")
+  await expect(dialog.locator(".label").filter({ has: page.locator(".sf-limit") })).toHaveCSS("opacity", "1")
+  await name.fill('é"')
+  await expect(full).toBeEnabled()
+  await expect(submit).toBeEnabled()
+  await name.fill('é"A')
+  await expect(full).toBeDisabled()
+  await expect(submit).toBeDisabled()
+  await dialog.getByText("Paged script", { exact: true }).click()
+  await expect(submit).toBeEnabled()
+  await button(dialog, "Cancel").click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toBe(0)
+})
+
+test("a new revision invalidates a copy preview and preserves the chosen name", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await save(page)
+  await button(page, "Refresh projects").click()
+  await button(page, "Duplicate · Tide Table").click()
+  const dialog = page.getByRole("dialog", { name: "Duplicate", exact: true })
+  const name = dialog.getByLabel("Project name")
+  await name.fill("Clean script")
+  await dialog.getByText("Paged script", { exact: true }).click()
+  await expect(button(dialog, "Create copy")).toBeEnabled()
+  project.scenes[0].blocks[0].text = "The room is empty."
+  await save(page, project)
+  await button(dialog, "Create copy").click()
+  await expect(dialog.getByRole("alert")).toContainText("script changed")
+  await expect(name).toHaveValue("Clean script")
+  await expect(button(dialog, "Create copy")).toBeDisabled()
+  await button(dialog, "Load latest").click()
+  await expect(dialog.locator(".sf-source")).toContainText("Revision 2")
+  await expect(name).toHaveValue("Clean script")
+  await expect(dialog.getByRole("radio", { name: "Paged script" })).toBeChecked()
+  await button(dialog, "Create copy").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("The room is empty.")
+  await button(panel(page), "Projects").click()
+  await expect(page.locator(".project-link")).toHaveCount(2)
+})
+
+test.describe("local library copies", () => {
+  test.use({ managed: false })
+  test("read a paged copy without replacing the open project and restore it after archiving", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    await expect(page.locator(".scene-title")).toBeVisible()
+    const active = await page.locator(".project-select").innerText()
+    await save(page)
+    await button(page, "Projects").click()
+    await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
+    await button(page, "Duplicate · Tide Table").click()
+    const dialog = page.getByRole("dialog", { name: "Duplicate", exact: true })
+    await dialog.getByLabel("Project name").fill("Watch log")
+    await dialog.getByText("Paged script", { exact: true }).click()
+    await button(dialog, "Create copy").click()
+    await expect(panel(page).locator(".read-chapter")).toContainText("channel 1?")
+    await button(panel(page), "Projects").click()
+    const row = page.locator(".library-item").filter({ hasText: "Watch log" })
+    await button(row, "Archive").click()
+    await button(page.getByRole("dialog", { name: "Archive", exact: true }), "Archive").click()
+    await expect(row).toHaveCount(0)
+    await button(page, "Archived").click()
+    await row.locator(".project-row").click()
+    await expect(panel(page).locator(".read-chapter")).toContainText("channel 1?")
+    await button(panel(page), "Projects").click()
+    await expect(row).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.locator(".project-select")).toHaveText(active)
+  })
 })

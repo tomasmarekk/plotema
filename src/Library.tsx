@@ -18,6 +18,7 @@ import { importBundle } from "./media"
 import ScreenplayReview from "./ScreenplayExchange"
 import { call, desktop, type TeamUser } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
+import { CopyProject } from "./ScriptFormat"
 import { example, exampleId } from "./example"
 import { failure, useT } from "./i18n"
 import { asCopy, type Project, type Summary } from "./model"
@@ -62,6 +63,7 @@ export function NewProject(props: ComponentProps<typeof Creator>) {
 }
 
 export function Library({
+  initialPreview,
   open,
   close,
   active,
@@ -70,6 +72,7 @@ export function Library({
   inbox,
   updated,
 }: {
+  initialPreview?: Summary
   updated?: ComponentProps<typeof Browser>["updated"]
   inbox?: () => void
   shared: boolean
@@ -80,7 +83,9 @@ export function Library({
 }) {
   const t = useT()
   const [dialog, set] = useState<"new" | "import" | "paged" | "backup" | "drafts" | Summary>()
-  const [preview, read] = useState<Summary>()
+  const [preview, read] = useState<Summary | undefined>(initialPreview)
+  const [copy, duplicate] = useState<Summary>()
+  const [cycle, reload] = useState(0)
   const [archived, toggle] = useState(false)
   const [list, setList] = useState<Summary[]>()
   const [error, setError] = useState<unknown>()
@@ -96,7 +101,15 @@ export function Library({
     return () => {
       cancelled = true
     }
-  }, [archived])
+  }, [archived, cycle])
+  const created = (entry: Summary) => {
+    set(undefined)
+    duplicate(undefined)
+    toggle(false)
+    reload((n) => n + 1)
+    if (entry.paged) read(entry)
+    else void run(async () => open(await call<Project>("get", { id: entry.id })))
+  }
   const save = async (project: Project) => {
     open(await call<Project>("save", { project }))
   }
@@ -127,6 +140,8 @@ export function Library({
         }}
       />
     )
+  if (copy)
+    return <CopyProject entry={copy} close={() => { duplicate(undefined); reload((n) => n + 1) }} created={created} />
   if (dialog === "drafts")
     return (
       <Suspense fallback={<Spinner aria-label={t("loading")} />}>
@@ -135,7 +150,7 @@ export function Library({
     )
   if (dialog === "backup") return <BackupAccess close={() => set(undefined)} />
   if (dialog === "new")
-    return <NewProject shared={shared} active={active} save={save} close={() => set(undefined)} />
+    return <NewProject openPaged={created} shared={shared} active={active} save={save} close={() => set(undefined)} />
   if (dialog === "import")
     return <ImportProject save={save} close={() => set(undefined)} paged={desktop ? () => set("paged") : undefined} />
   if (dialog === "paged")
@@ -216,7 +231,11 @@ export function Library({
             isDisabled={pending}
             onPress={() =>
               void run(async () => {
-                if (p.paged) return read(p)
+                if (p.paged) {
+                  if (archived) created(await call<Summary>("unarchive", { id: p.id, revision: p.revision }))
+                  else read(p)
+                  return
+                }
                 open(
                   await call<Project>(
                     archived ? "unarchive" : "get",
@@ -235,20 +254,14 @@ export function Library({
               </small>
             </span>
           </Button>
-          {!archived && !p.paged && (
+          {!archived && (
             <>
-              <Icon label={t("pgBrowse") + " · " + p.title} disabled={pending} run={() => read(p)}>
-                <BookOpen />
-              </Icon>
-              <Icon
-                label={t("duplicate")}
-                disabled={pending}
-                run={() =>
-                  void run(async () =>
-                    save(asCopy(await call<Project>("get", { id: p.id }), p.title + " – " + t("copyTitle"))),
-                  )
-                }
-              >
+              {!p.paged && (
+                <Icon label={t("pgBrowse") + " · " + p.title} disabled={pending} run={() => read(p)}>
+                  <BookOpen />
+                </Icon>
+              )}
+              <Icon label={t("duplicate") + " · " + p.title} disabled={pending} run={() => duplicate(p)}>
                 <Copy />
               </Icon>
               <Icon label={t("archive")} disabled={pending} run={() => set(p)}>

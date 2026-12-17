@@ -11,6 +11,94 @@
     "ko": "한국어"
   },
   "ui": {
+    "pgFullEditor": {
+      "en": "Full editor",
+      "cs": "Plný editor",
+      "de": "Vollständiger Editor",
+      "es": "Editor completo",
+      "fr": "Éditeur complet",
+      "pt-BR": "Editor completo",
+      "zh-CN": "完整编辑器",
+      "ja": "フルエディター",
+      "ko": "전체 편집기"
+    },
+    "pgFullHint": {
+      "en": "All writing, planning and production tools.",
+      "cs": "Všechny nástroje pro psaní, plánování a produkci.",
+      "de": "Alle Werkzeuge für Schreiben, Planung und Produktion.",
+      "es": "Todas las herramientas de escritura, planificación y producción.",
+      "fr": "Tous les outils d’écriture, de planification et de production.",
+      "pt-BR": "Todas as ferramentas de escrita, planejamento e produção.",
+      "zh-CN": "可用的全部写作、规划和制作工具。",
+      "ja": "執筆、構成、制作のすべてのツールが使えます。",
+      "ko": "집필, 기획, 제작 도구를 모두 사용할 수 있습니다."
+    },
+    "pgModeHint": {
+      "en": "For large scripts. Edit scenes, choices and characters and review comments. Other tools require a copy that fits the full editor.",
+      "cs": "Pro rozsáhlé scénáře. Upravujte scény, volby a postavy a čtěte komentáře. Další nástroje vyžadují kopii, která se vejde do plného editoru.",
+      "de": "Für große Skripte. Szenen, Entscheidungen und Figuren bearbeiten und Kommentare prüfen. Weitere Werkzeuge erfordern eine Kopie, die in den vollständigen Editor passt.",
+      "es": "Para guiones grandes. Edita escenas, opciones y personajes y revisa comentarios. Las demás herramientas requieren una copia que quepa en el editor completo.",
+      "fr": "Pour les longs scénarios. Modifiez les scènes, les choix et les personnages et consultez les commentaires. Les autres outils nécessitent une copie compatible avec les limites de l’éditeur complet.",
+      "pt-BR": "Para roteiros grandes. Edite cenas, escolhas e personagens e revise comentários. Outras ferramentas exigem uma cópia que caiba no editor completo.",
+      "zh-CN": "适用于大型剧本。可编辑场景、选项和角色并查看评论。使用其他工具需要创建符合完整编辑器容量限制的副本。",
+      "ja": "大規模な脚本向けです。シーン、選択肢、登場人物を編集し、コメントを確認できます。他のツールにはフルエディターの制限内に収まるコピーが必要です。",
+      "ko": "대규모 대본용입니다. 장면, 선택지, 등장인물을 편집하고 댓글을 검토할 수 있습니다. 다른 도구를 쓰려면 전체 편집기의 크기 제한에 맞는 사본이 필요합니다."
+    },
+    "pgCopyHint": {
+      "en": "Copies the saved revision and its media links. History, comments, assignments and access settings stay with the original.",
+      "cs": "Zkopíruje uloženou revizi a odkazy na média. Historie, komentáře, úkoly a přístupová práva zůstanou u originálu.",
+      "de": "Kopiert die gespeicherte Version und ihre Medienverknüpfungen. Verlauf, Kommentare, Aufgaben und Zugriffsrechte bleiben beim Original.",
+      "es": "Copia la revisión guardada y los enlaces multimedia. El historial, los comentarios, las asignaciones y los permisos se quedan en el original.",
+      "fr": "Copie la version enregistrée et ses liens multimédias. L’historique, les commentaires, les tâches et les droits d’accès restent associés à l’original.",
+      "pt-BR": "Copia a revisão salva e os links de mídia. O histórico, os comentários, as atribuições e as permissões ficam no original.",
+      "zh-CN": "复制已保存的版本和媒体链接。历史记录、评论、任务分配和访问设置保留在原项目中。",
+      "ja": "保存済みの版とメディアのリンクをコピーします。履歴、コメント、担当の割り当て、アクセス設定は元のプロジェクトに残ります。",
+      "ko": "저장된 버전과 미디어 링크를 복사합니다. 기록, 댓글, 작업 배정, 접근 설정은 원본에 남습니다."
+    },
+    "pgEntries": {
+      "en": "Paragraphs and choices",
+      "cs": "Odstavce a volby",
+      "de": "Absätze und Entscheidungen",
+      "es": "Párrafos y opciones",
+      "fr": "Paragraphes et choix",
+      "pt-BR": "Parágrafos e escolhas",
+      "zh-CN": "段落和选项",
+      "ja": "段落と選択肢",
+      "ko": "문단 및 선택지"
+    },
+    "pgMetadata": {
+      "en": "Project metadata",
+      "cs": "Metadata projektu",
+      "de": "Projektmetadaten",
+      "es": "Metadatos del proyecto",
+      "fr": "Métadonnées du projet",
+      "pt-BR": "Metadados do projeto",
+      "zh-CN": "项目元数据",
+      "ja": "プロジェクトのメタデータ",
+      "ko": "프로젝트 메타데이터"
+    },
+    "pgOverLimit": {
+      "en": "Limit exceeded",
+      "cs": "Překročen limit",
+      "de": "Limit überschritten",
+      "es": "Límite superado",
+      "fr": "Limite dépassée",
+      "pt-BR": "Limite excedido",
+      "zh-CN": "超出限制",
+      "ja": "上限を超えています",
+      "ko": "제한 초과"
+    },
+    "pgCreateCopy": {
+      "en": "Create copy",
+      "cs": "Vytvořit kopii",
+      "de": "Kopie erstellen",
+      "es": "Crear copia",
+      "fr": "Créer une copie",
+      "pt-BR": "Criar cópia",
+      "zh-CN": "创建副本",
+      "ja": "コピーを作成",
+      "ko": "사본 만들기"
+    },
     "pgNewSpeaker": {
       "en": "Save and assign",
       "cs": "Uložit a přiřadit",

@@ -597,6 +597,8 @@
 !src/Script.tsx
 !src/ScriptBrowser.tsx
 !src/ScriptCast.tsx
+!src/ScriptFormat.tsx
+!src/script-format.css
 !src/script-cast.css
 !src/ScriptChoice.tsx
 !src/script-choice.css

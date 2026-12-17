@@ -886,6 +886,10 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("scriptPlay", preview(&[])),
             ("storyTestList", json!({"id":"harbor","revision":1})),
             (
+                "storyTestCapturePreview",
+                json!({"id":"harbor","revision":1,"route":preview(&[])["route"]}),
+            ),
+            (
                 "storyTestSave",
                 json!({"id":"harbor","revision":1,"name":"Test","notes":"","route":preview(&[])["route"]}),
             ),
@@ -2386,6 +2390,66 @@ fn paged_story_tests_recheck_current_rules_versions_and_failed_recaptures() {
     )
     .unwrap();
     assert_eq!(db.call("storyTestList", head).unwrap(), json!([]));
+}
+
+#[test]
+fn capture_preview_checks_the_path_and_shares_only_the_visited_turns() {
+    let mut rows = story();
+    rows[0]["project"]["characterArcs"] = json!([{
+        "id":"trust","characterId":"ren","title":"Trust","initial":-1,"description":"Private notes",
+        "low":"","high":"","points":[{"id":"confide","sceneId":"inn","title":"Confession",
+        "motivation":"Private motive","action":"","outcome":"","value":3,"expected":0},
+        {"id":"future","title":"Unplaced","motivation":"","action":"","outcome":"","value":1}]
+    }]);
+    rows[1]["choices"][0]["condition"] = json!("key");
+    rows[2]["choices"] =
+        json!([{"id":"back","target":"pier","label":"Return","condition":"","effect":""}]);
+    let mut project = rows[0]["project"].clone();
+    project["scenes"] = json!(&rows[1..]);
+    let mut full = Store::open(":memory:").unwrap();
+    full.call("save", json!({"project":project})).unwrap();
+    let mut paged = Store::open(":memory:").unwrap();
+    paged.import_paged(stream(&rows)).unwrap();
+    let request = |path: &[&str]| {
+        json!({"id":"harbor","revision":1,
+        "route":{"start":"pier","initial":["key"],"initialValues":{},"path":path}})
+    };
+    let action = "storyTestCapturePreview";
+    for db in [&mut paged, &mut full] {
+        let empty = db.call(action, request(&[])).unwrap();
+        assert_eq!(
+            empty,
+            json!({"trail":["pier"],"status":"playing","titles":{"pier":"The pier"},
+            "prompts":{},"cast":{},"characterArcs":[]})
+        );
+        let mut locked = request(&["c"]);
+        locked["route"]["initial"] = json!([]);
+        assert!(matches!(db.call(action, locked), Err(Error::Invalid(_))));
+        let mut forged = request(&[]);
+        forged["trail"] = json!(["inn"]);
+        assert!(matches!(db.call(action, forged), Err(Error::Invalid(_))));
+        let mut route = request(&["c", "back", "c"]);
+        let result = db.call(action, route.clone()).unwrap();
+        assert_eq!(
+            result,
+            json!({"trail":["pier","inn","pier","inn"],"status":"playing",
+            "titles":{"pier":"The pier","inn":"The inn"},"prompts":{"c":"Enter","back":"Return"},
+            "cast":{"ren":"Ren"},"characterArcs":[{"id":"trust","characterId":"ren","title":"Trust","initial":-1,
+            "points":[{"id":"confide","sceneId":"inn","title":"Confession","value":3,"expected":0}]}]})
+        );
+        let head = json!({"id":"harbor","revision":1});
+        assert_eq!(db.call("storyTestList", head).unwrap(), json!([]));
+        route["turns"] = json!([
+            {"step":3,"arcId":"trust","pointId":"confide","useExpected":false},
+            {"step":1,"arcId":"trust","pointId":"confide","useExpected":true}
+        ]);
+        route["name"] = json!("Confession");
+        route["notes"] = json!("");
+        let saved = db.call("storyTestSave", route).unwrap();
+        assert_eq!(saved["turns"][0]["arrival"], 0);
+        assert_eq!(saved["turns"][1]["arrival"], 3);
+    }
+    assert_eq!(export(&paged), rows);
 }
 
 #[test]

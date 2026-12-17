@@ -27,6 +27,7 @@ pub(super) fn handles(action: &str) -> bool {
     matches!(
         action,
         "storyTestList"
+            | "storyTestCapturePreview"
             | "storyTestSave"
             | "storyTestUpdate"
             | "storyTestDelete"
@@ -474,6 +475,17 @@ impl Store {
             "storyTestPlan" | "storyTestPlanSave" => {
                 planner::process(db, &snapshot()?, action, payload, caller)
             }
+            "storyTestCapturePreview" => {
+                #[derive(Deserialize, Serialize)]
+                #[serde(deny_unknown_fields)]
+                struct Preview {
+                    route: Route,
+                }
+                let Preview { route } = named(payload)?;
+                let project = rules(&route)?;
+                let baseline = regression::capture(&project, route)?;
+                Ok(capture_preview(&project, &baseline))
+            }
             "storyTestSave" => {
                 let Save {
                     name,
@@ -618,6 +630,57 @@ impl TestScript {
         }
         Ok(report)
     }
+}
+
+// Keep the ordered visits separate from their labels and turning points.
+// A loop may visit a scene thousands of times. Each point and caption still
+// travels once, and the client never needs the manuscript or character notes.
+fn capture_preview(project: &Project, baseline: &Baseline) -> Value {
+    let visited: HashSet<_> = baseline.scene_ids().collect();
+    let taken: HashSet<_> = baseline.route().path.iter().collect();
+    let mut titles = BTreeMap::new();
+    let mut prompts = BTreeMap::new();
+    for scene in &project.scenes {
+        if visited.contains(scene.id.as_str()) {
+            titles.insert(&scene.id, &scene.title);
+            for choice in &scene.choices {
+                if taken.contains(&choice.id) {
+                    prompts.insert(&choice.id, &choice.label);
+                }
+            }
+        }
+    }
+    let mut arcs = Vec::new();
+    let mut people = HashSet::new();
+    for arc in project.character_arcs.iter().flatten() {
+        let mut points = Vec::new();
+        for point in &arc.points {
+            let Some(scene) = point.scene_id.as_deref().filter(|id| visited.contains(id)) else {
+                continue;
+            };
+            let mut row =
+                json!({"id":point.id, "sceneId":scene, "title":point.title, "value":point.value});
+            if let Some(expected) = point.expected {
+                row["expected"] = json!(expected);
+            }
+            points.push(row);
+        }
+        if !points.is_empty() {
+            people.insert(&arc.character_id);
+            arcs.push(
+                json!({"id":arc.id, "characterId":arc.character_id, "title":arc.title,
+                "initial":arc.initial, "points":points}),
+            );
+        }
+    }
+    let cast: BTreeMap<_, _> = project
+        .characters
+        .iter()
+        .filter(|person| people.contains(&person.id))
+        .map(|person| (&person.id, &person.name))
+        .collect();
+    json!({"trail":baseline.scenes(), "status":baseline.status(), "titles":titles,
+        "prompts":prompts, "cast":cast, "characterArcs":arcs})
 }
 
 // Keep the response bounded by the selected tests. Titles and labels

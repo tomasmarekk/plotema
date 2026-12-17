@@ -1267,9 +1267,13 @@ fn users() -> [Account; 5] {
         display_name: format!("Script {username}"),
     })
 }
-fn operations(case: &Value) -> [(&'static str, Value); 14] {
+fn operations(case: &Value) -> [(&'static str, Value); 15] {
     [
         ("storyTestList", head(1)),
+        (
+            "storyTestCapturePreview",
+            json!({"id":"p","revision":1,"route":create()["route"]}),
+        ),
         ("storyTestImpact", head(1)),
         (
             "storyTestPlan",

@@ -152,6 +152,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `relationshipPaths` | `project`, `sceneId`, optional `playable` and `relationshipId` | Arrival `variants` grouped by relationship, optional playback checks and a `truncated` flag |
 | `play` | `project`, optional `start` scene ID, `path` of choice IDs, `initial` array of true flag names and `initialValues` map of variable IDs to integers | `sceneId`, sorted active `flags`, `available` choice IDs in author order, `blocked` choices, `trail` of scene IDs, current `values` and `lastChanges` |
 | `storyTestList` | `id`, `revision` | Shared story tests |
+| `storyTestCapturePreview` | `id`, `revision`, `route` | Validate a playable path and list its visits, captions and character turning points without saving a test |
 | `castPresence` | `id`, `revision`, optional `test` containing `testId` and `version` | Ordered scene visits, per-scene credits and optional test outcome |
 | `storyTestSave` | `id`, `revision`, `name`, `notes`, `route`, optional `turn` or `turns` | New test captured from the saved script |
 | `storyTestUpdate` | `id`, `revision`, `testId`, `version`, `name`, `notes`, boolean `recapture` | Updated test, optionally with a new expectation for the same route |
@@ -1261,6 +1262,8 @@ Use `storyTestPlan` with a focus of `choices`, `scenes`, `endings`, `guards` or 
 - Save with the same focus, revision, `stamp` and distinct `picks` of `{index,name}`, where index is zero-based in `rows`. The server recomputes the plan, checks all suite versions and captures full expectations in one transaction. A stale plan returns `conflict`. This operation leaves existing cases and the script revision unchanged.
 
 A route contains `start` (an empty string follows the current project start), `initial` (positive flag names), `initialValues` (integer variable overrides by ID) and `path` (ordered choice IDs). Saving computes the expectation from the stored script. An explicit start is preserved even if the project's normal entry changes.
+
+Call `storyTestCapturePreview` with the same route and revision as the eventual save. The result contains the ordered scene IDs in `trail`, the final `status`, dictionaries of `titles`, `prompts` and `cast`, and the visited `characterArcs`. Each arc includes its initial value and one record per visited point, even on loops. Start at the initial value and apply each visited point's value on departure. An optional `expected` describes the desired arrival. The save independently verifies the route and selected visits against the current revision.
 
 To check one character turning point, include `turn` with `arcId`, `pointId`, zero-based `step` and boolean `useExpected` in `storyTestSave`. The starting visit is step 0. A point ID is local to its arc. The point must be placed in the scene reached at that step. With `useExpected: true` the point must define an expected arrival. This can create an immediately failing test. With `false` the engine takes the last earlier exit on this route, falling back to the arc's initial value. The selected point supplies the exit in both modes.
 

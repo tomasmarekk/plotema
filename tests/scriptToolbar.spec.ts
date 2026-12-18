@@ -96,6 +96,19 @@ test("toolbar preferences persist per tab set and hidden tools still target the 
   await expect(variants).toContainText("North Point, this is the Meridian")
 })
 
+test("the toolbar fits the new editor width when a modal gives focus back", async ({ page }) => {
+  const tools = bar(page)
+  for (const width of [390, 1440]) {
+    const dialog = await customize(page)
+    await page.setViewportSize({ width, height: 800 })
+    await button(dialog, "Cancel").click()
+    await expect(dialog).toBeHidden()
+    await expect(more(page)).toBeInViewport()
+    await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    await expect(button(tools, "Line alternates")).toHaveCount(width === 390 ? 0 : 1)
+  }
+})
+
 test("changing the editor width keeps all controls accessible and recovers displaced focus", async ({
   page,
 }) => {

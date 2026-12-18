@@ -172,9 +172,11 @@ export function ScriptToolbar({
       if (bar.clientWidth === measured) return
       measured = bar.clientWidth
       last.current = bar.contains(document.activeElement) ? document.activeElement : null
-      // A delayed commit would paint the previous window's controls outside
-      // the pane for one frame when a splitter moves or a panel opens.
-      flushSync(() => setWidth(measured))
+      // A synchronous commit can also flush pending layout changes in an
+      // open dialog while WebKit is still measuring its scroll panes.
+      // Only the active editor needs to fit its controls before paint.
+      if (bar.closest('[inert], [aria-hidden="true"]')) setWidth(measured)
+      else flushSync(() => setWidth(measured))
     })
     observer.observe(bar)
     return () => observer.disconnect()

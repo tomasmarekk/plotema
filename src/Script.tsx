@@ -9,7 +9,8 @@ import { Windowed } from "./Windowed"
 import { ScriptRows } from "./ScriptRows"
 import { SceneSplit } from "./SplitDialog"
 import { useScriptEmphasis, EmphasisTools } from "./ScriptEmphasis"
-import { clip } from "./emphasis"
+import { clip, reword } from "./emphasis"
+import { WriteTogether, type WritingTarget } from "./WriteTogether"
 import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
 import { pairChange, recastLine, recastSpeech, placeVoice, withExtension } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
@@ -76,6 +77,7 @@ import {
   Parentheses,
   AlignRight,
   Pencil,
+  UsersRound,
 } from "lucide-react"
 import { Branches } from "./Branches"
 import { useWritingAssist } from "./WritingAssist"
@@ -166,6 +168,7 @@ function useScenePath(project: Project, scene: Scene) {
 export function Script({
   scene,
   project,
+  canShare,
   change,
   showStory,
   showBeats,
@@ -201,6 +204,7 @@ export function Script({
   setView,
   cuts,
 }: ScriptProps & {
+  canShare?: boolean
   flush: () => Promise<Project>
   applyRange: ApplyRange
   applySplit: (base: Project, draft: Project) => Promise<Project>
@@ -295,6 +299,7 @@ export function Script({
     if (picker && cueIndex < 0) showPicker(undefined)
   }, [scene.id, blocks, nextCue, picker, cueIndex])
   const [cut, split] = useState("")
+  const [together, shareLine] = useState<WritingTarget>()
   const path = useScenePath(project, scene)
   const sceneNumber = t("scene") + " " + sceneLabel(scene, index)
   const current = blocks.find((b) => b.id === active) ?? blocks[0]
@@ -1046,6 +1051,25 @@ export function Script({
               <TextSelect />
             </Icon>
           )}
+          {current && canShare !== undefined && !scene.omitted && (
+            <Icon
+              label={t("wtTitle")}
+              run={() =>
+                shareLine({
+                  id: project.id,
+                  sceneId: scene.id,
+                  lineId: current.id,
+                  revision: project.revision,
+                  position: index,
+                  title: scene.title,
+                  line: currentIndex + 1,
+                  text: current.text,
+                })
+              }
+            >
+              <UsersRound />
+            </Icon>
+          )}
           {current && <AlternateButton place="toolbar" id={current.id} />}
           {current && (
             <Icon
@@ -1156,6 +1180,18 @@ export function Script({
           )
         }}
       </ScriptFlow>
+      {together && current && current.id === together.lineId && together.sceneId === scene.id && (
+        <WriteTogether
+          target={together}
+          available={!!canShare && together.revision === project.revision && current.text === together.text}
+          close={() => shareLine(undefined)}
+          denied={() => shareLine(undefined)}
+          apply={(text) => {
+            patch(current.id, reword(current, text))
+            shareLine(undefined)
+          }}
+        />
+      )}
       {keyHints && current && !passage.range && (
         <KeyHints keys={writingKeys} kind={current.kind} open={configureKeys} />
       )}

@@ -1785,6 +1785,18 @@ For example, the new draft might add a short exchange to the terminal and a tick
 
 A new passage retains its paragraph types, emphasis, page breaks and line IDs. New scenes keep their heading, title, synopsis and notes. New text starts in draft. A new character starts with a name and color. The import leaves out external choices, production assignments, shot lists, timing, media and approvals. The team decides separately how to connect scenes and assign production work.
 
+## Writing a paragraph together
+
+Two or more named editors can work on one paragraph at the same time. Open the same saved project revision, select the paragraph in **Script** or **Edit scene**, then choose **Write together** in the toolbar. Look for the two-person icon on narrow screens. Save local changes to the selected paragraph first. In the full editor, wait for the project to finish saving.
+
+1. Review the selected paragraph. **Join session** shares your name and the text you type in the shared field with other editors who join that paragraph. Tell a colleague which scene and line to open. Other paragraphs and scene notes stay out of the session.
+2. Try changing the first word while your colleague changes the last. The editor combines separate changes. If two changes overlap, compare your text with the latest shared version and choose which to keep. **Keep mine** will share your version with everyone in the session.
+3. **Undo** and **Redo** work on your changes. Undo stops before it would replace a colleague’s edit. If both writers enable **Share my cursor**, each can see the other’s position when the copies match.
+4. Ask one person to select **Use in script**. If a newer version has arrived, review it before trying again. The full editor uses its normal save behavior. In **Edit scene**, choose **Save** to commit the scene. The project history records the account that saves it.
+5. The other participants can close the session and review the saved change. Use **Export** to keep a text copy before leaving if needed. The shared draft is temporary. It disappears when the last participant leaves, the server restarts or access changes. After two minutes away, a tab may need to rejoin.
+
+The [hosting guide](docs/hosting.md#shared-paragraph-drafts) covers the size and inactivity limits. A shared paragraph has a 64 KiB UTF-8 limit. Existing reservations still apply when saving.
+
 ## Following saved scene changes
 
 Sign in with a named editor account on a hosted workspace. Open **Edit scene** and choose **Follow saved changes** in the title bar. The radio icon alone appears on small screens. Following applies to this editing session. You can leave **Share my current scene** and **Share my cursor** off.

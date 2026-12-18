@@ -2042,6 +2042,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                           configureKeys={() => setDialog("wkTitle")}
                           typewriter={settings.prefs.typewriter}
                           {...scriptProps}
+                          canShare={settings.user ? state === "saved" : undefined}
                           cuts={{ named: !!managed, save: saveCut, open: showCuts }}
                           applySplit={applySplit}
                           {...{ command, undo, canUndo, canRedo, focused, flush, applyRange, passageFocus }}

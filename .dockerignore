@@ -668,6 +668,7 @@
 !src/SharedCursors.tsx
 !src/StoryTestForm.tsx
 !src/StoryUpdate.tsx
+!src/WriteTogether.tsx
 !src/arcImpact.css
 !src/arcImpactModel.ts
 !src/checkpoint-list.css
@@ -1104,11 +1105,13 @@
 !src/worldModel.ts
 !src/worldReading.ts
 !src/worldTrackModel.ts
+!src/write-together.css
 !src/writing-assist.css
 !src/writing-inbox.css
 !src/writing-options.css
 !src/writing-targets.css
 !src/writing-vocabulary.css
+!src/writingDraft.ts
 !src/writingKeys.css
 !src/writingKeys.ts
 !src/writingSuggestions.ts
@@ -1369,12 +1372,14 @@
 !tests/worldReading.test.mjs
 !tests/worldTrackModel.test.mjs
 !tests/writingAssist.spec.ts
+!tests/writingDraft.test.mjs
 !tests/writingKeys.spec.ts
 !tests/writingKeys.test.mjs
 !tests/writingModes.spec.ts
 !tests/writingSuggestions.test.mjs
 !tests/writingTargets.spec.ts
 !tests/writingTargets.test.mjs
+!tests/writingTogether.spec.ts
 !tests/writingVocabulary.spec.ts
 !tests/writingWords.test.mjs
 !tests/xliff.spec.ts

@@ -1,0 +1,130 @@
+.wt-dialog .modal__header {
+  display: grid;
+  gap: 5px;
+}
+.wt-dialog .modal__heading,
+.wt-people,
+.wt-people span,
+.wt-status,
+.wt-choice > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wt-dialog .modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.wt-dialog .modal__body > * {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.wt-dialog blockquote {
+  margin: 0;
+  padding: 12px 14px;
+  border-inline-start: 2px solid var(--accent-line);
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  white-space: pre-wrap;
+  font: 15px/1.6 var(--script);
+}
+.wt-people span {
+  color: var(--foreground);
+  font-size: 13px;
+  gap: 6px;
+  min-width: 0;
+}
+.wt-people bdi {
+  overflow-wrap: anywhere;
+}
+.wt-people i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.wt-sub,
+.wt-status {
+  color: var(--secondary-text);
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.wt-status {
+  min-height: 22px;
+}
+.wt-dialog .wt-text {
+  width: 100%;
+  min-height: 120px;
+  max-height: 40vh;
+  padding: 14px;
+  font: 16px/1.6 var(--script);
+  color: var(--foreground);
+  resize: vertical;
+}
+.wt-dialog [role="alert"],
+.wt-choice strong {
+  color: var(--foreground);
+  font-weight: 550;
+}
+.wt-choice blockquote {
+  margin-block: 10px;
+}
+.wt-dialog .modal__footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wt-dialog .modal__footer .tool {
+  margin-inline-end: auto;
+}
+.wt-dialog button:not(.tool) {
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+
+.wt-field {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+.wt-field:focus-within {
+  outline: 2px solid var(--accent-line);
+}
+.wt-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wt-controls .label {
+  font-size: 13px;
+}
+.wt-field .wt-text {
+  display: block;
+}
+.wt-people .wt-history {
+  margin-inline-start: auto;
+  gap: 2px;
+}
+.sw-tools .wt-launch {
+  gap: 6px;
+  font-size: 13px;
+}
+@media (max-width: 920px) {
+  .sw-tools .wt-launch {
+    min-width: 28px;
+    width: 28px;
+    padding: 0;
+  }
+  .wt-launch > span {
+    display: none;
+  }
+}

@@ -27,6 +27,7 @@ import {
   Save,
   Trash2,
   Undo2,
+  UsersRound,
 } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import { call, desktop, download, latestScene, prepareScriptEdit, type Failure } from "./api"
@@ -37,6 +38,7 @@ import { failure, useT } from "./i18n"
 import { makeBlock, type Block, type Character, type Kind, type Scene } from "./model"
 import { ScriptRows } from "./ScriptRows"
 import { SceneUpdates } from "./SceneUpdates"
+import { WriteTogether, type WritingTarget } from "./WriteTogether"
 import {
   checkSavedScene,
   FollowStatus,
@@ -162,6 +164,7 @@ function SceneEditor({
   const [following, follow] = useState(false)
   const [notice, notify] = useState<Notice>()
   const [showChanges, viewChanges] = useState(false)
+  const [together, shareLine] = useState<WritingTarget>()
   const [reviewing, checkReview] = useState(false)
   const [picking, pick] = useState<{ anchor: HTMLElement; index: number }>()
   const [assigning, assign] = useState(false)
@@ -196,7 +199,8 @@ function SceneEditor({
     return base.scene.blocks.filter((b) => !ids.has(b.id))
   }, [blocks, base])
   const impact = useMemo(() => draftImpact(base.scene, blocks), [base, blocks])
-  const locked = closing || !!confirm || !!remote || reviewing || showChanges || (saving && cut.length > 0)
+  const locked =
+    closing || !!confirm || !!remote || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
   const canFollow = !!account && !scene.omitted
@@ -551,7 +555,18 @@ function SceneEditor({
     close(saved, active, refresh)
   }
   function dismiss() {
-    if (saving || picking || closing || creating || assigning || reserving || reviewing || showChanges) return
+    if (
+      saving ||
+      picking ||
+      closing ||
+      creating ||
+      assigning ||
+      reserving ||
+      reviewing ||
+      showChanges ||
+      together
+    )
+      return
     if (confirm) ask(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
@@ -696,6 +711,30 @@ function SceneEditor({
                     <span className="sw-add-label">{t("paragraph")}</span>
                     <ChevronDown size={13} />
                   </Menu>
+                  {canFollow && line && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="wt-launch"
+                      aria-label={t("wtTitle")}
+                      isDisabled={saving}
+                      onPress={() => {
+                        shareLine({
+                          id,
+                          sceneId,
+                          revision,
+                          position,
+                          lineId: line.id,
+                          line: index + 1,
+                          text: line.text,
+                          title: scene.title,
+                        })
+                      }}
+                    >
+                      <UsersRound size={15} />
+                      <span>{t("wtTitle")}</span>
+                    </Button>
+                  )}
                   <div className="spacer" />
                   <Icon label={t("up")} disabled={index <= 0} run={() => move(-1)}>
                     <ArrowUp />
@@ -1026,6 +1065,29 @@ function SceneEditor({
                 </Modal.Dialog>
               </Modal.Container>
             </Modal.Backdrop>
+          )}
+          {together && (
+            <WriteTogether
+              target={together}
+              available={base.scene.blocks.some(
+                (b) =>
+                  b.id === together.lineId &&
+                  b.text === together.text &&
+                  b.kind === line.kind &&
+                  b.speaker === line.speaker,
+              )}
+              close={() => shareLine(undefined)}
+              denied={() => {
+                shareLine(undefined)
+                denied?.()
+              }}
+              apply={(text) => {
+                const next = blocks.map((b) => (b.id === together.lineId ? { ...b, ...reword(b, text) } : b))
+                caret.current = { id: together.lineId }
+                write((h) => change(h, { scene: { ...scene, blocks: next }, active: together.lineId }))
+                shareLine(undefined)
+              }}
+            />
           )}
           {showChanges && notice && (
             <Popup

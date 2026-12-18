@@ -157,7 +157,7 @@ function CursorRow({ store, id, input, value }: Field & { store: CursorStore }) 
   )
 }
 
-function PeerCaret({
+export function PeerCaret({
   input,
   offset,
   name,

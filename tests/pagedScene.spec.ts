@@ -392,7 +392,8 @@ test("compact light layout preserves text through a failed request, retry and sp
           return top + height / 2
         })
         return (
-          buttons.length === 5 &&
+          buttons.length === 6 &&
+          buttons.some((button) => button.getAttribute("aria-label") === "Write together") &&
           el.scrollWidth <= el.clientWidth + 1 &&
           Math.max(...centers) - Math.min(...centers) < 1
         )

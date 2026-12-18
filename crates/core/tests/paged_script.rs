@@ -5314,3 +5314,65 @@ fn paged_links_check_every_reservation_before_publishing_a_mixed_selection() {
     .unwrap();
     assert_eq!(linked["matches"], 0);
 }
+
+#[test]
+fn writing_position_tracks_a_moved_paragraph_across_pages_and_falls_back_after_removal() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    let last = rows.pop().unwrap();
+    for n in 0..87 {
+        rows.push(
+            json!({"id":format!("s{n}"),"title":"Extra","status":"draft",
+            "heading":"","notes":"","synopsis":"","blocks":[],"choices":[]}),
+        );
+    }
+    rows.push(last);
+    rows[0]["sceneCount"] = json!(rows.len() - 1);
+    store.import_paged(stream(&rows)).unwrap();
+    for revision in [1, 2] {
+        let find = |scene: &str, block: &str| {
+            json!({"id":"harbor","revision":revision,
+            "locate":scene,"locateBlock":block})
+        };
+        let same = store.call("scriptPage", find("pier", "one")).unwrap();
+        assert_eq!(same["located"], "pier");
+        for old in ["pier", "gone", "inn"] {
+            let page = store.call("scriptPage", find(old, "two")).unwrap();
+            assert_eq!(page["located"], "inn");
+            assert_eq!(page["offset"], 80);
+            assert_eq!(page["rows"][8]["id"], "inn");
+            assert_eq!(page["revision"], revision);
+            assert!(!page.to_string().contains("A storm begins."));
+        }
+        // Choice IDs cannot be substituted for a paragraph.
+        for missing in ["deleted", "c"] {
+            let page = store.call("scriptPage", find("inn", missing)).unwrap();
+            assert_eq!(page["located"], "inn");
+            assert!(matches!(
+                store.call("scriptPage", find("gone", missing)),
+                Err(Error::NotFound)
+            ));
+        }
+        let mut stale = find("pier", "two");
+        stale["revision"] = json!(revision + 1);
+        assert!(matches!(
+            store.call("scriptPage", stale),
+            Err(Error::Conflict)
+        ));
+        for bad in [
+            find("pier", " "),
+            json!({"id":"harbor","locateBlock":"one"}),
+            json!({"id":"harbor","locate":"inn","locateBlock":"one","query":"inn"}),
+        ] {
+            assert!(matches!(
+                store.call("scriptPage", bad),
+                Err(Error::Invalid(_))
+            ));
+        }
+        if revision == 1 {
+            store
+                .call("compactScript", json!({"id":"harbor","revision":1}))
+                .unwrap();
+        }
+    }
+}

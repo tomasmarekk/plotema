@@ -380,6 +380,7 @@ struct PageRequest {
     line_filter: Option<text::Filter>,
     status: Option<Status>,
     locate: Option<String>,
+    locate_block: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -460,6 +461,12 @@ impl Store {
         {
             return Err(Invalid("Invalid script page or filter"));
         }
+        if let Some(block) = &req.locate_block {
+            valid_id(block)?;
+            if req.locate.is_none() {
+                return Err(Invalid("A writing position needs a scene"));
+            }
+        }
         if let Some(id) = &req.locate {
             valid_id(id)?;
             if req.offset != 0 || !req.query.is_empty() || req.status.is_some() {
@@ -479,6 +486,7 @@ impl Store {
         let total = directory.count();
         let query = fold(&req.query);
         let mut rows = Vec::new();
+        let mut located = None;
         let mut offset = req.offset;
         let mut matches = 0;
         if paragraphs {
@@ -489,24 +497,17 @@ impl Store {
                 .search(self, &directory, &req, revision)?;
         } else if query.is_empty() && req.status.is_none() {
             if let Some(target) = req.locate {
-                let mut found = false;
-                for page in 0..total.div_ceil(PAGE) {
-                    let entries = directory.page(db, &req.id, page)?;
-                    if entries.iter().any(|e| e.id == target) {
-                        offset = page * PAGE;
-                        rows = entries
-                            .iter()
-                            .enumerate()
-                            .map(|(i, e)| e.summary(offset + i))
-                            .collect();
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
-                    return Err(NotFound);
-                }
-            } else if offset < total {
+                let position = if let Some(block) = &req.locate_block {
+                    let (position, scene) =
+                        self.writing_position(&directory, &req.id, revision, &target, block)?;
+                    located = Some(scene);
+                    position
+                } else {
+                    directory.locate(db, &req.id, &target)?
+                };
+                offset = position / PAGE * PAGE;
+            }
+            if offset < total {
                 rows = directory
                     .page(db, &req.id, offset / PAGE)?
                     .iter()
@@ -550,10 +551,49 @@ impl Store {
                 Ok(())
             })?;
         }
-        Ok(
-            json!({"id":req.id,"title":title,"revision":revision,"total":total,"matches":matches,
-            "offset":offset,"pageSize":PAGE,"rows":rows}),
-        )
+        let mut result = json!({"id":req.id,"title":title,"revision":revision,"total":total,"matches":matches,
+            "offset":offset,"pageSize":PAGE,"rows":rows});
+        if let Some(scene) = located {
+            result["located"] = json!(scene);
+        }
+        Ok(result)
+    }
+
+    // A saved caret is a hint, never a scene index. Normally only the named
+    // scene needs reading. If a paragraph moved, resolve it against the same
+    // pinned revision as the page, without returning a manuscript to the client.
+    fn writing_position(
+        &self,
+        directory: &Directory,
+        id: &str,
+        revision: i64,
+        scene_id: &str,
+        block: &str,
+    ) -> Result<(usize, String)> {
+        let saved = match directory.locate(&self.0, id, scene_id) {
+            Ok(position) => {
+                let req = SceneRequest {
+                    id: id.into(),
+                    revision,
+                    position,
+                    scene_id: scene_id.into(),
+                };
+                if self.at_scene(req, |scene, _| scene.blocks.iter().any(|b| b.id == block))? {
+                    return Ok((position, scene_id.into()));
+                }
+                Some(position)
+            }
+            Err(NotFound) => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(context) = super::LineReader::new(self, id, block).find(revision)?
+            && context.scene.blocks.iter().any(|b| b.id == block)
+        {
+            let scene = context.scene.id;
+            return Ok((directory.locate(&self.0, id, &scene)?, scene));
+        }
+        // A deleted paragraph can still take the writer to the original scene.
+        Ok((saved.ok_or(NotFound)?, scene_id.into()))
     }
 
     // Build the writing queue from the immutable scene index. A scene's

@@ -25,6 +25,7 @@ mod player;
 pub mod playtest;
 pub mod responses;
 mod rules;
+pub mod update;
 
 pub use journal::{JournalEntry, Objective, Outcome, Stage, Trigger, TriggerKind};
 pub use package::{Audio, Character, Choice, Line, LineKind, Scene};
@@ -62,7 +63,7 @@ pub enum Error {
     UnknownFlag,
     #[error("Invalid language tag")]
     InvalidLocale,
-    #[error("Save belongs to a different package")]
+    #[error("Story package does not match")]
     WrongPackage,
     #[error("Invalid saved state")]
     InvalidState,

@@ -17,7 +17,9 @@ enum plotema_command {
     PLOTEMA_REIMPORT = 5,
     PLOTEMA_RESTART = 6,
     PLOTEMA_JOURNAL = 7,
-    PLOTEMA_FRAME = 8
+    PLOTEMA_FRAME = 8,
+    PLOTEMA_UPDATE = 9,
+    PLOTEMA_PACKAGE = 10
 };
 
 uint32_t plotema_abi(void);

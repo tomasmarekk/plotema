@@ -14,6 +14,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str = "\
 plotema-runtime validate FILE
+plotema-runtime diff BASE TARGET --output UPDATE
+plotema-runtime apply BASE UPDATE --output TARGET
 plotema-runtime play FILE [OPTIONS]
 plotema-runtime responses FILE --trace EVENTS.json
 plotema-runtime responses FILE --tests SUITE.json
@@ -256,6 +258,35 @@ fn run() -> Result<()> {
                 "plotema-runtime {}",
                 env!("CARGO_PKG_VERSION")
             )?);
+        }
+        "diff" | "apply" => {
+            let base = args.next().ok_or("Missing base package")?;
+            let other = args.next().ok_or("Missing target package or update")?;
+            if args.next().as_deref() != Some(std::ffi::OsStr::new("--output")) {
+                return Err("Expected --output FILE".into());
+            }
+            let path = args.next().ok_or("Missing output path")?;
+            if args.next().is_some() {
+                return Err("Unexpected option for story update".into());
+            }
+            let base = read(Path::new(&base))?;
+            let other = read(Path::new(&other))?;
+            let (data, story) = if command == "diff" {
+                let patch = plotema_runtime::update::create(&base, &other)?
+                    .ok_or("Update exceeds format limits. Use the full export.")?;
+                (patch, Story::from_json(&other)?)
+            } else {
+                plotema_runtime::update::apply(&base, &other)?
+            };
+            let mut file = File::create_new(&path)?;
+            if let Err(error) = file.write_all(&data).and_then(|_| file.sync_all()) {
+                drop(file);
+                let _ = std::fs::remove_file(path);
+                return Err(error.into());
+            }
+            let report = json!({"projectId":story.project_id(),"revision":story.revision(),
+                "sha256":story.fingerprint(),"outputBytes":data.len()});
+            return Ok(writeln!(io::stdout(), "{report}")?);
         }
         "responses" => {
             let bank = args.next().ok_or("Missing response package path")?;

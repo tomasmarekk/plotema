@@ -17,6 +17,7 @@ type Loaded = Yoke<Active<'static>, Arc<Story>>;
 #[derive(Default)]
 pub struct Session {
     current: Option<Loaded>,
+    bytes: Vec<u8>,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +91,7 @@ impl Session {
             1 => {
                 let story = Arc::new(Story::from_json(data)?);
                 self.current = Some(load(story, |s| Ok(s.start()))?);
+                self.bytes = data.to_vec();
             }
             2 => {
                 if data.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
@@ -130,10 +132,20 @@ impl Session {
                 let story = Arc::clone(self.current()?.backing_cart());
                 self.current = Some(load(story, |s| s.resume(data))?);
             }
-            5 => {
+            5 | 9 => {
                 let previous = &self.current()?.get().player;
-                let story = Arc::new(Story::from_json(data)?);
-                self.current = Some(load(story, |s| previous.migrate(s))?);
+                let (bytes, story) = if command == 5 {
+                    (data.to_vec(), Story::from_json(data)?)
+                } else {
+                    plotema_runtime::update::apply(&self.bytes, data)?
+                };
+                self.current = Some(load(Arc::new(story), |s| previous.migrate(s))?);
+                self.bytes = bytes;
+            }
+            10 if data.is_empty() => {
+                self.current()?;
+                let package = std::str::from_utf8(&self.bytes).map_err(|_| Error::InvalidState)?;
+                return Ok(json!({"ok":true,"package":package}));
             }
             6 => {
                 let story = Arc::clone(self.current()?.backing_cart());

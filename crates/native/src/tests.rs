@@ -138,3 +138,47 @@ fn null_and_oversized_buffers_are_rejected_before_access() {
         plotema_destroy(std::ptr::null_mut());
     }
 }
+
+#[test]
+fn a_story_update_commits_bytes_and_player_together_and_survives_restart() {
+    let mut host = Host::new();
+    assert_eq!(host.command(10, &[])["ok"], false);
+    host.command(1, FERRY);
+    let before = host.update(json!({"variables":[{"id":"charge","value":5}],"choice":"light"}));
+    let old_save = host.save();
+    let next = std::str::from_utf8(FERRY)
+        .unwrap()
+        .replace("\"revision\": 4", "\"revision\": 5")
+        .replace("Can you see the other bank?", "Ready?");
+    let incompatible = next.replace("\"max\": 5", "\"max\": 3");
+    let patch = |text: &str| {
+        plotema_runtime::update::create(FERRY, text.as_bytes())
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(host.command(9, &patch(&incompatible))["ok"], false);
+    assert_eq!(
+        host.command(10, &[])["package"]
+            .as_str()
+            .unwrap()
+            .as_bytes(),
+        FERRY
+    );
+    assert_eq!(host.command(8, &[]), before);
+    assert_eq!(host.save(), old_save);
+    let data = patch(&next);
+    let updated = host.command(9, &data);
+    assert_eq!(updated["frame"]["lines"][1]["text"], "Ready?");
+    assert_eq!(updated["frame"]["variables"][0]["value"], 4);
+    assert_eq!(updated["frame"]["flags"], json!(["ready"]));
+    assert_eq!(host.command(9, &data)["code"], "wrongPackage");
+    let bytes = host.command(10, &[]);
+    assert_eq!(bytes["package"], next);
+    let mut fresh = Host::new();
+    fresh.command(1, bytes["package"].as_str().unwrap().as_bytes());
+    assert_eq!(
+        fresh.command(4, old_save.as_bytes())["code"],
+        "wrongPackage"
+    );
+    assert_eq!(fresh.command(4, host.save().as_bytes()), updated);
+}

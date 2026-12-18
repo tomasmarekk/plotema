@@ -18,6 +18,10 @@ Require `plotema_abi() == 1`. Create a handle with `plotema_create()`. Calls are
 | 6 RESTART | Scene ID, or empty for the entry scene | Fresh frame with reset state |
 | 7 JOURNAL | JSON unsigned integer | Localized `entries` after skipping this many entries |
 | 8 FRAME | Empty | Current frame |
+| 9 UPDATE | Trusted `.plotemaupdate` bytes | Migrated frame after [verification](../runtime/README.md#delivering-a-story-update) |
+| 10 PACKAGE | Empty | `package` containing the exact current export as a UTF-8 string |
+
+Each handle retains a copy of the export. UPDATE validates the reconstructed package and migrates the player before replacing either. After success, refresh the journal and save PACKAGE and SAVE together for the next launch. Preserve whitespace when encoding either string. Earlier ABI 1 libraries reject these two additional commands. Distribute the matching runtime with your adapter.
 
 A successful reply has `ok: true`. Rejected commands have `ok: false`, a stable `code` and a diagnostic `message`. The previous player remains available. Handle rejection before updating game state. The codes are `invalidJson`, `invalid`, `unknownScene`, `unknownChoice`, `unavailable`, `unknownVariable`, `invalidValue`, `unknownFlag`, `invalidLocale`, `wrongPackage` and `invalidState`.
 

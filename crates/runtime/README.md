@@ -257,3 +257,18 @@ Start one child process per session. The unsigned 32-bit seed controls randomize
 Every reply has a `type` and a `capture` status. Recording is `off` by default. A new capture starts as `recording`, then ends as `finished`, `limit` or `failed`. Recording stops before exceeding 10,000 events, 100,000 evaluated variants, 2 MiB of trace input or 6 MiB of capture data, reserving room for envelope fields. Play continues after a limit or a write failure.
 
 The append-only capture records the header, accepted inputs, event and response IDs, effects and a digest of the lines delivered. It excludes script text and speaker names. Keep these files private. Inputs may reveal game state and story structure. The digest allows comparison with a revised script and does not authenticate the capture. Rust tools can use `responses::live::Capture::parse` on a snapshot. An unfinished last line is ignored until LF arrives. An absent end marker indicates an open or interrupted recording.
+
+## Delivering a story update
+
+Keep the original exported bytes. In the editor open Build, choose the engine export menu and select an earlier saved revision with the same export settings. For a previously shipped file, use the actual artifacts instead. This works across compiler versions as long as both packages validate.
+
+```sh
+plotema-runtime diff shipped.json approved.json --output change.plotemaupdate
+plotema-runtime apply shipped.json change.plotemaupdate --output staged.json
+```
+
+Both commands require a new output path and report the target revision, SHA-256 and output size. The target must have the same project ID and a higher revision. Prefer a full export when a small or extensively edited script produces a larger update. Compare the target digest with your approved release before activation. Distribute only through a trusted channel. A checksum alone cannot authenticate a publisher. Updates can include readable dialogue. Audio and external assets ship separately.
+
+The UTF-8 JSON object uses `format` equal to `plotema-update-1`, `projectId`, `fromRevision`, `toRevision`, `baseSha256`, `sha256`, `bytes` and `parts`. Both lowercase hex digests cover exact export bytes, including whitespace. Concatenate the parts in order. Each is either `{"copy":[offset,length]}` in zero-based bytes of the original file, or `{"insert":"text"}` in UTF-8. Every part must be nonempty and copy ranges must end and start at character boundaries. The limit is 100,000 parts and 16 MiB each for the base, update and reconstructed export. The player verifies length, hashes, project, revisions and the complete target story. Building and validating both exports still requires the complete stories in memory.
+
+`plotema_runtime::update::create` generates the change file, returning `None` if it exceeds the wire limits. `update::apply` returns exact bytes and a validated story. For a running game follow [the migration rules](#migrating-a-saved-position) before switching versions. Persist the new export and its matching save as a pair and retain the originals until recovery is verified.

@@ -92,6 +92,7 @@ const sources = [
   "crates/runtime/src/responses/live.rs",
   "crates/runtime/src/responses/regression.rs",
   "crates/runtime/src/rules.rs",
+  "crates/runtime/src/update.rs",
   "public/licenses/public-sans.txt",
   "crates/reader/README.md",
 ]

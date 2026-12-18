@@ -290,3 +290,52 @@ fn interactive_numbers_follow_available_choices_and_leave_stdout_machine_readabl
     assert!(prompt.contains("[ending]"));
     assert_eq!(result(output)["sceneId"], "west");
 }
+
+#[test]
+fn story_update_round_trip_never_overwrites_inputs_or_existing_outputs() {
+    let next = Scratch::new("new.json");
+    let patch = Scratch::new("change.plotemaupdate");
+    let restored = Scratch::new("restored.json");
+    let content = fs::read_to_string(EXAMPLE)
+        .unwrap()
+        .replace("\"revision\": 4", "\"revision\": 5")
+        .replace("The Last Ferry", "The Last Ferry ⛴");
+    fs::File::create_new(&next.0)
+        .unwrap()
+        .write_all(content.as_bytes())
+        .unwrap();
+    let diff = result(
+        cli()
+            .args(["diff", EXAMPLE])
+            .arg(&next.0)
+            .arg("--output")
+            .arg(&patch.0)
+            .output()
+            .unwrap(),
+    );
+    assert!(fs::metadata(&patch.0).unwrap().len() < content.len() as u64);
+    failed(
+        cli()
+            .arg("apply")
+            .arg(&next.0)
+            .arg(&patch.0)
+            .arg("--output")
+            .arg(&restored.0)
+            .output()
+            .unwrap(),
+    );
+    assert!(!restored.0.exists());
+    let apply = |dest: &Scratch| {
+        cli()
+            .args(["apply", EXAMPLE])
+            .arg(&patch.0)
+            .arg("--output")
+            .arg(&dest.0)
+            .output()
+            .unwrap()
+    };
+    failed(apply(&patch));
+    let report = result(apply(&restored));
+    assert_eq!(report["sha256"], diff["sha256"]);
+    assert_eq!(fs::read(&restored.0).unwrap(), content.as_bytes());
+}

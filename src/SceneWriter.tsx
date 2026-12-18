@@ -95,7 +95,14 @@ type Props = {
   initialPlace?: ScriptPlace
   initialUndo?: WritingHistory
   resume?: boolean
-  close: (receipt?: Receipt, focus?: string, refresh?: boolean, place?: ScriptPlace, stack?: WritingHistory) => void
+  close: (
+    receipt?: Receipt,
+    focus?: string,
+    refresh?: boolean,
+    place?: ScriptPlace,
+    stack?: WritingHistory,
+    fromRevision?: number,
+  ) => void
 }
 const symbols = {
   action: AlignLeft,
@@ -129,6 +136,7 @@ function SceneEditor({
 }: Props) {
   const t = useT()
   const [base, setBase] = useState(current)
+  const continuous = useRef<number | undefined>(current.revision)
   const position = base.position ?? initialPosition
   const [saved, acknowledge] = useState<Receipt>()
   const [history, write] = useState(() => {
@@ -525,6 +533,8 @@ function SceneEditor({
   })
 
   function accept(sent: SentScene, receipt: Receipt) {
+    continuous.current = continuous.current === base.revision &&
+      receipt.revision === base.revision + 1 && !receipt.reconciledFrom ? receipt.revision : undefined
     setBase({ ...receipt, position: receipt.position ?? position })
     acknowledge(receipt)
     notify(undefined)
@@ -640,7 +650,8 @@ function SceneEditor({
     }
     const stack = !dirty && !refresh && (history.past.length || history.next.length)
       ? { id, revision, history, sources } : undefined
-    close(saved, active, refresh, place.current, stack)
+    const from = continuous.current === revision ? current.revision : undefined
+    close(saved, active, refresh, place.current, stack, from)
   }
   function dismiss() {
     if (

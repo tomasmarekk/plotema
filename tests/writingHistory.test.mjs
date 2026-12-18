@@ -3,7 +3,7 @@ import test from "node:test"
 import { makeProject, makeBlock, makeScene } from "../src/model.ts"
 import { begin, change, travel, scenePayload } from "../src/sceneDraft.ts"
 import { trackChanges } from "../src/workflow.ts"
-import { afterSceneSave, compactHistory, expandHistory, reopenHistory } from "../src/writingHistory.ts"
+import { afterSceneSave, compactHistory, expandHistory, rememberScene, reopenHistory, sceneHistory } from "../src/writingHistory.ts"
 
 function project() {
   const p = makeProject("Harbor", "North")
@@ -32,7 +32,7 @@ test("scene edit history travels in both directions and keeps current take and a
   const first = project()
   const second = wording(first, "Again?")
   const latest = wording(second, "Once more?")
-  const stack = expandHistory(second, second.scenes[0].id, [first], [latest], 9)
+  const stack = sceneHistory(expandHistory(second, [first], [latest], 9), second.scenes[0].id)
   const current = structuredClone(second.scenes[0])
   current.blocks[0].timing = { audioId: "take2", offsetMs: 50 }
   const history = reopenHistory(stack, first.id, 9, current, "voice")
@@ -44,7 +44,7 @@ test("scene edit history travels in both directions and keeps current take and a
   assert.equal(older.frame.scene.blocks[0].meta.translations.it.status, "review")
   assert.equal(travel(history, true).frame.scene.blocks[0].text, "Once more?")
   const compact = { ...second, revision: 10, scenes: [current, second.scenes[1]] }
-  const returned = compactHistory(compact, { ...stack, history })
+  const returned = compactHistory(compact, rememberScene(undefined, { ...stack, history }))
   assert.deepEqual(returned.past.map(text), ["Now?"])
   assert.deepEqual(returned.future.map(text), ["Once more?"])
   for (const p of [...returned.past, ...returned.future]) {
@@ -69,16 +69,16 @@ test("a compound or unrelated change stops history at the last safe step", () =>
     { ...first, scenes: [{ ...changed, blocks: changed.blocks.slice(0, 1) }, first.scenes[1]] },
     { ...first, scenes: [...first.scenes].reverse() },
   ]) {
-    const stack = expandHistory(fourth, first.scenes[0].id, [first, prior, second, third], [], 9)
+    const stack = sceneHistory(expandHistory(fourth, [first, prior, second, third], [], 9), first.scenes[0].id)
     assert.deepEqual(stack.history.past.map((f) => f.scene.blocks[0].text), ["Again?", "Once more?"])
-    assert.equal(expandHistory(second, first.scenes[0].id, [prior], [], 9), undefined)
+    assert.equal(expandHistory(second, [prior], [], 9), undefined)
   }
   const h = change(begin(first.scenes[0]), frame(second))
   const inserted = { ...second.scenes[0], blocks: [...second.scenes[0].blocks, makeBlock("action", "End.")] }
   const stack = { id: first.id, revision: 9, history: change(h, { scene: inserted, active: "voice" }) }
   const reopened = reopenHistory(stack, first.id, 9, inserted)
   assert.deepEqual(travel(reopened, false).frame.scene, second.scenes[0])
-  const returned = compactHistory({ ...first, revision: 10, scenes: [inserted, first.scenes[1]] }, stack)
+  const returned = compactHistory({ ...first, revision: 10, scenes: [inserted, first.scenes[1]] }, rememberScene(undefined, stack))
   assert.deepEqual(returned.past.map(text), ["Now?", "Again?"])
   assert.equal(returned.past[1].scenes[0].blocks.length, 2)
 })
@@ -94,10 +94,10 @@ test("history needs the same project, scene, revision and wording and never repl
     [first.id, 9, { ...second.scenes[0], omitted: true }],
   ]) {
     assert.deepEqual(reopenHistory(stack, id, rev, scene), begin(scene))
-    assert.deepEqual(compactHistory({ ...first, id, revision: rev + 1, scenes: [scene] }, stack),
+    assert.deepEqual(compactHistory({ ...first, id, revision: rev + 1, scenes: [scene] }, rememberScene(undefined, stack)),
       { past: [], future: [] })
   }
-  assert.equal(expandHistory(second, first.scenes[0].id, [first], [], 11), undefined)
+  assert.equal(expandHistory(second, [first], [], 11), undefined)
 })
 
 test("reordering, cutting and splitting keep IDs and production metadata through both editor transitions", () => {
@@ -110,7 +110,7 @@ test("reordering, cutting and splitting keep IDs and production metadata through
   const cut = scene([action])
   const extra = makeBlock("action", "opens.")
   const split = scene([{ ...action, text: "The door " }, extra])
-  const stack = expandHistory(snapshot(split), original.id, [p, snapshot(moved), snapshot(cut)], [], 9)
+  const stack = sceneHistory(expandHistory(snapshot(split), [p, snapshot(moved), snapshot(cut)], [], 9), original.id)
   assert.deepEqual(stack.sources.get("voice"), { revision: 8, position: 0 })
   const fresh = structuredClone(split)
   const history = reopenHistory(stack, p.id, 9, fresh)
@@ -122,14 +122,14 @@ test("reordering, cutting and splitting keep IDs and production metadata through
   const undoMove = travel(undoCut, false)
   assert.deepEqual(undoMove.frame.scene, original)
   assert.deepEqual(travel(undoMove, true).frame.scene, moved)
-  const returned = compactHistory({ ...snapshot(fresh), revision: 10 }, { ...stack, history })
+  const returned = compactHistory({ ...snapshot(fresh), revision: 10 }, rememberScene(undefined, { ...stack, history }))
   assert.deepEqual(returned.past.map((x) => x.scenes[0]), [original, moved, cut])
   assert(returned.past.every((x) => x.scenes[1] === p.scenes[1]))
   const compact = { ...snapshot(fresh), revision: 10 }
-  const trip = expandHistory(compact, original.id, returned.past, [], 11, returned.origins)
+  const trip = sceneHistory(expandHistory(compact, returned.past, [], 11, returned.origins), original.id)
   assert.deepEqual(trip.sources.get("voice"), { revision: 8, position: 0 })
   const later = { ...snapshot(cut), revision: 12 }
-  const updated = expandHistory(later, original.id, [{ ...snapshot(moved), revision: 11 }], [], 13, returned.origins)
+  const updated = sceneHistory(expandHistory(later, [{ ...snapshot(moved), revision: 11 }], [], 13, returned.origins), original.id)
   assert.deepEqual(updated.sources.get("voice"), { revision: 11, position: 0 })
 })
 
@@ -153,4 +153,66 @@ test("repeated removals use the latest source and new paragraphs never carry aut
   const again = afterSceneSave(restored, base, cut, { revision: 10, position: 0 }, removed)
   assert.deepEqual(again.get("voice"), { revision: 10, position: 0 })
   assert.deepEqual(sources.get("voice"), { revision: 8, position: 5 })
+})
+
+test("interleaved scene changes return to their original order and a gap drops unrelated history", () => {
+  const p = project()
+  const [north, south] = p.scenes
+  const a = wording(p, "Ready?")
+  const b = { ...a, scenes: [a.scenes[0], { ...south, heading: "INT. STATION" }] }
+  const c = wording(b, "Go.")
+  const timeline = expandHistory(c, [p, a, b], [], 9)
+  const one = sceneHistory(timeline, north.id)
+  const two = sceneHistory(timeline, south.id)
+  assert.deepEqual(one.history.past.map((f) => f.scene.blocks[0].text), ["Now?", "Ready?"])
+  assert.deepEqual(two.history.past.map((f) => f.scene.heading), [south.heading])
+  const reopened = reopenHistory(one, p.id, 9, structuredClone(c.scenes[0]))
+  const typed = wording(c, "Quickly!")
+  const changed = { id: p.id, revision: 11, history: change(reopened, frame(typed)) }
+  const next = rememberScene(timeline, changed, 9)
+  const compact = compactHistory({ ...typed, revision: 12 }, next)
+  assert.deepEqual(compact.past.map((state) => [text(state), state.scenes[1].heading]), [
+    ["Now?", south.heading], ["Ready?", south.heading], ["Ready?", "INT. STATION"], ["Go.", "INT. STATION"],
+  ])
+  const back = travel(reopenHistory(sceneHistory(next, south.id), p.id, 11, b.scenes[1]), false)
+  const undone = rememberScene(next, { id: p.id, revision: 12, history: back }, 11)
+  const joined = compactHistory({ ...typed, revision: 13, scenes: [typed.scenes[0], south] }, undone)
+  assert.deepEqual(joined.past.map(text), ["Now?", "Ready?", "Go."])
+  assert(joined.past.every((item) => item.scenes[1] === south))
+  assert.equal(joined.future[0].scenes[1].heading, "INT. STATION")
+  assert.equal(text(joined.future[0]), "Quickly!")
+  for (const from of [undefined, 8, 10]) {
+    const stale = rememberScene(timeline, changed, from)
+    assert.equal(sceneHistory(stale, south.id), undefined)
+    assert.equal(sceneHistory(stale, north.id).revision, 11)
+  }
+  assert.equal(sceneHistory(rememberScene(timeline, { ...changed, id: "another" }, 9), south.id), undefined)
+})
+
+test("paged sessions evict old scene heads and keep the total step count bounded", () => {
+  let timeline
+  const scenes = Array.from({ length: 22 }, (_, i) => makeScene("Scene " + i))
+  scenes.forEach((s, i) => {
+    const history = change(begin(s), { scene: { ...s, notes: "Wind." }, active: "" })
+    timeline = rememberScene(timeline, { id: "harbor", revision: i + 2, history }, i + 1)
+  })
+  assert.equal(timeline.heads.size, 22)
+  assert.equal(sceneHistory(timeline, scenes[0].id).revision, 23)
+  const last = sceneHistory(timeline, scenes.at(-1).id)
+  for (let i = 0; i < 79; i++)
+    last.history = change(last.history, { scene: { ...scenes.at(-1), notes: "Draft " + i }, active: "" })
+  const limited = rememberScene(timeline, { ...last, revision: 24 }, 23)
+  assert.equal(limited.heads.size, 1)
+  assert.equal(limited.past.length, 80)
+  assert.equal(timeline.heads.size, 22)
+  // Large scenes should not retain 80 complete manuscripts in memory.
+  const text = "Scene description. ".repeat(110000)
+  for (let i = 0; i < 10; i++) {
+    const s = makeScene("Long " + i)
+    const history = change(begin(s), { scene: { ...s, notes: text }, active: "" })
+    timeline = rememberScene(timeline, { id: "harbor", revision: i + 24, history }, i + 23)
+  }
+  assert.equal(sceneHistory(timeline, scenes[0].id), undefined)
+  assert.equal(timeline.heads.size, 8)
+  assert.equal(timeline.past.at(-1).scene.title, "Long 9")
 })

@@ -12,7 +12,7 @@ import {
 import { call, desktop, commitScriptRevision } from "./api"
 import { invoke } from "@tauri-apps/api/core"
 import { draftJournal } from "./draftJournal"
-import { compactHistory, expandHistory, type WritingHistory } from "./writingHistory"
+import { compactHistory, expandHistory, type WritingTimeline } from "./writingHistory"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
@@ -79,7 +79,7 @@ export function useWorkspace(
   initial: Project,
   staleEdit?: () => void,
   interceptClose?: (finish: () => void) => boolean,
-  carried?: WritingHistory,
+  carried?: WritingTimeline,
 ) {
   const closeGate = useRef(interceptClose)
   closeGate.current = interceptClose
@@ -225,7 +225,9 @@ export function useWorkspace(
     const prev = current.current.project
     ;(redo ? past : future).current.push(prev)
     last.current.key = ""
-    saveLater(localEdit({ ...next, revision: prev.revision, updatedAt: prev.updatedAt }))
+    const after = { ...next, revision: prev.revision, updatedAt: prev.updatedAt }
+    saveLater(localEdit(after))
+    return { before: prev, after }
   }
   // Keep the unsent draft and the failed-save state intact until the server
   // accepts this exact comparison. Undo must start at the colleague's head,
@@ -531,8 +533,8 @@ export function useWorkspace(
     change,
     applyMerge,
     expand,
-    writingHistory: (sceneId: string, revision: number) =>
-      expandHistory(view.project, sceneId, past.current, future.current, revision, opening.origins),
+    writingHistory: (revision: number) =>
+      expandHistory(view.project, past.current, future.current, revision, opening.origins),
     receiveParagraph,
     applyRecording,
     applyAudio,

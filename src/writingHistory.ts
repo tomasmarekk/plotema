@@ -7,10 +7,89 @@ import { trackChanges } from "./workflow.ts"
 // Ephemeral editor state. Neither project serialization nor browser preferences
 // should ever include a writer's previous drafts.
 export type WritingHistory = { id: string; revision: number; history: History; sources?: ParagraphSources }
-export type WritingVisit = { position?: ScriptPlace; write?: boolean; undo?: WritingHistory }
+export type WritingVisit = { position?: ScriptPlace; write?: boolean; undo?: WritingTimeline }
 export type ScriptEntry = Summary & { initialVisit?: WritingVisit }
 
-type Origins = { id: string; sceneId: string; revision: number; sources: ParagraphSources }
+// The Full editor walks the project in edit order. A paged writer sees
+// only its own scene, so undo cannot change text in an unloaded scene.
+type Head = { scene: Scene; sources?: ParagraphSources; length: number }
+export type WritingTimeline = {
+  id: string
+  revision: number
+  heads: Map<string, Head>
+  past: Frame[]
+  next: Frame[]
+}
+type Origins = { id: string; revision: number; sources: Map<string, ParagraphSources> }
+
+export function sceneHistory(timeline: WritingTimeline | undefined, sceneId: string): WritingHistory | undefined {
+  const head = timeline?.heads.get(sceneId)
+  if (!timeline || !head) return
+  const includes = (frame: Frame) => frame.scene.id === sceneId
+  const history = { ...begin(head.scene), past: timeline.past.filter(includes), next: timeline.next.filter(includes) }
+  return { id: timeline.id, revision: timeline.revision, history, sources: head.sources }
+}
+
+// Interleave the surviving prefix at its old positions. New edits, including
+// a redo in a previously visited scene, come after the other scenes' work.
+function updateFrames(before: Frame[], sceneId: string, frames: Frame[]) {
+  const result: Frame[] = []
+  let index = 0
+  let diverged = false
+  for (const prior of before) {
+    if (prior.scene.id !== sceneId) result.push(prior)
+    else if (!diverged && index < frames.length && sameDraft(prior.scene, frames[index].scene))
+      result.push(frames[index++])
+    else diverged = true
+  }
+  return result.concat(frames.slice(index))
+}
+
+// Keep the full 80 steps for ordinary scripts. Large paged projects also
+// have a budget for distinct resident scenes. Estimate their combined text
+// once per visit, outside the typing loop. This is not a JS heap limit.
+function bounded(timeline: WritingTimeline): WritingTimeline | undefined {
+  const { past, next, heads } = timeline
+  const keep = new Set<string>()
+  let budget = 80
+  let units = 16 * 1024 * 1024
+  function retain(frames: Frame[]) {
+    let i = frames.length
+    while (i && budget) {
+      const id = frames[i - 1].scene.id
+      if (!keep.has(id)) {
+        const length = heads.get(id)!.length
+        if (length > units && keep.size) break
+        units -= length
+        keep.add(id)
+      }
+      budget--
+      i--
+    }
+    return frames.slice(i)
+  }
+  const undo = retain(past)
+  const redo = retain(next)
+  if (!keep.size) return
+  return { ...timeline, past: undo, next: redo, heads: new Map([...heads].filter(([id]) => keep.has(id))) }
+}
+
+// Only chain receipts from this scene editor. A gap may be a peer edit,
+// cast change, new reservation or review. Never advance an unverified stack.
+export function rememberScene(
+  prior: WritingTimeline | undefined, stack: WritingHistory, fromRevision?: number,
+): WritingTimeline | undefined {
+  const { id, revision, history, sources } = stack
+  const { scene } = history.frame
+  const known = prior?.id === id && prior.revision === fromRevision && revision >= fromRevision ? prior : undefined
+  const heads = new Map(known?.heads)
+  heads.set(scene.id, { scene, sources, length: JSON.stringify(scene).length })
+  return bounded({
+    id, revision, heads,
+    past: updateFrames(known?.past ?? [], scene.id, history.past),
+    next: updateFrames(known?.next ?? [], scene.id, history.next),
+  })
+}
 
 // Prefer the changed line, or the nearest remaining line after a removal.
 function active(scene: Scene, other: Scene) {
@@ -20,6 +99,18 @@ function active(scene: Scene, other: Scene) {
   })
   if (index >= 0) return scene.blocks[index].id
   return (scene.blocks.length < other.blocks.length ? scene.blocks.at(-1) : scene.blocks[0])?.id ?? ""
+}
+
+// In the manuscript, reveal a single off-screen writing change. Project
+// operations and multi-scene edits have no unambiguous paragraph target.
+export function undoTarget(before: Project, after: Project, current: string) {
+  const change = sceneChanges(before, after)
+  if (change?.scenes.length !== 1) return
+  const scene = change.scenes[0]
+  if (scene.id === current || scene.omitted) return
+  const prior = before.scenes.find((s) => s.id === scene.id)
+  if (!prior || sameDraft(prior, scene)) return
+  return { sceneId: scene.id, blockId: active(scene, prior) }
 }
 
 // Remember only immutable coordinates. Delete, undo, edit and delete again
@@ -81,31 +172,36 @@ function sameEdit(expected: Scene, actual: Scene) {
 }
 
 export function expandHistory(
-  project: Project, sceneId: string, past: Project[], future: Project[], revision: number, origins?: Origins,
-): WritingHistory | undefined {
-  const index = project.scenes.findIndex((scene) => scene.id === sceneId)
-  if (index < 0 || project.scenes[index].omitted || revision !== project.revision + 1) return
-  const history = begin(project.scenes[index])
-  const present = new Set(project.scenes[index].blocks.map((b) => b.id))
-  const sources = new Map<string, ParagraphSource>()
+  project: Project, past: Project[], future: Project[], revision: number, origins?: Origins,
+): WritingTimeline | undefined {
+  if (revision !== project.revision + 1 || (!past.length && !future.length)) return
+  const heads = new Map<string, { scene: Scene; sources: Map<string, ParagraphSource>; length: number }>()
+  const present = new Map<string, Set<string>>()
   function transfer(frames: Project[], redo: boolean) {
     let source = project
     return consecutive(frames, (candidate) => {
       const changes = sceneChanges(source, { ...candidate, revision: source.revision, updatedAt: source.updatedAt })
-      if (changes?.scenes.length !== 1 || changes.scenes[0].id !== sceneId) return
+      if (changes?.scenes.length !== 1) return
+      const scene = changes.scenes[0]
+      const index = source.scenes.findIndex((s) => s.id === scene.id)
       const previous = source.scenes[index]
-      const scene = candidate.scenes[index]
+      if (scene.omitted || previous.omitted) return
       // Reject compound operations, even when they also changed some text.
       const expected = redo ? apply(source, index, scene) : apply(candidate, index, previous)
       if (!expected || !sameEdit(expected.scenes[index], redo ? scene : previous)) return
-      // An inserted block may be a fresh draft, or a paragraph removed
-      // from an earlier full-editor revision with timing or translation data.
+      if (!heads.has(scene.id)) {
+        const head = project.scenes[index]
+        heads.set(scene.id, { scene: head, sources: new Map(), length: JSON.stringify(head).length })
+        present.set(scene.id, new Set(head.blocks.map((b) => b.id)))
+      }
+      const { sources } = heads.get(scene.id)!
+      const ids = present.get(scene.id)!
       for (const b of scene.blocks) {
-        if (present.has(b.id) || sources.has(b.id)) continue
+        if (ids.has(b.id) || sources.has(b.id)) continue
         // A projected Full editor frame has the compacted revision even
         // when the paragraph only existed in an earlier paged revision.
-        const origin = origins?.id === project.id && origins.sceneId === sceneId &&
-          candidate.revision === origins.revision ? origins.sources.get(b.id) : undefined
+        const origin = origins?.id === project.id && candidate.revision === origins.revision
+          ? origins.sources.get(scene.id)?.get(b.id) : undefined
         if (origin) sources.set(b.id, origin)
         else if (b.meta || b.timing || b.emphasis?.length || b.dualWith || b.pageBreakBefore || b.cueExtension)
           sources.set(b.id, { revision: candidate.revision, position: index })
@@ -114,9 +210,7 @@ export function expandHistory(
       return { scene, active: active(scene, previous) }
     })
   }
-  history.past = transfer(past, false)
-  history.next = transfer(future, true)
-  if (history.past.length || history.next.length) return { id: project.id, revision, history, sources }
+  return bounded({ id: project.id, revision, heads, past: transfer(past, false), next: transfer(future, true) })
 }
 
 function matches(stack: WritingHistory, id: string, revision: number, scene: Scene) {
@@ -141,20 +235,29 @@ export function reopenHistory(
   return { ...result, past: transfer(stack.history.past), next: transfer(stack.history.next) }
 }
 
-export function compactHistory(project: Project, stack?: WritingHistory) {
-  const index = stack ? project.scenes.findIndex((s) => s.id === stack.history.frame.scene.id) : -1
-  if (!stack || index < 0 || !matches(stack, project.id, project.revision - 1, project.scenes[index]))
+export function compactHistory(project: Project, timeline?: WritingTimeline) {
+  if (!timeline || timeline.id !== project.id || timeline.revision !== project.revision - 1)
     return { past: [], future: [] }
+  const positions = new Map<string, number>()
+  const sources = new Map<string, ParagraphSources>()
+  for (const [id, head] of timeline.heads) {
+    const index = project.scenes.findIndex((s) => s.id === id)
+    if (index < 0 || project.scenes[index].omitted || !sameDraft(head.scene, project.scenes[index])) continue
+    positions.set(id, index)
+    if (head.sources?.size) sources.set(id, head.sources)
+  }
   function transfer(frames: Frame[]) {
     let source = project
     return consecutive(frames, (frame) => {
+      const index = positions.get(frame.scene.id)
+      if (index === undefined) return
       const next = apply(source, index, frame.scene)
       if (next) source = next
       return next
     })
   }
-  const origins = stack.sources?.size
-    ? { id: project.id, sceneId: project.scenes[index].id, revision: project.revision, sources: stack.sources }
-    : undefined
-  return { past: transfer(stack.history.past), future: transfer(stack.history.next), origins }
+  return {
+    past: transfer(timeline.past), future: transfer(timeline.next),
+    ...(sources.size ? { origins: { id: project.id, revision: project.revision, sources } } : {}),
+  }
 }

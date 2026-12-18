@@ -512,3 +512,62 @@ test("undo a saved deletion of a recorded line after reopening and keep its timi
   await page.keyboard.press("Control+z")
   await expect(line(page, cue.id)).toHaveValue(cue.text)
 })
+
+test("scene undo stays local in pages and follows the affected scene after returning to the manuscript", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  const harbor = project.scenes[0].blocks[0]
+  const cliff = project.scenes[1].blocks[0]
+  const action = (id: string) => page.locator("#scene-write-" + id)
+  const dialog = writer(page)
+  const finish = async () => {
+    await page.keyboard.press("Control+s")
+    await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+  }
+  await line(page, cliff.id).fill("Wind in the grass.")
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await continueInPages(page)
+  await action(cliff.id).fill("Gulls above the cliff.")
+  await finish()
+  await button(page, "Previous scene").click()
+  await button(page, "Edit scene").click()
+  await expect(button(dialog, "Undo")).toBeDisabled()
+  await action(harbor.id).fill("A bell rings.")
+  await page.keyboard.press("Control+s")
+  await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+  await action(harbor.id).fill("A buoy rings.")
+  await finish()
+  await button(page, "Next scene").click()
+  await button(page, "Edit scene").click()
+  await expect(action(cliff.id)).toHaveValue("Gulls above the cliff.")
+  await page.keyboard.press("Control+z")
+  await expect(action(cliff.id)).toHaveValue("Wind in the grass.")
+  await finish()
+  await expect(page.locator(".read-chapter")).toContainText("Wind in the grass.")
+  await toFull(page)
+  await expect(line(page, cliff.id)).toHaveValue("Wind in the grass.")
+  await page.keyboard.press("Control+z")
+  await expect(line(page, harbor.id)).toHaveValue("A bell rings.")
+  await expect(line(page, harbor.id)).toBeFocused()
+  await page.keyboard.press("Control+z")
+  await expect(line(page, harbor.id)).toHaveValue(harbor.text)
+  await page.keyboard.press("Control+z")
+  await expect(line(page, cliff.id)).toHaveValue(cliff.text)
+  await expect(line(page, cliff.id)).toBeFocused()
+  for (const [id, text] of [
+    [cliff.id, "Wind in the grass."], [harbor.id, "A bell rings."],
+    [harbor.id, "A buoy rings."], [cliff.id, "Gulls above the cliff."],
+  ]) {
+    await page.keyboard.press("Control+Shift+z")
+    await expect(line(page, id)).toHaveValue(text)
+  }
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const result = await request(page, "get", { id: project.id })
+  expect(result.scenes.map((s) => s.blocks[0].text)).toEqual(["A buoy rings.", "Gulls above the cliff."])
+})

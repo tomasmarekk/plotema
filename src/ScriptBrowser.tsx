@@ -35,7 +35,7 @@ import { sceneLabel, type Choice, type Project, type Scene, type Status } from "
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
 import { pagedPlace, type ScriptPlace } from "./scriptPlace"
-import type { ScriptEntry, WritingVisit } from "./writingHistory"
+import { rememberScene, sceneHistory, type ScriptEntry, type WritingVisit } from "./writingHistory"
 import SceneWriter from "./SceneWriter"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptThreads"
@@ -1194,7 +1194,7 @@ export default function ScriptBrowser({
                 const project = await commitScriptRevision<Project>("compactScript", { id, revision: page.revision, requestId })
                 if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", {
                   position: writingPlace,
-                  undo: undo?.history.frame.scene.id === current.scene.id ? undo : undefined,
+                  undo,
                 })
               }}
             />
@@ -1465,10 +1465,11 @@ export default function ScriptBrowser({
               current={current}
               focus={focus}
               initialPlace={writingPlace}
-              initialUndo={undo}
+              initialUndo={sceneHistory(undo, current.scene.id)}
               resume={resume}
-              close={(receipt, target, refresh, position, stack) => {
-                if (stack || receipt || refresh) rememberUndo(stack)
+              close={(receipt, target, refresh, position, stack, fromRevision) => {
+                if (stack) rememberUndo((prior) => rememberScene(prior, stack, fromRevision))
+                else if (receipt || refresh) rememberUndo(undefined)
                 write(false)
                 if (refresh) {
                   revision.current = undefined

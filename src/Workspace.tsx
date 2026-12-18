@@ -119,7 +119,7 @@ import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
 import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
-import type { ScriptEntry, WritingVisit } from "./writingHistory"
+import { undoTarget, type ScriptEntry, type WritingVisit } from "./writingHistory"
 import { call, desktop, download } from "./api"
 import { commandKey, keys, mac, matchesShortcut, paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Language, useT, failure, type Key } from "./i18n"
@@ -357,7 +357,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     markSeen,
     receiveParagraph,
     change,
-    undo,
+    undo: travelHistory,
     canUndo,
     canRedo,
     flush,
@@ -1055,6 +1055,16 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     } else go(target.sceneId, block)
     if (jump && width <= 990) review(false)
     focusPassage(target, jump)
+  }
+  function undo(redo = false) {
+    const step = travelHistory(redo)
+    if (!step || page !== "script" || pathEditor.active || dialog) return
+    const target = undoTarget(step.before, step.after, scene.id)
+    if (!target) return
+    const { sceneId, blockId } = target
+    incomingFocus.current = blockId ? { kind: "block", sceneId, targetId: blockId }
+      : { kind: "scene", sceneId, targetId: sceneId }
+    go(sceneId, blockId)
   }
   const incomingFocus = useRef<ReviewTarget | null>(
     initialScene && !initialPlace ? { kind: "scene", sceneId: initialScene, targetId: initialScene } : null,
@@ -2835,7 +2845,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
               initialVisit: {
                 write,
                 position: page === "script" && position?.sceneId === scene.id ? position : undefined,
-                undo: writingHistory(scene.id, saved.revision),
+                undo: writingHistory(saved.revision),
               },
             })
           }}

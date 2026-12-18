@@ -1,6 +1,6 @@
 //! Edit an ordered sequence of script paragraphs without accepting any
 //! client-supplied production data. A missing row is never an implicit delete.
-use super::{SceneRequest, result};
+use super::{SceneRequest, receipts::Attempt, result};
 use crate::{
     Caller,
     Error::Invalid,
@@ -20,6 +20,7 @@ struct Edit {
     revision: i64,
     #[serde(default)]
     reconcile: bool,
+    attempt: Option<Attempt>,
     position: usize,
     scene_id: String,
     title: String,
@@ -170,6 +171,7 @@ impl Store {
             id,
             revision,
             reconcile,
+            attempt,
             position,
             scene_id,
             title,
@@ -179,6 +181,9 @@ impl Store {
             blocks,
             removed,
         } = parse(payload)?;
+        if let Some(attempt) = &attempt {
+            attempt.check_new(self, &id, caller)?;
+        }
         let mut req = SceneRequest {
             id,
             revision,
@@ -195,6 +200,16 @@ impl Store {
         scene.synopsis = synopsis;
         scene.notes = notes;
         let mut saved = self.save_selected_scene(&mut req, revision, scene, caller)?;
+        if let Some(attempt) = attempt {
+            self.record_scene_save(
+                &req,
+                caller,
+                attempt,
+                revision,
+                position,
+                saved.get("reconciledFrom").is_some(),
+            )?;
+        }
         let mut content = self.at_scene(req, result)?;
         saved["scene"] = content["scene"].take();
         saved["speakers"] = content["speakers"].take();

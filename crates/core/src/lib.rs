@@ -273,6 +273,7 @@ impl Store {
             | "saveScenes"
             | "saveParagraph"
             | "saveScriptScene"
+            | "checkScriptSceneSave"
             | "placeScriptScene"
             | "saveScriptChoice"
             | "saveScriptCharacter"
@@ -395,6 +396,7 @@ impl Store {
             "saveScriptChoice" => self.save_script_choice(payload, caller),
             "prepareScriptEdit" => self.prepare_script_edit(payload),
             "saveScriptScene" => self.save_script_scene(payload, caller),
+            "checkScriptSceneSave" => self.check_script_scene_save(payload, caller),
             "placeScriptScene" => self.place_script_scene(payload, caller),
             "saveScenes" => self.save_scenes(parse(payload)?, caller),
             "saveParagraph" => self.save_paragraph(payload, caller),

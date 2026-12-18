@@ -11,6 +11,7 @@ mod metadata;
 mod paragraph;
 mod playback;
 mod reading;
+pub(crate) mod receipts;
 mod relationships;
 mod roster;
 mod screenplay_edit;

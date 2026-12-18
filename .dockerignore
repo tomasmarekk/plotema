@@ -221,6 +221,7 @@
 !crates/core/src/storage/scenes/directory/paragraph.rs
 !crates/core/src/storage/scenes/directory/playback.rs
 !crates/core/src/storage/scenes/directory/reading.rs
+!crates/core/src/storage/scenes/directory/receipts.rs
 !crates/core/src/storage/scenes/directory/relationships.rs
 !crates/core/src/storage/scenes/directory/roster.rs
 !crates/core/src/storage/scenes/directory/screenplay_edit.rs

@@ -189,6 +189,7 @@ fn schema(db: &Connection) -> Result<()> {
     let has_assignment_history = present.exists(["assignment_history"])?;
     let has_scene_reviews = present.exists(["scene_reviews"])?;
     let has_reservations = present.exists(["scene_reservations"])?;
+    let has_receipts = present.exists(["scene_save_receipts"])?;
     // Large snapshots add the whole scene table on first use. A workspace
     // containing only inline revisions retains its original schema.
     if present.exists(["scene_versions"])? {
@@ -218,6 +219,7 @@ fn schema(db: &Connection) -> Result<()> {
         || (has_assignments && !has_comparisons)
         || (has_assignment_history && !has_assignments)
         || (has_scene_reviews && !has_assignment_history)
+        || (has_receipts && !has_reservations)
     {
         return Err(BackupError::Invalid);
     }
@@ -238,6 +240,7 @@ fn schema(db: &Connection) -> Result<()> {
             Some("assignment_history") if !has_assignment_history => continue,
             Some("scene_reviews") if !has_scene_reviews => continue,
             Some("scene_reservations") if !has_reservations => continue,
+            Some("scene_save_receipts") if !has_receipts => continue,
             _ => {}
         }
         let row = actual.next()?.ok_or(BackupError::Invalid)?;

@@ -497,6 +497,217 @@ fn draft() -> Value {
         "removed":[]})
 }
 
+fn scene_attempt(number: i64) -> Value {
+    json!({"editor":"c6d545ed-03be-489e-9c96-a9c318ada0bf","number":number})
+}
+
+fn check_attempt(number: i64) -> Value {
+    json!({"id":"harbor","sceneId":"pier","revision":1,"position":0,"attempt":scene_attempt(number)})
+}
+
+#[test]
+fn a_scene_receipt_survives_a_restart_later_edits_and_backup_without_replaying_the_save() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("workspace.db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&long_script(225))).unwrap();
+    let other = json!({"id":"harbor","revision":1,"position":224,"sceneId":"extra-224",
+        "lineId":"action-224","text":"The ferry leaves."});
+    store.call("saveParagraph", other).unwrap();
+    let mut sent = draft();
+    sent["attempt"] = scene_attempt(1);
+    sent["reconcile"] = json!(true);
+    let receipt = store.call("saveScriptScene", sent).unwrap();
+    assert_eq!(receipt["revision"], 3);
+    assert_eq!(receipt["reconciledFrom"], 1);
+    let mut later = edit();
+    later["revision"] = json!(3);
+    store.call("saveParagraph", later).unwrap();
+    drop(store);
+    let mut reopened = Store::open(&path).unwrap();
+    for _ in 0..2 {
+        let check = reopened
+            .call("checkScriptSceneSave", check_attempt(1))
+            .unwrap();
+        assert_eq!(check, json!({"saved":true,"receipt":receipt}));
+        assert_eq!(reopened.call("list", json!({})).unwrap()[0]["revision"], 4);
+        assert_eq!(export(&reopened)[1]["blocks"][0]["text"], "Keep watch.");
+    }
+    let file = tmp.path().join("workspace.backup");
+    let copy = tmp.path().join("restored.db");
+    let report = backup::create(&path, &file).unwrap();
+    backup::restore(&file, &copy, Some(&report.sha256), false).unwrap();
+    let mut restored = Store::open(copy).unwrap();
+    assert_eq!(
+        restored
+            .call("checkScriptSceneSave", check_attempt(1))
+            .unwrap()["receipt"],
+        receipt
+    );
+}
+
+#[test]
+fn checking_before_delivery_fences_late_writes_and_keeps_only_the_newest_attempt() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut db = Store::open(&path).unwrap();
+    db.import_paged(stream(&story())).unwrap();
+    let mut writer = Store::open(&path).unwrap();
+    let mut sent = draft();
+    sent["attempt"] = scene_attempt(1);
+    for _ in 0..2 {
+        assert_eq!(
+            db.call("checkScriptSceneSave", check_attempt(1)).unwrap(),
+            json!({"saved":false})
+        );
+    }
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER unexpected_revision BEFORE INSERT ON revisions
+         BEGIN SELECT RAISE(ABORT, 'Cancelled attempt reached revision storage'); END",
+    )
+    .unwrap();
+    assert!(matches!(
+        writer.call("saveScriptScene", sent.clone()),
+        Err(Error::Conflict)
+    ));
+    conn.execute_batch("DROP TRIGGER unexpected_revision")
+        .unwrap();
+    assert_eq!(export(&db)[1], story()[1]);
+    assert_eq!(db.call("list", json!({})).unwrap()[0]["revision"], 1);
+    sent["attempt"] = scene_attempt(2);
+    let saved = writer.call("saveScriptScene", sent.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert!(matches!(
+        db.call("checkScriptSceneSave", check_attempt(1)),
+        Err(Error::Conflict)
+    ));
+    let mut wrong = check_attempt(2);
+    wrong["sceneId"] = json!("inn");
+    assert!(matches!(
+        db.call("checkScriptSceneSave", wrong),
+        Err(Error::Conflict)
+    ));
+    sent["revision"] = json!(2);
+    sent["title"] = json!("Unexpected replacement");
+    assert!(matches!(
+        writer.call("saveScriptScene", sent),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        db.call("checkScriptSceneSave", check_attempt(2)).unwrap()["receipt"],
+        saved
+    );
+    assert_eq!(export(&db)[1], saved["scene"]);
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM scene_save_receipts", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn scene_receipts_are_bound_to_the_account_and_require_current_write_access() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(stream(&story())).unwrap();
+    db.enable_project_access().unwrap();
+    let users = [
+        ("Ada", Role::Admin),
+        ("Lee", Role::Editor),
+        ("Maria", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.to_ascii_lowercase(),
+        display_name: name.into(),
+        role,
+    });
+    let mut sent = draft();
+    sent["attempt"] = scene_attempt(1);
+    let receipt = db
+        .managed_call(&users[0], &users, "saveScriptScene", sent)
+        .unwrap();
+    for denied in [&users[1], &users[2]] {
+        assert!(matches!(
+            db.managed_call(denied, &users, "checkScriptSceneSave", check_attempt(1)),
+            Err(Error::Forbidden)
+        ));
+    }
+    // Another editor with project access and the same opaque editor ID
+    // has an independent sequence, even when that editor checks first.
+    let access = db
+        .managed_call(&users[0], &users, "projectAccess", json!({"id":"harbor"}))
+        .unwrap();
+    db.managed_call(
+        &users[0],
+        &users,
+        "updateProjectAccess",
+        json!({
+            "id":"harbor","owner":"ada","version":access["version"],
+            "members":[{"username":"lee","access":"editor"}]
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        db.managed_call(&users[1], &users, "checkScriptSceneSave", check_attempt(1))
+            .unwrap(),
+        json!({"saved":false})
+    );
+    assert_eq!(
+        db.managed_call(&users[0], &users, "checkScriptSceneSave", check_attempt(1))
+            .unwrap()["receipt"],
+        receipt
+    );
+}
+
+#[test]
+fn older_workspace_without_scene_receipts_can_be_verified_restored_and_edited() {
+    let tmp = tempdir().unwrap();
+    let original = tmp.path().join("old.db");
+    let archive = tmp.path().join("old.backup");
+    let restored = tmp.path().join("restored.db");
+    let mut db = Store::open(&original).unwrap();
+    db.import_paged(stream(&story())).unwrap();
+    drop(db);
+    Connection::open(&original)
+        .unwrap()
+        .execute_batch("DROP TABLE scene_save_receipts")
+        .unwrap();
+    let report = backup::create(&original, &archive).unwrap();
+    backup::restore(&archive, &restored, Some(&report.sha256), false).unwrap();
+    let mut db = Store::open(&restored).unwrap();
+    let mut sent = draft();
+    sent["attempt"] = scene_attempt(1);
+    let saved = db.call("saveScriptScene", sent).unwrap();
+    assert_eq!(
+        db.call("checkScriptSceneSave", check_attempt(1)).unwrap()["receipt"],
+        saved
+    );
+}
+
+#[test]
+fn invalid_scene_attempts_and_receipt_write_failures_roll_back_the_scene() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut db = Store::open(&path).unwrap();
+    db.import_paged(stream(&story())).unwrap();
+    for value in [scene_attempt(0), json!({"editor":"invalid","number":1})] {
+        let mut sent = draft();
+        sent["attempt"] = value;
+        assert!(matches!(
+            db.call("saveScriptScene", sent),
+            Err(Error::Invalid(_))
+        ));
+    }
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TRIGGER skip_receipt BEFORE INSERT ON scene_save_receipts BEGIN SELECT RAISE(IGNORE); END").unwrap();
+    let mut sent = draft();
+    sent["attempt"] = scene_attempt(1);
+    assert!(db.call("saveScriptScene", sent).is_err());
+    assert_eq!(db.call("list", json!({})).unwrap()[0]["revision"], 1);
+    assert_eq!(export(&db)[1], story()[1]);
+}
+
 #[test]
 fn independent_script_and_paragraph_edits_advance_from_their_stored_base() {
     let dir = tempdir().unwrap();

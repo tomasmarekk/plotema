@@ -6,6 +6,18 @@ The Tauri application and the self-hosted server use the same Rust commands. Des
 
 A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. Use `saveParagraph` with the observed revision, scene position, scene ID and line ID. By default, a stale write returns a conflict. The full-project commands, including `get` and `openProject`, cannot materialize this format. A local scene replacement through `saveScenes` must supply one scene and preserve the dependencies required by incremental validation.
 
+### Confirming a scene save after a connection failure
+
+The browser can attach `"attempt":{"editor":"c6d545ed-03be-489e-9c96-a9c318ada0bf","number":1}` to `saveScriptScene`. Generate a fresh UUID per editor instance. Use one outstanding save at a time and increase the positive number for each new save. The optional field leaves existing clients compatible. A successful write records its outcome in the same transaction. Only the latest attempt for each project, authenticated principal and editor UUID is retained, without duplicating scene text.
+
+When the outcome is unknown, call `checkScriptSceneSave` with the original `id`, `sceneId`, `revision`, zero-based `position` and `attempt`. This command requires current editing access. **The check can cancel a pending write.** Run it only after losing the reply.
+
+- `{"saved":true,"receipt":...}` identifies the exact committed revision, including a relocated scene if applicable. Other writers may already have advanced the project.
+- `{"saved":false}` closes the number. A delayed copy of the original write can no longer commit. Submit the current draft with a new number.
+- Repeating a check is safe until a newer attempt supersedes it. A stale number or a mismatched location returns a conflict. A failed check leaves the outcome unknown. Keep the draft and check again.
+
+### Following scene changes
+
 Editors can call `scriptSceneChanges` with `id`, `sceneId`, zero-based `position` and the saved `revision` from `scriptScene`. An unchanged head returns only `revision`. A newer head includes the current position of that scene, `updatedAt`, the latest revision's `author` and `review`. When `scene` and `speakers` are absent, reuse the existing scene at the new position. When present, compare them with the original scene and local edits. Always require confirmation for `review: true`, including a restore or an incompatible project context. A false value still requires a local conflict check. The server reads membership and content together. The call never saves or announces a selection.
 
 On paged projects, `saveParagraph`, `saveScriptScene` and `saveScriptChoice` accept an optional `"reconcile":true`. Under the write lock the store checks for an uninterrupted sequence of saves. It reads the full scene digest from the original position and locates that digest in the current manifest, then verifies the scene ID. The project metadata must match apart from the ordered outline, an explicit entry point that preserves the original implicit start and variables appended by other choices. All original variable definitions must remain unchanged and in order. If these checks pass it applies the edit to the current head, including the usual checks on cross-scene IDs and approvals. An advanced base is reported as `reconciledFrom` with the original revision number and `position` with the new zero-based scene position, even if the requested edit was a no-op. Refresh the directory and searches at the returned revision. A change within the same scene requires comparison before retrying.

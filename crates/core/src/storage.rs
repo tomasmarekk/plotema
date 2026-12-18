@@ -101,7 +101,7 @@ impl Store {
 
     // SQLite's total_changes includes trigger and foreign key side effects.
     // Exclude only direct row counts returned by execute for reviews,
-    // membership and story tests. Both counters include rolled-back statements.
+    // membership, scene receipts and story tests. Both counters include rolled-back statements.
     // Neither the text index nor a verified script holds permission decisions.
     pub(super) fn record_non_script_rows(&self, count: usize) {
         let rows = &self.1.non_script_rows;
@@ -156,6 +156,7 @@ impl Store {
         crate::draft::init(&db)?;
         crate::assignments::init(&db)?;
         crate::scene_reviews::init(&db)?;
+        scenes::directory::receipts::init(&db)?;
         crate::project_templates::library::init(&db)?;
         recording::init(&db)?;
         access::init(&db)?;

@@ -67,5 +67,28 @@ jobs:
         run: |
           npm exec --offline -- tauri bundle --ci --bundles app,dmg
           node tests/desktop.macos.mjs
-      - name: Build workspace server
-        run: cargo build --locked --release -p plotema-server
+      - name: Build workspace server and transfer tools
+        run: cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-script --bin plotema-backup
+      - name: Verify HTTPS, access changes and backup recovery
+        if: runner.os == 'Windows' || runner.os == 'Linux'
+        run: |
+          npm run source
+          node tests/hosting.mjs --bin target/release
+
+  container:
+    name: Verify the self-hosted image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build with Windows line endings and a private checkout asset
+        run: |
+          chmod 0600 public/plotema.svg
+          sed 's/\r*$/\r/' Dockerfile | docker build -f - -t plotema-server:check .
+      - run: node tests/hosting.mjs --image plotema-server:check

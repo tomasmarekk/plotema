@@ -248,6 +248,23 @@ docker run -d --name plotema --restart unless-stopped \
 
 Recreate the container with the same data volume after replacing a bind-mounted accounts file. Verify that sign-in uses the updated accounts.
 
+### Test an installation before using real projects
+
+Run these checks from the checkout that built the server. They need Node.js with `crypto.argon2Sync`, OpenSSL and tar. Each command creates a temporary HTTPS proxy on loopback and its own credentials, project and storage. The image check requires a local Linux Docker engine and creates disposable volumes. Neither command connects to an existing workspace.
+
+```sh
+# After building the Docker image
+node tests/hosting.mjs --image plotema-server
+
+# After the native build in Run locally
+npm run source
+node tests/hosting.mjs --bin target/release
+```
+
+For an extracted native server bundle, pass its directory twice, as the binary directory and the directory containing `dist` and `source.tar.gz`. The check compares the public source archive byte for byte with the checkout, including line endings.
+
+The test grants and revokes project access, saves a scene, backs up the running service, makes a later edit and rotates a password. It opens the backup in separate storage and checks that both versions still have the expected text, discussions and membership. Repeat your own restore drill with the actual proxy and deployment settings before an upgrade.
+
 ## Configuration
 
 | Environment variable | Native default | Purpose |

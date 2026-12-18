@@ -1204,6 +1204,7 @@
 !tests/groupMap.test.mjs
 !tests/history.spec.ts
 !tests/history.test.mjs
+!tests/hosting.mjs
 !tests/impact.test.mjs
 !tests/issueRoutes.test.mjs
 !tests/knowledge.spec.ts

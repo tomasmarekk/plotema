@@ -5774,6 +5774,44 @@ fn paired_draft() -> Value {
 }
 
 #[test]
+fn choice_target_windows_return_only_the_visible_routes_at_the_requested_revision() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut rows = long_script(225);
+    rows[1]["choices"] = json!((0..33).map(|i|json!({
+        "id":format!("route-{i}"), "label":format!("Secret text {i}"), "condition":"", "effect":"",
+        "target":if i % 2 == 0 { "extra-224" } else { "inn" }
+    })).collect::<Vec<_>>());
+    db.import_paged(stream(&rows)).unwrap();
+    let query = json!({"id":"harbor","revision":1,"sceneId":"pier","position":0,"targetOffset":16});
+    let result = db.call("scriptChoiceContext", query.clone()).unwrap();
+    let targets = result["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 16);
+    assert_eq!(
+        targets[0],
+        json!({"id":"extra-224","title":"The inn","position":224})
+    );
+    assert_eq!(
+        targets[1],
+        json!({"id":"inn","title":"The inn","position":1})
+    );
+    assert_eq!(result.as_object().unwrap().len(), 1);
+    let mut last = query.clone();
+    last["targetOffset"] = json!(32);
+    let end = db.call("scriptChoiceContext", last).unwrap();
+    assert_eq!(end["targets"], json!([targets[0]]));
+    for (field, value) in [("targetOffset", json!(33)), ("choiceId", json!("route-1"))] {
+        let mut bad = query.clone();
+        bad[field] = value;
+        assert!(db.call("scriptChoiceContext", bad).is_err());
+    }
+    db.call("saveParagraph", edit()).unwrap();
+    assert!(matches!(
+        db.call("scriptChoiceContext", query),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
 fn paired_choice_labels_change_only_wording_and_reopen_its_approved_translations() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("choice-wording");

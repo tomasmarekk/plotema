@@ -27,6 +27,7 @@ struct Context {
     scene_id: String,
     position: usize,
     choice_id: Option<String>,
+    target_offset: Option<usize>,
     #[serde(default)]
     background: bool,
 }
@@ -149,6 +150,7 @@ impl Store {
             position,
             scene_id,
             choice_id,
+            target_offset,
             background,
         } = parse(payload)?;
         let location = SceneRequest {
@@ -167,48 +169,65 @@ impl Store {
             if scene.omitted {
                 return Err(Invalid("Cannot edit an omitted scene"));
             }
-            let mut context = json!({"variables":project.variables.as_deref().unwrap_or_default()});
-            if let Some(key) = choice_id {
-                let choice = scene.choices.iter().find(|c| c.id == key).ok_or(NotFound)?;
-                if background
-                    && self.prepare_paged_check(
-                        id.clone(),
-                        revision,
-                        &head,
-                        paged::PREPARE_BYTES,
-                    )?
-                {
-                    return Ok(json!({"pending":true}));
-                }
-                let verified = self.verified_paged(&id, revision, &head)?;
-                let directory = Directory::open(&self.0, &id, revision, &head.blob)?;
-                let mut pages = HashMap::new();
-                let mut summary = |target: &str| -> Result<Value> {
-                    let position = *verified.positions.get(target).ok_or(Corrupt)?;
-                    let page = position / PAGE;
-                    if let std::collections::hash_map::Entry::Vacant(e) = pages.entry(page) {
-                        e.insert(directory.page(&self.0, &id, page)?);
-                    }
-                    let row = pages[&page].get(position % PAGE).ok_or(Corrupt)?;
-                    if row.id != target {
-                        return Err(Corrupt);
-                    }
-                    Ok(row.summary(position))
-                };
-                context["target"] = summary(&choice.target)?;
-                let mut links = verified.branches.context(project, choice)?;
-                for path in ["/prior", "/usage/examples"] {
-                    for item in links
-                        .pointer_mut(path)
-                        .and_then(Value::as_array_mut)
-                        .ok_or(Corrupt)?
-                    {
-                        item["scene"] = summary(item["sceneId"].as_str().ok_or(Corrupt)?)?;
-                    }
-                }
-                context["prior"] = links["prior"].take();
-                context["usage"] = links["usage"].take();
+            if target_offset
+                .is_some_and(|offset| choice_id.is_some() || offset >= scene.choices.len())
+            {
+                return Err(Invalid("Expected a visible range of choices"));
             }
+            let choice = choice_id
+                .map(|key| scene.choices.iter().find(|c| c.id == key).ok_or(NotFound))
+                .transpose()?;
+            let context = || json!({"variables":project.variables.as_deref().unwrap_or_default()});
+            if choice.is_none() && target_offset.is_none() {
+                return Ok(context());
+            }
+            if background
+                && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?
+            {
+                return Ok(json!({"pending":true}));
+            }
+            let verified = self.verified_paged(&id, revision, &head)?;
+            let directory = Directory::open(&self.0, &id, revision, &head.blob)?;
+            let mut pages = HashMap::new();
+            let mut summary = |target: &str| -> Result<Value> {
+                let position = *verified.positions.get(target).ok_or(Corrupt)?;
+                let page = position / PAGE;
+                if let std::collections::hash_map::Entry::Vacant(e) = pages.entry(page) {
+                    e.insert(directory.page(&self.0, &id, page)?);
+                }
+                let row = pages[&page].get(position % PAGE).ok_or(Corrupt)?;
+                if row.id != target {
+                    return Err(Corrupt);
+                }
+                Ok(row.summary(position))
+            };
+            // The writer only needs the destinations of the visible
+            // choices. Reuse verified pages and omit all branch rules.
+            if let Some(start) = target_offset {
+                let mut targets = Vec::new();
+                for choice in scene.choices.iter().skip(start).take(16) {
+                    let row = summary(&choice.target)?;
+                    targets.push(
+                        json!({"id":choice.target,"title":row["title"],"position":row["position"]}),
+                    );
+                }
+                return Ok(json!({"targets":targets}));
+            }
+            let choice = choice.ok_or(NotFound)?;
+            let mut context = context();
+            context["target"] = summary(&choice.target)?;
+            let mut links = verified.branches.context(project, choice)?;
+            for path in ["/prior", "/usage/examples"] {
+                for item in links
+                    .pointer_mut(path)
+                    .and_then(Value::as_array_mut)
+                    .ok_or(Corrupt)?
+                {
+                    item["scene"] = summary(item["sceneId"].as_str().ok_or(Corrupt)?)?;
+                }
+            }
+            context["prior"] = links["prior"].take();
+            context["usage"] = links["usage"].take();
             Ok(context)
         })?
     }

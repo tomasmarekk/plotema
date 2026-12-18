@@ -83,6 +83,7 @@ import {
   type Companion,
   type PositionedScene,
 } from "./scenePair"
+import { localChanges, type Rejoined, type SentScene } from "./interruptedWriting"
 import { closeReference, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import type { Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
@@ -95,13 +96,6 @@ const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Receipt = SavedParagraph & Content
-type Attempt = { editor: string; number: number }
-type SentScene = {
-  scene: Scene
-  cut: boolean
-  attempt: Attempt
-  other?: { scene: Scene; position: number; attempt: Attempt }
-}
 type PairedReceipt = Receipt & { companion?: Receipt }
 type PairConflict = { main: PositionedScene; other: PositionedScene; mainDraft?: Scene }
 type Person = Pick<Character, "id" | "name" | "color">
@@ -113,6 +107,7 @@ type Props = {
   current: Content
   projectTitle: string
   resumed?: ResumedScene
+  rejoined?: Rejoined
   account?: string
   unsentEdits?: UnsentEdits
   denied?: () => void
@@ -157,6 +152,7 @@ function SceneEditor({
   close,
   projectTitle,
   resumed,
+  rejoined,
   account,
   unsentEdits,
   denied,
@@ -168,6 +164,7 @@ function SceneEditor({
   const position = base.position ?? initialPosition
   const [saved, acknowledge] = useState<Receipt>()
   const [history, write] = useState(() => {
+    if (rejoined) return rejoined.main.history
     if (!resumed) return reopenHistory(initialUndo, id, current.revision, current.scene, initialPlace?.blockId || focus)
     const recovered = resumeScene(current.scene, resumed.script.scene)
     return begin(
@@ -176,7 +173,7 @@ function SceneEditor({
     )
   })
   const [sources, rememberSources] = useState<ParagraphSources>(() =>
-    resumed
+    rejoined ? rejoined.main.sources ?? new Map() : resumed
       ? new Map(Object.entries(resumed.script.restore ?? {}))
       : (history.past.length || history.next.length) && initialUndo?.sources
         ? initialUndo.sources
@@ -188,7 +185,7 @@ function SceneEditor({
       ? draftJournal((request) => invoke("draft_recovery", { request }), warn, 150, resumed?.row.token)
       : undefined,
   )
-  const [companion, setCompanion] = useState<Companion>()
+  const [companion, setCompanion] = useState<Companion | undefined>(rejoined?.other)
   const [pairConflict, reconcilePair] = useState<PairConflict>()
   const [otherFocused, focusOther] = useState(false)
   const [secondEditor] = useState(uid)
@@ -228,7 +225,7 @@ function SceneEditor({
     return () => narrow.removeEventListener("change", resize)
   }, [])
   const [saving, wait] = useState(false)
-  const [savingPair, pairPending] = useState(false)
+  const [savingPair, pairPending] = useState(!!rejoined?.uncertain?.other)
   const [firstEditor] = useState(uid)
   // Recovery tokens and idempotent write attempts follow the manuscript.
   // Swapping the panes must never clear a draft or start a new journal.
@@ -238,7 +235,8 @@ function SceneEditor({
   const editor = flipped ? secondEditor : firstEditor
   const otherEditor = flipped ? firstEditor : secondEditor
   const sequence = useRef(0)
-  const [uncertain, unconfirmed] = useState<SentScene>()
+  const [uncertain, unconfirmed] = useState<SentScene | undefined>(rejoined?.uncertain)
+  const inFlight = useRef<SentScene | undefined>(rejoined?.uncertain)
   const [notSaved, missed] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit">()
   const [issue, fail] = useState<unknown>()
@@ -278,13 +276,13 @@ function SceneEditor({
   // A freshly opened scene has no undo steps of its own. Never let a
   // shortcut in its text fields fall through to the other manuscript.
   const focusedHistory = otherFocused && split ? (inOther ? companion?.history : undefined) : history
-  const pendingOther = useRef<Scene | undefined>(undefined)
-  const pending = useRef<Scene | undefined>(undefined)
+  const pendingOther = useRef<Scene | undefined>(rejoined?.uncertain?.other?.scene)
+  const pending = useRef<Scene | undefined>(rejoined?.uncertain?.scene)
   useLayoutEffect(() => {
     if (!unsentEdits || (!dirty && !saving)) return
     // If an undo overtakes a pending save, include the restored wording.
     const from = !edited && (saving || uncertain) && pending.current ? pending.current : base.scene
-    unsentEdits.current = () => {
+    const serialize = () => {
       const changes = sceneEdits(id, position, base.revision, from, scene)
       if (!companion || (!otherEdited && !((saving || uncertain) && pendingOther.current)))
         return JSON.stringify(changes, null, 2)
@@ -293,10 +291,22 @@ function SceneEditor({
       const second = sceneEdits(id, other.position, other.revision, prior, companion.history.frame.scene)
       return JSON.stringify({ ...changes, companion: second }, null, 2)
     }
+    unsentEdits.current = Object.assign(serialize, {
+      writing: () => {
+        const sent = inFlight.current
+        return {
+          main: localChanges(id, { ...base, position }, active, scene, sources, sent),
+          other: companion && (otherEdited || sent?.other)
+            ? localChanges(id, companion.base, companion.history.frame.active,
+              companion.history.frame.scene, companion.sources, sent?.other)
+            : undefined,
+        }
+      },
+    })
     return () => {
       unsentEdits.current = undefined
     }
-  }, [unsentEdits, edited, dirty, saving, uncertain, id, position, base, scene, companion, otherEdited])
+  }, [unsentEdits, edited, dirty, saving, uncertain, id, position, base, active, scene, sources, companion, otherEdited])
   const cut = useMemo(() => {
     const ids = new Set(blocks.map((b) => b.id))
     const removed = base.scene.blocks.filter((b) => !ids.has(b.id))
@@ -311,6 +321,7 @@ function SceneEditor({
     closing || !!confirm || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
+  const briefRevision = Math.max(revision, rejoined?.locations.get(sceneId)?.revision ?? 0)
   const canFollow = !!account && !scene.omitted
   const readingPoint = useRef<{ input: HTMLElement; top: number } | undefined>(undefined)
   useLayoutEffect(() => {
@@ -411,17 +422,20 @@ function SceneEditor({
         for (const block of frame.scene.blocks) if (block.speaker) ids.add(block.speaker)
       }
     }
+    const target = draft?.id ?? sceneId
+    const current = rejoined?.locations.get(target)
+    if (current && current.revision > revision) ({ revision, position } = current)
     return {
       id,
       revision,
-      view: { kind: "cues", scene: { sceneId: draft?.id ?? sceneId, position }, include: Array.from(ids) },
+      view: { kind: "cues", scene: { sceneId: target, position }, include: Array.from(ids) },
     }
   }
   const [roster, updateRoster] = useState(() =>
     cueRequest(
       resumed?.latest.revision ?? revision,
       resumed?.latest.position ?? position,
-      resumed ? scene : undefined,
+      resumed || rejoined ? scene : undefined,
     ),
   )
 
@@ -644,6 +658,7 @@ function SceneEditor({
     if (sent.other && (!second || second.scene.id !== sent.other.scene.id || second.revision !== receipt.revision))
       throw new Error("Missing companion receipt")
     const other = sent.other
+    inFlight.current = undefined
     setCompanion((latest) => {
       if (!latest) return
       if (other && second) {
@@ -698,6 +713,7 @@ function SceneEditor({
       } else if (result.saved === false) {
         missed(true)
       } else throw new Error("Invalid scene save result")
+      inFlight.current = undefined
       unconfirmed(undefined)
     } catch (error) {
       unconfirmed(sent)
@@ -737,6 +753,7 @@ function SceneEditor({
       attempt: { editor: otherEditor, number },
     } : undefined
     const sent = { scene, cut: !!cut.length, attempt: { editor, number }, other }
+    inFlight.current = sent
     pairPending(!!other)
     pendingOther.current = other?.scene
     pending.current = scene
@@ -762,6 +779,7 @@ function SceneEditor({
         await resolveSave(sent)
         return
       }
+      inFlight.current = undefined
       if (code !== "conflict") {
         reportSceneError(error)
         return
@@ -1283,7 +1301,7 @@ function SceneEditor({
                       key={scene.id}
                       id={id}
                       sceneId={scene.id}
-                      revision={base.revision}
+                      revision={briefRevision}
                       paused={saving || !!uncertain || assigning || !!remote}
                       final={scene.status === "final"}
                       edit={() => assign(true)}
@@ -1371,7 +1389,7 @@ function SceneEditor({
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptAssignments
                 id={id}
-                revision={base.revision}
+                revision={briefRevision}
                 title={projectTitle}
                 current={scene.id}
                 account={account}

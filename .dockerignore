@@ -916,6 +916,7 @@
 !src/i18n.ts
 !src/impact.css
 !src/impact.ts
+!src/interruptedWriting.ts
 !src/issueRoutes.ts
 !src/journal.css
 !src/knowledge-editor.css

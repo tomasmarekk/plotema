@@ -38,7 +38,8 @@ export function scenePayload(
 
 // Keep an export callback while the editor is open. Only compute a diff if
 // access is lost, without retaining a second copy on every keystroke.
-export type UnsentEdits = { current: (() => string) | undefined }
+type LocalExport = (() => string) & { writing?: () => import("./interruptedWriting.ts").Interrupted }
+export type UnsentEdits = { current: LocalExport | undefined }
 
 export type ChoiceFields = Omit<Choice, "id" | "translations">
 

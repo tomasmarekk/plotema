@@ -33,11 +33,14 @@ import { paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Icon, Menu, Popup } from "./ui"
 import { Workspace } from "./Workspace"
 import type { ScriptEntry, WritingVisit } from "./writingHistory"
+import type { UnsentEdits } from "./sceneDraft"
+import type { SavedReference } from "./referenceModel"
+import { restoreWriting, type Interrupted, type Rejoined } from "./interruptedWriting"
 import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
 type Destination = Opened & { palette?: PaletteShortcut; visit?: WritingVisit }
-type Preview = Entry & ScriptEntry
+type Preview = Entry & ScriptEntry & { writing?: Rejoined }
 type View = Destination & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
 type Board = {
   paged?: Preview
@@ -210,9 +213,25 @@ function Projects({
   const [archive, archived] = useState(false)
   const [preview, read] = useState<Preview | undefined>(initialPreview)
   const unsent = useRef("")
-  const unsentEdits = useRef<(() => string) | undefined>(undefined)
+  const unsentEdits = useRef<UnsentEdits["current"]>(undefined)
+  const [interruption, hold] = useState<{ draft: Interrupted; edits: string }>()
+  const [discarding, confirmDiscard] = useState(false)
+  useEffect(() => {
+    if (!interruption) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [interruption])
+
   function closePreview(interrupted = false) {
-    if (interrupted) lost(unsent.current, unsentEdits.current?.())
+    if (interrupted) {
+      const local = unsentEdits.current
+      if (local?.writing && !unsent.current) hold({ draft: local.writing(), edits: local() })
+      else lost(unsent.current, local?.())
+    }
     unsent.current = ""
     read(undefined)
     refresh()
@@ -345,6 +364,20 @@ function Projects({
     return save(
       asCopy(p, entries?.some((v) => v.title === p.title) ? p.title + " – " + t("copyTitle") : p.title),
     )
+  }
+  async function rejoin() {
+    if (!interruption) return
+    const { draft } = interruption
+    const projects = await call<Entry[]>("list", { archived: false })
+    const entry = projects.find((p) => p.id === draft.main.patch.id)
+    if (!entry || (entry.access !== "editor" && entry.access !== "owner")) throw { code: "forbidden" }
+    if (!entry.paged) throw { code: "conflict" }
+    const writing = await restoreWriting(draft, (id, targetId, revision) =>
+      call<SavedReference>("referenceRead", { id, kind: "scene", targetId, revision }))
+    list(projects)
+    refresh()
+    read({ ...entry, initialScene: writing.main.base.scene.id, writing })
+    hold(undefined)
   }
   const canFilterByRole = user.role === "editor"
   const screen = t(archive ? "archived" : "projects")
@@ -616,6 +649,38 @@ function Projects({
           </Pagination>
         )}
       </main>
+      {interruption && (discarding ? (
+        <Popup
+          key="discard"
+          title={t("unsaved")}
+          button={t("recDrop")}
+          danger
+          close={() => confirmDiscard(false)}
+          submit={() => {
+            confirmDiscard(false)
+            hold(undefined)
+          }}
+        >
+          <p>{t("drDiscardHint")}</p>
+        </Popup>
+      ) : (
+        <Popup
+          key="rejoin"
+          title={t("accessChanged")}
+          button={t("pgWrite")}
+          close={() => confirmDiscard(true)}
+          submit={rejoin}
+        >
+          <p>{t("accessRecover")}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            onPress={() => void download(t("pgWrite"), "json", interruption.edits)}
+          >
+            {t("accessDownload")}
+          </Button>
+        </Popup>
+      ))}
       {preview && (
         <ScriptPreview
           entry={preview}

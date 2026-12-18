@@ -1,4 +1,5 @@
 import { test } from "node:test"
+import { localChanges, restoreWriting } from "../src/interruptedWriting.ts"
 import assert from "node:assert/strict"
 import { makeBlock, makeScene } from "../src/model.ts"
 import { acceptWording, companionBase, changedCompanion, ownsReference, writeAlongside } from "../src/scenePair.ts"
@@ -323,4 +324,38 @@ test("a companion keeps the later keystroke or undo when the saved wording arriv
   assert.equal(writeAlongside(typed, "heading", "EXT. PIER\r\nNIGHT").frame.scene.heading, "EXT. PIER NIGHT")
   assert.equal(writeAlongside(typed, { ...field, kind: "choice" }, "No"), typed)
   assert.equal(writeAlongside(typed, { ...field, targetId: "missing" }, "No"), typed)
+})
+
+test("rejoining restores local structure and a separate pending attempt only against its exact base", async () => {
+  const saved = scene()
+  const base = { position: 11, scene: saved, revision: 3, updatedAt: 12, speakers: { dan: "Daniel" } }
+  const sent = structuredClone(saved)
+  sent.blocks.shift()
+  sent.blocks.reverse()
+  sent.blocks.push(makeBlock("dialogue", "Too late.", "dan"))
+  const local = structuredClone(sent)
+  local.blocks[2].text = "Too late. Turn around."
+  local.notes = "Waiting for a reply."
+  const attempt = { editor: "writer", number: 2 }
+  const main = localChanges("ferry", base, local.blocks[2].id, local, undefined, { scene: sent, attempt })
+  const raw = JSON.stringify(main)
+  for (const hidden of ["into the radio", "Come in.", "The lamp goes out.", "Hier.", "recorded", "Daniel"])
+    assert.equal(raw.includes(hidden), false)
+  const record = {
+    record: saved, version: { revision: 3, updatedAt: 12 },
+    context: { ordinal: 12, labels: [], assets: [] },
+  }
+  const loaded = await restoreWriting({ main }, async (project, target, revision) => {
+    assert.deepEqual([project, target, revision], ["ferry", saved.id, 3])
+    return record
+  })
+  assert.deepEqual(loaded.main.history.frame, { scene: local, active: local.blocks[2].id })
+  assert.deepEqual(loaded.uncertain.scene, sent)
+  assert.deepEqual(loaded.uncertain.attempt, attempt)
+  assert.equal(loaded.uncertain.cut, true)
+  for (const wrong of [
+    { ...record, version: { revision: 4 } },
+    { ...record, record: { ...saved, id: "another" } },
+    { ...record, context: { ...record.context, ordinal: 1 } },
+  ]) await assert.rejects(restoreWriting({ main }, async () => wrong), { code: "conflict" })
 })

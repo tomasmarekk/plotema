@@ -96,7 +96,7 @@ type Page = {
 }
 type Content = import("./draftJournal").SceneContent
 type Props = {
-  entry: ScriptEntry & { access?: Access }
+  entry: ScriptEntry & { access?: Access; writing?: import("./interruptedWriting").Rejoined }
   managed?: boolean
   user?: TeamUser
   readOnly?: boolean
@@ -129,7 +129,7 @@ const ScriptChoice = lazy(() => import("./ScriptChoice"))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
 
 export default function ScriptBrowser({
-  entry: { initialVisit, ...entry },
+  entry: { initialVisit, writing: initialDraft, ...entry },
   managed,
   user,
   readOnly,
@@ -144,7 +144,13 @@ export default function ScriptBrowser({
   const t = useT()
   const id = entry.id
   const [undo, rememberUndo] = useState(initialVisit?.undo)
-  const [references, setReferences] = useState(initialVisit?.references?.state ?? emptyReferences)
+  const [rejoined, finishRejoin] = useState(initialDraft)
+  const [references, setReferences] = useState(() => {
+    const scene = initialDraft?.other?.history.frame.scene
+    return scene
+      ? openReference(emptyReferences, { kind: "scene", targetId: scene.id, title: scene.title })
+      : initialVisit?.references?.state ?? emptyReferences
+  })
   const referenceScroll = useRef(initialVisit?.references?.scrolls ?? new Map<string, number>())
   const revision = useRef<number | undefined>(entry.initialScene ? entry.revision : undefined)
   const [place, setPlace] = useState<Place>(() => {
@@ -196,6 +202,10 @@ export default function ScriptBrowser({
   const [issue, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [writing, write] = useState(false)
+  useEffect(() => {
+    // Let the reader establish its focus scope before mounting its editor.
+    if (rejoined) write(true)
+  }, [rejoined])
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
   const [characters, showCast] = useState<boolean | string>(false)
@@ -458,6 +468,10 @@ export default function ScriptBrowser({
     if (!cursor || !current || (cursor.blockId && !current.scene.blocks.some((b) => b.id === cursor.blockId))) return
     return { ...cursor, sceneId: current.scene.id }
   }, [cursor, current])
+  // A restored draft must remain mounted even if the latest reader page
+  // is slow or the scene moved since the interrupted save.
+  const manuscript = rejoined?.main.base ?? current
+  const manuscriptPosition = rejoined?.main.base.position ?? row?.position
   const focus = writingPlace ? writingPlace.blockId || undefined
     : row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
   useEffect(() => {
@@ -1542,26 +1556,28 @@ export default function ScriptBrowser({
               }}
             />
           )}
-          {writing && current && row && (
+          {writing && manuscript && manuscriptPosition !== undefined && (
             <SceneWriter
               account={user?.username}
               denied={() => onAccess?.(null)}
               unsentEdits={unsentEdits}
               id={id}
               projectTitle={page?.title ?? entry.title}
-              position={row.position}
-              current={current}
+              position={manuscriptPosition}
+              current={manuscript}
+              rejoined={rejoined}
               focus={focus}
-              initialPlace={writingPlace}
+              initialPlace={rejoined ? undefined : writingPlace}
               initialTimeline={undo}
               references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
               resume={resume}
               close={({ receipt, target, refresh, position, undo, destination, visible }) => {
                 rememberUndo(undo)
+                finishRejoin(undefined)
                 restoreCommand.current = !destination
                 write(false)
                 if (destination) {
-                  if (receipt) updated?.(current.revision, receipt)
+                  if (receipt) updated?.(manuscript.revision, receipt)
                   if (destination.swap) {
                     const key = tabKey(destination.swap)
                     setReferences((state) => openReference(closeReference(state, key), {
@@ -1577,12 +1593,12 @@ export default function ScriptBrowser({
                 }
                 // An in-place swap can leave the reader, last save and
                 // visible manuscript pointing to different scenes.
-                if (refresh || (receipt?.scene.id ?? current.scene.id) !== visible.id) {
-                  if (receipt) updated?.(current.revision, receipt)
-                  if (visible.id !== current.scene.id) depart()
+                if (rejoined || refresh || (receipt?.scene.id ?? manuscript.scene.id) !== visible.id) {
+                  if (receipt) updated?.(manuscript.revision, receipt)
+                  if (visible.id !== manuscript.scene.id) depart()
                   revision.current = undefined
                   visit({ ...start, locate: visible.id, focus: target })
-                } else if (receipt) saved(current.revision, receipt, receipt.speakers, target)
+                } else if (receipt) saved(manuscript.revision, receipt, receipt.speakers, target)
                 rememberWriting(position)
               }}
             />

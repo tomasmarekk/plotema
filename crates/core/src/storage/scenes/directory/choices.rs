@@ -1,6 +1,6 @@
 //! Author one outgoing choice without giving the client write access to
 //! other choices, production data, translations or screenplay paragraphs.
-use super::{Directory, PAGE, SceneRequest, result};
+use super::{PAGE, SceneRequest, result};
 use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid, NotFound},
@@ -181,16 +181,9 @@ impl Store {
             if choice.is_none() && target_offset.is_none() {
                 return Ok(context());
             }
-            if background
-                && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?
-            {
-                return Ok(json!({"pending":true}));
-            }
-            let verified = self.verified_paged(&id, revision, &head)?;
-            let directory = Directory::open(&self.0, &id, revision, &head.blob)?;
+            let directory = self.read_directory(&id, revision, &head.blob)?;
             let mut pages = HashMap::new();
-            let mut summary = |target: &str| -> Result<Value> {
-                let position = *verified.positions.get(target).ok_or(Corrupt)?;
+            let mut entry = |target: &str, position: usize| -> Result<Value> {
                 let page = position / PAGE;
                 if let std::collections::hash_map::Entry::Vacant(e) = pages.entry(page) {
                     e.insert(directory.page(&self.0, &id, page)?);
@@ -204,16 +197,27 @@ impl Store {
             // The writer only needs the destinations of the visible
             // choices. Reuse verified pages and omit all branch rules.
             if let Some(start) = target_offset {
-                let mut targets = Vec::new();
-                for choice in scene.choices.iter().skip(start).take(16) {
-                    let row = summary(&choice.target)?;
-                    targets.push(
-                        json!({"id":choice.target,"title":row["title"],"position":row["position"]}),
-                    );
-                }
-                return Ok(json!({"targets":targets}));
+                return self.with_scene_positions(&directory, &id, |positions| {
+                    let mut targets = Vec::new();
+                    for choice in scene.choices.iter().skip(start).take(16) {
+                        let position = *positions.get(choice.target.as_str()).ok_or(Corrupt)?;
+                        let row = entry(&choice.target, position)?;
+                        targets.push(
+                            json!({"id":choice.target,"title":row["title"],"position":position}),
+                        );
+                    }
+                    Ok(json!({"targets":targets}))
+                });
             }
             let choice = choice.ok_or(NotFound)?;
+            if background
+                && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?
+            {
+                return Ok(json!({"pending":true}));
+            }
+            let verified = self.verified_paged(&id, revision, &head)?;
+            let mut summary =
+                |target: &str| entry(target, *verified.positions.get(target).ok_or(Corrupt)?);
             let mut context = context();
             context["target"] = summary(&choice.target)?;
             let mut links = verified.branches.context(project, choice)?;

@@ -33,31 +33,18 @@ export function SceneChoices({ id, revision, position, scene, base, change, open
   const key = [revision, position, sceneId, start, retry].join("/")
   const ready = response?.key === key ? response : undefined
 
-  // Keep the text usable during cold verification. Never attach a late
+  // Keep the text editable during the read. Never attach a late
   // destination to a different page, scene or revision.
   useEffect(() => {
     let live = true
-    let timer: number | undefined
-    async function read(attempt: number) {
-      try {
-        const result = await call<{ targets: Destination[] } | { pending: true }>("scriptChoiceContext", {
-          id, revision, position, sceneId, targetOffset: start, background: attempt < 20,
-        })
-        if (!live) return
-        if ("pending" in result) {
-          timer = window.setTimeout(() => void read(attempt + 1), Math.min(250, 80 + attempt * 40))
-          return
-        }
-        receive({ key, targets: result.targets })
-      } catch {
-        if (live) receive({ key })
-      }
-    }
-    void read(0)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
+    call<{ targets: Destination[] }>("scriptChoiceContext", {
+      id, revision, position, sceneId, targetOffset: start,
+    }).then(({ targets }) => {
+      if (live) receive({ key, targets })
+    }).catch(() => {
+      if (live) receive({ key })
+    })
+    return () => { live = false }
   }, [id, revision, position, sceneId, start, key])
 
   return (

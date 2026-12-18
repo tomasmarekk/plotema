@@ -22,6 +22,7 @@ pub(in crate::storage) struct Cached {
     project: Option<Arc<Project>>,
     proof: StoredPrefix,
     media: Option<super::media::Index>,
+    positions: Option<HashMap<Box<str>, usize>>,
     lines: Option<HashMap<Box<str>, usize>>,
 }
 
@@ -85,6 +86,7 @@ impl Store {
             project: None,
             proof: StoredPrefix::default(),
             media: None,
+            positions: None,
             lines: None,
         };
         if let Some(old) = prior
@@ -100,6 +102,43 @@ impl Store {
         }
         *cache = Some(next);
         Ok(directory)
+    }
+
+    // Scene positions depend only on authenticated directory pages. Keep
+    // them on this exact transaction stamp and discard on any directory
+    // change. Reading destinations must not decode every dialogue page or
+    // create a write proof.
+    pub(super) fn with_scene_positions<T>(
+        &self,
+        directory: &Arc<Directory>,
+        id: &str,
+        read: impl FnOnce(&HashMap<Box<str>, usize>) -> Result<T>,
+    ) -> Result<T> {
+        let mut cache = self.1.directory.borrow_mut();
+        let entry = cache
+            .as_mut()
+            .filter(|c| Arc::ptr_eq(&c.directory, directory));
+        if let Some(positions) = entry.as_ref().and_then(|c| c.positions.as_ref()) {
+            return read(positions);
+        }
+        let mut positions = HashMap::with_capacity(directory.count());
+        for page in 0..directory.count().div_ceil(super::PAGE) {
+            for row in directory.page(&self.0, id, page)? {
+                let position = positions.len();
+                if valid_id(&row.id).is_err()
+                    || positions
+                        .insert(row.id.into_boxed_str(), position)
+                        .is_some()
+                {
+                    return Err(Corrupt);
+                }
+            }
+        }
+        let result = read(&positions)?;
+        if let Some(c) = entry {
+            c.positions = Some(positions);
+        }
+        Ok(result)
     }
 
     // Cache only on the exact directory authenticated for this transaction.
@@ -243,6 +282,65 @@ impl Store {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn choice_destinations_read_the_directory_without_preparing_a_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("routes.db");
+        let mut writer = Store::open(&path).unwrap();
+        let scenes: Vec<_> = (0..43).map(|i|json!({
+            "id":format!("s{i}"),"title":format!("Stop {i}"),"heading":"","notes":"","synopsis":"","status":"draft",
+            "blocks":[{"id":format!("b{i}"),"kind":"action","speaker":"","text":"Wait."}],
+            "choices":[{"id":format!("c{i}"),"target":"s42","label":"Return","condition":"","effect":""}]
+        })).collect();
+        writer.call("createPagedScript", json!({"project":{
+            "id":"port","title":"Pilot","revision":0,"updatedAt":0,"characters":[],"scenes":scenes
+        }})).unwrap();
+        let mut reader = Store::open(&path).unwrap();
+        let targets = |reader: &mut Store, revision| {
+            reader.call("scriptChoiceContext",
+            json!({"id":"port","revision":revision,"position":0,"sceneId":"s0","targetOffset":0}))
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                targets(&mut reader, 1).unwrap()["targets"][0]["position"],
+                42
+            );
+            let (_, blob) = reader.revision_bytes("port", Some(1), true).unwrap();
+            assert!(
+                reader
+                    .with_verified_positions("port", 1, &blob, |_| ())
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        writer
+            .call(
+                "placeScriptScene",
+                json!({"id":"port","revision":1,"before":true,
+            "anchorId":"s41","change":{"move":"s42"}}),
+            )
+            .unwrap();
+        assert!(matches!(
+            targets(&mut reader, 1),
+            Err(crate::Error::Conflict)
+        ));
+        assert_eq!(
+            targets(&mut reader, 2).unwrap()["targets"][0]["position"],
+            41
+        );
+        assert_eq!(
+            writer
+                .0
+                .execute(
+                    "UPDATE script_directory SET contents=x'00' WHERE project_id='port' AND page=1",
+                    []
+                )
+                .unwrap(),
+            1
+        );
+        assert!(matches!(targets(&mut reader, 2), Err(Corrupt)));
+    }
 
     #[test]
     fn relocated_paragraphs_share_one_reader_index_until_an_external_commit() {

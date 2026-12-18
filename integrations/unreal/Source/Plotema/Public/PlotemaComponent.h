@@ -47,6 +47,18 @@ public:
     UFUNCTION(BlueprintCallable, Category="Plotema")
     bool OpenStory(UPlotemaStory* Story);
 
+    /** Open the exact bytes previously returned by Export Story. */
+    UFUNCTION(BlueprintCallable, Category="Plotema")
+    bool OpenStoryBytes(const TArray<uint8>& Bytes);
+
+    /** Verify the update, migrate the active position and detach from the original asset. */
+    UFUNCTION(BlueprintCallable, Category="Plotema")
+    bool ApplyStoryUpdate(const TArray<uint8>& Update);
+
+    /** Persist this export alongside a checkpoint from the same revision. */
+    UFUNCTION(BlueprintCallable, Category="Plotema")
+    bool ExportStory(TArray<uint8>& Bytes);
+
     /** Keep the route and game state when upgrading to a compatible export. */
     UFUNCTION(BlueprintCallable, Category="Plotema")
     bool ReloadStory(UPlotemaStory* Story);

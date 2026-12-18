@@ -13,5 +13,6 @@
     <Reference Include="Newtonsoft.Json" HintPath="$(UnityJson)" Private="true" />
     <None Include="$(PlotemaLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
     <None Include="$(PlotemaPackage)/Samples~/Ferry/Ferry.json" Link="ferry.json" CopyToOutputDirectory="Always" />
+    <None Include="$(PlotemaPackage)/Samples~/Ferry/FerryUpdate.bytes" Link="update.bytes" CopyToOutputDirectory="Always" />
   </ItemGroup>
 </Project>

@@ -126,6 +126,22 @@ bool FPlotemaPlaybackTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Migration preserves effects"), Frame.Variables[0].Value == 4 && Frame.Lines[1].Text == TEXT("Lumière 東京"));
     TestTrue(TEXT("Old checkpoint requires original export"), !Player->ResumePosition(Before) &&
         Player->LastError.Code == TEXT("wrongPackage"));
+    TArray<uint8> Update, Exported, UpdatedSave;
+    if (!TestTrue(TEXT("Packaged update"), FFileHelper::LoadFileToArray(Update,
+        *(Plugin->GetBaseDir() / TEXT("Samples/Ferry.plotemaupdate"))))) return false;
+    TestTrue(TEXT("Failed update keeps bound asset"), !Second->ApplyStoryUpdate({}) &&
+        Second->ActiveStory == Story && Second->Current.Revision == 4);
+    if (!TestTrue(TEXT("Update preserves route"), Second->ResumePosition(Before) &&
+        Second->ApplyStoryUpdate(Update) && Second->Current.Revision == 5 &&
+        Second->Current.Lines[1].Text == TEXT("Lumière 東京") && Second->Current.Variables[0].Value == 4 &&
+        !Second->ActiveStory)) return false;
+    TestTrue(TEXT("Reject patch replay"), !Second->ApplyStoryUpdate(Update) &&
+        Second->LastError.Code == TEXT("wrongPackage"));
+    TestTrue(TEXT("Updated bytes match reimport"), Second->ExportStory(Exported) &&
+        Exported == Story->GetBytes() && Second->SavePosition(UpdatedSave));
+    Second->CloseStory();
+    TestTrue(TEXT("Fresh session with updated checkpoint"), Second->OpenStoryBytes(Exported) &&
+        Second->ResumePosition(UpdatedSave) && Second->Current.Revision == 5);
     TestTrue(TEXT("Current checkpoint"), Player->SavePosition(After) && Second->OpenStory(Story) &&
         Second->ResumePosition(After) && Second->Choose(TEXT("cross")));
     TArray<FPlotemaJournalEntry> Journal;

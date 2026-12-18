@@ -16,7 +16,7 @@ public:
     FPlotemaSession& operator=(const FPlotemaSession&) = delete;
 
     bool Transition(uint32 Command, const TArray<uint8>& Input, FPlotemaFrame& Frame);
-    bool Save(TArray<uint8>& Checkpoint);
+    bool ReadBytes(uint32 Command, TArray<uint8>& Bytes);
     bool Journal(int32 Skip, TArray<FPlotemaJournalEntry>& Entries);
     FPlotemaError Error;
     bool IsValid() const { return Handle != nullptr; }

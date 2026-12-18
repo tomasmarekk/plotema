@@ -1,4 +1,4 @@
-import { architecture, buildLibraries, bundle } from "./native.mjs"
+import { architecture, buildLibraries, bundle, ferryUpdate } from "./native.mjs"
 import { createHash } from "node:crypto"
 import { lstatSync, readFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
@@ -82,6 +82,7 @@ export function pack(root, out, libraries) {
   add("LICENSE.md", readFileSync(join(root, "LICENSE")))
   const example = readFileSync(join(root, "crates/runtime/examples/ferry.json"))
   add("Samples~/Ferry/Ferry.json", example)
+  add("Samples~/Ferry/FerryUpdate.bytes", ferryUpdate(example))
   add("Tests/Editor/Ferry.json", example)
   const targets = []
   for (const path of libraries) {

@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { architecture, buildLibraries, bundle } from "./native.mjs"
+import { architecture, buildLibraries, bundle, ferryUpdate } from "./native.mjs"
 import { sourceFiles } from "./source.mjs"
 
 const platforms = {
@@ -21,7 +21,9 @@ export function pack(root, out, libraries) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid plugin version")
   files.set("LICENSE", readFileSync(join(root, "LICENSE")))
   files.set("ThirdParty/plotema.h", readFileSync(join(root, "crates/native/plotema.h")))
-  files.set("Samples/Ferry.plotemastory", readFileSync(join(root, "crates/runtime/examples/ferry.json")))
+  const example = readFileSync(join(root, "crates/runtime/examples/ferry.json"))
+  files.set("Samples/Ferry.plotemastory", example)
+  files.set("Samples/Ferry.plotemaupdate", ferryUpdate(example))
   const targets = []
   for (const path of libraries) {
     if (!lstatSync(path).isFile()) throw Error("Expected a regular library file")

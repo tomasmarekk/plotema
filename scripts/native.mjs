@@ -1,6 +1,30 @@
+import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+
+// A small, independently encoded example lets both engine hosts test
+// interoperability. Compute offsets and digests from the actual shipped bytes
+// because checkouts can differ in line endings.
+export function ferryUpdate(source) {
+  const hash = bytes => createHash("sha256").update(bytes).digest("hex")
+  const parts = []
+  let start = 0
+  for (const [old, insert] of [['"revision": 4', '"revision": 5'], ["Tu vois l’autre rive ?", "Lumière 東京"]]) {
+    const offset = source.indexOf(old, start)
+    if (offset < start) throw Error("Unexpected ferry sample")
+    if (offset > start) parts.push({ copy: [start, offset - start] })
+    parts.push({ insert })
+    start = offset + Buffer.byteLength(old)
+  }
+  if (start < source.length) parts.push({ copy: [start, source.length - start] })
+  const target = Buffer.concat(parts.map(({ copy, insert }) =>
+    copy ? source.subarray(copy[0], copy[0] + copy[1]) : Buffer.from(insert)))
+  return Buffer.from(JSON.stringify({
+    format: "plotema-update-1", projectId: "ferry", fromRevision: 4, toRevision: 5,
+    baseSha256: hash(source), sha256: hash(target), bytes: target.length, parts,
+  }))
+}
 
 // Match the architecture in the binary, including cross-compiled libraries.
 export function architecture(name, data) {

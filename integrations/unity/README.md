@@ -56,3 +56,20 @@ Store the exact original export alongside the bytes from `Save()`. To upgrade a 
 From the repository root, run `node tests/engine/verify.mjs` to build, extract and exercise the package on the current host. Optionally pass a trusted package path to skip the build. Windows requires .NET 10 and downloads the pinned Unity JSON dependency for the C# test. Linux and macOS use a C++17 compiler. These checks run outside the Editor.
 
 Install the Unity Test Framework and include `"testables": ["com.plotema.runtime"]` in the Unity project's `Packages/manifest.json`, preserving other testable packages. Run the `Plotema.Editor.Tests` assembly from the Test Runner's Edit Mode tab. It includes a test that enters Play Mode and reimports a temporary asset. Repeat the sample in each target player build. The package includes the AGPL-3.0-only license in `LICENSE.md`.
+
+## Deliver an update during play
+
+In Plotema choose **Delivery → Build → Game engine → Story update**. Match the selected revision's SHA-256 to the loaded export. Use the files from the same release and a trusted distribution channel. Verify your release manifest separately. A checksum inside the file cannot authenticate its publisher.
+
+Pass the downloaded bytes to `PlotemaPlayer.ApplyUpdateBytes` or `StorySession.ApplyUpdate`. To assign a Unity TextAsset, keep the bytes unchanged, rename the file to end in `.bytes` and call `ApplyStoryUpdate`. The sample includes `FerryUpdate.bytes` for `Ferry.json`. It updates the French greeting at revision 5. Older native binaries reject update commands. Upgrade the managed and native package together.
+
+```cs
+player.ApplyUpdateBytes(update);
+var storyBytes = player.ExportStory();
+var position = player.Save();
+// Persist these together. Restore both after enabling the player.
+player.OpenBytes(storyBytes);
+player.Resume(position);
+```
+
+A successful update clears the original TextAsset reference, preventing automatic reimport or reopening an obsolete asset on enable. Refresh the journal after migration. Handle a rejected update via `StoryException` and retain the previous pair. Keep a backup until you have tested the new pair. The work is synchronous and can require both versions in memory. Schedule larger updates between scenes. Deliver external audio separately.

@@ -1,6 +1,6 @@
 {
   "name": "com.plotema.runtime",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Plotema Runtime",
   "description": "Play exported Plotema stories, exchange game state and reload compatible narrative revisions.",
   "unity": "6000.0",

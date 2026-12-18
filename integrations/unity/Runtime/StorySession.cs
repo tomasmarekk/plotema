@@ -90,6 +90,7 @@ namespace Plotema
             public string Message { get; set; }
             public StoryFrame Frame { get; set; }
             public string Save { get; set; }
+            public string Package { get; set; }
             public JournalEntry[] Entries { get; set; }
         }
 
@@ -130,6 +131,8 @@ namespace Plotema
         public JournalEntry[] Journal(uint after = 0) =>
             Send(7, Utf8.GetBytes(after.ToString(System.Globalization.CultureInfo.InvariantCulture))).Entries;
         public StoryFrame Refresh() => Send(8, Array.Empty<byte>()).Frame;
+        public StoryFrame ApplyUpdate(byte[] update) => Send(9, update).Frame;
+        public byte[] ExportStory() => Utf8.GetBytes(Send(10, Array.Empty<byte>()).Package);
 
         private Reply Send(uint command, byte[] data)
         {

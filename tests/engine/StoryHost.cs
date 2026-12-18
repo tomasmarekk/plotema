@@ -46,6 +46,17 @@ internal static class StoryHost
         var save = a.Save();
         b.Resume(save);
         Check(b.Choose("cross").Lines.Single().Text == "Juste à temps.", "resume");
+        var update = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "update.bytes"));
+        b.Resume(save);
+        var updated = b.ApplyUpdate(update);
+        Check(updated.Revision == 5 && updated.Lines[1].Text == "Lumière 東京", "story update");
+        Check(updated.Variables.Single(v => v.Id == "charge").Value == 4, "retained effects");
+        Reject(() => b.ApplyUpdate(update), "wrongPackage");
+        var expected = Encoding.UTF8.GetString(bytes).Replace("\"revision\": 4", "\"revision\": 5")
+            .Replace("Tu vois l’autre rive ?", "Lumière 東京");
+        Check(b.ExportStory().SequenceEqual(Encoding.UTF8.GetBytes(expected)), "exact export");
+        using var restored = new StorySession(b.ExportStory());
+        Check(restored.Resume(b.Save()).Revision == 5, "restore after patch");
         var story = JObject.Parse(Encoding.UTF8.GetString(bytes));
         story["revision"] = 5;
         story["translations"]["fr"]["greeting"] = "Lumière 🏮 東京";

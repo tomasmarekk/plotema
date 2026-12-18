@@ -45,3 +45,12 @@ A reload uses a complete compatible export. The Rust player checks the revision,
 In the Editor's Automation window run `Plotema.Story.ImportAndPlay`. It creates a temporary story, compiles a Blueprint, executes a choice, checks independent sessions and atomic rollback, reimports an edited translation and restores the migrated checkpoint. A successful process exit alone does not establish a passing automation test. Check the test result and error events.
 
 The plugin and native runtime are distributed under AGPL-3.0-only. See the included LICENSE.
+
+## Deliver an update during play
+
+1. In Plotema open **Delivery → Build → Game engine → Story update**. Choose the earlier revision, then compare its SHA-256 with the running frame's fingerprint. For previous builds made with different export settings, use `plotema-runtime diff` on the two shipped files instead.
+2. Deliver the `.plotemaupdate` as trusted binary data through your game's content system. Verify the intended release using your own trusted manifest. The digests in the file detect mismatches and cannot establish authorship.
+3. Call **Apply Story Update** with the byte array on the game thread. The component validates the exact base and target, migrates the live position and broadcasts the new frame. A successful update detaches the player from the original asset and its automatic reimports. On rejection inspect **Last Error** and keep the previous export and checkpoint.
+4. Refresh the journal. Persist **Export Story** and **Save Position** together. On the next launch call **Open Story Bytes** before **Resume Position**. Keep the previous pair until the new pair has been tested.
+
+The package includes `Samples/Ferry.plotemaupdate` for the matching sample. It changes the French greeting and advances the export from revision 4 to 5. Updates are synchronous, require working memory for both versions and contain story data only. Use a loading boundary for large changes.

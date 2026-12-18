@@ -125,13 +125,14 @@ bool FPlotemaSession::Transition(uint32 Command, const TArray<uint8>& Input, FPl
     return true;
 }
 
-bool FPlotemaSession::Save(TArray<uint8>& Checkpoint)
+bool FPlotemaSession::ReadBytes(uint32 Command, TArray<uint8>& Bytes)
 {
-    auto Reply = Call(PLOTEMA_SAVE, {});
+    auto Reply = Call(Command, {});
     FString Text;
     if (!Reply) return false;
-    if (!Reply->TryGetStringField(TEXT("save"), Text)) return InvalidReply();
-    Checkpoint = Encode(Text);
+    const TCHAR* Field = Command == PLOTEMA_PACKAGE ? TEXT("package") : TEXT("save");
+    if (!Reply->TryGetStringField(Field, Text)) return InvalidReply();
+    Bytes = Encode(Text);
     return true;
 }
 

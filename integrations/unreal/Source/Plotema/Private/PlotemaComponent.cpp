@@ -53,7 +53,8 @@ bool UPlotemaComponent::Transition(uint32 Command, const TArray<uint8>& Payload,
     FPlotemaFrame Frame;
     if (!Next->Transition(Command, Payload, Frame)) return Reject(Next->Error);
     Session = Next;
-    if (Story && Story != ActiveStory) Bind(Story);
+    if (Command == PLOTEMA_OPEN || Command == PLOTEMA_UPDATE || Command == PLOTEMA_REIMPORT)
+        Bind(Story);
     Current = MoveTemp(Frame);
     LastError = {};
     // Listeners may advance or close the component. Keep the broadcast frame stable.
@@ -69,6 +70,24 @@ bool UPlotemaComponent::OpenStory(UPlotemaStory* Story)
 {
     if (!Story) return Reject({ TEXT("missingStory"), TEXT("Choose a story asset.") });
     return Transition(PLOTEMA_OPEN, Story->GetBytes(), Story);
+}
+
+bool UPlotemaComponent::OpenStoryBytes(const TArray<uint8>& Bytes)
+{
+    return Transition(PLOTEMA_OPEN, Bytes);
+}
+
+bool UPlotemaComponent::ApplyStoryUpdate(const TArray<uint8>& Update)
+{
+    return Transition(PLOTEMA_UPDATE, Update);
+}
+
+bool UPlotemaComponent::ExportStory(TArray<uint8>& Bytes)
+{
+    if (!Session) return Reject({ TEXT("closed"), TEXT("Open a story first.") });
+    if (!Session->ReadBytes(PLOTEMA_PACKAGE, Bytes)) return Reject(Session->Error);
+    LastError = {};
+    return true;
 }
 
 bool UPlotemaComponent::ReloadStory(UPlotemaStory* Story)
@@ -106,7 +125,7 @@ bool UPlotemaComponent::RestartStory(const FString& SceneId)
 bool UPlotemaComponent::SavePosition(TArray<uint8>& Checkpoint)
 {
     if (!Session) return Reject({ TEXT("closed"), TEXT("Open a story first.") });
-    if (!Session->Save(Checkpoint)) return Reject(Session->Error);
+    if (!Session->ReadBytes(PLOTEMA_SAVE, Checkpoint)) return Reject(Session->Error);
     LastError = {};
     return true;
 }

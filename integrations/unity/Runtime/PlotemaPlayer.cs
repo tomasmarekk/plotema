@@ -37,8 +37,15 @@ namespace Plotema
         public void Open(TextAsset asset)
         {
             if (asset == null) throw new ArgumentNullException(nameof(asset));
+            OpenBytes(asset.bytes, asset);
+        }
+
+        public void OpenBytes(byte[] bytes) => OpenBytes(bytes, null);
+
+        private void OpenBytes(byte[] bytes, TextAsset asset)
+        {
             if (!isActiveAndEnabled) throw new InvalidOperationException("Enable the player first.");
-            var next = new StorySession(asset.bytes);
+            var next = new StorySession(bytes);
             session?.Dispose();
             session = next;
             story = asset;
@@ -53,6 +60,20 @@ namespace Plotema
             Publish(frame);
         }
 
+        public void ApplyStoryUpdate(TextAsset update)
+        {
+            if (update == null) throw new ArgumentNullException(nameof(update));
+            ApplyUpdateBytes(update.bytes);
+        }
+
+        public void ApplyUpdateBytes(byte[] update)
+        {
+            var frame = Active.ApplyUpdate(update);
+            story = null;
+            Publish(frame);
+        }
+
+        public byte[] ExportStory() => Active.ExportStory();
         public void Apply(StoryTurn turn) => Publish(Active.Apply(turn));
         public void Choose(string id) => Publish(Active.Choose(id));
         public void SetLocale(string locale) => Publish(Active.SetLocale(locale));

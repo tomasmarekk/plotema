@@ -1129,6 +1129,17 @@ Choose **Projects → Import** and select a UTF-8 Fountain or Final Draft XML fi
 
 For FDX, **Outline 1**, **Outline 2** and **Outline 3** open folders. A **Summary** following a folder describes that folder. After a scene heading it adds to the scene synopsis. **Note** and script notes go into scene notes. A note between a folder heading and its first scene travels with that scene. These elements stay out of the spoken text and action. If a draft has only folders, Plotema creates one editable scene in the last folder.
 
+### Reviewing a Final Draft import
+
+Choose **Import** or **Preview file**. If Plotema detects a conversion issue, **Import review** opens before anything is saved. The same check runs when you compare a revised FDX file. You can still import a file directly when the check finds nothing.
+
+1. Choose a category to see examples. **XML** gives the line in the original file. A scene button opens the corresponding scene in **Script**. Switch back to **Import review** to continue.
+2. Check **Text left out** for writing inside unsupported elements. Choose **Add to scene notes** on a complete excerpt to share it with your team. Your selections appear after existing notes in source order. They never become spoken lines. You can remove a selection before importing.
+3. Check for omitted scenes, alternate dialogue, unattached notes, custom elements converted to action, unsupported formatting, revision marks and production data such as page locks or images. Omitted text stays out of the scene. Unattached text is never assigned to a scene automatically.
+4. **Save report** downloads a text copy of the findings. It can contain private excerpts, including text you did not select. **Back** clears your selections. **Import** saves the reviewed project.
+
+Counts include individual XML text runs. Each category shows up to 100 examples with up to 320 characters each. The report covers known conversion patterns. Keep your original FDX for production, including page layout and revision history.
+
 ### Importing a Fountain outline
 
 Open **Projects → Import** and choose a UTF-8 `.fountain` file. Start a section with `#` on a new paragraph. Another hash opens a nested folder. A summary after a section belongs to the folder. A summary after a scene heading belongs to that scene.
@@ -1154,6 +1165,8 @@ Open **Structure** to rename the folders or change their type. In **Script**, se
 ### Sending an editable screenplay
 
 Choose **File → Export** and select **Fountain** or **Final Draft**. Use **Preview file** to read back the generated text before saving it. **Back** keeps your settings. Exporting from the preview saves the file you just inspected. For pagination, use **Page preview** separately.
+
+In FDX, an unnumbered opening with text, no heading and the default title **Scene 1** can begin directly with the writing. Set a heading or change that title to print a heading. Plotema also keeps the heading when the export needs it for numbering, a manual page break, an outline, a synopsis or branch notes.
 
 - **Include outline headings** sends folder titles in script order. Headings return as folders, including empty ones. FDX supports three levels. Use Fountain for deeper outlines.
 - **Include scene synopses** adds descriptions under the scene headings. With outline headings selected, the summaries option also sends any folder summaries.

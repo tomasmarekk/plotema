@@ -15,7 +15,7 @@ import {
   Waypoints,
 } from "lucide-react"
 import { importBundle } from "./media"
-import ScreenplayReview from "./ScreenplayExchange"
+import ScreenplayReview, { inspectFile, type ScreenplayCopy } from "./ScreenplayExchange"
 import { call, desktop, type TeamUser } from "./api"
 import { BackupAccess, BackupButton } from "./BackupAccess"
 import { CopyProject } from "./ScriptFormat"
@@ -319,17 +319,22 @@ export function ImportProject({
   const [paste, setPaste] = useState(false)
   const [twine, openTwine] = useState(false)
   const [review, inspect] = useState(false)
+  const [checked, flag] = useState<ScreenplayCopy>()
   const format = file?.name.split(".").pop()?.toLowerCase()
   const screenplay = format === "fdx" || format === "fountain"
   const title = file?.name.replace(/\.[^.]*$/, "") ?? ""
-  if (review && file && screenplay)
+  if ((review || checked) && file && screenplay)
     return (
       <ScreenplayReview
+        initial={checked}
         read={async () => ({ title, format, text: await readScreenplay(file) })}
         confirm={({ project }) => save(project)}
         button={t(comparing ? "compare" : "import")}
         close={close}
-        back={() => inspect(false)}
+        back={() => {
+          flag(undefined)
+          inspect(false)
+        }}
       />
     )
   const story = !!file && /\.(tw|twee|html|htm)$/i.test(file.name)
@@ -371,6 +376,11 @@ export function ImportProject({
         if (format === "plotema") return save(await importBundle(file, comparing))
         if (!["fountain", "json", "fdx"].includes(format ?? "") || file.size > 8 * 1024 * 1024)
           throw { code: "importError" }
+        if (format === "fdx") {
+          const result = await inspectFile({ text: await readScreenplay(file), format, title })
+          if (result.issues) return flag(result)
+          return save(result.project)
+        }
         await save(
           await call<Project>("import", {
             text: screenplay ? await readScreenplay(file) : await file.text(),

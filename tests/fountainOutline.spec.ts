@@ -331,3 +331,152 @@ test("a fourth outline level is available in Fountain and explained in FDX", asy
   await expect(dialog.locator(".ox-group")).toHaveCount(4)
   await expect(dialog.locator(".ox-group").last()).toHaveText("First act")
 })
+
+const production = `<FinalDraft>
+<Content>
+  <Paragraph Type="Scene Heading" Number="8"><Text>EXT. PIER - NIGHT</Text></Paragraph>
+  <Paragraph Type="Shot"><Text>The gate swings shut.</Text></Paragraph>
+  <Paragraph Type="Scene Heading" Number="14A"><SceneProperties Title="The manifest"/><Text>INT. TICKET OFFICE - NIGHT</Text></Paragraph>
+  <Paragraph Type="Note"><Text>Check the passenger count.</Text></Paragraph>
+  <Paragraph Type="Character"><Text>MIRA</Text></Paragraph>
+  <Paragraph Type="Dialogue">
+    <Text RevisionID="2" Style="Bold+Strikeout">The last boat was empty.</Text>
+    <Other><Paragraph Type="Dialogue"><Text>We never saw him leave the island.</Text></Paragraph></Other>
+  </Paragraph>
+  <Extra><Text>Compare the passenger list with the ledger.</Text></Extra>
+  <Paragraph Type="Scene Heading" Number="15" Omitted="Yes"><Text>EXT. WAREHOUSE</Text></Paragraph>
+  <Paragraph Type="Action"><Text>A door opens.</Text></Paragraph>
+</Content>
+<UnanchoredScriptNotes><ScriptNote><Paragraph><Text>Ask the producer.</Text></Paragraph></ScriptNote></UnanchoredScriptNotes>
+<LockedPages><Page Number="3"/></LockedPages>
+</FinalDraft>`
+
+async function uploadFdx(page: Page, text: string) {
+  await button(page, "Import").click()
+  const dialog = page.getByRole("dialog")
+  await dialog.locator("input[type=file]").setInputFiles({
+    name: "Last ferry.fdx",
+    mimeType: "application/xml",
+    buffer: Buffer.from(text),
+  })
+  return dialog
+}
+
+test("review FDX losses on direct import and keep only chosen text in the corresponding scene notes", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  let parses = 0
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/call") && request.postDataJSON().action === "inspectFdx") parses++
+  })
+  const dialog = await uploadFdx(page, production)
+  await button(dialog, "Import").click()
+  const check = dialog.getByRole("tab", { name: /Import review/ })
+  await expect(check).toHaveAttribute("aria-selected", "true")
+  expect(await read<Summary[]>(page, "list")).toHaveLength(0)
+  const rows = dialog.locator(".fx-entry")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText("XML 10")
+  const keep = dialog.getByRole("checkbox", { name: "Add to scene notes" })
+  await dialog.getByText("Add to scene notes", { exact: true }).nth(1).click()
+  await expect(keep.nth(1)).toBeChecked()
+  await keep.first().press("Space")
+  await expect(keep.first()).toBeChecked()
+  await rows.first().getByRole("button", { name: /14A/ }).click()
+  const article = dialog.getByRole("article")
+  await expect(article).toContainText("The manifest")
+  await expect(article.locator(".ox-notes")).toContainText("We never saw him leave the island.")
+  await expect(article.locator(".ox-body")).not.toContainText("ledger")
+  await check.click()
+  await expect(keep.first()).toBeChecked()
+  await dialog.getByText("Add to scene notes", { exact: true }).first().click()
+  await expect(keep.first()).not.toBeChecked()
+  await dialog.getByRole("button", { name: /Omitted scene text/ }).click()
+  await expect(rows.last()).toContainText("A door opens.")
+  await expect(keep).toHaveCount(0)
+  await dialog.getByRole("button", { name: /Unattached notes/ }).click()
+  await expect(rows.first()).toContainText("Ask the producer.")
+  await expect(keep).toHaveCount(0)
+  const file = page.waitForEvent("download")
+  await button(dialog, "Save report").click()
+  const contents = await readFile(await (await file).path(), "utf8")
+  expect(contents).toContain("XML 10")
+  expect(contents).toContain("Revision marks removed")
+  expect(contents).toContain("14A · The manifest")
+  expect(contents).not.toContain("<FinalDraft>")
+  expect(await read<Summary[]>(page, "list")).toHaveLength(0)
+  await button(dialog, "Import").click()
+  await expect(page.locator(".script-pane .manuscript .slug")).toHaveValue("EXT. PIER - NIGHT")
+  const list = await read<Summary[]>(page, "list")
+  expect(list).toHaveLength(1)
+  const saved = await read<Project>(page, "get", { id: list[0].id })
+  expect(saved.scenes[1].notes).toBe(
+    "Check the passenger count.\nCompare the passenger list with the ledger.",
+  )
+  expect(saved.scenes[1].blocks).toHaveLength(1)
+  expect(saved.scenes[1].blocks[0].text).toBe("The last boat was empty.")
+  expect(saved.scenes[2].omitted).toBe(true)
+  expect(JSON.stringify(saved)).not.toMatch(/We never saw|A door opens|Ask the producer|Strikeout/)
+  expect(parses).toBe(1)
+})
+
+test("the FDX preview can be abandoned and clean files still import directly", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const dialog = await uploadFdx(page, production)
+  await button(dialog, "Preview file").click()
+  await dialog.getByText("Add to scene notes", { exact: true }).first().click()
+  await expect(dialog.getByRole("checkbox").first()).toBeChecked()
+  await button(dialog, "Back").click()
+  await expect(dialog.locator("input[type=file]")).toHaveValue(/Last ferry\.fdx$/)
+  await button(dialog, "Import").click()
+  await expect(dialog.getByRole("checkbox").first()).not.toBeChecked()
+  await button(dialog, "Cancel").click()
+  expect(await read<Summary[]>(page, "list")).toHaveLength(0)
+  await uploadFdx(page, scriptDraft)
+  await button(dialog, "Import").click()
+  await expect(page.locator(".script-pane .manuscript .slug")).toHaveValue("INT. TICKET OFFICE - NIGHT")
+  expect(await read<Summary[]>(page, "list")).toHaveLength(1)
+})
+
+test("large FDX reviews paginate excerpts and cannot attach truncated text", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await page.setViewportSize({ width: 390, height: 740 })
+  const rows = Array.from(
+    { length: 151 },
+    (_, i) => "<Other><Text>" + (i === 0 ? "😀".repeat(360) : "Brief " + i) + "</Text></Other>",
+  ).join("\n")
+  const dialog = await uploadFdx(page, production.replace(/<Extra>.*<\/Extra>/, rows))
+  await button(dialog, "Import").click()
+  const categories = dialog.locator(".fx-picker")
+  await expect(categories).toBeVisible()
+  await expect(categories).toContainText("152")
+  await categories.getByRole("button").click()
+  await page.getByRole("option", { name: /Converted to action/ }).click()
+  await expect(dialog.locator(".fx-entry")).toContainText("The gate swings shut.")
+  await categories.getByRole("button").click()
+  await page.getByRole("option", { name: /Text left out/ }).click()
+  await expect(dialog.locator(".fx-entry")).toHaveCount(12)
+  await expect(dialog.locator(".fx-entry").nth(1).getByRole("checkbox")).toHaveCount(0)
+  await expect(dialog.locator(".fx-body section")).toContainText("100 examples")
+  await dialog.getByRole("button", { name: /Text left out · 13/ }).click()
+  await expect(dialog.locator(".fx-entry").first()).toContainText("Brief 11")
+  await dialog.getByText("Add to scene notes", { exact: true }).first().click()
+  await expect(dialog.getByRole("checkbox").first()).toBeChecked()
+  await dialog.getByRole("tab", { name: "Script", exact: true }).click()
+  await dialog.getByRole("tab", { name: /Import review/ }).click()
+  await expect(dialog.getByRole("checkbox").first()).toBeChecked()
+  for (const width of [390, 320, 768, 1366]) {
+    await page.setViewportSize({ width, height: 740 })
+    await expect
+      .poll(() =>
+        dialog
+          .locator(".fx-review, .fx-body, .fx-body section, .fx-body > nav, .fx-switch, .fx-picker")
+          .evaluateAll((els) => Math.max(...els.map((el) => el.scrollWidth - el.clientWidth))),
+      )
+      .toBeLessThanOrEqual(1)
+  }
+  await button(dialog, "Cancel").click()
+  expect(await read<Summary[]>(page, "list")).toHaveLength(0)
+})

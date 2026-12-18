@@ -3,6 +3,7 @@ import { Button, Spinner } from "@heroui/react"
 import { ArrowLeft, FileText, Folder, MessageSquareText } from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key } from "./i18n"
+import { FdxReview, withNotes, type Example, type Issues } from "./FdxReview"
 import { Emphasized } from "./Emphasized"
 import type { Project, Scene, OutlineItem } from "./model"
 import { outlineTree } from "./outline"
@@ -97,36 +98,53 @@ export function useDraftOptions(project: Project, format: string) {
 }
 
 type DraftFile = { format: Format; text: string; title: string }
-type Copy = { text: string; project: Project }
+export type ScreenplayCopy = { text: string; project: Project; issues?: Issues }
+
+export async function inspectFile(file: DraftFile): Promise<ScreenplayCopy> {
+  if (new TextEncoder().encode(file.text).length > 8 * 1024 * 1024) throw { code: "oxSize" }
+  if (file.format === "fdx") {
+    const { project, issues } = await call<{ project: Project; issues: Issues }>("inspectFdx", file)
+    return { project, text: file.text, issues: Object.keys(issues).length ? issues : undefined }
+  }
+  return { project: await call<Project>("import", file), text: file.text }
+}
 
 export default function ScreenplayReview({
   read,
+  initial,
   confirm,
   back,
   close,
   button,
 }: {
   read: () => Promise<DraftFile>
-  confirm: (copy: Copy) => Promise<void>
+  initial?: ScreenplayCopy
+  confirm: (copy: ScreenplayCopy) => Promise<void>
   back: () => void
   close: () => void
   button: string
 }) {
   const t = useT()
-  const [copy, show] = useState<Copy>()
+  const [copy, show] = useState(initial)
+  const [picks, choose] = useState(() => new Set<Example>())
+  const [scene, focus] = useState<number | "preview">()
+  const current = useMemo(
+    () => (copy?.issues ? { ...copy, project: withNotes(copy.project, picks, copy.issues) } : copy),
+    [copy, picks],
+  )
   const [saving, save] = useState(false)
   const [error, fail] = useState<unknown>()
   // Capture a single draft on entry. Download the exact text we parsed,
   // or import the parsed project with the same scene and character IDs.
   const [load] = useState(() => read)
   useEffect(() => {
+    if (initial) return
     let active = true
     void load()
       .then(async (file) => {
         if (!active) return
-        if (new TextEncoder().encode(file.text).length > 8 * 1024 * 1024) throw { code: "oxSize" }
-        const project = await call<Project>("import", file)
-        if (active) show({ project, text: file.text })
+        const preview = await inspectFile(file)
+        if (active) show(preview)
       })
       .catch((err) => {
         if (active) fail(err)
@@ -134,14 +152,14 @@ export default function ScreenplayReview({
     return () => {
       active = false
     }
-  }, [load])
+  }, [load, initial])
   return (
     <Popup
       wide
       title={copy ? t("oxReview") + " · " + copy.project.title : t("oxReview")}
       close={close}
       button={button}
-      disabled={!copy}
+      disabled={!current}
       leading={
         <Button type="button" variant="secondary" onPress={back} isDisabled={saving}>
           <ArrowLeft />
@@ -149,17 +167,35 @@ export default function ScreenplayReview({
         </Button>
       }
       submit={async () => {
-        if (!copy) return
+        if (!current) return
         save(true)
         try {
-          await confirm(copy)
+          await confirm(current)
         } finally {
           save(false)
         }
       }}
     >
-      {copy ? (
-        <Reader project={copy.project} />
+      {current ? (
+        <>
+          {current.issues && (
+            <FdxReview
+              project={current.project}
+              issues={current.issues}
+              picks={picks}
+              choose={choose}
+              script={scene !== undefined}
+              showScript={focus}
+              busy={saving}
+            />
+          )}
+          {(!current.issues || scene !== undefined) && (
+            <Reader
+              project={current.project}
+              initial={typeof scene === "number" ? current.project.scenes[scene].id : undefined}
+            />
+          )}
+        </>
       ) : error ? (
         <p role="alert">{failure(t, error)}</p>
       ) : (
@@ -226,11 +262,11 @@ function indexDraft(project: Project) {
   return { cast, rows, dialogue, groups }
 }
 
-function Reader({ project }: { project: Project }) {
+function Reader({ project, initial }: { project: Project; initial?: string }) {
   const t = useT()
   const { cast, rows, dialogue, groups } = useMemo(() => indexDraft(project), [project])
   const [query, search] = useState("")
-  const [choice, select] = useState("")
+  const [choice, select] = useState(initial ? "scene/" + initial : "")
   const term = query.trim().toLowerCase()
   const results = useMemo(() => {
     if (!term) return rows

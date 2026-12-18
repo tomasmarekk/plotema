@@ -655,6 +655,7 @@
 !src/SceneTable.tsx
 !src/SceneTablePaste.tsx
 !src/SceneTiming.tsx
+!src/FdxReview.tsx
 !src/ScreenplayExchange.tsx
 !src/ScreenplaySetup.tsx
 !src/Script.tsx

@@ -10,11 +10,11 @@
 .ox-controls [data-slot="label"] {
   white-space: normal;
 }
-.modal__dialog:has(.ox-reader) {
+.modal__dialog:has(.ox-reader, .fx-review) {
   width: min(960px, 94vw);
   max-width: 94vw;
 }
-.modal__dialog:has(.ox-reader) .modal__heading {
+.modal__dialog:has(.ox-reader, .fx-review) .modal__heading {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -199,5 +199,184 @@
   }
   .ox-body {
     font-size: 14px;
+  }
+}
+
+/* Source positions and scene numbers stay visible beside the sample. */
+.fx-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  min-width: 0;
+  color: var(--foreground);
+  font-size: 13px;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fx-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.fx-switch > :last-child {
+  margin-inline-start: auto;
+}
+.fx-switch > :first-child {
+  min-width: 0;
+  max-width: 100%;
+}
+.fx-switch .tabs__tab {
+  width: auto;
+  height: auto;
+  min-height: 32px;
+  padding: 5px 14px;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.fx-switch svg {
+  flex: none;
+}
+.fx-review p,
+.fx-review small {
+  color: var(--secondary-text);
+  line-height: 1.5;
+}
+.fx-body {
+  display: grid;
+  grid-template-columns: minmax(240px, 30%) minmax(0, 1fr);
+  background: var(--paper);
+  border: var(--edge);
+  border-radius: 10px;
+  height: clamp(320px, 49vh, 580px);
+  overflow: hidden;
+}
+.fx-picker {
+  display: none;
+}
+.fx-body > nav,
+.fx-body section {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fx-body > nav {
+  background: var(--panel);
+  border-inline-end: var(--edge);
+  padding: 8px;
+}
+.fx-filter.button {
+  width: 100%;
+  height: auto;
+  min-height: 37px;
+  justify-content: space-between;
+  border-radius: 6px;
+  text-align: start;
+  white-space: normal;
+  margin-bottom: 2px;
+  color: var(--secondary-text);
+}
+.fx-filter.button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 2px 0 var(--accent);
+}
+.fx-filter b {
+  font-weight: 550;
+  font-size: 12px;
+}
+.fx-body section {
+  padding: 18px 22px 0;
+}
+.fx-body h3 {
+  font-weight: 620;
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+.fx-body section p {
+  margin-bottom: 14px;
+}
+.fx-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-top: var(--edge);
+  padding-block: 13px 17px;
+}
+.fx-entry > small {
+  margin-inline-end: auto;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.fx-entry .button {
+  max-width: 100%;
+  font-weight: 520;
+  font-size: 12px;
+  height: 26px;
+}
+.fx-entry .button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fx-entry blockquote {
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font: 15px/1.5 var(--script);
+}
+.fx-entry [data-slot="label"] {
+  font-size: 12px;
+  white-space: normal;
+}
+@media (max-width: 720px) {
+  .fx-switch :is(.tabs, .tabs__list-container, .tabs__list) {
+    width: 100%;
+    min-width: 0;
+  }
+  .fx-switch .tabs__tab {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    padding-inline: 7px;
+  }
+  .fx-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) minmax(0, 1fr);
+    height: clamp(245px, 100dvh - 418px, 520px);
+  }
+  .fx-body > nav,
+  .fx-body h3 {
+    display: none;
+  }
+  .fx-picker {
+    display: block;
+    padding: 8px;
+    border-bottom: var(--edge);
+    background: var(--panel);
+  }
+  .fx-picker [data-slot="label"] {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .fx-picker :is(.select, .select__trigger, .select__value) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .fx-picker .select__value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fx-body section {
+    padding: 12px 14px 0;
   }
 }

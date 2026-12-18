@@ -237,6 +237,16 @@ function Audition({
     e.preventDefault()
   }
   const progress = (100 * position) / duration
+  const failure = (a.failed || b.failed) && (
+    <div className="wp-error" role="alert">
+      <span>
+        {t("waPlayError")} <bdi>{a.failed ? label : compareLabel}</bdi>
+      </span>
+      <Button size="sm" variant="tertiary" onPress={retry}>
+        {t("retry")}
+      </Button>
+    </div>
+  )
   const bars = Math.min(512, active.peaks?.length || 1)
   return (
     <div className="wp-player" role="group" aria-label={t("playback")}>
@@ -272,45 +282,40 @@ function Audition({
           {label}
         </strong>
       )}
-      {(a.failed || b.failed) && (
-        <div className="wp-error" role="alert">
-          <span>
-            {t("waPlayError")} <bdi>{a.failed ? label : compareLabel}</bdi>
+      {!active.failed && failure}
+      {active.failed ? (
+        <div className="wp-wave">{failure}</div>
+      ) : (
+        <div className="wp-wave" onKeyDownCapture={keys} title={t("waPlayHint")}>
+          <span id={hint} hidden>
+            {t("waPlayHint")}
           </span>
-          <Button size="sm" variant="tertiary" onPress={retry}>
-            {t("retry")}
-          </Button>
+          <Slider
+            aria-label={t("waPlayPosition")}
+            aria-describedby={hint}
+            minValue={0}
+            maxValue={duration}
+            value={position}
+            isDisabled={!active.ready}
+            step={1}
+            onChange={(v) => seek(Number(v))}
+          >
+            <Slider.Track>
+              <svg viewBox={"0 0 " + bars + " 510"} preserveAspectRatio="none" aria-hidden>
+                <path className="wp-mid" d={"M0 255h" + bars} />
+                <path d={active.path} />
+                <path
+                  className="wp-played"
+                  d={active.path}
+                  style={{ clipPath: "inset(0 " + (100 - progress) + "% 0 0)" }}
+                />
+              </svg>
+              <Slider.Thumb aria-valuetext={formatClock(position)} />
+            </Slider.Track>
+          </Slider>
+          {!active.ready && <Spinner size="sm" aria-label={t("loading")} />}
         </div>
       )}
-      <div className="wp-wave" onKeyDownCapture={keys} title={t("waPlayHint")}>
-        <span id={hint} hidden>
-          {t("waPlayHint")}
-        </span>
-        <Slider
-          aria-label={t("waPlayPosition")}
-          aria-describedby={hint}
-          minValue={0}
-          maxValue={duration}
-          value={position}
-          isDisabled={!active.ready}
-          step={1}
-          onChange={(v) => seek(Number(v))}
-        >
-          <Slider.Track>
-            <svg viewBox={"0 0 " + bars + " 510"} preserveAspectRatio="none" aria-hidden>
-              <path className="wp-mid" d={"M0 255h" + bars} />
-              <path d={active.path} />
-              <path
-                className="wp-played"
-                d={active.path}
-                style={{ clipPath: "inset(0 " + (100 - progress) + "% 0 0)" }}
-              />
-            </svg>
-            <Slider.Thumb aria-valuetext={formatClock(position)} />
-          </Slider.Track>
-        </Slider>
-        {!active.ready && !active.failed && <Spinner size="sm" aria-label={t("loading")} />}
-      </div>
       <div className="wp-transport">
         <Button
           size="sm"

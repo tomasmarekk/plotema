@@ -184,6 +184,7 @@ export function ReadAudio({ id, session, row, log, initial, select, attach, upda
                     </Button>
                     <Menu
                       style="wa-more"
+                      placement="top end"
                       label={t("more") + " · " + label}
                       select={(k) => ask({ take, version, op: k as "clean" | "original" | "remove" })}
                       items={[

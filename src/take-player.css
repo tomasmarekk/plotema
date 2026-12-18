@@ -78,6 +78,11 @@
   width: 100%;
   min-width: 0;
 }
+/* Keep the take list in place when playback fails after a menu opens. */
+.wp-player .wp-wave .wp-error {
+  min-height: clamp(56px, 16cqi, 94px);
+  padding: 0 6px;
+}
 .wp-player .wp-wave .slider__track {
   position: relative;
   width: 100%;

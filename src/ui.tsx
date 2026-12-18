@@ -91,19 +91,21 @@ export function Menu({
   label,
   select,
   style = "",
+  placement,
 }: {
   items: Item[]
   children: ReactNode
   label: string
   select: (id: string) => void
   style?: string
+  placement?: ComponentProps<typeof Dropdown.Popover>["placement"]
 }) {
   return (
     <Dropdown>
       <Button aria-label={label} size="sm" variant="ghost" className={style}>
         {children}
       </Button>
-      <Dropdown.Popover>
+      <Dropdown.Popover placement={placement}>
         <Dropdown.Menu aria-label={label} onAction={(id) => select(String(id))}>
           {items.map((o) => (
             <Dropdown.Item

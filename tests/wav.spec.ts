@@ -176,6 +176,40 @@ test("assign exceptions, skip duplicates and invalid WAVs, attach and remove whi
   expect(result.takes[0].note).toBe("First pass")
 })
 
+test("a failed preview keeps the take menu open and the clip in place", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { desk, modal, one, receive, get } = await prepare(page)
+  const preview = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "recordingAudioGet" || payload.format !== "preview") return route.continue()
+    preview.resolve()
+    await release.promise
+    await route.abort()
+  })
+  const more = desk.locator(".wa-more")
+  const remove = page.getByRole("menuitem", { name: "Remove recording" })
+  let before: number
+  try {
+    await receive([wav(one.filename)])
+    await button(modal, "Import takes · 1").click()
+    await preview.promise
+    await more.click()
+    await expect(remove).toBeVisible()
+    before = await more.evaluate((el) => el.getBoundingClientRect().top)
+  } finally {
+    release.resolve()
+  }
+  await expect(desk.locator(".wp-error")).toContainText("Could not load this take")
+  const after = await more.evaluate((el) => el.getBoundingClientRect().top)
+  expect(Math.abs(after - before)).toBeLessThan(1)
+  await remove.click()
+  await expect(button(modal, "Remove recording")).toBeVisible()
+  await page.keyboard.press("Escape")
+  expect((await get()).logs[one.readId].takes[0].audio).toBeDefined()
+})
+
 test("reconcile a lost acknowledgement before continuing the next read", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const { desk, modal, one, two, receive, get } = await prepare(page)

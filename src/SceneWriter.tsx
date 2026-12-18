@@ -1157,9 +1157,13 @@ function SceneEditor({
                     {alongside && otherEdited ? (
                       <div className="row sw-pair">
                         <Button size="sm" variant="ghost" onPress={showOther}
-                          aria-label={t("refPane") + " · " + alongside.title}>
+                          aria-label={t("refPane") + " · " + alongside.title}
+                          aria-description={t("unsaved")}>
                           <Columns2 size={14} />
-                          <span className="ellipsis">{t("unsaved")} · {alongside.title}</span>
+                          <span className="ellipsis" title={t("unsaved") + " · " + alongside.title}>
+                            <span className="sw-pair-status">{t("unsaved")}</span>
+                            {alongside.title}
+                          </span>
                         </Button>
                       </div>
                     ) : (

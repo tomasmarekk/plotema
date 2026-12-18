@@ -502,6 +502,23 @@ test("translated scene actions fit beside a reference and after stacking", async
       )
       .toBeLessThanOrEqual(1)
   }
+  await page.setViewportSize({ width: 390, height: 820 })
+  await button(writer, labels.refChoose.de).click()
+  await dialog.getByRole("tab", { name: labels.scenes.de, exact: true }).click()
+  await search.fill("The Reef")
+  await dialog.locator(".sw-ref-results button").filter({ hasText: "The Reef" }).first().click()
+  const draft = writer.locator(".rsheet-line textarea").first()
+  const footer = writer.locator(".sw-foot")
+  const height = await footer.evaluate((node) => node.clientHeight)
+  await draft.fill("The light is gone.")
+  const pending = button(footer, labels.refPane.de + " · The Reef")
+  await expect(pending).toBeVisible()
+  await expect.poll(() => footer.evaluate((node) => node.clientHeight)).toBe(height)
+  await expect.poll(() => pending.locator(".ellipsis").evaluate((node) => node.scrollWidth - node.clientWidth))
+    .toBeLessThanOrEqual(1)
+  await draft.press("Control+Backslash")
+  await pending.press("Enter")
+  await expect(draft).toHaveValue("The light is gone.")
 })
 
 async function paired(page: Page) {

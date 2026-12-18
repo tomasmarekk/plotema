@@ -314,3 +314,9 @@
 .rsheet-kind:is(:hover, :focus-visible, [aria-expanded="true"]) svg {
   visibility: visible;
 }
+
+/* Keep the localized actions at a stable width while the overlay chooses
+   a side. Intrinsic sizing can change its own placement in narrow WebKit. */
+.dropdown__popover.rsheet-actions {
+  width: min(17rem, calc(100vw - 32px));
+}

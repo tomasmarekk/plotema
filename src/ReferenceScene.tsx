@@ -83,6 +83,7 @@ function LineTools({
       <Menu
         label={t("refLineTools") + " · " + label}
         style="tool rsheet-tools"
+        popoverClassName="rsheet-actions"
         items={[
           ...(jump ? [{ id: "jump", label: t("open"), icon: <ArrowUpRight /> }] : []),
           { id: "copy", label: t("refCopyText"), icon: <Copy />, disabled: !text },

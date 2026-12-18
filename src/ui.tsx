@@ -92,6 +92,7 @@ export function Menu({
   select,
   style = "",
   placement,
+  popoverClassName,
 }: {
   items: Item[]
   children: ReactNode
@@ -99,6 +100,7 @@ export function Menu({
   select: (id: string) => void
   style?: string
   placement?: ComponentProps<typeof Dropdown.Popover>["placement"]
+  popoverClassName?: string
 }) {
   const [expanded, show] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
@@ -121,7 +123,7 @@ export function Menu({
       <Button aria-label={label} size="sm" variant="ghost" className={style}>
         {children}
       </Button>
-      <Dropdown.Popover placement={placement}>
+      <Dropdown.Popover placement={placement} className={popoverClassName}>
         <Dropdown.Menu
           aria-label={label}
           onAction={(id) => select(String(id))}

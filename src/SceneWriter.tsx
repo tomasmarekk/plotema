@@ -56,6 +56,7 @@ import {
 import { keys } from "./shortcuts"
 import { Field, Icon, Menu, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
+import { ScenePeers } from "./SceneActivity"
 import { SceneBrief } from "./SceneBrief"
 import "./scene-writer.css"
 
@@ -689,6 +690,7 @@ export default function SceneWriter({
                       <Download />
                     </Icon>
                   </div>
+                  {account && !scene.omitted && <ScenePeers key={"peers-" + scene.id} id={id} sceneId={scene.id} />}
                   {!scene.omitted && (
                     <SceneBrief
                       reservationOpen={reservationOpen}

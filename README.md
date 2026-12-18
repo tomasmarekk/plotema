@@ -1787,6 +1787,8 @@ A new passage retains its paragraph types, emphasis, page breaks and line IDs. N
 
 ## Checking project activity
 
+In the paged scene editor, expand **In your scene** under **Scene details** to see other editors who chose to share that scene. Select **Share my current scene** to appear in their list. Sharing is off when you enter the editor. Closing the inspector or leaving the editor stops sharing. Collapsing the list keeps the sharing indicator visible. Sharing does not reserve a scene or publish draft text.
+
 Open **Project activity** next to the project name in a browser workspace with named editors. The people icon counts other writers sharing a scene. Amber indicates another editor in the scene you have selected. A merge icon counts scenes updated during your saves. A newer revision number takes priority when a save is waiting for review.
 
 1. Turn on **Share my current scene** to let other project editors see your name and selected scene. Sharing starts off for each open project. It follows the scene selection, including when you switch views. It never sends keystrokes or the contents of your draft.

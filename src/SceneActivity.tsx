@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
-import { Button, Tooltip } from "@heroui/react"
+import { Avatar, Button, Checkbox, Disclosure, Label, Tooltip } from "@heroui/react"
 import { GitMerge, GitPullRequestArrow, Users, WifiOff } from "lucide-react"
 import { call } from "./api"
 import { useT } from "./i18n"
@@ -31,7 +31,17 @@ const nobody: Person[] = []
 
 // Read without publishing unless this editor has opted in for this project.
 // A visit is private to this tab and never stored in project or browser data.
-function useSceneActivity({ project: { id }, sceneId, named, visible }: ActivityProps) {
+function useSceneActivity({
+  project: { id },
+  sceneId,
+  named,
+  visible,
+}: {
+  project: Pick<Project, "id">
+  sceneId: string
+  named: boolean
+  visible: boolean
+}) {
   const [tab] = useState(uid)
   const sequence = useRef(0)
   const [sharing, share] = useState(false)
@@ -115,6 +125,75 @@ function useSceneActivity({ project: { id }, sceneId, named, visible }: Activity
 }
 
 export type SceneActivityState = ReturnType<typeof useSceneActivity>
+
+export function ShareScene({ session, updating }: { session: SceneActivityState; updating: boolean }) {
+  const t = useT()
+  const { sharing, share } = session
+  return (
+    <>
+      <Checkbox slot={null} isSelected={sharing} onChange={share} isDisabled={updating}>
+        <Checkbox.Content>
+          <Checkbox.Control>
+            <Checkbox.Indicator />
+          </Checkbox.Control>
+          <Label>{t("saShare")}</Label>
+        </Checkbox.Content>
+      </Checkbox>
+      <p>{t("saPrivacy")}</p>
+    </>
+  )
+}
+
+// A paged editor owns just the open scene. Closing its inspector ends this
+// opt-in session, even if the editor keeps an unsaved draft on screen.
+export function ScenePeers({ id, sceneId }: { id: string; sceneId: string }) {
+  const t = useT()
+  const [expanded, expand] = useState(false)
+  const session = useSceneActivity({ project: { id }, sceneId, named: true, visible: expanded })
+  const nearby = session.people.filter((p) => p.sceneId === sceneId)
+  return (
+    <Disclosure className="sa-nearby" isExpanded={expanded} onExpandedChange={expand}>
+      <Disclosure.Heading>
+        <Disclosure.Trigger aria-label={t("saHere")}>
+          {session.offline ? <WifiOff size={14} /> : <Users size={14} />}
+          <span className="ellipsis">
+            {t("saHere")}
+            {session.ready && !session.offline && " · " + nearby.length}
+          </span>
+          {session.sharing && <small>{t(session.offline ? "saLost" : "saSharing")}</small>}
+          <Disclosure.Indicator />
+        </Disclosure.Trigger>
+      </Disclosure.Heading>
+      <Disclosure.Content>
+        <Disclosure.Body className="sa-people">
+          <ShareScene session={session} updating={false} />
+          <p>{t("saInspector")}</p>
+          {session.offline ? (
+            <div role="status">{t("saLost")}</div>
+          ) : !session.ready ? (
+            <div role="status">{t("loading")}</div>
+          ) : !nearby.length ? (
+            <div role="status">{t("saNobodyHere")}</div>
+          ) : (
+            <ul aria-label={t("saPeople")}>
+              {nearby.map((peer) => (
+                <li key={peer.username}>
+                  <Avatar size="sm" aria-hidden>
+                    <Avatar.Fallback>{Array.from(peer.displayName.trim())[0]}</Avatar.Fallback>
+                  </Avatar>
+                  <span>
+                    <bdi>{peer.displayName}</bdi>
+                    <small dir="ltr">@{peer.username}</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Disclosure.Body>
+      </Disclosure.Content>
+    </Disclosure>
+  )
+}
 
 export function SceneActivity(props: ActivityProps) {
   const t = useT()

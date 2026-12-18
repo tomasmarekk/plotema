@@ -2343,6 +2343,39 @@
       "ja": "現在のシーンを共有",
       "ko": "현재 장면 공유"
     },
+    "saSharing": {
+      "en": "Sharing",
+      "cs": "Sdílíte",
+      "de": "Aktiv",
+      "es": "Compartiendo",
+      "fr": "Partage actif",
+      "pt-BR": "Compartilhando",
+      "zh-CN": "正在共享",
+      "ja": "共有中",
+      "ko": "공유 중"
+    },
+    "saInspector": {
+      "en": "Closing Scene details stops sharing.",
+      "cs": "Zavřením detailů scény sdílení ukončíte.",
+      "de": "Schließen der Szenendetails beendet die Freigabe.",
+      "es": "Al cerrar los detalles de la escena se deja de compartir.",
+      "fr": "Fermer les détails de la scène arrête le partage.",
+      "pt-BR": "Fechar os detalhes da cena encerra o compartilhamento.",
+      "zh-CN": "关闭场景详情将停止共享。",
+      "ja": "シーンの詳細を閉じると共有が停止します。",
+      "ko": "장면 세부 정보를 닫으면 공유가 중지됩니다."
+    },
+    "saNobodyHere": {
+      "en": "No other editors are sharing this scene.",
+      "cs": "Tuto scénu žádný další editor nesdílí.",
+      "de": "Niemand sonst teilt diese Szene.",
+      "es": "Ningún otro editor comparte esta escena.",
+      "fr": "Aucun autre éditeur ne partage cette scène.",
+      "pt-BR": "Nenhum outro editor está compartilhando esta cena.",
+      "zh-CN": "没有其他编辑者在共享此场景。",
+      "ja": "他にこのシーンを共有している編集者はいません。",
+      "ko": "이 장면을 공유 중인 다른 편집자가 없습니다."
+    },
     "saPrivacy": {
       "en": "Other editors can see your name and selected scene while this project is visible. This does not lock the scene or share unsaved text.",
       "cs": "Ostatní editoři vidí tvé jméno a vybranou scénu, když máš projekt na obrazovce. Scéna se nezamkne a neuložený text zůstane u tebe.",

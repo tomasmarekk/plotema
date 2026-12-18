@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react"
-import { Avatar, Button, Checkbox, Label, Modal, Spinner } from "@heroui/react"
+import { Avatar, Button, Modal, Spinner } from "@heroui/react"
 import { ArrowUpRight, Check, Download, GitCompare, GitMerge, RefreshCw, Users } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Project } from "./model"
-import type { ActivityProps, SceneActivityState } from "./SceneActivity"
+import { ShareScene, type ActivityProps, type SceneActivityState } from "./SceneActivity"
 import { type Revision, fullName, operations } from "./historyModel"
 import { useDates } from "./RevisionParts"
 import { RevisionImpact } from "./RevisionImpact"
@@ -121,7 +121,7 @@ function Integrated({ received, markSeen, project, go, updating }: Props & { upd
 
 function People({ session, sceneId, project, go, updating }: Props & { updating: boolean }) {
   const t = useT()
-  const { people, offline, ready, sharing, share } = session
+  const { people, offline, ready } = session
   const titles = useMemo(
     () => new Map(project.scenes.map((s, i) => [s.id, sceneLabel(s, i) + " · " + s.title])),
     [project.scenes],
@@ -132,15 +132,7 @@ function People({ session, sceneId, project, go, updating }: Props & { updating:
   )
   return (
     <section className="sa-people" aria-label={t("saPeople")}>
-      <Checkbox slot={null} isSelected={sharing} onChange={share} isDisabled={updating}>
-        <Checkbox.Content>
-          <Checkbox.Control>
-            <Checkbox.Indicator />
-          </Checkbox.Control>
-          <Label>{t("saShare")}</Label>
-        </Checkbox.Content>
-      </Checkbox>
-      <p>{t("saPrivacy")}</p>
+      <ShareScene session={session} updating={updating} />
       <div className="sa-now">
         <small>{t("saScene")}</small>
         <bdi>{titles.get(sceneId)}</bdi>

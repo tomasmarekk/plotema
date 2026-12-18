@@ -3812,3 +3812,55 @@ test("scene reservations protect an unsaved paged edit until a confirmed release
     await peer.close()
   }
 })
+
+test("paged presence is opt-in, publishes no draft and leaves with the inspector", async ({
+  page, signIn, browser,
+}) => {
+  await signIn(page, "admin")
+  await grant(page, "editor")
+  await open(page)
+  const peer = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+  const updates: object[] = []
+  peer.on("request", (request) => {
+    if (!request.url().endsWith("/api/call") || request.method() !== "POST") return
+    const { action, payload } = request.postDataJSON()
+    if (action === "sceneActivity" && payload.update) updates.push(payload.update)
+  })
+  try {
+    await signIn(peer, "editor")
+    await open(peer)
+    const view = writer(page)
+    const editor = writer(peer)
+    const share = editor.getByRole("checkbox", { name: "Share my current scene" })
+    await button(view, "In your scene").click()
+    await button(editor, "In your scene").click()
+    await expect(share).not.toBeChecked()
+    const draft = "Do not publish these notes."
+    const line = editor.getByLabel("Action 1", { exact: true })
+    await line.fill(draft)
+    await expect(editor.locator(".sa-nearby")).toContainText("No other editors")
+    await expect(view.locator(".sa-nearby")).toContainText("No other editors")
+    expect(updates).toEqual([])
+    await editor.getByText("Share my current scene", { exact: true }).click()
+    await expect(share).toBeChecked()
+    await expect(view.locator(".sa-nearby li")).toContainText("Alex Martin")
+    await expect(view.locator(".sa-nearby li")).toContainText("@alex")
+    expect(updates.length).toBeGreaterThan(0)
+    for (const update of updates) {
+      expect(update).toEqual({ tab: expect.any(String), sequence: expect.any(Number), scene: "quay" })
+    }
+    const status = await api(page, "sceneReservation", { id: "salt", sceneId: "quay" })
+    expect(status.current).toBeNull()
+    await button(editor, "Scene details").click()
+    await expect(view.locator(".sa-nearby")).toContainText("No other editors")
+    expect(updates.at(-1)).toMatchObject({ scene: null })
+    await button(editor, "Scene details").click()
+    await button(editor, "In your scene").click()
+    await expect(share).not.toBeChecked()
+    await expect(line).toHaveValue(draft)
+    const { scene } = await read(page, 1)
+    expect(scene.blocks[0].text).not.toBe(draft)
+  } finally {
+    await peer.close()
+  }
+})

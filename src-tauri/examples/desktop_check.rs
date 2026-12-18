@@ -461,6 +461,22 @@ fn assign_while_writing(window: &WebviewWindow) {
 
 fn write_scene(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
+    click(window, ".script-browser .pg-recording");
+    wait(
+        window,
+        "document.querySelector('.pg-rec-lines')?.textContent.includes('Pilot 0') && document.querySelectorAll('.pg-rec-line:not(.pg-rec-head)').length === 1",
+    );
+    click(window, ".pg-rec-summary > button");
+    wait(
+        window,
+        "document.querySelectorAll('.rec-order .rec-read').length === 1",
+    );
+    window.close().unwrap();
+    click(
+        window,
+        "[role='dialog'] .modal__footer button[type='submit']",
+    );
+    wait(window, "!document.querySelector('.pg-studio')");
     click(window, ".script-browser button[aria-label='Edit scene']");
     const LINE: &str = "document.querySelector('.scene-writer .paragraph textarea')";
     wait(window, &format!("Boolean({LINE}?.value)"));

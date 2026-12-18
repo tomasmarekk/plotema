@@ -10,6 +10,7 @@ mod library;
 mod media;
 mod metadata;
 mod paragraph;
+pub(in crate::storage) mod paragraph_links;
 mod playback;
 mod reading;
 pub(crate) mod receipts;

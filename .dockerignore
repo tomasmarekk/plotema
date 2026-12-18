@@ -227,6 +227,7 @@
 !crates/core/src/storage/scenes/directory/media/links.rs
 !crates/core/src/storage/scenes/directory/metadata.rs
 !crates/core/src/storage/scenes/directory/paragraph.rs
+!crates/core/src/storage/scenes/directory/paragraph_links.rs
 !crates/core/src/storage/scenes/directory/playback.rs
 !crates/core/src/storage/scenes/directory/reading.rs
 !crates/core/src/storage/scenes/directory/receipts.rs
@@ -602,6 +603,7 @@
 !src/PagePreview.tsx
 !src/PagedLinks.tsx
 !src/Panels.tsx
+!src/ParagraphRemoval.tsx
 !src/Paper.tsx
 !src/PassLines.tsx
 !src/PassReview.tsx
@@ -963,6 +965,7 @@
 !src/passageModel.ts
 !src/paste.css
 !src/pasteModel.ts
+!src/paragraph-removal.css
 !src/patchScene.ts
 !src/path-planner.css
 !src/pathChoices.css

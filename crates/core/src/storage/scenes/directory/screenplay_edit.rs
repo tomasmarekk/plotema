@@ -1,6 +1,9 @@
 //! Edit an ordered sequence of script paragraphs without accepting any
 //! client-supplied production data. A missing row is never an implicit delete.
-use super::{Manifest, SceneRequest, SceneSave, paged, receipts::Attempt, result};
+use super::{
+    Manifest, SceneRequest, SceneSave, paged, paragraph_links::Links, reading::decode_header,
+    receipts::Attempt, result,
+};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid},
@@ -29,6 +32,8 @@ struct Edit {
     notes: String,
     blocks: Vec<Paragraph>,
     removed: Vec<String>,
+    #[serde(default)]
+    update_links: bool,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +72,7 @@ impl Store {
         &self,
         req: &SceneRequest,
         edits: &[Paragraph],
+        mut links: Option<&mut Links>,
     ) -> Result<HashMap<String, Removed>> {
         let mut sources = HashMap::<Origin, HashSet<&str>>::new();
         let invalid = || Invalid("Invalid paragraph recovery source");
@@ -95,10 +101,21 @@ impl Store {
                 if origin.position >= manifest.count {
                     return Err(invalid());
                 }
+                if let Some(links) = &mut links {
+                    links.remember(
+                        decode_header(&req.id, origin.revision, &manifest)?,
+                        &req.scene_id,
+                        &wanted,
+                    )?;
+                }
                 self.read_member_at(&req.id, &manifest, origin.position, 0)?
             } else {
-                self.snapshot(&req.id, Some(origin.revision), true)?
-                    .scenes
+                let mut project = self.snapshot(&req.id, Some(origin.revision), true)?;
+                let scenes = std::mem::take(&mut project.scenes);
+                if let Some(links) = &mut links {
+                    links.remember(project, &req.scene_id, &wanted)?;
+                }
+                scenes
                     .into_iter()
                     .nth(origin.position)
                     .ok_or_else(invalid)?
@@ -321,10 +338,11 @@ impl Store {
             }
         }
         let revision = edit.revision;
-        let (first, scene) = self.prepare_writing(edit, caller)?;
+        let mut links = Links::default();
+        let (first, scene) = self.prepare_writing(edit, caller, &mut links)?;
         let mut scenes = vec![scene];
         let second = if let Some(other) = other {
-            let (second, scene) = self.prepare_writing(other, caller)?;
+            let (second, scene) = self.prepare_writing(other, caller, &mut links)?;
             if first.req.revision != second.req.revision {
                 return Err(crate::Error::Conflict);
             }
@@ -333,7 +351,6 @@ impl Store {
         } else {
             None
         };
-        let count = scenes.len();
         let saved = self.save_scene_batch(
             SceneSave {
                 id: first.req.id.clone(),
@@ -342,7 +359,7 @@ impl Store {
                 reconcile: false,
             },
             caller,
-            count,
+            Some(&links),
         )?;
         let head = saved["revision"].as_i64().ok_or(Corrupt)?;
         let mut result = self.writing_receipt(first, revision, head, caller)?;
@@ -352,7 +369,12 @@ impl Store {
         Ok(result)
     }
 
-    fn prepare_writing(&self, edit: Edit, caller: Caller<'_>) -> Result<(Writing, Scene)> {
+    fn prepare_writing(
+        &self,
+        edit: Edit,
+        caller: Caller<'_>,
+        links: &mut Links,
+    ) -> Result<(Writing, Scene)> {
         let Edit {
             id,
             revision,
@@ -366,6 +388,7 @@ impl Store {
             notes,
             blocks,
             removed,
+            update_links,
         } = edit;
         if let Some(attempt) = &attempt {
             attempt.check_new(self, &id, caller)?;
@@ -377,7 +400,10 @@ impl Store {
             scene_id,
         };
         let current = self.select_scene(&mut req, reconcile, |scene, _| scene.clone())?;
-        let recovered = self.removed_paragraphs(&req, &blocks)?;
+        if update_links {
+            links.detach.extend(removed.iter().cloned());
+        }
+        let recovered = self.removed_paragraphs(&req, &blocks, update_links.then_some(links))?;
         let mut scene = rewrite(current, blocks, removed, recovered)?;
         scene.title = title;
         scene.heading = heading;

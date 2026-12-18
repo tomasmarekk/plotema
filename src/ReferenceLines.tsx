@@ -6,6 +6,7 @@ import { useT } from "./i18n"
 import { factBlockUses } from "./knowledgeModel"
 import type { Block, Project, Scene } from "./model"
 import { editLine, lineAllowed, type LineCommand, type LineEdit } from "./referenceSceneModel"
+import { ParagraphRemoval } from "./ParagraphRemoval"
 import { type Item, Popup } from "./ui"
 import { trackBlockUses } from "./worldTrackModel"
 
@@ -23,7 +24,7 @@ export function useReferenceLines(
   const t = useT()
   const { blocks } = scene
   const [{ index }, reveal] = useState({ index: initial })
-  const [cut, confirm] = useState<{ block: Block; beats: string[]; knowledge: number; tracks: number }>()
+  const [cut, confirm] = useState<{ block: Block; index: number; beats: string[]; knowledge: number; tracks: number }>()
   const previous = useRef(blocks)
   const pending = useRef<{ id: string; offset?: number; afterMenu?: boolean } | undefined>(undefined)
   const focused = useRef({ id: "", at: -1 })
@@ -84,7 +85,7 @@ export function useReferenceLines(
       const beats = anchoredNames(project, "line", ids)
       const knowledge = factBlockUses(project, ids)
       const tracks = trackBlockUses(project, ids)
-      if (beats.length || knowledge || tracks) return confirm({ block, beats, knowledge, tracks })
+      if (beats.length || knowledge || tracks) return confirm({ block, index: i, beats, knowledge, tracks })
     }
     go(edit.active, edit.blocks, edit.offset, afterMenu)
     apply(edit)
@@ -141,10 +142,10 @@ export function useReferenceLines(
           confirm(undefined)
         }}
       >
-        <p>{cut.block.text}</p>
-        {!!cut.beats.length && <p>{t("baDetach")} {cut.beats.join(", ")}</p>}
-        {!!cut.knowledge && <p>{t("knDetach")}</p>}
-        {!!cut.tracks && <p>{t("wctDetachLine")}</p>}
+        <ParagraphRemoval
+          items={[{ scene: scene.title, block: cut.block, index: cut.index }]}
+          impact={{ beats: cut.beats.length, titles: cut.beats.slice(0, 8), knowledge: cut.knowledge, tracks: cut.tracks }}
+        />
       </Popup>
     ),
   }

@@ -71,6 +71,7 @@ import { keys } from "./shortcuts"
 import { afterSceneSave, rememberScene, reopenHistory, sceneHistory, type WritingTimeline } from "./writingHistory"
 import { caretOffset, scriptPlaceKey, useWritingPosition, type ScriptPlace } from "./scriptPlace"
 import { Field, Icon, Menu, Popup, WritingArea } from "./ui"
+import { ParagraphRemoval, removedParagraphs, type CutImpact } from "./ParagraphRemoval"
 import { paragraphKinds } from "./writingKeys"
 import { ScenePeers } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
@@ -239,6 +240,7 @@ function SceneEditor({
   const inFlight = useRef<SentScene | undefined>(rejoined?.uncertain)
   const [notSaved, missed] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit">()
+  const [placements, showPlacements] = useState<CutImpact>()
   const [issue, fail] = useState<unknown>()
   const [remote, compare] = useState<Content | undefined>(
     resumed && resumed.latest.revision !== current.revision ? resumed.latest : undefined,
@@ -308,12 +310,9 @@ function SceneEditor({
     }
   }, [unsentEdits, edited, dirty, saving, uncertain, id, position, base, active, scene, sources, companion, otherEdited])
   const cut = useMemo(() => {
-    const ids = new Set(blocks.map((b) => b.id))
-    const removed = base.scene.blocks.filter((b) => !ids.has(b.id))
-    if (companion && otherEdited) {
-      const remaining = new Set(companion.history.frame.scene.blocks.map((b) => b.id))
-      removed.push(...companion.base.scene.blocks.filter((b) => !remaining.has(b.id)))
-    }
+    const removed = removedParagraphs(base.scene, blocks)
+    if (companion && otherEdited)
+      return removed.concat(removedParagraphs(companion.base.scene, companion.history.frame.scene.blocks))
     return removed
   }, [blocks, base, companion, otherEdited])
   const impact = useMemo(() => draftImpact(base.scene, blocks), [base, blocks])
@@ -321,6 +320,18 @@ function SceneEditor({
     closing || !!confirm || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
+  useEffect(() => {
+    if (confirm !== "cut") return
+    let live = true
+    call<CutImpact>("scriptCutImpact", { id, revision, blockIds: cut.map(({ block }) => block.id) })
+      .then((impact) => { if (live) showPlacements(impact) })
+      .catch((error) => {
+        if (!live) return
+        ask(undefined)
+        reportSceneError(error)
+      })
+    return () => { live = false }
+  }, [confirm, id, revision, cut])
   const briefRevision = Math.max(revision, rejoined?.locations.get(sceneId)?.revision ?? 0)
   const canFollow = !!account && !scene.omitted
   const readingPoint = useRef<{ input: HTMLElement; top: number } | undefined>(undefined)
@@ -727,9 +738,11 @@ function SceneEditor({
     if (!dirty || !scene.title.trim()) return
     if (notice?.held) return reviewUpdate()
     if (cut.length && !allowCut) {
+      showPlacements(undefined)
       ask("cut")
       return
     }
+    if (allowCut && !placements) return
     // Save becomes disabled, so neither the toolbar nor the deletion
     // dialog can own focus. Keyboard saves leave the active field alone.
     if ((allowCut || fromToolbar) && !inOther) {
@@ -757,9 +770,11 @@ function SceneEditor({
       if (journal) await Promise.all([journal.commit(), otherJournal?.commit()])
       const receipt = await call<PairedReceipt>("saveScriptScene", {
         ...scenePayload(id, position, revision, base.scene, scene, sources),
+        updateLinks: allowCut || sources.size ? true : undefined,
         attempt: desktop ? undefined : sent.attempt,
         companion: other && companion ? {
           ...scenePayload(id, other.position, revision, companion.base.scene, other.scene, companion.sources),
+          updateLinks: allowCut || companion.sources?.size ? true : undefined,
           attempt: desktop ? undefined : other.attempt,
         } : undefined,
       })
@@ -1484,22 +1499,18 @@ function SceneEditor({
             >
               <Modal.Container
                 placement="center"
-                size={confirm === "exit" && journal ? "lg" : "sm"}
+                size={confirm === "cut" ? "md" : journal ? "lg" : "sm"}
                 scroll="inside"
               >
                 <Modal.Dialog aria-label={t(confirm === "cut" ? "delete" : "unsaved")}>
                   <Modal.Header>
                     <Modal.Heading>{t(confirm === "cut" ? "delete" : "unsaved")}</Modal.Heading>
                   </Modal.Header>
-                  <Modal.Body>
+                  <Modal.Body className={confirm === "cut" ? "fields" : undefined}>
                     {confirm === "cut" ? (
                       <>
                         <p>{t("pgCut")}</p>
-                        {cut.map((b) => (
-                          <p key={b.id} className="sw-cut">
-                            {t(b.kind)} · {b.text}
-                          </p>
-                        ))}
+                        <ParagraphRemoval items={cut} impact={placements} />
                       </>
                     ) : (
                       uncertain ? t("swUnconfirmed") : (
@@ -1516,7 +1527,7 @@ function SceneEditor({
                     </Button>
                     <Button
                       variant="danger-soft"
-                      isDisabled={closing}
+                      isDisabled={closing || (confirm === "cut" && !placements)}
                       onPress={() => (confirm === "exit" ? void exit() : void submit(true))}
                     >
                       {t(confirm === "exit" ? "recDrop" : "accessSave")}

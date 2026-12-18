@@ -149,6 +149,7 @@ pub(super) struct Verified {
 #[derive(Clone, Copy)]
 pub(super) enum Edit<'a> {
     Scene,
+    Writing(&'a scenes::directory::paragraph_links::Links),
     Reconcile,
     RestoreText(i64),
     Choice {
@@ -240,19 +241,19 @@ fn loses_anchor(before: &Project, after: &Project) -> bool {
     }
     let linked = |id: Option<&str>| id.is_some_and(|id| missing.contains(id));
     !missing.is_empty()
-        && (before
+        && (after
             .storylines
             .iter()
             .flatten()
             .flat_map(|s| &s.beats)
             .any(|b| linked(b.anchored(crate::bible::AnchorKind::Line)))
-            || before
+            || after
                 .facts
                 .iter()
                 .flatten()
                 .flat_map(|f| &f.events)
                 .any(|e| linked(e.block_id.as_deref()))
-            || before
+            || after
                 .world_tracks
                 .iter()
                 .flatten()
@@ -719,6 +720,9 @@ impl Store {
         }
         if before.updated_at != head.updated_at {
             return Ok(Attempt::Full);
+        }
+        if let Edit::Writing(links) = edit {
+            links.apply(&mut after)?;
         }
         let valid = if let Edit::Choice { added, stale } = edit {
             // The proof for unchanged scenes stays valid because existing

@@ -407,6 +407,7 @@ impl Store {
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
+            "scriptCutImpact" => self.script_cut_impact(payload),
             "scriptChoiceContext" => self.script_choice_context(payload),
             "scriptPlay" => self.script_play(payload),
             "saveScriptChoice" => self.save_script_choice(payload, caller),

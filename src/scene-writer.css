@@ -229,7 +229,6 @@
   border-block: var(--hair) none;
   flex-wrap: wrap;
 }
-.sw-cut,
 .sw-compare p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

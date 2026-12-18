@@ -863,9 +863,7 @@ fn scene_writing_preserves_production_data_and_reopens_changed_cues() {
     assert_eq!(export(&Store::open(&path).unwrap()), rows);
 }
 
-#[test]
-fn paragraph_deletion_checks_the_exact_story_and_continuity_targets() {
-    let mut store = Store::open(":memory:").unwrap();
+fn linked_paragraphs() -> Vec<Value> {
     let mut rows = story();
     let header = &mut rows[0]["project"];
     header["storylines"] = json!([{"id":"storm","title":"Storm","status":"draft",
@@ -885,6 +883,13 @@ fn paragraph_deletion_checks_the_exact_story_and_continuity_targets() {
             .unwrap()
             .push(json!({"id":id,"kind":"action","speaker":"","text":"The water rises."}));
     }
+    rows
+}
+
+#[test]
+fn paragraph_deletion_checks_the_exact_story_and_continuity_targets() {
+    let mut store = Store::open(":memory:").unwrap();
+    let rows = linked_paragraphs();
     store.import_paged(stream(&rows)).unwrap();
     let remove = |id: &str| {
         let mut edit = draft();
@@ -910,6 +915,86 @@ fn paragraph_deletion_checks_the_exact_story_and_continuity_targets() {
         assert_eq!(after[0]["project"][key], rows[0]["project"][key]);
     }
     assert_eq!(after[2], rows[2]);
+}
+
+#[test]
+fn confirmed_cut_and_undo_preserve_placements_and_respect_later_edits() {
+    for mode in ["undo", "retarget", "rename"] {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("links.db");
+        let mut store = Store::open(&db).unwrap();
+        let rows = linked_paragraphs();
+        store.import_paged(stream(&rows)).unwrap();
+        let impact =
+            |revision| json!({"id":"harbor","revision":revision,"blockIds":["one","fact","track"]});
+        let original = json!({"beats":1,"titles":["Doors"],"knowledge":1,"tracks":1});
+        assert_eq!(store.call("scriptCutImpact", impact(1)).unwrap(), original);
+        let mut cut = draft();
+        cut["blocks"] = json!([rows[1]["blocks"][3]]);
+        cut["removed"] = json!(["one", "fact", "track"]);
+        cut["updateLinks"] = json!(true);
+        let mut forged = cut.clone();
+        forged["removed"][2] = json!("two");
+        assert!(store.call("saveScriptScene", forged).is_err());
+        assert_eq!(export(&store), rows);
+        store.call("saveScriptScene", cut).unwrap();
+        let now = export(&store);
+        let project = &now[0]["project"];
+        let beat = &project["storylines"][0]["beats"][0];
+        assert_eq!(beat["id"], "b");
+        assert!(beat.get("sceneId").is_none() && beat.get("anchor").is_none());
+        for key in ["facts", "worldTracks"] {
+            assert!(project[key][0]["events"][0].get("blockId").is_none());
+        }
+        assert_eq!(
+            store.call("scriptCutImpact", impact(2)).unwrap(),
+            json!({"beats":0,"titles":[],"knowledge":0,"tracks":0})
+        );
+        let mut revision = 2;
+        if mode != "undo" {
+            let mut beat = json!({"kind":"beat","beatId":"b","title":"Doors","description":"","status":"draft"});
+            if mode == "retarget" {
+                beat["sceneId"] = json!("inn");
+                beat["anchor"] = json!({"kind":"line","id":"two"});
+            } else {
+                beat["title"] = json!("A different note");
+            }
+            store
+                .call(
+                    "saveScriptStoryline",
+                    json!({"id":"harbor","revision":2,
+                "storylineId":"storm","change":beat}),
+                )
+                .unwrap();
+            revision = 3;
+        }
+        drop(store);
+        let mut store = Store::open(&db).unwrap();
+        let mut undo = draft();
+        undo["revision"] = json!(revision);
+        undo["blocks"] = rows[1]["blocks"].clone();
+        undo["blocks"][0].as_object_mut().unwrap().remove("meta");
+        for i in 0..3 {
+            undo["blocks"][i]["insert"] = json!(true);
+            undo["blocks"][i]["restore"] = json!({"revision":1,"position":0});
+        }
+        undo["updateLinks"] = json!(true);
+        store.call("saveScriptScene", undo).unwrap();
+        let saved = export(&store);
+        assert_eq!(saved[1]["blocks"], rows[1]["blocks"]);
+        let project = &saved[0]["project"];
+        for key in ["facts", "worldTracks"] {
+            assert_eq!(project[key], rows[0]["project"][key]);
+        }
+        let beat = &project["storylines"][0]["beats"][0];
+        match mode {
+            "retarget" => assert_eq!(beat["anchor"]["id"], "two"),
+            "rename" => assert!(beat.get("anchor").is_none()),
+            _ => assert_eq!(project["storylines"], rows[0]["project"]["storylines"]),
+        }
+        assert_eq!(store.call("scriptCutImpact", impact(1)).unwrap(), original);
+        assert_eq!(saved[2], rows[2]);
+    }
 }
 
 #[test]
@@ -1186,6 +1271,10 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("saveScriptTranslations", translation_edit()),
             ("saveScriptChoice", declare_switch(1, 0, "lamp", "Lantern")),
             ("scriptChoiceContext", location.clone()),
+            (
+                "scriptCutImpact",
+                json!({"id":"harbor","revision":1,"blockIds":["one"]}),
+            ),
             ("scriptPlay", preview(&[])),
             ("storyTestList", json!({"id":"harbor","revision":1})),
             (

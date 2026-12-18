@@ -1048,3 +1048,66 @@ for (const mode of ["full", "paged"]) {
     await expect(first).toHaveValue("The door opens.")
   })
 }
+
+for (const mode of ["full", "paged"]) {
+  test(mode + " shows linked beats and knowledge before a cut and restores them on undo", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const seed = example()
+    const scene = seed.scenes[1]
+    const row = scene.blocks[1]
+    const beat = seed.storylines![0].beats[1]
+    beat.anchor = { kind: "line", id: row.id }
+    const project = await enter(page, seed)
+    await alongside(page, "#2")
+    if (mode === "paged") await writeInPages(page)
+    const first = refLine(page, 0)
+    const linked = refLine(page, 1)
+    await expect(linked).toHaveValue(row.text)
+    const confirm = page.getByRole("dialog", { name: "Delete", exact: true })
+    const check = async () => {
+      await expect(confirm).toContainText(beat.title)
+      await expect(confirm).toContainText("knowledge events")
+      await expect(confirm).toContainText(row.text)
+    }
+    await referenceAction(page, 1, "Delete")
+    if (mode === "paged") {
+      await expect(first).toBeFocused()
+      await first.press("Control+s")
+    }
+    await check()
+    await confirm.press("Escape")
+    await expect(confirm).toHaveCount(0)
+    if (mode === "full") {
+      await expect(linked).toHaveValue(row.text)
+      await referenceAction(page, 1, "Delete")
+      await check()
+      await button(confirm, "Delete").click()
+      await expect(first).toBeFocused()
+      await first.press("Control+s")
+    } else {
+      await first.press("Control+s")
+      await check()
+      await button(confirm, "Save changes").click()
+    }
+    const impact = async (revision: number) => mode === "paged"
+      ? invoke(page, "scriptCutImpact", { id: project.id, revision, blockIds: [row.id] })
+      : invoke(page, "get", { id: project.id })
+    if (mode === "paged") {
+      await expect(pagedWriter(page).locator(".sw-state")).toHaveText("Saved")
+      expect(await impact(3)).toMatchObject({ beats: 0, knowledge: 0 })
+    } else {
+      await expect.poll(async () => (await impact(0)).storylines![0].beats[1].anchor).toBeUndefined()
+      expect((await impact(0)).facts![0].events[0].blockId).toBeUndefined()
+    }
+    await first.press("Control+z")
+    await expect(linked).toHaveValue(row.text)
+    await linked.press("Control+s")
+    if (mode === "paged") {
+      await expect(pagedWriter(page).locator(".sw-state")).toHaveText("Saved")
+      expect(await impact(4)).toMatchObject({ beats: 1, titles: [beat.title], knowledge: 1 })
+    } else {
+      await expect.poll(async () => (await impact(0)).storylines).toEqual(project.storylines)
+      expect((await impact(0)).facts).toEqual(project.facts)
+    }
+  })
+}

@@ -345,7 +345,7 @@ impl Store {
     // document. A stale write requires explicit support for receiving the
     // other authors' scenes, and a verified comparison with its stored base.
     pub(super) fn save_scenes(&self, input: SceneSave, caller: Caller<'_>) -> Result<Value> {
-        self.save_scene_batch(input, caller, 1)
+        self.save_scene_batch(input, caller, None)
     }
 
     // Only the screenplay editor can submit two paged scenes. It rebuilds
@@ -354,7 +354,7 @@ impl Store {
         &self,
         input: SceneSave,
         caller: Caller<'_>,
-        paged_count: usize,
+        placements: Option<&scenes::directory::paragraph_links::Links>,
     ) -> Result<Value> {
         if input.revision < 1 || input.scenes.is_empty() {
             return Err(Error::Invalid("Expected a revision and changed scenes"));
@@ -375,7 +375,8 @@ impl Store {
             .load_head(&input.id, revision, Commit::Save)?
             .ok_or(Error::NotFound)?;
         let paged = scenes::paged::is_paged(&head.blob);
-        if paged && (revision != input.revision || input.scenes.len() != paged_count) {
+        let limit = if placements.is_some() { 2 } else { 1 };
+        if paged && (revision != input.revision || input.scenes.len() > limit) {
             return Err(if revision != input.revision {
                 Error::Conflict
             } else {
@@ -409,6 +410,8 @@ impl Store {
         };
         let edit = if reconciling {
             incremental::Edit::Reconcile
+        } else if let Some(links) = placements {
+            incremental::Edit::Writing(links)
         } else {
             incremental::Edit::Scene
         };
@@ -449,6 +452,9 @@ impl Store {
                 }
                 *scene = next;
             }
+        }
+        if let Some(links) = placements {
+            links.apply(&mut project)?;
         }
         if !changes.is_empty() {
             return Err(Error::Invalid("Unknown scene in save"));

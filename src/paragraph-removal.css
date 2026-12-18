@@ -1,0 +1,42 @@
+.paragraph-removal {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.paragraph-removal .removal-line {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.paragraph-removal strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.paragraph-removal .removal-line strong {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.paragraph-removal .removal-line p {
+  white-space: pre-wrap;
+  font: 400 15px/1.45 var(--script);
+  color: var(--foreground);
+}
+.paragraph-removal [role="status"]:empty {
+  display: none;
+}
+.paragraph-removal [role="status"] > div {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding-block: 5px;
+}
+.paragraph-removal [role="status"] svg {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+}

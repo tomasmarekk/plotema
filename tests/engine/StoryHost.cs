@@ -54,6 +54,10 @@ internal static class StoryHost
         Check(next.Lines[1].Text == "Lumière 🏮 東京" && next.Revision == 5, "UTF-8 hot reload");
         Check(next.Variables.Single(v => v.Id == "charge").Value == 4, "state not applied twice");
         var checkpoint = a.Save();
+        var tooLarge = new byte[16 * 1024 * 1024 + 1];
+        Reject(() => a.Reimport(tooLarge), "inputTooLarge");
+        Reject(() => a.Resume(tooLarge), "inputTooLarge");
+        Check(a.Current == next && a.Save().SequenceEqual(checkpoint), "oversized input changed the player");
         Reject(() => a.Resume(save), "wrongPackage");
         story["projectId"] = "unrelated";
         Reject(() => a.Reimport(Bytes(story)), "wrongPackage");

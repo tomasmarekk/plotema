@@ -39,7 +39,7 @@ foreach (var choice in frame.Choices)
     if (choice.Enabled) UnityEngine.Debug.Log($"{choice.Id} · {choice.Text}");
 ```
 
-Send stable choice and variable IDs. A switch uses 0 or 1. An enum uses the index in its current options. A game flag uses `SetFlag(name, true)`. Send changed values only and read back the resulting values after effects. If an input or the choice fails, the whole turn fails. Catch `StoryException` and use its `Code` for game UI. A failed transport requires a fresh session. Treat snapshots as read-only game input.
+Send stable choice and variable IDs. A switch uses 0 or 1. An enum uses the index in its current options. A game flag uses `SetFlag(name, true)`. Send changed values only and read back the resulting values after effects. If an input or the choice fails, the whole turn fails. Catch `StoryException` and use its `Code` for game UI. The runtime accepts at most 16 MiB per input, including a story export or checkpoint. A larger input returns `inputTooLarge` and leaves the session unchanged. A failed transport requires a fresh session. Treat snapshots as read-only game input.
 
 Render scene lines in order, using `StartMs` and `DurationMs` relative to scene entry. Resolve speaker and listener IDs against the frame's characters. Match each optional `Audio.Hash` to a verified game clip and use `Audio.OffsetMs`. The package does not distribute recordings. `Journal(after)` returns entries following an existing count. Request all entries again after changing locale, restoring a save or reimporting.
 
@@ -52,5 +52,7 @@ Enable **Reload In Play Mode** on the player. Overwrite its assigned JSON asset 
 Store the exact original export alongside the bytes from `Save()`. To upgrade a checkpoint, open the matching export, call `Resume(save)`, then `Reimport(newExport)`. Write a fresh checkpoint only after both operations succeed. Reimport requires the same project, an equal or newer revision, compatible variable domains and the same destinations along a recorded route. Existing enum selections follow the exact option name. Keep the old checkpoint and export available for rollback.
 
 ## Engine verification
+
+From the repository root, run `node tests/engine/verify.mjs` to build, extract and exercise the package on the current host. Optionally pass a trusted package path to skip the build. Windows requires .NET 10 and downloads the pinned Unity JSON dependency for the C# test. Linux and macOS use a C++17 compiler. These checks run outside the Editor.
 
 Install the Unity Test Framework and include `"testables": ["com.plotema.runtime"]` in the Unity project's `Packages/manifest.json`, preserving other testable packages. Run the `Plotema.Editor.Tests` assembly from the Test Runner's Edit Mode tab. It includes a test that enters Play Mode and reimports a temporary asset. Repeat the sample in each target player build. The package includes the AGPL-3.0-only license in `LICENSE.md`.

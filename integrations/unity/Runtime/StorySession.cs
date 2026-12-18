@@ -135,7 +135,7 @@ namespace Plotema
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
             if (data.Length > 16 * 1024 * 1024)
-                throw new ArgumentOutOfRangeException(nameof(data), "Plotema inputs are limited to 16 MiB.");
+                throw new StoryException("inputTooLarge", "Plotema inputs are limited to 16 MiB.");
             lock (gate)
             {
                 if (owner.IsClosed) throw new ObjectDisposedException(nameof(StorySession));

@@ -174,7 +174,7 @@ export function Playback({
     fromConversations
   const backToTests = !inspecting && (test || fromTests) && onTests
   const backLabel = t(
-    previewChoice
+    previewChoice || previewReturn
       ? previewReturn ?? "cxReturn"
       : backToTests
         ? "qaReturn"

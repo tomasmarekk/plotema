@@ -273,3 +273,120 @@ test("find independent entry points in a narrow window without turning a guarded
   await button(dialog, "Cancel").click()
   expect(await read(page, "list")).toEqual([])
 })
+
+const gate = {
+  Project: { Name: "The night fare", Guid: "906fc51b-cd22-4b66-a90f-b8ff86248b58" },
+  Settings: { set_UseScriptSupport: "True" },
+  GlobalVariables: [
+    {
+      Namespace: "Fare",
+      Variables: [
+        { Variable: "Tokens", Type: "Integer", Value: "2" },
+        { Variable: "Paid", Type: "Boolean", Value: "False" },
+        { Variable: "Message", Type: "String", Value: "Not imported" },
+      ],
+    },
+  ],
+  Packages: [
+    {
+      Name: "Port",
+      Models: [
+        {
+          Type: "DialogueFragment",
+          Properties: {
+            Id: "0x1",
+            DisplayName: "Ticket desk",
+            Text: "Have you paid?",
+            OutputPins: [
+              {
+                Id: "0x11",
+                Text: "Fare.Tokens -= 1; Fare.Paid = true;",
+                Connections: [{ Label: "Hand over a token", TargetPin: "0x20" }],
+              },
+              { Id: "0x12", Connections: [{ Label: "Decline to pay", TargetPin: "0x20" }] },
+            ],
+          },
+        },
+        {
+          Type: "Condition",
+          Properties: {
+            Id: "0x2",
+            DisplayName: "Check the fare",
+            Expression: "Fare.Paid && Fare.Tokens >= 0",
+            InputPins: [{ Id: "0x20", Text: "Fare.Tokens >= 0" }],
+            OutputPins: [
+              { Id: "0x21", Connections: [{ Target: "0x3", Label: "Board the ferry" }] },
+              { Id: "0x22", Connections: [{ Target: "0x4", Label: "Return to the pier" }] },
+            ],
+          },
+        },
+        {
+          Type: "DialogueFragment",
+          Properties: { Id: "0x3", DisplayName: "Aboard", Text: "The gangway lifts." },
+        },
+        {
+          Type: "DialogueFragment",
+          Properties: { Id: "0x4", DisplayName: "Waiting", Text: "The ferry departs without you." },
+        },
+      ],
+    },
+  ],
+}
+test("test both outcomes of imported rules before saving and keep only the declared supported state", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await page.setViewportSize({ width: 1366, height: 840 })
+  const dialog = await open(page, gate)
+  const toggle = dialog.getByText("Convert supported articy rules")
+  await expect(button(dialog, "Import")).toBeDisabled()
+  await toggle.click()
+  await expect(dialog).toContainText("Variables skipped · 1")
+  await expect(dialog).toContainText("Fare.Message")
+  await expect(dialog).not.toContainText("Not imported")
+  await expect(button(dialog, "Test from start")).toBeInViewport({ ratio: 1 })
+  await expect(button(dialog, "Download report")).toBeInViewport({ ratio: 1 })
+  await expect(dialog.getByText(/Continue without the flagged rules/)).toBeInViewport({ ratio: 1 })
+  await button(dialog, "Variables · 2").click()
+  await expect(dialog.locator(".ad-variables")).toContainText("Initial value · 2")
+  await button(dialog, "Variables · 2").click()
+  await button(dialog, "With rules · 2").click()
+  await expect(dialog.locator(".ad-clause").first()).toContainText("Fare.Tokens")
+  await button(dialog, "Test from start").click()
+  const trial = page.locator(".ad-player")
+  await button(trial, "Hand over a token").click()
+  await expect(button(trial, "Return to the pier")).toHaveCount(0)
+  await button(trial, "Board the ferry").click()
+  await expect(trial).toContainText("The gangway lifts.")
+  await button(trial, "Restart").click()
+  await button(trial, "Decline to pay").click()
+  await expect(button(trial, "Board the ferry")).toHaveCount(0)
+  await button(trial, "Return to the pier").click()
+  await expect(trial).toContainText("The ferry departs without you.")
+  await trial.locator(".player-tools button").first().click()
+  await expect(trial).toHaveCount(0)
+  expect(await read(page, "list")).toEqual([])
+  await expect(button(dialog, "Import")).toBeDisabled()
+  await dialog.getByText(/Continue without the flagged rules/).click()
+  await toggle.click()
+  await expect(dialog.locator(".ad-clause")).toHaveCount(0)
+  await expect(button(dialog, "Import")).toBeDisabled()
+  await toggle.click()
+  await dialog.getByText(/Continue without the flagged rules/).click()
+  await button(dialog, "Import").click()
+  await expect(page.locator(".workbench-bar")).toBeVisible()
+  const projects = await read<Summary[]>(page, "list")
+  const project = await read<Project>(page, "get", { id: projects[0].id })
+  const [pay, decline] = project.scenes[0].choices
+  const [board, returnToPier] = project.scenes[1].choices
+  expect(project.variables?.map((v) => v.initial)).toEqual([2, 0])
+  expect(JSON.stringify(project)).not.toContain("Fare.Message")
+  for (const [step, outcome] of [
+    [pay, board],
+    [decline, returnToPier],
+  ]) {
+    const frame = await read<{ available: string[] }>(page, "play", { project, path: [step.id] })
+    expect(frame.available).toEqual([outcome.id])
+  }
+})

@@ -125,3 +125,118 @@
     display: flex;
   }
 }
+
+.ad-translate {
+  display: flex;
+  gap: 6px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-block: 6px 12px;
+  border-bottom: var(--edge);
+}
+.ad-translate small {
+  flex: 1 1 280px;
+  color: var(--secondary-text);
+  line-height: 1.45;
+}
+.ad-variables {
+  display: grid;
+  gap: 5px;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--panel);
+}
+.ad-variables > div {
+  display: flex;
+  gap: 2px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ad-variables strong {
+  font-weight: 550;
+}
+.ad-variables span,
+.ad-clause {
+  color: var(--secondary-text);
+}
+.ad-missing {
+  color: var(--secondary-text);
+  font-size: 12px;
+  border-inline-start: 2px solid var(--warning);
+  padding-inline-start: 10px;
+}
+.ad-paths .ad-clause {
+  display: block;
+  margin-block: 4px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.modal__dialog:has(.ad-player) {
+  width: min(1060px, 96vw);
+  max-width: 96vw;
+}
+.ad-player {
+  height: min(68vh, 740px);
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: 10px;
+  border: var(--edge);
+}
+.ad-player .player-tools {
+  padding-inline: 8px;
+}
+.ad-player .player-tools .button span {
+  display: inline;
+}
+@media (max-width: 700px) {
+  .ad-player .player-tools .button span {
+    display: none;
+  }
+  .ad-player .player-tools {
+    gap: 2px;
+    padding-inline: 2px;
+  }
+  .ad-player .player-tools .button {
+    min-width: 28px;
+    padding: 6px;
+  }
+}
+
+/* The list and detail panes give up space before the review actions do.
+   Keep a usable scroll area in each pane even with lengthy translations. */
+@media (min-width: 721px) {
+  .modal__dialog:has(.ad-review) {
+    width: min(1080px, 96vw);
+    max-width: 96vw;
+    max-height: calc(100dvh - 28px);
+  }
+  .dialog-form:has(.ad-review),
+  .fields:has(> .ad-review) {
+    gap: 8px;
+  }
+  .fields:has(> .ad-review) > :not(.ad-review) {
+    flex-shrink: 0;
+  }
+  .ad-review {
+    display: contents;
+  }
+  .ad-confirm:not(.ad-translate) {
+    padding-block-end: 4px;
+  }
+  .ad-review > :not(.ox-columns) {
+    flex-shrink: 0;
+  }
+  .ad-review .ox-columns {
+    height: 220px;
+    min-height: 220px;
+    flex: 1 1 min(46vh, 580px);
+  }
+  .ad-review .ox-columns article {
+    padding: 20px clamp(24px, 3.6vw, 45px);
+  }
+  .ad-variables {
+    max-height: 120px;
+    overflow: auto;
+  }
+}

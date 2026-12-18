@@ -220,6 +220,116 @@
       "ja": "同じキーに異なる値があります。言語とバージョンをそろえてください。",
       "ko": "같은 키의 값이 다릅니다. 같은 언어와 버전의 파일을 선택하세요."
     },
+    "adTranslate": {
+      "en": "Convert supported articy rules",
+      "cs": "Převést podporovaná pravidla articy",
+      "de": "Unterstützte articy-Regeln übernehmen",
+      "es": "Convertir reglas de articy compatibles",
+      "fr": "Convertir les règles articy compatibles",
+      "pt-BR": "Converter regras compatíveis do articy",
+      "zh-CN": "转换支持的 articy 规则",
+      "ja": "対応する articy ルールを変換",
+      "ko": "지원되는 articy 규칙 변환"
+    },
+    "adRuleHelp": {
+      "en": "Converts switches and integers from −1,000,000 to 1,000,000. Values stop at these limits. Test the branches before saving.",
+      "cs": "Převede přepínače a celá čísla od −1 000 000 do 1 000 000. Hodnoty se zastaví na těchto mezích. Před uložením vyzkoušejte větve.",
+      "de": "Übernimmt Schalter und Ganzzahlen von −1.000.000 bis 1.000.000. Werte werden auf diesen Bereich begrenzt. Zweige vor dem Speichern testen.",
+      "es": "Convierte interruptores y enteros de −1 000 000 a 1 000 000. Los valores se limitan a ese intervalo. Prueba las ramas antes de guardar.",
+      "fr": "Convertit les booléens et les entiers entre −1 000 000 et 1 000 000. Les valeurs restent dans ces limites. Testez les branches avant d’enregistrer.",
+      "pt-BR": "Converte valores lógicos e inteiros de −1.000.000 a 1.000.000. Os valores ficam dentro desses limites. Teste as ramificações antes de salvar.",
+      "zh-CN": "转换布尔值和整数，整数限制在 −1,000,000 到 1,000,000 之间。请在保存前测试分支。",
+      "ja": "スイッチと整数を変換します。整数は −1,000,000 から 1,000,000 の範囲に制限されます。保存前に分岐を確認してください。",
+      "ko": "스위치와 정수를 변환합니다. 정수는 −1,000,000에서 1,000,000 사이로 제한됩니다. 저장 전에 분기를 테스트하세요."
+    },
+    "adRules": {
+      "en": "With rules",
+      "cs": "S pravidly",
+      "de": "Mit Regeln",
+      "es": "Con reglas",
+      "fr": "Avec règles",
+      "pt-BR": "Com regras",
+      "zh-CN": "有规则",
+      "ja": "ルールあり",
+      "ko": "규칙 있음"
+    },
+    "adSkipped": {
+      "en": "Variables skipped",
+      "cs": "Vynechané proměnné",
+      "de": "Ausgelassene Variablen",
+      "es": "Variables omitidas",
+      "fr": "Variables ignorées",
+      "pt-BR": "Variáveis ignoradas",
+      "zh-CN": "跳过的变量",
+      "ja": "除外した変数",
+      "ko": "건너뛴 변수"
+    },
+    "adTry": {
+      "en": "Test from start",
+      "cs": "Vyzkoušet od začátku",
+      "de": "Ab Start testen",
+      "es": "Probar desde el inicio",
+      "fr": "Tester depuis le début",
+      "pt-BR": "Testar do início",
+      "zh-CN": "从头测试",
+      "ja": "最初からテスト",
+      "ko": "처음부터 테스트"
+    },
+    "adTranslated": {
+      "en": "Only converted rules affect play. The graph includes conditional routes. Media and template fields stay in articy.",
+      "cs": "Při přehrávání platí jen převedená pravidla. Graf zahrnuje i podmíněné cesty. Média a pole šablon zůstanou v articy.",
+      "de": "Nur übernommene Regeln gelten beim Spielen. Der Graph zeigt auch bedingte Wege. Medien und Vorlagenfelder bleiben in articy.",
+      "es": "Solo se aplican las reglas convertidas. El gráfico incluye rutas condicionales. Los medios y campos de plantilla quedan en articy.",
+      "fr": "Seules les règles converties s’appliquent. Le graphe inclut les parcours conditionnels. Les médias et champs de modèle restent dans articy.",
+      "pt-BR": "Só as regras convertidas afetam o jogo. O gráfico inclui rotas condicionais. Mídia e campos de modelo ficam no articy.",
+      "zh-CN": "播放时仅应用已转换的规则。图中包含条件路线。媒体和模板字段保留在 articy 中。",
+      "ja": "再生には変換済みのルールだけが適用されます。グラフには条件付き経路も含まれます。メディアとテンプレート項目は articy に残ります。",
+      "ko": "변환한 규칙만 재생에 적용됩니다. 그래프에는 조건부 경로가 포함됩니다. 미디어와 템플릿 필드는 articy에 남습니다."
+    },
+    "adAccept": {
+      "en": "Continue without the flagged rules, variables and references",
+      "cs": "Pokračovat bez označených pravidel, proměnných a odkazů",
+      "de": "Ohne markierte Regeln, Variablen und Verweise fortfahren",
+      "es": "Continuar sin las reglas, variables y referencias marcadas",
+      "fr": "Continuer sans les règles, variables et références signalées",
+      "pt-BR": "Continuar sem as regras, variáveis e referências marcadas",
+      "zh-CN": "不导入标记的规则、变量和引用并继续",
+      "ja": "指摘されたルール、変数、参照を除いて続行",
+      "ko": "표시된 규칙, 변수 및 참조를 제외하고 계속"
+    },
+    "adComposition": {
+      "en": "The combined rules conflict or cannot fit one choice",
+      "cs": "Sloučená pravidla si odporují nebo je nelze spojit v jedné volbě",
+      "de": "Regeln widersprechen sich oder passen nicht in eine Auswahl",
+      "es": "Las reglas se contradicen o no caben en una opción",
+      "fr": "Règles contradictoires ou impossibles à réunir dans un choix",
+      "pt-BR": "As regras são incompatíveis ou não cabem em uma escolha",
+      "zh-CN": "合并后的规则冲突或无法用于同一选项",
+      "ja": "ルールが矛盾するか、1 つの選択肢にまとめられません",
+      "ko": "규칙이 충돌하거나 하나의 선택지에 담을 수 없습니다"
+    },
+    "adDuplicate": {
+      "en": "Variable names must be unique, including differences in case. Rename duplicates in articy.",
+      "cs": "Názvy proměnných musí být jedinečné i bez rozlišení velikosti písmen. Přejmenujte duplicity v articy.",
+      "de": "Variablennamen müssen unabhängig von der Schreibweise eindeutig sein. Duplikate in articy umbenennen.",
+      "es": "Los nombres de variables deben ser únicos sin distinguir mayúsculas. Renombra los duplicados en articy.",
+      "fr": "Les noms doivent être uniques même sans tenir compte de la casse. Renommez les doublons dans articy.",
+      "pt-BR": "Os nomes devem ser únicos mesmo sem distinguir maiúsculas. Renomeie as duplicatas no articy.",
+      "zh-CN": "变量名不能重复，且不区分大小写。请在 articy 中重命名重复项。",
+      "ja": "変数名は大文字と小文字を区別せず一意にしてください。articy で重複した名前を変更してください。",
+      "ko": "변수 이름은 대소문자와 관계없이 고유해야 합니다. articy에서 중복된 이름을 바꾸세요."
+    },
+    "adTooMany": {
+      "en": "Select packages with up to 1,000 supported variables.",
+      "cs": "Vyberte balíčky s nejvýše 1 000 podporovanými proměnnými.",
+      "de": "Pakete mit bis zu 1.000 unterstützten Variablen auswählen.",
+      "es": "Elige paquetes con hasta 1000 variables compatibles.",
+      "fr": "Sélectionnez des paquets avec au plus 1 000 variables compatibles.",
+      "pt-BR": "Selecione pacotes com até 1.000 variáveis compatíveis.",
+      "zh-CN": "请选择包含不超过 1,000 个支持变量的包。",
+      "ja": "対応する変数が 1,000 個以下のパッケージを選択してください。",
+      "ko": "지원되는 변수가 1,000개 이하인 패키지를 선택하세요."
+    },
     "pgFullEditor": {
       "en": "Full editor",
       "cs": "Plný editor",

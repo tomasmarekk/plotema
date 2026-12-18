@@ -214,3 +214,26 @@ test("the 12 MiB report limit counts UTF-8 bytes across pages and stops the next
   await assert.rejects(comparisonSheet(fetch, { ...options, rows }), { code: "alternateLimit" })
   assert.equal(fetched, 25)
 })
+
+test("scene reports pin every cursor and restrict each batch to the selected lines", async () => {
+  const rows = Array.from({ length: 257 }, (_, i) => ({ ...line, id: "cue" + i, position: i }))
+  const calls = []
+  const read = async ({ lineIds, after, version }) => {
+    calls.push({ lineIds, after, version })
+    if (lineIds[0] === "cue256") return page([item("a", "Final signal", { lineId: "cue256" })])
+    if (after) return page([item("d", "First line", { lineId: "cue0" })])
+    return page([item("c", "Middle line", { lineId: "cue20" })], "c")
+  }
+  const html = await comparisonSheet(read, { ...options, rows, scoped: true })
+  const first = rows.slice(0, 256).map((r) => r.id)
+  assert.deepEqual(calls, [
+    { lineIds: first, after: undefined, version: 12 },
+    { lineIds: first, after: "c", version: 12 },
+    { lineIds: ["cue256"], after: undefined, version: 12 },
+  ])
+  assert.match(html, /First line.*Middle line.*Final signal/s)
+  await assert.rejects(comparisonSheet(async (request) => {
+    const result = await read(request)
+    return request.lineIds[0] === "cue256" ? { ...result, version: 13 } : result
+  }, { ...options, rows, scoped: true }), { code: "alternateConflict" })
+})

@@ -874,3 +874,56 @@ fn scoped_adoption_rechecks_visibility_and_membership_and_retains_a_private_copy
     assert!(call(editor, "alternateApply", at(batch(2, &[old]))).is_err());
     assert_eq!(call(writer, "history", id()).unwrap()[0]["revision"], 2);
 }
+
+#[test]
+fn report_pages_return_only_selected_lines_and_keep_visibility_and_cursor_checks() {
+    let mut store = setup();
+    let accounts = users();
+    let owner = &accounts[1];
+    let peer = &accounts[0];
+    for (line, text, shared) in [
+        ("intro", "Other scene", true),
+        ("words", "Private", false),
+        ("words", "Hurry!", true),
+        ("go", "Hurry aboard", true),
+    ] {
+        store
+            .workspace_call(Some(owner), "alternateSave", input(line, text, shared))
+            .unwrap();
+    }
+    let request = json!({"id":"film","lineIds":["words","go"],"query":"hurry"});
+    let visible = store
+        .workspace_call(Some(peer), "alternatePage", request.clone())
+        .unwrap();
+    let rows = visible["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let next = store
+        .workspace_call(
+            Some(peer),
+            "alternatePage",
+            json!({
+                "id":"film","lineIds":["words","go"],"version":visible["version"],
+                "after":rows[0]["altId"]
+            }),
+        )
+        .unwrap();
+    assert_eq!(next["items"], json!([rows[1]]));
+    let all = store
+        .workspace_call(
+            Some(peer),
+            "alternatePage",
+            json!({
+                "id":"film","lineIds":["words","go"]
+            }),
+        )
+        .unwrap();
+    assert_eq!(visible, all);
+    for input in [
+        json!({"id":"film","lineIds":[]}),
+        json!({"id":"film","lineId":"go","lineIds":["words"]}),
+        json!({"id":"film","lineIds":[""]}),
+        json!({"id":"film","lineIds":vec!["go";257]}),
+    ] {
+        check(&mut store, "alternatePage", input, "invalid");
+    }
+}

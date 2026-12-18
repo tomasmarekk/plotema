@@ -58,6 +58,7 @@ fn matches(row: &Row<'_>, filter: Option<&Regex>) -> Result<bool> {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Page {
     line_id: Option<String>,
+    line_ids: Option<Vec<String>>,
     after: Option<String>,
     version: Option<i64>,
     query: Option<String>,
@@ -166,18 +167,31 @@ impl Library<'_> {
                 return Err(AlternateConflict);
             }
         }
-        let filter = if input.line_id.is_some() {
-            " AND a.line_id=?4"
+        let (filter, selection) = if let Some(lines) = input.line_ids {
+            if input.line_id.is_some() || lines.is_empty() || lines.len() > 256 {
+                return Err(Invalid("Invalid line selection"));
+            }
+            for line in &lines {
+                valid_id(line)?;
+            }
+            let ids =
+                serde_json::to_string(&lines).map_err(|_| Invalid("Invalid line selection"))?;
+            (
+                " AND a.line_id IN (SELECT value FROM json_each(?4))",
+                Some(ids),
+            )
+        } else if let Some(line) = input.line_id {
+            (" AND a.line_id=?4", Some(line))
         } else {
-            ""
+            ("", None)
         };
         let search = matcher(input.query.as_deref())?;
         let mut query = self.db.prepare_cached(&format!(
             "{FIELDS} {VISIBLE} AND a.alt_id>?3{filter} ORDER BY a.alt_id"
         ))?;
         let after = input.after.as_deref().unwrap_or_default();
-        let mut rows = if let Some(line) = input.line_id {
-            query.query(params![self.id, self.owner, after, line])?
+        let mut rows = if let Some(value) = selection {
+            query.query(params![self.id, self.owner, after, value])?
         } else {
             query.query(params![self.id, self.owner, after])?
         };

@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test"
+import { readFile } from "node:fs/promises"
 import { example } from "../src/example"
 import messages from "../src/messages.json" with { type: "json" }
 import { wave } from "./wave"
@@ -1674,6 +1675,20 @@ test("paged alternates keep existing proposals in their own scene and jump to a 
   const shelf = page.getByRole("dialog", { name: "Line alternates", exact: true })
   await expect(shelf.locator(".alt-options article")).toContainText(phrase)
   await expect(shelf.locator(".alt-line")).toHaveCount(2)
+  const batches: string[][] = []
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/call")) return
+    const { action, payload } = request.postDataJSON()
+    if (action === "alternatePage" && !payload.lineId) batches.push(payload.lineIds)
+  })
+  await button(shelf, "Writer’s comparison sheet").click()
+  const file = page.waitForEvent("download")
+  await button(page.getByRole("dialog", { name: "Writer’s comparison sheet" }), "Export").click()
+  const report = await readFile(await (await file).path(), "utf8")
+  expect(report).toContain(phrase)
+  expect(report).toContain("Deliver the message.")
+  expect(report).not.toContain("In the other scene.")
+  expect(batches).toEqual([[primary.blocks[0].id, primary.choices[32].id]])
   await shelf.locator(".alt-line").filter({ hasText: "Route 32" }).click()
   await button(shelf, "Open in script").click()
   const label = writer.locator("#scene-choice-route32")
@@ -1691,4 +1706,17 @@ test("paged alternates keep existing proposals in their own scene and jump to a 
   await expect(label).toHaveValue("Route 32")
   await label.press("Control+y")
   await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await button(writer, "Read script").click()
+  const compact = "Switch to full editor"
+  await button(page, compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await line(page, 0).press("Control+Shift+L")
+  await expect(shelf.locator(".alt-line")).toHaveCount(3)
+  await shelf.locator(".alt-line").filter({ hasText: "Deliver the message." }).click()
+  await expect(shelf.locator(".alt-options article").filter({ hasText: "Route 32" })).toHaveCount(1)
+  await button(shelf, "Close").click()
+  const restored = await invoke(page, "get", { id })
+  expect(restored.id).toBe(id)
+  expect(restored.scenes[0].choices[32].label).toBe("Deliver the message.")
+  expect(restored.revision).toBe(4)
 })

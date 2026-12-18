@@ -48,6 +48,20 @@ export function includesAlternate(a: Alternate, filter: AltFilter) {
 
 // Keep the report independent from screenplay output and from delivery builds.
 // Fetch in bounded pages, checking visibility again at export time.
+// Keep the same library snapshot across every batch of a scene export.
+// A project-wide sheet can stream the library once in cursor order.
+async function* reportPages(fetch: FetchPage, head: number, version: number, ids: string[], scoped?: boolean) {
+  if (!ids.length) return
+  if (ids.length === 1 || !scoped) {
+    yield* pages(fetch, head, ids.length === 1 ? ids[0] : undefined, version)
+    return
+  }
+  for (let i = 0; i < ids.length; i += 256) {
+    const lineIds = ids.slice(i, i + 256)
+    yield* pages((options) => fetch({ ...options, lineIds }), head, undefined, version)
+  }
+}
+
 export async function comparisonSheet(
   fetchPage: FetchPage,
   options: {
@@ -55,6 +69,7 @@ export async function comparisonSheet(
     head: number
     version: number
     rows: Line[]
+    scoped?: boolean
     filter: AltFilter
     notes: boolean
     language: string
@@ -67,7 +82,7 @@ export async function comparisonSheet(
   const encoder = new TextEncoder()
   const limit = 12 * 1024 * 1024
   let bytes = 0
-  for await (const page of pages(fetchPage, head, rows.length === 1 ? rows[0].id : undefined, version)) {
+  for await (const page of reportPages(fetchPage, head, version, [...ids.keys()], options.scoped)) {
     for (const a of page.items) {
       if (!ids.has(a.lineId) || !includesAlternate(a, filter)) continue
       bytes += encoder.encode(a.text).length + (notes ? encoder.encode(a.note).length : 0)

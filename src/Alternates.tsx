@@ -171,6 +171,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
         head: revision,
         version: index.version,
         rows,
+        scoped: !!scope,
         filter,
         notes,
         language,

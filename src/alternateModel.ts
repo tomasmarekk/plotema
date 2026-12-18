@@ -193,6 +193,7 @@ export function nextSelection(selected: ReadonlyMap<string, Alternate>, alt: Alt
 
 export type FetchPage = (options: {
   lineId?: string
+  lineIds?: string[]
   after?: string
   version?: number
 }) => Promise<AlternatePage>

@@ -233,16 +233,14 @@ docker run -d --name plotema --restart unless-stopped \
 
 Use the HTTPS proxy above and substitute your real hostname in both places. The container listens on its private interfaces. The published host port stays on loopback. Keep untrusted containers off the same network. To rotate the verifier, rerun the interactive hash command and restart the service. Back up the data before upgrading.
 
-For **named accounts**, build the image and create the data volume as above. Prepare the accounts file separately, granting UID 10001 read access to that file. Keep the directory private. The image sets a default shared verifier path, so [unset it in the container](https://docs.docker.com/reference/cli/docker/container/run/#env) by passing the variable name without a value after unsetting it on the host. Use this command in place of the shared-password container commands.
+For **named accounts**, build the image and create the data volume as above. Prepare the accounts file separately, granting UID 10001 read access to that file. Keep the directory private. The image uses `/auth/workspace.phc` only when all three credential options are unset. Set just `PLOTEMA_ACCOUNTS` for named accounts. The server rejects conflicting options.
 
 ```sh
-unset PLOTEMA_PASSWORD_HASH_FILE
 docker run -d --name plotema --restart unless-stopped \
   --read-only --cap-drop=ALL --security-opt=no-new-privileges \
   -p 127.0.0.1:8787:8787 \
   --mount type=bind,src="$HOME/.plotema/accounts.json",dst=/auth/accounts.json,readonly \
   --mount type=volume,src=plotema-data,dst=/data \
-  -e PLOTEMA_PASSWORD_HASH_FILE \
   -e PLOTEMA_ACCOUNTS=/auth/accounts.json \
   -e PLOTEMA_ORIGIN=https://scripts.example.org \
   plotema-server

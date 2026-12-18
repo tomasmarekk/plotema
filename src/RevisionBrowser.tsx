@@ -37,7 +37,7 @@ type Props = {
   project: Project
   inspect: (line: LineTarget) => void
   file: (row: Revision) => void
-  restore: (fromRevision: number) => void
+  restore: (fromRevision: number, reopenPaged?: boolean) => void
   busy: boolean
   blocked: boolean
 }
@@ -245,7 +245,7 @@ export function RevisionBrowser({ rows, project, inspect, file, restore, busy, b
               reading={reading || !other}
               read={read}
               disabled={blocked || current}
-              restore={() => restore(row.revision)}
+              restore={(paged) => restore(row.revision, paged)}
             />
           )}
           {choosing && (
@@ -336,18 +336,19 @@ function RevisionDetail({
   row: Revision
   other?: Revision
   disabled: boolean
-  restore: () => void
+  restore: (reopenPaged?: boolean) => void
   reading: boolean
   read: (v: boolean) => void
 }) {
   const t = useT()
-  const [pair, loaded] = useState<[Project, Project | undefined]>()
+  type Snapshot = Project | { id: string; revision: number; paged: true }
+  const [pair, loaded] = useState<[Snapshot, Snapshot | undefined]>()
   const [error, fail] = useState<unknown>()
   const [all, show] = useState(false)
   useEffect(() => {
     let active = true
     const fetch = (n: number) =>
-      n === project.revision ? project : call<Project>("get", { id: project.id, revision: n })
+      n === project.revision ? project : call<Snapshot>("get", { id: project.id, revision: n, allowPagedPreview: true })
     Promise.all([fetch(row.revision), other && fetch(other.revision)])
       .then((value) => {
         if (active) loaded(value)
@@ -367,6 +368,18 @@ function RevisionDetail({
     )
   if (!pair) return <Spinner className="rev-spinner" aria-label={t("loading")} />
   const [snapshot, comparison] = pair
+  if (!("scenes" in snapshot) || (comparison && !("scenes" in comparison))) {
+    const reopenPaged = !("scenes" in snapshot)
+    return (
+      <>
+        <ScriptRevision row={row} other={other} project={project} inspect={inspect}
+          reading={reading} read={read} preview={Preview} structure={Structure} />
+        {row.revision !== project.revision && (
+          <RestoreBar row={row} disabled={disabled} reopenPaged={reopenPaged} restore={() => restore(reopenPaged)} />
+        )}
+      </>
+    )
+  }
   const [a, b] =
     comparison && comparison.revision < snapshot.revision ? [comparison, snapshot] : [snapshot, comparison]
   return (
@@ -425,18 +438,23 @@ function RevisionDetail({
           )}
         </div>
       </div>
-      {row.revision !== project.revision && <RestoreBar row={row} disabled={disabled} restore={restore} />}
+      {row.revision !== project.revision && <RestoreBar row={row} disabled={disabled} restore={() => restore()} />}
     </>
   )
 }
 
-function RestoreBar({ row, disabled, restore }: { row: Revision; disabled: boolean; restore: () => void }) {
+function RestoreBar({ row, disabled, restore, reopenPaged }: {
+  row: Revision
+  disabled: boolean
+  restore: () => void
+  reopenPaged?: boolean
+}) {
   const t = useT()
   return (
     <footer className="rev-foot row">
       <div>
         <strong>
-          {t("revRestoreProject")} · #{row.revision}
+          {t("revRestoreProject")} · #{row.revision}{reopenPaged && " · " + t("pgExpand")}
         </strong>
         <p>{t("revRestoreNote")}</p>
       </div>

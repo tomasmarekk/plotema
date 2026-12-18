@@ -3284,6 +3284,10 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
             close={close}
             initial={typeof dialog === "object" ? dialog : undefined}
             restoreText={restoreText}
+            reopenPaged={async (fromRevision, requestId) => {
+              const saved = await expand(project, requestId, fromRevision)
+              expanded({ ...saved, initialScene: scene.id })
+            }}
           />
         </Suspense>
       )}

@@ -262,18 +262,17 @@ export function useWorkspace(
     })()
     return pending.current
   }
-  async function expand(snapshot: Project, requestId: string) {
+  async function expand(snapshot: Project, requestId: string, fromRevision?: number) {
+    if (fromRevision !== undefined && dirty.current) throw { code: "staleEdit" }
     if (pending.current || applying.current || current.current.project !== snapshot || unconfirmed.current)
       throw { code: "staleEdit" }
     clearTimeout(timer.current)
     applying.current = true
     setState("saving")
-    const request = commitScriptRevision<Summary>("expandScript", {
-      requestId,
-      id: snapshot.id,
-      revision: snapshot.revision,
-      project: dirty.current ? snapshot : undefined,
-    })
+    const base = { requestId, id: snapshot.id, revision: snapshot.revision }
+    const request = fromRevision === undefined
+      ? commitScriptRevision<Summary>("expandScript", { ...base, project: dirty.current ? snapshot : undefined })
+      : commitScriptRevision<Summary>("restoreScriptRevision", { ...base, fromRevision })
     pending.current = request.then(async () => {
       dirty.current = false
       await journal?.clear()

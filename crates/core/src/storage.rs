@@ -230,6 +230,20 @@ impl Store {
         self.snapshot(id, None, false)
     }
 
+    // An oversized historical script cannot be returned as an editable project.
+    // Only the version browser opts in to a pointer to the bounded scene APIs.
+    pub(super) fn revision_preview(&self, id: &str, revision: i64) -> Result<Value> {
+        match self.read(id, Some(revision)) {
+            Ok(project) => Ok(json!(project)),
+            Err(Error::Invalid(_))
+                if scenes::paged::is_paged(&self.revision_bytes(id, Some(revision), true)?.1) =>
+            {
+                Ok(json!({"paged":true,"revision":revision,"id":id}))
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     /// Only expose the active head to reviewers, even during an archive operation.
     pub fn review_project(&self, id: &str) -> Result<Value> {
         let tx = self.begin("get")?;

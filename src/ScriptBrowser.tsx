@@ -146,12 +146,11 @@ export default function ScriptBrowser({
   const t = useT()
   const id = entry.id
   const revision = useRef<number | undefined>(entry.initialScene ? entry.revision : undefined)
-  const [place, setPlace] = useState<Place>(() => ({ ...start, locate: entry.initialScene }))
+  const [place, setPlace] = useState<Place>(() => ({ ...start, locate: entry.initialScene, fallbackToStart: true }))
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
-  const restoring = useRef<{ revision: number; fromRevision: number; requestId: string } | null>(null)
   const [checking, check] = useState(false)
   const [compacting, compact] = useState(false)
   const [studio, setStudio] = useState(false)
@@ -1081,11 +1080,8 @@ export default function ScriptBrowser({
               <History
                 project={{ ...entry, revision: page.revision, title: page.title, scenes: [], characters: [] }}
                 close={() => showHistory(false)}
-                restorePaged={async (fromRevision) => {
-                  if (restoring.current?.revision !== page.revision || restoring.current.fromRevision !== fromRevision) {
-                    restoring.current = { revision: page.revision, fromRevision, requestId: crypto.randomUUID() }
-                  }
-                  await commitScriptRevision("restoreScriptRevision", { id, ...restoring.current })
+                restorePaged={async (fromRevision, requestId) => {
+                  await commitScriptRevision("restoreScriptRevision", { id, revision: page.revision, fromRevision, requestId })
                   if (!mounted.current) return
                   showHistory(false)
                   revision.current = undefined

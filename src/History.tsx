@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { Button, Input, Modal, Spinner, TextField, TextArea, Label } from "@heroui/react"
 import { ArrowLeft, Check, History as Clock, X } from "lucide-react"
 import { failure, useT } from "./i18n"
@@ -12,12 +12,18 @@ import "./merge.css"
 import "./history.css"
 
 type Props = { close: () => void } & (
-  | { project: Project; open: (p: Project) => void; initial?: LineTarget; restoreText: RestoreText }
+  | {
+      project: Project
+      open: (p: Project) => void
+      initial?: LineTarget
+      restoreText: RestoreText
+      reopenPaged: (fromRevision: number, requestId: string) => Promise<void>
+    }
   | {
       project: Project
       open?: never
       initial?: never
-      restorePaged: (fromRevision: number) => Promise<void>
+      restorePaged: (fromRevision: number, requestId: string) => Promise<void>
       restorePagedText: (...args: [...Parameters<RestoreText>, string]) => Promise<void>
     }
   | { project: LineSource; open?: never; initial: LineTarget; restoreText: (...args: Parameters<RestoreText>) => Promise<void> }
@@ -27,6 +33,7 @@ export function History(props: Props) {
   const { project, close, initial } = props
   const t = useT()
   const [line, inspect] = useState(initial)
+  const recovery = useRef<{ revision: number; fromRevision: number; requestId: string } | null>(null)
   const [context, showContext] = useState<LineSource>()
   const [rows, load] = useState<Revision[]>()
   const [error, fail] = useState<unknown>()
@@ -126,10 +133,15 @@ export function History(props: Props) {
                     file={file}
                     busy={busy}
                     blocked={busy || stale}
-                    restore={(fromRevision) =>
+                    restore={(fromRevision, reopenPaged) =>
                       save(async () => {
-                        if ("restorePaged" in props) await props.restorePaged(fromRevision)
-                        else props.open(await call<Project>("restore", { id, revision, fromRevision }))
+                        if ("restorePaged" in props || reopenPaged) {
+                          if (recovery.current?.revision !== revision || recovery.current.fromRevision !== fromRevision) {
+                            recovery.current = { revision, fromRevision, requestId: crypto.randomUUID() }
+                          }
+                          const restore = "restorePaged" in props ? props.restorePaged : props.reopenPaged
+                          await restore(fromRevision, recovery.current.requestId)
+                        } else props.open(await call<Project>("restore", { id, revision, fromRevision }))
                       }, true)
                     }
                   />

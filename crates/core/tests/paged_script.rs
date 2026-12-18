@@ -4875,3 +4875,70 @@ fn script_revision_checks_actor_reservations_and_cached_history_after_external_d
         2
     );
 }
+
+#[test]
+fn full_editor_can_reopen_an_oversized_version_after_compaction_in_one_revision() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut draft = db.call("save", json!({"project":regular_story()})).unwrap();
+    draft["scenes"][0]["blocks"][0]["text"] = json!("Stay on the pier.");
+    draft["scenes"][0]["blocks"][0]["meta"]["translations"]["it"]["text"] =
+        json!("Resta sul molo.");
+    let mut extra = draft["scenes"][1].clone();
+    extra["id"] = json!("yard");
+    extra["blocks"][0]["id"] = json!("three");
+    draft["scenes"].as_array_mut().unwrap().push(extra);
+    for scene in draft["scenes"].as_array_mut().unwrap() {
+        scene["notes"] = json!("x".repeat(3_000_000));
+    }
+    db.call(
+        "expandScript",
+        json!({"id":"harbor","revision":1,"project":draft}),
+    )
+    .unwrap();
+    let large = export(&db);
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"harbor","revision":2,"fromRevision":1}),
+    )
+    .unwrap();
+    db.call("compactScript", json!({"id":"harbor","revision":3}))
+        .unwrap();
+    assert!(matches!(
+        db.call("get", json!({"id":"harbor","revision":2})),
+        Err(Error::Invalid(_))
+    ));
+    let preview = |n| json!({"id":"harbor","revision":n,"allowPagedPreview":true});
+    assert_eq!(
+        db.call("get", preview(2)).unwrap(),
+        json!({"id":"harbor","revision":2,"paged":true})
+    );
+    assert_eq!(
+        db.call("get", preview(3)).unwrap()["scenes"],
+        regular_story()["scenes"]
+    );
+    let diff = db
+        .call(
+            "scriptRevisionPage",
+            json!({"id":"harbor","revision":4,"sourceRevision":2,"compareRevision":4}),
+        )
+        .unwrap();
+    assert_eq!(diff["matches"], 3);
+    let restore = json!({"id":"harbor","revision":4,"fromRevision":2,"requestId":"81a790a6-6f60-4615-a89a-2c678efcfe17"});
+    for _ in 0..2 {
+        let saved = db.call("restoreScriptRevision", restore.clone()).unwrap();
+        assert_eq!(saved["revision"], 5);
+        assert_eq!(saved["paged"], true);
+    }
+    assert_eq!(export(&db)[1..], large[1..]);
+    let history = db.call("history", json!({"id":"harbor"})).unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 5);
+    assert_eq!(history[0]["sourceRevision"], 2);
+    let line = db
+        .call(
+            "lineHistory",
+            json!({"id":"harbor","lineId":"one","revision":5}),
+        )
+        .unwrap();
+    assert_eq!(line["entries"][0]["revision"], 5);
+    assert_eq!(line["entries"][0]["locales"], json!(["it"]));
+}

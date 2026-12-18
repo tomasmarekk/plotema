@@ -476,7 +476,12 @@ impl Store {
             "getAsset" => self.get_asset(parse(payload)?),
             "list" => self.list(parse::<Library>(payload)?.archived),
             "get" => {
+                let preview =
+                    payload.get("allowPagedPreview").and_then(Value::as_bool) == Some(true);
                 let request: Reference = parse(payload)?;
+                if let (true, Some(revision)) = (preview, request.revision) {
+                    return self.revision_preview(&request.id, revision);
+                }
                 Ok(json!(self.read(&request.id, request.revision)?))
             }
             "history" => self.history(&parse::<Reference>(payload)?.id),

@@ -366,13 +366,26 @@ impl Store {
         let head = self
             .load_head(&id, revision, Commit::Save)?
             .ok_or(NotFound)?;
-        if !paged::is_paged(&head.blob) {
-            return Err(crate::Error::Conflict);
-        }
-        self.verified_paged(&id, revision, &head)?;
-        let before = self.revision_index(&id, revision, revision)?;
-        let (_, old, _) = super::library::metadata(db, &id, revision, &head)?;
         let (_, source) = self.revision_bytes(&id, Some(from_revision), true)?;
+        let (old, mut full_scenes) = if paged::is_paged(&head.blob) {
+            self.verified_paged(&id, revision, &head)?;
+            let (_, header, _) = super::library::metadata(db, &id, revision, &head)?;
+            (header, None)
+        } else {
+            // After compaction the old paged snapshots may still exceed the
+            // full editor limits. Restore in one revision with no intermediate
+            // format switch. Regular scene groups are not keyed per scene.
+            if !paged::is_paged(&source) {
+                return Err(crate::Error::Conflict);
+            }
+            let mut project = self.snapshot(&id, Some(revision), true)?;
+            let scenes = std::mem::take(&mut project.scenes)
+                .into_iter()
+                .map(|s| (s.id.clone(), s))
+                .collect::<HashMap<_, _>>();
+            (project, Some(scenes))
+        };
+        let before = self.revision_index(&id, revision, revision)?;
         let (mut restored, keys, scene_bytes) = if paged::is_paged(&source) {
             let checked = paged::verify_contents(db, &id, from_revision, &source, |_| Ok(()))?;
             let manifest = Manifest::open(db, &id, &source)?.ok_or(Corrupt)?;
@@ -484,7 +497,10 @@ impl Store {
                     .get(row.entry.id.as_str())
                     .is_none_or(|&i| changed(i))
             })
-            .map(|row| read(&row.digest));
+            .map(|row| match &mut full_scenes {
+                Some(scenes) => scenes.remove(&row.entry.id).ok_or(Corrupt),
+                None => read(&row.digest),
+            });
         crate::line_history::record_restored_scenes(
             db,
             &old,

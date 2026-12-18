@@ -3235,3 +3235,62 @@ fn crossing_the_metadata_threshold_keeps_mixed_history_and_checks_historical_pag
     assert!(backup::create(&path, &bad).is_err());
     assert!(!bad.exists());
 }
+
+#[test]
+fn repeated_directory_reads_observe_other_writers_and_detect_damaged_metadata() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("shared.db");
+    let mut reader = Store::open(&path).unwrap();
+    let mut rows = story();
+    rows[0]["project"]["characters"][0]["description"] = json!("x".repeat(300_000));
+    reader.import_paged(stream(&rows)).unwrap();
+    let scene = |revision| json!({"id":"harbor","revision":revision,"sceneId":"pier","position":0});
+    let page = |revision| json!({"id":"harbor","revision":revision});
+    assert_eq!(reader.call("scriptPage", page(1)).unwrap()["total"], 2);
+    for _ in 0..2 {
+        assert_eq!(
+            reader.call("scriptScene", scene(1)).unwrap()["speakers"]["ren"],
+            "Ren"
+        );
+    }
+    let mut writer = Store::open(&path).unwrap();
+    let mut update = change_profile(1, &"b".repeat(300_000));
+    update["fields"]["name"] = json!("Mira");
+    writer.call("saveScriptCharacter", update).unwrap();
+    assert!(matches!(
+        reader.call("scriptScene", scene(1)),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        reader.call("scriptCharacters", page(2)).unwrap()["characters"][0]["name"],
+        "Mira"
+    );
+    assert_eq!(
+        reader.call("scriptScene", scene(2)).unwrap()["speakers"]["ren"],
+        "Mira"
+    );
+    let mut update = edit();
+    update["revision"] = json!(2);
+    reader.call("saveParagraph", update).unwrap();
+    assert_eq!(
+        reader.call("scriptScene", scene(3)).unwrap()["scene"]["blocks"][0]["text"],
+        "Keep watch."
+    );
+    // Another connection can change a part without touching the head.
+    let db = Connection::open(&path).unwrap();
+    assert!(
+        db.execute(
+            "DELETE FROM script_manifest_parts WHERE length(contents)>8192",
+            []
+        )
+        .unwrap()
+            > 0
+    );
+    for (action, payload) in [
+        ("scriptPage", page(3)),
+        ("scriptScene", scene(3)),
+        ("scriptCharacters", page(3)),
+    ] {
+        assert!(matches!(reader.call(action, payload), Err(Error::Corrupt)));
+    }
+}

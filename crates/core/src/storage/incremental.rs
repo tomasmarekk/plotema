@@ -28,14 +28,14 @@ use std::{
 };
 
 #[derive(Clone, PartialEq)]
-struct Stamp {
+pub(super) struct Stamp {
     manifest: [u8; 32],
     local: u64,
     external: i64,
 }
 
 impl Stamp {
-    fn read(store: &Store, blob: &[u8]) -> Result<Self> {
+    pub(super) fn read(store: &Store, blob: &[u8]) -> Result<Self> {
         // Called inside the transaction containing the head read or write.
         Ok(Self {
             manifest: Sha256::digest(blob).into(),

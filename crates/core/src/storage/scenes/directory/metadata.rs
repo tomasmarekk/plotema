@@ -1,13 +1,14 @@
 //! Store revisions that change only the project header. Reuse all authenticated
 //! scene versions and update the same validated snapshot used by paged edits.
-use super::{Directory, library};
+use super::{Directory, library, paged};
 use crate::{
     Caller,
-    Error::{Corrupt, NotFound},
+    Error::{Corrupt, Invalid, NotFound},
     Result, Store, line_history,
     model::{Project, valid_id},
     storage::{Commit, SavedHead},
 };
+use std::sync::Arc;
 
 pub(super) struct MetadataChange {
     pub head: SavedHead,
@@ -18,15 +19,37 @@ pub(super) struct MetadataChange {
 }
 
 impl Store {
+    fn metadata_head(&self, id: &str, revision: i64) -> Result<SavedHead> {
+        valid_id(id)?;
+        let head = self
+            .load_head(id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        if !paged::is_paged(&head.blob) {
+            return Err(Invalid("Expected a paged script"));
+        }
+        Ok(head)
+    }
+
+    pub(super) fn read_script_metadata(
+        &self,
+        id: &str,
+        revision: i64,
+    ) -> Result<(SavedHead, Arc<Directory>, Arc<Project>)> {
+        let head = self.metadata_head(id, revision)?;
+        let directory = self.read_directory(id, revision, &head.blob)?;
+        let project = self.read_header(id, revision, &directory)?;
+        if project.updated_at != head.updated_at {
+            return Err(Corrupt);
+        }
+        Ok((head, directory, project))
+    }
+
     pub(super) fn script_metadata(
         &self,
         id: &str,
         revision: i64,
     ) -> Result<(SavedHead, Directory, Project, Vec<u8>)> {
-        valid_id(id)?;
-        let head = self
-            .load_head(id, revision, Commit::Save)?
-            .ok_or(NotFound)?;
+        let head = self.metadata_head(id, revision)?;
         let (directory, project, data) = library::metadata(&self.0, id, revision, &head)?;
         Ok((head, directory, project, data))
     }

@@ -139,18 +139,19 @@ impl Store {
                 }
                 let mut scene = scene_insert::blank_scene(title, heading)?;
                 scene.production_number = production_number;
-                scene.section = self.read_member(
-                    &SceneRequest {
-                        id: id.clone(),
-                        revision,
-                        scene_id: anchor_id.clone(),
-                        position: anchor,
-                    },
-                    manifest,
-                    anchor,
-                    0,
-                    |anchor, _| anchor.section.clone(),
-                )?;
+                scene.section = self
+                    .read_member(
+                        &SceneRequest {
+                            id: id.clone(),
+                            revision,
+                            scene_id: anchor_id.clone(),
+                            position: anchor,
+                        },
+                        manifest,
+                        anchor,
+                        0,
+                    )?
+                    .section;
                 if verified.positions.contains_key(&scene.id) {
                     return Err(Invalid("Duplicate scene ID"));
                 }

@@ -45,6 +45,7 @@ pub struct Store(pub(super) Connection, ScriptCache);
 struct ScriptCache {
     edits: RefCell<incremental::Cache>,
     text: RefCell<scenes::directory::TextIndex>,
+    directory: RefCell<Option<scenes::directory::Cached>>,
     non_script_rows: Cell<u64>,
 }
 

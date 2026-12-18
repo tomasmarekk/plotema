@@ -25,7 +25,11 @@ const WIDTH: usize = size_of::<Key>();
 const LOOKUP: &str = "SELECT contents FROM script_manifest_parts WHERE project_id=?1 AND digest=?2";
 
 pub(super) fn is_shared(blob: &[u8]) -> bool {
-    blob.starts_with(V3) || blob.starts_with(V4)
+    blob.starts_with(V3) || is_chunked(blob)
+}
+
+pub(super) fn is_chunked(blob: &[u8]) -> bool {
+    blob.starts_with(V4)
 }
 
 pub(crate) fn create_table(db: &Connection) -> Result<()> {

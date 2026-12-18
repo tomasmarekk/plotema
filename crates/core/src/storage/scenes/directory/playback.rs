@@ -7,7 +7,7 @@ use crate::{
     graph::{paged::play, regression::Route},
     model::{MAX_LINES, valid_id},
     parse,
-    storage::{Commit, decode, scenes::paged},
+    storage::{Commit, scenes::paged},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -57,15 +57,14 @@ impl Store {
         }
         let verified = self.verified_paged(&id, revision, &head)?;
         let index = &verified.branches;
-        let directory = Directory::open(&self.0, &id, revision, &head.blob)?;
-        let Directory::Shared { manifest, .. } = &directory else {
+        let directory = self.read_directory(&id, revision, &head.blob)?;
+        let project = self.read_header(&id, revision, &directory)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
             return Err(Corrupt);
         };
         if route.start.is_empty() {
-            let (prefix, suffix) = manifest.metadata();
-            let project = decode(&id, revision, &[prefix, suffix].concat())?;
-            route.start = match project.start_scene_id {
-                Some(start) => start,
+            route.start = match &project.start_scene_id {
+                Some(start) => start.clone(),
                 None => directory
                     .page(&self.0, &id, 0)?
                     .first()
@@ -90,66 +89,65 @@ impl Store {
             position,
             scene_id: target.clone(),
         };
-        self.read_member(&req, manifest, position, 0, |mut scene, project| {
-            let frame = play(
-                project,
-                &scene,
-                &route,
-                &verified.positions,
-                |id| index.lookup(id),
-                |id| index.observed(id),
-            )?;
-            // This is the temporary decoded scene, never the editing snapshot.
-            // Preserve manuscript formatting and rules while removing production
-            // data and translation tracks before building the response.
-            scene.notes.clear();
-            scene.synopsis.clear();
-            scene.shots.clear();
-            scene.storyline_ids = None;
-            scene.cast_ids = None;
-            scene.location_id = None;
-            scene.asset_ids = None;
-            scene.floor_id = None;
-            scene.pin = None;
-            for block in &mut scene.blocks {
-                block.meta = None;
-                block.timing = None;
+        let mut scene = self.read_member(&req, manifest, position, 0)?;
+        let frame = play(
+            &project,
+            &scene,
+            &route,
+            &verified.positions,
+            |id| index.lookup(id),
+            |id| index.observed(id),
+        )?;
+        // This is the temporary decoded scene, never the editing snapshot.
+        // Preserve manuscript formatting and rules while removing production
+        // data and translation tracks before building the response.
+        scene.notes.clear();
+        scene.synopsis.clear();
+        scene.shots.clear();
+        scene.storyline_ids = None;
+        scene.cast_ids = None;
+        scene.location_id = None;
+        scene.asset_ids = None;
+        scene.floor_id = None;
+        scene.pin = None;
+        for block in &mut scene.blocks {
+            block.meta = None;
+            block.timing = None;
+        }
+        for choice in &mut scene.choices {
+            choice.translations = None;
+        }
+        let mut prior = BTreeMap::new();
+        for choice in &scene.choices {
+            for test in choice.prior.iter().flat_map(|p| &p.tests) {
+                let (_, source) = index.lookup(&test.choice).ok_or(Corrupt)?;
+                prior.insert(&test.choice, &source.label);
             }
-            for choice in &mut scene.choices {
-                choice.translations = None;
+        }
+        let mut response = result(&scene, &project);
+        response["position"] = json!(position);
+        response["frame"] = frame;
+        response["prior"] = json!(prior);
+        if history {
+            // Opening a saved path needs captions from earlier visits
+            // exactly once. A loop only sends each label once.
+            let mut prompts = BTreeMap::new();
+            let mut visited = vec![scene.id.as_str()];
+            for key in &route.path {
+                let (owner, choice) = index.lookup(key).ok_or(Corrupt)?;
+                visited.push(owner);
+                prompts.insert(key, &choice.label);
             }
-            let mut prior = BTreeMap::new();
-            for choice in &scene.choices {
-                for test in choice.prior.iter().flat_map(|p| &p.tests) {
-                    let (_, source) = index.lookup(&test.choice).ok_or(Corrupt)?;
-                    prior.insert(&test.choice, &source.label);
-                }
-            }
-            let mut response = result(&scene, project);
-            response["position"] = json!(position);
-            response["frame"] = frame;
-            response["prior"] = json!(prior);
-            if history {
-                // Opening a saved path needs captions from earlier visits
-                // exactly once. A loop only sends each label once.
-                let mut prompts = BTreeMap::new();
-                let mut visited = vec![scene.id.as_str()];
-                for key in &route.path {
-                    let (owner, choice) = index.lookup(key).ok_or(Corrupt)?;
-                    visited.push(owner);
-                    prompts.insert(key, &choice.label);
-                }
-                let titles: BTreeMap<_, _> = directory
-                    .selected(&self.0, &req.id, &verified.positions, visited)?
-                    .into_iter()
-                    .map(|e| (e.id, e.title))
-                    .collect();
-                response["history"] = json!({"titles":titles,"prompts":prompts});
-            }
-            if setup {
-                response["variables"] = json!(project.variables.as_deref().unwrap_or_default());
-            }
-            Ok(response)
-        })?
+            let titles: BTreeMap<_, _> = directory
+                .selected(&self.0, &req.id, &verified.positions, visited)?
+                .into_iter()
+                .map(|e| (e.id, e.title))
+                .collect();
+            response["history"] = json!({"titles":titles,"prompts":prompts});
+        }
+        if setup {
+            response["variables"] = json!(project.variables.as_deref().unwrap_or_default());
+        }
+        Ok(response)
     }
 }

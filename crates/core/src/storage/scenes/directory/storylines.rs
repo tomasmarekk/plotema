@@ -81,7 +81,7 @@ impl Store {
         let req: Query = parse(payload)?;
         let id = &req.id;
         let revision = req.revision;
-        let (head, directory, project, _) = self.script_metadata(id, revision)?;
+        let (head, directory, project) = self.read_script_metadata(id, revision)?;
         if req.background
             && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?
         {

@@ -180,7 +180,7 @@ impl Store {
             character_id,
             background,
         } = parse(payload)?;
-        let (head, directory, project, _) = self.script_metadata(&id, revision)?;
+        let (head, directory, project) = self.read_script_metadata(&id, revision)?;
         require_character(&project, &character_id)?;
         if background
             && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?

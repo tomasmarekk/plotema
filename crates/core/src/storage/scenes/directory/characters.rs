@@ -89,10 +89,10 @@ fn attach(project: &mut Project, person: &Character, new: Vec<Asset>) -> Result<
 impl Store {
     pub(crate) fn script_characters(&self, payload: Value) -> Result<Value> {
         let Roster { id, revision } = parse(payload)?;
-        let (_, _, project, _) = self.script_metadata(&id, revision)?;
+        let (_, _, project) = self.read_script_metadata(&id, revision)?;
         Ok(
             json!({"id":id,"title":project.title,"revision":revision,"updatedAt":project.updated_at,
-            "characters":project.characters,"assets":project.assets.unwrap_or_default()}),
+            "characters":project.characters,"assets":project.assets.as_deref().unwrap_or_default()}),
         )
     }
 
@@ -105,7 +105,7 @@ impl Store {
             offset,
             background,
         } = parse(payload)?;
-        let (head, directory, project, _) = self.script_metadata(&id, revision)?;
+        let (head, directory, project) = self.read_script_metadata(&id, revision)?;
         if !project.characters.iter().any(|c| c.id == character_id)
             || peer_id.as_ref().is_some_and(|peer| {
                 peer == &character_id || !project.characters.iter().any(|c| &c.id == peer)

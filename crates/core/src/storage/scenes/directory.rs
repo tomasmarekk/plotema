@@ -9,6 +9,7 @@ mod library;
 mod metadata;
 mod paragraph;
 mod playback;
+mod reading;
 mod relationships;
 mod screenplay_edit;
 mod storylines;
@@ -28,6 +29,7 @@ use crate::{
     storage::SceneSave,
 };
 pub(in crate::storage) use edit::Batch;
+pub(in crate::storage) use reading::Cached;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -457,7 +459,7 @@ impl Store {
             params![req.id, revision],
             |r| r.get(0),
         )?;
-        let directory = Directory::open(db, &req.id, revision, &blob)?;
+        let directory = self.read_directory(&req.id, revision, &blob)?;
         let total = directory.count();
         let query = fold(&req.query);
         let mut rows = Vec::new();
@@ -571,31 +573,23 @@ impl Store {
             position,
             scene_id: scene_id.to_owned(),
         };
-        let value = self.read_member(&req, &manifest, position, 0, |scene, project| {
-            let mut content = result(&scene, project);
-            content["projectTitle"] = json!(project.title);
-            content["position"] = json!(position);
-            content
-        })?;
+        let project = reading::decode_header(id, revision, &manifest)?;
+        let scene = self.read_member(&req, &manifest, position, 0)?;
+        let mut value = result(&scene, &project);
+        value["projectTitle"] = json!(project.title);
+        value["position"] = json!(position);
         tx.commit()?;
         Ok(value)
     }
 
-    fn read_member<T>(
+    fn read_member(
         &self,
         req: &SceneRequest,
         manifest: &Manifest,
         group: usize,
         member: usize,
-        read: impl FnOnce(Scene, &Project) -> T,
-    ) -> Result<T> {
+    ) -> Result<Scene> {
         let db = &self.0;
-        let revision = req.revision;
-        let (before, after) = manifest.metadata();
-        let project = super::super::decode(&req.id, revision, &[before, after].concat())?;
-        if !project.scenes.is_empty() {
-            return Err(Corrupt);
-        }
         let key = manifest.keys().nth(group).ok_or(Corrupt)?;
         let mut lookup = db.prepare_cached(LOOKUP)?;
         let limit = if manifest.paged {
@@ -612,7 +606,7 @@ impl Store {
         if scene.id != req.scene_id {
             return Err(Corrupt);
         }
-        Ok(read(scene, &project))
+        Ok(scene)
     }
 
     // A paged note can follow saves elsewhere, but the entire referenced
@@ -658,9 +652,9 @@ impl Store {
             return Err(Conflict);
         }
         let db = &self.0;
-        let directory = Directory::open(db, &req.id, revision, &blob)?;
+        let directory = self.read_directory(&req.id, revision, &blob)?;
         if stale {
-            let Directory::Shared { manifest, .. } = &directory else {
+            let Directory::Shared { manifest, .. } = directory.as_ref() else {
                 return Err(Conflict);
             };
             req.position = super::reconcile::paged_scene(
@@ -676,7 +670,7 @@ impl Store {
         if req.position >= directory.count() {
             return Err(NotFound);
         }
-        match &directory {
+        match directory.as_ref() {
             Directory::Inline(project) => {
                 let scene = &project.scenes[req.position];
                 if scene.id != req.scene_id {
@@ -693,9 +687,9 @@ impl Store {
                 if manifest.paged && (item.group != req.position || item.member != 0) {
                     return Err(Corrupt);
                 }
-                self.read_member(req, manifest, item.group, item.member, |scene, project| {
-                    read(&scene, project)
-                })
+                let project = self.read_header(&req.id, revision, &directory)?;
+                let scene = self.read_member(req, manifest, item.group, item.member)?;
+                Ok(read(&scene, &project))
             }
         }
     }

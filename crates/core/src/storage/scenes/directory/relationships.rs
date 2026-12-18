@@ -201,7 +201,7 @@ impl Store {
             peer_id,
             background,
         } = parse(payload)?;
-        let (head, directory, project, _) = self.script_metadata(&id, revision)?;
+        let (head, directory, project) = self.read_script_metadata(&id, revision)?;
         require_pair(&project, &character_id, peer_id.as_deref())?;
         if background
             && self.prepare_paged_check(id.clone(), revision, &head, paged::PREPARE_BYTES)?

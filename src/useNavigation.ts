@@ -26,13 +26,16 @@ export function useVisibleRecord(page: Page, kind: Target["kind"], id?: string) 
   }, [report, page, kind, id])
 }
 
-export function useTrail(base: Visit, project: Project, t: Translate, open: (location: Visit) => void) {
+export function useTrail(base: Visit, project: Project, t: Translate, open: (location: Visit) => void, initial?: Trail) {
   const [visible, report] = useState<Selection>()
   const current: Visit = visible?.page === base.page ? { ...base, target: visible.target } : base
-  const [state, change] = useState<Trail>(() => emptyTrail(current))
+  const [state, change] = useState<Trail>(() => {
+    if (!initial) return emptyTrail(current)
+    return visitKey(initial.current) === visitKey(current) ? initial : { ...initial, current }
+  })
   const explicit = useRef(false)
   const restoring = useRef<Page | undefined>(undefined)
-  const caret = useRef<{ id: string; range: [number, number] } | undefined>(undefined)
+  const caret = useRef<{ id: string; range: [number, number]; direction: HTMLTextAreaElement["selectionDirection"] } | undefined>(undefined)
   const key = visitKey(current)
   const active = state.current
   function captured() {
@@ -41,7 +44,7 @@ export function useTrail(base: Visit, project: Project, t: Translate, open: (loc
       active.page === "script" &&
       active.target?.kind === "block" &&
       last.id === active.target.targetId
-      ? { ...state, current: { ...active, caret: last.range } }
+      ? { ...state, current: { ...active, caret: last.range, direction: last.direction } }
       : state
   }
   useLayoutEffect(() => {
@@ -62,7 +65,7 @@ export function useTrail(base: Visit, project: Project, t: Translate, open: (loc
   }, [key, base.page])
   function remember(input: EventTarget | null) {
     if (input instanceof HTMLTextAreaElement && input.id.startsWith("b-") && input.closest(".manuscript"))
-      caret.current = { id: input.id.slice(2), range: [input.selectionStart, input.selectionEnd] }
+      caret.current = { id: input.id.slice(2), range: [input.selectionStart, input.selectionEnd], direction: input.selectionDirection }
   }
   function step(forward: boolean) {
     const { resolve } = destinations(project, t)
@@ -77,6 +80,7 @@ export function useTrail(base: Visit, project: Project, t: Translate, open: (loc
   }
   return {
     report,
+    captured,
     remember,
     step,
     state,

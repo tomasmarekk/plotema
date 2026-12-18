@@ -24,7 +24,7 @@ import {
   PanelLeft,
   Play,
   Pencil,
-  Undo2,
+  ArrowRight,
   UsersRound,
   SlidersHorizontal,
   X,
@@ -36,6 +36,7 @@ import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
 import { pagedPlace, type ScriptPlace } from "./scriptPlace"
 import { rememberScene, sceneHistory, type ScriptEntry, type WritingVisit } from "./writingHistory"
+import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
 import SceneWriter from "./SceneWriter"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptThreads"
@@ -90,19 +91,6 @@ type Page = {
   offset: number
   pageSize: number
   rows: Row[]
-}
-type Place = {
-  query: string
-  text?: boolean
-  lineFilter?: LineFilter
-  focus?: string
-  choice?: string
-  status?: Status
-  offset: number
-  locate?: string
-  writingPlace?: ScriptPlace
-  fallbackToStart?: boolean
-  index?: number
 }
 type Content = import("./draftJournal").SceneContent
 type Props = {
@@ -159,6 +147,10 @@ export default function ScriptBrowser({
     const writingPlace = entry.paged && !readOnly
       ? entry.initialScene ? initialVisit?.position : pagedPlace(id, user?.username, resume)
       : undefined
+    if (initialVisit?.navigation && !readOnly) {
+      const prior = reopenReader(initialVisit.navigation.current, writingPlace)
+      if (prior) return prior
+    }
     return { ...start, locate: entry.initialScene ?? writingPlace?.sceneId, writingPlace, fallbackToStart: true }
   })
   const autoWrite = useRef(initialVisit?.write ?? (!!place.writingPlace &&
@@ -176,7 +168,7 @@ export default function ScriptBrowser({
     }
   }, [])
   const [assigning, assign] = useState(false)
-  const [textScope, setTextScope] = useState(false)
+  const [textScope, setTextScope] = useState(!!place.text)
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
   const [checking, check] = useState(false)
@@ -188,7 +180,7 @@ export default function ScriptBrowser({
   const [lastLocale, rememberLocale] = useState<string>()
   const language = place.lineFilter?.locale
   const filterLabel = useLineLabel(place.lineFilter)
-  const [trail, remember] = useState<Place[]>([])
+  const [steps, remember] = useState<Steps>(initialVisit?.navigation ?? emptySteps)
   const [page, setPage] = useState<Page>()
   const [index, select] = useState(0)
   const [content, show] = useState<Content>()
@@ -261,16 +253,17 @@ export default function ScriptBrowser({
     setPlace(next)
   }
   function filter(query: string, status?: Status, text = textScope) {
-    remember([])
+    startSearch()
     visit({ query, status, text, lineFilter: text ? place.lineFilter : undefined, offset: 0 })
   }
   function applyLines(lineFilter?: LineFilter) {
     setFiltering(false)
-    remember([])
+    startSearch()
     visit({ query: place.query, status: place.status, text: true, lineFilter, offset: 0 })
   }
   function turn(direction: number, index = 0) {
     if (!page) return
+    depart()
     visit({
       query: place.query,
       text: textScope,
@@ -283,30 +276,34 @@ export default function ScriptBrowser({
   function step(direction: number) {
     if (!page) return
     const next = index + direction
-    if (page.rows[next]) select(next)
+    if (page.rows[next]) selectRow(next)
     else turn(direction, direction === 1 ? 0 : page.pageSize - 1)
   }
   function follow(target: string, focus?: string) {
     if (!page || !target) return
-    remember([
-      ...trail.slice(-31),
-      {
-        query: place.query,
-        text: textScope,
-        status: place.status,
-        lineFilter: place.lineFilter,
-        offset: page.offset,
-        index,
-      },
-    ])
+    depart()
     visit({ ...start, locate: target, focus })
   }
-  function back() {
-    const prior = trail.at(-1)
-    if (!prior) return
-    remember(trail.slice(0, -1))
+  function selectRow(next: number) {
+    if (next === index) return
+    depart()
+    select(next)
+  }
+  function startSearch() {
+    // Refine one queue without recording every keystroke.
+    if (!place.query && !place.status && !place.lineFilter) depart()
+    else if (steps.future.length) remember({ past: steps.past, future: [] })
+  }
+  function depart() {
+    remember(leave(steps, here))
+  }
+  function move(forward: boolean) {
+    const next = forward ? ahead : back
+    if (!next || busy || !page) return
+    remember(next.steps)
     list(false)
-    visit(prior)
+    setThreadMode(false)
+    visit(next.place)
   }
   function reload() {
     revision.current = undefined
@@ -330,12 +327,24 @@ export default function ScriptBrowser({
           status,
           offset,
           locate,
-          locateBlock: place.writingPlace?.blockId || undefined,
+          locateBlock: locate ? place.writingPlace?.blockId || undefined : undefined,
           lineFilter: lineRequest(place.lineFilter),
         })
           .then((next) => {
             if (!active) return
             revision.current = next.revision
+            const expected = place.expected
+            if (expected) {
+              const match = next.rows.findIndex((r) =>
+                r.id === expected.sceneId && (!expected.lineId || r.line?.id === expected.lineId))
+              if (match < 0) {
+                visit({ ...start, locate: expected.sceneId, writingPlace: place.writingPlace, choice: place.choice, fallbackToStart: true })
+                return
+              }
+              select(match)
+              setPage(next)
+              return
+            }
             // Returning from a correction can leave the last page empty.
             if (offset && !next.rows.length) {
               visit({
@@ -409,7 +418,8 @@ export default function ScriptBrowser({
     if (pending.insert) write(true)
   }, [id, current, updated])
   const choiceFocus = row?.line?.choice ? row.line.id : row?.id === place.locate ? place.choice : undefined
-  const requested = row?.id === (page?.located ?? place.locate) ? place.writingPlace : undefined
+  const requested = row?.id === (page?.located ?? place.locate ?? place.writingPlace?.sceneId) &&
+    (!row?.line || row.line.id === place.writingPlace?.blockId) ? place.writingPlace : undefined
   const cursor = lastWritten && lastWritten.sceneId === row?.id && (!row.line || row.line.id === lastWritten.blockId)
     ? lastWritten : requested
   const writingPlace = useMemo(() => {
@@ -435,6 +445,24 @@ export default function ScriptBrowser({
     }
   }, [current, focus, listOnly, choiceFocus])
 
+  const here = page && row ? readerVisit(row.id, {
+    ...place, text: textScope, offset: page.offset, index,
+  }, writingPlace, choiceFocus ? undefined : focus, choiceFocus) : undefined
+  const back = readerStep(steps, here, false)
+  const ahead = readerStep(steps, here, true)
+  const navigation = here ? { ...steps, current: here } : undefined
+  const positionInScript = writingPlace ?? (here && asPlace(here)?.writingPlace)
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
+        !(event.ctrlKey || event.metaKey) || (event.key !== "[" && event.key !== "]") ||
+        !(event.target instanceof HTMLElement) || !event.target.closest('[role="dialog"]')?.classList.contains("script-browser")) return
+      event.preventDefault()
+      move(event.key === "]")
+    }
+    window.addEventListener("keydown", key)
+    return () => window.removeEventListener("keydown", key)
+  })
   const canBranch = entry.paged && !readOnly
   const hit = row?.line && current?.scene.blocks[row.line.index]
   const dialogue = hit?.id === row?.line?.id && hit?.kind === "dialogue" ? hit : undefined
@@ -458,7 +486,7 @@ export default function ScriptBrowser({
     revision.current = entry.paged ? undefined : receipt.revision
     setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
     rewrite(undefined)
-    if (row?.line || place.query || place.status) remember([...trail.slice(-31), { ...place, index }])
+    if (row?.line || place.query || place.status) depart()
     visit({ ...start, locate: receipt.scene.id, focus: target, choice })
   }
 
@@ -483,7 +511,7 @@ export default function ScriptBrowser({
       if (access === "reviewer") throw { code: "forbidden" }
       if (project.revision !== current.revision || !project.scenes.some((s) => s.id === current.scene.id))
         throw { code: "conflict" }
-      open(project, current.scene.id, access, { position: writingPlace })
+      open(project, current.scene.id, access, { position: positionInScript, navigation })
     } catch (error) {
       if (mounted.current) {
         fail(error)
@@ -882,7 +910,7 @@ export default function ScriptBrowser({
                         onSelectionChange={(keys) => {
                           if (busy || keys === "all" || !keys.size) return
                           const next = page.rows.findIndex((r) => keys.has(rowId(r)))
-                          if (next >= 0) select(next)
+                          if (next >= 0) selectRow(next)
                         }}
                       >
                         {page.rows.map((r, i) => (
@@ -901,7 +929,7 @@ export default function ScriptBrowser({
                             }
                             isDisabled={busy}
                             onPress={() => {
-                              select(i)
+                              selectRow(i)
                               list(false)
                             }}
                           >
@@ -974,12 +1002,14 @@ export default function ScriptBrowser({
               </aside>
               <div className="pg-right">
                 <div className="row pg-tools">
-                  {trail.length > 0 && (
-                    <Button size="sm" variant="ghost" isDisabled={busy || !page} onPress={back}>
-                      <Undo2 size={14} />
-                      {t("back")}
-                    </Button>
-                  )}
+                  <div className="pg-trail">
+                    <Icon label={t("back")} disabled={busy || !page || !back} run={() => move(false)}>
+                      <ArrowLeft />
+                    </Icon>
+                    <Icon label={t("navForward")} disabled={busy || !page || !ahead} run={() => move(true)}>
+                      <ArrowRight />
+                    </Icon>
+                  </div>
                   {row && (
                     <>
                       <StatusIcon status={row.status} />
@@ -1140,7 +1170,7 @@ export default function ScriptBrowser({
                   showHistory(false)
                   revision.current = undefined
                   committed.current = undefined
-                  remember([])
+                  remember(emptySteps)
                   visit({ ...start, locate: current?.scene.id, fallbackToStart: true })
                 }}
                 restorePagedText={async (base, lineId, fromRevision, locale, sceneId) => {
@@ -1151,7 +1181,7 @@ export default function ScriptBrowser({
                   if (!mounted.current) return
                   revision.current = undefined
                   committed.current = undefined
-                  remember([])
+                  remember(emptySteps)
                   visit({ ...start, locate: sceneId, focus: lineId, choice: lineId })
                 }}
               />
@@ -1193,7 +1223,8 @@ export default function ScriptBrowser({
               submit={async (requestId) => {
                 const project = await commitScriptRevision<Project>("compactScript", { id, revision: page.revision, requestId })
                 if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", {
-                  position: writingPlace,
+                  position: positionInScript,
+                  navigation,
                   undo,
                 })
               }}
@@ -1234,7 +1265,7 @@ export default function ScriptBrowser({
                   translate(false)
                   rememberLocale(locale)
                   setThreadMode(false)
-                  remember([...trail.slice(-31), { ...place, index }])
+                  depart()
                   visit({ text: true, query, offset: 0, lineFilter: { locale, translation } })
                 }}
                 saved={(locale, receipt) => {
@@ -1308,6 +1339,7 @@ export default function ScriptBrowser({
                   assign(false)
                   list(false)
                   setThreadMode(false)
+                  depart()
                   visit({ ...start, locate })
                 }}
               />
@@ -1332,7 +1364,7 @@ export default function ScriptBrowser({
                 close={(reload, target) => {
                   plan(false)
                   if (!reload) return
-                  if (target) remember([...trail.slice(-31), { ...place, index }])
+                  if (target) depart()
                   list(false)
                   revision.current = undefined
                   visit({
@@ -1356,7 +1388,7 @@ export default function ScriptBrowser({
                 dialogue={(speaker, listener) => {
                   showCast(false)
                   setThreadMode(false)
-                  remember([...trail.slice(-31), { ...place, index }])
+                  depart()
                   list(false)
                   revision.current = undefined
                   visit({
@@ -1377,7 +1409,7 @@ export default function ScriptBrowser({
                 close={(reload, target) => {
                   showCast(false)
                   if (!reload) return
-                  if (target) remember([...trail.slice(-31), { ...place, index }])
+                  if (target) depart()
                   list(false)
                   revision.current = undefined
                   visit({ ...start, locate: target?.scene.id ?? current.scene.id, focus: target?.first })
@@ -1398,7 +1430,7 @@ export default function ScriptBrowser({
                   list(false)
                   if (latest) {
                     revision.current = undefined
-                    remember([])
+                    remember(emptySteps)
                     visit({ ...start, locate: target })
                   } else if (target !== current.scene.id) follow(target)
                 }}
@@ -1442,7 +1474,7 @@ export default function ScriptBrowser({
               done={({ sceneId }) => {
                 arrange(undefined)
                 revision.current = undefined
-                remember([])
+                remember(emptySteps)
                 list(false)
                 setThreadMode(false)
                 visit({ ...start, locate: sceneId })

@@ -7,7 +7,12 @@ import { trackChanges } from "./workflow.ts"
 // Ephemeral editor state. Neither project serialization nor browser preferences
 // should ever include a writer's previous drafts.
 export type WritingHistory = { id: string; revision: number; history: History; sources?: ParagraphSources }
-export type WritingVisit = { position?: ScriptPlace; write?: boolean; undo?: WritingTimeline }
+export type WritingVisit = {
+  position?: ScriptPlace
+  write?: boolean
+  undo?: WritingTimeline
+  navigation?: import("./navigation").Trail
+}
 export type ScriptEntry = Summary & { initialVisit?: WritingVisit }
 
 // The Full editor walks the project in edit order. A paged writer sees

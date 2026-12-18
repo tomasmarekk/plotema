@@ -129,14 +129,16 @@ export type Visit = {
   sceneId?: string
   scope?: string
   caret?: [number, number]
+  direction?: HTMLTextAreaElement["selectionDirection"]
+  reader?: import("./readerTrail").QueuePosition & { choice?: string }
 }
 export type Trail = { past: Visit[]; current: Visit; future: Visit[] }
 export function visitKey(v: Visit) {
   return JSON.stringify([v.page, v.target ? address(v.target) : "", v.scope])
 }
 export const emptyTrail = (current: Visit): Trail => ({ current, past: [], future: [] })
-function append(visits: Visit[], next: Visit): Visit[] {
-  if (visits.length && visitKey(visits.at(-1)!) === visitKey(next)) return [...visits.slice(0, -1), next]
+export function appendVisit(visits: Visit[], next: Visit, key = visitKey): Visit[] {
+  if (visits.length && key(visits.at(-1)!) === key(next)) return [...visits.slice(0, -1), next]
   return [...visits.slice(-99), next]
 }
 export function record(trail: Trail, current: Visit, explicit = false): Trail {
@@ -154,7 +156,7 @@ export function record(trail: Trail, current: Visit, explicit = false): Trail {
   ) {
     return { ...trail, current }
   }
-  return { past: append(trail.past, prev), current, future: [] }
+  return { past: appendVisit(trail.past, prev), current, future: [] }
 }
 export function follow(
   trail: Trail,
@@ -166,8 +168,8 @@ export function follow(
     const current = resolve(from.pop()!)
     if (!current || visitKey(current) === visitKey(trail.current)) continue
     return forward
-      ? { past: append(trail.past, trail.current), current, future: from }
-      : { past: from, current, future: append(trail.future, trail.current) }
+      ? { past: appendVisit(trail.past, trail.current), current, future: from }
+      : { past: from, current, future: appendVisit(trail.future, trail.current) }
   }
 }
 export function recent(trail: Trail) {

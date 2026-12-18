@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import messages from "../src/messages.json" with { type: "json" }
 import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
+import { example } from "../src/example"
 import { scriptPlaceKey } from "../src/scriptPlace"
 import { button, test, users } from "./accountServer"
 
@@ -184,6 +185,91 @@ async function toFull(page: Page) {
   await button(page, compact).click()
   await button(page.getByRole("dialog", { name: compact }), compact).click()
 }
+
+test("navigation carries selection and non-script stops through both formats", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await request(page, "save", { project: example() })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const original = line(page, project.scenes[0].blocks[2].id)
+  await original.focus()
+  await original.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(3, 14, "backward"))
+  for (const query of ["Eli Ward", "#5"]) {
+    await page.keyboard.press("Control+g")
+    const field = page.getByRole("textbox", { name: "Go to" })
+    await field.fill(query)
+    await field.press("Enter")
+    if (query === "Eli Ward") await expect(page.locator(".cast-roster")).toBeVisible()
+  }
+  await expect(page.locator(".scene-title")).toHaveText("The Reef")
+  await button(await openFormat(page), expand).click()
+  const reader = page.locator(".script-browser")
+  const first = reader.locator('.pg-scroll[aria-label="The Night Watch"]')
+  await expect(reader.locator('.pg-scroll[aria-label="The Reef"]')).toBeVisible()
+  await button(reader, "Back").click()
+  await expect(first.locator('[data-current-line="true"]')).toBeVisible()
+  await first.press("Control+]")
+  await expect(reader.locator('.pg-scroll[aria-label="The Reef"]')).toBeVisible()
+  await button(reader, "Back").click()
+  await expect(first).toBeVisible()
+  await toFull(page)
+  await expect(original).toBeFocused()
+  await expect.poll(() => selection(original)).toEqual([3, 14, "backward"])
+  await button(page, "Go forward").click()
+  await expect(page.locator(".cast-roster")).toBeVisible()
+  await page.keyboard.press("Control+]")
+  await expect(page.locator(".scene-title")).toHaveText("The Reef")
+  await expect(button(page, "Go forward")).toBeDisabled()
+})
+
+test("navigation keeps a result queue and its paragraph through repeated switches", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  await button(await openFormat(page), expand).click()
+  const reader = page.locator(".script-browser")
+  const scene = reader.locator('.pg-scroll[aria-label="Clifftop"]')
+  await expect(scene).toBeVisible()
+  await button(reader, "Previous scene").click()
+  await expect(reader.locator('.pg-scroll[aria-label="Harbor"]')).toBeVisible()
+  await reader.getByRole("tab", { name: "Script text" }).click()
+  const search = reader.getByRole("searchbox")
+  await search.fill("skiff")
+  await expect(scene.locator('[data-current-line="true"]')).toContainText("skiff")
+  await toFull(page)
+  const input = line(page, project.scenes[1].blocks[1].id)
+  await expect(input).toBeFocused()
+  await button(await openFormat(page), expand).click()
+  await expect(search).toHaveValue("skiff")
+  await expect(scene.locator('[data-current-line="true"]')).toContainText("skiff")
+  await search.press("Control+[")
+  await expect(reader.locator('.pg-scroll[aria-label="Harbor"]')).toBeVisible()
+  await button(reader, "Go forward").click()
+  await expect(search).toHaveValue("skiff")
+  await expect(scene.locator('[data-current-line="true"]')).toContainText("skiff")
+  await button(reader, "Back").click()
+  await expect(reader.locator('.pg-scroll[aria-label="Harbor"]')).toBeVisible()
+  await button(reader, "Next scene").click()
+  await expect(scene).toBeVisible()
+  await expect(button(reader, "Go forward")).toBeDisabled()
+})
+
+test("returning to an edited search hit cannot open a different paragraph", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  await button(await openFormat(page), expand).click()
+  const reader = page.locator(".script-browser")
+  await reader.getByRole("tab", { name: "Script text" }).click()
+  await reader.getByRole("searchbox").fill("s")
+  await expect(reader.locator('[data-current-line="true"]')).toContainText("Surf.")
+  await toFull(page)
+  const input = line(page, project.scenes[1].blocks[0].id)
+  await expect(input).toBeFocused()
+  await input.fill("Quiet.")
+  const dialog = await openFormat(page)
+  await button(dialog, expand).click()
+  await expect(reader.locator('[data-current-line="true"]')).toContainText("Quiet.")
+  await expect(reader.getByRole("searchbox")).toHaveValue("")
+})
 
 test("a live paragraph selection follows both format changes with resume disabled", async ({ page, signIn }) => {
   await signIn(page, "editor")

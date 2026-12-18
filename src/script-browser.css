@@ -133,6 +133,11 @@
   border-bottom: var(--hair);
   gap: 7px;
 }
+.pg-trail {
+  display: flex;
+  gap: 2px;
+  margin-inline-start: -4px;
+}
 .pg-tools > .ellipsis {
   border-left: var(--hair);
   padding-left: 14px;

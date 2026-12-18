@@ -45,7 +45,7 @@ import { flushSync } from "react-dom"
 import { useViewSets } from "./useViewSets"
 import type { Dock } from "./panelLayout"
 import { viewTabs } from "./viewIcons"
-import { destinations, isPage, type Target, type Visit, type Destination } from "./navigation"
+import { record, destinations, isPage, type Target, type Visit, type Destination } from "./navigation"
 import { useTrail, useBookmarks, VisibleRecord } from "./useNavigation"
 import type { NavigationMode } from "./Navigator"
 import type { ObjectiveFocus } from "./objectiveModel"
@@ -118,7 +118,7 @@ import { SceneActivity } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
-import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
+import { caretOffset, rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { undoTarget, type ScriptEntry, type WritingVisit } from "./writingHistory"
 import { call, desktop, download } from "./api"
 import { commandKey, keys, mac, matchesShortcut, paletteShortcut, type PaletteShortcut } from "./shortcuts"
@@ -1272,7 +1272,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
           if (!(node instanceof HTMLTextAreaElement)) return
           node.focus({ preventScroll: true })
           const [start, end] = v.caret ?? [0, 0]
-          node.setSelectionRange(start, end)
+          node.setSelectionRange(caretOffset(node.value, start), caretOffset(node.value, end), v.direction)
           node.scrollIntoView({ block: "center", inline: "nearest" })
         })
       return
@@ -1314,6 +1314,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     project,
     t,
     restoreVisit,
+    initialVisit?.navigation,
   )
   const here = navigation.current.target
   function alongside({ kind, targetId, title, revision }: ReferenceTab) {
@@ -2838,6 +2839,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
           close={close}
           submit={async (requestId, write) => {
             const position = writingPosition.current
+            const navigationState = navigation.captured()
             const saved = await expand(project, requestId)
             expanded({
               ...saved,
@@ -2846,6 +2848,9 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 write,
                 position: page === "script" && position?.sceneId === scene.id ? position : undefined,
                 undo: writingHistory(saved.revision),
+                navigation: page === "script" ? navigationState : record(navigationState, {
+                  page: "script", sceneId: scene.id, target: { kind: "scene", targetId: scene.id },
+                }),
               },
             })
           }}

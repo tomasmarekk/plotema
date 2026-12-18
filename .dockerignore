@@ -96,8 +96,10 @@
 !crates/core/src/graph/visit_state.rs
 !crates/core/src/graph/world_continuity.rs
 !crates/core/src/history.rs
+!crates/core/src/interchange/articy/expressions.rs
 !crates/core/src/interchange/articy/mod.rs
 !crates/core/src/interchange/articy/routes.rs
+!crates/core/src/interchange/articy/rules.rs
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fdx/review.rs
 !crates/core/src/interchange/fountain.rs

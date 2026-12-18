@@ -96,12 +96,14 @@ impl<'a> Graph<'a> {
         scope: &str,
         issues: &mut Vec<Issue>,
         budget: &mut Budget,
-    ) -> Result<(Vec<Choice>, usize)> {
+        rules: &rules::Rules,
+    ) -> Result<(Vec<Choice>, usize, bool)> {
         let o = page.object;
         let f = &o.fields;
         let mut outgoing = vec![];
         let mut blocked = 0;
-        if o.scripted() {
+        let unparsed = o.scripted() && !rules.parsed(f.id);
+        if unparsed {
             budget.charge(f.expression.len())?;
             issues.push(Issue {
                 destination: None,
@@ -113,7 +115,7 @@ impl<'a> Graph<'a> {
             std::slice::from_ref(pin)
         } else {
             for pin in &f.input_pins {
-                if !pin.text.is_empty() {
+                if !pin.text.is_empty() && !rules.parsed(pin.id) {
                     issues.push(Issue {
                         destination: None,
                         kind: "script",
@@ -140,8 +142,12 @@ impl<'a> Graph<'a> {
                 &f.output_pins[..]
             }
         };
-        for pin in pins {
-            if !pin.text.is_empty() {
+        let mut finishes = false;
+        let mut choices = vec![];
+        let end = Link::default();
+        for (slot, pin) in pins.iter().enumerate() {
+            let unparsed_pin = !pin.text.is_empty() && !rules.parsed(pin.id);
+            if unparsed_pin {
                 issues.push(Issue {
                     destination: None,
                     kind: "script",
@@ -149,32 +155,61 @@ impl<'a> Graph<'a> {
                 });
             }
             for link in &pin.connections {
-                outgoing.push((pin.id, !pin.text.is_empty(), link));
+                outgoing.push((pin.id, slot, unparsed_pin, Some(link)));
+            }
+            if pin.connections.is_empty()
+                && !unparsed
+                && !unparsed_pin
+                && (o.kind == "Instruction"
+                    || (!pin.text.is_empty() && page.port.is_none_or(|(_, _, exit)| exit)))
+            {
+                outgoing.push((pin.id, slot, false, None));
             }
         }
         if o.kind == "Jump" {
-            outgoing.push((f.id, false, &f.jump));
+            outgoing.push((f.id, 0, false, Some(&f.jump)));
         }
-        let mut choices = vec![];
+        if o.kind == "Instruction" && pins.is_empty() && !unparsed {
+            outgoing.push((f.id, 0, false, None));
+        }
         let mut occurrences = HashMap::new();
-        for (origin, scripted, link) in outgoing {
-            let to = self.destination(link);
-            if let Some((target, pin)) = to
-                && !scripted
-                && !o.scripted()
-                && pin.is_none_or(|p| p.text.is_empty())
+        for (origin, slot, scripted, route) in outgoing {
+            let link = route.unwrap_or(&end);
+            let to = route.and_then(|l| self.destination(l));
+            let guard = to.and_then(|(page, pin)| {
+                if page.port.is_some_and(|(_, _, exit)| exit) {
+                    None
+                } else {
+                    pin.filter(|p| !p.text.is_empty()).map(|p| p.id)
+                }
+            });
+            let resolved = route.is_none() || to.is_some();
+            let supported = !scripted && !unparsed && guard.is_none_or(|id| rules.parsed(id));
+            if resolved
+                && supported
+                && let Some(logic) =
+                    rules.route(f.id, origin, guard, o.kind == "Condition" && slot == 1)
             {
+                let target = to.map_or(page, |(target, _)| target);
                 let menu = &target.object.fields.menu_text;
-                let label = if link.label.trim().is_empty() {
+                let label = if route.is_some() && link.label.trim().is_empty() {
                     menu
                 } else {
                     &link.label
                 };
-                budget.charge(label.len() + 160)?;
+                budget
+                    .charge(label.len() + 160 + 128 * (logic.tests.len() + logic.effects.len()))?;
                 let n = occurrences
                     .entry((origin, target.id, link.target_pin))
                     .or_insert(0);
                 *n += 1;
+                let target_id = target.id.key(scope);
+                let destination = if route.is_none() {
+                    finishes = true;
+                    format!("end-{target_id}")
+                } else {
+                    target_id
+                };
                 choices.push(Choice {
                     id: format!(
                         "link-{}-{:x}-{:x}-{n}",
@@ -183,25 +218,31 @@ impl<'a> Graph<'a> {
                         link.target_pin.0
                     ),
                     label: label.clone(),
-                    target: target.id.key(scope),
+                    target: destination,
                     condition: String::new(),
                     effect: String::new(),
                     once: false,
                     prior: None,
-                    logic: None,
+                    logic: (!logic.tests.is_empty() || !logic.effects.is_empty()).then_some(logic),
                     translations: None,
                 });
             } else {
                 budget.charge(link.label.len() + 80)?;
                 issues.push(Issue {
                     destination: to.map(|(target, _)| target.id.key(scope)),
-                    kind: if to.is_some() { "blocked" } else { "route" },
+                    kind: if !resolved {
+                        "route"
+                    } else if !supported {
+                        "blocked"
+                    } else {
+                        "composition"
+                    },
                     detail: link.description(),
                 });
                 blocked += 1;
             }
         }
-        Ok((choices, blocked))
+        Ok((choices, blocked, finishes))
     }
 }
 impl Link {

@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const LIMIT: i32 = 1_000_000;
+pub(super) const LIMIT: i32 = 1_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -64,7 +64,7 @@ pub struct ChoiceLogic {
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Comparison {
+pub(super) enum Comparison {
     Eq,
     Ne,
     Gt,
@@ -77,13 +77,13 @@ enum Comparison {
 #[serde(deny_unknown_fields)]
 pub struct Test {
     pub variable: String,
-    op: Comparison,
-    value: i32,
+    pub(super) op: Comparison,
+    pub(super) value: i32,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Operation {
+pub(super) enum Operation {
     Set,
     Add,
     Toggle,
@@ -93,8 +93,8 @@ enum Operation {
 #[serde(deny_unknown_fields)]
 pub struct Effect {
     pub variable: String,
-    op: Operation,
-    value: i32,
+    pub(super) op: Operation,
+    pub(super) value: i32,
 }
 
 pub type Variables<'a> = HashMap<&'a str, &'a Variable>;

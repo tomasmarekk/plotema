@@ -1,6 +1,8 @@
-//! Read an articy JSON export as an unsaved project. Only explicit static
-//! connections become choices. Keep source diagnostics outside the project.
+//! Read an articy JSON export as an unsaved project. Optional rules
+//! are compiled to typed data. Source scripts are never executed.
+mod expressions;
 mod routes;
+mod rules;
 use super::{blank_script, import_source, sheet};
 use crate::{
     Error::Invalid,
@@ -22,6 +24,8 @@ pub(crate) struct Source {
     text: String,
     #[serde(default)]
     workbooks: Vec<String>,
+    #[serde(default)]
+    rules: bool,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +34,8 @@ struct Export {
     project: Header,
     #[serde(default)]
     settings: Value,
+    #[serde(default)]
+    global_variables: Value,
     #[serde(default)]
     object_definitions: Vec<Definition>,
     packages: Vec<Package>,
@@ -300,7 +306,29 @@ pub(crate) fn read(input: Source) -> Result<Value> {
                 });
         }
     }
+    let can_translate = matches!(
+        export.settings.get("set_UseScriptSupport"),
+        Some(Value::Bool(true))
+    ) || export
+        .settings
+        .get("set_UseScriptSupport")
+        .and_then(Value::as_str)
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let can_translate = can_translate
+        && export
+            .global_variables
+            .as_array()
+            .is_some_and(|arr| !arr.is_empty());
+    let mut rules = if input.rules {
+        if !can_translate {
+            return Err(Invalid(BAD));
+        }
+        rules::Rules::build(export.global_variables, &objects, &scope)?
+    } else {
+        rules::Rules::default()
+    };
     let graph = routes::Graph::new(&objects)?;
+    let mut terminals = vec![];
     let mut nodes = Vec::new();
     let mut blocked = 0;
     let mut incoming = HashSet::new();
@@ -350,11 +378,15 @@ pub(crate) fn read(input: Source) -> Result<Value> {
                 });
             }
         }
-        let (choices, withheld) = graph.routes(page, &scope, &mut issues, &mut output)?;
+        let (choices, withheld, terminal) =
+            graph.routes(page, &scope, &mut issues, &mut output, &rules)?;
+        if terminal {
+            terminals.push((format!("end-{scene_id}"), object));
+        }
         blocked += withheld;
         incoming.extend(choices.iter().map(|c| c.target.clone()));
         if page.id == f.id
-            && !object.scripted()
+            && (!object.scripted() || rules.parsed(f.id))
             && f.input_pins.first().is_none_or(|pin| pin.text.is_empty())
         {
             starts.push((scene_id, !choices.is_empty()));
@@ -369,7 +401,22 @@ pub(crate) fn read(input: Source) -> Result<Value> {
             issues,
         });
     }
+    for (id, object) in terminals {
+        script.push_scene("", id, false)?;
+        script.scene()?.title = format!("End · {}", object.fields.id.hex());
+        nodes.push(Node {
+            kind: "End",
+            source: object.fields.id.hex(),
+            menu: "",
+            technical: "",
+            package: object.package,
+            issues: vec![],
+        });
+    }
     let project = &mut script.project;
+    if !rules.variables.is_empty() {
+        project.variables = Some(std::mem::take(&mut rules.variables));
+    }
     project.start_scene_id = starts
         .iter()
         .min_by_key(|(id, links)| (incoming.contains(id), !*links))
@@ -377,7 +424,7 @@ pub(crate) fn read(input: Source) -> Result<Value> {
         .or_else(|| project.scenes.first().map(|s| s.id.clone()));
     project.validate()?;
     Ok(
-        json!({"project":project,"nodes":nodes,"packages":packages,"excluded":excluded,"custom":custom,"blocked":blocked,"localized":localized}),
+        json!({"project":project,"nodes":nodes,"packages":packages,"excluded":excluded,"custom":custom,"blocked":blocked,"localized":localized,"canTranslate":can_translate,"omitted":rules.omitted}),
     )
 }
 

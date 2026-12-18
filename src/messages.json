@@ -18964,6 +18964,127 @@
       "ja": "音声の参照を含める",
       "ko": "오디오 참조 포함"
     },
+    "rtVoice": {
+      "en": "Dialogue audio",
+      "cs": "Zvuk dialogů",
+      "de": "Dialogton",
+      "es": "Audio de diálogos",
+      "fr": "Audio des dialogues",
+      "pt-BR": "Áudio dos diálogos",
+      "zh-CN": "对白音频",
+      "ja": "台詞音声",
+      "ko": "대사 오디오"
+    },
+    "rtVoiceRecorded": {
+      "en": "Recorded lines only",
+      "cs": "Pouze nahrané repliky",
+      "de": "Nur aufgenommene Zeilen",
+      "es": "Solo líneas grabadas",
+      "fr": "Répliques enregistrées",
+      "pt-BR": "Só falas gravadas",
+      "zh-CN": "仅已录制的台词",
+      "ja": "収録済みのみ",
+      "ko": "녹음된 대사만"
+    },
+    "rtVoiceComplete": {
+      "en": "Require every line",
+      "cs": "Vyžadovat všechny repliky",
+      "de": "Alle Zeilen erforderlich",
+      "es": "Exigir todas las líneas",
+      "fr": "Toutes les répliques requises",
+      "pt-BR": "Exigir todas as falas",
+      "zh-CN": "要求所有台词录制完成",
+      "ja": "全台詞の収録が必須",
+      "ko": "모든 대사 필수"
+    },
+    "rtVoiceAll": {
+      "en": "All linked clips",
+      "cs": "Všechny připojené klipy",
+      "de": "Alle verknüpften Clips",
+      "es": "Todos los clips vinculados",
+      "fr": "Tous les clips liés",
+      "pt-BR": "Todos os clipes vinculados",
+      "zh-CN": "所有关联的音频片段",
+      "ja": "リンク済みの全クリップ",
+      "ko": "연결된 클립 모두"
+    },
+    "rtVoiceReady": {
+      "en": "Recorded and linked dialogue",
+      "cs": "Nahrané repliky s připojeným zvukem",
+      "de": "Aufgenommene Dialoge mit Audioverknüpfung",
+      "es": "Diálogos grabados y vinculados",
+      "fr": "Répliques enregistrées avec audio lié",
+      "pt-BR": "Falas gravadas com áudio vinculado",
+      "zh-CN": "已录制并关联音频的台词",
+      "ja": "収録済みで音声リンクのある台詞",
+      "ko": "녹음 및 연결이 완료된 대사"
+    },
+    "rtVoicePickup": {
+      "en": "Pickup needed",
+      "cs": "Nutné přetočit",
+      "de": "Neuaufnahme nötig",
+      "es": "Requiere regrabación",
+      "fr": "À réenregistrer",
+      "pt-BR": "Regravar",
+      "zh-CN": "需要补录",
+      "ja": "再収録が必要",
+      "ko": "재녹음 필요"
+    },
+    "rtVoicePending": {
+      "en": "Recording unconfirmed",
+      "cs": "Nepotvrzená nahrávka",
+      "de": "Aufnahme unbestätigt",
+      "es": "Grabación sin confirmar",
+      "fr": "Enregistrement à confirmer",
+      "pt-BR": "Gravação não confirmada",
+      "zh-CN": "录音未确认",
+      "ja": "収録未確認",
+      "ko": "녹음 미확인"
+    },
+    "rtVoiceMissing": {
+      "en": "No linked audio",
+      "cs": "Chybí zvuk",
+      "de": "Audio fehlt",
+      "es": "Sin audio vinculado",
+      "fr": "Aucun audio lié",
+      "pt-BR": "Sem áudio vinculado",
+      "zh-CN": "未关联音频",
+      "ja": "音声リンクなし",
+      "ko": "연결된 오디오 없음"
+    },
+    "rtVoiceRequired": {
+      "en": "Link a clip and mark each spoken line as recorded before delivery.",
+      "cs": "Před předáním připojte ke každé replice zvuk a označte ji jako nahranou.",
+      "de": "Vor der Auslieferung jede gesprochene Zeile mit einem Clip verknüpfen und als aufgenommen markieren.",
+      "es": "Vincula un clip a cada línea de diálogo y márcala como grabada antes de la entrega.",
+      "fr": "Avant la livraison, liez un clip à chaque réplique et marquez-la comme enregistrée.",
+      "pt-BR": "Vincule um clipe a cada fala e marque-a como gravada antes da entrega.",
+      "zh-CN": "交付前，请为每句台词关联音频，并标记为已录制。",
+      "ja": "納品前に各台詞に音声をリンクし、収録済みにしてください。",
+      "ko": "전달하기 전에 모든 대사에 클립을 연결하고 녹음 완료로 표시하세요."
+    },
+    "rtVoiceSkip": {
+      "en": "Lines without a confirmed recording keep their text and timing. Their audio is omitted.",
+      "cs": "Replikám bez potvrzené nahrávky zůstane text a časování. Zvuk se vynechá.",
+      "de": "Zeilen ohne bestätigte Aufnahme behalten Text und Timing. Ihr Audio entfällt.",
+      "es": "Las líneas sin grabación confirmada conservan el texto y los tiempos. Se omite su audio.",
+      "fr": "Les répliques sans enregistrement confirmé conservent leur texte et leur durée. Leur audio est exclu.",
+      "pt-BR": "Falas sem gravação confirmada mantêm o texto e a duração. O áudio é omitido.",
+      "zh-CN": "未确认录音的台词保留文本和时间信息，音频将被省略。",
+      "ja": "収録未確認の台詞は音声を除外し、テキストとタイミングを保持します。",
+      "ko": "녹음이 확인되지 않은 대사는 텍스트와 타이밍만 유지하고 오디오는 제외합니다."
+    },
+    "rtVoiceLegacy": {
+      "en": "All linked clips will be included, even those awaiting confirmation or a pickup.",
+      "cs": "Export zahrne i připojené klipy čekající na potvrzení nebo přetočení.",
+      "de": "Auch Clips, die noch bestätigt oder neu aufgenommen werden müssen, werden mitgeliefert.",
+      "es": "Se incluyen todos los clips vinculados, incluso los que deban confirmarse o volver a grabarse.",
+      "fr": "Tous les clips liés seront inclus, même ceux à confirmer ou à réenregistrer.",
+      "pt-BR": "Todos os clipes vinculados serão incluídos, mesmo os que aguardam confirmação ou regravação.",
+      "zh-CN": "将包含所有已关联的音频，包括待确认或需补录的片段。",
+      "ja": "未確認や再収録待ちの音声も含め、リンク先の全クリップを使用します。",
+      "ko": "확인 또는 재녹음이 필요한 클립까지 모두 포함합니다."
+    },
     "rtAudioHint": {
       "en": "Audio references use content hashes. Audio files are delivered separately.",
       "cs": "Odkazy na zvuk používají otisky obsahu. Zvukové soubory se předávají samostatně.",
@@ -19548,15 +19669,15 @@
       "ko": "원문으로 대체"
     },
     "rtLimited": {
-      "en": "Only the first 500 issues are shown.",
-      "cs": "Zobrazuje se pouze prvních 500 problémů.",
-      "de": "Es werden nur die ersten 500 Probleme angezeigt.",
-      "es": "Solo se muestran los primeros 500 problemas.",
-      "fr": "Seuls les 500 premiers problèmes sont affichés.",
-      "pt-BR": "Apenas os primeiros 500 problemas são exibidos.",
-      "zh-CN": "仅显示前 500 个问题。",
-      "ja": "最初の 500 件の問題のみを表示しています。",
-      "ko": "처음 500개 문제만 표시합니다."
+      "en": "Showing up to 500 issues, with priority given to blockers.",
+      "cs": "Zobrazuje se až 500 problémů. Přednost mají překážky exportu.",
+      "de": "Bis zu 500 Probleme werden angezeigt. Blockierende Probleme haben Vorrang.",
+      "es": "Se muestran hasta 500 incidencias, dando prioridad a las que bloquean la entrega.",
+      "fr": "Jusqu’à 500 problèmes sont affichés, en priorité ceux qui bloquent la livraison.",
+      "pt-BR": "Até 500 problemas são exibidos, com prioridade para os que impedem a entrega.",
+      "zh-CN": "最多显示 500 个问题，优先显示阻止交付的问题。",
+      "ja": "最大500件を表示します。納品を妨げる問題が優先されます。",
+      "ko": "전달을 막는 문제를 우선하여 최대 500개를 표시합니다."
     },
     "rtNoMore": {
       "en": "No available choices",

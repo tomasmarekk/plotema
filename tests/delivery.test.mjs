@@ -48,6 +48,24 @@ test("load a reusable build plan and reject unsupported or stale settings", () =
   assert.equal(parseSettings(" ".repeat(65536) + JSON.stringify(releaseDefaults), project), undefined)
 })
 
+test("audio settings preserve legacy references and make full voice coverage independent of translations", () => {
+  const p = example()
+  const load = (plan) => parseSettings(JSON.stringify({ ...releaseDefaults, ...plan }), p)
+  assert.deepEqual(load({ audio: true }), { ...releaseDefaults, audio: true })
+  for (const audioPolicy of ["linked", "recorded", "complete"]) {
+    for (const allowFallback of [false, true]) {
+      const options = load({ audio: true, audioPolicy, allowFallback })
+      assert.equal(options.audioPolicy, audioPolicy)
+      for (const code of ["voicePickup", "voicePending", "voiceMissing"])
+        assert.equal(blocking({ code }, options), audioPolicy === "complete")
+    }
+  }
+  for (const audioPolicy of ["all", "Complete", true, null, 2, {}])
+    assert.equal(load({ audio: true, audioPolicy }), undefined)
+  assert.equal(load({ audio: false, audioPolicy: "complete" }), undefined)
+  assert.equal(load({ audio: true, audioPolicy: "complete", obsolete: true }), undefined)
+})
+
 test("builds cap translation tables at sixteen and keep imported tags available", () => {
   let plan = releaseDefaults
   for (const letter of "abcdefghijklmnopq") plan = changeLanguage(plan, "zz-" + letter, true)

@@ -2038,6 +2038,16 @@ Open **File → Delivery** to build a standalone story for a game, an interactiv
 
 By default the package includes dialogue, choices and published objectives. Private objectives, stage names, author notes and editorial links are excluded. When a build covers only part of the story, stages outside that selection are removed along with any stages that would lose a required prerequisite. **Include action and directions** adds the other script paragraphs. Removing them preserves pauses. **Include audio references** adds hashes, types and offsets for linked clips. Deliver the matching audio files separately. The host handles scheduling, sound and presentation.
 
+### Checking dialogue audio before delivery
+
+In **Build**, turn on **Include audio references** and choose a **Dialogue audio** policy. The report counts nonblank dialogue lines in the selected scenes. Two lines can share a recording, so the number of ready lines can exceed the number of distinct clips.
+
+- **Recorded lines only** is selected when you enable audio. Lines without a linked clip marked **Recorded** keep their text and timing, with the audio reference omitted.
+- **Require every line** blocks playback tests and export until every spoken line has a linked clip and is marked **Recorded**. Follow a finding to the line in the script. For a rewritten line, review the pickup in **Recording**, link the replacement take and check the report again.
+- **All linked clips** includes clips awaiting confirmation or a pickup. Older settings with `"audio": true` and no `audioPolicy` keep this behavior. The settings values for the three modes are `recorded`, `complete` and `linked`, respectively.
+
+This check uses the source dialogue's recording status and clip link. Listen to the takes to verify the performance and wording. Translations share these audio references. Allowing a translation to fall back to the source text leaves the recording requirement in effect.
+
 ### Sending an offline playtest
 
 To ask a reader to try a branch, open **File → Delivery → Build**. Pick the entry scene, language and scope. Include **action and directions** if the reader needs visual context. Resolve blocking issues, then choose **Download HTML**. Keep the file alongside your build settings and the matching project revision.

@@ -23,7 +23,7 @@ import { sceneStart } from "./outline"
 import { type Project, sceneLabel } from "./model"
 import { Bar } from "./Panels"
 import { WorldSearch } from "./WorldLinks"
-import { Icon, Menu, Popup, SelectionMark } from "./ui"
+import { Icon, Menu, Picker, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { RuntimeStrings } from "./RuntimeStrings"
 import { RuntimeTest } from "./RuntimeTest"
@@ -231,7 +231,7 @@ export function Delivery({
       fail(e)
     }
   }
-  function option(key: "directions" | "audio" | "allowFallback" | "requireFinal", label: Key) {
+  function option(key: "directions" | "allowFallback" | "requireFinal", label: Key) {
     return (
       <SelectionMark
         caption
@@ -353,8 +353,27 @@ export function Delivery({
                 </div>
                 <p>{t(options.reachableOnly ? "rtScopeHint" : "rtFull")}</p>
                 {option("directions", "rtDirections")}
-                {option("audio", "rtAudio")}
-                {options.audio && <p>{t("rtAudioHint")}</p>}
+                <SelectionMark
+                  caption
+                  label={t("rtAudio")}
+                  checked={options.audio}
+                  set={(enabled) => patch({ audio: enabled, audioPolicy: enabled ? "recorded" : undefined })}
+                />
+                {options.audio && (
+                  <>
+                    <Picker
+                      label={t("rtVoice")}
+                      value={options.audioPolicy ?? "linked"}
+                      options={{
+                        recorded: t("rtVoiceRecorded"),
+                        complete: t("rtVoiceComplete"),
+                        linked: t("rtVoiceAll"),
+                      }}
+                      change={(id) => patch({ audioPolicy: id as BuildOptions["audioPolicy"] })}
+                    />
+                    <p>{t("rtAudioHint")}</p>
+                  </>
+                )}
               </section>
               <section>
                 <div className="dl-row">

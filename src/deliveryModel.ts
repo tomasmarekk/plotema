@@ -7,6 +7,7 @@ export type BuildOptions = {
   reachableOnly: boolean
   directions: boolean
   audio: boolean
+  audioPolicy?: "recorded" | "complete" | "linked"
   locales: string[]
   requireFinal: boolean
   allowFallback: boolean
@@ -26,12 +27,10 @@ export function parseSettings(text: string, project: Project): BuildOptions | un
   try {
     if (text.length > 65536) return
     const value = JSON.parse(text)
-    if (
-      !value ||
-      typeof value !== "object" ||
-      Object.keys(value).length !== Object.keys(releaseDefaults).length
-    )
-      return
+    if (!value || typeof value !== "object") return
+    const policy = Object.hasOwn(value, "audioPolicy")
+    if (Object.keys(value).length !== Object.keys(releaseDefaults).length + Number(policy)) return
+    if (policy && (!value.audio || !["recorded", "complete", "linked"].includes(value.audioPolicy))) return
     for (const [key, base] of Object.entries(releaseDefaults)) {
       if (!Object.hasOwn(value, key) || typeof value[key] !== typeof base) return
     }
@@ -66,6 +65,9 @@ export type BuildIssue = {
     | "omitted"
     | "empty"
     | "speaker"
+    | "voicePending"
+    | "voicePickup"
+    | "voiceMissing"
     | "objectiveLimit"
     | "objectiveText"
     | "objectiveTrigger"
@@ -84,6 +86,7 @@ export type BuildReport = {
   choices: number
   characters: number
   audio: number
+  voice?: { total: number; ready: number; pending: number; pickup: number; missing: number }
   bytes: number
   sha256: string
   excluded: number
@@ -124,11 +127,15 @@ export const issueLabels: Record<BuildIssue["code"], Key> = {
   omitted: "rtOmitted",
   empty: "rtEmpty",
   speaker: "rtSpeaker",
+  voicePending: "rtVoicePending",
+  voicePickup: "rtVoicePickup",
+  voiceMissing: "rtVoiceMissing",
 }
 export function blocking(issue: BuildIssue, options: BuildOptions) {
   return (
     issue.code === "flag" ||
     issue.code.startsWith("objective") ||
+    (issue.code.startsWith("voice") && options.audio && options.audioPolicy === "complete") ||
     (!options.allowFallback && (issue.code === "missing" || issue.code === "unapproved"))
   )
 }

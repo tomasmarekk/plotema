@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Button, Table } from "@heroui/react"
+import { Button, Meter, Table } from "@heroui/react"
 import {
   AlertCircle,
   ArrowUpRight,
@@ -25,6 +25,18 @@ import {
   type BuildReport as Report,
   type DeliveryIndex,
 } from "./deliveryModel"
+
+const voiceIssues = [
+  ["pickup", "rtVoicePickup"],
+  ["pending", "rtVoicePending"],
+  ["missing", "rtVoiceMissing"],
+] as const
+
+const voiceHint = {
+  recorded: "rtVoiceSkip",
+  complete: "rtVoiceRequired",
+  linked: "rtVoiceLegacy",
+} as const
 
 export function CopyText({ text, label }: { text: string; label: string }) {
   const [copied, set] = useState(false)
@@ -92,6 +104,7 @@ export function BuildReport({
     ].some((s) => s?.toLocaleLowerCase().includes(query))
   })
   const total = report.issues.length
+  const voice = report.voice
   return (
     <>
       <section className="dl-report-head">
@@ -119,6 +132,37 @@ export function BuildReport({
           </div>
         )}
       </section>
+      {voice && voice.total > 0 && (
+        <section className="dl-voice">
+          <div className="dl-row">
+            <h3>{t("rtVoiceReady")}</h3>
+            <span className="spacer" />
+            <strong>
+              {voice.ready.toLocaleString()} / {voice.total.toLocaleString()}
+            </strong>
+          </div>
+          <Meter aria-label={t("rtVoiceReady")} value={voice.ready} maxValue={voice.total} size="sm">
+            <Meter.Track>
+              <Meter.Fill />
+            </Meter.Track>
+          </Meter>
+          {voice.ready < voice.total && (
+            <>
+              <dl>
+                {voiceIssues.map(([key, label]) => (
+                  <div key={key}>
+                    <dt>{t(label)}</dt>
+                    <dd>{voice[key].toLocaleString()}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className={options.audioPolicy === "recorded" ? undefined : "dl-warn"}>
+                {t(voiceHint[options.audioPolicy ?? "linked"])}
+              </p>
+            </>
+          )}
+        </section>
+      )}
       {!!report.coverage.length && (
         <section>
           <h3>{t("rtRange")}</h3>

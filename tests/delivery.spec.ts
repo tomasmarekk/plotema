@@ -5,7 +5,9 @@ import { gunzipSync } from "node:zlib"
 import { expect, type Page } from "@playwright/test"
 import { releaseDefaults } from "../src/deliveryModel"
 import { example } from "../src/example"
-import type { Project } from "../src/model"
+import { makeBlock, makeChoice, makeProject, makeScene, uid, type Project } from "../src/model"
+import { blankDraft, type Session } from "../src/recordingModel"
+import { wave } from "./wave"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -22,7 +24,7 @@ async function invoke<T = Project>(page: Page, action: string, payload: object):
     headers: { Origin: origin },
     data: { username: users.editor.username, action, payload },
   })
-  expect(res.status()).toBe(200)
+  expect(res.status(), action).toBe(200)
   return res.json()
 }
 
@@ -48,6 +50,150 @@ async function download(page: Page, name: string) {
   await button(page, name).click()
   return readFile(await (await request).path())
 }
+
+test("deliver a translated branch, revise the source and replace its studio take", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const project = makeProject("Harbour Watch", "The Night Watch")
+  project.characters = [{ id: "lea", name: "Lea", color: "#57aa91", description: "" }]
+  const line = makeBlock("dialogue", "The ferry leaves at dawn.", "lea")
+  line.meta = { status: "final", translations: { fr: { status: "final", text: "Le ferry part à l’aube." } } }
+  const pier = makeScene("The pier")
+  const road = makeScene("The coast road")
+  const choices = [makeChoice(pier.id, "Board the ferry"), makeChoice(road.id, "Take the road")]
+  choices.forEach((choice, n) => {
+    choice.translations = { fr: { text: n ? "Prendre la route" : "Embarquer", status: "final" } }
+  })
+  project.scenes[0].blocks = [line]
+  project.scenes[0].choices = choices
+  project.scenes.push(pier, road)
+  const { id } = project
+  const read = () => invoke(page, "get", { id })
+  async function record(p: Project, second = false) {
+    const sessionId = uid()
+    const plan = blankDraft("lea", "", [line.id]).plan
+    plan.alias = second ? "Second pass" : "Original"
+    plan.role = "Keeper"
+    const key = { id, sessionId }
+    const packet = await invoke<Session>(page, "recordingIssue", { ...key, plan, revision: p.revision })
+    const readId = plan.reads[0].readId,
+      takeId = uid()
+    const bytes = Buffer.from(wave(), "base64")
+    if (second) bytes.writeInt16LE(100, 1200)
+    const add = await invoke<Session>(page, "recordingAudioAdd", {
+      ...key,
+      readId,
+      takeId,
+      version: packet.summary.version,
+      note: "Private studio note",
+      base64: bytes.toString("base64"),
+    })
+    const chosen = await invoke<Session>(page, "recordingLog", {
+      ...key,
+      readId,
+      takeId,
+      version: add.summary.version,
+      action: "choose",
+    })
+    const approved = await invoke(page, "recordingApply", {
+      ...key,
+      version: chosen.summary.version,
+      revision: p.revision,
+      lineIds: [line.id],
+    })
+    return invoke(page, "recordingAudioLink", {
+      ...key,
+      version: chosen.summary.version,
+      revision: approved.revision,
+      readIds: [readId],
+      fit: true,
+    })
+  }
+  const first = await record(await invoke(page, "save", { project }))
+  const old = first.assets![0].hash
+  const exportButton = button(page, "Download JSON")
+  const build = async () => {
+    await button(page, project.title).click()
+    await tab(page, "Delivery").click()
+    await page.getByTitle("Include audio references").click()
+    await expect(page.locator(".dl-config .select__trigger")).toContainText("Recorded lines only")
+    await button(page.locator(".dl-tags"), "fr").click()
+  }
+  const policy = async (label: string) => {
+    await page.locator(".dl-config .select__trigger").click()
+    await page.getByRole("option", { name: label, exact: true }).click()
+  }
+  const voice = page.locator(".dl-voice")
+  await button(page, "Refresh projects").click()
+  await build()
+  await expect(voice).toContainText("1 / 1")
+  await policy("Require every line")
+  const release = JSON.parse((await download(page, "Download JSON")).toString())
+  expect(release.scenes[0].lines[0].audio.hash).toBe(old)
+  expect(release.translations.fr[line.id]).toBe("Le ferry part à l’aube.")
+  const settings = await download(page, "Export build settings")
+  expect(JSON.parse(settings.toString()).audioPolicy).toBe("complete")
+  await tab(page, "Script").click()
+  const replacement = "The ferry leaves at midnight."
+  await page.locator(".manuscript .paragraph textarea").first().fill(replacement)
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await read()).scenes[0].blocks[0].meta?.voice).toBe("pickup")
+  await tab(page, "Delivery").click()
+  await expect(voice).toContainText("0 / 1")
+  await expect(page.locator(".dl-issue").filter({ hasText: "Pickup needed" })).toContainText(replacement)
+  await expect(page.locator(".dl-issue").filter({ hasText: "Translation needs approval" })).toContainText(
+    replacement,
+  )
+  await page.getByTitle("Fall back to source text").click()
+  await expect(voice).toBeVisible()
+  await expect(exportButton).toBeDisabled()
+  await expect(button(page, "Download HTML")).toBeDisabled()
+  await expect(button(page, "Run test")).toBeDisabled()
+  await shot(page, "voice-blocked")
+  await policy("Recorded lines only")
+  const draft = JSON.parse((await download(page, "Download JSON")).toString())
+  expect(draft.strings[line.id]).toBe(replacement)
+  expect(draft.translations.fr[line.id]).toBeUndefined()
+  expect(draft.scenes[0].lines[0]).not.toHaveProperty("audio")
+  expect(JSON.stringify(draft)).not.toContain(old)
+  expect(draft.scenes[0].lines[0].durationMs).toBe(release.scenes[0].lines[0].durationMs)
+  await policy("All linked clips")
+  await expect(voice).toContainText("All linked clips will be included")
+  expect(JSON.parse((await download(page, "Download JSON")).toString()).scenes[0].lines[0].audio.hash).toBe(
+    old,
+  )
+  const revised = await read()
+  const meta = revised.scenes[0].blocks[0].meta!
+  expect(meta.translations!.fr.status).toBe("review")
+  meta.translations!.fr = { text: "Le ferry part à minuit.", status: "final" }
+  await record(await invoke(page, "save", { project: revised }), true)
+  await page.reload()
+  await build()
+  await page
+    .locator(".dl-config input[type=file]")
+    .setInputFiles({ name: "options.json", mimeType: "application/json", buffer: settings })
+  await expect(page.locator(".dl-config .select__trigger")).toContainText("Require every line")
+  await expect(voice).toContainText("1 / 1")
+  const data = await download(page, "Download JSON")
+  const result = JSON.parse(data.toString())
+  expect(result.translations.fr[line.id]).toBe("Le ferry part à minuit.")
+  expect(result.scenes[0].lines[0].audio.hash).toMatch(/^[0-9a-f]{64}$/)
+  expect(data.toString()).not.toContain(old)
+  expect(data.toString()).not.toContain("Private studio note")
+  expect(createHash("sha256").update(data).digest("hex")).toBe(
+    await page.locator(".dl-hash code").textContent(),
+  )
+  await shot(page, "voice-complete")
+  await button(page, "Run test").click()
+  await button(page, "Embarquer").click()
+  await expect(page.locator(".dl-transcript")).toContainText("The pier")
+  await button(page, "Restart test").click()
+  await button(page, "Prendre la route").click()
+  await expect(page.locator(".dl-transcript")).toContainText("The coast road")
+})
 
 test("resolve a delivery issue, verify exported bytes and play a localized route", async ({
   page,

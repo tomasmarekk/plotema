@@ -310,6 +310,35 @@
 .dl-hash small {
   flex-shrink: 0;
 }
+.dl-voice {
+  display: grid;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.dl-voice .dl-row {
+  flex-wrap: wrap;
+}
+.dl-voice .meter__fill {
+  background: var(--accent-line);
+}
+.dl-voice dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+}
+.dl-voice dl > div {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.dl-voice dt {
+  color: var(--dl-sub);
+  font-size: 12px;
+}
+.dl-voice dd {
+  order: -1;
+  font-weight: 600;
+}
 .dl-report .dl-coverage {
   margin-top: 12px;
   border: var(--dl-border);

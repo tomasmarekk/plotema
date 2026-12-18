@@ -1016,9 +1016,56 @@ fn write_choice(window: &WebviewWindow) {
     window.close().unwrap();
 }
 
+fn recover_pair(window: &WebviewWindow) {
+    for remaining in [2, 1] {
+        wait(
+            window,
+            &format!(
+                "document.querySelectorAll('.dr-list [role=option]').length === {remaining} && Boolean(document.querySelector('.dr-scene .merge-changes'))"
+            ),
+        );
+        let first = evaluate(
+            window,
+            &format!(
+                "document.querySelector('.dr-scene .merge-changes').textContent.includes({})",
+                json!(RECOVERED)
+            ),
+        );
+        let expected = if first { RECOVERED } else { LOCAL };
+        click(window, ".dr-editor .merge-bottom button:last-of-type");
+        if remaining == 1 {
+            // The first recovered scene advanced the head. The other
+            // draft must merge against its own original scene.
+            click(window, ".sw-compare .modal__footer button:last-of-type");
+            wait(window, "!document.querySelector('.sw-compare')");
+        }
+        let field = "document.querySelector('.scene-writer .paragraph textarea')";
+        wait(window, &format!("{field}?.value === {}", json!(expected)));
+        assert!(evaluate(
+            window,
+            &format!(
+                "({field}.dispatchEvent(new KeyboardEvent('keydown',{{key:'s',ctrlKey:true,bubbles:true,cancelable:true}})),true)"
+            )
+        ));
+        wait(
+            window,
+            "document.querySelector('.sw-state')?.textContent === 'Saved'",
+        );
+        click(window, ".sw-head button[aria-label='Read script']");
+    }
+    wait(
+        window,
+        "document.querySelector('.dr-editor')?.textContent.includes('No drafts need recovery.') === true",
+    );
+    window.close().unwrap();
+}
+
 fn recover_scene(window: &WebviewWindow, stage: &str) {
     const TEXT: &str = "document.querySelector('.scene-writer .paragraph textarea')";
-    if stage == "scene-interrupt" {
+    if stage == "scene-pair-resume" {
+        return recover_pair(window);
+    }
+    if matches!(stage, "scene-interrupt" | "scene-pair-interrupt") {
         click(window, ".library-item button.project-row");
         click(window, ".script-browser button[aria-label='Edit scene']");
         wait(window, &format!("Boolean({TEXT}?.value)"));
@@ -1034,6 +1081,26 @@ fn recover_scene(window: &WebviewWindow, stage: &str) {
                 json!(RECOVERED)
             )
         ));
+        if stage == "scene-pair-interrupt" {
+            click(window, ".sw-head button[aria-label='Toggle split view']");
+            click(window, ".sw-ref-results button:nth-of-type(2)");
+            wait(
+                window,
+                "document.querySelector('.sw-reference .rsheet-line textarea')?.value.startsWith('Watch 1, signal 0.') === true",
+            );
+            assert!(evaluate(
+                window,
+                &format!(
+                    r#"(() => {{
+                const field = document.querySelector('.sw-reference .rsheet-line textarea')
+                Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, {})
+                field.dispatchEvent(new Event('input', {{bubbles:true}}))
+                return true
+            }})()"#,
+                    json!(LOCAL)
+                )
+            ));
+        }
         thread::park();
         return;
     }
@@ -1295,6 +1362,8 @@ fn child(stage: String) {
             | "storyline"
             | "copy-script"
             | "scene-interrupt"
+            | "scene-pair-interrupt"
+            | "scene-pair-resume"
             | "scene-keep"
             | "scene-resume"
             | "scene-merge"
@@ -1362,6 +1431,7 @@ fn main() {
     check_workspace(true, &["relationship"]);
     check_workspace(true, &["storyline"]);
     check_workspace(true, &["copy-script"]);
+    check_workspace(true, &["scene-pair-interrupt", "scene-pair-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-keep", "scene-resume"]);
     check_workspace(true, &["scene-interrupt", "scene-merge"]);
     check_workspace(true, &["scene-interrupt", "scene-moved"]);
@@ -1390,6 +1460,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     | ["storyline"]
                     | ["copy-script"]
                     | ["scene-interrupt", ..]
+                    | ["scene-pair-interrupt", ..]
             ),
             matches!(stages, ["choice"] | ["arc"]),
             matches!(stages, ["relationship"]),
@@ -1439,9 +1510,27 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 (path.extension()? == "draft").then_some(path)
             })
         };
-        if matches!(stage, "interrupt" | "scene-interrupt") {
+        if matches!(
+            stage,
+            "interrupt" | "scene-interrupt" | "scene-pair-interrupt"
+        ) {
             let start = Instant::now();
-            while pending().is_none() {
+            let needed = if stage == "scene-pair-interrupt" {
+                2
+            } else {
+                1
+            };
+            while drafts
+                .read_dir()
+                .into_iter()
+                .flatten()
+                .filter(|e| {
+                    e.as_ref()
+                        .is_ok_and(|f| f.path().extension().is_some_and(|s| s == "draft"))
+                })
+                .count()
+                < needed
+            {
                 assert!(
                     child.try_wait().unwrap().is_none(),
                     "Editor exited before local draft"
@@ -1489,6 +1578,13 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     let first = db.paged_scene_at("coast", None, 0, "s1").unwrap();
                     assert_eq!(first["position"], 0);
                     assert_eq!(first["scene"], original.as_ref().unwrap()["scenes"][1]);
+                    3
+                }
+                "scene-pair-resume" => {
+                    let mut expected = original.as_ref().unwrap()["scenes"][1].clone();
+                    expected["blocks"][0]["text"] = json!(LOCAL);
+                    let other = db.paged_scene_at("coast", None, 1, "s1").unwrap();
+                    assert_eq!(other["scene"], expected);
                     3
                 }
                 "scene-resume" => 2,

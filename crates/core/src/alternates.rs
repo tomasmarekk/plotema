@@ -22,6 +22,7 @@ pub(super) fn handles(action: &str) -> bool {
         action,
         "alternateIndex"
             | "alternatePage"
+            | "alternateTargets"
             | "alternateSave"
             | "alternateDelete"
             | "alternatePrefer"
@@ -109,6 +110,8 @@ struct Apply {
     revision: i64,
     scope: Option<SceneScope>,
     picks: Vec<Pick>,
+    #[serde(default)]
+    paged: bool,
 }
 
 #[derive(Deserialize)]
@@ -163,6 +166,7 @@ impl Store {
         match action {
             "alternateIndex" => library.index(parse(payload)?),
             "alternatePage" => library.page(parse(payload)?),
+            "alternateTargets" => library.targets(self, parse(payload)?),
             "alternateSave" => {
                 let input: Save = parse(payload)?;
                 library.check_head(input.revision)?;
@@ -175,8 +179,15 @@ impl Store {
                     revision,
                     picks,
                     scope,
+                    paged,
                 } = parse(payload)?;
                 library.check_head(revision)?;
+                if paged {
+                    if scope.is_some() {
+                        return Err(Invalid("Conflicting wording scopes"));
+                    }
+                    return library.apply_paged(self, picks);
+                }
                 if let Some(scope) = scope {
                     return scope.apply(self, &id, revision, caller, |scene| {
                         library.apply(std::slice::from_mut(scene), picks)

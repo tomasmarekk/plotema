@@ -927,3 +927,151 @@ fn report_pages_return_only_selected_lines_and_keep_visibility_and_cursor_checks
         check(&mut store, "alternatePage", input, "invalid");
     }
 }
+
+#[test]
+fn paged_library_follows_moves_and_keeps_removed_wording_out_of_atomic_adoptions() {
+    let mut store = setup();
+    let words = create(&mut store, "words", "Here we go.");
+    let go = create(&mut store, "go", "Wait");
+    let fade = create(&mut store, "fade", "End");
+    let mut p = store.call("get", id()).unwrap();
+    let blocks = p["scenes"][0]["blocks"].as_array_mut().unwrap();
+    blocks.pop();
+    let mut moved = blocks.pop().unwrap();
+    let text = "\u{96ea}".repeat(240) + "Wayfinder";
+    moved["text"] = json!(text);
+    p["scenes"][1]["blocks"] = json!([moved]);
+    store
+        .call(
+            "expandScript",
+            json!({"id":"film","revision":1,"project":p,
+        "requestId":uuid::Uuid::new_v4().to_string()}),
+        )
+        .unwrap();
+    let index = store.call("alternateIndex", id()).unwrap();
+    let req = json!({"id":"film","revision":2,"version":index["version"],"lineIds":["words","go","fade"]});
+    let result = store.call("alternateTargets", req.clone()).unwrap();
+    assert_eq!(result["items"].as_array().unwrap().len(), 2);
+    assert_eq!(result["items"][0]["kind"], "choices");
+    assert_eq!(result["items"][0]["text"], "Sail");
+    let target = &result["items"][1];
+    assert_eq!(target["scene"]["id"], "sea");
+    assert_eq!(target["sceneIndex"], 1);
+    assert_eq!(target["position"], 0);
+    assert_eq!(target["speaker"], "Oak");
+    assert_eq!(target["text"], "\u{96ea}".repeat(200));
+    assert_eq!(target["truncated"], true);
+    let mut report = req.clone();
+    report["full"] = json!(true);
+    let exact = store.call("alternateTargets", report).unwrap();
+    assert_eq!(exact["items"][1]["text"], text);
+    let mut search = req.clone();
+    search["query"] = json!("wayFINDER");
+    assert_eq!(
+        store.call("alternateTargets", search).unwrap()["items"],
+        json!(["words"])
+    );
+    let apply = |items: &[&Value]| {
+        let mut r = batch(2, items);
+        r["paged"] = json!(true);
+        r
+    };
+    check(
+        &mut store,
+        "alternateApply",
+        apply(&[&go, &fade]),
+        "invalid",
+    );
+    check(
+        &mut store,
+        "alternateApply",
+        scoped(apply(&[&go]), "port", 0),
+        "invalid",
+    );
+    assert_eq!(store.call("alternateIndex", id()).unwrap(), index);
+    let receipt = store.call("alternateApply", apply(&[&words, &go])).unwrap();
+    assert_eq!(receipt["revision"], 3);
+    assert!(receipt.get("scenes").is_none());
+    check(&mut store, "alternateTargets", req, "conflict");
+    check(&mut store, "alternateApply", apply(&[&words]), "conflict");
+    let mut scene = |position, scene: &str| {
+        store
+            .call(
+                "scriptScene",
+                json!({
+                    "id":"film","revision":3,"position":position,"sceneId":scene
+                }),
+            )
+            .unwrap()["scene"]
+            .clone()
+    };
+    assert_eq!(scene(0, "port")["choices"][0]["label"], "Wait");
+    let dialogue = &scene(1, "sea")["blocks"][0];
+    assert_eq!(dialogue["text"], "Here we go.");
+    assert_eq!(dialogue["meta"]["voice"], "pickup");
+    assert!(
+        page(&mut store, "words")
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["text"] == text && a["shared"] == false)
+    );
+    assert_eq!(page(&mut store, "fade"), json!([fade]));
+}
+
+#[test]
+fn paged_targets_enforce_visibility_and_reserved_scenes_roll_back_every_pick() {
+    let mut store = Store::open(":memory:").unwrap();
+    let users = users();
+    let [_, writer, reader, editor] = &users;
+    let mut p = project();
+    p["scenes"][1]["blocks"] = json!([{"id":"other","kind":"action","speaker":"","text":"Dawn."}]);
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        store.workspace_call(Some(actor), action, payload)
+    };
+    call(
+        writer,
+        "alternateSave",
+        input("words", "Still here.", false),
+    )
+    .unwrap();
+    let a = call(writer, "alternateSave", input("go", "Leave", true)).unwrap();
+    let b = call(writer, "alternateSave", input("other", "Dusk.", true)).unwrap();
+    let version = call(editor, "alternateIndex", id()).unwrap()["version"].clone();
+    let req = json!({"id":"film","revision":1,"version":version,"lineIds":["words","go","other"]});
+    assert!(call(reader, "alternateTargets", req.clone()).is_err());
+    let list = call(editor, "alternateTargets", req.clone()).unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 2);
+    assert!(!list.to_string().contains("late"));
+    call(
+        writer,
+        "updateSceneReservation",
+        json!({"id":"film","sceneId":"sea","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let mut picks = batch(1, &[&a, &b]);
+    picks["paged"] = json!(true);
+    assert_eq!(
+        call(editor, "alternateApply", picks.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    assert_eq!(call(editor, "alternateTargets", req.clone()).unwrap(), list);
+    assert_eq!(
+        call(editor, "alternatePage", id()).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    call(writer, "alternateSave", update(&a, "Leave", false)).unwrap();
+    assert_eq!(
+        call(editor, "alternateTargets", req).unwrap_err().code(),
+        "alternateConflict"
+    );
+    assert!(call(editor, "alternateApply", picks).is_err());
+}

@@ -10,7 +10,7 @@ use crate::{
 use std::collections::HashMap;
 
 impl Library<'_> {
-    pub(super) fn apply(&self, scenes: &mut [Scene], picks: Vec<Pick>) -> Result<()> {
+    fn candidates(&self, picks: Vec<Pick>) -> Result<HashMap<String, Candidate>> {
         if picks.is_empty() {
             return Err(Invalid("Select at least one alternative"));
         }
@@ -25,6 +25,40 @@ impl Library<'_> {
             }
         }
 
+        Ok(pending)
+    }
+
+    pub(super) fn apply(&self, scenes: &mut [Scene], picks: Vec<Pick>) -> Result<()> {
+        self.adopt(scenes, self.candidates(picks)?)
+    }
+
+    pub(super) fn apply_paged(
+        &self,
+        store: &crate::Store,
+        picks: Vec<Pick>,
+    ) -> Result<serde_json::Value> {
+        let pending = self.candidates(picks)?;
+        let mut scenes = Vec::new();
+        // Keep the transaction bounded even for scenes with many translations.
+        let mut bytes = 0;
+        store.visit_line_scenes(self.id, self.head, pending.keys(), |_, scene, _| {
+            if scene.omitted {
+                return Err(Invalid("Cannot edit an omitted scene"));
+            }
+            bytes += serde_json::to_vec(&scene)
+                .map_err(|_| crate::Error::Corrupt)?
+                .len();
+            if bytes > 32 * 1024 * 1024 {
+                return Err(AlternateLimit);
+            }
+            scenes.push(scene);
+            Ok(())
+        })?;
+        self.adopt(&mut scenes, pending)?;
+        store.save_paged_wording(self.id, self.head, scenes, self.caller)
+    }
+
+    fn adopt(&self, scenes: &mut [Scene], mut pending: HashMap<String, Candidate>) -> Result<()> {
         // Match across all scenes once by stable ID. A failed quota check,
         // incompatible kind or a missing target rolls back retained rows too.
         for scene in scenes {

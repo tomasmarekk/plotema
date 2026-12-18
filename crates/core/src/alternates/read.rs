@@ -64,6 +64,17 @@ pub(super) struct Page {
     query: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Targets {
+    revision: i64,
+    version: i64,
+    line_ids: Vec<String>,
+    query: Option<String>,
+    #[serde(default)]
+    full: bool,
+}
+
 const VISIBLE: &str = "FROM alternates a LEFT JOIN alternate_pins p
      ON p.project_id=a.project_id AND p.principal=?2 AND p.line_id=a.line_id AND p.alt_id=a.alt_id
      WHERE a.project_id=?1 AND (a.owner=?2 OR a.shared=1)";
@@ -149,6 +160,82 @@ impl Library<'_> {
             })
             .collect();
         Ok(json!({"head":self.head,"version":self.version()?,"lines":lines}))
+    }
+
+    // Resolve only rows in the reader's visible snapshot. The overview
+    // needs short excerpts. Search still inspects the full current wording.
+    pub(super) fn targets(&self, store: &crate::Store, input: Targets) -> Result<Value> {
+        self.check_head(input.revision)?;
+        if self.version()? != input.version {
+            return Err(AlternateConflict);
+        }
+        let filter = matcher(input.query.as_deref())?;
+        if input.query.is_some() && (filter.is_none() || input.full) {
+            return Err(Invalid("Invalid line search"));
+        }
+        if input.line_ids.is_empty() || input.line_ids.len() > 256 {
+            return Err(Invalid("Invalid line selection"));
+        }
+        for line in &input.line_ids {
+            valid_id(line)?;
+        }
+        let ids = serde_json::to_string(&input.line_ids)
+            .map_err(|_| Invalid("Invalid line selection"))?;
+        let sql = format!(
+            "SELECT DISTINCT a.line_id {VISIBLE} AND a.line_id IN (SELECT value FROM json_each(?3))"
+        );
+        let visible = self
+            .db
+            .prepare_cached(&sql)?
+            .query_map(params![self.id, self.owner, ids], |row| {
+                row.get::<_, String>(0)
+            })?
+            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+        let mut items = Vec::new();
+        let mut names = None;
+        let mut bytes = 0;
+        store.visit_line_scenes(self.id, self.head, visible.iter(), |index, scene, project| {
+            let names = names.get_or_insert_with(|| {
+                project.characters.iter().map(|c| (c.id.clone(), c.name.clone())).collect::<BTreeMap<_, _>>()
+            });
+            let blocks = scene.blocks.iter().enumerate().map(|(i, b)| {
+                (i, &b.id, super::library::kind(b.kind), names.get(&b.speaker), &b.text, b.emphasis.as_slice())
+            });
+            let choices = scene.choices.iter().enumerate().map(|(i, c)| {
+                (i, &c.id, "choices", None, &c.label, [].as_slice())
+            });
+            for (position, line, kind, speaker, text, emphasis) in blocks.chain(choices) {
+                if !visible.contains(line) {
+                    continue;
+                }
+                let fields = [line, &scene.title, &scene.heading, speaker.unwrap_or(line), text];
+                if let Some(search) = &filter {
+                    if fields.iter().any(|s| search.is_match(s.as_bytes())) {
+                        items.push(json!(line));
+                    }
+                    continue;
+                }
+                let excerpt = |s: &str| if input.full {s.to_owned()} else {s.chars().take(200).collect()};
+                let mut row = json!({
+                    "id":line, "position":position, "kind":kind, "speaker":speaker.map(|s| excerpt(s)),
+                    "text":excerpt(text), "sceneIndex":index,
+                    "scene":{"id":scene.id, "title":excerpt(&scene.title), "heading":excerpt(&scene.heading),
+                        "productionNumber":scene.production_number, "omitted":scene.omitted}
+                });
+                if input.full {
+                    row["emphasis"] = json!(emphasis);
+                    bytes += serde_json::to_vec(&row).map_err(|_| crate::Error::Corrupt)?.len();
+                    if bytes > 12 * 1024 * 1024 {
+                        return Err(super::AlternateLimit);
+                    }
+                } else if fields.iter().any(|s| s.chars().nth(200).is_some()) {
+                    row["truncated"] = json!(true);
+                }
+                items.push(row);
+            }
+            Ok(())
+        })?;
+        Ok(json!({"head":self.head, "version":input.version, "items":items}))
     }
 
     pub(super) fn page(&self, input: Page) -> Result<Value> {

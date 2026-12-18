@@ -348,6 +348,33 @@ impl Store {
         self.save_scene_batch(input, caller, None)
     }
 
+    // The alternate library reconstructs every edit from stored proposals
+    // and current scenes. Never accept client-provided scenes on this path.
+    pub(crate) fn save_paged_wording(
+        &self,
+        id: &str,
+        revision: i64,
+        scenes: Vec<Scene>,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let head = self
+            .load_head(id, revision, Commit::Save)?
+            .ok_or(Error::NotFound)?;
+        self.verified_paged(id, revision, &head)?;
+        let changes = scenes.into_iter().map(|s| (s.id.clone(), s)).collect();
+        match self.try_scene_save(
+            id,
+            revision,
+            &head,
+            &changes,
+            caller,
+            incremental::Edit::Scene,
+        )? {
+            Attempt::Saved(receipt) => Ok(receipt),
+            _ => Err(Error::Corrupt),
+        }
+    }
+
     // Only the screenplay editor can submit two paged scenes. It rebuilds
     // both from their server originals before publishing one revision.
     fn save_scene_batch(

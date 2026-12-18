@@ -463,6 +463,37 @@ fn result(scene: &Scene, project: &Project) -> Value {
 }
 
 impl Store {
+    // Resolve the stable IDs against one authenticated revision. A line may
+    // have moved since its proposal was written. Deleted IDs have no member.
+    pub(crate) fn visit_line_scenes<'a>(
+        &self,
+        id: &str,
+        revision: i64,
+        lines: impl Iterator<Item = &'a String> + Clone,
+        mut visit: impl FnMut(usize, Scene, &Project) -> Result<()>,
+    ) -> Result<()> {
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        if !paged::is_paged(&blob) {
+            return Err(Invalid("Expected a paged script"));
+        }
+        let directory = self.read_directory(id, revision, &blob)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        let positions = self.with_line_positions(&directory, id, revision, &blob, |find| {
+            lines
+                .clone()
+                .filter_map(|line| find(line))
+                .collect::<std::collections::BTreeSet<_>>()
+        })?;
+        let project = self.read_header(id, revision, &directory)?;
+        for position in positions {
+            let scene = self.read_member_at(id, manifest, position, 0)?;
+            visit(position, scene, &project)?;
+        }
+        Ok(())
+    }
+
     // Resolve only navigation coordinates. A thread keeps the original quote,
     // revision, and scene ID even after the writer moves or deletes its source.
     pub(crate) fn review_routes(

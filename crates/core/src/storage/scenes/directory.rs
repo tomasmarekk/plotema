@@ -13,6 +13,7 @@ mod reading;
 mod relationships;
 mod roster;
 mod screenplay_edit;
+mod speakers;
 mod storylines;
 mod structure;
 mod test_routes;

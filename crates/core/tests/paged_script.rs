@@ -3471,3 +3471,119 @@ fn roster_files_keep_portraits_and_exclude_unrelated_metadata_and_existing_links
     );
     assert_eq!(export(&store), rows);
 }
+
+#[test]
+fn speaker_pages_rank_the_whole_cast_but_open_only_the_scene_and_recovered_cues() {
+    let tmp = tempdir().unwrap();
+    let mut store = Store::open(tmp.path().join("workspace.db")).unwrap();
+    let mut rows = story();
+    let cast = rows[0]["project"]["characters"].as_array_mut().unwrap();
+    for i in 1..96 {
+        cast.push(json!({"id":format!("extra{i}"),"name":format!("Pilot {i}"),
+            "color":"#0864aa","description":"Unrelated biography".repeat(100)}));
+    }
+    cast[1]["name"] = json!("Renée");
+    cast[3]["name"] = json!("Pilot");
+    cast[12]["name"] = json!("Reserve pilot");
+    cast[22]["name"] = json!("ガラス");
+    cast[23]["name"] = json!("カラス");
+    cast[94]["name"] = json!("Renee");
+    cast[94]["profile"] = json!({"aliases":"Guard|Zoë Noël、Signal，Pilot"});
+    cast[95]["name"] = json!("Pilot 42");
+    rows[1]["castIds"] = json!(["extra57"]);
+    rows[1]["blocks"][0]["meta"]["listener"] = json!("extra42");
+    store.import_paged(stream(&rows)).unwrap();
+    let request = |view: Value| json!({"id":"harbor","revision":1,"view":view});
+    let cues = json!({"kind":"cues","scene":{"position":0,"sceneId":"pier"},
+                      "include":["extra94","ren","missing"]});
+    let scene = store
+        .call("scriptCharacters", request(cues.clone()))
+        .unwrap();
+    let ids = |items: &Value| {
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(&scene),
+        ["ren", "extra1", "extra42", "extra57", "extra94"]
+    );
+    assert!(
+        scene
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.as_object().unwrap().len() == 3)
+    );
+    let find = |q: &str, start: usize| {
+        request(json!({"kind":"speakers","query":q,"offset":start,
+        "priority":["extra12","extra42","extra57","extra94","extra42","missing"]}))
+    };
+    let page = store.call("scriptCharacters", find("", 0)).unwrap();
+    assert_eq!(page["matches"], 96);
+    assert_eq!(
+        &ids(&page["rows"])[..5],
+        ["extra12", "extra42", "extra57", "extra94", "ren"]
+    );
+    assert_eq!(page["rows"][1]["duplicate"], true);
+    assert_eq!(page["rows"][3]["duplicate"], true);
+    assert!(!page.to_string().contains("biography"));
+    let mut all = Vec::new();
+    for start in [0, 40, 80] {
+        let found = store
+            .call("scriptCharacters", find("pilot", start))
+            .unwrap();
+        assert_eq!(found["offset"], start);
+        assert_eq!(found["matches"], 92);
+        assert!(found["rows"].as_array().unwrap().len() <= 40);
+        all.extend(ids(&found["rows"]));
+    }
+    assert_eq!(all.len(), 92);
+    assert_eq!(
+        all.iter().collect::<std::collections::HashSet<_>>().len(),
+        92
+    );
+    assert_eq!(&all[..4], ["extra94", "extra3", "extra42", "extra57"]);
+    assert_eq!(all.last().unwrap(), "extra12");
+    for (q, expected) in [
+        ("zoe noel", "extra94"),
+        ("Extra95", "extra95"),
+        ("か", ""),
+        ("カラス", "extra23"),
+        ("ガラス", "extra22"),
+    ] {
+        let found = store.call("scriptCharacters", find(q, 0)).unwrap();
+        if expected.is_empty() {
+            assert_eq!(found["matches"], 0);
+        } else {
+            assert_eq!(ids(&found["rows"]), [expected]);
+        }
+    }
+    let mut wrong = cues.clone();
+    wrong["scene"]["position"] = json!(1);
+    assert!(matches!(
+        store.call("scriptCharacters", request(wrong)),
+        Err(Error::NotFound)
+    ));
+    for bad in [
+        find("", 1),
+        find(&"a".repeat(4097), 0),
+        request(json!({"kind":"speakers","priority":["bad id"]})),
+        request(json!({"kind":"cues","scene":{"position":0,"sceneId":"pier"},"include":["!"]})),
+    ] {
+        assert!(matches!(
+            store.call("scriptCharacters", bad),
+            Err(Error::Invalid(_))
+        ));
+    }
+    store.call("saveParagraph", edit()).unwrap();
+    for stale in [request(cues), find("zoe", 0)] {
+        assert!(matches!(
+            store.call("scriptCharacters", stale),
+            Err(Error::Conflict)
+        ));
+    }
+}

@@ -1,6 +1,6 @@
 //! Bounded projections for browsing the cast. Keep full biographies and
 //! production notes out of list, relationship and media lookup responses.
-use super::{PAGE, SceneRequest};
+use super::{PAGE, SceneRequest, speakers};
 use crate::{
     Error::{Invalid, NotFound},
     Result, Store,
@@ -29,6 +29,19 @@ struct Roster {
     deny_unknown_fields
 )]
 enum View {
+    Cues {
+        scene: Place,
+        #[serde(default)]
+        include: Vec<String>,
+    },
+    Speakers {
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default)]
+        priority: Vec<String>,
+    },
     Profile {
         character_id: Option<String>,
     },
@@ -218,6 +231,35 @@ impl Store {
                 json!({"id":id,"title":project.title,"revision":revision,"updatedAt":project.updated_at,
                 "characters":project.characters,"assets":files}),
             ),
+            Some(View::Cues { scene, include }) => {
+                let mut ids = self.at_scene(
+                    SceneRequest {
+                        id,
+                        revision,
+                        scene_id: scene.scene_id,
+                        position: scene.position,
+                    },
+                    |s, _| present(s),
+                )?;
+                for key in include {
+                    crate::model::valid_id(&key)?;
+                    ids.insert(key);
+                }
+                // speakerAfter needs at most two fallback IDs in project order.
+                let rows: Vec<_> = project
+                    .characters
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, c)| *i < 2 || ids.contains(&c.id))
+                    .map(|(_, c)| json!({"id":c.id, "name":c.name, "color":c.color}))
+                    .collect();
+                Ok(Value::Array(rows))
+            }
+            Some(View::Speakers {
+                query,
+                offset,
+                priority,
+            }) => speakers::page(&project, &query, offset, &priority),
             Some(View::Create) => Ok(sheet(&project, None)),
             Some(View::Profile { character_id }) => {
                 let index = match character_id {

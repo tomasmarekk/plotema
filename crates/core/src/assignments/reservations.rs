@@ -13,6 +13,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+type HeldScene = (String, i64, String);
+
 const TTL: i64 = 30 * 60 * 1000;
 
 pub(crate) fn init(db: &Connection) -> Result<()> {
@@ -244,20 +246,7 @@ impl Store {
         caller: Caller<'_>,
     ) -> Result<()> {
         let user = writer(caller);
-        let time = now(&self.0)?;
-        let mut query = self.0.prepare_cached(
-            "SELECT scene_id,token,holder FROM scene_reservations
-             WHERE project_id=?1 AND ended IS NULL AND expires>?2",
-        )?;
-        let held = query
-            .query_map(params![next.id, time], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let (time, held) = self.held_scenes(&next.id)?;
         if held.is_empty() {
             return Ok(());
         }
@@ -288,6 +277,49 @@ impl Store {
                 }
             } else if proposed.is_none_or(|s| s.omitted) {
                 self.end_reservation(*token, time, user, "removed")?;
+            }
+        }
+        Ok(())
+    }
+
+    fn held_scenes(&self, project: &str) -> Result<(i64, Vec<HeldScene>)> {
+        let time = now(&self.0)?;
+        let mut query = self.0.prepare_cached(
+            "SELECT scene_id,token,holder FROM scene_reservations
+             WHERE project_id=?1 AND ended IS NULL AND expires>?2",
+        )?;
+        let held = query
+            .query_map(params![project, time], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((time, held))
+    }
+
+    // Compare the digests of complete records, including translations that
+    // the large-script validation view intentionally leaves out.
+    pub(crate) fn protect_script_restore(
+        &self,
+        project: &str,
+        caller: Caller<'_>,
+        change: impl Fn(&str) -> Option<(bool, bool)>,
+    ) -> Result<()> {
+        let user = writer(caller);
+        let (time, held) = self.held_scenes(project)?;
+        for (id, token, holder) in held {
+            let Some((changed, removed)) = change(&id) else {
+                continue;
+            };
+            if user == Some(holder.as_str()) {
+                if removed {
+                    self.end_reservation(token, time, user, "removed")?;
+                }
+            } else if changed {
+                return Err(SceneReserved);
             }
         }
         Ok(())

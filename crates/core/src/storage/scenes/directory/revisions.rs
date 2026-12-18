@@ -1,0 +1,500 @@
+//! Paged comparisons work on scene identities and content digests. Historical
+//! revisions do not own the mutable directory, so build a bounded summary from
+//! their immutable groups. Only the scene selected by the writer leaves Rust.
+use super::{Entry, Key, LOOKUP, Manifest, PAGE, paged, read_scene, reading};
+use crate::{
+    Error::{Corrupt, Invalid, NotFound},
+    Result, Store,
+    model::{MAX_BYTES, Project, Scene, valid_id},
+    parse,
+    storage::{Commit, incremental::Stamp},
+};
+use serde::Deserialize;
+use serde_json::{Value, json, value::RawValue};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    sync::Arc,
+};
+use unicode_normalization::UnicodeNormalization;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Page {
+    id: String,
+    revision: i64,
+    source_revision: i64,
+    compare_revision: Option<i64>,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    offset: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Selection {
+    id: String,
+    revision: i64,
+    source_revision: i64,
+    scene_id: String,
+}
+
+struct Row {
+    entry: Entry,
+    digest: Key,
+}
+
+pub(in crate::storage) struct Index {
+    id: String,
+    revision: i64,
+    stamp: Stamp,
+    rows: Vec<Row>,
+    positions: HashMap<String, usize>,
+    fields: BTreeMap<String, Key>,
+}
+
+fn fields(project: &Project) -> Result<BTreeMap<String, Key>> {
+    let bytes = project.encoded()?;
+    let values: BTreeMap<&str, &RawValue> = serde_json::from_slice(&bytes).map_err(|_| Corrupt)?;
+    Ok(values
+        .into_iter()
+        .filter(|(key, _)| !matches!(*key, "id" | "revision" | "updatedAt" | "scenes"))
+        .map(|(key, v)| (key.to_owned(), Sha256::digest(v.get().as_bytes()).into()))
+        .collect())
+}
+
+fn normalized(value: &str) -> String {
+    value.nfc().collect::<String>().to_lowercase()
+}
+
+impl Store {
+    fn revision_index(&self, id: &str, revision: i64, head: i64) -> Result<Arc<Index>> {
+        if revision < 1 || revision > head {
+            return Err(Invalid("Invalid script revision"));
+        }
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        let stamp = Stamp::read(self, &blob)?;
+        let mut cache = self.1.revisions.borrow_mut();
+        if let Some(i) = cache
+            .iter()
+            .position(|v| v.id == id && v.revision == revision && v.stamp == stamp)
+        {
+            let index = cache.remove(i);
+            cache.push(index.clone());
+            return Ok(index);
+        }
+        let mut rows = Vec::new();
+        let header = if paged::is_paged(&blob) {
+            let manifest = Manifest::open(&self.0, id, &blob)?.ok_or(Corrupt)?;
+            let header = reading::decode_header(id, revision, &manifest)?;
+            if revision == head {
+                let directory = self.read_directory(id, revision, &blob)?;
+                if directory.count() != manifest.count {
+                    return Err(Corrupt);
+                }
+                let mut keys = manifest.keys();
+                for page in 0..manifest.count.div_ceil(PAGE) {
+                    for entry in directory.page(&self.0, id, page)? {
+                        if entry.group != rows.len() || entry.member != 0 {
+                            return Err(Corrupt);
+                        }
+                        rows.push(Row {
+                            entry,
+                            digest: *keys.next().ok_or(Corrupt)?,
+                        });
+                    }
+                }
+            } else {
+                manifest.visit(&self.0, id, &mut HashMap::new(), |digest, bytes| {
+                    let scene: Scene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+                    rows.push(Row {
+                        entry: Entry::new(&scene, rows.len(), 0),
+                        digest: *digest,
+                    });
+                    Ok(false)
+                })?;
+            }
+            header
+        } else {
+            let mut project = self.snapshot(id, Some(revision), true)?;
+            for (i, scene) in std::mem::take(&mut project.scenes).into_iter().enumerate() {
+                rows.push(Row {
+                    entry: Entry::new(&scene, i, 0),
+                    digest: Sha256::digest(serde_json::to_vec(&scene).map_err(|_| Corrupt)?).into(),
+                });
+            }
+            project
+        };
+        let positions: HashMap<_, _> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.entry.id.clone(), i))
+            .collect();
+        if positions.len() != rows.len() {
+            return Err(Corrupt);
+        }
+        let index = Arc::new(Index {
+            id: id.into(),
+            revision,
+            stamp,
+            rows,
+            positions,
+            fields: fields(&header)?,
+        });
+        if cache.len() == 2 {
+            cache.remove(0);
+        }
+        cache.push(index.clone());
+        Ok(index)
+    }
+
+    pub(crate) fn script_revision_page(&self, payload: Value) -> Result<Value> {
+        let Page {
+            id,
+            revision,
+            source_revision,
+            compare_revision,
+            query,
+            offset,
+        } = parse(payload)?;
+        valid_id(&id)?;
+        if query.len() > 1024 {
+            return Err(Invalid("Search text is too long"));
+        }
+        self.load_head(&id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        let (a, b) = compare_revision
+            .map(|other| (source_revision.min(other), Some(source_revision.max(other))))
+            .unwrap_or((source_revision, None));
+        let before = self.revision_index(&id, a, revision)?;
+        let after = b
+            .map(|rev| self.revision_index(&id, rev, revision))
+            .transpose()?;
+        let fields: BTreeSet<_> = after
+            .iter()
+            .flat_map(|other| {
+                before
+                    .fields
+                    .keys()
+                    .chain(other.fields.keys())
+                    .filter(|key| before.fields.get(*key) != other.fields.get(*key))
+            })
+            .collect();
+        let query = normalized(query.trim());
+        let mut rows = Vec::new();
+        let mut matches = 0;
+        let mut total = 0;
+        let mut push = |entry: &Entry,
+                        previous: Option<&Entry>,
+                        pos: usize,
+                        old: Option<usize>,
+                        new: Option<usize>,
+                        status: &str| {
+            total += 1;
+            let found = |e: &Entry| {
+                normalized(&e.title).contains(&query)
+                    || normalized(&e.heading).contains(&query)
+                    || e.number
+                        .as_deref()
+                        .is_some_and(|s| normalized(s).contains(&query))
+            };
+            if !query.is_empty()
+                && !found(entry)
+                && !previous.is_some_and(found)
+                && !(pos + 1).to_string().starts_with(&query)
+            {
+                return;
+            }
+            if matches >= offset && rows.len() < PAGE {
+                rows.push(json!({"id":entry.id,"title":entry.title,"heading":entry.heading,
+                    "before":old,"after":new,"change":status,"blocks":entry.blocks,"choices":entry.choices}));
+            }
+            matches += 1;
+        };
+        if let Some(other) = &after {
+            // Compare order among surviving siblings only. Inserting one
+            // scene at the start must not mark every subsequent scene moved.
+            let ranks: HashMap<_, _> = before
+                .rows
+                .iter()
+                .filter(|row| other.positions.contains_key(&row.entry.id))
+                .enumerate()
+                .map(|(rank, row)| (&row.entry.id, rank))
+                .collect();
+            let mut shared = 0;
+            for (i, row) in other.rows.iter().enumerate() {
+                if let Some(&j) = before.positions.get(&row.entry.id) {
+                    let old = &before.rows[j];
+                    let moved = ranks[&row.entry.id] != shared;
+                    shared += 1;
+                    let change = match (old.digest != row.digest, moved) {
+                        (true, true) => "editedMoved",
+                        (true, false) => "edited",
+                        (false, true) => "moved",
+                        (false, false) => continue,
+                    };
+                    push(&row.entry, Some(&old.entry), i, Some(j), Some(i), change);
+                } else {
+                    push(&row.entry, None, i, None, Some(i), "added");
+                }
+            }
+        }
+        for (i, row) in before.rows.iter().enumerate() {
+            if after
+                .as_ref()
+                .is_none_or(|other| !other.positions.contains_key(&row.entry.id))
+            {
+                push(
+                    &row.entry,
+                    None,
+                    i,
+                    Some(i),
+                    None,
+                    if after.is_some() { "removed" } else { "read" },
+                );
+            }
+        }
+        Ok(json!({"rows":rows,"total":total,"matches":matches,"pageSize":PAGE,"fields":fields}))
+    }
+
+    pub(crate) fn script_revision_scene(&self, payload: Value) -> Result<Value> {
+        let Selection {
+            id,
+            revision,
+            source_revision,
+            scene_id,
+        } = parse(payload)?;
+        valid_id(&id)?;
+        valid_id(&scene_id)?;
+        self.load_head(&id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        let index = self.revision_index(&id, source_revision, revision)?;
+        let &pos = index.positions.get(&scene_id).ok_or(NotFound)?;
+        let (_, blob) = self.revision_bytes(&id, Some(source_revision), true)?;
+        let (project, scene) = if paged::is_paged(&blob) {
+            let manifest = Manifest::open(&self.0, &id, &blob)?.ok_or(Corrupt)?;
+            let key = manifest.keys().nth(pos).ok_or(Corrupt)?;
+            if key != &index.rows[pos].digest {
+                return Err(Corrupt);
+            }
+            let data = read_scene(&mut *self.0.prepare_cached(LOOKUP)?, &id, key, paged::SCENE)?
+                .ok_or(Corrupt)?;
+            (
+                reading::decode_header(&id, source_revision, &manifest)?,
+                serde_json::from_slice::<Scene>(&data).map_err(|_| Corrupt)?,
+            )
+        } else {
+            let mut project = self.snapshot(&id, Some(source_revision), true)?;
+            let scene = std::mem::take(&mut project.scenes)
+                .into_iter()
+                .nth(pos)
+                .ok_or(Corrupt)?;
+            (project, scene)
+        };
+        if scene.id != scene_id {
+            return Err(Corrupt);
+        }
+        let mut speakers = HashSet::new();
+        let mut clips = HashSet::new();
+        for block in &scene.blocks {
+            speakers.insert(block.speaker.as_str());
+            speakers.extend(block.meta.as_ref().and_then(|m| m.listener.as_deref()));
+            clips.extend(block.timing.as_ref().and_then(|v| v.audio_id.as_deref()));
+        }
+        let cast: Vec<_> = project
+            .characters
+            .iter()
+            .filter(|c| speakers.contains(c.id.as_str()))
+            .map(|c| json!({"id":c.id,"name":c.name}))
+            .collect();
+        let assets: Vec<_> = project
+            .assets
+            .iter()
+            .flatten()
+            .filter(|a| clips.contains(a.id.as_str()))
+            .map(|a| json!({"id":a.id,"name":a.name}))
+            .collect();
+        let targets: BTreeMap<_, _> = scene
+            .choices
+            .iter()
+            .filter_map(|c| {
+                let key = c.target.as_str();
+                index
+                    .positions
+                    .get(key)
+                    .map(|&i| (key, &index.rows[i].entry.title))
+            })
+            .collect();
+        let result = json!({"id":id,"title":project.title,"updatedAt":project.updated_at,"revision":source_revision,
+            "position":pos,"characters":cast,"assets":assets,"scenes":[scene],"targets":targets,
+            "variables":if scene.choices.is_empty(){None}else{project.variables}});
+        if serde_json::to_vec(&result).map_err(|_| Corrupt)?.len() > MAX_BYTES {
+            return Err(Invalid("Scene context exceeds 8 MiB"));
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Restore {
+    id: String,
+    revision: i64,
+    from_revision: i64,
+}
+
+impl Store {
+    // Restoring changes the head, never the project identity or the old
+    // snapshot. Copy immutable scene keys rather than the validation view.
+    pub(crate) fn restore_script_revision(
+        &self,
+        payload: Value,
+        caller: crate::Caller<'_>,
+    ) -> Result<Value> {
+        use crate::storage::scenes::{INSERT, encode_manifest, put_group};
+        let Restore {
+            id,
+            revision,
+            from_revision,
+        } = parse(payload)?;
+        valid_id(&id)?;
+        if from_revision < 1 || from_revision >= revision {
+            return Err(Invalid("Expected an earlier revision"));
+        }
+        let db = &self.0;
+        let head = self
+            .load_head(&id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        if !paged::is_paged(&head.blob) {
+            return Err(crate::Error::Conflict);
+        }
+        self.verified_paged(&id, revision, &head)?;
+        let before = self.revision_index(&id, revision, revision)?;
+        let (_, old, _) = super::library::metadata(db, &id, revision, &head)?;
+        let (_, source) = self.revision_bytes(&id, Some(from_revision), true)?;
+        let (mut restored, keys, scene_bytes) = if paged::is_paged(&source) {
+            let checked = paged::verify_contents(db, &id, from_revision, &source, |_| Ok(()))?;
+            let manifest = Manifest::open(db, &id, &source)?.ok_or(Corrupt)?;
+            let (prefix, suffix) = manifest.metadata();
+            let size = checked
+                .size
+                .checked_sub(prefix.len() + suffix.len())
+                .ok_or(Corrupt)?;
+            (
+                checked.project,
+                manifest.keys().copied().collect::<Vec<_>>(),
+                size,
+            )
+        } else {
+            let project = self.snapshot(&id, Some(from_revision), true)?;
+            project.validate_paged()?;
+            let mut keys = Vec::with_capacity(project.scenes.len());
+            let mut size = project.scenes.len().saturating_sub(1);
+            let mut lookup = db.prepare_cached(LOOKUP)?;
+            let mut insert = db.prepare_cached(INSERT)?;
+            for scene in &project.scenes {
+                let bytes = serde_json::to_vec(scene).map_err(|_| Corrupt)?;
+                if bytes.len() > paged::SCENE {
+                    return Err(Invalid("A scene exceeds 4 MiB"));
+                }
+                size += bytes.len();
+                let digest = Sha256::digest(&bytes).into();
+                put_group(&mut lookup, &mut insert, &id, &digest, &bytes)?;
+                keys.push(digest);
+            }
+            (project, keys, size)
+        };
+        if keys.len() != restored.scenes.len() {
+            return Err(Corrupt);
+        }
+        self.require_media(&restored, caller)?;
+        let scenes = std::mem::take(&mut restored.scenes);
+        let positions: HashMap<_, _> = scenes
+            .iter()
+            .enumerate()
+            .map(|(i, scene)| (scene.id.as_str(), i))
+            .collect();
+        self.protect_script_restore(&id, caller, |scene| {
+            let row = &before.rows[*before.positions.get(scene)?];
+            let pos = positions.get(scene).copied();
+            Some((
+                pos.is_none_or(|i| keys[i] != row.digest),
+                pos.is_none_or(|i| scenes[i].omitted),
+            ))
+        })?;
+        restored.revision = revision;
+        self.advance(&mut restored)?;
+        let encoded = restored.encoded()?;
+        if encoded.len() > paged::METADATA || encoded.len() + scene_bytes > paged::TOTAL {
+            return Err(Invalid("Restored revision exceeds the script limit"));
+        }
+        let mut body = paged::start_manifest(&encoded, keys.len())?;
+        for key in &keys {
+            body.extend_from_slice(key);
+        }
+        body.extend_from_slice(&encoded);
+        let blob = encode_manifest(db, &id, &body, true)?;
+        let entries: Vec<_> = scenes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| Entry::new(s, i, 0))
+            .collect();
+        super::write(db, super::TABLE, &id, &blob, &entries)?;
+        let mode = Commit::Restore(from_revision);
+        self.publish_head(&restored, mode)?;
+        // Both headers are scene-free. The revision row, attribution and
+        // line range are written here. Full scene events follow below.
+        self.record_revision(&restored, Some(&old), mode, caller, &blob)?;
+
+        let old_names: HashMap<_, _> = old.characters.iter().map(|c| (&c.id, &c.name)).collect();
+        let renamed = old_names.len() != restored.characters.len()
+            || restored
+                .characters
+                .iter()
+                .any(|c| old_names.get(&c.id) != Some(&&c.name));
+        let changed = |i: usize| {
+            renamed
+                || before
+                    .positions
+                    .get(&scenes[i].id)
+                    .is_none_or(|&j| before.rows[j].digest != keys[i])
+        };
+        let mut destinations = HashMap::new();
+        for (i, scene) in scenes.iter().enumerate().filter(|(i, _)| changed(*i)) {
+            for key in scene
+                .blocks
+                .iter()
+                .map(|b| &b.id)
+                .chain(scene.choices.iter().map(|c| &c.id))
+            {
+                destinations.insert(key.as_str(), i);
+            }
+        }
+        let read = |key: &Key| -> Result<Scene> {
+            let mut q = db.prepare_cached(LOOKUP)?;
+            let bytes = read_scene(&mut q, &id, key, paged::SCENE)?.ok_or(Corrupt)?;
+            serde_json::from_slice(&bytes).map_err(|_| Corrupt)
+        };
+        let original = before
+            .rows
+            .iter()
+            .filter(|row| {
+                positions
+                    .get(row.entry.id.as_str())
+                    .is_none_or(|&i| changed(i))
+            })
+            .map(|row| read(&row.digest));
+        crate::line_history::record_restored_scenes(
+            db,
+            &old,
+            &restored,
+            original,
+            destinations,
+            |i| read(&keys[i]),
+        )?;
+        Ok(
+            json!({"id":id,"revision":restored.revision,"title":restored.title,"paged":true,"updatedAt":restored.updated_at}),
+        )
+    }
+}

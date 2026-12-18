@@ -271,6 +271,7 @@ impl Store {
         let behavior = match action {
             "save"
             | "saveScenes"
+            | "restoreScriptRevision"
             | "restoreScriptText"
             | "saveParagraph"
             | "saveScriptTranslations"
@@ -404,6 +405,7 @@ impl Store {
             "checkScriptSceneSave" => self.check_script_scene_save(payload, caller),
             "placeScriptScene" => self.place_script_scene(payload, caller),
             "saveScenes" => self.save_scenes(parse(payload)?, caller),
+            "restoreScriptRevision" => self.restore_script_revision(payload, caller),
             "restoreScriptText" => self.restore_script_text(payload, caller),
             "saveParagraph" => self.save_paragraph(payload, caller),
             "saveScriptTranslations" => self.save_script_translations(payload, caller),
@@ -510,6 +512,8 @@ impl Store {
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "scriptMediaPage" => self.script_media_page(payload),
+            "scriptRevisionPage" => self.script_revision_page(payload),
+            "scriptRevisionScene" => self.script_revision_scene(payload),
             "scriptLineSnapshot" => self.script_line_snapshot(payload),
             "lineHistory" => self.line_history(payload),
             "projectSearch" | "projectReplace" => self.search(action, parse(payload)?),

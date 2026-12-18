@@ -14,6 +14,7 @@ mod reading;
 pub(crate) mod receipts;
 mod recording;
 mod relationships;
+pub(in crate::storage) mod revisions;
 mod roster;
 mod screenplay_edit;
 mod speakers;

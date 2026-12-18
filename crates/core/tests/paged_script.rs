@@ -4623,3 +4623,241 @@ fn failed_format_receipts_roll_back_the_switch_and_pre_receipt_backups_still_ope
     let mut restored = Store::open(&target).unwrap();
     assert_eq!(restored.call("expandScript",json!({"id":"harbor","revision":1,"requestId":"7325c099-9faa-4330-9833-87d55ba3748c"})).unwrap()["revision"],2);
 }
+
+#[test]
+fn script_revision_comparison_and_restore_stream_oversized_translations_without_dropping_history() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("story.db");
+    let mut db = Store::open(&path).unwrap();
+    let mut rows = story();
+    for i in 0..82 {
+        let mut row = rows[2].clone();
+        row["id"] = json!(format!("extra{i}"));
+        row["blocks"][0]["id"] = json!(format!("block{i}"));
+        row["title"] = json!(format!("Scene {i}"));
+        if i < 3 {
+            row["notes"] = json!("a".repeat(2_900_000));
+        }
+        rows.push(row);
+    }
+    rows[0]["sceneCount"] = json!(rows.len() - 1);
+    assert!(stream(&rows).get_ref().len() > 8 * 1024 * 1024);
+    db.import_paged(stream(&rows)).unwrap();
+    let original = export(&db);
+    db.call("saveScriptTranslations", translation_edit())
+        .unwrap();
+    let edited = export(&db);
+    let page = json!({"id":"harbor","revision":2,"sourceRevision":1});
+    let mut last = page.clone();
+    last["offset"] = json!(80);
+    let end = db.call("scriptRevisionPage", last).unwrap();
+    assert_eq!(end["total"], 84);
+    assert_eq!(end["rows"].as_array().unwrap().len(), 4);
+    assert_eq!(end["rows"][3]["id"], "extra81");
+    let mut comparison = page.clone();
+    comparison["compareRevision"] = json!(2);
+    let summary = db.call("scriptRevisionPage", comparison.clone()).unwrap();
+    assert_eq!(summary["matches"], 1);
+    assert_eq!(summary["rows"][0]["change"], "edited");
+    assert_eq!(summary["rows"][0]["id"], "pier");
+    assert_eq!(summary["fields"], json!([]));
+    assert!(!summary.to_string().contains("Wait here."));
+    comparison["query"] = json!("NO MATCH");
+    assert_eq!(
+        db.call("scriptRevisionPage", comparison).unwrap()["matches"],
+        0
+    );
+    let mut pick = page.clone();
+    pick["sceneId"] = json!("pier");
+    let snapshot = db.call("scriptRevisionScene", pick).unwrap();
+    assert_eq!(snapshot["scenes"], json!([original[1]]));
+    assert_eq!(snapshot["targets"]["inn"], "The inn");
+    assert!(!snapshot.to_string().contains("A storm begins."));
+    let restore = json!({"id":"harbor","revision":2,"fromRevision":1});
+    let result = db.call("restoreScriptRevision", restore.clone()).unwrap();
+    assert_eq!(result["revision"], 3);
+    assert_eq!(result["paged"], true);
+    assert_eq!(export(&db)[1..], original[1..]);
+    assert!(matches!(
+        db.call("restoreScriptRevision", restore),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        db.call("scriptRevisionPage", page),
+        Err(Error::Conflict)
+    ));
+    for line in ["one", "c"] {
+        let events = db
+            .call(
+                "lineHistory",
+                json!({"id":"harbor","revision":3,"lineId":line}),
+            )
+            .unwrap();
+        assert_eq!(events["entries"][0]["revision"], 3);
+        assert_eq!(events["entries"][0]["changes"], json!(["translations"]));
+        assert_eq!(events["entries"][0]["locales"], json!(["fr-CA"]));
+    }
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"harbor","revision":3,"fromRevision":2}),
+    )
+    .unwrap();
+    assert_eq!(export(&db)[1..], edited[1..]);
+    let history = db.call("history", json!({"id":"harbor"})).unwrap();
+    assert_eq!(history[0]["operation"], "restore");
+    assert_eq!(history[0]["sourceRevision"], 2);
+    drop(db);
+    assert_eq!(
+        backup::create(&path, &dir.path().join("backup"))
+            .unwrap()
+            .revisions,
+        4
+    );
+}
+
+#[test]
+fn script_revision_restores_regular_sources_and_follows_lines_across_scene_boundaries() {
+    let mut db = Store::open(":memory:").unwrap();
+    let original = db.call("save", json!({"project":regular_story()})).unwrap();
+    let mut draft = original.clone();
+    draft["title"] = json!("Another crossing");
+    draft["characters"][0]["name"] = json!("Captain");
+    let moved = draft["scenes"][1]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap();
+    draft["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(moved);
+    let mut new_scene = draft["scenes"][1].clone();
+    new_scene["id"] = json!("new");
+    new_scene["blocks"] = json!([{"id":"added","speaker":"","text":"Hello","kind":"action"}]);
+    draft["scenes"].as_array_mut().unwrap().insert(0, new_scene);
+    db.call(
+        "expandScript",
+        json!({"id":"harbor","revision":1,"project":draft}),
+    )
+    .unwrap();
+    let diff = db
+        .call(
+            "scriptRevisionPage",
+            json!({"id":"harbor","revision":2,"sourceRevision":2,"compareRevision":1}),
+        )
+        .unwrap();
+    assert_eq!(diff["fields"], json!(["characters", "title"]));
+    assert_eq!(diff["rows"][0]["change"], "added");
+    assert_eq!(diff["rows"][1]["change"], "edited");
+    let second = export(&db);
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"harbor","revision":2,"fromRevision":1}),
+    )
+    .unwrap();
+    assert_eq!(export(&db)[1..], original["scenes"].as_array().unwrap()[..]);
+    for (line, change) in [("added", "removed"), ("one", "context"), ("two", "moved")] {
+        let events = db
+            .call(
+                "lineHistory",
+                json!({"id":"harbor","lineId":line,"revision":3}),
+            )
+            .unwrap();
+        assert_eq!(events["entries"][0]["revision"], 3);
+        assert!(
+            events["entries"][0]["changes"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(change))
+        );
+    }
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"harbor","revision":3,"fromRevision":2}),
+    )
+    .unwrap();
+    assert_eq!(export(&db)[1..], second[1..]);
+    assert_eq!(
+        db.call(
+            "lineHistory",
+            json!({"id":"harbor","lineId":"added","revision":4})
+        )
+        .unwrap()["entries"][0]["changes"],
+        json!(["added"])
+    );
+}
+
+#[test]
+fn script_revision_checks_actor_reservations_and_cached_history_after_external_damage() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut db = Store::open(&path).unwrap();
+    db.enable_project_access().unwrap();
+    let users = [
+        ("Ada", Role::Admin),
+        ("Ben", Role::Editor),
+        ("Lou", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut run = |i, action: &str, payload| db.managed_call(&users[i], &users, action, payload);
+    run(0, "createPagedScript", json!({"project":regular_story()})).unwrap();
+    let access = run(0, "projectAccess", json!({"id":"harbor"})).unwrap();
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"harbor","version":access["version"],"owner":"Ada","members":[
+        {"username":"Ben","access":"editor"},{"username":"Lou","access":"reviewer"}]}),
+    )
+    .unwrap();
+    run(1, "saveScriptTranslations", translation_edit()).unwrap();
+    run(
+        1,
+        "updateSceneReservation",
+        json!({"id":"harbor","sceneId":"pier","edit":{"kind":"reserve","revision":2}}),
+    )
+    .unwrap();
+    let page = json!({"id":"harbor","sourceRevision":1,"revision":2});
+    let restore = json!({"id":"harbor","fromRevision":1,"revision":2});
+    for (action, request) in [
+        ("scriptRevisionPage", page.clone()),
+        (
+            "scriptRevisionScene",
+            json!({"id":"harbor","sourceRevision":1,"revision":2,"sceneId":"pier"}),
+        ),
+        ("restoreScriptRevision", restore.clone()),
+    ] {
+        assert!(matches!(run(2, action, request), Err(Error::Forbidden)));
+    }
+    assert_eq!(
+        run(0, "restoreScriptRevision", restore.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    assert_eq!(
+        run(0, "scriptRevisionPage", page.clone()).unwrap()["total"],
+        2
+    );
+    let conn = Connection::open(&path).unwrap();
+    conn.execute("UPDATE script_manifest_parts SET contents=zeroblob(length(contents)) WHERE digest=(SELECT substr(document,49,32) FROM revisions WHERE revision=1)",[]).unwrap();
+    assert!(matches!(
+        run(0, "scriptRevisionPage", page),
+        Err(Error::Corrupt)
+    ));
+    assert!(matches!(
+        run(1, "restoreScriptRevision", restore),
+        Err(Error::Corrupt)
+    ));
+    assert_eq!(
+        run(0, "history", json!({"id":"harbor"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

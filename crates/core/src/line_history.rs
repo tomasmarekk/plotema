@@ -89,14 +89,7 @@ pub(super) fn record(tx: &Connection, project: &Project, previous: Option<&Proje
         .chain(old.keys().filter(|id| !new.contains_key(**id)))
     {
         let (flags, locales) = delta(old.get(line_id), new.get(line_id), moved.contains(line_id))?;
-        if flags != 0 {
-            let keys = if locales.is_empty() {
-                None
-            } else {
-                Some(serde_json::to_string(&locales).map_err(|_| Corrupt)?)
-            };
-            insert.execute(params![project.id, line_id, project.revision, flags, keys])?;
-        }
+        write_event(&mut insert, project, line_id, flags, &locales)?;
     }
     // A project may have been opened in an older version between two saves.
     // Keep distinct runs of indexed revisions instead of assuming no gaps.
@@ -109,6 +102,81 @@ pub(super) fn record(tx: &Connection, project: &Project, previous: Option<&Proje
             "INSERT INTO line_history_ranges (id,first_revision,last_revision) VALUES (?1,?2,?2)",
             params![project.id, project.revision],
         )?;
+    }
+    Ok(())
+}
+
+fn write_event(
+    insert: &mut rusqlite::Statement<'_>,
+    project: &Project,
+    line_id: &str,
+    flags: i64,
+    locales: &[&str],
+) -> Result<()> {
+    if flags != 0 {
+        let keys = (!locales.is_empty())
+            .then(|| serde_json::to_string(locales))
+            .transpose()
+            .map_err(|_| Corrupt)?;
+        insert.execute(params![project.id, line_id, project.revision, flags, keys])?;
+    }
+    Ok(())
+}
+
+// Compare only one pair of complete scenes at a time. The destination map
+// follows stable line IDs even if a scene split moved them across scenes.
+// Unclaimed IDs at the end are additions to the restored revision.
+pub(crate) fn record_restored_scenes(
+    tx: &Connection,
+    before: &Project,
+    after: &Project,
+    old: impl Iterator<Item = Result<Scene>>,
+    mut destinations: std::collections::HashMap<&str, usize>,
+    mut load: impl FnMut(usize) -> Result<Scene>,
+) -> Result<()> {
+    let mut insert=tx.prepare_cached("INSERT INTO line_history_events (id,line_id,revision,flags,locales) VALUES (?1,?2,?3,?4,?5)")?;
+    for scene in old {
+        let scene = scene?;
+        let previous = changes::collect(&before.characters, std::slice::from_ref(&scene), None);
+        let mut groups = BTreeMap::<usize, Vec<&str>>::new();
+        for (&id, line) in &previous {
+            if let Some(pos) = destinations.remove(id) {
+                groups.entry(pos).or_default().push(id);
+            } else {
+                let (flags, locales) = delta(Some(line), None, false)?;
+                write_event(&mut insert, after, id, flags, &locales)?;
+            }
+        }
+        for (pos, ids) in groups {
+            let scene = load(pos)?;
+            let scenes = std::slice::from_ref(&scene);
+            let next = changes::collect(&after.characters, scenes, None);
+            let moved = changes::scene_moves(scenes, &previous);
+            for id in ids {
+                let (flags, locales) = delta(
+                    previous.get(id),
+                    Some(next.get(id).ok_or(Corrupt)?),
+                    moved.contains(id),
+                )?;
+                write_event(&mut insert, after, id, flags, &locales)?;
+            }
+        }
+    }
+    for pos in destinations
+        .values()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let scene = load(pos)?;
+        for (id, line) in changes::additions(&scene) {
+            if destinations.remove(id).is_some() {
+                let (flags, locales) = delta(None, Some(&line), false)?;
+                write_event(&mut insert, after, id, flags, &locales)?;
+            }
+        }
+    }
+    if !destinations.is_empty() {
+        return Err(Corrupt);
     }
     Ok(())
 }

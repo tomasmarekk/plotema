@@ -109,12 +109,23 @@ pub(crate) fn verify(
     blob: &[u8],
     emit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<Checked> {
+    let checked = verify_contents(db, id, revision, blob, emit)?;
+    directory::verify_pages(db, &checked.project, blob)?;
+    Ok(checked)
+}
+
+// A historical revision has immutable records but no live directory.
+pub(super) fn verify_contents(
+    db: &Connection,
+    id: &str,
+    revision: i64,
+    blob: &[u8],
+    emit: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Checked> {
     let manifest = Manifest::open(db, id, blob)?
         .filter(|m| m.paged)
         .ok_or(Corrupt)?;
-    let checked = Scan::new(id, revision, manifest)?.read_remaining(db, id, emit)?;
-    directory::verify_pages(db, &checked.project, blob)?;
-    Ok(checked)
+    Scan::new(id, revision, manifest)?.read_remaining(db, id, emit)
 }
 
 // Capture complete compressed records in one transaction. The worker checks

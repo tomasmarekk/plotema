@@ -229,6 +229,7 @@
 !crates/core/src/storage/scenes/directory/receipts.rs
 !crates/core/src/storage/scenes/directory/recording.rs
 !crates/core/src/storage/scenes/directory/relationships.rs
+!crates/core/src/storage/scenes/directory/revisions.rs
 !crates/core/src/storage/scenes/directory/roster.rs
 !crates/core/src/storage/scenes/directory/screenplay_edit.rs
 !crates/core/src/storage/scenes/directory/speakers.rs

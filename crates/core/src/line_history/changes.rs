@@ -167,7 +167,7 @@ pub(super) fn projection(characters: &[Character], scenes: &[Scene], id: &str) -
         .ok_or(Error::Corrupt)
 }
 
-fn collect<'a>(
+pub(super) fn collect<'a>(
     characters: &'a [Character],
     scenes: &'a [Scene],
     filter: Option<&str>,
@@ -236,11 +236,15 @@ fn collect<'a>(
 // Relative order is measured only against retained siblings. A single new
 // paragraph above a scene must not create history entries for every line below.
 pub(super) fn moves<'a>(project: &'a Project, old: &Index) -> HashSet<&'a str> {
+    scene_moves(&project.scenes, old)
+}
+
+pub(super) fn scene_moves<'a>(scenes: &'a [Scene], old: &Index) -> HashSet<&'a str> {
     let mut moved = HashSet::new();
     if old.is_empty() {
         return moved;
     }
-    for scene in &project.scenes {
+    for scene in scenes {
         for choices in [false, true] {
             let mut retained = Vec::new();
             let mut max = 0;

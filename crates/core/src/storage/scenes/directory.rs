@@ -463,6 +463,32 @@ fn result(scene: &Scene, project: &Project) -> Value {
 }
 
 impl Store {
+    // Unscoped imports only supply a stable line ID. Reuse the current
+    // directory instead of decoding every scene for each proposed reading.
+    pub(crate) fn alternate_source_scene(
+        &self,
+        id: &str,
+        revision: i64,
+        line: &str,
+    ) -> Result<Scene> {
+        let missing = Invalid("Unknown source line");
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        if !paged::is_paged(&blob) {
+            return Ok(super::LineReader::new(self, id, line)
+                .find(revision)?
+                .ok_or(missing)?
+                .scene);
+        }
+        let directory = self.read_directory(id, revision, &blob)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        let position = self
+            .paged_line_position(&directory, id, revision, &blob, line)?
+            .ok_or(missing)?;
+        self.read_member_at(id, manifest, position, 0)
+    }
+
     // Resolve the stable IDs against one authenticated revision. A line may
     // have moved since its proposal was written. Deleted IDs have no member.
     pub(crate) fn visit_line_scenes<'a>(

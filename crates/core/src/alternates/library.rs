@@ -226,12 +226,7 @@ impl Library<'_> {
             (None, None) => {
                 let scene = match scope {
                     Some(scope) => scope.read(store, self.id, self.head)?,
-                    None => {
-                        crate::storage::scenes::LineReader::new(store, self.id, &line_id)
-                            .find(self.head)?
-                            .ok_or(Invalid("Unknown source line"))?
-                            .scene
-                    }
+                    None => store.alternate_source_scene(self.id, self.head, &line_id)?,
                 };
                 let (kind, base) = source(&scene, &line_id)?;
                 self.insert(&line_id, kind, base, &text, &note, shared)?

@@ -1075,3 +1075,40 @@ fn paged_targets_enforce_visibility_and_reserved_scenes_roll_back_every_pick() {
     );
     assert!(call(editor, "alternateApply", picks).is_err());
 }
+
+#[test]
+fn unscoped_proposals_resolve_the_current_paged_source_after_reopening_and_editing() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("library.sqlite");
+    let mut store = Store::open(&file).unwrap();
+    store
+        .call("createPagedScript", json!({"project":project()}))
+        .unwrap();
+    drop(store);
+    let mut reader = Store::open(&file).unwrap();
+    let first = create(&mut reader, "go", "Stay");
+    assert_eq!(first["baseText"], "Sail");
+    let second = create(&mut reader, "words", "We can wait.");
+    assert_eq!(second["baseText"], "We're late.");
+    check(
+        &mut reader,
+        "alternateSave",
+        input("absent", "Mist", false),
+        "invalid",
+    );
+
+    let mut writer = Store::open(&file).unwrap();
+    writer
+        .call(
+            "alternateApply",
+            scoped(batch(1, &[&first, &second]), "port", 0),
+        )
+        .unwrap();
+    for (line, base) in [("go", "Stay"), ("words", "We can wait.")] {
+        let mut next = input(line, "A different reading", false);
+        next["revision"] = json!(2);
+        let saved = reader.call("alternateSave", next).unwrap();
+        assert_eq!(saved["baseText"], base);
+        assert_eq!(saved["revision"], 2);
+    }
+}

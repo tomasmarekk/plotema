@@ -346,7 +346,7 @@ export function Popup({
       <Modal.Container size={wide ? "lg" : "md"} placement="center" scroll="inside">
         <Modal.Dialog>
           {close && !busy && <Modal.CloseTrigger aria-label={t("close")} />}
-          <Modal.Header>
+          <Modal.Header style={close ? { paddingInlineEnd: "1.5rem" } : undefined}>
             <Modal.Heading>{title}</Modal.Heading>
           </Modal.Header>
           {submit ? (

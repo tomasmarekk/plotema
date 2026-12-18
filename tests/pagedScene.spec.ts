@@ -4682,3 +4682,34 @@ for (const stage of ["save", "receipt"] as const) {
     }
   })
 }
+
+test("the recovery title wraps clear of the close button", async ({ page, browser, signIn }) => {
+  await signIn(page, "admin")
+  await setEditorAccess(page, true)
+  const peer = await browser.newPage()
+  try {
+    await signIn(peer, "editor")
+    await open(peer)
+    const input = writer(peer).locator("#scene-write-radio")
+    await input.fill("Seaward.")
+    await setEditorAccess(page, false)
+    await input.press("Control+s")
+    await expect(button(peer, "Download draft")).toBeVisible()
+    const dialog = peer.getByRole("dialog")
+    for (const width of [320, 360, 375, 390, 412, 480, 640]) {
+      await peer.setViewportSize({ width, height: 800 })
+      // Overflow checks miss a line wrapping beneath the absolute close button.
+      const clear = await dialog.evaluate((node) => {
+        const close = node.querySelector('button[aria-label="Close"]')!.getBoundingClientRect()
+        const text = document.createRange()
+        text.selectNodeContents(node.querySelector(".modal__heading")!)
+        const lines = Array.from(text.getClientRects())
+        return lines.length > 0 && lines.every((line) =>
+          line.top >= close.bottom || line.bottom <= close.top || line.right + 4 <= close.left)
+      })
+      expect(clear, "Close overlaps the heading at width " + width).toBe(true)
+    }
+  } finally {
+    await peer.close()
+  }
+})

@@ -13,7 +13,7 @@ use crate::{
         verified_snapshot,
     },
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -293,10 +293,94 @@ impl Store {
         self.store_paged(Plan::regular(project)?, caller, None)
     }
 
+    // A disconnected client can safely submit the same frozen draft again.
+    // The receipt is committed with the revision and never stores draft text.
+    pub(crate) fn change_script_format(
+        &self,
+        action: &str,
+        mut payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let expanding = action == "expandScript";
+        let apply = |payload| {
+            if expanding {
+                self.expand_script(payload, caller)
+            } else {
+                self.compact_script(payload, caller)
+            }
+        };
+        let Some(token) = payload
+            .as_object_mut()
+            .and_then(|obj| obj.remove("requestId"))
+        else {
+            return apply(payload);
+        };
+        let request = token.as_str().ok_or(Invalid("Invalid request ID"))?;
+        if !Uuid::try_parse(request).is_ok_and(|u| !u.is_nil() && u.to_string() == request) {
+            return Err(Invalid("Invalid request ID"));
+        }
+        let id = payload["id"]
+            .as_str()
+            .ok_or(Invalid("Expected a project"))?
+            .to_owned();
+        valid_id(&id)?;
+        let principal = caller.principal().0;
+        let mut hash = Sha256::new();
+        hash.update(action);
+        hash.update(serde_json::to_vec(&payload).map_err(|_| Corrupt)?);
+        let digest: [u8; 32] = hash.finalize().into();
+        let saved = self
+            .0
+            .query_row(
+                "SELECT principal,digest,r.revision,p.revision FROM script_format_receipts r
+             JOIN projects p ON p.id=r.project_id WHERE project_id=?1 AND request_id=?2",
+                params![id, request],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
+                },
+            )
+            .optional()?;
+        if let Some((actor, stored, committed, revision)) = saved {
+            if actor != principal || stored != digest || revision < committed {
+                return Err(Conflict);
+            }
+            // A colleague may have edited the script since the acknowledgement
+            // went missing. Never return a stale head or reverse a later switch.
+            let head = self
+                .load_head(&id, revision, Commit::Save)?
+                .ok_or(NotFound)?;
+            if expanding != paged::is_paged(&head.blob) {
+                return Err(Conflict);
+            }
+            if expanding {
+                let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
+                return Ok(summary(&project, true));
+            }
+            return Ok(json!(self.read(&id, None)?));
+        }
+        let result = apply(payload)?;
+        let revision = result["revision"].as_i64().ok_or(Corrupt)?;
+        if self.0.execute(
+            "INSERT INTO script_format_receipts(project_id,request_id,principal,digest,revision)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![id, request, principal, digest, revision],
+        )? != 1
+        {
+            return Err(Conflict);
+        }
+        self.record_non_script_rows(1);
+        Ok(result)
+    }
+
     // The edit that reached a full-document limit belongs in this revision.
     // Compare against the actual head, never a client-provided base. Passing
     // the previous project also preserves reservation and line-history checks.
-    pub(crate) fn expand_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+    fn expand_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Expand {
@@ -381,7 +465,7 @@ impl Store {
 
     // A script can return to the full editor when its verified content fits.
     // Bound the read before materializing any translated scenes.
-    pub(crate) fn compact_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+    fn compact_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Compact {

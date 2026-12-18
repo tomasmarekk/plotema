@@ -27,7 +27,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react"
-import { call, desktop, latestScene, prepareScriptEdit, type TeamUser } from "./api"
+import { call, desktop, latestScene, prepareScriptEdit, switchScript, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Choice, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
@@ -1070,8 +1070,8 @@ export default function ScriptBrowser({
             <ChangeFormat
               entry={{ ...entry, revision: page.revision, title: page.title }}
               close={() => compact(false)}
-              submit={async () => {
-                const project = await call<Project>("compactScript", { id, revision: page.revision })
+              submit={async (requestId) => {
+                const project = await switchScript<Project>("compactScript", { id, revision: page.revision, requestId })
                 if (mounted.current) open(project, current.scene.id, entry.access ?? "owner")
               }}
             />

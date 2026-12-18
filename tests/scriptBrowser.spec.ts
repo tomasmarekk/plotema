@@ -998,3 +998,56 @@ test("verify external files in both editors without uploading or changing the pr
   expect(entries).toHaveLength(1)
   expect(entries[0].revision).toBe(3)
 })
+
+test("recover both switches after lost responses without creating another revision", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const original = await save(page)
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  const text = page.locator("#b-" + original.scenes[0].blocks[2].id)
+  await expect(text).toHaveValue("Can you hear me on channel 1?")
+  const sent: Record<string, string[]> = { expandScript: [], compactScript: [] }
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    const received = sent[action]
+    if (!received) return route.continue()
+    received.push(payload.requestId)
+    if (received.length === 1) {
+      // Always commit before interrupting the transport.
+      const saved = await route.fetch()
+      expect(saved.status()).toBe(200)
+      expect((await saved.json()).revision).toBe(action === "expandScript" ? 2 : 3)
+      return route.abort()
+    }
+    if (action === "compactScript" && received.length === 2) return route.abort()
+    await route.continue()
+  })
+  await button(page, "File").click()
+  const expand = "Switch to paged script"
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  await expect(panel(page).locator(".pg-head")).toContainText("Revision 2")
+  await button(panel(page), "Follow the signal").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("channel 87?")
+  const compact = "Switch to full editor"
+  await button(panel(page), compact).click()
+  const dialog = page.getByRole("dialog", { name: compact })
+  await button(dialog, compact).click()
+  await expect(dialog.getByRole("alert")).toBeVisible()
+  await button(dialog, compact).click()
+  const last = page.locator("#b-" + original.scenes[86].blocks[2].id)
+  await expect(last).toHaveValue("Can you hear me on channel 87?")
+  expect(sent.expandScript).toHaveLength(2)
+  expect(sent.compactScript).toHaveLength(3)
+  for (const ids of Object.values(sent)) {
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(new Set(ids).size).toBe(1)
+  }
+  expect(sent.expandScript[0]).not.toEqual(sent.compactScript[0])
+  const { origin } = new URL(page.url())
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action: "history", payload: { id: original.id } },
+  })
+  expect((await response.json()).map((r: { revision: number }) => r.revision)).toEqual([3, 2, 1])
+})

@@ -9,7 +9,7 @@ import {
   workspaceChange,
   type SaveReceipt,
 } from "./workspaceChange"
-import { call, desktop } from "./api"
+import { call, desktop, switchScript } from "./api"
 import { invoke } from "@tauri-apps/api/core"
 import { draftJournal } from "./draftJournal"
 import { example, exampleId } from "./example"
@@ -262,13 +262,14 @@ export function useWorkspace(
     })()
     return pending.current
   }
-  async function expand(snapshot: Project) {
+  async function expand(snapshot: Project, requestId: string) {
     if (pending.current || applying.current || current.current.project !== snapshot || unconfirmed.current)
       throw { code: "staleEdit" }
     clearTimeout(timer.current)
     applying.current = true
     setState("saving")
-    const request = call<Summary>("expandScript", {
+    const request = switchScript<Summary>("expandScript", {
+      requestId,
       id: snapshot.id,
       revision: snapshot.revision,
       project: dirty.current ? snapshot : undefined,

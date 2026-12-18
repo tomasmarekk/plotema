@@ -2821,8 +2821,8 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
           entry={project}
           draft={state === "saved" ? undefined : project}
           close={close}
-          submit={async () => {
-            const saved = await expand(project)
+          submit={async (requestId) => {
+            const saved = await expand(project, requestId)
             expanded({ ...saved, initialScene: scene.id })
           }}
         />

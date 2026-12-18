@@ -146,10 +146,11 @@ export function ChangeFormat({
   entry: Summary
   draft?: Project
   close: () => void
-  submit: () => Promise<void>
+  submit: (requestId: string) => Promise<void>
 }) {
   const t = useT()
   const locale = useContext(Language)
+  const [requestId] = useState(() => crypto.randomUUID())
   const { id, revision, updatedAt, paged, title: projectTitle } = entry
   const reference = useMemo(
     () => ({ id, revision, updatedAt, title: projectTitle, paged }),
@@ -161,7 +162,7 @@ export function ChangeFormat({
   const from = t(entry.paged ? "pgPaged" : "pgFullEditor")
   const to = t(entry.paged ? "pgFullEditor" : "pgPaged")
   return (
-    <Popup title={title} button={title} close={close} disabled={!!issue || !data || !!limit} submit={submit}>
+    <Popup title={title} button={title} close={close} disabled={!!issue || !data || !!limit} submit={() => submit(requestId)}>
       <div className="sf-dialog">
         <div className="sf-source">
           {entry.paged ? <Folder size={16} /> : <BookOpen size={16} />}

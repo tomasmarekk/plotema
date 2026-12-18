@@ -75,6 +75,21 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
       )
 }
 
+// A format switch has a durable receipt. Only repeat this request when its
+// response was lost. Permission, validation and conflict errors are final.
+export async function switchScript<T>(
+  action: "expandScript" | "compactScript",
+  payload: { id: string; revision: number; requestId: string; project?: import("./model").Project },
+) {
+  const username = actor
+  try {
+    return await call<T>(action, payload)
+  } catch (error) {
+    if (desktop || !(error instanceof Error) || username !== actor) throw error
+    return call<T>(action, payload)
+  }
+}
+
 // Reader coordinates belong to one revision. A thread, draft or conflict
 // may point to a scene that another editor moved to a different page.
 export async function latestScene(id: string, sceneId: string) {

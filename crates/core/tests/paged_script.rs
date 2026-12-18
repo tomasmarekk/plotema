@@ -671,7 +671,7 @@ fn older_workspace_without_scene_receipts_can_be_verified_restored_and_edited() 
     drop(db);
     Connection::open(&original)
         .unwrap()
-        .execute_batch("DROP TABLE scene_save_receipts")
+        .execute_batch("DROP TABLE script_format_receipts; DROP TABLE scene_save_receipts")
         .unwrap();
     let report = backup::create(&original, &archive).unwrap();
     backup::restore(&archive, &restored, Some(&report.sha256), false).unwrap();
@@ -4484,4 +4484,142 @@ fn media_inventory_is_bounded_pinned_and_excludes_private_details() {
         store.call("scriptMediaPage", query(256)),
         Err(Error::Conflict)
     ));
+}
+
+#[test]
+fn format_receipts_survive_restarts_and_never_replace_another_writers_edit() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("draft.db");
+    let mut db = Store::open(&path).unwrap();
+    let mut draft = db.call("save", json!({"project":regular_story()})).unwrap();
+    draft["scenes"][0]["blocks"][0]["text"] = json!("Listen.");
+    let request = json!({"id":"harbor","revision":1,"project":draft,
+        "requestId":"57d3f432-5bde-412e-bb02-d04619c04b66"});
+    let first = db.call("expandScript", request.clone()).unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(db.call("expandScript", request.clone()).unwrap(), first);
+    let mut different = request.clone();
+    different["project"]["scenes"][0]["blocks"][0]["text"] = json!("Something else");
+    assert!(matches!(
+        db.call("expandScript", different),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        db.call(
+            "compactScript",
+            json!({"id":"harbor","revision":2,"requestId":request["requestId"]})
+        ),
+        Err(Error::Conflict)
+    ));
+    let mut change = edit();
+    change["revision"] = json!(2);
+    change["text"] = json!("Another writer.");
+    db.call("saveParagraph", change).unwrap();
+    assert_eq!(
+        db.call("expandScript", request.clone()).unwrap()["revision"],
+        3
+    );
+    let compact =
+        json!({"id":"harbor","revision":3,"requestId":"df3ed480-7cf6-4704-a261-ddaca7f594d8"});
+    let full = db.call("compactScript", compact.clone()).unwrap();
+    assert_eq!(full["scenes"][0]["blocks"][0]["text"], "Another writer.");
+    assert_eq!(db.call("compactScript", compact.clone()).unwrap(), full);
+    assert!(matches!(
+        db.call("expandScript", request),
+        Err(Error::Conflict)
+    ));
+    let mut changed = full.clone();
+    changed["title"] = json!("Updated");
+    let latest = db.call("save", json!({"project":changed})).unwrap();
+    assert_eq!(db.call("compactScript", compact.clone()).unwrap(), latest);
+    assert_eq!(latest["revision"], 5);
+    drop(db);
+    let archive = dir.path().join("saved.backup");
+    let report = backup::create(&path, &archive).unwrap();
+    let restored = dir.path().join("restored.db");
+    backup::restore(&archive, &restored, Some(&report.sha256), false).unwrap();
+    assert_eq!(
+        Store::open(&restored)
+            .unwrap()
+            .call("compactScript", compact)
+            .unwrap(),
+        latest
+    );
+}
+
+#[test]
+fn format_receipt_is_authorized_on_retry_and_scoped_to_the_original_actor() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let users = ["Ada", "Ben"].map(|name| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role: if name == "Ada" {
+            Role::Admin
+        } else {
+            Role::Editor
+        },
+    });
+    let mut run = |i, action: &str, payload| db.managed_call(&users[i], &users, action, payload);
+    run(0, "save", json!({"project":regular_story()})).unwrap();
+    let access = run(0, "projectAccess", json!({"id":"harbor"})).unwrap();
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"harbor","version":access["version"],"owner":"Ada",
+        "members":[{"username":"Ben","access":"editor"}]}),
+    )
+    .unwrap();
+    let req =
+        json!({"id":"harbor","revision":1,"requestId":"7325c099-9faa-4330-9833-87d55ba3748c"});
+    run(1, "expandScript", req.clone()).unwrap();
+    assert!(matches!(
+        run(0, "expandScript", req.clone()),
+        Err(Error::Conflict)
+    ));
+    let access = run(0, "projectAccess", json!({"id":"harbor"})).unwrap();
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"harbor","version":access["version"],"owner":"Ada","members":[]}),
+    )
+    .unwrap();
+    assert!(matches!(run(1, "expandScript", req), Err(Error::Forbidden)));
+}
+
+#[test]
+fn failed_format_receipts_roll_back_the_switch_and_pre_receipt_backups_still_open() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("script.db");
+    let mut db = Store::open(&path).unwrap();
+    let full = db.call("save", json!({"project":regular_story()})).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TRIGGER deny_format BEFORE INSERT ON script_format_receipts BEGIN SELECT RAISE(IGNORE); END").unwrap();
+    for token in [
+        "",
+        "00000000-0000-0000-0000-000000000000",
+        "bad",
+        "7325c099-9faa-4330-9833-87d55ba3748c",
+    ] {
+        assert!(
+            db.call(
+                "expandScript",
+                json!({"id":"harbor","revision":1,"requestId":token})
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(db.call("get", json!({"id":"harbor"})).unwrap(), full);
+    drop(db);
+    conn.execute_batch("DROP TABLE script_format_receipts")
+        .unwrap();
+    drop(conn);
+    let archive = dir.path().join("legacy.db");
+    let report = backup::create(&path, &archive).unwrap();
+    assert_eq!(report.revisions, 1);
+    let target = dir.path().join("restored.db");
+    backup::restore(&archive, &target, Some(&report.sha256), false).unwrap();
+    let mut restored = Store::open(&target).unwrap();
+    assert_eq!(restored.call("expandScript",json!({"id":"harbor","revision":1,"requestId":"7325c099-9faa-4330-9833-87d55ba3748c"})).unwrap()["revision"],2);
 }

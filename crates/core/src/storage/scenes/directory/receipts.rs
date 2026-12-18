@@ -29,6 +29,15 @@ pub(crate) fn init(db: &Connection) -> Result<()> {
             PRIMARY KEY(project_id, principal, editor),
             FOREIGN KEY(project_id, base_revision) REFERENCES revisions(id,revision),
             FOREIGN KEY(project_id, saved_revision) REFERENCES revisions(id,revision)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS script_format_receipts (
+            project_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            principal TEXT NOT NULL,
+            digest BLOB NOT NULL CHECK(length(digest)=32),
+            revision INTEGER NOT NULL,
+            PRIMARY KEY(project_id, request_id),
+            FOREIGN KEY(project_id, revision) REFERENCES revisions(id, revision)
         ) WITHOUT ROWID;",
     )?;
     Ok(())

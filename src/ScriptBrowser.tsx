@@ -39,7 +39,8 @@ import { rememberScene, sceneHistory, type ScriptEntry, type WritingVisit } from
 import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
 import SceneWriter from "./SceneWriter"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
-import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptThreads"
+import { ScriptThreads, type ThreadLocation } from "./ScriptThreads"
+import { reviewFilterFor, threadSearchFor } from "./reviewPlace"
 import { SceneUpdates } from "./SceneUpdates"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
@@ -155,11 +156,15 @@ export default function ScriptBrowser({
   })
   const autoWrite = useRef(initialVisit?.write ?? (!!place.writingPlace &&
     matchMedia("(pointer: fine) and (min-width: 921px)").matches))
+  const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write ? initialVisit.reviews.selected : undefined)
   const [lastWritten, rememberWriting] = useState<ScriptPlace>()
   // Slow first pages must not pull the writer away from search or a dialog.
   useEffect(() => {
-    if (!autoWrite.current) return
-    const cancel = () => { autoWrite.current = false }
+    if (!autoWrite.current && !autoThread.current) return
+    const cancel = () => {
+      autoWrite.current = false
+      autoThread.current = undefined
+    }
     window.addEventListener("pointerdown", cancel, true)
     window.addEventListener("keydown", cancel, true)
     return () => {
@@ -194,14 +199,22 @@ export default function ScriptBrowser({
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
   const placed = useRef<{ sceneId: string; previous: number; insert: boolean } | undefined>(undefined)
-  const [threadMode, setThreadMode] = useState(false)
-  const [threadSearch, searchThreads] = useState<ThreadSearch>({ query: "", status: "open", offset: 0 })
+  const [threadMode, setThreadMode] = useState(initialVisit?.reviews?.visible ?? false)
+  const [originalSearch] = useState(() => threadSearchFor(initialVisit?.reviews))
+  const [threadSearch, searchThreads] = useState(originalSearch)
+  const threadSelection = useRef({ search: originalSearch, selected: initialVisit?.reviews?.selected })
+  const reviewPlace = {
+    visible: threadMode,
+    selected: threadSelection.current.search === threadSearch ? threadSelection.current.selected : undefined,
+    filter: threadSearch === originalSearch && initialVisit?.reviews ? initialVisit.reviews.filter : reviewFilterFor(threadSearch),
+    offset: threadSearch.offset,
+  }
   const [discussion, review] = useState<{ content: Content; position: number; threadId?: number }>()
   const [syncedRevision, setSyncedRevision] = useState<number>()
   const [editing, rewrite] = useState<string>()
   const [exporting, transfer] = useState(false)
   const sheet = useRef<HTMLDivElement>(null)
-  const [listOnly, list] = useState(false)
+  const [listOnly, list] = useState(() => threadMode && !initialVisit?.write && matchMedia("(max-width: 760px)").matches)
   const sidebar = useRef<HTMLElement>(null)
   const header = useRef<HTMLElement>(null)
   const mounted = useRef(true)
@@ -429,6 +442,15 @@ export default function ScriptBrowser({
   const focus = writingPlace ? writingPlace.blockId || undefined
     : row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
   useEffect(() => {
+    if (current && row && autoThread.current) {
+      const threadId = autoThread.current
+      autoThread.current = undefined
+      autoWrite.current = false
+      const origin = initialVisit?.reviews?.sceneId
+      if (origin && origin !== current.scene.id) void discuss({ sceneId: origin, threadId })
+      else review({ content: current, position: row.position, threadId })
+      return
+    }
     if (!current || !autoWrite.current) return
     autoWrite.current = false
     if (entry.paged && !readOnly && !row?.omitted && (writingPlace || (initialVisit?.write && !requested))) write(true)
@@ -519,13 +541,19 @@ export default function ScriptBrowser({
       }
     }
   }
-  async function discuss({ sceneId, threadId }: ThreadLocation) {
+  async function discuss({ sceneId, threadId, position }: Omit<ThreadLocation, "position"> & { position?: number | null }) {
     if (busy) return
     wait(true)
     try {
       // Search results may be newer than the pinned script. Resolve against
       // the live revision, checking both the stable ID and the scene position.
-      const content = await latestScene(id, sceneId)
+      // A thread whose scene was deleted remains readable. Its original
+      // quote is shown without assigning it to the currently visible scene.
+      const destination = position === null
+        ? row?.id ?? (await call<Page>("scriptPage", { id })).rows[0]?.id
+        : sceneId
+      if (!destination) throw { code: "not_found" }
+      const content = await latestScene(id, destination)
       if (mounted.current) review({ content, position: content.position, threadId })
     } catch (error) {
       if (!mounted.current) return
@@ -544,6 +572,8 @@ export default function ScriptBrowser({
           entry={{ ...entry, title: page?.title ?? entry.title }}
           position={discussion.position}
           initialThread={discussion.threadId}
+          initialFilter={discussion.threadId ? reviewPlace.filter : undefined}
+          selection={(selected) => { threadSelection.current = { search: threadSearch, selected } }}
           initial={discussion.content}
           user={user}
           readOnly={!!readOnly}
@@ -552,7 +582,9 @@ export default function ScriptBrowser({
           close={(changed) => {
             if (unsent) unsent.current = ""
             review(undefined)
-            if (changed || discussion.threadId !== undefined) {
+            if (changed || discussion.content.revision !== current?.revision ||
+              (discussion.threadId !== undefined && discussion.content.scene.id !== current?.scene.id)) {
+              if (discussion.content.scene.id !== current?.scene.id) depart()
               revision.current = undefined
               visit({
                 ...start,
@@ -830,6 +862,8 @@ export default function ScriptBrowser({
                   <ScriptThreads
                     id={id}
                     search={threadSearch}
+                    sceneId={row?.id}
+                    user={user}
                     change={searchThreads}
                     open={discuss}
                     onAccess={onAccess}
@@ -1225,6 +1259,8 @@ export default function ScriptBrowser({
                 if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", {
                   position: positionInScript,
                   navigation,
+                  reviews: reviewPlace,
+                  references: initialVisit?.references,
                   undo,
                 })
               }}

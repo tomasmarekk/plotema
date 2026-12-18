@@ -463,8 +463,8 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const editOutline = (data: OutlineDialog) => setDialog({ kind: "outline", data })
   const sets = useViewSets(settings.user?.username)
   const { layout, configure } = sets
-  const [references, setReferences] = useState(emptyReferences)
-  const referenceScroll = useRef(new Map<string, number>())
+  const [references, setReferences] = useState(initialVisit?.references?.state ?? emptyReferences)
+  const referenceScroll = useRef(initialVisit?.references?.scrolls ?? new Map<string, number>())
   const selectedRef = references.tabs.find((tab) => tabKey(tab) === references.selected)
   const [cutShelf, setCutShelf] = useState<{ cutId: string }>()
   function showCuts(cutId = "") {
@@ -507,7 +507,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     window.addEventListener("resize", resize)
     return () => window.removeEventListener("resize", resize)
   }, [])
-  const [reviewing, review] = useState(false)
+  const [reviewing, review] = useState(initialVisit?.reviews?.visible ?? false)
   const [worldFocus, pointWorld] = useState({ id: "", request: 0 })
   const [worldReading, reviewWorld] = useState<{ entryId?: string; trackId?: string; blockId?: string }>()
   function continuity(entryId?: string, trackId?: string, blockId?: string) {
@@ -1359,6 +1359,8 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     user: settings.user,
     onAccess: managed ? checkAccess : undefined,
     visible: notesOpen,
+    initialThread: initialVisit?.reviews?.selected,
+    initialFilter: initialVisit?.reviews?.filter,
     navigate: showPassage,
     reveal: revealNotes,
     acceptSuggestion,
@@ -1644,7 +1646,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const words = useMemo(() => scene.blocks.reduce((n, b) => n + estimatedWords(b), 0), [scene.blocks])
   const report = issue || error || (journalProblem && { code: "drUnavailable" }) || (sets.unavailable && { code: "vsLocal" })
   const canExpand =
-    project.revision > 0 && !busy && state !== "saving" && !unsentText(reviews, t)
+    project.revision > 0 && !busy && !reviews.busy && !reviews.draft && state !== "saving" && !unsentText(reviews, t)
   const capacity = useMemo(() => {
     if ((error as { code?: string })?.code !== "invalid") return false
     return (
@@ -2848,6 +2850,15 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 write,
                 position: page === "script" && position?.sceneId === scene.id ? position : undefined,
                 undo: writingHistory(saved.revision),
+                references: { state: references, scrolls: referenceScroll.current },
+                reviews: {
+                  visible: notesOpen,
+                  selected: reviews.selected,
+                  sceneId: reviews.current?.jump?.sceneId ??
+                    scenes.find((s) => s.id === reviews.current?.thread.anchor.sceneId)?.id,
+                  filter: reviews.filter,
+                  offset: initialVisit?.reviews?.filter === reviews.filter ? initialVisit.reviews.offset : 0,
+                },
                 navigation: page === "script" ? navigationState : record(navigationState, {
                   page: "script", sceneId: scene.id, target: { kind: "scene", targetId: scene.id },
                 }),

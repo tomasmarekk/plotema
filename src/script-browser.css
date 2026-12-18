@@ -446,6 +446,12 @@
   min-width: 0;
   max-width: 80%;
 }
+.pg-thread-scope {
+  color: var(--secondary-text);
+  padding: 0 12px 4px 18px;
+  justify-content: space-between;
+  font-size: 12px;
+}
 .pg-threads [role="option"] {
   padding: 11px 10px;
   align-items: start;

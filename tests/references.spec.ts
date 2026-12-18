@@ -54,6 +54,29 @@ async function revision(p: Page, n: number) {
   await expect(side(p).locator(".ref-byline")).toBeVisible()
 }
 
+test("open reference tabs keep the active profile and scroll through a script round trip", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await enter(page, example())
+  await alongside(page, "#2")
+  await alongside(page, "Mara Vale")
+  await expect(heading(page)).toHaveText("Mara Vale")
+  const scroll = side(page).locator(".reference-scroll")
+  await scroll.evaluate((node) => { node.scrollTop = 122 })
+  await expect.poll(() => scroll.evaluate((node) => node.scrollTop)).toBe(122)
+  const expand = "Switch to paged script"
+  const compact = "Switch to full editor"
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  await button(page, compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await expect(heading(page)).toHaveText("Mara Vale")
+  await expect.poll(() => scroll.evaluate((node) => node.scrollTop)).toBe(122)
+  await expect(side(page).getByRole("tab")).toHaveCount(2)
+  await tab(page, "A Familiar Voice").click()
+  await expect(heading(page)).toHaveText("A Familiar Voice")
+})
+
 test("a profile stays open while writing and retains its tab, selection and scroll", async ({
   page,
   signIn,

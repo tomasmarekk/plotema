@@ -375,6 +375,8 @@ export function PagedReview({
   entry,
   initial,
   initialThread,
+  initialFilter,
+  selection: rememberSelection,
   position,
   user,
   readOnly,
@@ -385,6 +387,8 @@ export function PagedReview({
   entry: Summary
   initial: SceneContent
   initialThread?: number
+  initialFilter?: import("./reviewModel").ReviewFilter
+  selection?: (id?: number) => void
   position: number
   user?: TeamUser
   readOnly: boolean
@@ -442,6 +446,8 @@ export function PagedReview({
             project={project}
             position={current.position ?? position}
             initialThread={initialThread}
+            initialFilter={initialFilter}
+            selection={rememberSelection}
             readOnly={readOnly}
             load={load}
             busy={busy}
@@ -481,6 +487,8 @@ function ReviewDesk({
   unsent,
   position,
   initialThread,
+  initialFilter,
+  selection: rememberSelection,
   readOnly = true,
   onAccess,
   project,
@@ -493,6 +501,8 @@ function ReviewDesk({
   user?: TeamUser
   position?: number
   initialThread?: number
+  initialFilter?: import("./reviewModel").ReviewFilter
+  selection?: (id?: number) => void
   readOnly?: boolean
   onAccess?: AccessCheck
   unsent: { current: string }
@@ -532,6 +542,7 @@ function ReviewDesk({
     readOnly,
     position,
     initialThread,
+    initialFilter,
     project,
     user,
     sceneId: scene.id,
@@ -547,6 +558,9 @@ function ReviewDesk({
     unsent.current = unsentText(reviews, t)
   }, [reviews.draft, reviews.replies, t, unsent])
   const current = reviews.current?.jump
+  useLayoutEffect(() => {
+    rememberSelection?.(reviews.selected)
+  }, [rememberSelection, reviews.selected])
   const pendingJump = useRef(initialThread)
   useLayoutEffect(() => {
     if (pendingJump.current !== undefined && reviews.selected === pendingJump.current && current) {

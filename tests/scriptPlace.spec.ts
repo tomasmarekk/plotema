@@ -271,6 +271,92 @@ test("returning to an edited search hit cannot open a different paragraph", asyn
   await expect(reader.getByRole("searchbox")).toHaveValue("")
 })
 
+test("the selected discussion follows moved lines and preserves a reply and search across formats", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const draft = makeProject("Off season", "Harbor")
+  const before = makeScene("Clifftop")
+  const after = makeScene("Boathouse")
+  const block = makeBlock("action", "A lone skiff disappears.")
+  before.blocks = [block]
+  draft.scenes.push(before, after)
+  const project = await request(page, "save", { project: draft })
+  for (const [kind, targetId, body] of [
+    ["block", block.id, "Who sees the skiff?"],
+    ["scene", before.id, "Keep the lighthouse in frame."],
+  ]) {
+    await request(page, "reviewCreate", {
+      id: project.id, body, requestId: crypto.randomUUID(), priority: "normal",
+      assignee: kind === "block" ? "@alex" : "",
+      anchor: { revision: project.revision, sceneId: before.id, targetId, kind },
+    })
+  }
+  project.scenes.splice(1, 1)
+  project.scenes[1].blocks = [block]
+  await request(page, "save", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const notes = page.locator(".review-panel")
+  await button(page, "Comments").click()
+  const query = notes.getByLabel("Search comments or authors")
+  await query.fill("skiff")
+  await button(notes, "Filter").click()
+  await page.getByRole("menuitem", { name: "Assigned to me" }).click()
+  await notes.locator(".note-card").click()
+  await expect(notes.locator(".note-message")).toContainText("Who sees the skiff?")
+  await button(await openFormat(page), expand).click()
+  const desk = page.locator(".pg-review")
+  await expect(desk.locator(".reviewer-tools")).toContainText("Boathouse")
+  await expect(desk.locator(".note-message")).toContainText("Who sees the skiff?")
+  await expect(desk.locator(".note-excerpt")).toContainText("A lone skiff disappears.")
+  const reply = notes.getByRole("textbox", { name: "Reply", exact: true })
+  await reply.fill("The harbor master.")
+  await reply.press("Control+Enter")
+  await expect(desk.locator(".note-message")).toHaveCount(2)
+  await button(desk, "Read script").click()
+  const reader = page.locator(".script-browser")
+  const search = reader.getByRole("searchbox", { name: "Search comments or authors" })
+  await expect(search).toHaveValue("skiff")
+  await expect(reader.locator(".pg-thread-scope")).toContainText("Assigned to me")
+  const rows = reader.locator(".pg-threads").getByRole("option")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("2 · Boathouse")
+  if (process.env.PLOTEMA_PAGE_SHOTS) {
+    await page.mouse.move(1, 1)
+    await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/thread-return.png", animations: "disabled" })
+  }
+  await toFull(page)
+  await expect(notes.locator(".note-message")).toHaveCount(2)
+  await expect(notes.locator(".note-message").last()).toContainText("The harbor master.")
+  await button(notes, "Back").click()
+  await expect(query).toHaveValue("skiff")
+  await expect(notes.locator(".note-summary")).toContainText("Assigned to me")
+  await line(page, block.id).fill("Two fishing boats appear.")
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await button(await openFormat(page), expand).click()
+  await expect(search).toHaveValue("skiff")
+  await search.clear()
+  await button(reader, "Filter").click()
+  await page.getByRole("menuitem", { name: "Edited", exact: true }).click()
+  await expect(reader.locator(".pg-thread-scope")).toContainText("Edited")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("Who sees the skiff?")
+  await button(reader, "Filter").click()
+  await page.getByRole("menuitem", { name: "Moved", exact: true }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("Who sees the skiff?")
+  await button(reader, "Filter").click()
+  await page.getByRole("menuitem", { name: "Removed" }).click()
+  await expect(rows.first()).toContainText("Source removed")
+  await rows.first().click()
+  await expect(desk.locator(".note-message")).toContainText("Keep the lighthouse in frame.")
+  await expect(notes).toContainText("Source removed")
+  await button(desk, "Read script").click()
+  await toFull(page)
+  await expect(notes.locator(".note-message")).toContainText("Keep the lighthouse in frame.")
+  await expect(notes).toContainText("Source removed")
+})
+
 test("a live paragraph selection follows both format changes with resume disabled", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = await open(page)

@@ -12,6 +12,8 @@ export type WritingVisit = {
   write?: boolean
   undo?: WritingTimeline
   navigation?: import("./navigation").Trail
+  reviews?: import("./reviewPlace").ReviewPlace
+  references?: { state: import("./referenceModel").ReferenceState; scrolls: Map<string, number> }
 }
 export type ScriptEntry = Summary & { initialVisit?: WritingVisit }
 

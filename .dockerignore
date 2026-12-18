@@ -1015,6 +1015,7 @@
 !src/responseTraceModel.ts
 !src/review-panel.css
 !src/reviewModel.ts
+!src/reviewPlace.ts
 !src/reviewer.css
 !src/rule-editor.css
 !src/runtimeStrings.css
@@ -1314,6 +1315,7 @@
 !tests/responseDeskModel.test.mjs
 !tests/responseModel.test.mjs
 !tests/responseTrace.test.mjs
+!tests/reviewPlace.test.mjs
 !tests/reviews.spec.ts
 !tests/reviews.test.mjs
 !tests/runtimeText.test.mjs

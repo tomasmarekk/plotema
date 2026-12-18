@@ -24,6 +24,7 @@ interface Options {
   readOnly?: boolean
   position?: number
   initialThread?: number
+  initialFilter?: ReviewFilter
   onAccess?: import("./projectAccess").AccessCheck
   project: Project
   user?: TeamUser
@@ -78,6 +79,7 @@ export function useReviews({
   sceneId,
   position,
   initialThread,
+  initialFilter,
   visible,
   navigate,
   reveal,
@@ -91,6 +93,8 @@ export function useReviews({
   const { id } = project
   // A paged review desk is scoped to a single scene and remounts on navigation.
   const scope = position === undefined ? undefined : sceneId
+  const scopedRevision = scope ? project.revision : undefined
+  const loadedRevision = useRef<number | undefined>(undefined)
   const [saved, setSaved] = useState<Collection>()
   const version = useRef(-1)
   const [error, warn] = useState<unknown>()
@@ -98,7 +102,7 @@ export function useReviews({
   const [busy, block] = useState(false)
   const [author, rename] = useState(() => user?.displayName ?? localStorage.getItem(identityKey) ?? "")
   const [selected, select] = useState<number | undefined>(initialThread)
-  const [filter, search] = useState<ReviewFilter>(defaultReviewFilter)
+  const [filter, search] = useState<ReviewFilter>(initialFilter ?? defaultReviewFilter)
   const [draft, compose] = useState<NoteDraft>()
   const [replies, rewrite] = useState<Record<number, string>>({})
   const last = useRef<{ signature: string; requestId: string } | undefined>(undefined)
@@ -117,10 +121,13 @@ export function useReviews({
       const next = await call<ReviewList>("reviewList", {
         id,
         sceneId: scope,
-        since: version.current < 0 ? undefined : version.current,
+        includeThread: scope ? initialThread : undefined,
+        // Script changes can move a thread without a new comment event.
+        since: version.current < 0 || loadedRevision.current !== scopedRevision ? undefined : version.current,
       })
       if (request === sequence.current && next.access) accessCheck.current?.(next.access)
       if (next.version < version.current) return
+      if (next.threads && request === sequence.current) loadedRevision.current = scopedRevision
       version.current = next.version
       setSaved((prev) => {
         if (prev && prev.version === next.version && prev.revision >= next.revision) return prev
@@ -136,7 +143,7 @@ export function useReviews({
       if ((e as Failure)?.code === "forbidden") accessCheck.current?.(null)
       warn(e)
     }
-  }, [id, scope])
+  }, [id, scope, initialThread, scopedRevision])
   const managed = !!onAccess
   useEffect(() => {
     let stopped = false

@@ -1,16 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, ListBox, Pagination, SearchField, Spinner } from "@heroui/react"
-import { Check, ChevronDown, CircleCheck, Flag, RefreshCw } from "lucide-react"
+import { Check, ChevronDown, CircleCheck, Flag, RefreshCw, SlidersHorizontal, X } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Access, AccessCheck } from "./projectAccess"
 import { Icon, Menu } from "./ui"
+import { overviewFor, type ThreadSearch } from "./reviewPlace"
+import { reviewScopes } from "./reviewModel"
 
 const labels = { open: "noteOpen", high: "notePriority", resolved: "noteResolved", all: "all" } as const
 type Status = keyof typeof labels
-export type ThreadSearch = { query: string; status: Status; offset: number }
-export type ThreadLocation = { sceneId: string; position: number; threadId: number }
+export type ThreadLocation = { sceneId: string; position: number | null; threadId: number }
 type Summary = ThreadLocation & {
+  removed?: boolean
   sceneTitle: string
   author: string
   body: string
@@ -33,6 +35,8 @@ type Listing = {
 
 export function ScriptThreads({
   id,
+  sceneId,
+  user,
   search,
   change,
   open,
@@ -40,6 +44,8 @@ export function ScriptThreads({
   onAccess,
 }: {
   id: string
+  sceneId?: string
+  user?: import("./api").TeamUser
   search: ThreadSearch
   change: (next: ThreadSearch) => void
   open: (row: ThreadLocation) => void
@@ -47,6 +53,9 @@ export function ScriptThreads({
   onAccess?: AccessCheck
 }) {
   const t = useT()
+  const author = user?.displayName ?? localStorage.getItem("comment-author") ?? ""
+  const here = search.scope === "noteHere" ? sceneId : undefined
+  const overview = useMemo(() => overviewFor(search, here ?? "", author, user?.username), [search, here, author, user])
   const [result, show] = useState<Results>()
   const [error, fail] = useState<unknown>()
   const [reload, retry] = useState(0)
@@ -62,6 +71,10 @@ export function ScriptThreads({
     let pending = false
     show(undefined)
     fail(undefined)
+    if ((search.scope === "noteHere" && !here) || (search.scope === "noteMine" && !author.trim() && !user)) {
+      show({ offset: 0, pageSize: 0, matches: 0, rows: [] })
+      return
+    }
     const refresh = async () => {
       if (!active || pending || document.hidden) return
       pending = true
@@ -69,13 +82,13 @@ export function ScriptThreads({
       try {
         let next = await call<Listing>("reviewList", {
           id,
-          overview: search,
+          overview,
           since,
         })
         if (!active) return
         // A scene can move without a new comment event.
         if (!next.overview && revision !== next.revision) {
-          next = await call<Listing>("reviewList", { id, overview: search })
+          next = await call<Listing>("reviewList", { id, overview })
           if (!active) return
         }
         revision = next.revision
@@ -108,7 +121,7 @@ export function ScriptThreads({
       window.clearTimeout(timer)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [id, search, change, reload])
+  }, [id, search, change, reload, overview, here, author, user])
   const again = () => retry((value) => value + 1)
   const count = result?.matches ?? 0
   const step = result?.pageSize ?? 0
@@ -137,16 +150,37 @@ export function ScriptThreads({
             icon: status === id ? <Check /> : undefined,
             disabled: busy,
           }))}
-          select={(key) => change({ ...search, status: key as Status, offset: 0 })}
+          select={(key) => change({ ...search, status: key as Status, scope: key === "high" ? "all" : search.scope, offset: 0 })}
         >
           <span className="ellipsis">{t(labels[status])}</span>
           <ChevronDown size={14} />
         </Menu>
         <span className="spacer" />
+        <Menu
+          label={t("filter")}
+          style={"tool" + (search.scope === "all" ? "" : " chosen")}
+          select={(key) => change({ ...search, status: status === "high" ? "open" : status, scope: key as ThreadSearch["scope"], offset: 0 })}
+          items={reviewScopes.map((key) => ({
+            id: key,
+            label: t(key),
+            disabled: busy || (key === "noteMine" && !author.trim() && !user) || (key === "noteHere" && !sceneId),
+            icon: search.scope === key ? <Check /> : undefined,
+          }))}
+        >
+          <SlidersHorizontal size={15} />
+        </Menu>
         <Icon label={t("noteRefresh")} disabled={busy} run={again}>
           <RefreshCw />
         </Icon>
       </div>
+      {search.scope !== "all" && (
+        <div className="pg-thread-scope row">
+          <span className="ellipsis">{t(search.scope)}</span>
+          <Icon label={t("clear") + " · " + t("filter")} disabled={busy} run={() => change({ ...search, scope: "all", offset: 0 })}>
+            <X size={14} />
+          </Icon>
+        </div>
+      )}
       {error ? (
         <div className="pg-message" role="alert">
           <p>{failure(t, error)}</p>
@@ -179,7 +213,8 @@ export function ScriptThreads({
                     <Flag size={13} aria-label={t("notePriority")} />
                   ) : null}
                   <strong className="ellipsis">
-                    {row.position + 1} · {row.sceneTitle}
+                    {row.removed ? t("noteRemoved") + " · " : ""}
+                    {row.position != null && row.position + 1 + " · "}{row.sceneTitle}
                   </strong>
                 </span>
                 <span className="pg-thread-body">{row.body}</span>

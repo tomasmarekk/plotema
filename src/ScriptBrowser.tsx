@@ -31,10 +31,11 @@ import {
 } from "lucide-react"
 import { call, desktop, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
-import { sceneLabel, type Choice, type Project, type Scene, type Status, type Summary } from "./model"
+import { sceneLabel, type Choice, type Project, type Scene, type Status } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
 import { pagedPlace, type ScriptPlace } from "./scriptPlace"
+import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import SceneWriter from "./SceneWriter"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptThreads"
@@ -105,7 +106,7 @@ type Place = {
 }
 type Content = import("./draftJournal").SceneContent
 type Props = {
-  entry: Summary & { access?: Access }
+  entry: ScriptEntry & { access?: Access }
   managed?: boolean
   user?: TeamUser
   readOnly?: boolean
@@ -115,7 +116,7 @@ type Props = {
   unsentEdits?: import("./sceneDraft").UnsentEdits
   updated?: (previous: number, saved: SavedParagraph) => void
   close: () => void
-  open: (project: Project, sceneId: string, access: Access, place?: ScriptPlace) => void
+  open: (project: Project, sceneId: string, access: Access, visit?: WritingVisit) => void
 }
 
 function rowId(row: Row) {
@@ -138,7 +139,7 @@ const ScriptChoice = lazy(() => import("./ScriptChoice"))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
 
 export default function ScriptBrowser({
-  entry,
+  entry: { initialVisit, ...entry },
   managed,
   user,
   readOnly,
@@ -152,14 +153,15 @@ export default function ScriptBrowser({
 }: Props) {
   const t = useT()
   const id = entry.id
+  const [undo, rememberUndo] = useState(initialVisit?.undo)
   const revision = useRef<number | undefined>(entry.initialScene ? entry.revision : undefined)
   const [place, setPlace] = useState<Place>(() => {
     const writingPlace = entry.paged && !readOnly
-      ? entry.initialScene ? entry.initialPlace : pagedPlace(id, user?.username, resume)
+      ? entry.initialScene ? initialVisit?.position : pagedPlace(id, user?.username, resume)
       : undefined
     return { ...start, locate: entry.initialScene ?? writingPlace?.sceneId, writingPlace, fallbackToStart: true }
   })
-  const autoWrite = useRef(entry.initialWriting ?? (!!place.writingPlace &&
+  const autoWrite = useRef(initialVisit?.write ?? (!!place.writingPlace &&
     matchMedia("(pointer: fine) and (min-width: 921px)").matches))
   const [lastWritten, rememberWriting] = useState<ScriptPlace>()
   // Slow first pages must not pull the writer away from search or a dialog.
@@ -419,8 +421,8 @@ export default function ScriptBrowser({
   useEffect(() => {
     if (!current || !autoWrite.current) return
     autoWrite.current = false
-    if (entry.paged && !readOnly && !row?.omitted && (writingPlace || (entry.initialWriting && !requested))) write(true)
-  }, [current, entry.paged, entry.initialWriting, readOnly, row, requested, writingPlace])
+    if (entry.paged && !readOnly && !row?.omitted && (writingPlace || (initialVisit?.write && !requested))) write(true)
+  }, [current, entry.paged, initialVisit?.write, readOnly, row, requested, writingPlace])
   useLayoutEffect(() => {
     if (current && focus && !listOnly) {
       sheet.current?.querySelector('[data-current-line="true"]')?.scrollIntoView({ block: "center" })
@@ -481,7 +483,7 @@ export default function ScriptBrowser({
       if (access === "reviewer") throw { code: "forbidden" }
       if (project.revision !== current.revision || !project.scenes.some((s) => s.id === current.scene.id))
         throw { code: "conflict" }
-      open(project, current.scene.id, access, writingPlace)
+      open(project, current.scene.id, access, { position: writingPlace })
     } catch (error) {
       if (mounted.current) {
         fail(error)
@@ -1190,7 +1192,10 @@ export default function ScriptBrowser({
               close={() => compact(false)}
               submit={async (requestId) => {
                 const project = await commitScriptRevision<Project>("compactScript", { id, revision: page.revision, requestId })
-                if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", writingPlace)
+                if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", {
+                  position: writingPlace,
+                  undo: undo?.history.frame.scene.id === current.scene.id ? undo : undefined,
+                })
               }}
             />
           )}
@@ -1460,8 +1465,10 @@ export default function ScriptBrowser({
               current={current}
               focus={focus}
               initialPlace={writingPlace}
+              initialUndo={undo}
               resume={resume}
-              close={(receipt, target, refresh, position) => {
+              close={(receipt, target, refresh, position, stack) => {
+                if (stack || receipt || refresh) rememberUndo(stack)
                 write(false)
                 if (refresh) {
                   revision.current = undefined

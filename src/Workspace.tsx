@@ -118,7 +118,8 @@ import { SceneActivity } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
-import { rememberScene, startWriting, useScriptPlace, type ScriptPlace } from "./scriptPlace"
+import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
+import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import { call, desktop, download } from "./api"
 import { commandKey, keys, mac, matchesShortcut, paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Language, useT, failure, type Key } from "./i18n"
@@ -284,13 +285,13 @@ type Props = {
     openPaged: (entry: Summary & { access?: Access }) => void
     onAccess: (next: Access | null, local?: Project, comments?: string, wording?: string) => void
   }
-  expanded: (entry: Summary) => void
+  expanded: (entry: ScriptEntry) => void
   initial: Project
   initialScene?: string
-  initialPlace?: ScriptPlace
+  initialVisit?: WritingVisit
   initialReview?: ReviewOrigin
   initialPalette?: PaletteShortcut
-  open: (p: Project | null, sceneId?: string, granted?: Access, origin?: ReviewOrigin, place?: ScriptPlace) => void
+  open: (p: Project | null, sceneId?: string, granted?: Access, origin?: ReviewOrigin, visit?: WritingVisit) => void
   settings: Omit<ComponentProps<typeof Settings>, "close">
 }
 const ProjectAccessDialog = lazy(() =>
@@ -317,7 +318,7 @@ function estimatedWords(block: { text: string }) {
   counts.set(block, value)
   return value
 }
-export function Workspace({ initial, initialScene, initialPlace, initialReview, initialPalette, open, expanded, settings, managed }: Props) {
+export function Workspace({ initial, initialScene, initialVisit, initialReview, initialPalette, open, expanded, settings, managed }: Props) {
   const t = useT()
   const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
@@ -387,12 +388,14 @@ export function Workspace({ initial, initialScene, initialPlace, initialReview, 
     applyOrder,
     applyMerge,
     expand,
+    writingHistory,
     error,
     journalProblem,
     retireDraft,
     state,
     quit,
-  } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording)
+  } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording, initialVisit?.undo)
+  const initialPlace = initialVisit?.position
   const passageFocus = useRef<FocusTarget | null>(null)
   const { scenes, id, title } = project
   const alternates = useAlternateCounts(id)
@@ -2827,8 +2830,13 @@ export function Workspace({ initial, initialScene, initialPlace, initialReview, 
             const position = writingPosition.current
             const saved = await expand(project, requestId)
             expanded({
-              ...saved, initialScene: scene.id, initialWriting: write,
-              initialPlace: page === "script" && position?.sceneId === scene.id ? position : undefined,
+              ...saved,
+              initialScene: scene.id,
+              initialVisit: {
+                write,
+                position: page === "script" && position?.sceneId === scene.id ? position : undefined,
+                undo: writingHistory(scene.id, saved.revision),
+              },
             })
           }}
         />
@@ -2890,9 +2898,9 @@ export function Workspace({ initial, initialScene, initialPlace, initialReview, 
           shared={!desktop && !settings.user}
           active={project}
           resume={resume}
-          open={(p, to, place) => {
+          open={(p, to, visit) => {
             if (to && p?.id === project.id && p.revision === project.revision) go(to)
-            else open(p, to, undefined, undefined, place)
+            else open(p, to, undefined, undefined, visit)
           }}
           inbox={() => setDialog("ibTitle")}
           close={close}

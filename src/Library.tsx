@@ -23,6 +23,7 @@ import { example, exampleId } from "./example"
 import { failure, useT } from "./i18n"
 import { asCopy, type Project, type Summary } from "./model"
 import { Icon, Popup } from "./ui"
+import type { ScriptEntry, WritingVisit } from "./writingHistory"
 
 const Browser = lazy(() => import("./ScriptBrowser"))
 export function ScriptPreview(props: ComponentProps<typeof Browser>) {
@@ -74,19 +75,19 @@ export function Library({
   inbox,
   updated,
 }: {
-  initialPreview?: Summary
+  initialPreview?: ScriptEntry
   resume?: boolean
   updated?: ComponentProps<typeof Browser>["updated"]
   inbox?: () => void
   shared: boolean
   user?: TeamUser
-  open: (p: Project | null, sceneId?: string, place?: import("./scriptPlace").ScriptPlace) => void
+  open: (p: Project | null, sceneId?: string, visit?: WritingVisit) => void
   close?: () => void
   active?: Project
 }) {
   const t = useT()
   const [dialog, set] = useState<"new" | "import" | "paged" | "backup" | "drafts" | Summary>()
-  const [preview, read] = useState<Summary | undefined>(initialPreview)
+  const [preview, read] = useState<ScriptEntry | undefined>(initialPreview)
   const [copy, duplicate] = useState<Summary>()
   const [cycle, reload] = useState(0)
   const [archived, toggle] = useState(false)
@@ -136,7 +137,7 @@ export function Library({
           if (preview.paged) reload((n) => n + 1)
         }}
         resume={resume}
-        open={(p, sceneId, _access, place) => open(p, sceneId, place)}
+        open={(p, sceneId, _access, visit) => open(p, sceneId, visit)}
         updated={(previous, saved) => {
           updated?.(previous, saved)
           setList((rows) =>

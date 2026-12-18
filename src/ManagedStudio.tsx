@@ -32,13 +32,15 @@ import { Reviewer } from "./Reviewer"
 import { paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Icon, Menu, Popup } from "./ui"
 import { Workspace } from "./Workspace"
+import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
-type Destination = Opened & { palette?: PaletteShortcut; place?: import("./scriptPlace").ScriptPlace }
+type Destination = Opened & { palette?: PaletteShortcut; visit?: WritingVisit }
+type Preview = Entry & ScriptEntry
 type View = Destination & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
 type Board = {
-  paged?: Entry
+  paged?: Preview
   view?: View
   notice?: Key
   recovery?: Project
@@ -157,13 +159,13 @@ export function ManagedStudio({ user, settings }: Props) {
       expanded={(entry) => set({ paged: { ...entry, access } })}
       settings={settings}
       initialScene={view.sceneId}
-      initialPlace={view.place}
+      initialVisit={view.visit}
       initialReview={view.origin}
       initialPalette={view.palette}
-      open={(p, sceneId, granted, origin, place) =>
+      open={(p, sceneId, granted, origin, visit) =>
         p
           ? enter(
-              { project: p, place, access: granted ?? (p.id === project.id ? access : "owner") },
+              { project: p, visit, access: granted ?? (p.id === project.id ? access : "owner") },
               sceneId,
               origin,
             )
@@ -194,7 +196,7 @@ function Projects({
   dismiss,
   lost,
 }: Props & {
-  initialPreview?: Entry
+  initialPreview?: Preview
   lost: (comments: string, edits?: string) => void
   enter: (next: Destination, sceneId?: string, origin?: View["origin"]) => void
   notice?: Key
@@ -206,7 +208,7 @@ function Projects({
   const writing = user.role !== "reviewer"
   const [dialog, show] = useState<Dialog>()
   const [archive, archived] = useState(false)
-  const [preview, read] = useState<Entry | undefined>(initialPreview)
+  const [preview, read] = useState<Preview | undefined>(initialPreview)
   const unsent = useRef("")
   const unsentEdits = useRef<(() => string) | undefined>(undefined)
   function closePreview(interrupted = false) {
@@ -627,7 +629,7 @@ function Projects({
           }}
           close={() => closePreview()}
           resume={settings.prefs.resume}
-          open={(project, sceneId, access, place) => enter({ project, access, place }, sceneId)}
+          open={(project, sceneId, access, visit) => enter({ project, access, visit }, sceneId)}
         />
       )}
       {dialog === "inbox" && (

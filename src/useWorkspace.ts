@@ -12,6 +12,7 @@ import {
 import { call, desktop, commitScriptRevision } from "./api"
 import { invoke } from "@tauri-apps/api/core"
 import { draftJournal } from "./draftJournal"
+import { compactHistory, expandHistory, type WritingHistory } from "./writingHistory"
 import { example, exampleId } from "./example"
 import type { Project, Summary } from "./model"
 import type { MergeDecision } from "./mergeModel"
@@ -78,6 +79,7 @@ export function useWorkspace(
   initial: Project,
   staleEdit?: () => void,
   interceptClose?: (finish: () => void) => boolean,
+  carried?: WritingHistory,
 ) {
   const closeGate = useRef(interceptClose)
   closeGate.current = interceptClose
@@ -97,8 +99,9 @@ export function useWorkspace(
   const applying = useRef(false)
   const dirty = useRef(false)
   const timer = useRef(0)
-  const past = useRef<Project[]>([]),
-    future = useRef<Project[]>([])
+  const [opening] = useState(() => compactHistory(initial, carried))
+  const past = useRef<Project[]>(opening.past),
+    future = useRef<Project[]>(opening.future)
   const last = useRef({ key: "", time: 0 })
   const flush = useCallback((): Promise<Project> => {
     clearTimeout(timer.current)
@@ -528,6 +531,8 @@ export function useWorkspace(
     change,
     applyMerge,
     expand,
+    writingHistory: (sceneId: string, revision: number) =>
+      expandHistory(view.project, sceneId, past.current, future.current, revision),
     receiveParagraph,
     applyRecording,
     applyAudio,

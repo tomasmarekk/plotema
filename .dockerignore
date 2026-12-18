@@ -1146,6 +1146,7 @@
 !src/writing-targets.css
 !src/writing-vocabulary.css
 !src/writingDraft.ts
+!src/writingHistory.ts
 !src/writingKeys.css
 !src/writingKeys.ts
 !src/writingSuggestions.ts
@@ -1413,6 +1414,7 @@
 !tests/worldTrackModel.test.mjs
 !tests/writingAssist.spec.ts
 !tests/writingDraft.test.mjs
+!tests/writingHistory.test.mjs
 !tests/writingKeys.spec.ts
 !tests/writingKeys.test.mjs
 !tests/writingModes.spec.ts

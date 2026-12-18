@@ -66,6 +66,7 @@ import {
   type Difference,
 } from "./sceneDraft"
 import { keys } from "./shortcuts"
+import { reopenHistory, type WritingHistory } from "./writingHistory"
 import { caretOffset, scriptPlaceKey, useWritingPosition, type ScriptPlace } from "./scriptPlace"
 import { Field, Icon, Menu, Popup, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
@@ -91,8 +92,9 @@ type Props = {
   denied?: () => void
   focus?: string
   initialPlace?: ScriptPlace
+  initialUndo?: WritingHistory
   resume?: boolean
-  close: (receipt?: Receipt, focus?: string, refresh?: boolean, place?: ScriptPlace) => void
+  close: (receipt?: Receipt, focus?: string, refresh?: boolean, place?: ScriptPlace, stack?: WritingHistory) => void
 }
 const symbols = {
   action: AlignLeft,
@@ -113,6 +115,7 @@ function SceneEditor({
   id,
   position: initialPosition,
   initialPlace,
+  initialUndo,
   resume,
   current,
   focus,
@@ -128,7 +131,7 @@ function SceneEditor({
   const position = base.position ?? initialPosition
   const [saved, acknowledge] = useState<Receipt>()
   const [history, write] = useState(() => {
-    if (!resumed) return begin(current.scene, initialPlace?.blockId || focus)
+    if (!resumed) return reopenHistory(initialUndo, id, current.revision, current.scene, initialPlace?.blockId || focus)
     const recovered = resumeScene(current.scene, resumed.script.scene)
     return begin(
       recovered,
@@ -614,7 +617,9 @@ function SceneEditor({
         return
       }
     }
-    close(saved, active, refresh, place.current)
+    const stack = !dirty && !refresh && (history.past.length || history.next.length)
+      ? { id, revision, history } : undefined
+    close(saved, active, refresh, place.current, stack)
   }
   function dismiss() {
     if (

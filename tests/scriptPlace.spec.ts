@@ -320,3 +320,56 @@ test("paged headings survive a round trip, and small screens wait for an explici
   await expect(heading).toBeFocused()
   expect(await selection(heading)).toEqual([5, 13, "forward"])
 })
+
+test("undo and redo follow scene wording across sizes without saving a draft into the navigation state", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  const block = project.scenes[1].blocks[1]
+  const input = line(page, block.id)
+  const initial = block.text
+  const corrected = "A sail appears on the horizon."
+  const final = "A sail appears at sunrise."
+  await input.fill(corrected)
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const payloads: object[] = []
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call")) payloads.push(req.postDataJSON().payload)
+  })
+  const dialog = await openFormat(page)
+  await dialog.getByRole("checkbox", { name: "Resume writing" }).press("Space")
+  await button(dialog, expand).click()
+  const paragraph = page.locator("#scene-write-" + block.id)
+  await expect(paragraph).toBeFocused()
+  await expect(button(writer(page), "Undo")).toBeEnabled()
+  await page.keyboard.press("Control+z")
+  await expect(paragraph).toHaveValue(initial)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(paragraph).toHaveValue(corrected)
+  await paragraph.fill(final)
+  await page.keyboard.press("Control+s")
+  await expect(writer(page).locator("header")).toContainText("Saved")
+  await page.keyboard.press("Escape")
+  await expect(page.locator('[data-current-line="true"]')).toContainText(final)
+  await button(page, "Edit scene").click()
+  await expect(paragraph).toBeFocused()
+  await expect(button(writer(page), "Undo")).toBeEnabled()
+  await page.keyboard.press("Escape")
+  await expect(writer(page)).toHaveCount(0)
+  await toFull(page)
+  await expect(input).toHaveValue(final)
+  await expect(input).toBeFocused()
+  expect(JSON.stringify(payloads)).not.toContain(initial)
+  expect(JSON.stringify(payloads)).not.toContain("initialVisit")
+  await page.keyboard.press("Control+z")
+  await expect(input).toHaveValue(corrected)
+  await page.keyboard.press("Control+z")
+  await expect(input).toHaveValue(initial)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(input).toHaveValue(corrected)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(input).toHaveValue(final)
+  expect(await savedPlace(page, project)).toBeNull()
+})

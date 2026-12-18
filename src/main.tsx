@@ -12,7 +12,8 @@ import { Library } from "./Library"
 import { Workspace } from "./Workspace"
 import { initialProject } from "./useWorkspace"
 import { Field, Popup } from "./ui"
-import type { Project, Summary } from "./model"
+import type { Project } from "./model"
+import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import "./style.css"
 import "./workspace.css"
 
@@ -75,21 +76,21 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
   const [key, reset] = useState(0)
   const [recovery, showRecovery] = useState(false)
   const [drafts, showDrafts] = useState(false)
-  const [paged, seedPaged] = useState<Summary>()
+  const [paged, seedPaged] = useState<ScriptEntry>()
   const [initialScene, seedScene] = useState<string>()
-  const [initialPlace, seedPlace] = useState<import("./scriptPlace").ScriptPlace>()
+  const [initialVisit, seedVisit] = useState<WritingVisit>()
   const [initialReview, seedReview] = useState<import("./WritingInbox").ReviewOrigin>()
   const open = (
     p: Project | null,
     sceneId?: string,
     _granted?: import("./projectAccess").Access,
     origin?: import("./WritingInbox").ReviewOrigin,
-    place?: import("./scriptPlace").ScriptPlace,
+    visit?: WritingVisit,
   ) => {
     seedPaged(undefined)
     seedReview(origin)
     seedScene(sceneId)
-    seedPlace(place)
+    seedVisit(visit)
     load(p)
     reset((k) => k + 1)
   }
@@ -105,7 +106,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         seedPaged(undefined)
         seedReview(undefined)
         seedScene(undefined)
-        seedPlace(undefined)
+        seedVisit(undefined)
         load(undefined)
       }
       bindSession(s)
@@ -188,7 +189,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
             key={key}
             initial={initial}
             initialScene={initialScene}
-            initialPlace={initialPlace}
+            initialVisit={initialVisit}
             expanded={(entry) => {
               open(null)
               seedPaged(entry)
@@ -202,7 +203,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         !locked &&
         (initial === null ? (
           <Library initialPreview={paged} resume={prefs.resume} user={settings.user} shared={!desktop && !settings.user}
-            open={(p, sceneId, place) => open(p, sceneId, undefined, undefined, place)} />
+            open={(p, sceneId, visit) => open(p, sceneId, undefined, undefined, visit)} />
         ) : (
           <div className="loading">
             {error ? (

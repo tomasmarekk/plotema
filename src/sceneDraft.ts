@@ -99,7 +99,7 @@ function equal(a: Block, b: Block) {
   return a.text === b.text && a.kind === b.kind && a.speaker === b.speaker
 }
 
-function sameOrder(a: Scene, b: Scene) {
+export function sameOrder(a: Scene, b: Scene) {
   return a.blocks.length === b.blocks.length && a.blocks.every((block, i) => block.id === b.blocks[i].id)
 }
 

@@ -4713,3 +4713,23 @@ test("the recovery title wraps clear of the close button", async ({ page, browse
     await peer.close()
   }
 })
+
+test("Escape returns from a toolbar tooltip to the selected passage", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const input = dialog.getByLabel("Action 1", { exact: true })
+  const toolbar = dialog.getByRole("toolbar", { name: "Script toolbar" })
+  await input.focus()
+  await input.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(3, 10, "backward"))
+  await input.press("Alt+F10")
+  await expect(button(toolbar, "Paragraph type")).toBeFocused()
+  await page.keyboard.press("End")
+  await expect(toolbar.getByRole("button").last()).toBeFocused()
+  await expect(page.getByRole("tooltip")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(input).toBeFocused()
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+  expect(await input.evaluate((field: HTMLTextAreaElement) =>
+    [field.selectionStart, field.selectionEnd, field.selectionDirection])).toEqual([3, 10, "backward"])
+})

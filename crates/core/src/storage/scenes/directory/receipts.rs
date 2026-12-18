@@ -51,6 +51,10 @@ pub(super) struct Attempt {
 }
 
 impl Attempt {
+    pub(super) fn same_editor(&self, other: &Self) -> bool {
+        self.editor == other.editor
+    }
+
     // Reject a late delivery before it touches the scene cache. Rolling an
     // entire scene write back would invalidate preparation for other editors.
     pub(super) fn check_new(&self, store: &Store, project: &str, caller: Caller<'_>) -> Result<()> {

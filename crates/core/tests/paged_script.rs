@@ -5577,3 +5577,139 @@ fn paged_undo_can_source_a_deleted_cue_from_the_full_editor() {
     assert_eq!(saved["scene"]["blocks"], original);
     assert_eq!(saved["revision"], 4);
 }
+
+fn paired_draft() -> Value {
+    let mut scene = draft();
+    scene["reconcile"] = json!(true);
+    scene["attempt"] = scene_attempt(1);
+    scene["blocks"][0]["text"] = json!("Board now.");
+    scene["companion"] = json!({
+        "id":"harbor","revision":1,"position":224,"sceneId":"extra-224",
+        "reconcile":true,"attempt":{"editor":"8d11cbd8-7050-4b19-a9a8-7488218e34ea","number":1},
+        "title":"The final crossing","heading":"INT. BOAT","synopsis":"","notes":"Click.",
+        "blocks":[{"id":"action-224","kind":"action","speaker":"","text":"The engine stops."}],
+        "removed":[]
+    });
+    scene
+}
+
+#[test]
+fn paired_scene_edits_publish_one_revision_and_two_receipts_across_pages() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("scene-pair");
+    let mut db = Store::open(&path).unwrap();
+    db.import_paged(stream(&long_script(225))).unwrap();
+    let sent = paired_draft();
+    let other = json!({"id":"harbor","revision":1,"position":224,"sceneId":"extra-224",
+        "attempt":sent["companion"]["attempt"]});
+    db.call(
+        "saveParagraph",
+        json!({"id":"harbor","revision":1,"position":1,
+        "sceneId":"inn","lineId":"two","text":"Earlier storm."}),
+    )
+    .unwrap();
+    let mut receipt = db.call("saveScriptScene", sent.clone()).unwrap();
+    let companion = receipt
+        .as_object_mut()
+        .unwrap()
+        .remove("companion")
+        .unwrap();
+    for row in [&receipt, &companion] {
+        assert_eq!(row["revision"], 3);
+        assert_eq!(row["reconciledFrom"], 1);
+    }
+    assert_eq!(receipt["scene"]["blocks"][0]["meta"]["voice"], "pickup");
+    assert_eq!(
+        receipt["scene"]["blocks"][0]["meta"]["translations"]["it"]["status"],
+        "review"
+    );
+    assert_eq!(companion["scene"]["title"], "The final crossing");
+    assert_eq!(
+        db.call(
+            "referenceRead",
+            json!({"id":"harbor","revision":3,"kind":"block","targetId":"action-224"})
+        )
+        .unwrap()["context"]["scenePosition"],
+        224
+    );
+    assert!(db.call("saveScriptScene", sent).is_err());
+    let mut later = edit();
+    later["revision"] = json!(3);
+    db.call("saveParagraph", later).unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    for (check, expected) in [(check_attempt(1), receipt), (other, companion)] {
+        assert_eq!(
+            db.call("checkScriptSceneSave", check).unwrap(),
+            json!({"saved":true,"receipt":expected})
+        );
+    }
+    let rows = export(&db);
+    assert_eq!(rows[2]["blocks"][0]["text"], "Earlier storm.");
+    assert_eq!(rows[225]["blocks"][0]["text"], "The engine stops.");
+}
+
+#[test]
+fn paired_edits_reject_broken_binding_transfers_and_cancelled_attempts_without_partial_writes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let rows = long_script(225);
+    db.import_paged(stream(&rows)).unwrap();
+    for (field, bad) in [
+        ("id", json!("different")),
+        ("sceneId", json!("pier")),
+        ("revision", json!(2)),
+        ("position", json!(23)),
+        ("attempt", scene_attempt(1)),
+        ("attempt", scene_attempt(2)),
+        ("reconcile", json!(false)),
+        ("blocks", json!([])),
+    ] {
+        let mut sent = paired_draft();
+        sent["companion"][field] = bad;
+        assert!(db.call("saveScriptScene", sent).is_err(), "{field}");
+        assert_eq!(db.call("list", json!({})).unwrap()[0]["revision"], 1);
+    }
+    let mut moved = paired_draft();
+    moved["removed"] = json!(["one"]);
+    moved["blocks"] = json!([]);
+    moved["companion"]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"insert":true,"id":"one","kind":"action","speaker":"","text":"Moved"}));
+    assert!(db.call("saveScriptScene", moved).is_err());
+    let sent = paired_draft();
+    let cancel = json!({"id":"harbor","revision":1,"position":224,"sceneId":"extra-224","attempt":sent["companion"]["attempt"]});
+    assert_eq!(
+        db.call("checkScriptSceneSave", cancel).unwrap()["saved"],
+        false
+    );
+    assert!(matches!(
+        db.call("saveScriptScene", sent),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        db.call("checkScriptSceneSave", check_attempt(1)).unwrap()["saved"],
+        false
+    );
+    assert_eq!(export(&db), rows);
+}
+
+#[test]
+fn conflict_in_the_companion_preserves_both_originals_and_the_peers_change() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(stream(&long_script(225))).unwrap();
+    db.call(
+        "saveParagraph",
+        json!({"id":"harbor","revision":1,"position":224,
+        "sceneId":"extra-224","lineId":"action-224","text":"After the storm."}),
+    )
+    .unwrap();
+    assert!(matches!(
+        db.call("saveScriptScene", paired_draft()),
+        Err(Error::Conflict)
+    ));
+    let rows = export(&db);
+    assert_eq!(rows[1], story()[1]);
+    assert_eq!(rows[225]["blocks"][0]["text"], "After the storm.");
+    assert_eq!(db.call("list", json!({})).unwrap()[0]["revision"], 2);
+}

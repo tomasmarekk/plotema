@@ -49,6 +49,8 @@ pub(super) struct Context<'a> {
     pub(super) calendar_origin: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) ordinal: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) scene_position: Option<usize>,
 }
 
 fn title(text: &str, fallback: &str, truncated: &mut bool) -> String {

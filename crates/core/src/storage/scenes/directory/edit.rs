@@ -86,7 +86,7 @@ impl Batch {
         }
         let mut query = db.prepare_cached(LOOKUP)?;
         let mut groups = Vec::with_capacity(selected.len());
-        // A paged edit changes one scene, independently of its project header.
+        // Each paged group has its own scene budget, separate from metadata.
         let mut remaining = if manifest.paged {
             paged::SCENE
         } else {
@@ -95,7 +95,9 @@ impl Batch {
         for (group, edits) in selected {
             let key = manifest.keys().nth(group).ok_or(Corrupt)?;
             let data = read_scene(&mut query, id, key, remaining)?.ok_or(Corrupt)?;
-            remaining -= data.len();
+            if !manifest.paged {
+                remaining -= data.len();
+            }
             let mut scenes = decode_group(&data)?;
             before.scenes.extend_from_slice(&scenes);
             for (member, scene) in edits {

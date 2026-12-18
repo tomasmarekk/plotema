@@ -649,11 +649,10 @@ impl Store {
         edit: Edit<'_>,
     ) -> Result<Attempt> {
         let db = &self.0;
-        if paged::is_paged(&head.blob)
-            && let Some(scene) = changes.keys().next()
-        {
-            // Paged scripts accept exactly one scene per edit.
-            self.check_scene_writer(id, scene, caller)?;
+        if paged::is_paged(&head.blob) {
+            for scene in changes.keys() {
+                self.check_scene_writer(id, scene, caller)?;
+            }
         }
         let mut base = if matches!(edit, Edit::Choice { .. } | Edit::RestoreText(_)) {
             self.verified_paged(id, revision, head)?
@@ -738,16 +737,18 @@ impl Store {
         let data = after.encoded()?;
         let total = size(&data)?;
         let source = if let Some(original) = base.source {
-            let ([old], [new]) = (before.scenes.as_slice(), after.scenes.as_slice()) else {
-                return Err(Corrupt);
-            };
-            if serde_json::to_vec(new).map_err(|_| Corrupt)?.len() > paged::SCENE {
-                return Err(Invalid("A scene exceeds 4 MiB"));
+            // Account for the final source size, so a cut in either pane
+            // can make room for a longer line in the other.
+            let mut next = original;
+            for old in &before.scenes {
+                next = next.checked_sub(paged::source_size(old)?).ok_or(Corrupt)?;
             }
-            let next = original
-                .checked_sub(paged::source_size(old)?)
-                .ok_or(Corrupt)?
-                + paged::source_size(new)?;
+            for new in &after.scenes {
+                if serde_json::to_vec(new).map_err(|_| Corrupt)?.len() > paged::SCENE {
+                    return Err(Invalid("A scene exceeds 4 MiB"));
+                }
+                next += paged::source_size(new)?;
+            }
             if next > paged::SOURCE {
                 return Err(Invalid("Scene data without translations exceeds 128 MiB"));
             }

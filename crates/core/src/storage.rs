@@ -345,6 +345,17 @@ impl Store {
     // document. A stale write requires explicit support for receiving the
     // other authors' scenes, and a verified comparison with its stored base.
     pub(super) fn save_scenes(&self, input: SceneSave, caller: Caller<'_>) -> Result<Value> {
+        self.save_scene_batch(input, caller, 1)
+    }
+
+    // Only the screenplay editor can submit two paged scenes. It rebuilds
+    // both from their server originals before publishing one revision.
+    fn save_scene_batch(
+        &self,
+        input: SceneSave,
+        caller: Caller<'_>,
+        paged_count: usize,
+    ) -> Result<Value> {
         if input.revision < 1 || input.scenes.is_empty() {
             return Err(Error::Invalid("Expected a revision and changed scenes"));
         }
@@ -364,7 +375,7 @@ impl Store {
             .load_head(&input.id, revision, Commit::Save)?
             .ok_or(Error::NotFound)?;
         let paged = scenes::paged::is_paged(&head.blob);
-        if paged && (revision != input.revision || input.scenes.len() != 1) {
+        if paged && (revision != input.revision || input.scenes.len() != paged_count) {
             return Err(if revision != input.revision {
                 Error::Conflict
             } else {

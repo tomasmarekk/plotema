@@ -1415,3 +1415,32 @@ fn simultaneous_claims_on_two_connections_have_exactly_one_winner() {
     let winner = results.into_iter().find_map(Result::ok).unwrap();
     assert_eq!(history["current"]["holder"], winner["current"]["holder"]);
 }
+
+#[test]
+fn paired_writing_checks_both_reservations_before_publishing_either_scene() {
+    let mut db = Store::open(":memory:").unwrap();
+    paged_book(&mut db);
+    let people = team();
+    db.workspace_call(Some(&people[1]), UPDATE_HOLD, reserve("s96", 1))
+        .unwrap();
+    let draft = |n: usize| {
+        json!({"id":"p","revision":1,"sceneId":format!("s{n}"),"position":n-1,
+        "title":"Early train","heading":"","synopsis":"","notes":"","removed":[],
+        "blocks":[{"id":format!("line{n}"),"kind":"dialogue","speaker":"porter","text":"Run!"}]})
+    };
+    for (first, second) in [(4, 96), (96, 4)] {
+        let mut pair = draft(first);
+        pair["companion"] = draft(second);
+        let err = db
+            .workspace_call(Some(&people[2]), "saveScriptScene", pair)
+            .unwrap_err();
+        assert_eq!(err.code(), "sceneReserved");
+    }
+    let mut pair = draft(4);
+    pair["companion"] = draft(96);
+    let saved = db
+        .workspace_call(Some(&people[1]), "saveScriptScene", pair)
+        .unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(saved["companion"]["scene"]["blocks"][0]["text"], "Run!");
+}

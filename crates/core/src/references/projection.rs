@@ -64,6 +64,13 @@ pub(crate) fn read(
             {
                 context.ordinal = Some(n);
             }
+            // A line's ordinal is local to the scene. The draft journal
+            // also needs its owning scene's position in this exact revision.
+            if let Some(scene) = context.scene
+                && let Some(n) = source.ordinal(&scene.id)
+            {
+                context.scene_position = Some(n - 1);
+            }
             Ok((value, context.finish(p, source)?))
         }
         Err(NotFound) => Ok((Value::Null, json!(Context::default()))),
@@ -555,6 +562,7 @@ fn script<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
         };
         if kind != Kind::Scene {
             c.scene = Some(scene);
+            c.scene_position = Some(index);
             c.parent(Kind::Scene, &scene.id, &scene.title);
         }
         c.ordinal = Some(ordinal);

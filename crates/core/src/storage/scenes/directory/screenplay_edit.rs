@@ -1,6 +1,6 @@
 //! Edit an ordered sequence of script paragraphs without accepting any
 //! client-supplied production data. A missing row is never an implicit delete.
-use super::{Manifest, SceneRequest, paged, receipts::Attempt, result};
+use super::{Manifest, SceneRequest, SceneSave, paged, receipts::Attempt, result};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid},
@@ -270,7 +270,79 @@ impl Store {
         })
     }
 
-    pub(crate) fn save_script_scene(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+    pub(crate) fn save_script_scene(
+        &self,
+        mut payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        // Parse exactly one optional companion. A generic saveScenes call
+        // still cannot supply two arbitrary paged scene snapshots.
+        let other: Option<Edit> = payload
+            .as_object_mut()
+            .and_then(|object| object.remove("companion"))
+            .map(parse)
+            .transpose()?;
+        let edit: Edit = parse(payload)?;
+        if let Some(other) = &other {
+            if other.id != edit.id
+                || other.revision != edit.revision
+                || other.scene_id == edit.scene_id
+                || other.position == edit.position
+                || other.reconcile != edit.reconcile
+                || other.attempt.is_some() != edit.attempt.is_some()
+                || other
+                    .attempt
+                    .as_ref()
+                    .zip(edit.attempt.as_ref())
+                    .is_some_and(|(a, b)| a.same_editor(b))
+            {
+                return Err(Invalid("Invalid companion scene"));
+            }
+            // Removing a line in one pane cannot authorize an insert with
+            // its ID but without its original production data in the other.
+            let removed: HashSet<_> = edit.removed.iter().chain(&other.removed).collect();
+            if edit
+                .blocks
+                .iter()
+                .chain(&other.blocks)
+                .any(|b| removed.contains(&b.id))
+            {
+                return Err(Invalid("Cannot transfer paragraph IDs between drafts"));
+            }
+        }
+        let revision = edit.revision;
+        let (first, scene) = self.prepare_writing(edit, caller)?;
+        let mut scenes = vec![scene];
+        let second = if let Some(other) = other {
+            let (second, scene) = self.prepare_writing(other, caller)?;
+            if first.req.revision != second.req.revision {
+                return Err(crate::Error::Conflict);
+            }
+            scenes.push(scene);
+            Some(second)
+        } else {
+            None
+        };
+        let count = scenes.len();
+        let saved = self.save_scene_batch(
+            SceneSave {
+                id: first.req.id.clone(),
+                revision: first.req.revision,
+                scenes,
+                reconcile: false,
+            },
+            caller,
+            count,
+        )?;
+        let head = saved["revision"].as_i64().ok_or(Corrupt)?;
+        let mut result = self.writing_receipt(first, revision, head, caller)?;
+        if let Some(second) = second {
+            result["companion"] = self.writing_receipt(second, revision, head, caller)?;
+        }
+        Ok(result)
+    }
+
+    fn prepare_writing(&self, edit: Edit, caller: Caller<'_>) -> Result<(Writing, Scene)> {
         let Edit {
             id,
             revision,
@@ -284,7 +356,7 @@ impl Store {
             notes,
             blocks,
             removed,
-        } = parse(payload)?;
+        } = edit;
         if let Some(attempt) = &attempt {
             attempt.check_new(self, &id, caller)?;
         }
@@ -301,20 +373,49 @@ impl Store {
         scene.heading = heading;
         scene.synopsis = synopsis;
         scene.notes = notes;
-        let mut saved = self.save_selected_scene(&mut req, revision, scene, caller)?;
-        if let Some(attempt) = attempt {
-            self.record_scene_save(
-                &req,
-                caller,
-                attempt,
-                revision,
+        Ok((
+            Writing {
+                req,
                 position,
-                saved.get("reconciledFrom").is_some(),
-            )?;
+                attempt,
+            },
+            scene,
+        ))
+    }
+
+    fn writing_receipt(
+        &self,
+        writing: Writing,
+        revision: i64,
+        head: i64,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let Writing {
+            mut req,
+            position,
+            attempt,
+        } = writing;
+        let reconciled = req.revision != revision;
+        req.revision = head;
+        if let Some(attempt) = attempt {
+            self.record_scene_save(&req, caller, attempt, revision, position, reconciled)?;
         }
-        let mut content = self.at_scene(req, result)?;
-        saved["scene"] = content["scene"].take();
-        saved["speakers"] = content["speakers"].take();
+        let saved_position = req.position;
+        let mut saved = self.at_scene(req, |scene, project| {
+            let mut saved = result(scene, project);
+            saved["id"] = json!(project.id);
+            saved
+        })?;
+        if reconciled {
+            saved["reconciledFrom"] = json!(revision);
+            saved["position"] = json!(saved_position);
+        }
         Ok(saved)
     }
+}
+
+struct Writing {
+    req: SceneRequest,
+    position: usize,
+    attempt: Option<Attempt>,
 }

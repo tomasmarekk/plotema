@@ -212,7 +212,7 @@ impl Sessions {
         if *expiry <= now || current != actor {
             return Err(plotema_core::Error::Forbidden);
         }
-        visits.update(&request, head, now)?;
+        let selected = visits.update(&request, head, now)?;
         let peers = self
             .tokens
             .values_mut()
@@ -225,7 +225,12 @@ impl Sessions {
                     _ => None,
                 }
             });
-        Ok(crate::activity::snapshot(&request.id, head, peers))
+        Ok(crate::activity::snapshot(
+            &request.id,
+            selected,
+            head,
+            peers,
+        ))
     }
 
     pub fn revoke(&mut self, token: &str) {

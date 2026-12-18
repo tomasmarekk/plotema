@@ -1186,8 +1186,27 @@ async fn activity_is_opt_in_scoped_to_editors_and_never_saves_a_revision() {
     );
     ok(share(2, Value::Null)).await;
     assert_eq!(read(ok(look()).await).await, empty);
-    ok(share(3, json!("s1"))).await;
+    let cursor = json!({"revision":1,"line":"l1","offset":0});
+    ok(edit(
+        json!({"id":"a","update":{"tab":"window","sequence":3,"scene":"s1","cursor":cursor}}),
+    ))
+    .await;
+    let same = |sequence| {
+        manage(
+            "sceneActivity",
+            json!({"id":"a","update":{
+                "tab":"admin-tab","sequence":sequence,"scene":"s1"
+            }}),
+        )
+    };
+    assert!(
+        read(ok(look()).await).await["people"][0]
+            .get("cursor")
+            .is_none()
+    );
+    assert_eq!(read(ok(same(1)).await).await["people"][0]["cursor"], cursor);
     ok(grant(&access["version"], "reviewer")).await;
+    assert_eq!(read(ok(same(2)).await).await, empty);
     denied(edit(id.clone())).await;
     assert_eq!(read(ok(look()).await).await, empty);
     assert_eq!(read(ok(manage("get", id)).await).await, original);

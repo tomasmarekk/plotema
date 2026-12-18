@@ -177,6 +177,8 @@ Only editors with named accounts can see or share scene selections. In managed w
 
 The browser requests activity every eight seconds while the project is visible, or every four seconds while the panel is open. Reading activity shares no selection. Opting in adds a tab identifier, increasing sequence number and selected scene ID. Other editors receive the username, display name and scene ID. When an account shares from several windows, its most recent active selection appears once. People using the same account do not appear to each other.
 
+Cursor sharing is a separate opt-in. Only editors sharing the same scene can receive a cursor. The server accepts a saved revision number, a paragraph ID and an optional UTF-16 offset. It discards positions from other revisions. The browser omits the offset for changed text and suppresses positions in new paragraphs. Cursor updates expire after six seconds without a refresh. No cursor data is persisted in the script, history or backups.
+
 Announcements are in memory. The server drops them on logout, restart or session removal and ignores any that have gone 26 seconds without an update. Each session can hold up to 12 active or recently closed tab entries. A hidden tab requests removal and pauses updates. If the request cannot reach the server, expiry handles the departure. Activity neither changes project history nor reserves editing rights.
 
 The [incoming changes panel](../README.md#checking-project-activity) reads saved revisions on demand. Its save list uses the same 50-entry metadata pages as the reference browser. Opening or loading a comparison creates no revision.

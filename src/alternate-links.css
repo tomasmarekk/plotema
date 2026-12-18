@@ -114,11 +114,3 @@
   right: 0;
   top: 0;
 }
-@container (max-width: 420px) {
-  .script-pane .edit-tools .type-btn {
-    min-width: 0;
-    gap: 5px;
-    flex-shrink: 1;
-    padding-inline: 5px;
-  }
-}

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { defaultPanels, parsePanels } from "../src/panelLayout.ts"
+import { defaultPanels, parsePanels, scriptTools } from "../src/panelLayout.ts"
 
 const desktop = Object.freeze(defaultPanels(1450, 930))
 const read = (value, fallback = desktop) => parsePanels(JSON.stringify(value), fallback)
@@ -18,6 +18,7 @@ test("initial panel sizes and visibility retain the original viewport breakpoint
     stacked: false,
     h: 266,
     dock: "map",
+    scriptTools: [...scriptTools],
   })
   assert.equal(defaultPanels(740, 800).left, false)
   assert.equal(defaultPanels(741, 800).left, true)
@@ -27,6 +28,16 @@ test("initial panel sizes and visibility retain the original viewport breakpoint
   assert.equal(defaultPanels(1001, 725).bottom, false)
   assert.equal(defaultPanels(1001, 726).bottom, true)
   assert.equal(defaultPanels(1800, 1600).h, 286)
+})
+
+test("each layout preserves a personal tool order, including a deliberately empty bar", () => {
+  assert.deepEqual(read({ scriptTools: ["read", null, "pgSelect", "read", "unknown"] }).scriptTools, [
+    "read",
+    "pgSelect",
+  ])
+  assert.deepEqual(read({ scriptTools: [] }).scriptTools, [])
+  for (const scriptTools of [false, {}, "read", [null, "bad", "__proto__"]])
+    assert.deepEqual(read({ scriptTools }), desktop)
 })
 
 test("old layouts retain saved choices, fill missing fields and discard unrelated state", () => {

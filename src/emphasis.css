@@ -89,57 +89,6 @@
   background: var(--surface-tertiary);
   color: var(--accent-line);
 }
-.script-pane .edit-tools .script-overflow,
-.script-pane .edit-tools .emphasis-compact {
-  display: none;
-}
-@container (max-width: 755px) {
-  .script-pane .edit-tools .tool-kind,
-  .script-pane .edit-tools .divider:nth-of-type(2) {
-    display: none;
-  }
-}
-@container (max-width: 612px) {
-  .script-pane .edit-tools .emphasis-tools {
-    display: none;
-  }
-  .script-pane .edit-tools .emphasis-compact {
-    display: inline-flex;
-  }
-}
-@container (max-width: 532px) {
-  .script-pane .edit-tools .type-btn {
-    min-width: 26px;
-    padding-inline: 4px;
-    gap: 2px;
-  }
-  .script-pane .edit-tools .type-btn span {
-    display: none;
-  }
-}
-@container (max-width: 408px) {
-  .script-pane .edit-tools .script-extra {
-    display: none;
-  }
-  .script-pane .edit-tools .script-overflow {
-    display: inline-flex;
-  }
-}
-@container (max-width: 415px) {
-  .script-pane > .edit-tools {
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-}
-@container (max-width: 352px) {
-  .script-pane > .edit-tools.row {
-    gap: 1px;
-    padding-inline: 4px;
-  }
-  .script-pane > .edit-tools .divider {
-    display: none;
-  }
-}
 @media (forced-colors: active) {
   .emphasis-input .emphasis-text {
     display: none;

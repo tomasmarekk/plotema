@@ -1,6 +1,21 @@
 const docks = ["map", "dialogue", "issues", "flags"] as const
 export type Dock = (typeof docks)[number]
 
+export const scriptTools = [
+  "dualTitle",
+  "pgSelect",
+  "wtTitle",
+  "altTitle",
+  "cbBeats",
+  "bdTagLine",
+  "knLine",
+  "wctLine",
+  "read",
+  "focus",
+  "shortcuts",
+] as const
+export type ScriptTool = (typeof scriptTools)[number]
+
 export function defaultPanels(width: number, height: number) {
   return {
     left: width > 740,
@@ -14,6 +29,7 @@ export function defaultPanels(width: number, height: number) {
     stacked: false,
     h: Math.min(286, Math.round(height * 0.286)),
     dock: "map" as Dock,
+    scriptTools: [...scriptTools],
   }
 }
 export type PanelLayout = ReturnType<typeof defaultPanels>
@@ -50,5 +66,11 @@ export function parsePanels(raw: string | null, fallback: PanelLayout): PanelLay
   }
   if (saved.referenceHeight === 0) panels.referenceHeight = 0
   panels.dock = docks.find((id) => saved.dock === id) ?? fallback.dock
+  if (Array.isArray(saved.scriptTools)) {
+    const allowed = new Set<unknown>(scriptTools)
+    const known = saved.scriptTools.filter((id): id is ScriptTool => allowed.has(id))
+    // An empty list is deliberate. Ignore a damaged list with no known tools.
+    if (!saved.scriptTools.length || known.length) panels.scriptTools = [...new Set(known)]
+  }
   return panels
 }

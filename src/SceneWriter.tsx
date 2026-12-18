@@ -9,7 +9,8 @@ import {
   useState,
   type KeyboardEvent,
 } from "react"
-import { Button, Kbd, Modal, Spinner } from "@heroui/react"
+import { useToolbarKeys } from "./useToolbarKeys"
+import { Button, Kbd, Modal, Spinner, Toolbar } from "@heroui/react"
 import {
   AlignLeft,
   AlignRight,
@@ -572,8 +573,10 @@ function SceneEditor({
     else if (dirty) ask("exit")
     else void exit()
   }
+  const toolbarKeys = useToolbarKeys()
   function hotkey(e: KeyboardEvent) {
     if (locked || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return
+    toolbarKeys.handle(e)
     if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
     const key = e.key.toLowerCase()
     if (key === "s") {
@@ -616,7 +619,7 @@ function SceneEditor({
     >
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="scene-writer" aria-label={t("pgWrite")}>
-          <div className="sw-root" onKeyDownCapture={hotkey} inert={locked}>
+          <div className="sw-root" onFocusCapture={toolbarKeys.remember} onKeyDownCapture={hotkey} inert={locked}>
             <header className="row sw-head">
               <Icon label={t("pgBrowse")} disabled={saving} run={dismiss}>
                 <ArrowLeft />
@@ -679,7 +682,7 @@ function SceneEditor({
             </header>
             <div className="sw-main">
               <div className="sw-center">
-                <div className="row sw-tools">
+                <Toolbar className="row sw-tools st-bar" aria-label={t("stBar")} aria-keyshortcuts="Alt+F10">
                   {line && (
                     <Menu
                       label={t("block")}
@@ -745,7 +748,7 @@ function SceneEditor({
                   <Icon label={t("delete")} disabled={!line} run={() => remove(index)}>
                     <Trash2 />
                   </Icon>
-                </div>
+                </Toolbar>
                 {journalProblem && (
                   <div role="alert" className="row sw-error">
                     {t("drUnavailable")}

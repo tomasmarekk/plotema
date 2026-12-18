@@ -202,7 +202,11 @@ export function useScriptEmphasis(block: Block | undefined, patch: Patch, sceneI
   }
 }
 
-export function EmphasisTools({ mask, toggle }: ReturnType<typeof useScriptEmphasis>["tools"]) {
+export function EmphasisTools({
+  mask,
+  toggle,
+  compact,
+}: ReturnType<typeof useScriptEmphasis>["tools"] & { compact: boolean }) {
   const t = useT()
   const [open, show] = useState(false)
   const controls = actions.map(([key, Glyph, letter]) => {
@@ -234,27 +238,26 @@ export function EmphasisTools({ mask, toggle }: ReturnType<typeof useScriptEmpha
       </Tooltip>
     )
   })
-  return (
-    <>
-      <div role="group" aria-label={t("emphasis")} className="emphasis-tools">
-        {controls}
-      </div>
-      <Popover isOpen={open} onOpenChange={show}>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          className={"tool emphasis-compact" + (mask ? " chosen" : "")}
-          aria-label={t("emphasis")}
-        >
-          <Type />
-        </Button>
-        <Popover.Content placement="bottom" isNonModal>
-          <Popover.Dialog className="emphasis-options" aria-label={t("emphasis")}>
-            {controls}
-          </Popover.Dialog>
-        </Popover.Content>
-      </Popover>
-    </>
+  return !compact ? (
+    <div role="group" aria-label={t("emphasis")} className="emphasis-tools">
+      {controls}
+    </div>
+  ) : (
+    <Popover isOpen={open} onOpenChange={show}>
+      <Button
+        isIconOnly
+        size="sm"
+        variant="ghost"
+        className={"tool emphasis-compact" + (mask ? " chosen" : "")}
+        aria-label={t("emphasis")}
+      >
+        <Type />
+      </Button>
+      <Popover.Content placement="bottom" isNonModal>
+        <Popover.Dialog className="emphasis-options" aria-label={t("emphasis")}>
+          {controls}
+        </Popover.Dialog>
+      </Popover.Content>
+    </Popover>
   )
 }

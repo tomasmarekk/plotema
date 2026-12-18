@@ -112,6 +112,10 @@ Open **All views** beside the project name and choose **Writing**, **Story and w
 - A link, bookmark, history entry or **Ctrl+G** can take you anywhere in the project. A view outside the set appears temporarily in italics. Returning to a regular tab removes the extra tab.
 - Each set starts with your current panel layout. Try **Writing**, hide the bottom panel with **Ctrl+J**, then switch to **All views**. The previous layout returns. Each set remembers panel sizes, visibility, the bottom tool and how references are arranged. **View → Reset layout** resets the active layout and returns to the script. Your choice of tabs stays intact.
 
+In **Script**, open **… → Customize toolbar** to choose tools for the active tab set. Move frequently used tools up the list to keep them visible in a narrow editor. **…** always lists the available actions for the current paragraph. **Restore defaults** in this dialog resets only the toolbar when you save.
+
+While typing in **Script** or **Edit scene**, press **Alt+F10** (**Option+F10** on macOS) to reach the toolbar. Use **Left** and **Right** to move between buttons, **Home** and **End** to jump to either end, and **Esc** to return to your selection. If a menu is open, close it first with **Esc**.
+
 Choose **View → Customize tabs** to start with the active set. **New tab set** starts with only the open view. Select names under **Available views** to add or remove tabs. Drag a row under **Tab order**, use its arrows or focus one of its buttons and press **Alt+Up** or **Alt+Down**. Give the set a unique name of up to 48 characters and choose **Save and use**.
 
 To change your own set, select it and reopen **Customize tabs**. Choose **Save as new** to keep the original, or use the trash button and confirm to remove the set. This leaves project content untouched. Tab sets and panel layouts stay in the local app or browser profile, separately for each named account. They apply across projects on that device. Clearing site data removes these settings. A second window can switch sets, so reopen the editor if another window has changed the saved list.

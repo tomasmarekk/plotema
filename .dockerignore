@@ -665,6 +665,7 @@
 !src/ScriptStoryForm.tsx
 !src/ScriptStorylines.tsx
 !src/ScriptTests.tsx
+!src/ScriptToolbar.tsx
 !src/SharedCursors.tsx
 !src/StoryTestForm.tsx
 !src/StoryUpdate.tsx
@@ -1009,6 +1010,7 @@
 !src/script-relationships.css
 !src/script-storylines.css
 !src/script-tests.css
+!src/script-toolbar.css
 !src/scriptBeats.ts
 !src/scriptFlowModel.ts
 !src/scriptPath.css
@@ -1076,6 +1078,7 @@
 !src/useScriptPath.ts
 !src/useSpeakerSearch.ts
 !src/useTableRead.ts
+!src/useToolbarKeys.ts
 !src/useTypewriter.ts
 !src/useViewSets.ts
 !src/useWorkspace.ts
@@ -1302,6 +1305,7 @@
 !tests/scriptPath.test.mjs
 !tests/scriptPlace.spec.ts
 !tests/scriptPlace.test.mjs
+!tests/scriptToolbar.spec.ts
 !tests/sessionRecovery.spec.ts
 !tests/sessionRecovery.test.mjs
 !tests/sheetImport.spec.ts

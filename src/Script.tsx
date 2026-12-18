@@ -1,4 +1,5 @@
-import { accelerator } from "./shortcuts"
+import { useToolbarKeys } from "./useToolbarKeys"
+import { ScriptToolbar, type ToolSelection } from "./ScriptToolbar"
 import { sceneMarks, type Moment } from "./scriptBeats"
 import { anchorKey } from "./beatAnchors"
 import type { CutEditor } from "./cutModel"
@@ -8,10 +9,10 @@ import { selectRange, type ApplyRange } from "./passageModel"
 import { Windowed } from "./Windowed"
 import { ScriptRows } from "./ScriptRows"
 import { SceneSplit } from "./SplitDialog"
-import { useScriptEmphasis, EmphasisTools } from "./ScriptEmphasis"
+import { useScriptEmphasis } from "./ScriptEmphasis"
 import { clip, reword } from "./emphasis"
 import { WriteTogether, type WritingTarget } from "./WriteTogether"
-import { dualShortcut, DualPending, useDualDialogue } from "./DualRow"
+import { DualPending, useDualDialogue } from "./DualRow"
 import { pairChange, recastLine, recastSpeech, placeVoice, withExtension } from "./dualDialogue"
 import { ReviewMark, ReviewContext } from "./ReviewMark"
 import { selectedBlock } from "./reviewModel"
@@ -53,14 +54,12 @@ import {
   History,
   Layers3,
   Check,
-  BookOpen,
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
   ChevronDown,
   CornerDownRight,
   Ellipsis,
-  Focus,
   FolderInput,
   FolderTree,
   GitFork,
@@ -68,22 +67,15 @@ import {
   Link2,
   Play,
   Plus,
-  Redo2,
   Trash2,
-  Undo2,
-  Keyboard,
-  AlignLeft,
   MessageSquare,
-  Parentheses,
-  AlignRight,
   Pencil,
-  UsersRound,
 } from "lucide-react"
 import { Branches } from "./Branches"
 import { useWritingAssist } from "./WritingAssist"
 import { SpeakerPicker } from "./SpeakerPicker"
 import { speakerAfter } from "./speakerModel"
-import { AlternateButton, useAlternateLinks } from "./AlternateLinks"
+import { useAlternateLinks } from "./AlternateLinks"
 import { AssetPicker } from "./Assets"
 import { useT } from "./i18n"
 import { pathToScene, sceneLimit, sceneStart } from "./outline"
@@ -104,12 +96,6 @@ import {
 import "./script-path.css"
 
 const kinds = paragraphKinds
-const symbols = {
-  action: AlignLeft,
-  dialogue: MessageSquare,
-  parenthetical: Parentheses,
-  transition: AlignRight,
-}
 export type ScriptAction =
   | "storyboard"
   | "conversations"
@@ -203,30 +189,33 @@ export function Script({
   view,
   setView,
   cuts,
-}: ScriptProps & {
-  canShare?: boolean
-  flush: () => Promise<Project>
-  applyRange: ApplyRange
-  applySplit: (base: Project, draft: Project) => Promise<Project>
-  passageFocus: PassageFocus
-  writing: string
-  typewriter: Preferences["typewriter"]
-  writingKeys: WritingKeys
-  keyHints: boolean
-  configureKeys: () => void
-  collections: ReadingControls
-  path?: PathControls
-  beginPath: () => void
-  planPath: () => void
-  view: ScriptView
-  setView: (v: ScriptView) => void
-  cuts: CutEditor
-  command: (action: ScriptAction, blockId?: string) => void
-  undo: (redo?: boolean) => void
-  canUndo: boolean
-  canRedo: boolean
-  focused: boolean
-}) {
+  pins,
+  pin,
+}: ScriptProps &
+  ToolSelection & {
+    canShare?: boolean
+    flush: () => Promise<Project>
+    applyRange: ApplyRange
+    applySplit: (base: Project, draft: Project) => Promise<Project>
+    passageFocus: PassageFocus
+    writing: string
+    typewriter: Preferences["typewriter"]
+    writingKeys: WritingKeys
+    keyHints: boolean
+    configureKeys: () => void
+    collections: ReadingControls
+    path?: PathControls
+    beginPath: () => void
+    planPath: () => void
+    view: ScriptView
+    setView: (v: ScriptView) => void
+    cuts: CutEditor
+    command: (action: ScriptAction, blockId?: string) => void
+    undo: (redo?: boolean) => void
+    canUndo: boolean
+    canRedo: boolean
+    focused: boolean
+  }) {
   const t = useT(),
     { blocks } = scene,
     index = project.scenes.indexOf(scene)
@@ -303,8 +292,7 @@ export function Script({
   const path = useScenePath(project, scene)
   const sceneNumber = t("scene") + " " + sceneLabel(scene, index)
   const current = blocks.find((b) => b.id === active) ?? blocks[0]
-  const kind = current?.kind ?? "action",
-    Symbol = symbols[kind]
+  const toolbarKeys = useToolbarKeys()
   const focus = (id: string, offset?: number) => requestAnimationFrame(() => focusLine(id, offset))
   // A fast typist can send the next character before the next animation
   // frame. Move to inserted lines in the commit that mounts their textarea.
@@ -987,8 +975,10 @@ export function Script({
   return (
     <section
       className="script-pane"
+      onKeyDownCapture={toolbarKeys.handle}
       ref={root}
       onFocusCapture={(e) => {
+        toolbarKeys.remember(e)
         if (e.target instanceof HTMLTextAreaElement && e.target.closest(".screenplay"))
           lastField.current = e.target
       }}
@@ -1000,137 +990,65 @@ export function Script({
       {passage.range ? (
         <PassageTools p={passage} blocks={blocks} />
       ) : (
-        <div className="edit-tools row">
-          <Icon label={t("undo")} run={() => undo()} disabled={!canUndo}>
-            <Undo2 />
-          </Icon>
-          <Icon label={t("redo")} run={() => undo(true)} disabled={!canRedo}>
-            <Redo2 />
-          </Icon>
-          <i className="divider" />
-          <Menu
-            label={t("block")}
-            style="type-btn"
-            items={kinds.map((id) => {
-              const Glyph = symbols[id]
-              return { id, label: t(id), icon: <Glyph /> }
-            })}
-            select={(k) => (current ? changeKind(current, k as Kind) : insert(-1, k as Kind))}
-          >
-            <Symbol />
-            <span className="ellipsis">{t(kind)}</span>
-            <ChevronDown size={13} />
-          </Menu>
-          <i className="divider" />
-          {kinds.map((id, i) => {
-            const Glyph = symbols[id]
-            return (
-              <Icon
-                key={id}
-                label={t(id) + " · " + accelerator(String(i + 1))}
-                className={"tool-kind " + (kind === id ? "chosen" : "")}
-                run={() => (current ? changeKind(current, id) : insert(-1, id))}
-              >
-                <Glyph />
-              </Icon>
-            )
-          })}
-          {current && (
-            <Icon
-              label={t(pairing?.label ?? "dualTitle") + " · " + dualShortcut}
-              className={"dual-tool" + (pairing?.label === "dualSplit" ? " chosen" : "")}
-              run={() => dual.toggle(currentIndex)}
-            >
-              <Columns2 />
-            </Icon>
-          )}
-          {current && <EmphasisTools {...formatting.tools} />}
-          <span className="spacer" />
-          {current && (
-            <Icon label={t("pgSelect")} run={() => passage.begin(blocks.indexOf(current))}>
-              <TextSelect />
-            </Icon>
-          )}
-          {current && canShare !== undefined && !scene.omitted && (
-            <Icon
-              label={t("wtTitle")}
-              run={() =>
-                shareLine({
-                  id: project.id,
-                  sceneId: scene.id,
-                  lineId: current.id,
-                  revision: project.revision,
-                  position: index,
-                  title: scene.title,
-                  line: currentIndex + 1,
-                  text: current.text,
-                })
-              }
-            >
-              <UsersRound />
-            </Icon>
-          )}
-          {current && <AlternateButton place="toolbar" id={current.id} />}
-          {current && (
-            <Icon
-              label={t("cbBeats") + " · " + t("line") + " " + (currentIndex + 1)}
-              className={"story-beat-tool" + (marked(current.id) ? " chosen" : "")}
-              run={() => showBeats({ kind: "line", id: current.id })}
-            >
-              <Layers3 />
-            </Icon>
-          )}
-          <Icon
-            label={t("bdTagLine")}
-            className={current && tagged.has(current.id) ? "chosen" : ""}
-            run={() => command("bdTagLine", current?.id)}
-          >
-            <Tags />
-          </Icon>
-          {current && (
-            <Icon
-              label={t("knLine")}
-              className={knowledge.has(current.id) ? "chosen" : ""}
-              run={() => command("knLine", current.id)}
-            >
-              <Brain />
-            </Icon>
-          )}
-          {current && !!project.world?.entries.length && (
-            <Icon
-              label={t("wctLine")}
-              className={tracked.has(current.id) ? "chosen" : ""}
-              run={() => command("wctLine", current.id)}
-            >
-              <Waypoints />
-            </Icon>
-          )}
-          <Menu
-            style="tool script-overflow"
-            label={t("more") + " · " + t("script")}
-            items={[
-              { id: "read", label: t("read"), icon: <BookOpen /> },
-              { id: "shortcuts", label: t("shortcuts"), icon: <Keyboard /> },
-              { id: "focus", label: t(focused ? "leaveFocus" : "focus"), icon: <Focus /> },
-            ]}
-            select={(action) => command(action as ScriptAction)}
-          >
-            <Ellipsis />
-          </Menu>
-          <Icon className="script-extra" label={t("read")} run={() => command("read")}>
-            <BookOpen />
-          </Icon>
-          <Icon className="script-extra" label={t("shortcuts")} run={() => command("shortcuts")}>
-            <Keyboard />
-          </Icon>
-          <Icon
-            className="script-extra"
-            label={t(focused ? "leaveFocus" : "focus")}
-            run={() => command("focus")}
-          >
-            <Focus />
-          </Icon>
-        </div>
+        <ScriptToolbar
+          {...{ pins, pin, undo, canUndo, canRedo }}
+          line={current?.id}
+          kind={current?.kind ?? "action"}
+          change={(kind) => (current ? changeKind(current, kind) : insert(-1, kind))}
+          formatting={formatting.tools}
+          actions={{
+            dualTitle: current && {
+              label: t(pairing?.label ?? "dualTitle"),
+              chosen: pairing?.label === "dualSplit",
+              run: () => dual.toggle(currentIndex),
+            },
+            pgSelect: current && { run: () => passage.begin(currentIndex) },
+            wtTitle:
+              current && canShare !== undefined && !scene.omitted
+                ? {
+                    run: () =>
+                      shareLine({
+                        id: project.id,
+                        sceneId: scene.id,
+                        lineId: current.id,
+                        revision: project.revision,
+                        position: index,
+                        title: scene.title,
+                        line: currentIndex + 1,
+                        text: current.text,
+                      }),
+                  }
+                : undefined,
+            altTitle: current && alternates && { run: () => alternates.open(current.id) },
+            cbBeats: current && {
+              label: t("cbBeats") + " · " + t("line") + " " + (currentIndex + 1),
+              chosen: !!marked(current.id),
+              run: () => showBeats({ kind: "line", id: current.id }),
+            },
+            bdTagLine: {
+              chosen: current && tagged.has(current.id),
+              run: () => command("bdTagLine", current?.id),
+            },
+            knLine: current && {
+              chosen: knowledge.has(current.id),
+              run: () => command("knLine", current.id),
+            },
+            wctLine:
+              current && project.world?.entries.length
+                ? {
+                    chosen: tracked.has(current.id),
+                    run: () => command("wctLine", current.id),
+                  }
+                : undefined,
+            read: { run: () => command("read") },
+            focus: {
+              label: t(focused ? "leaveFocus" : "focus"),
+              chosen: focused,
+              run: () => command("focus"),
+            },
+            shortcuts: { run: () => command("shortcuts") },
+          }}
+        />
       )}
       {continuous && !passage.range && (
         <FlowBar

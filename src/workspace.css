@@ -624,9 +624,6 @@ button.project-select {
 .edit-tools .type-btn svg:last-child {
   margin-left: auto;
 }
-.edit-tools .tool-kind.chosen {
-  background: var(--surface-tertiary);
-}
 .manuscript {
   max-width: 760px;
   padding: 25px clamp(36px, 6cqw, 65px) 90px;
@@ -779,10 +776,6 @@ button.project-select {
   }
   .work-tabs .tabs__tab {
     padding: 0 12px;
-  }
-  .edit-tools .tool-kind,
-  .edit-tools .divider:nth-of-type(2) {
-    display: none;
   }
   .paragraph.dialogue {
     padding-inline: 7%;
@@ -1009,11 +1002,6 @@ button.project-select {
 .scene-resource .scene-beat small {
   font-size: 10.5px;
   color: var(--muted);
-}
-@container (max-width: 844px) {
-  .script-pane .edit-tools .story-beat-tool {
-    display: none;
-  }
 }
 .scene-resource .scene-resource-sub {
   font-size: 11.5px;

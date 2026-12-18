@@ -41,6 +41,7 @@ import {
 } from "lucide-react"
 import { inReading, nearestScene, type Seed as CollectionSeed, type Reading } from "./collectionModel"
 import { ViewBar } from "./ViewBar"
+import { flushSync } from "react-dom"
 import { useViewSets } from "./useViewSets"
 import type { Dock } from "./panelLayout"
 import { viewTabs } from "./viewIcons"
@@ -487,10 +488,13 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   const [width, setWidth] = useState(innerWidth)
   const [height, setHeight] = useState(innerHeight)
   useEffect(() => {
-    const resize = () => {
-      setWidth(innerWidth)
-      setHeight(innerHeight)
-    }
+    // Settle the side panels before ResizeObserver measures their children.
+    // Otherwise one resize can publish both the old and new panel widths.
+    const resize = () =>
+      flushSync(() => {
+        setWidth(innerWidth)
+        setHeight(innerHeight)
+      })
     window.addEventListener("resize", resize)
     return () => window.removeEventListener("resize", resize)
   }, [])
@@ -2024,6 +2028,8 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                     {page === "recordings" ? null : page === "script" ? (
                       <ReviewContext.Provider value={reviews.marks}>
                         <Script
+                          pins={layout.scriptTools}
+                          pin={(scriptTools) => configure({ scriptTools })}
                           key={settings.prefs.font + settings.prefs.size}
                           view={settings.prefs.scriptView}
                           path={pathEditor.active}

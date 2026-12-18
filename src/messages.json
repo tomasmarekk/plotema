@@ -2464,6 +2464,39 @@
       "ja": "参加する前に変更を保存してください。",
       "ko": "참여하기 전에 변경 사항을 저장하세요."
     },
+    "stBar": {
+      "en": "Script toolbar",
+      "cs": "Panel nástrojů scénáře",
+      "de": "Drehbuch-Werkzeugleiste",
+      "es": "Barra del guion",
+      "fr": "Barre d’outils du scénario",
+      "pt-BR": "Barra do roteiro",
+      "zh-CN": "剧本工具栏",
+      "ja": "脚本ツールバー",
+      "ko": "대본 도구 모음"
+    },
+    "stCustomize": {
+      "en": "Customize toolbar",
+      "cs": "Upravit panel nástrojů",
+      "de": "Werkzeugleiste anpassen",
+      "es": "Personalizar barra de herramientas",
+      "fr": "Personnaliser la barre d’outils",
+      "pt-BR": "Personalizar barra de ferramentas",
+      "zh-CN": "自定义工具栏",
+      "ja": "ツールバーをカスタマイズ",
+      "ko": "도구 모음 맞춤설정"
+    },
+    "stHint": {
+      "en": "Choose and order tools for this view set. When space is tight, the first tools stay visible. All available actions remain in the menu.",
+      "cs": "Vyberte a seřaďte nástroje pro tuto sadu pohledů. V úzkém okně zůstanou vidět první nástroje. Všechny dostupné akce najdete v nabídce.",
+      "de": "Wähle die Werkzeuge und ihre Reihenfolge für diese Ansichtsgruppe. Bei wenig Platz bleiben die ersten sichtbar. Alle verfügbaren Aktionen stehen im Menü.",
+      "es": "Elige y ordena las herramientas de este conjunto de vistas. Si falta espacio, las primeras seguirán visibles. Todas las acciones disponibles están en el menú.",
+      "fr": "Choisissez et classez les outils de ce groupe de vues. Les premiers restent visibles si l’espace manque. Le menu contient toutes les actions disponibles.",
+      "pt-BR": "Escolha e ordene as ferramentas deste conjunto de visualizações. Quando faltar espaço, as primeiras continuarão visíveis. Todas as ações disponíveis ficam no menu.",
+      "zh-CN": "为此视图组选择工具并排序。空间不足时优先显示排在前面的工具。菜单中仍可找到所有可用操作。",
+      "ja": "このビューセットのツールと表示順を選びます。幅が狭いときは上位のツールを優先します。すべての操作はメニューから選べます。",
+      "ko": "이 보기 모음의 도구와 순서를 선택하세요. 공간이 부족하면 앞쪽 도구부터 표시됩니다. 사용 가능한 모든 작업은 메뉴에 있습니다."
+    },
     "swFollow": {
       "en": "Follow saved changes",
       "cs": "Sledovat uložené změny",

@@ -743,3 +743,10 @@ body:has(.session-lock) :is(.studio, .modal__backdrop:not(:has(.session-lock))) 
   overflow-wrap: anywhere;
   color: var(--secondary-text);
 }
+
+/* Keep a hint at its intrinsic width while the overlay is repositioned.
+   Shrink-to-fit can otherwise rewrap the measured text on every pass. */
+.tooltip {
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 24px));
+}

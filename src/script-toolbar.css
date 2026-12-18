@@ -1,0 +1,140 @@
+.script-pane > .edit-tools.st-bar {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 10px;
+  gap: 2px;
+  border-radius: 0;
+}
+.edit-tools.st-bar button {
+  flex: none;
+  height: 28px;
+  min-width: 28px;
+  width: 28px;
+  padding: 0;
+  color: var(--secondary-text);
+}
+.edit-tools.st-bar button svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.edit-tools.st-bar .type-btn {
+  width: 158px;
+  padding-inline: 9px;
+  margin-inline: 5px;
+  gap: 7px;
+  background: var(--surface-secondary);
+}
+.edit-tools.st-bar .type-btn.st-narrow {
+  width: 42px;
+  gap: 1px;
+  padding-inline: 5px;
+}
+.edit-tools.st-bar .type-btn svg:last-child {
+  width: 13px;
+}
+.edit-tools.st-bar .emphasis-tools {
+  margin-inline-start: 0;
+  border: none;
+  padding: 0;
+}
+.edit-tools.st-bar button[data-tool]:has(span) {
+  width: auto;
+  max-width: 140px;
+  padding-inline: 7px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.edit-tools.st-bar button[data-tool="read"]:has(span) {
+  max-width: 86px;
+}
+.edit-tools.st-bar button.chosen {
+  color: var(--accent-line);
+  background: var(--surface-tertiary);
+}
+.dropdown__popover.st-menu {
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+}
+.st-menu [role="menuitem"] {
+  gap: 10px;
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.st-menu [role="menuitem"] > svg,
+.st-list .checkbox__content > svg {
+  flex: none;
+  color: var(--secondary-text);
+  width: 15px;
+  height: 15px;
+}
+.st-menu [role="menuitem"] > kbd {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 11px;
+}
+.st-menu [role="menuitem"]:last-child {
+  border-top: var(--edge);
+  margin-top: 4px;
+  padding-top: 10px;
+}
+.st-hint {
+  color: var(--secondary-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.st-list > .row {
+  min-height: 34px;
+  gap: 8px;
+  padding: 3px 4px;
+}
+.st-list .checkbox {
+  flex: 1;
+  min-width: 0;
+}
+.st-list .checkbox__content {
+  gap: 9px;
+  min-width: 0;
+}
+.st-list .label {
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.st-list [data-selected="false"] {
+  color: var(--secondary-text);
+}
+.st-list [data-selected="true"] + [data-selected="false"] {
+  border-top: var(--edge);
+  margin-top: 5px;
+  padding-top: 8px;
+}
+.st-list button.tool {
+  flex: none;
+}
+.st-list .row:focus-within,
+.st-list .row:hover {
+  background: var(--surface-secondary);
+  border-radius: 6px;
+}
+
+.modal__dialog:has(.st-list) .modal__header {
+  padding-inline-end: 28px;
+  overflow-wrap: anywhere;
+}
+.modal__dialog:has(.st-list) .modal__footer {
+  flex-wrap: wrap;
+}
+button.st-default {
+  align-self: flex-start;
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}

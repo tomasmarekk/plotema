@@ -73,6 +73,53 @@ fn click(window: &WebviewWindow, selector: &str) {
     assert!(evaluate(window, &format!("({button}.click(), true)")));
 }
 
+fn check_script_toolbar(window: &WebviewWindow) {
+    wait(
+        window,
+        r#"(() => {
+            const bar = document.querySelector('.script-pane [role=toolbar]')
+            return !!bar?.clientWidth && bar.scrollWidth <= bar.clientWidth &&
+                !!bar.querySelector('.script-overflow')
+        })()"#,
+    );
+    assert!(
+        evaluate(
+            window,
+            r#"(() => {
+                const input = document.querySelector('.manuscript .paragraph textarea')
+                input.focus()
+                input.setSelectionRange(1, 4)
+                return input === document.activeElement && input.selectionEnd === 4
+            })()"#
+        ),
+        "Could not select text in the desktop manuscript"
+    );
+    // Let the WebView process focus and selection events between key presses.
+    for (key, expected) in [
+        ("F10", "document.activeElement.closest('.st-bar') !== null"),
+        ("End", "document.activeElement.matches('.script-overflow')"),
+        (
+            "Escape",
+            "document.activeElement.matches('.manuscript .paragraph textarea')",
+        ),
+    ] {
+        let js = format!(
+            "(() => {{ document.activeElement.dispatchEvent(new KeyboardEvent('keydown', \
+             {{ key: '{key}', altKey: {}, bubbles: true, cancelable: true }})); return true }})()",
+            key == "F10"
+        );
+        assert!(evaluate(window, &js));
+        assert!(evaluate(window, expected), "Unexpected focus after {key}");
+    }
+    assert!(
+        evaluate(
+            window,
+            "document.activeElement.selectionStart === 1 && document.activeElement.selectionEnd === 4"
+        ),
+        "Returning from the toolbar lost the original selection"
+    );
+}
+
 fn open_reader(window: &WebviewWindow) {
     click(window, "button.project-select");
     wait(window, "Boolean(document.querySelector('[role=menuitem]'))");
@@ -1025,6 +1072,7 @@ fn exercise(window: WebviewWindow, stage: &str) {
     }
     wait(&window, &format!("Boolean({LINE}?.value)"));
     if stage == "paragraph" {
+        check_script_toolbar(&window);
         correct_paragraph(&window, false);
         return;
     }
@@ -1190,12 +1238,12 @@ fn main() {
     if let Some(stage) = env::args().nth(1) {
         return child(stage);
     }
+    check_workspace(true, &["paragraph"]);
     let stages = ["edit", "quit", "browse", "interrupt", "recover", "conflict"];
     for large in [false, true] {
         check_workspace(large, &stages);
         check_workspace(large, &["parallel"]);
     }
-    check_workspace(true, &["paragraph"]);
     check_workspace(true, &["paged"]);
     check_workspace(true, &["writing"]);
     check_workspace(true, &["choice"]);

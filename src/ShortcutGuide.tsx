@@ -35,6 +35,7 @@ const groups: Group[] = [
     [
       ["tabHint", "Tab"],
       ["block", accelerator("1–4")],
+      ["stBar", mac ? "⌥F10" : "Alt F10"],
       ["pasteScript", keys.pasteScript],
       ["pgSelect", mac ? "⌥⇧↑ / ↓" : "Alt Shift ↑ / ↓"],
       ["pgMove", mac ? "⌥↑ / ↓" : "Alt ↑ / ↓"],

@@ -4,6 +4,7 @@ import {
   Checkbox,
   Dropdown,
   Input,
+  Kbd,
   Label,
   ListBox,
   Modal,
@@ -83,7 +84,7 @@ export function StatusIcon({ status }: { status: Status }) {
   return <Mark className={"marker " + status} size={14} aria-label={t(status)} />
 }
 
-export type Item = { id: string; label: string; icon?: ReactNode; danger?: boolean; disabled?: boolean }
+export type Item = { id: string; label: string; icon?: ReactNode; shortcut?: string; danger?: boolean; disabled?: boolean }
 export function Menu({
   items,
   children,
@@ -114,6 +115,7 @@ export function Menu({
             >
               {o.icon}
               {o.label}
+              {o.shortcut && <Kbd variant="light">{o.shortcut}</Kbd>}
             </Dropdown.Item>
           ))}
         </Dropdown.Menu>

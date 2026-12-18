@@ -981,11 +981,33 @@ test("verify external files in both editors without uploading or changing the pr
     await button(page, title).click()
     const choose = button(dialog, "Choose files")
     await expect(choose).toBeEnabled()
+    // Hold a local read past cancellation. Selecting the same file immediately
+    // must work, and the previous read must never publish over the new scan.
+    const input = dialog.locator('input[type="file"]').first()
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer
+      File.prototype.arrayBuffer = async function () {
+        File.prototype.arrayBuffer = read
+        const data = await read.call(this)
+        await new Promise<void>((resolve) => {
+          window.addEventListener("finishRead", () => resolve(), { once: true })
+          document.body.dataset.readPending = "yes"
+        })
+        delete document.body.dataset.readPending
+        return data
+      }
+    })
+    const selection = { name: localName, mimeType: "image/png", buffer: Buffer.from(png, "base64") }
+    await input.setInputFiles(selection)
+    await expect(page.locator("body")).toHaveAttribute("data-read-pending", "yes")
+    await button(dialog, "Cancel").click()
+    await expect(input).toHaveValue("")
     const chooser = page.waitForEvent("filechooser")
     await choose.click()
-    await (await chooser).setFiles({ name: localName, mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+    await (await chooser).setFiles(selection)
     const total = dialog.locator(".mc-total")
     await expect(total).toContainText("Matched assets · 540 / 540")
+    await expect(input).toHaveValue("")
     await expect(total).toContainText("Selected files · 1")
     await expect(total).toContainText("Several project assets match the same file.")
     await dialog.getByRole("textbox", { name: "Filter" }).fill("Pier 539")
@@ -999,6 +1021,9 @@ test("verify external files in both editors without uploading or changing the pr
     await (await second).setFiles({ name: "Pier 0.png", mimeType: "image/png", buffer: Buffer.alloc(file.bytes) })
     await expect(row.first()).toContainText("Different content")
     await expect(row.nth(1)).toContainText("Not in selection")
+    await expect(total).toContainText("Matched assets · 0 / 540")
+    await page.evaluate(() => window.dispatchEvent(new Event("finishRead")))
+    await expect(page.locator("body")).not.toHaveAttribute("data-read-pending", "yes")
     await expect(total).toContainText("Matched assets · 0 / 540")
     await expect(total).not.toContainText("Several project assets match the same file.")
     expect(outgoing).toEqual([])

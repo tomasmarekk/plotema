@@ -81,13 +81,18 @@ export default function MediaCheck({ id, revision, local, index, close }: Props)
     preview("")
   }
   async function verify(input: HTMLInputElement) {
-    const files = Array.from(input.files ?? [])
-    input.value = ""
-    if (!items || !files.length) return
+    const files = input.files
+    if (!items || !files?.length) return
+    // Read the browser's list in place instead of duplicating every file.
+    const total = files.length
     reset()
+    fail(undefined)
     const run = new AbortController()
     job.current = run
-    const update = (done: number) => count(done + " / " + files.length)
+    // Release the selection immediately on Cancel, including during a slow
+    // disk read. A new scan may start before that read finally resolves.
+    run.signal.addEventListener("abort", () => { input.value = "" }, { once: true })
+    const update = (done: number) => count(done + " / " + total)
     update(0)
     try {
       const result = await checkFiles(items, files, run.signal, update)
@@ -95,7 +100,11 @@ export default function MediaCheck({ id, revision, local, index, close }: Props)
     } catch (e) {
       if (!run.signal.aborted) fail(e)
     } finally {
-      if (!run.signal.aborted) count("")
+      if (job.current === run) {
+        input.value = ""
+        job.current = null
+        if (!run.signal.aborted) count("")
+      }
     }
   }
 

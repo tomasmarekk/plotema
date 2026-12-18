@@ -96,6 +96,31 @@ test("toolbar preferences persist per tab set and hidden tools still target the 
   await expect(variants).toContainText("North Point, this is the Meridian")
 })
 
+test("opening a scene alongside from Go to fits the toolbar and keeps the writing selection", async ({
+  page,
+}) => {
+  const input = line(page)
+  const tools = bar(page)
+  const width = await tools.evaluate((el) => el.clientWidth)
+  await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 10, "backward"))
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Control+g")
+    const field = page.getByRole("dialog").getByRole("textbox", { name: "Go to" })
+    await field.fill("#2")
+    await field.press("Control+Enter")
+    await expect(page.getByRole("complementary", { name: "References" })).toBeVisible()
+    await expect.poll(() => tools.evaluate((el) => el.clientWidth)).toBeLessThan(width)
+    await expect(more(page)).toBeInViewport()
+    await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    await expect(input).toBeFocused()
+    expect(await input.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([
+      3, 10,
+    ])
+    await page.keyboard.press("Control+\\")
+    await expect.poll(() => tools.evaluate((el) => el.clientWidth)).toBe(width)
+  }
+})
+
 test("the toolbar fits the new editor width when a modal gives focus back", async ({ page }) => {
   const tools = bar(page)
   for (const width of [390, 1440]) {

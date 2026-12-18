@@ -168,18 +168,25 @@ export function ScriptToolbar({
     const bar = root.current!
     let measured = bar.clientWidth
     setWidth(measured)
+    // A closing dialog can still have observed scroll panes after the
+    // toolbar becomes active. Finish the current delivery before React
+    // changes layout, and read the final width if the split moved again.
+    let frame = 0
     const observer = new ResizeObserver(() => {
-      if (bar.clientWidth === measured) return
-      measured = bar.clientWidth
-      last.current = bar.contains(document.activeElement) ? document.activeElement : null
-      // A synchronous commit can also flush pending layout changes in an
-      // open dialog while WebKit is still measuring its scroll panes.
-      // Only the active editor needs to fit its controls before paint.
-      if (bar.closest('[inert], [aria-hidden="true"]')) setWidth(measured)
-      else flushSync(() => setWidth(measured))
+      if (frame || bar.clientWidth === measured) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (bar.clientWidth === measured) return
+        measured = bar.clientWidth
+        last.current = bar.contains(document.activeElement) ? document.activeElement : null
+        flushSync(() => setWidth(measured))
+      })
     })
     observer.observe(bar)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
   }, [])
   useLayoutEffect(() => {
     if (last.current && !last.current.isConnected && document.activeElement === document.body)

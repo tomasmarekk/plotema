@@ -308,6 +308,11 @@ impl Index {
         }
     }
 
+    pub(super) fn first_cue(&self, id: &str) -> Option<Value> {
+        let cue = self.uses.get(id)?.iter().find(|row| row.kind == "cue")?;
+        Some(json!({"label":cue.label(),"detail":excerpt(&cue.detail,160)}))
+    }
+
     fn page(&self, project: &Project, input: Request) -> Result<Value> {
         let assets = project.assets.as_deref().unwrap_or_default();
         let query = fold(input.query.trim());
@@ -401,15 +406,24 @@ impl Store {
             return Err(Invalid("Invalid asset filter"));
         }
         let (_, directory, project) = self.read_script_metadata(&input.id, input.revision)?;
-        self.with_media_index(&directory, |cache| {
+        self.with_project_media(&directory, &project, |index| index.page(&project, input))
+    }
+
+    pub(super) fn with_project_media<T>(
+        &self,
+        directory: &Arc<Directory>,
+        project: &Project,
+        read: impl FnOnce(&Index) -> Result<T>,
+    ) -> Result<T> {
+        self.with_media_index(directory, |cache| {
             if let Some(index) = cache.as_ref() {
-                return index.page(&project, input);
+                return read(index);
             }
             let Directory::Shared { manifest, .. } = directory.as_ref() else {
                 return Err(Corrupt);
             };
             let mut index = Index::default();
-            index.header(&project);
+            index.header(project);
             if project.assets.as_ref().is_some_and(|a| !a.is_empty()) {
                 let cast = project
                     .characters
@@ -417,7 +431,7 @@ impl Store {
                     .map(|c| (c.id.as_str(), c.name.as_str()))
                     .collect();
                 let mut position = 0;
-                manifest.visit(&self.0, &input.id, &mut HashMap::new(), |_, bytes| {
+                manifest.visit(&self.0, &project.id, &mut HashMap::new(), |_, bytes| {
                     let scene: Scene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
                     index.scene(scene, position, &cast);
                     position += 1;
@@ -427,9 +441,7 @@ impl Store {
                     return Err(Corrupt);
                 }
             }
-            let page = index.page(&project, input)?;
-            *cache = Some(index);
-            Ok(page)
+            read(cache.insert(index))
         })
     }
 }

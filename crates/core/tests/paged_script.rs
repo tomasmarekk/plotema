@@ -5046,6 +5046,21 @@ fn media_usage_is_paginated_by_record_searches_cues_and_follows_the_verified_rev
         assert_eq!(page["rows"][0]["usage"], 43);
     }
     let usage = |id: &str, offset| query(json!({"assetId":id,"offset":offset}));
+    let catalog = store
+        .call("scriptMediaPage", query(json!({"offset":40})))
+        .unwrap();
+    assert!(catalog["rows"][4].get("cue").is_none());
+    let labeled = store
+        .call(
+            "scriptMediaPage",
+            query(json!({"offset":40,"withCues":true})),
+        )
+        .unwrap();
+    assert_eq!(
+        labeled["rows"][4]["cue"],
+        json!({"label":"The pier · 01 · Ren","detail":"Wait here."})
+    );
+    assert!(labeled["rows"][4].get("description").is_none());
     let roles = store.call("scriptAssets", usage("pic0", 0)).unwrap();
     assert_eq!(roles["rows"][0]["primary"], "cmPortrait");
     assert_eq!(roles["rows"][1]["ref"]["kind"], "scene");

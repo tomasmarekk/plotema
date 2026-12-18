@@ -31,16 +31,19 @@ impl Store {
             id: String,
             revision: i64,
             offset: usize,
+            #[serde(default, rename = "withCues")]
+            with_cues: bool,
         }
         let Page {
             id,
             revision,
             offset,
+            with_cues,
         } = crate::parse(payload)?;
-        let (_, _, project) = self.read_script_metadata(&id, revision)?;
+        let (_, directory, project) = self.read_script_metadata(&id, revision)?;
         let assets = project.assets.as_deref().unwrap_or_default();
         let tail = assets.get(offset..).ok_or(Invalid("Invalid media page"))?;
-        let rows: Vec<_> = tail
+        let mut rows: Vec<_> = tail
             .iter()
             .take(256)
             .map(|a| {
@@ -49,6 +52,16 @@ impl Store {
                 })
             })
             .collect();
+        if with_cues && tail.iter().take(256).any(|a| a.mime.starts_with("audio/")) {
+            self.with_project_media(&directory, &project, |index| {
+                for (row, asset) in rows.iter_mut().zip(tail) {
+                    if let Some(cue) = index.first_cue(&asset.id) {
+                        row["cue"] = cue;
+                    }
+                }
+                Ok(())
+            })?;
+        }
         Ok(serde_json::json!({"total":assets.len(),"rows":rows}))
     }
 

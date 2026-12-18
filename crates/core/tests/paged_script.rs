@@ -4268,6 +4268,14 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     let third = json!({"id":"harbor","revision":3});
     for who in [2, 3] {
         assert!(matches!(
+            run(
+                who,
+                "scriptMediaPage",
+                json!({"id":"harbor","revision":3,"offset":0})
+            ),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
             run(who, "compactScript", third.clone()),
             Err(Error::Forbidden)
         ));
@@ -4439,4 +4447,41 @@ fn restore_text_across_formats_reads_stored_words_and_reopens_approvals() {
         .unwrap();
     assert_eq!(result["scenes"][0]["blocks"][0]["text"], "Keep watch.");
     assert_eq!(result["revision"], 6);
+}
+
+#[test]
+fn media_inventory_is_bounded_pinned_and_excludes_private_details() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = regular_story();
+    let file=store.call("putAsset",json!({"mime":"image/png",
+        "base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="})).unwrap();
+    project["assets"] = json!(
+        (0..519)
+            .map(|i| {
+                let mut asset = file.clone();
+                asset["id"] = json!(format!("pic{i}"));
+                asset["name"] = json!(format!("portrait {i}.png"));
+                asset["description"] = json!("Do not include this description in the file index");
+                asset
+            })
+            .collect::<Vec<_>>()
+    );
+    store
+        .call("createPagedScript", json!({"project":project}))
+        .unwrap();
+    let query = |offset| json!({"id":"harbor","revision":1,"offset":offset});
+    let page = store.call("scriptMediaPage", query(0)).unwrap();
+    assert_eq!(page["total"], 519);
+    assert_eq!(page["rows"].as_array().unwrap().len(), 256);
+    assert_eq!(page["rows"][0]["hash"], file["hash"]);
+    assert!(page["rows"][0].get("description").is_none());
+    assert!(page.get("scenes").is_none());
+    let tail = store.call("scriptMediaPage", query(512)).unwrap();
+    assert_eq!(tail["rows"][6]["name"], "portrait 518.png");
+    assert!(store.call("scriptMediaPage", query(520)).is_err());
+    store.call("saveParagraph", edit()).unwrap();
+    assert!(matches!(
+        store.call("scriptMediaPage", query(256)),
+        Err(Error::Conflict)
+    ));
 }

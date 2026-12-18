@@ -19,6 +19,39 @@ pub(super) struct MetadataChange {
 }
 
 impl Store {
+    // Fetch the catalog independently of scenes. No embedded bytes, private
+    // studio takes, or local paths belong in the inventory.
+    pub(crate) fn script_media_page(
+        &self,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Page {
+            id: String,
+            revision: i64,
+            offset: usize,
+        }
+        let Page {
+            id,
+            revision,
+            offset,
+        } = crate::parse(payload)?;
+        let (_, _, project) = self.read_script_metadata(&id, revision)?;
+        let assets = project.assets.as_deref().unwrap_or_default();
+        let tail = assets.get(offset..).ok_or(Invalid("Invalid media page"))?;
+        let rows: Vec<_> = tail
+            .iter()
+            .take(256)
+            .map(|a| {
+                serde_json::json!({
+                    "id":a.id,"name":a.name,"mime":a.mime,"bytes":a.bytes,"hash":a.hash
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({"total":assets.len(),"rows":rows}))
+    }
+
     fn metadata_head(&self, id: &str, revision: i64) -> Result<SavedHead> {
         valid_id(id)?;
         let head = self

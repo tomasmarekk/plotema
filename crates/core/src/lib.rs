@@ -510,6 +510,7 @@ impl Store {
             "collectionPreview" => self.collection_preview(payload),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),
+            "scriptMediaPage" => self.script_media_page(payload),
             "scriptLineSnapshot" => self.script_line_snapshot(payload),
             "lineHistory" => self.line_history(payload),
             "projectSearch" | "projectReplace" => self.search(action, parse(payload)?),

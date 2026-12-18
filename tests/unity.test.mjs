@@ -4,7 +4,9 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { architecture, pack } from "../scripts/unity.mjs"
+import { architecture } from "../scripts/native.mjs"
+import { pack } from "../scripts/unity.mjs"
+import { pack as packUnreal } from "../scripts/unreal.mjs"
 
 const windows = "plotema_native.dll"
 const linux = "libplotema_native.so"
@@ -109,4 +111,33 @@ test("Unity tarball uses reviewed files, stable GUIDs and platform-specific impo
   assert.match(meta, /OS: Windows[\s\S]*Standalone: Win64/)
   assert.match(read(all, "Runtime/Plugins/Linux/" + linux + ".meta"), /OS: Linux[\s\S]*Standalone: Linux64/)
   assert.match(read(all, "Runtime/Plugins/OSX/" + mac + ".meta"), /CPU: AnyCPU[\s\S]*Standalone: OSXUniversal/)
+})
+
+test("Unreal source plugin ships its native dependencies, import factory and playable sample", t => {
+  const dir = mkdtempSync(join(tmpdir(), "plotema-unreal-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const targets = [[windows, "Win64", dll()], [linux, "Linux", elf()], [mac, "Mac", universal()]]
+  const paths = targets.map(([file, , data]) => {
+    const path = join(dir, file)
+    writeFileSync(path, data)
+    return path
+  })
+  const root = process.cwd()
+  assert.throws(() => packUnreal(root, dir, []), /at least one/)
+  assert.throws(() => packUnreal(root, dir, [paths[0], paths[0]]), /Duplicate target/)
+  const archive = packUnreal(root, dir, paths)
+  const read = path => execFileSync("tar", ["-xOzf", archive, "Plotema/" + path])
+  const manifest = JSON.parse(read("Plotema.uplugin"))
+  assert.deepEqual(manifest.Modules.map(m => [m.Name, m.Type]), [
+    ["Plotema", "Runtime"], ["PlotemaEditor", "Editor"],
+  ])
+  for (const [file, platform, data] of targets)
+    assert.deepEqual(read("ThirdParty/" + platform + "/" + file), data)
+  assert.deepEqual(read("ThirdParty/plotema.h"), readFileSync("crates/native/plotema.h"))
+  assert.deepEqual(read("Samples/Ferry.plotemastory"), readFileSync("crates/runtime/examples/ferry.json"))
+  assert.deepEqual(read("LICENSE"), readFileSync("LICENSE"))
+  const contents = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" })
+  assert.match(contents, /PlotemaEditor\/Private\/PlotemaStoryFactory\.cpp/)
+  assert.match(contents, /Plotema\/Config\/FilterPlugin\.ini/)
+  assert.doesNotMatch(contents, /\/(Saved|Binaries|Intermediate)\//)
 })

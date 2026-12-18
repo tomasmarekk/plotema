@@ -1,0 +1,32 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1.0",
+  "FriendlyName": "Plotema",
+  "Description": "Play Plotema story assets, synchronize game state and migrate saved positions.",
+  "Category": "Narrative",
+  "CreatedBy": "Plotema",
+  "CanContainContent": false,
+  "Modules": [
+    {
+      "Name": "Plotema",
+      "Type": "Runtime",
+      "LoadingPhase": "Default",
+      "PlatformAllowList": [
+        "Win64",
+        "Linux",
+        "Mac"
+      ]
+    },
+    {
+      "Name": "PlotemaEditor",
+      "Type": "Editor",
+      "LoadingPhase": "Default",
+      "PlatformAllowList": [
+        "Win64",
+        "Linux",
+        "Mac"
+      ]
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Slider, Spinner } from "@heroui/react"
+import { Button, Input, Slider, Spinner } from "@heroui/react"
 import { ArrowUpRight, AudioLines, Image as Picture, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
 import { useT, type Key } from "./i18n"
 import type { Asset } from "./model"
 import type { CatalogItem } from "./mediaCheckModel"
-import { mediaUrl, type AssetWave } from "./media"
+import { mediaUrl, mimeTypes, type AssetWave, type MediaProgress } from "./media"
 import { envelope } from "./takePlayerModel"
 import { formatClock } from "./timing"
-import { Menu } from "./ui"
+import { Menu, Popup } from "./ui"
 import { WorldSearch } from "./WorldLinks"
 import { Windowed } from "./Windowed"
 import {
@@ -20,6 +20,57 @@ import {
   type MediaUse,
   usesText,
 } from "./assetIndex"
+
+export function MediaUpload({ submit, close }: {
+  submit: (files: File[], report: (progress: MediaProgress) => void) => Promise<void>
+  close: () => void
+}) {
+  const t = useT()
+  const [progress, report] = useState<MediaProgress>()
+  const [selection, set] = useState<File[]>([])
+  return (
+    <Popup
+      title={t("addAsset")}
+      close={close}
+      disabled={!selection.length}
+      submit={async () => {
+        report({ step: "saving", current: 0, total: selection.length })
+        try {
+          await submit(selection, report)
+          close()
+        } finally {
+          report(undefined)
+        }
+      }}
+      button={t("add") + " · " + selection.length}
+    >
+      <p>{t("fileTypes")}</p>
+      <Input
+        type="file"
+        multiple
+        disabled={!!progress}
+        accept={mimeTypes.join(",")}
+        aria-label={t("chooseFile")}
+        onChange={(e) => set(Array.from(e.target.files ?? []))}
+      />
+      {progress ? (
+        <div className="row" role="status">
+          <Spinner size="sm" aria-label={t(progress.step)} />
+          {t(progress.step)} {progress.current} / {progress.total}
+        </div>
+      ) : (
+        <Windowed items={selection} size={12} label={t("assets")}>
+          {(file, i) => (
+            <div className="row spread" key={i}>
+              <span className="ellipsis" dir="auto" title={file.name}>{file.name}</span>
+              <small>{(file.size / 1024).toFixed(1)} KiB</small>
+            </div>
+          )}
+        </Windowed>
+      )}
+    </Popup>
+  )
+}
 
 export function AssetMedia({ asset, className = "" }: { asset?: CatalogItem; className?: string }) {
   const t = useT()

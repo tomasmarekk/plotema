@@ -38,9 +38,14 @@ function fileType(file: File) {
 export async function localReplacement(file: File, original: Pick<Asset, "mime">): Promise<Asset> {
   const mime = fileType(file)
   if (mime.startsWith("image/") !== original.mime.startsWith("image/")) throw { code: "fileTypes" }
-  const raw = atob(await fileBase64(file))
-  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0))
-  if (!matchesMedia(mime, raw)) throw { code: "fileTypes" }
+  return inspectFile(file, mime)
+}
+
+async function inspectFile(file: File, mime: string): Promise<Asset> {
+  const bytes = await file.arrayBuffer()
+  // Ogg starts its first packet after up to 255 segment lengths.
+  const header = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(27 + 255 + 255, bytes.byteLength)))
+  if (!matchesMedia(mime, header, bytes.byteLength)) throw { code: "fileTypes" }
   const hash = hex(await crypto.subtle.digest("SHA-256", bytes))
   return { id: crypto.randomUUID(), hash, bytes: file.size, mime, name: file.name, description: "" }
 }
@@ -48,36 +53,78 @@ function hex(digest: ArrayBuffer) {
   return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("")
 }
 
-export async function uploadMedia(project: Project, files: File[]) {
+export type MediaProgress = { step: "loading" | "saving"; current: number; total: number }
+type Progress = (progress: MediaProgress) => void
+
+// Inspect the whole selection before transferring bytes. Retain only File
+// handles and catalog entries, even for large batches of voice recordings.
+async function inspectSelection(files: File[], progress?: Progress) {
+  const batch = new Map<string, { asset: Asset; file: File }>()
+  for (const [i, file] of files.entries()) {
+    progress?.({ step: "loading", current: i + 1, total: files.length })
+    const asset = await inspectFile(file, fileType(file))
+    if (!batch.has(asset.hash)) batch.set(asset.hash, { asset, file })
+  }
+  return batch
+}
+
+async function transfer(asset: Asset, file: File) {
+  const key = await upload({ mime: asset.mime, base64: await fileBase64(file) })
+  if (key.hash !== asset.hash || key.bytes !== asset.bytes || key.mime !== asset.mime) throw invalid
+}
+
+export async function prepareScriptAssets(id: string, revision: number, files: File[], progress: Progress) {
+  const batch = await inspectSelection(files, progress)
+  type Match = { hash: string; id: string; position: number }
+  const hashes = [...batch.keys()]
+  const known = new Map<string, Match>()
+  let total = 0
+  let pageSize = 1
+  for (let i = 0; i < hashes.length; i += 256) {
+    const result = await call<{ rows: Match[]; total: number; pageSize: number }>("scriptAssets", {
+      id, revision, hashes: hashes.slice(i, i + 256),
+    })
+    for (const row of result.rows) known.set(row.hash, row)
+    total = result.total
+    pageSize = result.pageSize
+  }
+  const assets: Asset[] = []
+  for (const { asset, file } of batch.values()) {
+    if (known.has(asset.hash)) continue
+    progress({ step: "saving", current: assets.length + 1, total: batch.size - known.size })
+    await transfer(asset, file)
+    assets.push(asset)
+  }
+  const first = assets.length ? { id: assets[0].id, position: total } : known.get(hashes[0])
+  if (!first) throw invalid
+  return { assets, focus: first.id, offset: Math.floor(first.position / pageSize) * pageSize }
+}
+
+export async function uploadMedia(project: Project, files: File[], progress?: Progress) {
   const assets = [...(project.assets ?? [])]
+  const byHash = new Map<string, Asset>()
+  for (const asset of assets) if (!byHash.has(asset.hash)) byHash.set(asset.hash, asset)
   const attached: string[] = []
   const created: string[] = []
-  for (const file of files) {
-    const mime = fileType(file)
-    const base64 = await fileBase64(file)
-    const key = await upload({ mime, base64 })
-    let item = assets.find((a) => a.hash === key.hash)
+  const batch = await inspectSelection(files, progress)
+  for (const { asset, file } of batch.values()) {
+    progress?.({ step: "saving", current: attached.length + 1, total: batch.size })
+    let item = byHash.get(asset.hash)
     if (!item) {
       // The paged cast knows only the files attached to the open profile.
       const existing = project.paged
-        ? (
-            await call<{ asset: Asset | null }>("scriptCharacters", {
-              id: project.id,
-              revision: project.revision,
-              view: { kind: "file", hash: key.hash },
-            })
-          ).asset
+        ? (await call<{ asset: Asset | null }>("scriptCharacters", {
+            id: project.id, revision: project.revision, view: { kind: "file", hash: asset.hash },
+          })).asset
         : null
-      item = existing ?? {
-        ...key,
-        id: crypto.randomUUID(),
-        name: file.name,
-        description: "",
+      item = existing ?? asset
+      if (!existing) {
+        await transfer(asset, file)
+        created.push(item.id)
       }
-      if (!existing) created.push(item.id)
       assets.push(item)
     }
-    if (!attached.includes(item.id)) attached.push(item.id)
+    attached.push(item.id)
   }
   const next = { ...project, assets }
   // The paged cast holds only a metadata projection. Its attachment list
@@ -109,7 +156,7 @@ const invalid = { code: "invalid" }
 
 // Match the container signatures checked by core/src/assets.rs. A mislabeled
 // last item should fail before we store even the first item in the package.
-function matchesMedia(mime: string, raw: string) {
+function matchesMedia(mime: string, raw: string, length = raw.length) {
   const byte = (i: number) => raw.charCodeAt(i)
   switch (mime) {
     case "image/png":
@@ -147,7 +194,7 @@ function matchesMedia(mime: string, raw: string) {
         if (byte(i) >= 128) return false
         size = size * 128 + byte(i)
       }
-      return size + 10 < raw.length
+      return size + 10 < length
     }
     default:
       return false

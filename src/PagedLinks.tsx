@@ -123,7 +123,13 @@ export function usePagedLinks(
     select((prev) => {
       const current = !filter.query.trim() && !filter.kind ? empty : prev
       if (current === empty && !checked) return empty
-      return { picks: current.picks, groups: [...current.groups, { filter, checked }] }
+      // Repeating the same filter supersedes its earlier rule. Keep each
+      // per-record exception in chronological order among the other rules.
+      const prior = current.groups.findIndex((g) =>
+        g.filter.kind === filter.kind && g.filter.query.trim() === filter.query.trim())
+      const picks = prior < 0 ? current.picks : current.picks.map((p) => p.at > prior ? { ...p, at: p.at - 1 } : p)
+      const groups = current.groups.filter((_, i) => i !== prior)
+      return { picks, groups: [...groups, { filter, checked }] }
     })
   }
   async function apply() {
@@ -142,7 +148,8 @@ export function usePagedLinks(
     })
     remote.finish({ revision: result.revision, count: page.selected, target, replace })
   }
-  return { page, pending, error, offset, move, mark, markMatches, clear: () => select(empty), apply }
+  const canClear = !!selection.groups.length || !!selection.picks.length
+  return { page, pending, error, offset, move, mark, markMatches, canClear, clear: () => select(empty), apply }
 }
 
 type PickFile = { hash: string; bytes: number; mime: string }

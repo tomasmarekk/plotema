@@ -606,3 +606,146 @@ test("paged media links preview local WAVs privately, block impossible offsets a
   expect(result.scenes).toEqual(expected)
   expect(puts).toBe(1)
 })
+
+test("paged media links import unique files, confirm removal and recover an empty library", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Night shift", "Harbor")
+  project.scenes = [makeScene("Late train")]
+  const { id } = await request(page, "createPagedScript", { project })
+  const writes: string[] = []
+  let uploads = 0
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "putAsset") uploads++
+    if (action === "addScriptAssets") {
+      expect(payload.assets).toHaveLength(1)
+      writes.push(payload.requestId)
+      if (writes.length === 1) {
+        const response = await route.fetch()
+        expect(response.status()).toBe(200)
+        expect((await response.json()).revision).toBe(2)
+        return route.abort()
+      }
+    }
+    await route.continue()
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Assets").click()
+  const modal = page.locator(".pg-media-dialog")
+  const bar = modal.locator(".pg-media-bar")
+  const dialog = (name: string) => page.getByRole("dialog", { name, exact: true })
+  const change = async (label: string, version: number) => {
+    await button(modal, label).click()
+    await button(dialog(label), label).click()
+    await expect(bar).toContainText("Revision " + version)
+  }
+  const add = async (...names: string[]) => {
+    await button(bar, "Add files").click()
+    const upload = dialog("Add files")
+    await upload.locator('input[type="file"]').setInputFiles(names.map((name) => ({
+      name, mimeType: "audio/wav", buffer: Buffer.from(wave(), "base64"),
+    })))
+    await button(upload, "Add · " + names.length).click()
+    await expect(upload).toHaveCount(0)
+  }
+  await button(bar, "Add files").click()
+  const upload = dialog("Add files")
+  const selection = Array.from({ length: 14 }, (_, i) => ({
+    name: "Version " + i + ".wav", mimeType: "audio/wav", buffer: Buffer.from(wave(), "base64"),
+  }))
+  selection[13].buffer = Buffer.from("invalid")
+  await upload.locator('input[type="file"]').setInputFiles(selection)
+  await expect(upload).toContainText("1–12 / 14")
+  await expect(upload.getByText("Version 13.wav")).toHaveCount(0)
+  await button(upload, "Assets · 13–14").click()
+  await expect(upload.getByText("Version 13.wav")).toBeVisible()
+  await button(upload, "Add · 14").click()
+  await expect(upload.getByRole("alert")).toBeVisible()
+  await button(upload, "Cancel").click()
+  expect(uploads).toBe(0)
+  expect(writes).toHaveLength(0)
+  await add("Read.wav", "Second name.wav")
+  await expect(bar).toContainText("Revision 2")
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).toBe(writes[0])
+  const entries = modal.locator(".ar-file")
+  await expect(entries).toHaveCount(1)
+  await add("Renamed.wav")
+  await expect(entries).toHaveCount(1)
+  await expect(entries).toContainText("Read.wav")
+  expect(uploads).toBe(1)
+  expect(writes).toHaveLength(2)
+  await change("Undo", 3)
+  await expect(entries).toHaveCount(0)
+  await change("Redo", 4)
+  const info = modal.locator(".media-info")
+  await button(info, "Attach to records").click()
+  const attach = dialog("Attach to records")
+  await attach.locator(".ar-use").filter({ hasText: "Late train" }).getByRole("button").click()
+  await button(attach, "Attach").click()
+  await expect(info.getByRole("heading")).toContainText("Used in · 1")
+  await button(modal, "Delete · Read.wav").click()
+  const remove = dialog("Delete")
+  await expect(remove).toContainText("Used in · 1")
+  await captureLinks(page, "remove-file")
+  await button(remove, "Cancel").click()
+  await expect(bar).toContainText("Revision 5")
+  await button(modal, "Delete · Read.wav").click()
+  await button(remove, "Delete").click()
+  await expect(bar).toContainText("Revision 6")
+  await expect(entries).toHaveCount(0)
+  await change("Undo", 7)
+  await expect(info.getByRole("heading")).toContainText("Used in · 1")
+  await change("Redo", 8)
+  await expect(entries).toHaveCount(0)
+  await change("Undo", 9)
+  const restored = await request(page, "compactScript", { id, revision: 9 })
+  expect(restored.id).toBe(id)
+  expect(restored.assets).toHaveLength(1)
+  expect(restored.assets?.[0].name).toBe("Read.wav")
+  expect(restored.scenes[0].assetIds).toEqual([restored.assets?.[0].id])
+})
+
+test("paged media links locate known files beyond the first page without a new revision", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = makeProject("Night ferry", "Docks")
+  const source = await image(page, "Ferry", 48)
+  const file = await request<Pick<Asset, "hash" | "mime" | "bytes">>(page, "putAsset", {
+    mime: "audio/wav", base64: wave(),
+  })
+  project.assets = [...Array.from({ length: 40 }, (_, i) => ({
+    ...source, id: "extra" + i, name: "Study " + i + ".png",
+  })), { ...file, id: "final", name: "Final.wav", description: "" }]
+  await request(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Assets").click()
+  const modal = page.locator(".pg-media-dialog")
+  await button(modal, "Add files").click()
+  const upload = page.getByRole("dialog", { name: "Add files", exact: true })
+  await upload.locator('input[type="file"]').setInputFiles({
+    name: "Duplicate.wav", mimeType: "audio/wav", buffer: Buffer.from(wave(), "base64"),
+  })
+  await button(upload, "Add · 1").click()
+  await expect(modal.locator('.ar-file[aria-pressed="true"]')).toContainText("Final.wav")
+  await expect(modal.locator(".pg-media-bar")).toContainText("Revision 1")
+  await expect(modal.locator(".ar-file")).toHaveCount(1)
+  const search = modal.locator(".media-index input")
+  await search.fill(".")
+  await expect(modal.locator(".ar-file")).toHaveCount(40)
+  await button(modal.locator(".media-index"), "Next page of matches").click()
+  await expect(modal.locator(".ar-file")).toHaveCount(1)
+  await button(modal, "Delete · Final.wav").click()
+  await button(page.getByRole("dialog", { name: "Delete", exact: true }), "Delete").click()
+  await expect(modal.locator(".pg-media-bar")).toContainText("Revision 2")
+  await expect(search).toHaveValue(".")
+  await expect(modal.locator(".ar-file")).toHaveCount(40)
+  await button(modal, "Undo").click()
+  await button(page.getByRole("dialog", { name: "Undo", exact: true }), "Undo").click()
+  await expect(search).toHaveValue(".")
+  await expect(modal.locator('.ar-file[aria-pressed="true"]')).toContainText("Final.wav")
+  await expect(modal.locator(".ar-file")).toHaveCount(1)
+})

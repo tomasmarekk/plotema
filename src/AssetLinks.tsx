@@ -339,7 +339,7 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
                 ) : <small>{matches}</small>}
                 {remote.pending && <Spinner size="sm" aria-label={t("loading")} />}
                 <span className="spacer" />
-                {!!count && (
+                {(!!count || (!!remote.error && remote.canClear)) && (
                   <Button size="sm" variant="ghost" onPress={() => { if (paged) { remote.clear(); limit(false) } else mark(chosen, false) }}>
                     {t("cbClear")}
                   </Button>

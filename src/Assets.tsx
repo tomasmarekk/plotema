@@ -4,7 +4,7 @@ import { withoutWorldAsset } from "./worldModel"
 import { detachPlanAsset } from "./floorModel"
 import { unlinkAudio } from "./timing"
 import { useMemo, useState, type ReactNode } from "react"
-import { Button, Input } from "@heroui/react"
+import { Button } from "@heroui/react"
 import {
   AudioLines,
   Image as ImageIcon,
@@ -20,8 +20,8 @@ import {
 import { type Asset, type Project } from "./model"
 import { useT } from "./i18n"
 import { Icon, Popup, Field, Menu } from "./ui"
-import { mimeTypes, uploadMedia } from "./media"
-import { AssetMedia, AssetList, AssetPreview, UsageRow } from "./AssetBrowser"
+import { uploadMedia } from "./media"
+import { AssetMedia, AssetList, AssetPreview, MediaUpload, UsageRow } from "./AssetBrowser"
 import MediaCheck from "./MediaCheck"
 import { AssetLinks } from "./AssetLinks"
 import { assetIndex, usesText, refKey, isImage as image, mediaSize, type MediaUse } from "./assetIndex"
@@ -46,35 +46,11 @@ function UploadDialog({
   done: (p: Project, ids: string[], created: string[]) => void
   close: () => void
 }) {
-  const t = useT()
-  const [selection, set] = useState<File[]>([])
   return (
-    <Popup
-      title={t("addAsset")}
-      close={close}
-      disabled={!selection.length}
-      submit={async () => {
-        const { next, attached, created } = await uploadMedia(project, selection)
-        done(next, attached, created)
-        close()
-      }}
-      button={t("add") + " · " + selection.length}
-    >
-      <p>{t("fileTypes")}</p>
-      <Input
-        type="file"
-        multiple
-        accept={mimeTypes.join(",")}
-        aria-label={t("chooseFile")}
-        onChange={(e) => set(Array.from(e.target.files ?? []))}
-      />
-      {selection.map((file, i) => (
-        <div className="row spread" key={i}>
-          <span className="ellipsis">{file.name}</span>
-          <small>{(file.size / 1024).toFixed(1)} KiB</small>
-        </div>
-      ))}
-    </Popup>
+    <MediaUpload close={close} submit={async (selection, report) => {
+      const { next, attached, created } = await uploadMedia(project, selection, report)
+      done(next, attached, created)
+    }} />
   )
 }
 export function AssetPicker({ project, ids, portrait, map, apply, library, uploaded }: Props & Attachment) {

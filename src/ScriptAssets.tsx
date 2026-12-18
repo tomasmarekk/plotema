@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
-import { ArrowLeft, FileCheck2, Images, Link2, Pencil, Replace, Redo2, Undo2, X } from "lucide-react"
+import { ArrowLeft, FileCheck2, Images, Link2, Pencil, Replace, Redo2, Trash2, Undo2, Upload, X } from "lucide-react"
 import { call, commitScriptRevision } from "./api"
+import { prepareScriptAssets } from "./media"
 import { uid } from "./model"
 import { failure, useT } from "./i18n"
-import { AssetPreview, AssetResults, KindFilter, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
+import { AssetPreview, AssetResults, KindFilter, MediaUpload, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
 import { mediaSize, refKey, type AssetFilter, type MediaUse } from "./assetIndex"
 import { AssetLinks } from "./AssetLinks"
 import type { SavedLinks } from "./PagedLinks"
@@ -92,6 +93,36 @@ function Usage({
       {page?.description && <p className="pg-media-description" dir="auto">{page.description}</p>}
       <div className="pg-media-hash"><small>SHA-256</small><code>{asset.hash}</code></div>
     </aside>
+  )
+}
+
+type CatalogSelection = Selection & { filter: AssetFilter }
+type Position = { selection: CatalogSelection; focus: string }
+type FileEdit = { added: boolean; name: string; count: number; revision: number }
+type FileChange = FileEdit & { before: Position; after: Position; redo: boolean }
+type FileDialog = { kind: "add" } | { kind: "remove"; asset: ListedAsset; requestId: string }
+
+function AddFiles({ id, revision, close, finish }: Pin & {
+  close: () => void
+  finish: (after: Position, change?: FileEdit) => void
+}) {
+  type Batch = Awaited<ReturnType<typeof prepareScriptAssets>>
+  const ready = useRef<{ files: File[]; batch: Batch; requestId: string } | undefined>(undefined)
+  return (
+    <MediaUpload close={close} submit={async (files, report) => {
+      // A retry after a lost response must reuse the exact same generated IDs.
+      if (ready.current?.files !== files) {
+        ready.current = { files, batch: await prepareScriptAssets(id, revision, files, report), requestId: uid() }
+      }
+      const { batch: { assets, focus, offset }, requestId } = ready.current
+      const after: Position = { selection: { query: "", filter: "all", offset }, focus }
+      if (assets.length) {
+        const receipt = await commitScriptRevision<{ revision: number }>("addScriptAssets", {
+          id, revision, assets, requestId,
+        })
+        finish(after, { added: true, name: assets[0].name, count: assets.length, revision: receipt.revision })
+      } else finish(after)
+    }} />
   )
 }
 
@@ -192,7 +223,7 @@ function EditAsset({ id, revision, asset, reverse, cancel, saved, unsentEdits }:
 
 export default function ScriptAssets({ id, title, revision, close, navigate, saved, unsentEdits }: Props) {
   const t = useT()
-  const [selection, select] = useState<Selection & { filter: AssetFilter }>({ ...start, filter: "all" })
+  const [selection, select] = useState<CatalogSelection>({ ...start, filter: "all" })
   const [active, pick] = useState("")
   const [detail, showDetail] = useState(false)
   const workbench = useRef<HTMLElement>(null)
@@ -216,9 +247,16 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
   const [linkMode, links] = useState<LinkMode>()
   const [linkChange, mark] = useState<LinkChange>()
   const [undoing, confirm] = useState(false)
-  const undoId = useRef(uid())
-  const nested = checking || !!editing || !!linkMode || undoing
+  const [files, fileDialog] = useState<FileDialog>()
+  const [fileChange, trackFiles] = useState<FileChange>()
+  const undoId = useRef("")
+  const nested = !!files || checking || !!editing || !!linkMode || undoing
   const { page, error } = usePage<ListedAsset>({ id, revision, ...selection })
+  useLayoutEffect(() => {
+    if (page && active) {
+      workbench.current?.querySelector('.ar-file[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" })
+    }
+  }, [page, active])
   // A rename can remove the selected item from the current search. Keep
   // its detail and undo action until the author changes the selection.
   const retained = last?.asset.id === active ? last.asset :
@@ -232,18 +270,51 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
     const usage = source.usage + (redo ? -delta : delta)
     mark({ ...change, source: { ...source, usage }, redo })
     remember(undefined)
+    trackFiles(undefined)
     links(undefined)
     confirm(false)
     pick(source.id)
     saved(change.revision)
   }
-  async function reverse(change: LinkChange) {
+  function locate(position: Position) {
+    select(position.selection)
+    pick(position.focus)
+    showDetail(false)
+  }
+  function commitFiles(change: FileChange) {
+    trackFiles(change)
+    remember(undefined)
+    mark(undefined)
+    confirm(false)
+    fileDialog(undefined)
+    locate(change.redo ? change.before : change.after)
+    saved(change.revision)
+  }
+  async function removeFile(asset: ListedAsset, requestId: string) {
+    const receipt = await commitScriptRevision<{ revision: number }>("removeScriptAsset", {
+      id, revision, assetId: asset.id, expected: asset.usage, requestId,
+    })
+    // Keep the search and page. Move back one page only when the final
+    // matching entry on the last page disappears.
+    const rows = page?.rows ?? []
+    const index = rows.findIndex((a) => a.id === asset.id)
+    const offset = page && index === 0 && rows.length === 1
+      ? Math.max(0, selection.offset - page.pageSize) : selection.offset
+    const neighbor = rows[index + 1] ?? rows[index - 1]
+    commitFiles({
+      added: false, name: asset.name, count: 1, revision: receipt.revision, redo: false,
+      before: { selection, focus: asset.id },
+      after: { selection: { ...selection, offset }, focus: neighbor?.id ?? "" },
+    })
+  }
+  async function reverse(change: LinkChange | FileChange) {
     // The pair of snapshots differs only in this reviewed edit. A write
     // from anyone else invalidates the revision guard and prevents undo.
     const result = await commitScriptRevision<{ revision: number }>("restoreScriptRevision", {
       id, revision: change.revision, fromRevision: change.revision - 1, requestId: undoId.current,
     })
     if (result.revision !== change.revision + 1) throw { code: "conflict" }
+    if ("added" in change) return commitFiles({ ...change, revision: result.revision, redo: !change.redo })
     commitLinks({ ...change, revision: result.revision }, change.source, !change.redo)
   }
   const update = (patch: Partial<typeof selection>) => {
@@ -262,6 +333,14 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
             <span className="ellipsis">{title}</span>
             <small>{t("revision")} {revision}</small>
             <div className="spacer" />
+            {fileChange && (
+              <Icon label={t(fileChange.redo ? "redo" : "undo")} run={() => { undoId.current = uid(); confirm(true) }}>
+                {fileChange.redo ? <Redo2 /> : <Undo2 />}
+              </Icon>
+            )}
+            <Button size="sm" variant="primary" aria-label={t("addAsset")} onPress={() => fileDialog({ kind: "add" })}>
+              <Upload size={15} /><span>{t("addAsset")}</span>
+            </Button>
             <Button size="sm" variant="secondary" aria-label={t("mcCheck")} onPress={() => check(true)}>
               <FileCheck2 size={15} /><span>{t("mcCheck")}</span>
             </Button>
@@ -309,6 +388,8 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
                     </Button>
                     <strong className="ellipsis" dir="auto" title={asset.name}>{asset.name}</strong>
                     <Icon label={t("edit") + " · " + asset.name} run={() => edit("details")}><Pencil /></Icon>
+                    <Icon label={t("delete") + " · " + asset.name}
+                      run={() => fileDialog({ kind: "remove", asset, requestId: uid() })}><Trash2 /></Icon>
                     {undo && (
                       <Icon label={t(undo.redo ? "redo" : "undo")} run={() => { undoId.current = uid(); confirm(true) }}>
                         {undo.redo ? <Redo2 /> : <Undo2 />}
@@ -329,11 +410,35 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
               </>
             ) : <div className="media-empty"><Images size={32} /><strong>{t("assets")}</strong></div>}
           </section>
+          {files?.kind === "add" && (
+            <AddFiles id={id} revision={revision} close={() => fileDialog(undefined)}
+              finish={(after, change) => {
+                if (!change) return locate(after)
+                const before = { selection, focus: asset?.id ?? "" }
+                commitFiles({ ...change, before, after, redo: false })
+              }} />
+          )}
+          {files?.kind === "remove" && (
+            <Popup title={t("delete")} button={t("delete")} danger close={() => fileDialog(undefined)}
+              submit={() => removeFile(files.asset, files.requestId)}>
+              <strong className="pg-media-note" dir="auto">{files.asset.name}</strong>
+              <p>{t("usage")} · {files.asset.usage}</p>
+              <p>{t("removeReference")}</p>
+            </Popup>
+          )}
+          {undoing && fileChange && (
+            <Popup title={t(fileChange.redo ? "redo" : "undo")} button={t(fileChange.redo ? "redo" : "undo")}
+              close={() => confirm(false)} submit={() => reverse(fileChange)}>
+              <strong>{t(fileChange.added ? "addAsset" : "delete")} · {fileChange.count}</strong>
+              <p className="pg-media-note" dir="auto">{fileChange.name}{fileChange.count > 1 && " …"}</p>
+            </Popup>
+          )}
           {editing && asset && (
             <EditAsset id={id} revision={revision} asset={asset} unsentEdits={unsentEdits}
               reverse={editing === "reverse" ? last : undefined} cancel={() => edit(undefined)}
               saved={(change, next) => {
                 remember(change)
+                trackFiles(undefined)
                 mark(undefined)
                 pick(change.asset.id)
                 edit(undefined)

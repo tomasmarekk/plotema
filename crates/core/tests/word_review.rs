@@ -58,6 +58,162 @@ fn export(db: &mut Store) -> Value {
     db.call("wordExport", request(1, 1, 3)).unwrap()
 }
 
+fn manuscript(first: usize, last: usize) -> Value {
+    let mut q = request(1, first, last);
+    q["layout"] = json!("manuscript");
+    q
+}
+
+fn novel() -> Value {
+    let mut project = script("p");
+    let scenes = project["scenes"].as_array_mut().unwrap();
+    for (id, text) in [("blank", "  "), ("beach", "The beach was silent.")] {
+        scenes.push(json!({"id":id,"title":"private","heading":"","synopsis":"","notes":"",
+          "status":"draft","choices":[],"blocks":[{"id":format!("line-{id}"),"text":text,"kind":"action","speaker":""}]}));
+    }
+    project["outline"] = json!([
+        {"type":"group","id":"part","kind":"folder","title":"private folder","summary":"",
+         "children":[{"type":"group","id":"ch1","kind":"chapter","title":"Arrival & departure","summary":"private",
+          "children":[{"type":"scene","id":"hall"},{"type":"group","id":"seq","kind":"sequence","title":"private sequence",
+           "summary":"","children":[{"type":"scene","id":"exit"}]}]}]},
+        {"type":"group","id":"hold","kind":"chapter","title":"private empty chapter","summary":"",
+         "children":[{"type":"scene","id":"cut"},{"type":"scene","id":"blank"}]},
+        {"type":"group","id":"ch2","kind":"chapter","title":"Arrival & departure","summary":"",
+         "children":[{"type":"scene","id":"beach"}]}
+    ]);
+    project
+}
+
+#[test]
+fn manuscript_chapters_are_bound_to_the_revision_and_ignore_private_structure() {
+    let mut db = Store::open(":memory:").unwrap();
+    save(&mut db, novel());
+    reject(&mut db, "wordExport", manuscript(3, 4), "invalid");
+    let mut invalid = manuscript(1, 5);
+    invalid["layout"] = json!("other");
+    reject(&mut db, "wordExport", invalid, "invalid");
+    let data = db.call("wordExport", manuscript(1, 5)).unwrap();
+    let untouched = preview(&mut db, &data, 1);
+    assert_eq!(untouched["unchanged"], 6);
+    assert_eq!(untouched["other"], 0);
+    assert_eq!(untouched["rows"], json!([]));
+    let edited = returned(&data, true, |xml| {
+        assert!(!xml.contains("private") && !xml.contains("OMITTED") && !xml.contains("INT. HALL"));
+        assert_eq!(xml.matches("Arrival &amp; departure").count(), 2);
+        assert_eq!(xml.matches(r#"<w:pStyle w:val="Heading1"/>"#).count(), 2);
+        assert_eq!(xml.matches(">#</w:t>").count(), 1);
+        assert_eq!(xml.matches("<w:pageBreakBefore/>").count(), 1);
+        assert!(xml.contains(">Jo</w:t>") && xml.contains("<w:b/>"));
+        xml.replace("A bell rings.", "Two bells ring.")
+    });
+    let report = preview(&mut db, &edited, 1);
+    assert_eq!(row(&report, "bell")["state"], "ready");
+    let forged = returned(&data, false, |xml| xml.replace("PlRM", "PlR"));
+    reject(&mut db, "wordPreview", notes(&forged, 1), "invalid");
+    let heading = returned(&edited, false, |xml| {
+        xml.replacen("Arrival &amp; departure", "A new heading", 1)
+    });
+    assert_eq!(
+        row(&preview(&mut db, &heading, 1), "bell")["state"],
+        "context"
+    );
+    let excerpt = db.call("wordExport", manuscript(2, 4)).unwrap();
+    let excerpt = returned(&excerpt, false, |xml| {
+        assert_eq!(xml.matches("Arrival &amp; departure").count(), 1);
+        assert!(!xml.contains("SceneBreak") && !xml.contains("pageBreakBefore"));
+        assert!(!xml.contains("private") && !xml.contains("One ticket."));
+        xml
+    });
+    assert_eq!(preview(&mut db, &excerpt, 1)["unchanged"], 1);
+}
+
+#[test]
+fn chapter_changes_require_confirmation_for_affected_edits_and_word_comments_only() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut head = save(&mut db, novel());
+    let copy = db.call("wordExport", manuscript(1, 5)).unwrap();
+    let comments = annotations(&copy, COMMENTS, EXTENDED);
+    let revised = returned(&copy, true, |xml| {
+        xml.replace("A bell rings.", "Two bells ring.")
+            .replace("The beach was silent.", "Waves rose.")
+    });
+    assert_eq!(
+        db.call("wordNotesPreview", notes(&comments, 1)).unwrap()[0]["state"],
+        "ready"
+    );
+    head["outline"][0]["children"][0]["title"] = json!("Departure");
+    save(&mut db, head);
+    let report = preview(&mut db, &revised, 2);
+    assert_eq!(row(&report, "bell")["state"], "context");
+    assert_eq!(
+        row(&report, "bell")["context"],
+        json!([["chapter", "Arrival & departure", "Departure"]])
+    );
+    assert_eq!(row(&report, "line-beach")["state"], "ready");
+    let annotations = db.call("wordNotesPreview", notes(&comments, 2)).unwrap();
+    assert_eq!(annotations[0]["state"], "check");
+    assert_eq!(annotations[0]["context"], row(&report, "bell")["context"]);
+    reject(
+        &mut db,
+        "wordApply",
+        selection(&revised, 2, &["bell"], &[]),
+        "invalid",
+    );
+    let applied = db
+        .call(
+            "wordApply",
+            selection(&revised, 2, &["bell", "line-beach"], &["bell"]),
+        )
+        .unwrap();
+    assert_eq!(applied["revision"], 3);
+    assert_eq!(applied["scenes"][0]["blocks"][0]["text"], "Two bells ring.");
+    assert_eq!(applied["outline"][0]["children"][0]["title"], "Departure");
+}
+
+#[test]
+fn opening_page_breaks_keep_chapter_headings_and_scene_separators_with_their_text() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut project = novel();
+    for i in [0, 1, 4] {
+        project["scenes"][i]["blocks"][0]["pageBreakBefore"] = json!(true);
+    }
+    project["scenes"][0]["blocks"][2]["pageBreakBefore"] = json!(true);
+    save(&mut db, project);
+    let data = db.call("wordExport", manuscript(1, 5)).unwrap();
+    let file = returned(&data, true, |xml| {
+        assert_eq!(xml.matches("<w:pageBreakBefore/>").count(), 3);
+        for style in ["SceneBreak", "Heading1", "Character"] {
+            let start = format!(r#"<w:pStyle w:val="{style}"/><w:keepNext/><w:pageBreakBefore/>"#);
+            assert!(xml.contains(&start), "{style}");
+        }
+        xml
+    });
+    assert_eq!(preview(&mut db, &file, 1)["unchanged"], 6);
+}
+
+#[test]
+fn legacy_section_names_form_consecutive_chapters_and_flat_prose_uses_breaks() {
+    for legacy in [false, true] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut project = script("p");
+        if legacy {
+            project["scenes"][0]["section"] = json!("Through the window");
+            project["scenes"][1]["section"] = json!("Through the window");
+        }
+        save(&mut db, project);
+        let file = db.call("wordExport", manuscript(1, 3)).unwrap();
+        let file = returned(&file, true, |xml| {
+            assert_eq!(
+                xml.matches("Through the window").count(),
+                usize::from(legacy)
+            );
+            assert_eq!(xml.matches(">#</w:t>").count(), 1);
+            xml
+        });
+        assert_eq!(preview(&mut db, &file, 1)["rows"], json!([]));
+    }
+}
+
 fn preview(db: &mut Store, data: &Value, revision: u32) -> Value {
     db.call(
         "wordPreview",

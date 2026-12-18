@@ -152,7 +152,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `history` | `id` | Snapshots in descending revision order with title, timestamp, operation, author and optional source revision and checkpoint |
 | `checkpointCreate` | `id`, saved `revision`, `name`, optional `note`, `color` | Decorated history row. A second checkpoint for the same revision returns a conflict |
 | `lineHistory` | `id`, `lineId`, saved `revision`, optional exclusive `before` cursor | Newest changes first in `entries`, optional `nextBefore` for older entries |
-| `wordExport` | `id`, saved `revision`, inclusive one-based scene positions `first` and `last`, boolean `a4` | Base64 DOCX review copy for the requested scenes |
+| `wordExport` | `id`, saved `revision`, inclusive one-based scene positions `first` and `last`, boolean `a4`, optional `layout` (`screenplay` by default or `manuscript`) | Base64 DOCX review copy. Manuscripts skip empty and omitted scenes and require at least one written scene. The return commands read the layout from the revision bookmark. |
 | `wordPreview` | `id`, expected head `revision`, base64 DOCX `data` | Source revision and range, linked edits in source order, context changes and counts for unchanged and unlinked paragraphs |
 | `wordApply` | Preview inputs, nonempty `lineIds` and the exact subset `overrideIds` acknowledging context or wording conflicts | Rechecks both snapshots and the document, then saves all selected wording as one revision |
 | `gridPastePreview` | `id`, saved `revision`, ordered `lineIds`, `text`, `columns`, `header`, `ordered`, `locale` | Proposed row changes, unchanged and blank counts or the first input issue |

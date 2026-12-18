@@ -1,7 +1,7 @@
 //! An editable script, with a collapsed bookmark at each paragraph boundary.
 //! Only the script paragraphs map back to source text. Printed context has
 //! its own marks, so a change to a cue never becomes a dialogue edit.
-use super::{context_mark, line_mark, revision_mark};
+use super::{Layout, chapters, context_mark, line_mark, revision_mark};
 use crate::{
     Error::Invalid,
     Result,
@@ -78,17 +78,67 @@ const STYLES: &str = r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wor
 </w:style>
 </w:styles>"#;
 
-pub(super) fn document(project: &Project, scenes: &[&Scene], a4: bool) -> Result<String> {
+const MANUSCRIPT: &str = r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+ <w:name w:val="Normal"/><w:qFormat/>
+ <w:pPr><w:widowControl/><w:spacing w:before="0" w:after="0" w:line="480" w:lineRule="auto"/></w:pPr>
+ <w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
+</w:style>
+<w:style w:type="paragraph" w:styleId="ReviewTitle">
+ <w:name w:val="Review title"/><w:basedOn w:val="Normal"/><w:qFormat/>
+ <w:pPr><w:keepNext/><w:keepLines/><w:spacing w:after="240"/><w:jc w:val="center"/></w:pPr>
+ <w:rPr><w:b/><w:sz w:val="30"/></w:rPr>
+</w:style>
+<w:style w:type="paragraph" w:styleId="Heading1">
+ <w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Prose"/><w:qFormat/>
+ <w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="480" w:after="240"/><w:jc w:val="center"/><w:outlineLvl w:val="0"/></w:pPr>
+ <w:rPr><w:b/><w:sz w:val="28"/></w:rPr>
+</w:style>
+<w:style w:type="paragraph" w:styleId="SceneBreak">
+ <w:name w:val="Scene break"/><w:basedOn w:val="Normal"/><w:next w:val="Prose"/><w:qFormat/>
+ <w:pPr><w:keepNext/><w:jc w:val="center"/></w:pPr>
+</w:style>
+<w:style w:type="paragraph" w:styleId="Prose">
+ <w:name w:val="Prose"/><w:basedOn w:val="Normal"/><w:next w:val="Prose"/><w:qFormat/>
+ <w:pPr><w:ind w:firstLine="720"/></w:pPr>
+</w:style>
+<w:style w:type="paragraph" w:styleId="Character">
+ <w:name w:val="Character cue"/><w:basedOn w:val="Normal"/><w:next w:val="Prose"/><w:qFormat/>
+ <w:pPr><w:keepNext/></w:pPr><w:rPr><w:i/></w:rPr>
+</w:style>
+<w:style w:type="paragraph" w:styleId="PageNumber">
+ <w:name w:val="Review page number"/><w:basedOn w:val="Normal"/>
+ <w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:jc w:val="right"/></w:pPr>
+</w:style>
+</w:styles>"#;
+
+pub(super) fn document(
+    project: &Project,
+    scenes: &[&Scene],
+    a4: bool,
+    layout: Layout,
+) -> Result<String> {
     let first = scenes
         .first()
         .and_then(|scene| project.scenes.iter().position(|s| s.id == scene.id))
         .ok_or(Invalid("Select a scene range for review"))?;
+    let manuscript = layout == Layout::Manuscript;
+    if manuscript && !scenes.iter().any(|s| layout.includes(s)) {
+        return Err(Invalid("Select manuscript scenes with text"));
+    }
+    let mark = revision_mark(project, scenes, layout);
+    if mark.len() > 40 {
+        return Err(Invalid("Revision exceeds Word bookmark length"));
+    }
     let mut zip = Archive::new(PACKAGE_LIMIT, PART_LIMIT, TOO_LARGE);
     for (name, xml) in [
         ("[Content_Types].xml", TYPES),
         ("_rels/.rels", ROOT),
         ("word/_rels/document.xml.rels", LINKS),
-        ("word/styles.xml", STYLES),
+        (
+            "word/styles.xml",
+            if manuscript { MANUSCRIPT } else { STYLES },
+        ),
         ("word/footer1.xml", FOOTER),
     ] {
         zip.part(name, |p| p.write(xml))?;
@@ -104,28 +154,37 @@ pub(super) fn document(project: &Project, scenes: &[&Scene], a4: bool) -> Result
         };
         writer.paragraph(Paragraph {
             id: 0,
-            name: revision_mark(project, scenes),
+            name: mark,
             style: "ReviewTitle",
             text: &format!("{}  ·  Revision {}", project.title, project.revision),
             emphasis: &[],
             page_break: false,
             keep_next: false,
         })?;
-        walk(project, scenes, first, |p| writer.paragraph(p))?;
+        walk(project, scenes, first, layout, |p| writer.paragraph(p))?;
         part.write(r#"<w:sectPr><w:footerReference w:type="default" r:id="rId2"/>"#)?;
         part.write(if a4 {
             r#"<w:pgSz w:w="11906" w:h="16838"/>"#
         } else {
             r#"<w:pgSz w:w="12240" w:h="15840"/>"#
         })?;
-        part.write(r#"<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="2160" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>"#)
+        part.write(if manuscript {
+            r#"<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>"#
+        } else {
+            r#"<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="2160" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>"#
+        })
     })?;
     Ok(STANDARD.encode(zip.finish()?))
 }
 
-pub(super) fn expected(project: &Project, scenes: &[&Scene], first: usize) -> Result<Vec<String>> {
+pub(super) fn expected(
+    project: &Project,
+    scenes: &[&Scene],
+    first: usize,
+    layout: Layout,
+) -> Result<Vec<String>> {
     let mut names = Vec::new();
-    walk(project, scenes, first, |p| {
+    walk(project, scenes, first, layout, |p| {
         names.push(p.name);
         Ok(())
     })?;
@@ -148,6 +207,7 @@ fn walk(
     project: &Project,
     scenes: &[&Scene],
     first: usize,
+    layout: Layout,
     mut emit: impl FnMut(Paragraph<'_>) -> Result<()>,
 ) -> Result<()> {
     let mut id = 0;
@@ -174,35 +234,64 @@ fn walk(
         .iter()
         .map(|c| (c.id.as_str(), c.name.as_str()))
         .collect();
+    let chapters = chapters::index(layout, project);
+    let mut previous = None;
+    let mut started = false;
     for (index, scene) in scenes.iter().enumerate() {
-        let ordinal = first + index + 1;
-        let number = scene
-            .production_number
-            .clone()
-            .unwrap_or_else(|| format!("{ordinal:02}"));
-        let heading = if scene.omitted || !scene.heading.trim().is_empty() {
-            format!(
-                "{number}\t{}",
-                screenplay::heading(scene, true).trim().to_uppercase()
-            )
-        } else {
-            // A missing public heading must not expose the working title.
-            format!("SCENE {number}")
-        };
-        paragraph(
-            "SceneHeading",
-            &heading,
-            &[],
-            None,
-            scene.page_break_before,
-            !scene.omitted && !scene.blocks.is_empty(),
-        )?;
-        if scene.omitted {
+        let manuscript = layout == Layout::Manuscript;
+        if manuscript && !layout.includes(scene) {
             continue;
+        }
+        let speeches = screenplay::runs(scene);
+        if manuscript {
+            let chapter = chapters.get(scene.id.as_str());
+            if let Some(heading) = chapter.filter(|_| chapter != previous) {
+                paragraph("Heading1", heading.title, &[], None, started, true)?;
+            } else if started {
+                // Move an opening break up to the separator. Chapter headings
+                // already start a new page and excerpts start under the title.
+                let opening_break = speeches.first().is_some_and(|speech| {
+                    scene.blocks[speech.range.clone()]
+                        .split_inclusive(|b| b.kind == Kind::Dialogue)
+                        .next()
+                        .is_some_and(|group| group.iter().any(|b| b.page_break_before))
+                });
+                let new_page = scene.page_break_before || opening_break;
+                paragraph("SceneBreak", "#", &[], None, new_page, true)?;
+            }
+            previous = chapter;
+            started = true;
+        } else {
+            let ordinal = first + index + 1;
+            let number = scene
+                .production_number
+                .clone()
+                .unwrap_or_else(|| format!("{ordinal:02}"));
+            let heading = if scene.omitted || !scene.heading.trim().is_empty() {
+                format!(
+                    "{number}\t{}",
+                    screenplay::heading(scene, true).trim().to_uppercase()
+                )
+            } else {
+                // A missing public heading must not expose the working title.
+                format!("SCENE {number}")
+            };
+            paragraph(
+                "SceneHeading",
+                &heading,
+                &[],
+                None,
+                scene.page_break_before,
+                !scene.omitted && !scene.blocks.is_empty(),
+            )?;
+            if scene.omitted {
+                continue;
+            }
         }
         // Dual dialogue is linear here. Both speakers keep independent,
         // editable paragraphs in the exact order of the stored screenplay.
-        for speech in screenplay::runs(scene) {
+        for speech in speeches {
+            let opening = manuscript && speech.range.start == 0;
             let blocks = &scene.blocks[speech.range];
             let cue = names
                 .get(speech.speaker)
@@ -211,14 +300,22 @@ fn walk(
                         .iter()
                         .any(|b| b.kind == Kind::Dialogue && !b.text.trim().is_empty())
                 })
-                .map(|name| screenplay::cue_label(name.trim(), speech.extension).to_uppercase());
+                .map(|name| {
+                    let cue = screenplay::cue_label(name.trim(), speech.extension);
+                    if manuscript {
+                        cue.to_string()
+                    } else {
+                        cue.to_uppercase()
+                    }
+                });
             // A requested page break on speech brings the cue and preceding
             // parentheticals along, as in the screenplay compositor.
             for (index, group) in blocks
                 .split_inclusive(|b| b.kind == Kind::Dialogue)
                 .enumerate()
             {
-                let mut page_break = group.iter().any(|b| b.page_break_before);
+                let mut page_break =
+                    (!opening || index != 0) && group.iter().any(|b| b.page_break_before);
                 if (index == 0 || page_break)
                     && let Some(name) = &cue
                 {
@@ -233,7 +330,7 @@ fn walk(
                         Kind::Transition => "Transition",
                     };
                     paragraph(
-                        style,
+                        if manuscript { "Prose" } else { style },
                         &block.text,
                         &block.emphasis,
                         Some(line_mark(project, block)),
@@ -402,7 +499,7 @@ mod tests {
     fn parts(project: &Project, a4: bool) -> BTreeMap<String, String> {
         let scenes = project.scenes[1..].iter().collect::<Vec<_>>();
         let data = STANDARD
-            .decode(document(project, &scenes, a4).unwrap())
+            .decode(document(project, &scenes, a4, Layout::Screenplay).unwrap())
             .unwrap();
         assert_eq!(&data[30..49], b"[Content_Types].xml");
         let files = unpack_xml(&data);
@@ -501,9 +598,11 @@ mod tests {
                 .attribute((W, "val"))
                 .unwrap();
             let expected = match style {
-                "ReviewTitle" => {
-                    revision_mark(&project, &project.scenes[1..].iter().collect::<Vec<_>>())
-                }
+                "ReviewTitle" => revision_mark(
+                    &project,
+                    &project.scenes[1..].iter().collect::<Vec<_>>(),
+                    Layout::Screenplay,
+                ),
                 "SceneHeading" | "Character" => context_mark(i, &text),
                 _ => {
                     let block = blocks.next().unwrap();
@@ -550,13 +649,16 @@ mod tests {
         let mut project = sample();
         project.scenes[1].blocks[3].page_break_before = true;
         let scenes = project.scenes[1..].iter().collect::<Vec<_>>();
-        let data = document(&project, &scenes, false).unwrap();
+        let data = document(&project, &scenes, false, Layout::Screenplay).unwrap();
         let returned = crate::word_review::read::document(&data).unwrap();
-        assert_eq!(returned.revision, revision_mark(&project, &scenes));
+        assert_eq!(
+            returned.revision,
+            revision_mark(&project, &scenes, Layout::Screenplay)
+        );
         assert_eq!(returned.unlinked, 0);
         assert!(returned.lines.iter().all(|l| !l.unsupported));
         assert_eq!(
-            expected(&project, &scenes, 1).unwrap(),
+            expected(&project, &scenes, 1, Layout::Screenplay).unwrap(),
             returned
                 .lines
                 .into_iter()
@@ -604,7 +706,7 @@ mod tests {
             .unwrap();
         assert_eq!(visible(action), format!("A\nB\nC\n\n\t{long}"));
         project.scenes[1].blocks[0].text.push('\u{0}');
-        assert!(document(&project, &[&project.scenes[1]], true).is_err());
+        assert!(document(&project, &[&project.scenes[1]], true, Layout::Screenplay).is_err());
     }
 
     #[test]
@@ -612,7 +714,7 @@ mod tests {
         let mut project = sample();
         project.scenes[1].blocks[0].text = "=".repeat(1_000_000);
         assert!(matches!(
-            document(&project, &[&project.scenes[1]], true),
+            document(&project, &[&project.scenes[1]], true, Layout::Screenplay),
             Err(Invalid(TOO_LARGE))
         ));
     }

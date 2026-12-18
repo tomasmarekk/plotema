@@ -1,5 +1,6 @@
 //! Word is an offline wording review. Scene structure, formatting and role
 //! assignments remain authoritative in the workspace.
+mod chapters;
 mod comments;
 mod notes;
 mod read;
@@ -23,6 +24,29 @@ const BAD_COPY: &str = "Expected a Word review copy exported from this project";
 const BAD_SELECTION: &str = "Select only available edits and confirm each conflict";
 const PREVIEW_LIMIT: usize = 16 * 1024 * 1024;
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Layout {
+    #[default]
+    Screenplay,
+    Manuscript,
+}
+
+impl Layout {
+    fn from_mark(mark: &str) -> Self {
+        if mark.starts_with("PlRM") {
+            Self::Manuscript
+        } else {
+            Self::Screenplay
+        }
+    }
+
+    fn includes(self, scene: &Scene) -> bool {
+        !scene.omitted
+            && (self == Self::Screenplay || scene.blocks.iter().any(|b| !b.text.trim().is_empty()))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Export {
@@ -31,6 +55,8 @@ struct Export {
     first: usize,
     last: usize,
     a4: bool,
+    #[serde(default)]
+    layout: Layout,
 }
 
 #[derive(Deserialize)]
@@ -60,20 +86,37 @@ fn context_mark(index: usize, text: &str) -> String {
     format!("PlContext{index}_{}", &hash[..16])
 }
 
-fn revision_mark(project: &Project, scenes: &[&Scene]) -> String {
+fn revision_mark(project: &Project, scenes: &[&Scene], layout: Layout) -> String {
     let first = project
         .scenes
         .iter()
         .position(|s| s.id == scenes[0].id)
         .unwrap_or_default();
     let end = first + scenes.len();
-    let prefix = format!("PlR{:x}_{first:x}_{end:x}_", project.revision);
+    // Retain the exact original mark for existing screenplay copies. The
+    // layout is bound to the digest so a returned copy cannot switch modes.
+    let tag = if layout == Layout::Manuscript {
+        "PlRM"
+    } else {
+        "PlR"
+    };
+    let prefix = format!("{tag}{:x}_{first:x}_{end:x}_", project.revision);
     let mut sha = Sha256::new();
     sha.update(&prefix);
     sha.update(project.id.as_bytes());
     sha.update(project.updated_at.to_be_bytes());
     // An older workspace backup can diverge under the same revision number.
+    let chapters = chapters::index(layout, project);
     for scene in scenes {
+        if layout == Layout::Manuscript {
+            sha.update([u8::from(layout.includes(scene))]);
+            if let Some(chapter) = chapters.get(scene.id.as_str()) {
+                sha.update(chapter.id.as_bytes());
+                sha.update([0]);
+                sha.update(chapter.title.as_bytes());
+            }
+            sha.update([0]);
+        }
         sha.update(scene.id.as_bytes());
         for b in &scene.blocks {
             sha.update(b.id.as_bytes());
@@ -86,7 +129,8 @@ fn revision_mark(project: &Project, scenes: &[&Scene]) -> String {
 
 fn source(mark: &str) -> Result<(i64, usize, usize)> {
     let mut parts = mark
-        .strip_prefix("PlR")
+        .strip_prefix("PlRM")
+        .or_else(|| mark.strip_prefix("PlR"))
         .ok_or(Invalid(BAD_COPY))?
         .split('_');
     let mut hex =
@@ -140,7 +184,8 @@ fn preview(base: &Project, head: &Project, incoming: &read::Returned) -> Result<
         .ok_or(Invalid(BAD_COPY))?
         .iter()
         .collect::<Vec<_>>();
-    if incoming.revision != revision_mark(base, &scenes) {
+    let layout = Layout::from_mark(&incoming.revision);
+    if incoming.revision != revision_mark(base, &scenes, layout) {
         return Err(Invalid(BAD_COPY));
     }
     let mut result = Preview {
@@ -157,7 +202,7 @@ fn preview(base: &Project, head: &Project, incoming: &read::Returned) -> Result<
     };
     // A surviving bookmark may have been moved across a speaker cue.
     // Check the export order, permitting gaps for deleted paragraphs.
-    let marks = write::expected(base, &scenes, start)?;
+    let marks = write::expected(base, &scenes, start, layout)?;
     let positions: HashMap<_, _> = marks
         .iter()
         .enumerate()
@@ -166,7 +211,7 @@ fn preview(base: &Project, head: &Project, incoming: &read::Returned) -> Result<
     let mut missing_contexts = marks.len()
         - scenes
             .iter()
-            .filter(|s| !s.omitted)
+            .filter(|s| layout.includes(s))
             .map(|s| s.blocks.len())
             .sum::<usize>();
     let mut next = 0;
@@ -207,7 +252,9 @@ fn preview(base: &Project, head: &Project, incoming: &read::Returned) -> Result<
     let new_cast = names(head);
     let mut speakers = HashSet::new();
     let mut budget = crate::Budget(PREVIEW_LIMIT);
-    for scene in scenes.into_iter().filter(|s| !s.omitted) {
+    let chapters = chapters::index(layout, base);
+    let current_chapters = chapters::index(layout, head);
+    for scene in scenes.into_iter().filter(|s| layout.includes(s)) {
         for old in contexts(scene, &mut headings) {
             let i = old.index;
             let b = &scene.blocks[i];
@@ -245,7 +292,13 @@ fn preview(base: &Project, head: &Project, incoming: &read::Returned) -> Result<
                         if normalize(&current.text) == l.text {
                             State::Already
                         } else {
-                            let local = changes(old, new, &old_cast, &new_cast, &mut budget)?;
+                            let mut local = changes(old, new, &old_cast, &new_cast, &mut budget)?;
+                            chapters::compare(
+                                chapters.get(scene.id.as_str()),
+                                current_chapters.get(s.id.as_str()),
+                                &mut local,
+                                &mut budget,
+                            )?;
                             if result.other != 0 || !local.is_empty() {
                                 context = Some(local);
                                 State::Context
@@ -345,10 +398,7 @@ impl Store {
             let scenes = project.scenes[q.first - 1..q.last]
                 .iter()
                 .collect::<Vec<_>>();
-            if revision_mark(&project, &scenes).len() > 40 {
-                return Err(Invalid("Revision exceeds Word bookmark length"));
-            }
-            return write::document(&project, &scenes, q.a4).map(Value::String);
+            return write::document(&project, &scenes, q.a4, q.layout).map(Value::String);
         }
         let q: Return = parse(payload)?;
         if q.line_ids.len() > MAX_LINES

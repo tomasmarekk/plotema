@@ -1,6 +1,6 @@
 //! Preview and attach Word annotations without applying wording changes.
 use super::{
-    BAD_COPY, BAD_SELECTION, PREVIEW_LIMIT, changes,
+    BAD_COPY, BAD_SELECTION, Layout, PREVIEW_LIMIT, changes, chapters,
     comments::{self, Message},
     contexts, hex, line_mark, normalize, preview, source,
 };
@@ -172,7 +172,13 @@ impl Store {
         let mut headings = HashMap::new();
         let mut before = HashMap::new();
         let mut active = HashMap::new();
-        for scene in base.scenes[first..end].iter().filter(|s| !s.omitted) {
+        let layout = Layout::from_mark(&incoming.revision);
+        let chapters = chapters::index(layout, base);
+        let current_chapters = chapters::index(layout, &head);
+        for scene in base.scenes[first..end]
+            .iter()
+            .filter(|s| layout.includes(s))
+        {
             for ctx in contexts(scene, &mut headings) {
                 before.insert(line_mark(base, &scene.blocks[ctx.index]), ctx);
             }
@@ -252,6 +258,12 @@ impl Store {
                     .range
                     .and_then(|r| locate(&line.text, r, &b.text, &text));
                 row.context = changes(old, new, &old_cast, &new_cast, &mut budget)?;
+                chapters::compare(
+                    chapters.get(old.scene.id.as_str()),
+                    current_chapters.get(new.scene.id.as_str()),
+                    &mut row.context,
+                    &mut budget,
+                )?;
                 if text != line.text {
                     row.returned = Some(line.text.clone())
                 }

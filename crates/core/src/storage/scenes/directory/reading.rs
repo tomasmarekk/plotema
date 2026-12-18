@@ -5,10 +5,10 @@ use super::{Directory, Manifest};
 use crate::{
     Error::Corrupt,
     Result, Store,
-    model::Project,
+    model::{PAGED_LINES, Project, valid_id},
     storage::{decode, incremental::Stamp, scenes::parts},
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 pub(in crate::storage) struct Cached {
     id: String,
@@ -17,6 +17,7 @@ pub(in crate::storage) struct Cached {
     directory: Arc<Directory>,
     project: Option<Arc<Project>>,
     media: Option<super::media::Index>,
+    lines: Option<HashMap<Box<str>, usize>>,
 }
 
 pub(super) fn decode_header(id: &str, revision: i64, manifest: &Manifest) -> Result<Project> {
@@ -36,7 +37,9 @@ impl Store {
         blob: &[u8],
     ) -> Result<Arc<Directory>> {
         let mut cache = self.1.directory.borrow_mut();
-        if !parts::is_chunked(blob) {
+        // Scene count and paragraph volume are independent of metadata size.
+        // Both shared manifest versions authenticate their scene key pages.
+        if !parts::is_shared(blob) {
             *cache = None;
             return Directory::open(&self.0, id, revision, blob).map(Arc::new);
         }
@@ -57,6 +60,7 @@ impl Store {
             directory: directory.clone(),
             project: None,
             media: None,
+            lines: None,
         });
         Ok(directory)
     }
@@ -75,6 +79,64 @@ impl Store {
             return read(&mut entry.media);
         }
         read(&mut None)
+    }
+
+    // The server's read-only connection has no prepared editor snapshot.
+    // Index IDs only on a missed scene hint. Bind the result to the same
+    // transaction stamp and manifest as the directory, never just a revision.
+    pub(super) fn paged_line_position(
+        &self,
+        directory: &Arc<Directory>,
+        id: &str,
+        revision: i64,
+        blob: &[u8],
+        line: &str,
+    ) -> Result<Option<usize>> {
+        if let Some(position) = self.verified_line_position(id, revision, blob, line)? {
+            return Ok(Some(position));
+        }
+        let mut cache = self.1.directory.borrow_mut();
+        let entry = cache
+            .as_mut()
+            .filter(|c| Arc::ptr_eq(&c.directory, directory));
+        if let Some(index) = entry.as_ref().and_then(|c| c.lines.as_ref()) {
+            return Ok(index.get(line).copied());
+        }
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        #[derive(serde::Deserialize)]
+        struct Line {
+            id: Box<str>,
+        }
+        #[derive(serde::Deserialize)]
+        struct SceneLines {
+            blocks: Vec<Line>,
+            choices: Vec<Line>,
+        }
+        let mut index = HashMap::new();
+        let mut position = 0;
+        manifest.visit(&self.0, id, &mut HashMap::new(), |_, bytes| {
+            let scene: SceneLines = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+            for item in scene.blocks.into_iter().chain(scene.choices) {
+                if index.len() >= PAGED_LINES
+                    || valid_id(&item.id).is_err()
+                    || index.insert(item.id, position).is_some()
+                {
+                    return Err(Corrupt);
+                }
+            }
+            position += 1;
+            Ok(false)
+        })?;
+        if position != directory.count() {
+            return Err(Corrupt);
+        }
+        let found = index.get(line).copied();
+        if let Some(entry) = entry {
+            entry.lines = Some(index);
+        }
+        Ok(found)
     }
 
     pub(super) fn with_directory_header<T>(
@@ -123,6 +185,91 @@ impl Store {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn relocated_paragraphs_share_one_reader_index_until_an_external_commit() {
+        for size in [0, 300_000] {
+            check_reader_index(size);
+        }
+    }
+
+    fn check_reader_index(description_bytes: usize) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = Store::open(dir.path().join("writing.db")).unwrap();
+        let mut reader = writer.script_reader().unwrap().unwrap();
+        let scenes: Vec<_> = (0..43).map(|i|json!({
+            "id":format!("s{i}"),"title":"Dock","heading":"","notes":"","synopsis":"","status":"draft",
+            "blocks":[{"id":format!("b{i}"),"kind":"action","speaker":"","text":"Wait."}],
+            "choices":[{"id":format!("c{i}"),"target":"s0","label":"Return","condition":"","effect":""}]
+        })).collect();
+        writer.call("createPagedScript", json!({"project":{
+            "id":"port","title":"Pilot","revision":0,"updatedAt":0,
+            "characters":[{"id":"a","name":"Pilot","color":"#123456","description":"a".repeat(description_bytes)}],
+            "scenes":scenes
+        }})).unwrap();
+        let request = |revision, line: &str| json!({"id":"port","revision":revision,"locate":"s0","locateBlock":line});
+        let page = |reader: &mut Store, revision, line: &str| {
+            reader.call("scriptPage", request(revision, line)).unwrap()
+        };
+        assert_eq!(page(&mut reader, 1, "b0")["located"], "s0");
+        assert!(
+            reader
+                .1
+                .directory
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .lines
+                .is_none()
+        );
+        assert_eq!(page(&mut reader, 1, "b42")["offset"], 40);
+        let original = {
+            let cache = reader.1.directory.borrow();
+            let entry = cache.as_ref().unwrap();
+            assert_eq!(entry.lines.as_ref().unwrap().len(), 86);
+            entry.directory.clone()
+        };
+        assert_eq!(page(&mut reader, 1, "b41")["located"], "s41");
+        assert_eq!(page(&mut reader, 1, "c41")["located"], "s0");
+        assert_eq!(page(&mut reader, 1, "removed")["located"], "s0");
+        assert!(Arc::ptr_eq(
+            &original,
+            &reader.1.directory.borrow().as_ref().unwrap().directory
+        ));
+        writer
+            .call(
+                "placeScriptScene",
+                json!({"id":"port","revision":1,"before":true,
+            "anchorId":"s0","change":{"move":"s42"}}),
+            )
+            .unwrap();
+        assert!(matches!(
+            reader.call("scriptPage", request(1, "b42")),
+            Err(crate::Error::Conflict)
+        ));
+        let latest = page(&mut reader, 2, "b42");
+        assert_eq!(latest["located"], "s42");
+        assert_eq!(latest["offset"], 0);
+        assert_eq!(latest["rows"][0]["id"], "s42");
+        let cache = reader.1.directory.borrow();
+        let entry = cache.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&original, &entry.directory));
+        assert_eq!(entry.lines.as_ref().unwrap()["b42"], 0);
+        drop(cache);
+        // Same head number and blob, but another connection changed backing data.
+        writer
+            .0
+            .execute(
+                "UPDATE script_manifest_parts SET contents=x'00' WHERE project_id='port'",
+                [],
+            )
+            .unwrap();
+        assert!(matches!(
+            reader.call("scriptPage", request(2, "b42")),
+            Err(Corrupt)
+        ));
+        assert!(reader.1.directory.borrow().is_none());
+    }
 
     #[test]
     fn listing_defers_decoding_and_reads_share_only_an_unchanged_snapshot() {

@@ -498,8 +498,8 @@ impl Store {
         } else if query.is_empty() && req.status.is_none() {
             if let Some(target) = req.locate {
                 let position = if let Some(block) = &req.locate_block {
-                    let (position, scene) =
-                        self.writing_position(&directory, &req.id, revision, &target, block)?;
+                    let (position, scene) = self
+                        .writing_position(&directory, &req.id, revision, &blob, &target, block)?;
                     located = Some(scene);
                     position
                 } else {
@@ -564,9 +564,10 @@ impl Store {
     // pinned revision as the page, without returning a manuscript to the client.
     fn writing_position(
         &self,
-        directory: &Directory,
+        directory: &std::sync::Arc<Directory>,
         id: &str,
         revision: i64,
+        blob: &[u8],
         scene_id: &str,
         block: &str,
     ) -> Result<(usize, String)> {
@@ -586,7 +587,33 @@ impl Store {
             Err(NotFound) => None,
             Err(error) => return Err(error),
         };
-        if let Some(context) = super::LineReader::new(self, id, block).find(revision)?
+        if paged::is_paged(blob) {
+            if let Some(position) =
+                self.paged_line_position(directory, id, revision, blob, block)?
+            {
+                let page = directory.page(&self.0, id, position / PAGE)?;
+                let scene_id = page.get(position % PAGE).ok_or(Corrupt)?.id.clone();
+                let req = SceneRequest {
+                    id: id.into(),
+                    revision,
+                    position,
+                    scene_id: scene_id.clone(),
+                };
+                // Choices share the line namespace but cannot receive a caret.
+                let paragraph = self.at_scene(req, |scene, _| {
+                    if scene.blocks.iter().any(|b| b.id == block) {
+                        Ok(true)
+                    } else if scene.choices.iter().any(|c| c.id == block) {
+                        Ok(false)
+                    } else {
+                        Err(Corrupt)
+                    }
+                })??;
+                if paragraph {
+                    return Ok((position, scene_id));
+                }
+            }
+        } else if let Some(context) = super::LineReader::new(self, id, block).find(revision)?
             && context.scene.blocks.iter().any(|b| b.id == block)
         {
             let scene = context.scene.id;

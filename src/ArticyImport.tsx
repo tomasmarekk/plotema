@@ -213,7 +213,7 @@ export default function ArticyImport({
                 project={trial}
                 start={trial.startSceneId!}
                 close={() => play(undefined)}
-                previewReturn="back"
+                previewReturn="adReturn"
               />
             </Suspense>
           </div>

@@ -264,6 +264,17 @@
       "ja": "除外した変数",
       "ko": "건너뛴 변수"
     },
+    "adReturn": {
+      "en": "Back to preview",
+      "cs": "Zpět na náhled",
+      "de": "Zurück zur Vorschau",
+      "es": "Volver a la vista previa",
+      "fr": "Retour à l’aperçu",
+      "pt-BR": "Voltar à prévia",
+      "zh-CN": "返回预览",
+      "ja": "プレビューに戻る",
+      "ko": "미리보기로 돌아가기"
+    },
     "adTry": {
       "en": "Test from start",
       "cs": "Vyzkoušet od začátku",

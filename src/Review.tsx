@@ -209,7 +209,7 @@ export function Playback({
           aria-label={backLabel}
           onPress={() => (backToTests ? backToTests() : close())}
         >
-          <ArrowLeft />
+          {previewReturn && !previewChoice ? <ListChecks /> : <ArrowLeft />}
           <span>{backLabel}</span>
         </Button>
         <span className="spacer" />

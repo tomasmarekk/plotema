@@ -26345,6 +26345,17 @@
       "ja": "名前、別名、ID で発言者を検索",
       "ko": "이름, 다른 이름 또는 ID로 화자 찾기"
     },
+    "spkCurrent": {
+      "en": "Current speaker",
+      "cs": "Aktuální mluvčí",
+      "de": "Aktuell sprechende Figur",
+      "es": "Personaje que habla",
+      "fr": "Personnage qui parle",
+      "pt-BR": "Personagem que fala",
+      "zh-CN": "当前说话人",
+      "ja": "現在の話者",
+      "ko": "현재 화자"
+    },
     "spkRecent": {
       "en": "Recent speakers",
       "cs": "Poslední mluvící postavy",

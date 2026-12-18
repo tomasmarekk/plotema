@@ -1,9 +1,21 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Button, Header, Input, Label, ListBox, Menu, Popover, Select, TextField } from "@heroui/react"
+import {
+  Button,
+  Header,
+  Input,
+  Label,
+  ListBox,
+  Menu,
+  Popover,
+  Select,
+  Spinner,
+  TextField,
+} from "@heroui/react"
 import { ArrowUpRight, Check, ChevronDown, Plus, Search } from "lucide-react"
 import type { Character, Scene } from "./model"
 import type { SpeechRange } from "./dualDialogue"
-import { useT } from "./i18n"
+import { failure, useT } from "./i18n"
+import { useSpeakerSearch, type SpeakerSource } from "./useSpeakerSearch"
 import { matchSpeakers, speakerRoster, type SpeakerGroup } from "./speakerModel"
 import "./speaker-picker.css"
 
@@ -13,7 +25,8 @@ type Props = {
   cast: ReadonlyMap<string, Character>
   anchor: HTMLElement
   cancel: () => void
-  choose: (speaker: string) => void
+  choose: (speaker: string, person?: Character) => void
+  source?: SpeakerSource
   create?: (initialName: string) => void
 } & (
   | { pending: true; paired?: never; extend?: never; profile?: never; scope?: never }
@@ -36,6 +49,7 @@ export function SpeakerPicker({
   anchor,
   cancel,
   choose,
+  source,
   paired,
   scope,
   extend,
@@ -92,40 +106,57 @@ export function SpeakerPicker({
     }
     return rows
   }, [scene, index, cast, pending])
-  const results = useMemo(() => matchSpeakers(roster, query), [roster, query])
-  const rows = results.slice(0, limit)
+  const remote = useSpeakerSearch(source, roster, query)
+  const accept = useRef(false)
+  const results = useMemo(() => (source ? [] : matchSpeakers(roster, query)), [roster, query, source])
+  const rows = remote?.rows ?? results.slice(0, limit)
+  const matches = remote ? remote.matches : results.length
+  const hasMore = matches !== undefined && matches > rows.length
+  const waiting = !!remote?.loading
+  const error = remote?.error
   const name = query.trim()
   // Action keys use punctuation outside the project's identifier alphabet.
   const ids = rows.map((r) => r.person.id)
-  if (results.length > rows.length) ids.push(">")
-  if (create) ids.push("+")
-  if (!create || pending) ids.push(":")
-  if (current && profile) ids.push("!")
-  const active = ids[Math.min(cursor, ids.length - 1)]
-  const candidate = cast.get(active)
-  const announce =
-    candidate?.name ??
-    (active === ">"
-      ? t("spkMore")
-      : active === ":"
-        ? t("psNone")
-        : active === "+"
-          ? t("newCharacter")
-          : t("openProfile"))
+  if (hasMore || (waiting && rows.length)) ids.push(">")
+  if (!waiting && !error) {
+    if (create) ids.push("+")
+    if (!create || pending) ids.push(":")
+    if (current && profile) ids.push("!")
+  }
+  const active = ids.length ? ids[((cursor % ids.length) + ids.length) % ids.length] : ""
+  const candidate = rows.find((r) => r.person.id === active)?.person
+  const actionNames: Record<string, string> = {
+    ">": t("spkMore"),
+    ":": t("psNone"),
+    "+": t("newCharacter"),
+    "!": t("openProfile"),
+  }
+  const announce = waiting ? t("loading") : error ? t("retry") : (candidate?.name ?? actionNames[active])
   useLayoutEffect(() => {
     pane.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: "nearest" })
   }, [active, query])
   function run(id: string) {
     if (id === ">") {
       move(rows.length)
-      more((n) => n + pageSize)
+      if (remote) remote.load()
+      else more((n) => n + pageSize)
       // The menu restores its own item focus at the end of a press.
       requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
     } else if (id === "+") create?.(name)
     else if (id === ":") choose("")
     else if (id === "!" && current && profile) profile(current)
-    else if (cast.has(id)) choose(id)
+    else {
+      const row = rows.find((r) => r.person.id === id)
+      if (row && remote) choose(id, row.person)
+      else if (row) choose(id)
+    }
   }
+  // A quick Enter must never launch creation before the search completes.
+  useLayoutEffect(() => {
+    if (waiting || !accept.current) return
+    accept.current = false
+    if (!error && active && document.activeElement === input.current) run(active)
+  })
   function key(e: KeyboardEvent<HTMLInputElement>) {
     if (
       e.nativeEvent.isComposing ||
@@ -136,22 +167,35 @@ export function SpeakerPicker({
       e.shiftKey
     )
       return
-    if (e.key === "ArrowDown") move((cursor + 1) % ids.length)
-    else if (e.key === "ArrowUp") move((cursor + ids.length - 1) % ids.length)
-    else if (e.key === "Enter") run(active)
-    else return
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      accept.current = false
+      move((i) => i + (e.key === "ArrowDown" ? 1 : -1))
+    } else if (e.key === "Enter") {
+      if (e.repeat) return
+      if (waiting) accept.current = true
+      else if (error) remote?.load()
+      else run(active)
+    } else return
     e.preventDefault()
     e.stopPropagation()
   }
   function option(row: (typeof rows)[number]) {
     const { person, duplicate } = row
-    const extra = [duplicate ? person.id : undefined, person.profile?.aliases].filter(Boolean).join(" · ")
+    const aliases = person.profile?.aliases
+      ?.split(/[,;|，、\r\n]/)
+      .map((a) => a.trim())
+      .filter(Boolean)
+      .join(" · ")
+    const extra = [duplicate ? person.id : undefined, aliases].filter(Boolean).join(" · ")
+    const selected = remote ? scene.blocks[index].speaker === person.id : person === current
     return (
       <Menu.Item
         id={person.id}
         key={person.id}
         textValue={person.name}
-        aria-label={duplicate ? person.name + " · " + person.id : person.name}
+        aria-label={[person.name, duplicate && person.id, remote && selected && t("spkCurrent")]
+          .filter(Boolean)
+          .join(" · ")}
         data-cursor={active === person.id}
         className="speaker-match"
       >
@@ -164,7 +208,7 @@ export function SpeakerPicker({
             </small>
           )}
         </span>
-        {person === current && <Check size={15} />}
+        {selected && <Check size={15} />}
       </Menu.Item>
     )
   }
@@ -228,6 +272,9 @@ export function SpeakerPicker({
             aria-label={t("spkFind")}
             value={query}
             onChange={(value) => {
+              if (value === query) return
+              accept.current = false
+              remote?.reset()
               search(value)
               more(pageSize)
               move(0)
@@ -237,32 +284,45 @@ export function SpeakerPicker({
             <Input
               ref={input}
               autoComplete="off"
+              maxLength={remote ? 1024 : undefined}
+              onBlur={() => {
+                accept.current = false
+              }}
               title={t("spkFind")}
               placeholder={t("name") + " · " + t("castAliases") + " · ID"}
               onKeyDown={key}
             />
           </TextField>
           <div className="speaker-scroll" ref={pane}>
-            {!rows.length && name && <p>{t("noResults")}</p>}
+            {!waiting && !error && !rows.length && name && <p>{t("noResults")}</p>}
             <Menu aria-label={t("speaker")} onAction={(id) => run(String(id))}>
               {name
                 ? rows.map(option)
                 : (pending ? (["sgSuggestions", ...sections] as const) : sections).map((section) => {
                     const batch = rows.filter((r) => r.group === section)
+                    const label = t(remote && section === "sgSuggestions" ? "spkCurrent" : section)
                     return batch.length > 0 ? (
-                      <Menu.Section key={section} aria-label={t(section)}>
-                        <Header>{t(section)}</Header>
+                      <Menu.Section key={section} aria-label={label}>
+                        <Header>{label}</Header>
                         {batch.map(option)}
                       </Menu.Section>
                     ) : null
                   })}
-              {results.length > rows.length && (
-                <Menu.Item id=">" data-cursor={active === ">"} textValue={t("spkMore")}>
+              {hasMore && (
+                <Menu.Item
+                  id=">"
+                  data-cursor={active === ">"}
+                  textValue={t("spkMore")}
+                  aria-label={t("spkMore")}
+                >
                   <ChevronDown size={15} />
                   {t("spkMore")}
+                  <small className="speaker-count">
+                    {rows.length} / {matches}
+                  </small>
                 </Menu.Item>
               )}
-              {create && (
+              {!error && !waiting && create && (
                 <Menu.Item
                   id="+"
                   className="speaker-new"
@@ -275,7 +335,7 @@ export function SpeakerPicker({
                   {name && <small className="ellipsis">{name}</small>}
                 </Menu.Item>
               )}
-              {(!create || pending) && (
+              {!error && !waiting && (!create || pending) && (
                 <Menu.Item id=":" data-cursor={active === ":"} textValue={t("psNone")}>
                   {t("psNone")}
                 </Menu.Item>
@@ -289,6 +349,26 @@ export function SpeakerPicker({
                 </Menu.Item>
               )}
             </Menu>
+            {waiting && (
+              <div className="speaker-state">
+                <Spinner size="sm" aria-label={t("loading")} />
+              </div>
+            )}
+            {!!error && (
+              <div className="speaker-state" role="alert">
+                <span>{failure(t, error)}</span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    remote?.load()
+                    input.current?.focus({ preventScroll: true })
+                  }}
+                >
+                  {t("retry")}
+                </Button>
+              </div>
+            )}
           </div>
           {!pending && (current || extension) && (
             <div className="speaker-delivery">

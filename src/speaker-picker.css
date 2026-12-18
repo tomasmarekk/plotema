@@ -267,3 +267,20 @@
 .speaker-panel:has(.speaker-scope) .speaker-scroll {
   min-height: 90px;
 }
+
+.speaker-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px;
+  font-size: 13px;
+  color: var(--secondary-text);
+  overflow-wrap: anywhere;
+}
+
+.speaker-scroll .speaker-count {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

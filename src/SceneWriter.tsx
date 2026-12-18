@@ -61,7 +61,7 @@ import "./scene-writer.css"
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Receipt = SavedParagraph & Content
-type Person = Pick<Character, "id" | "name" | "color"> & { aliases: string }
+type Person = Pick<Character, "id" | "name" | "color">
 type Props = {
   id: string
   position: number
@@ -112,7 +112,20 @@ export default function SceneWriter({
   const { blocks } = scene
   const index = blocks.findIndex((b) => b.id === active)
   const line = blocks[index]
-  const [details, inspect] = useState(() => window.innerWidth >= 920)
+  const [docked, dock] = useState(true)
+  const [drawer, toggle] = useState<boolean | undefined>(() => (window.innerWidth <= 860 ? false : undefined))
+  const inspector = useRef<HTMLElement>(null)
+  const details = drawer ?? docked
+  useLayoutEffect(() => {
+    const narrow = window.matchMedia("(max-width: 860px)")
+    // Keep the desktop preference separate from a temporary overlay. A writer
+    // editing a note must be able to continue through a resize.
+    function resize() {
+      toggle(narrow.matches ? !!inspector.current?.contains(document.activeElement) : undefined)
+    }
+    narrow.addEventListener("change", resize)
+    return () => narrow.removeEventListener("change", resize)
+  }, [])
   const [saving, wait] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit">()
   const [issue, fail] = useState<unknown>()
@@ -125,6 +138,15 @@ export default function SceneWriter({
   const [cast, setCast] = useState<Map<string, Character>>()
   const [castError, report] = useState<unknown>()
   const [attempt, retry] = useState(0)
+  const cueSelection = useRef<
+    | {
+        id: string
+        start: number
+        end: number
+        direction: HTMLTextAreaElement["selectionDirection"]
+      }
+    | undefined
+  >(undefined)
   const caret = useRef<{ id: string; offset?: number } | undefined>({ id: active })
   const layout = useMemo(() => dualLayout(blocks), [blocks])
   const dirty = !sameDraft(scene, base.scene)
@@ -146,20 +168,31 @@ export default function SceneWriter({
   const locked = closing || !!confirm || !!remote || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
-  const [roster, updateRoster] = useState({
-    revision: resumed?.latest.revision ?? revision,
-    position: resumed?.latest.position ?? position,
-  })
+  // A recovered or merged draft can have speakers absent from the stored scene.
+  function cueRequest(revision: number, position: number, draft?: Scene) {
+    const ids = new Set(cast?.keys())
+    for (const block of draft?.blocks ?? []) if (block.speaker) ids.add(block.speaker)
+    return {
+      id,
+      revision,
+      view: { kind: "cues", scene: { sceneId, position }, include: Array.from(ids) },
+    }
+  }
+  const [roster, updateRoster] = useState(() =>
+    cueRequest(
+      resumed?.latest.revision ?? revision,
+      resumed?.latest.position ?? position,
+      resumed ? scene : undefined,
+    ),
+  )
 
   useEffect(() => {
     let live = true
     report(undefined)
-    void call<Person[]>("scriptCast", { id, sceneId, ...roster })
+    void call<Person[]>("scriptCharacters", roster)
       .then((people) => {
         if (!live) return
-        setCast(
-          new Map(people.map(({ aliases, ...p }) => [p.id, { ...p, description: "", profile: { aliases } }])),
-        )
+        setCast(new Map(people.map((p) => [p.id, { ...p, description: "" }])))
         prepareScriptEdit(id, roster.revision)
       })
       .catch((error) => {
@@ -263,9 +296,15 @@ export default function SceneWriter({
       const delta = e.key === "ArrowUp" ? -1 : 1
       if (blocks[i + delta]) move(delta)
     } else if (e.altKey) return
-    else if (b.kind === "dialogue" && (e.key === "F2" || ((e.ctrlKey || e.metaKey) && e.key === "2")) && cast)
+    else if (
+      b.kind === "dialogue" &&
+      (e.key === "F2" || ((e.ctrlKey || e.metaKey) && e.key === "2")) &&
+      cast
+    ) {
+      cueSelection.current = { id: b.id, start, end, direction: e.currentTarget.selectionDirection }
       pick({ index: i, anchor: e.currentTarget })
-    else if ((e.ctrlKey || e.metaKey) && /^[1-4]$/.test(e.key)) convert(i, paragraphKinds[Number(e.key) - 1])
+    } else if ((e.ctrlKey || e.metaKey) && /^[1-4]$/.test(e.key))
+      convert(i, paragraphKinds[Number(e.key) - 1])
     else if (e.ctrlKey || e.metaKey) return
     else if (e.key === "Tab" && !fixed(i))
       convert(i, paragraphKinds[(paragraphKinds.indexOf(b.kind) + 1) % 4])
@@ -316,8 +355,29 @@ export default function SceneWriter({
     const input = document.getElementById("scene-write-" + target.id)
     if (!(input instanceof HTMLTextAreaElement)) return
     const offset = target.offset ?? input.value.length
-    input.focus({ preventScroll: true })
-    input.setSelectionRange(offset, offset)
+    const selection = cueSelection.current
+    cueSelection.current = undefined
+    const restore = () => {
+      input.focus({ preventScroll: true })
+      if (selection?.id === target.id)
+        input.setSelectionRange(selection.start, selection.end, selection.direction)
+      else input.setSelectionRange(offset, offset)
+    }
+    restore()
+    if (selection) {
+      // A nested modal can release its focus scope after this layout pass.
+      // Cancel the retry if the writer has already moved on.
+      const events = new AbortController()
+      const cancel = () => events.abort()
+      const options = { capture: true, signal: events.signal }
+      window.addEventListener("pointerdown", cancel, options)
+      window.addEventListener("keydown", cancel, options)
+      requestAnimationFrame(() => {
+        if (events.signal.aborted) return
+        events.abort()
+        if (input.isConnected && document.activeElement !== input) restore()
+      })
+    }
     input.closest(".paragraph")?.scrollIntoView({ block: "nearest" })
   })
 
@@ -479,7 +539,7 @@ export default function SceneWriter({
                 isIconOnly
                 aria-label={t("inspector")}
                 aria-pressed={details}
-                onPress={() => inspect(!details)}
+                onPress={() => (drawer === undefined ? dock(!docked) : toggle(!drawer))}
               >
                 <PanelRight size={17} />
               </Button>
@@ -542,7 +602,7 @@ export default function SceneWriter({
                         size="sm"
                         variant="secondary"
                         onPress={() => {
-                          updateRoster({ revision, position })
+                          updateRoster(cueRequest(revision, position, scene))
                           retry(attempt + 1)
                         }}
                       >
@@ -615,7 +675,7 @@ export default function SceneWriter({
                 </footer>
               </div>
               {details && (
-                <aside>
+                <aside ref={inspector}>
                   <div className="row">
                     <strong>{t("inspector")}</strong>
                     <div className="spacer" />
@@ -709,7 +769,6 @@ export default function SceneWriter({
                   setBase(next)
                   acknowledge(next)
                   setCast((old) => new Map(old).set(r.character.id, r.character))
-                  updateRoster({ revision: r.revision, position })
                   create(undefined)
                   const at = blocks.findIndex((b) => b.id === creating.line)
                   if (at >= 0) replace(at, { ...blocks[at], speaker: r.character.id })
@@ -733,11 +792,13 @@ export default function SceneWriter({
               index={picking.index}
               anchor={picking.anchor}
               cast={cast}
+              source={{ id, revision }}
               cancel={() => {
                 pick(undefined)
                 go(blocks[picking.index].id)
               }}
-              choose={(speaker) => {
+              choose={(speaker, person) => {
+                if (person && !cast.has(speaker)) setCast(new Map(cast).set(speaker, person))
                 pick(undefined)
                 replace(picking.index, { ...blocks[picking.index], speaker })
               }}
@@ -807,10 +868,7 @@ export default function SceneWriter({
               backup={backup}
               apply={(next) => {
                 setBase(remote)
-                updateRoster({
-                  revision: remote.revision,
-                  position: remote.position ?? position,
-                })
+                updateRoster(cueRequest(remote.revision, remote.position ?? position, next))
                 write(begin(next, next.blocks.some((b) => b.id === active) ? active : undefined))
                 compare(undefined)
               }}

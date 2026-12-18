@@ -1,20 +1,27 @@
 //! Literal paragraph search. One connection keeps a projection of at most one
 //! script. Only verified immutable groups can be reused after a scene save.
-use super::{Directory, Key, PAGE, PageRequest};
+use super::{Directory, Key, PAGE, PageRequest, translations::visible};
 use crate::{
     Error::{Corrupt, Invalid},
     Result, Store,
-    model::{Kind, MAX_LINES, PAGED_LINES, Project, Scene, Status, Voice, valid_id},
+    model::{
+        Kind, MAX_LINES, PAGED_LINES, Project, SceneData, Status, TranslationData, Voice,
+        check_locale, valid_id,
+    },
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, HashSet},
+};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Default)]
 pub(in crate::storage) struct TextIndex {
     project: String,
+    locale: Option<String>,
     revision: i64,
     external: i64,
     local: u64,
@@ -28,9 +35,35 @@ struct Group {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Progress {
+    Missing,
+    Draft,
+    Review,
+    Final,
+    Unfinished,
+}
+
+impl Progress {
+    fn matches(&self, target: Option<&Target>) -> bool {
+        match self {
+            Self::Missing => target.is_none(),
+            Self::Draft => target.is_some_and(|t| t.status == Status::Draft),
+            Self::Review => target.is_some_and(|t| t.status == Status::Review),
+            Self::Final => target.is_some_and(|t| t.status == Status::Final),
+            Self::Unfinished => target.is_none_or(|t| t.status != Status::Final),
+        }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Filter {
     kind: Option<Kind>,
+    locale: Option<String>,
+    translation: Option<Progress>,
+    #[serde(default)]
+    choices_only: bool,
     speaker: Option<String>,
     listener: Option<String>,
     voice: Option<Voice>,
@@ -40,6 +73,19 @@ pub(super) struct Filter {
 
 impl Filter {
     pub(super) fn validate(&self) -> Result<()> {
+        if let Some(locale) = &self.locale {
+            check_locale(locale)?;
+            if self.choices_only
+                && (self.kind.is_some()
+                    || self.speaker.is_some()
+                    || self.listener.is_some()
+                    || self.voice.is_some())
+            {
+                return Err(Invalid("Cannot combine choices and paragraph filters"));
+            }
+        } else if self.translation.is_some() || self.choices_only {
+            return Err(Invalid("Translation status requires a language"));
+        }
         for id in [&self.speaker, &self.listener].into_iter().flatten() {
             valid_id(id)?;
         }
@@ -58,7 +104,23 @@ impl Filter {
         Ok(())
     }
 
-    fn matches(&self, line: &Paragraph) -> bool {
+    fn matches(&self, block: Option<&Paragraph>, target: Option<&Target>) -> bool {
+        if self
+            .translation
+            .as_ref()
+            .is_some_and(|state| !state.matches(target))
+        {
+            return false;
+        }
+        let Some(line) = block else {
+            return self.kind.is_none()
+                && self.speaker.is_none()
+                && self.listener.is_none()
+                && self.voice.is_none();
+        };
+        if self.choices_only || self.locale.is_some() && !visible(&line.text) {
+            return false;
+        }
         if self.kind.is_some_and(|kind| kind != line.kind) {
             return false;
         }
@@ -99,7 +161,52 @@ pub(super) fn add_speakers(rows: &mut [Value], project: &Project) {
     }
 }
 
-// Skip translations, production notes and attachments even on a cold read.
+// The default cold read skips production metadata, choices and translations.
+// Language searches borrow unescaped strings while decoding a single group
+// and keep only nonempty translations for the requested language.
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct Borrowed<'a>(#[serde(borrow)] Cow<'a, str>);
+
+impl AsRef<str> for Borrowed<'_> {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+struct Target {
+    text: Box<str>,
+    folded: Box<str>,
+    status: Status,
+}
+
+fn target<K: AsRef<str>, T: AsRef<str>>(
+    translations: Option<&BTreeMap<K, TranslationData<T>>>,
+    locale: Option<&str>,
+) -> Option<Box<Target>> {
+    let locale = locale?;
+    let (_, translation) = translations?
+        .iter()
+        .find(|(key, _)| key.as_ref().eq_ignore_ascii_case(locale))?;
+    let text = translation.text.as_ref();
+    if !visible(text) {
+        return None;
+    }
+    let text = text.nfc().collect::<String>().into_boxed_str();
+    Some(Box::new(Target {
+        folded: fold(&text).into_boxed_str(),
+        text,
+        status: translation.status,
+    }))
+}
+
+struct Label {
+    id: Box<str>,
+    text: Box<str>,
+    folded: Box<str>,
+    target: Option<Box<Target>>,
+}
+
 #[derive(Deserialize)]
 struct Passage {
     id: String,
@@ -107,6 +214,8 @@ struct Passage {
     #[serde(default)]
     omitted: bool,
     blocks: Box<[Paragraph]>,
+    #[serde(skip)]
+    choices: Box<[Label]>,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +235,8 @@ struct Paragraph {
     text: Box<str>,
     #[serde(skip)]
     folded: Box<str>,
+    #[serde(skip)]
+    target: Option<Box<Target>>,
 }
 
 fn fold(text: &str) -> String {
@@ -133,11 +244,31 @@ fn fold(text: &str) -> String {
 }
 
 impl Passage {
-    fn inline(scene: &Scene) -> Self {
+    fn project<K: AsRef<str>, T: AsRef<str>>(
+        scene: &SceneData<BTreeMap<K, TranslationData<T>>>,
+        locale: Option<&str>,
+    ) -> Self {
         Self {
             id: scene.id.clone(),
             status: scene.status,
             omitted: scene.omitted,
+            choices: if locale.is_some() {
+                scene
+                    .choices
+                    .iter()
+                    .map(|choice| {
+                        let text = choice.label.nfc().collect::<String>().into_boxed_str();
+                        Label {
+                            id: choice.id.as_str().into(),
+                            folded: fold(&text).into_boxed_str(),
+                            text,
+                            target: target(choice.translations.as_ref(), locale),
+                        }
+                    })
+                    .collect()
+            } else {
+                Box::default()
+            },
             blocks: scene
                 .blocks
                 .iter()
@@ -151,6 +282,10 @@ impl Passage {
                     }),
                     text: b.text.as_str().into(),
                     folded: Box::default(),
+                    target: target(
+                        b.meta.as_ref().and_then(|m| m.translations.as_ref()),
+                        locale,
+                    ),
                 })
                 .collect(),
         }
@@ -175,44 +310,42 @@ impl Paragraph {
             .and_then(|m| m.voice)
             .unwrap_or(Voice::Pending)
     }
+}
 
-    fn excerpt(&self, at: usize, end: usize) -> Value {
-        if at == end {
-            let stop = self
-                .text
-                .char_indices()
-                .nth(76)
-                .map_or(self.text.len(), |(i, _)| i);
-            return json!({"before":"","match":"","after":&self.text[..stop],
-                "left":false,"right":stop != self.text.len()});
-        }
-        // A lowercased scalar can expand. Locate its original byte range before
-        // slicing so the snippet stays intact even around multi-byte characters.
-        let mut offset = 0;
-        let mut first = 0;
-        let mut last = 0;
-        for (i, c) in self.text.char_indices() {
-            if offset <= at {
-                first = i;
-            }
-            offset += c.to_lowercase().map(char::len_utf8).sum::<usize>();
-            if offset >= end {
-                last = i + c.len_utf8();
-                break;
-            }
-        }
-        let start = self.text[..first]
-            .char_indices()
-            .rev()
-            .nth(23)
-            .map_or(0, |(i, _)| i);
-        let stop = self.text[last..]
-            .char_indices()
-            .nth(52)
-            .map_or(self.text.len(), |(i, _)| last + i);
-        json!({"before": &self.text[start..first], "match": &self.text[first..last],
-               "after": &self.text[last..stop], "left":start != 0, "right":stop != self.text.len()})
+fn excerpt(text: &str, at: Option<usize>, len: usize) -> Value {
+    let end = at.map_or(0, |start| start + len);
+    let at = at.unwrap_or(0);
+    if at == end {
+        let stop = text.char_indices().nth(76).map_or(text.len(), |(i, _)| i);
+        return json!({"before":"","match":"","after":&text[..stop],
+                "left":false,"right":stop != text.len()});
     }
+    // A lowercased scalar can expand. Locate its original byte range before
+    // slicing so the snippet stays intact even around multi-byte characters.
+    let mut offset = 0;
+    let mut first = 0;
+    let mut last = 0;
+    for (i, c) in text.char_indices() {
+        if offset <= at {
+            first = i;
+        }
+        offset += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+        if offset >= end {
+            last = i + c.len_utf8();
+            break;
+        }
+    }
+    let start = text[..first]
+        .char_indices()
+        .rev()
+        .nth(23)
+        .map_or(0, |(i, _)| i);
+    let stop = text[last..]
+        .char_indices()
+        .nth(52)
+        .map_or(text.len(), |(i, _)| last + i);
+    json!({"before": &text[start..first], "match": &text[first..last],
+               "after": &text[last..stop], "left":start != 0, "right":stop != text.len()})
 }
 
 impl TextIndex {
@@ -223,6 +356,11 @@ impl TextIndex {
         req: &PageRequest,
         revision: i64,
     ) -> Result<(usize, Vec<Value>)> {
+        let locale = req
+            .line_filter
+            .as_ref()
+            .and_then(|f| f.locale.as_deref())
+            .map(str::to_ascii_lowercase);
         let db = &store.0;
         let inline;
         let scenes: Vec<&Passage> = match directory {
@@ -231,7 +369,7 @@ impl TextIndex {
                     .scenes
                     .iter()
                     .map(|scene| {
-                        let mut entry = Passage::inline(scene);
+                        let mut entry = Passage::project(scene, locale.as_deref());
                         entry.prepare();
                         entry
                     })
@@ -242,7 +380,10 @@ impl TextIndex {
                 let local = store.script_changes();
                 let external =
                     db.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0))?;
-                if self.project != req.id || (self.revision == revision && self.local != local) {
+                if self.project != req.id
+                    || self.locale != locale
+                    || (self.revision == revision && self.local != local)
+                {
                     self.groups.clear();
                 }
                 let keys: HashSet<_> = manifest.keys().collect();
@@ -266,8 +407,17 @@ impl TextIndex {
                         }
                         let bytes = super::super::decode_scene(stored, key, limit)?;
                         let data = [b"[".as_slice(), &bytes, b"]"].concat();
-                        let mut scenes: Vec<Passage> =
-                            serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+                        let mut scenes: Vec<Passage> = if locale.is_some() {
+                            type Tracks<'a> = BTreeMap<&'a str, TranslationData<Borrowed<'a>>>;
+                            let group: Vec<SceneData<Tracks<'_>>> =
+                                serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+                            group
+                                .iter()
+                                .map(|scene| Passage::project(scene, locale.as_deref()))
+                                .collect()
+                        } else {
+                            serde_json::from_slice(&data).map_err(|_| Corrupt)?
+                        };
                         if !(1..=super::GROUP_LIMIT).contains(&scenes.len()) {
                             return Err(Corrupt);
                         }
@@ -289,6 +439,7 @@ impl TextIndex {
                     return Err(error);
                 }
                 self.project.clone_from(&req.id);
+                self.locale = locale;
                 self.external = external;
                 self.local = local;
                 self.revision = revision;
@@ -304,7 +455,11 @@ impl TextIndex {
             _ => MAX_LINES,
         };
         if scenes.len() != directory.count()
-            || scenes.iter().map(|s| s.blocks.len()).sum::<usize>() > limit
+            || scenes
+                .iter()
+                .map(|s| s.blocks.len() + s.choices.len())
+                .sum::<usize>()
+                > limit
         {
             return Err(Corrupt);
         }
@@ -321,17 +476,35 @@ impl TextIndex {
             {
                 continue;
             }
-            for (index, line) in scene.blocks.iter().enumerate() {
-                if req.line_filter.as_ref().is_some_and(|f| !f.matches(line)) {
+            let blocks = scene.blocks.iter().enumerate().map(|(index, line)| {
+                (
+                    index,
+                    Some(line),
+                    &line.id,
+                    &line.text,
+                    &line.folded,
+                    line.target.as_deref(),
+                )
+            });
+            let choices = scene
+                .choices
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| visible(&c.text))
+                .map(|(index, c)| (index, None, &c.id, &c.text, &c.folded, c.target.as_deref()));
+            for (index, block, id, text, folded, target) in blocks.chain(choices) {
+                if req
+                    .line_filter
+                    .as_ref()
+                    .is_some_and(|f| !f.matches(block, target))
+                {
                     continue;
                 }
-                let at = if needle.is_empty() {
-                    0
-                } else if let Some(at) = line.folded.find(&needle) {
-                    at
-                } else {
+                let at = folded.find(&needle);
+                let translated = target.and_then(|t| t.folded.find(&needle));
+                if at.is_none() && translated.is_none() {
                     continue;
-                };
+                }
                 if matches >= req.offset && rows.len() < PAGE {
                     if page != Some(position / PAGE) {
                         entries = directory.page(db, &req.id, position / PAGE)?;
@@ -346,8 +519,17 @@ impl TextIndex {
                         return Err(Corrupt);
                     }
                     let mut row = entry.summary(position);
-                    row["line"] = json!({"id":line.id, "index":index, "excerpt":line.excerpt(at,at+needle.len())});
-                    if req.line_filter.is_some() {
+                    row["line"] =
+                        json!({"id":id, "index":index, "excerpt":excerpt(text,at,needle.len())});
+                    if let Some(t) = target {
+                        row["line"]["translation"] = json!({"status": t.status, "excerpt":excerpt(&t.text, translated, needle.len())});
+                    }
+                    if block.is_none() {
+                        row["line"]["choice"] = json!(true);
+                    }
+                    if let Some(line) = block
+                        && req.line_filter.is_some()
+                    {
                         row["line"]["kind"] = json!(line.kind);
                         if line.kind == Kind::Dialogue {
                             row["line"]["speaker"] = json!(line.speaker);

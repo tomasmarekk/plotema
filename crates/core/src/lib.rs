@@ -272,6 +272,7 @@ impl Store {
             "save"
             | "saveScenes"
             | "saveParagraph"
+            | "saveScriptTranslations"
             | "saveScriptScene"
             | "checkScriptSceneSave"
             | "placeScriptScene"
@@ -400,6 +401,7 @@ impl Store {
             "placeScriptScene" => self.place_script_scene(payload, caller),
             "saveScenes" => self.save_scenes(parse(payload)?, caller),
             "saveParagraph" => self.save_paragraph(payload, caller),
+            "saveScriptTranslations" => self.save_script_translations(payload, caller),
             "mergePreview" | "mergeApply" => self.merge(action, parse(payload)?, caller),
             "mergeWording" => merge::wording::preview(parse(payload)?),
             action if recording::handles(action) => self.recording(action, payload, caller),

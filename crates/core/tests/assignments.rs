@@ -1226,7 +1226,17 @@ fn paged_reservations_check_the_live_editor_and_end_on_revocation() {
     assert!(run(1, UPDATE_HOLD, reserve("two", 1)).is_err());
     run(1, UPDATE_HOLD, reserve("s96", 1)).unwrap();
     let edit = |revision, scene, line, position| json!({"id":"p","revision":revision,"sceneId":scene,"position":position,"lineId":line,"text":"Try again."});
+    let translation = |revision| {
+        json!({"id":"p","revision":revision,"sceneId":"s96","position":95,"locale":"es",
+        "changes":[{"lineId":"line96","source":"Watch the signal.","text":"Mira la señal.","status":"review"}]})
+    };
     for who in [0, 2] {
+        assert_eq!(
+            run(who, "saveScriptTranslations", translation(1))
+                .unwrap_err()
+                .code(),
+            "sceneReserved"
+        );
         assert_eq!(
             run(who, "saveParagraph", edit(1, "s96", "line96", 95))
                 .unwrap_err()
@@ -1257,7 +1267,14 @@ fn paged_reservations_check_the_live_editor_and_end_on_revocation() {
     assert!(report["current"].is_null());
     assert_eq!(report["history"][0]["reason"], "revoked");
     assert_eq!(report["history"][0]["by"], "pat");
-    run(2, "saveParagraph", edit(2, "s96", "line96", 95)).unwrap();
+    assert_eq!(
+        run(1, "saveScriptTranslations", translation(2))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    run(2, "saveScriptTranslations", translation(2)).unwrap();
+    run(2, "saveParagraph", edit(3, "s96", "line96", 95)).unwrap();
 }
 
 #[test]

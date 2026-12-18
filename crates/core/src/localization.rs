@@ -19,6 +19,14 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
+pub(crate) fn placeholders_match(source: &str, target: &str) -> bool {
+    let mut same = true;
+    // Bound the check by its already size-limited pair of strings.
+    let mut budget = source.len() + target.len();
+    placeholders::compare(source, target, &mut budget, |_, _, _| same = false) == Some(false)
+        && same
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Kind {

@@ -6,6 +6,12 @@ The Tauri application and the self-hosted server use the same Rust commands. Des
 
 A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. Use `saveParagraph` with the observed revision, scene position, scene ID and line ID. By default, a stale write returns a conflict. The full-project commands, including `get` and `openProject`, cannot materialize this format. A local scene replacement through `saveScenes` must supply one scene and preserve the dependencies required by incremental validation.
 
+### Paged translation queues
+
+Pass `"text":true` and `"lineFilter":{"locale":"pt-BR","translation":"unfinished"}` to `scriptPage`. Omit `translation` to see all strings, or choose `missing`, `draft`, `review`, `final` or `unfinished` (everything except final). The query searches both versions. Empty sources and omitted scenes are skipped. With a locale, unfiltered results include choice labels after the paragraphs of each scene. Use `choicesOnly:true` to isolate them, or use the usual paragraph and recording filters to narrow the search to blocks. A choice row has `line.choice:true` and its own zero-based choice index. An absent `line.translation` means missing text. The server returns excerpts and keeps a search projection for one language per connection.
+
+Submit `saveScriptTranslations` with `id`, `revision`, `position`, `sceneId`, `locale` and an array of `changes`. Each entry contains a unique `lineId`, the exact original `source` from `scriptScene`, nonempty `text` and a `status` of `draft`, `review` or `final`. Final wording must preserve placeholders and the order of unnumbered format arguments. The store applies the entire batch to one scene in one revision. It preserves the spelling of existing language tags, the other translations, recording metadata and branch logic. The optional `reconcile` flag follows the same rules as paragraph edits.
+
 ### Confirming a scene save after a connection failure
 
 The browser can attach `"attempt":{"editor":"c6d545ed-03be-489e-9c96-a9c318ada0bf","number":1}` to `saveScriptScene`. Generate a fresh UUID per editor instance. Use one outstanding save at a time and increase the positive number for each new save. The optional field leaves existing clients compatible. A successful write records its outcome in the same transaction. Only the latest attempt for each project, authenticated principal and editor UUID is retained, without duplicating scene text.

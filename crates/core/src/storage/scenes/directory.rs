@@ -20,6 +20,7 @@ mod storylines;
 mod structure;
 mod test_routes;
 mod text;
+mod translations;
 use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};
 use crate::{
     Caller,

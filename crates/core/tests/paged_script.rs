@@ -1092,6 +1092,7 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
         assert_eq!(run(i, "scriptScene", location.clone()).unwrap(), current);
         for (action, data) in [
             ("saveScriptScene", draft()),
+            ("saveScriptTranslations", translation_edit()),
             ("saveScriptChoice", declare_switch(1, 0, "lamp", "Lantern")),
             ("scriptChoiceContext", location.clone()),
             ("scriptPlay", preview(&[])),
@@ -3934,4 +3935,230 @@ fn following_regular_scripts_requires_review_across_project_context_changes() {
     let context = check(&mut store, 2);
     assert_eq!(context["review"], true);
     assert_eq!(context["speakers"]["ren"], "Renamed");
+}
+
+fn translation_edit() -> Value {
+    json!({"id":"harbor","revision":1,"position":0,"sceneId":"pier","locale":"fr-CA","reconcile":true,
+    "changes":[
+        {"lineId":"one","source":"Wait here.","text":"Attendez ici.","status":"draft"},
+        {"lineId":"c","source":"Enter","text":"Entrer à l’auberge","status":"review"}
+    ]})
+}
+
+fn language_search(store: &mut Store, filter: Value, query: &str) -> Value {
+    store
+        .call(
+            "scriptPage",
+            json!({"id":"harbor","text":true,"lineFilter":filter,"query":query}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn translation_queue_follows_scene_edits_without_mixing_languages_or_approvals() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut store = Store::open(&path).unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let mut writer = Store::open(&path).unwrap();
+    let missing = json!({"locale":"fr-ca","translation":"missing"});
+    assert_eq!(
+        language_search(&mut store, missing.clone(), "")["matches"],
+        3
+    );
+    let saved = writer
+        .call("saveScriptTranslations", translation_edit())
+        .unwrap();
+    assert_eq!(saved["revision"], 2);
+    let fr = json!({"locale":"FR-ca"});
+    assert_eq!(language_search(&mut store, missing, "")["matches"], 1);
+    let found = language_search(&mut store, fr.clone(), "A\u{300} L’AUBERGE");
+    assert_eq!(found["matches"], 1);
+    let hit = &found["rows"][0]["line"];
+    assert_eq!(hit["choice"], true);
+    assert_eq!(hit["excerpt"]["after"], "Enter");
+    assert_eq!(hit["translation"]["excerpt"]["match"], "à l’auberge");
+    assert_eq!(hit["translation"]["status"], "review");
+    assert!(!found.to_string().contains("Entra"));
+    let dialogue = language_search(
+        &mut store,
+        json!({"locale":"fr-CA","speaker":"ren","voice":"recorded","translation":"draft"}),
+        "wait",
+    );
+    assert_eq!(dialogue["matches"], 1);
+    assert_eq!(dialogue["rows"][0]["line"]["name"], "Ren");
+    assert_eq!(
+        dialogue["rows"][0]["line"]["translation"]["excerpt"]["after"],
+        "Attendez ici."
+    );
+    assert_eq!(
+        language_search(&mut store, json!({"locale":"it","translation":"final"}), "")["matches"],
+        2
+    );
+    assert_eq!(
+        language_search(&mut store, json!({}), "entra")["matches"],
+        0
+    );
+    assert_eq!(language_search(&mut store, fr, "entra")["matches"], 0);
+
+    let mut update = translation_edit();
+    update["revision"] = json!(2);
+    update["locale"] = json!("fr-ca");
+    update["changes"].as_array_mut().unwrap().pop();
+    update["changes"][0]["status"] = json!("final");
+    writer.call("saveScriptTranslations", update).unwrap();
+    let mut expected = story();
+    let translations = &mut expected[1]["blocks"][0]["meta"]["translations"];
+    translations["fr-CA"] = json!({"text":"Attendez ici.","status":"final"});
+    expected[1]["choices"][0]["translations"]["fr-CA"] =
+        json!({"text":"Entrer à l’auberge","status":"review"});
+    assert_eq!(export(&store), expected);
+    let unfinished = json!({"locale":"fr-CA","translation":"unfinished"});
+    assert_eq!(
+        language_search(&mut store, unfinished.clone(), "")["matches"],
+        2
+    );
+    let mut source = edit();
+    source["revision"] = json!(3);
+    writer.call("saveParagraph", source).unwrap();
+    assert_eq!(language_search(&mut store, unfinished, "")["matches"], 3);
+    assert_eq!(
+        export(&store)[1]["blocks"][0]["meta"]["translations"]["fr-CA"]["status"],
+        "review"
+    );
+}
+
+#[test]
+fn translation_batches_fail_atomically_and_only_advance_over_independent_edits() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    for (field, bad) in [
+        ("source", json!("Stay")),
+        ("lineId", json!("one")),
+        ("lineId", json!("two")),
+        ("text", json!("   ")),
+        ("text", json!("ü".repeat(32769))),
+        ("status", json!("approved")),
+        ("target", json!("inn")),
+    ] {
+        let mut batch = translation_edit();
+        batch["changes"][1][field] = bad;
+        assert!(
+            store.call("saveScriptTranslations", batch).is_err(),
+            "{field}"
+        );
+    }
+    for filter in [
+        json!({"locale":"de_DE"}),
+        json!({"translation":"draft"}),
+        json!({"locale":"fr","kind":"action","choicesOnly":true}),
+        json!({"locale":"it","translation":"extra"}),
+    ] {
+        assert!(
+            store
+                .call(
+                    "scriptPage",
+                    json!({"id":"harbor","text":true,"lineFilter":filter})
+                )
+                .is_err()
+        );
+    }
+    for (key, value) in [
+        ("changes", json!([])),
+        ("locale", json!("bad/locale")),
+        ("sceneId", json!("inn")),
+    ] {
+        let mut batch = translation_edit();
+        batch[key] = value;
+        assert!(store.call("saveScriptTranslations", batch).is_err());
+    }
+    assert_eq!(export(&store), story());
+    store.call("saveParagraph",json!({"id":"harbor","revision":1,"sceneId":"inn","position":1,"lineId":"two","text":"Rain."})).unwrap();
+    let saved = store
+        .call("saveScriptTranslations", translation_edit())
+        .unwrap();
+    assert_eq!(saved["reconciledFrom"], 1);
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(export(&store)[2]["blocks"][0]["text"], "Rain.");
+    assert!(matches!(
+        store.call("saveScriptTranslations", translation_edit()),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
+fn translation_pages_count_choice_only_scenes_and_skip_omitted_or_blank_lines() {
+    let mut rows = long_script(54);
+    rows[1]["blocks"][0]["text"] = json!("  ");
+    for (i, scene) in rows.iter_mut().enumerate().skip(2) {
+        scene["blocks"] = json!([]);
+        scene["choices"] = json!([{"id":format!("continue-{i}"),"label":"Continue","condition":"","effect":"","target":"pier"}]);
+    }
+    rows[2]["omitted"] = json!(true);
+    rows[2]["productionNumber"] = json!("2");
+    rows[3]["choices"][0]["label"] = json!("");
+    rows[4]["choices"][0]["translations"] = json!({"de":{"text":" ","status":"final"}});
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&rows)).unwrap();
+    let filter = json!({"locale":"de","translation":"missing"});
+    let first = language_search(&mut store, filter.clone(), "");
+    assert_eq!(first["matches"], 52);
+    assert_eq!(first["rows"][1]["line"]["id"], "continue-4");
+    let rest = store
+        .call(
+            "scriptPage",
+            json!({"id":"harbor","text":true,"lineFilter":filter,"offset":first["pageSize"]}),
+        )
+        .unwrap();
+    assert_eq!(
+        rest["rows"].as_array().unwrap().last().unwrap()["line"]["id"],
+        "continue-54"
+    );
+    let mut change = translation_edit();
+    change["position"] = json!(1);
+    change["sceneId"] = json!("inn");
+    change["changes"] =
+        json!([{"lineId":"continue-2","source":"Continue","text":"Weiter","status":"review"}]);
+    assert!(store.call("saveScriptTranslations", change).is_err());
+}
+
+#[test]
+fn translation_search_distinguishes_directions_and_choices_and_detects_stale_wording() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&story())).unwrap();
+    let save = json!({"id":"harbor","revision":1,"position":1,"sceneId":"inn","locale":"de",
+        "changes":[{"lineId":"two","source":"A storm begins.","text":"Ein Sturm zieht auf.","status":"final"}]});
+    store.call("saveScriptTranslations", save).unwrap();
+    let choice = language_search(&mut store, json!({"locale":"de","choicesOnly":true}), "");
+    assert_eq!(choice["matches"], 1);
+    assert_eq!(choice["rows"][0]["line"]["id"], "c");
+    store.call("saveParagraph",json!({"id":"harbor","revision":2,"sceneId":"inn","position":1,"lineId":"two","text":"Rain falls."})).unwrap();
+    let action = language_search(
+        &mut store,
+        json!({"locale":"de","kind":"action","translation":"review"}),
+        "Sturm",
+    );
+    assert_eq!(action["matches"], 1);
+    assert_eq!(action["rows"][0]["line"]["id"], "two");
+}
+
+#[test]
+fn final_translations_require_matching_tokens_and_printf_argument_order() {
+    let mut rows = story();
+    let source = "{name}, %s × %d";
+    rows[1]["blocks"][0]["text"] = json!(source);
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(stream(&rows)).unwrap();
+    let mut batch = translation_edit();
+    batch["changes"][0]["source"] = json!(source);
+    batch["changes"][0]["status"] = json!("final");
+    for text in ["%s × %d", "{name}, %d × %s", "{name}, {name}, %s × %d"] {
+        batch["changes"][0]["text"] = json!(text);
+        assert!(matches!(
+            db.call("saveScriptTranslations", batch.clone()),
+            Err(Error::Invalid("Translation placeholders do not match"))
+        ));
+    }
+    batch["changes"][0]["text"] = json!("Bonjour {name} — %s × %d");
+    db.call("saveScriptTranslations", batch).unwrap();
 }

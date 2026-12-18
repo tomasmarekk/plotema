@@ -235,6 +235,7 @@
 !crates/core/src/storage/scenes/directory/structure.rs
 !crates/core/src/storage/scenes/directory/test_routes.rs
 !crates/core/src/storage/scenes/directory/text.rs
+!crates/core/src/storage/scenes/directory/translations.rs
 !crates/core/src/storage/scenes/paged.rs
 !crates/core/src/storage/scenes/paged/scan.rs
 !crates/core/src/storage/scenes/parts.rs

@@ -2054,7 +2054,14 @@ See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration
 
 ### Connecting a game engine
 
-Build a [Unity desktop package](integrations/unity/README.md) with `npm run package:unity`. The package includes a story player, a ferry sample, tests and optional Play Mode reimport. For other engine hosts, use the [native runtime interface](crates/native/README.md) and [C header](crates/native/plotema.h). These integrations consume the compiled story JSON. The [Godot bridge](integrations/godot) consumes reactive response banks.
+In **Delivery → Build → Game engine**, select a target to download the validated story with a stable filename. Keep the source path unchanged to reimport later revisions. The regular JSON download still includes the revision in its filename.
+
+| Target | Build the integration | In the engine |
+| --- | --- | --- |
+| [Unreal Engine](integrations/unreal/README.md) | `npm run package:unreal` | Import the `.plotemastory` file and assign the asset to a Plotema Component. Use Blueprint events to render lines and choices. |
+| [Unity](integrations/unity/README.md) | `npm run package:unity` | Assign the `.json` TextAsset to a Story Player. Optionally follow reimports during Play Mode. |
+
+Both packages include a ferry sample and use the same compiled story bytes, Rust player and save format. For other hosts, see the [native runtime interface](crates/native/README.md) and [C header](crates/native/plotema.h). The [Godot bridge](integrations/godot) consumes reactive response banks.
 
 ## Workspace backups
 

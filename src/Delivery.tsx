@@ -23,7 +23,7 @@ import { sceneStart } from "./outline"
 import { type Project, sceneLabel } from "./model"
 import { Bar } from "./Panels"
 import { WorldSearch } from "./WorldLinks"
-import { Icon, Popup, SelectionMark } from "./ui"
+import { Icon, Menu, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { RuntimeStrings } from "./RuntimeStrings"
 import { RuntimeTest } from "./RuntimeTest"
@@ -185,7 +185,7 @@ export function Delivery({
     reveal(id)
     view("runtimeText")
   }
-  async function exportPackage(reader = false) {
+  async function exportPackage(target: "json" | "reader" | "unreal" | "unity" = "json") {
     if (!report || report.blocked || busy) return
     wait(true)
     try {
@@ -194,7 +194,7 @@ export function Delivery({
       const data = await call<Build>("runtimeBuild", { project: saved, options, emit: true })
       if (!data.content || report.sha256 !== data.report.sha256) throw { code: "staleEdit" }
       const name = project.title + "-r" + saved.revision
-      if (reader) {
+      if (target === "reader") {
         const { default: bundle } = await import("../node_modules/.plotema/reader.json?raw")
         const words = Object.fromEntries(labels.map((key) => [key, t(key)])) as Words
         const html = makeReader(JSON.parse(bundle), {
@@ -204,6 +204,9 @@ export function Delivery({
           words,
         })
         await download(name + ".playtest", "html", html)
+      } else if (target === "unreal" || target === "unity") {
+        // Stable filenames keep engine asset references intact across revisions.
+        await download(project.title, target === "unreal" ? "plotemastory" : "json", data.content)
       } else {
         await download(name + ".runtime", "json", data.content)
       }
@@ -452,16 +455,29 @@ export function Delivery({
                 >
                   <RefreshCw />
                 </Icon>
-                <span className="spacer" />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={report.blocked}
-                  onPress={() => navigate("runtimeTest")}
-                >
-                  <Play />
-                  {t("rtSim")}
-                </Button>
+                <div className="dl-row dl-actions">
+                  <Menu
+                    label={t("rtEngineExport")}
+                    items={[
+                      { id: "unreal", label: "Unreal Engine (.plotemastory)", disabled: busy || report.blocked },
+                      { id: "unity", label: "Unity (.json)", disabled: busy || report.blocked },
+                    ]}
+                    select={(id) => void exportPackage(id === "unreal" ? "unreal" : "unity")}
+                  >
+                    <Boxes />
+                    {t("rtEngineExport")}
+                    <ChevronDown />
+                  </Menu>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={report.blocked}
+                    onPress={() => navigate("runtimeTest")}
+                  >
+                    <Play />
+                    {t("rtSim")}
+                  </Button>
+                </div>
               </div>
               <section className="dl-reader">
                 <div>
@@ -475,7 +491,7 @@ export function Delivery({
                   size="sm"
                   variant="secondary"
                   isDisabled={busy || report.blocked}
-                  onPress={() => void exportPackage(true)}
+                  onPress={() => void exportPackage("reader")}
                 >
                   <Download />
                   {t("rdExport")}

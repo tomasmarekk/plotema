@@ -76,6 +76,7 @@ fn supported_download(filename: &str) -> bool {
             ".fdx",
             ".txt",
             ".plotema",
+            ".plotemastory",
             ".html",
             ".svg",
             ".pdf",
@@ -207,6 +208,18 @@ async fn download(
     })
     .await
     .map_err(storage)?
+}
+
+#[test]
+fn unreal_story_download_preserves_package_identity_and_rejects_paths() {
+    let source = include_str!("../../crates/runtime/examples/ferry.json");
+    assert!(supported_download("The Last Ferry.plotemastory"));
+    assert!(!supported_download("../story.plotemastory"));
+    assert!(!supported_download("story.plotemastory.exe"));
+    assert_eq!(
+        download_bytes("The Last Ferry.plotemastory", source.to_owned()).ok(),
+        Some(source.as_bytes().to_vec())
+    );
 }
 
 #[test]

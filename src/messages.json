@@ -18931,6 +18931,17 @@
       "ja": "読者が保存したルートを開き、テストで選択を再現します。",
       "ko": "독자가 저장한 경로를 열어 테스트에서 선택을 재현합니다."
     },
+    "rtEngineExport": {
+      "en": "Game engine",
+      "cs": "Herní engine",
+      "de": "Game-Engine",
+      "es": "Motor de juego",
+      "fr": "Moteur de jeu",
+      "pt-BR": "Motor de jogo",
+      "zh-CN": "游戏引擎",
+      "ja": "ゲームエンジン",
+      "ko": "게임 엔진"
+    },
     "rtPackage": {
       "en": "Download JSON",
       "cs": "Stáhnout JSON",

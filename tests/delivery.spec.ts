@@ -62,6 +62,11 @@ test("resolve a delivery issue, verify exported bytes and play a localized route
   const issue = page.locator(".dl-issue").filter({ hasText: choice.label })
   await expect(issue).toContainText("Translation needs approval")
   await expect(publish).toBeDisabled()
+  const engines = button(page, "Game engine")
+  await engines.click()
+  await expect(page.getByRole("menuitem", { name: /Unreal Engine/ })).toBeDisabled()
+  await expect(page.getByRole("menuitem", { name: /Unity/ })).toBeDisabled()
+  await page.keyboard.press("Escape")
   await expect(button(page, "Download HTML")).toBeDisabled()
   await shot(page, "strict")
   await button(issue, "Localize").click()
@@ -80,6 +85,14 @@ test("resolve a delivery issue, verify exported bytes and play a localized route
   const digest = await page.locator(".dl-hash code").textContent()
   const data = await download(page, "Download JSON")
   expect(createHash("sha256").update(data).digest("hex")).toBe(digest)
+  for (const [engine, extension] of [["Unreal Engine", "plotemastory"], ["Unity", "json"]]) {
+    await engines.click()
+    const request = page.waitForEvent("download")
+    await page.getByRole("menuitem", { name: new RegExp(engine) }).click()
+    const asset = await request
+    expect(asset.suggestedFilename()).toBe(project.title + "." + extension)
+    expect(await readFile(await asset.path())).toEqual(data)
+  }
   expect(data.toString()).not.toContain(project.scenes[0].notes)
   expect(data.toString()).not.toContain("Fog swallows")
   const pkg = JSON.parse(data.toString())
@@ -100,6 +113,26 @@ test("resolve a delivery issue, verify exported bytes and play a localized route
   await expect(page.locator(".dl-transcript")).toContainText(project.scenes[1].title)
   await button(page, "Restart test").click()
   await expect(button(page, "Répondre à l’appel")).toBeEnabled()
+})
+
+test("engine export stays reachable with a keyboard in the narrow build report", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await enter(page, example())
+  await page.setViewportSize({ width: 390, height: 812 })
+  const engines = button(page, "Game engine")
+  const play = button(page, "Run test")
+  await engines.scrollIntoViewIfNeeded()
+  await engines.focus()
+  await page.keyboard.press("Enter")
+  const option = page.getByRole("menuitem", { name: /Unreal Engine/ })
+  await expect(option).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press("Escape")
+  await expect(engines).toBeFocused()
+  const left = await engines.boundingBox()
+  const right = await play.boundingBox()
+  expect(left && right && Math.abs(left.y - right.y)).toBe(0)
+  expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x)
+  expect(right!.x + right!.width).toBeLessThanOrEqual(390)
 })
 
 test("reuse build settings, change entry scene and protect against invalid imports", async ({

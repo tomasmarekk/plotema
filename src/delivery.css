@@ -227,6 +227,21 @@
   flex: 1;
   container-type: inline-size;
 }
+.dl-report-top {
+  flex-wrap: wrap;
+}
+.dl-actions {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+}
+@container (max-width: 480px) {
+  .dl-actions {
+    flex-basis: 100%;
+  }
+  .dl-actions > button {
+    flex: 1 0 auto;
+  }
+}
 .dl-report-top,
 .dl-test-tools {
   padding: 7px 15px;

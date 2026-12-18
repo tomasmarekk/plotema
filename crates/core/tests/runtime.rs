@@ -778,3 +778,127 @@ fn building_and_replaying_require_editor_permissions_even_with_a_supplied_projec
         );
     }
 }
+
+#[test]
+fn updates_only_deliver_changes_between_authorized_saved_exports() {
+    let accounts = [
+        ("owner", Role::Admin),
+        ("writer", Role::Editor),
+        ("guest", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    let first = call(&mut db, "save", json!({"project":project()}));
+    let mut edited = first.clone();
+    edited["scenes"][1]["blocks"][1]["text"] = json!("Ready to board?");
+    let current = call(&mut db, "save", json!({"project":edited}));
+    let before = build(&first, &options());
+    let after = build(&current, &options());
+    let request = json!({"id":"p","fromRevision":1,"revision":2,"options":options(),
+        "sha256":after["report"]["sha256"],"emit":true});
+    let mut preview = request.clone();
+    preview["emit"] = json!(false);
+    let report = call(&mut db, "runtimeUpdate", preview);
+    assert_eq!(report["status"], "ready");
+    assert_eq!(report["baseSha256"], before["report"]["sha256"]);
+    assert_eq!(report["targetBytes"], after["report"]["bytes"]);
+    assert!(report.get("content").is_none());
+    for (key, wrong) in [("sha256", json!("old")), ("revision", json!(3))] {
+        let mut stale = request.clone();
+        stale[key] = wrong;
+        assert_eq!(
+            db.call("runtimeUpdate", stale).unwrap_err().code(),
+            "conflict"
+        );
+    }
+    for rev in [0, 2, 3] {
+        let mut unordered = request.clone();
+        unordered["fromRevision"] = json!(rev);
+        invalid(&mut db, "runtimeUpdate", unordered);
+    }
+    assert_eq!(
+        db.workspace_call(Some(&accounts[3]), "runtimeUpdate", request.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    db.enable_project_access().unwrap();
+    let acl = db
+        .managed_call(&accounts[0], &accounts, "projectAccess", json!({"id":"p"}))
+        .unwrap();
+    db.managed_call(&accounts[0],&accounts,"updateProjectAccess",json!({
+        "id":"p","version":acl["version"],"owner":"owner","members":[{"username":"writer","access":"editor"},{"username":"guest","access":"reviewer"}]
+    })).unwrap();
+    for user in &accounts[2..] {
+        assert_eq!(
+            db.managed_call(user, &accounts, "runtimeUpdate", request.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    let result = db
+        .managed_call(&accounts[1], &accounts, "runtimeUpdate", request)
+        .unwrap();
+    let update = result["content"].as_str().unwrap();
+    assert!(!update.contains("PRIVATE"));
+    assert_eq!(report["updateBytes"], update.len());
+    let (bytes, _) = plotema_runtime::update::apply(
+        before["content"].as_str().unwrap().as_bytes(),
+        update.as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(bytes, after["content"].as_str().unwrap().as_bytes());
+}
+
+#[test]
+fn an_unbuildable_baseline_never_changes_the_selected_export_options() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut previous = call(&mut db, "save", json!({"project":project()}));
+    previous["scenes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"new","title":"New entry",
+        "heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]}));
+    let current = call(&mut db, "save", json!({"project":previous}));
+    let mut opts = options();
+    opts["startSceneId"] = json!("new");
+    let after = build(&current, &opts);
+    let request = json!({"id":"p","fromRevision":1,"revision":2,"options":opts,
+        "sha256":after["report"]["sha256"],"emit":true});
+    assert_eq!(
+        call(&mut db, "runtimeUpdate", request),
+        json!({"status":"baseBlocked"})
+    );
+}
+
+#[test]
+fn a_small_export_recommends_the_full_file_without_emitting_a_larger_update() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut script = project();
+    script["startSceneId"] = json!("end");
+    script["variables"] = json!([]);
+    let ending = script["scenes"][2].clone();
+    script["scenes"] = json!([ending]);
+    let mut first = call(&mut db, "save", json!({"project":script}));
+    first["scenes"][0]["notes"] = json!("Internal note");
+    let latest = call(&mut db, "save", json!({"project":first}));
+    let mut opts = options();
+    opts["locales"] = json!([]);
+    let hash = build(&latest, &opts)["report"]["sha256"].clone();
+    let result = call(
+        &mut db,
+        "runtimeUpdate",
+        json!({
+            "id":"p","fromRevision":1,"revision":2,"sha256":hash,"options":opts,"emit":true
+        }),
+    );
+    assert_eq!(result["status"], "full");
+    assert!(result["updateBytes"].as_u64().unwrap() >= result["targetBytes"].as_u64().unwrap());
+    assert!(result.get("content").is_none());
+}

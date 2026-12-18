@@ -393,6 +393,76 @@ pub(super) fn build(request: Build) -> Result<Value> {
     Ok(result)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct UpdateRequest {
+    id: String,
+    from_revision: i64,
+    revision: i64,
+    sha256: String,
+    options: Options,
+    emit: bool,
+}
+
+impl crate::Store {
+    pub(super) fn runtime_update(&self, payload: Value) -> Result<Value> {
+        let request: UpdateRequest = crate::parse(payload)?;
+        if request.from_revision < 1 || request.from_revision >= request.revision {
+            return Err(Invalid("Select an earlier saved revision"));
+        }
+        let current = self.read(&request.id, None)?;
+        if current.revision != request.revision {
+            return Err(crate::Error::Conflict);
+        }
+        let (report, package) = project(&current, &request.options)?;
+        if report.blocked {
+            return Err(Invalid("Resolve blocking runtime issues before exporting"));
+        }
+        let (target, story) = compile(&package)?;
+        if story.fingerprint() != request.sha256 {
+            return Err(crate::Error::Conflict);
+        }
+        drop(story);
+        drop(package);
+        drop(current);
+
+        // Older revisions can lack the selected scene, languages or approvals.
+        // Never silently substitute different build settings for the baseline.
+        let previous = self.read(&request.id, Some(request.from_revision))?;
+        let baseline = project(&previous, &request.options).and_then(|(report, package)| {
+            if report.blocked {
+                return Err(Invalid("Base revision is blocked"));
+            }
+            compile(&package)
+        });
+        let Ok((base, story)) = baseline else {
+            return Ok(json!({"status":"baseBlocked"}));
+        };
+        let mut result = json!({
+            "status":"full", "fromRevision":request.from_revision, "revision":request.revision,
+            "baseSha256":story.fingerprint(), "sha256":request.sha256,
+            "baseBytes":base.len(), "targetBytes":target.len()
+        });
+        drop(previous);
+        drop(story);
+        if let Some(data) = plotema_runtime::update::create(base.as_bytes(), target.as_bytes())
+            .map_err(|_| Invalid("Cannot create a story update"))?
+        {
+            result["updateBytes"] = json!(data.len());
+            if data.len() < target.len() {
+                result["status"] = json!("ready");
+                if request.emit {
+                    result["content"] = Value::String(
+                        String::from_utf8(data)
+                            .map_err(|_| Invalid("Cannot encode a story update"))?,
+                    );
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
 pub(super) fn play(request: Play) -> Result<Value> {
     if request.path.len() > MAX_LINES {
         return Err(Invalid("Runtime playback exceeds the step limit"));

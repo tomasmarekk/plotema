@@ -468,6 +468,7 @@ impl Store {
             }
             "history" => self.history(&parse::<Reference>(payload)?.id),
             "breakdownChanges" => self.breakdown_changes(payload),
+            "runtimeUpdate" => self.runtime_update(payload),
             "checkpointCreate" => self.checkpoint_create(parse(payload)?, caller),
             "viewList" | "viewSave" | "viewDelete" | "collectionList" | "collectionRead"
             | "castViewList" | "castViewSave" | "castViewDelete" | "collectionSave"

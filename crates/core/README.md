@@ -209,6 +209,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `eventShift` | `project`, `ids`, `delta`, `cascade` | Proposed event starts in minutes |
 | `eventCsv` | `project`, `ids` | UTF-8 schedule in the requested order |
 | `runtimeBuild` | `project`, `options`, boolean `emit` | Delivery report and optional compiled JSON text |
+| `runtimeUpdate` | `id`, `fromRevision`, current `revision`, current export `sha256`, `options`, boolean `emit` | Compare two saved exports. Returns `ready`, `baseBlocked` or `full`. Only a smaller verified update with `emit` enabled includes `content`. |
 | `runtimePlay` | `project`, `options`, `path`, `locale`, optional `feedback` | Resolved scene, choices, runtime state and optional feedback contexts |
 | `responseRehearse` | `id`, `revision`, `eventId`, `seed`, `steps` | Single-event history, last decision and variable values, or a blocking report |
 | `responseTrace` | `id`, `revision`, `trace` | Replay a JSON trace across events and return the inputs, per-call decisions and effects, and final values |

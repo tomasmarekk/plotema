@@ -649,6 +649,7 @@ impl Store {
             | "workloadWorkbook"
             | "lineHistory"
             | "breakdownChanges"
+            | "runtimeUpdate"
             | "projectSearch"
             | "mergeWording"
             | "projectReplace"
@@ -809,6 +810,7 @@ impl Store {
             | "lineHistory"
             | "restoreText"
             | "breakdownChanges"
+            | "runtimeUpdate"
                 if access != Access::Reviewer => {}
             "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete"
             | "collectionPreview"

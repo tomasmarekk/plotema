@@ -5266,10 +5266,12 @@ fn paged_links_check_every_reservation_before_publishing_a_mixed_selection() {
             run(who, "scriptLinkPage", preview.clone()),
             Err(Error::Forbidden)
         ));
-        assert!(matches!(
-            run(who, "saveScriptLinks", change.clone()),
-            Err(Error::Forbidden)
-        ));
+        for action in ["saveScriptLinks", "addScriptAssets", "removeScriptAsset"] {
+            assert!(matches!(
+                run(who, action, change.clone()),
+                Err(Error::Forbidden)
+            ));
+        }
     }
     assert_eq!(
         run(0, "saveScriptLinks", change.clone())

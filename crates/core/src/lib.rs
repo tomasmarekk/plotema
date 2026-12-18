@@ -281,6 +281,8 @@ impl Store {
             | "saveScriptChoice"
             | "saveScriptCharacter"
             | "saveScriptAsset"
+            | "addScriptAssets"
+            | "removeScriptAsset"
             | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
@@ -400,6 +402,8 @@ impl Store {
             | "compactScript"
             | "restoreScriptRevision"
             | "saveScriptAsset"
+            | "addScriptAssets"
+            | "removeScriptAsset"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),

@@ -308,6 +308,8 @@ impl Store {
             "restoreScriptRevision" => self.restore_script_revision(payload, caller),
             "saveScriptAsset" => self.save_script_asset(payload, caller),
             "saveScriptLinks" => self.save_script_links(payload, caller),
+            "addScriptAssets" => self.add_script_assets(payload, caller),
+            "removeScriptAsset" => self.remove_script_asset(payload, caller),
             _ => Err(Invalid("Unknown revision action")),
         };
         let Some(token) = payload
@@ -352,7 +354,11 @@ impl Store {
             }
             // The media editor keeps the unchanged script open and can undo
             // exactly its own edit. Never let a retry adopt a colleague's head.
-            if matches!(action, "saveScriptAsset" | "saveScriptLinks") && revision != committed {
+            if matches!(
+                action,
+                "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset"
+            ) && revision != committed
+            {
                 return Err(Conflict);
             }
             // A colleague may have edited the script since the acknowledgement

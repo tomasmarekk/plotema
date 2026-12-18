@@ -27,6 +27,7 @@ struct Request {
     filter: Option<String>,
     asset_id: Option<String>,
     exclude_id: Option<String>,
+    hashes: Option<Vec<String>>,
     #[serde(default)]
     offset: usize,
 }
@@ -434,6 +435,55 @@ impl Store {
         Ok(json!({"name":asset.name,"description":asset.description}))
     }
 
+    pub(super) fn add_script_assets(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Add {
+            id: String,
+            revision: i64,
+            assets: Vec<crate::assets::Asset>,
+        }
+        let Add {
+            id,
+            revision,
+            assets,
+        } = parse(payload)?;
+        if assets.is_empty() {
+            return Err(Invalid("Expected new media"));
+        }
+        let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
+        let mut next = decode(&id, revision, &data)?;
+        let files = next.assets.get_or_insert_default();
+        let mut ids = files
+            .iter()
+            .map(|a| a.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        let mut hashes = files
+            .iter()
+            .map(|a| a.hash.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        for file in &assets {
+            crate::model::check_id(&mut ids, &file.id)?;
+            file.validate()?;
+            if !hashes.insert(&file.hash) {
+                return Err(Invalid("Media is already in this project"));
+            }
+        }
+        files.extend(assets);
+        let saved = self.publish_metadata_change(
+            MetadataChange {
+                head,
+                directory,
+                previous,
+                data,
+                next,
+            },
+            caller,
+            None,
+        )?;
+        Ok(summary(&saved, true))
+    }
+
     pub(super) fn save_script_asset(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -479,6 +529,33 @@ impl Store {
 
     pub(crate) fn script_assets(&self, payload: Value) -> Result<Value> {
         let input: Request = crate::parse(payload)?;
+        // Import checks only the catalog, without opening scenes or returning
+        // descriptions and usage records for thousands of unrelated files.
+        if let Some(hashes) = input.hashes {
+            if hashes.is_empty()
+                || hashes.len() > 256
+                || hashes
+                    .iter()
+                    .any(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
+                || input.asset_id.is_some()
+                || input.exclude_id.is_some()
+                || input.offset != 0
+                || !input.query.is_empty()
+                || input.filter.is_some()
+            {
+                return Err(Invalid("Invalid media lookup"));
+            }
+            let (_, _, project) = self.read_script_metadata(&input.id, input.revision)?;
+            let assets = project.assets.as_deref().unwrap_or_default();
+            let mut wanted: std::collections::HashSet<_> = hashes.into_iter().collect();
+            let mut found = Vec::new();
+            for (position, file) in assets.iter().enumerate() {
+                if wanted.remove(&file.hash) {
+                    found.push(json!({"hash":file.hash, "id":file.id, "position":position}));
+                }
+            }
+            return Ok(json!({"rows":found, "total":assets.len(), "pageSize":PAGE}));
+        }
         if input.query.len() > 1024
             || input.filter.as_deref().is_some_and(|k| {
                 !matches!(

@@ -828,3 +828,142 @@ fn paged_links_match_full_drafts_and_resolve_filters_with_exceptions_across_revi
     expected["updatedAt"] = result["updatedAt"].clone();
     assert_eq!(result, expected);
 }
+
+#[test]
+fn remove_a_paged_file_detaches_every_use_but_preserves_cue_timing_aliases_and_prior_versions() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = media_fixture(&mut store);
+    p["scenes"][0]["blocks"][0]["timing"] = json!({"audioId":"sound","offsetMs":25});
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let mut before = Vec::new();
+    store.export_paged("p", Some(1), &mut before).unwrap();
+    let mut remove = json!({"id":"p","revision":1,"assetId":"photo","expected":7,"requestId":"c39123e4-e7f0-425e-b799-4aa3aec8fabc"});
+    assert!(store.call("removeScriptAsset", remove.clone()).is_err());
+    remove["expected"] = json!(8);
+    let response = store.call("removeScriptAsset", remove.clone()).unwrap();
+    assert_eq!(response["revision"], 2);
+    assert_eq!(
+        store.call("removeScriptAsset", remove.clone()).unwrap(),
+        response
+    );
+    assert!(
+        store
+            .call(
+                "scriptAsset",
+                json!({"id":"p","revision":2,"assetId":"photo"})
+            )
+            .is_err()
+    );
+    let sound = json!({"id":"p","revision":2,"assetId":"sound","expected":2});
+    assert_eq!(
+        store.call("removeScriptAsset", sound).unwrap()["revision"],
+        3
+    );
+    assert!(store.call("removeScriptAsset", remove).is_err());
+    let unused = json!({"id":"p","revision":3,"assetId":"voice","expected":0});
+    assert_eq!(
+        store.call("removeScriptAsset", unused).unwrap()["revision"],
+        4
+    );
+    let restore = json!({"id":"p","revision":4,"fromRevision":1});
+    assert_eq!(
+        store.call("restoreScriptRevision", restore).unwrap()["revision"],
+        5
+    );
+    let mut history = Vec::new();
+    store.export_paged("p", Some(5), &mut history).unwrap();
+    assert_eq!(history, before);
+    let redo = json!({"id":"p","revision":5,"fromRevision":4});
+    assert_eq!(
+        store.call("restoreScriptRevision", redo).unwrap()["revision"],
+        6
+    );
+    let actual = store
+        .call("compactScript", json!({"id":"p","revision":6}))
+        .unwrap();
+    let mut expected = p;
+    expected["revision"] = json!(7);
+    expected["updatedAt"] = actual["updatedAt"].clone();
+    expected["assets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|v| v["id"] == "final" || v["id"] == "sky");
+    for pointer in [
+        "/characters/0/profile/portrait",
+        "/locations/0/mapId",
+        "/floors/0/assetId",
+        "/world/entries/0/cover",
+        "/worldTracks/0/states/0/assetId",
+        "/worldTracks/0/states/1/assetId",
+        "/scenes/0/shots/0/panels/0/imageId",
+        "/scenes/0/blocks/0/timing",
+    ] {
+        let (parent, field) = pointer.rsplit_once('/').unwrap();
+        assert!(
+            expected
+                .pointer_mut(parent)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(field)
+                .is_some()
+        );
+    }
+    expected["characters"][0]["profile"]["assetIds"] = json!([]);
+    expected["world"]["entries"][0]["assetIds"] = json!(["final"]);
+    expected["scenes"][0]["assetIds"] = json!(["sky", "final"]);
+    expected["scenes"][0]["blocks"][1]["timing"] = json!({"durationMs":1050,"gapMs":50});
+    assert_eq!(actual, expected);
+    assert_eq!(
+        store.call("getAsset", json!({"hash":HASH})).unwrap()["base64"],
+        PIXEL
+    );
+}
+
+#[test]
+fn adding_paged_media_checks_the_entire_batch_and_reuses_the_committed_receipt() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut file = p["assets"][0].take();
+    p.as_object_mut().unwrap().remove("assets");
+    p["locations"][0].as_object_mut().unwrap().remove("mapId");
+    p["scenes"][0].as_object_mut().unwrap().remove("assetIds");
+    p["characters"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("profile");
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let mut payload = json!({"id":"p","revision":1,"assets":[file],"requestId":"7373bddc-6e45-47ad-abf9-5e1cfc60194a"});
+    assert!(store.call("addScriptAssets", payload.clone()).is_err());
+    upload(&mut store);
+    let mut alias = file.clone();
+    alias["id"] = json!("second");
+    payload["assets"] = json!([file, alias]);
+    assert!(store.call("addScriptAssets", payload.clone()).is_err());
+    file["id"] = json!("first");
+    payload["assets"] = json!([file]);
+    let response = store.call("addScriptAssets", payload.clone()).unwrap();
+    assert_eq!(response["revision"], 2);
+    assert_eq!(store.call("addScriptAssets", payload).unwrap(), response);
+    let mut lookup = json!({"id":"p","revision":2,"hashes":[HASH,HASH,"0".repeat(64)]});
+    let hits = store.call("scriptAssets", lookup.clone()).unwrap();
+    assert_eq!(
+        hits["rows"],
+        json!([{"id":"first","hash":HASH,"position":0}])
+    );
+    assert_eq!(hits["total"], 1);
+    lookup["revision"] = json!(1);
+    assert!(store.call("scriptAssets", lookup.clone()).is_err());
+    lookup["revision"] = json!(2);
+    lookup["hashes"] = json!(vec![HASH; 257]);
+    assert!(store.call("scriptAssets", lookup).is_err());
+    let actual = store
+        .call("compactScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    assert_eq!(actual["assets"], json!([file]));
+    assert_eq!(actual["scenes"], p["scenes"]);
+}

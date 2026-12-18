@@ -248,7 +248,57 @@ impl Store {
         })
     }
 
-    pub(crate) fn save_script_links(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+    pub(in super::super) fn save_script_links(
+        &self,
+        payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        self.apply_links(parse(payload)?, false, caller)
+    }
+
+    pub(in super::super) fn remove_script_asset(
+        &self,
+        payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        struct Remove {
+            id: String,
+            revision: i64,
+            asset_id: String,
+            expected: usize,
+        }
+        let Remove {
+            id,
+            revision,
+            asset_id,
+            expected,
+        } = parse(payload)?;
+        // Always remove every use of this record. A filter must never leave
+        // a dangling reference behind in another part of the project.
+        self.apply_links(
+            Save {
+                id,
+                revision,
+                asset_id,
+                expected,
+                target: None,
+                upload: None,
+                selection: Selection {
+                    groups: vec![Group {
+                        filter: Filter::default(),
+                        checked: true,
+                    }],
+                    picks: Vec::new(),
+                },
+            },
+            true,
+            caller,
+        )
+    }
+
+    fn apply_links(&self, change: Save, remove: bool, caller: Caller<'_>) -> Result<Value> {
         let Save {
             id,
             revision,
@@ -257,7 +307,7 @@ impl Store {
             upload,
             mut selection,
             expected,
-        } = parse(payload)?;
+        } = change;
         let (_, dir, project) = self.read_script_metadata(&id, revision)?;
         asset(&project, &asset_id)?;
         let mut links = Vec::new();
@@ -265,7 +315,7 @@ impl Store {
         self.with_project_media(&dir, &project, |index| {
             index.visit_links(
                 &asset_id,
-                target.is_some(),
+                remove || target.is_some(),
                 target.as_deref(),
                 &mut selection,
                 |row, selected, _| {
@@ -279,7 +329,7 @@ impl Store {
                 },
             )
         })?;
-        if expected == 0 || expected != links.len() {
+        if (!remove && expected == 0) || expected != links.len() {
             return Err(Conflict);
         }
         let (head, directory, before, metadata) = self.script_metadata(&id, revision)?;
@@ -306,12 +356,22 @@ impl Store {
             }
             next.assets.get_or_insert_default().push(file);
         }
-        let source = target.as_ref().map(|_| asset_id.as_str());
-        let target = target.as_deref().unwrap_or(&asset_id);
+        let source = (remove || target.is_some()).then_some(asset_id.as_str());
+        let target = if remove {
+            None
+        } else {
+            Some(target.as_deref().unwrap_or(&asset_id))
+        };
         let mut batch = Batch::new(&next, source, target, &links)?;
+        if remove {
+            next.assets
+                .as_mut()
+                .ok_or(Corrupt)?
+                .retain(|a| a.id != asset_id);
+        }
         self.require_media(&next, caller)?;
-        let dest = asset(&next, target)?;
-        if let Some(start) = max_start
+        if let (Some(start), Some(dest)) =
+            (max_start, target.map(|key| asset(&next, key)).transpose()?)
             && dest.mime == "audio/wav"
         {
             let (_, bytes) = self.verified_media(&dest.hash)?;

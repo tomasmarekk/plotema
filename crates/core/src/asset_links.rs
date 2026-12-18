@@ -73,7 +73,7 @@ impl Link {
 
 struct Edit<'a> {
     source: Option<&'a str>,
-    target: &'a str,
+    target: Option<&'a str>,
 }
 
 impl Edit<'_> {
@@ -82,24 +82,30 @@ impl Edit<'_> {
             if !files.iter().any(|id| id == source) {
                 return Err(Invalid("Media reference has changed"));
             }
+            let Some(target) = self.target else {
+                files.retain(|id| id != source);
+                return Ok(());
+            };
             let mut found = false;
             // Preserve the earlier slot when both files are already present.
             // The first image can be a card or world entry's cover.
             files.retain_mut(|id| {
                 if id == source {
-                    self.target.clone_into(id);
+                    target.clone_into(id);
                 }
-                if id != self.target {
+                if id != target {
                     return true;
                 }
                 let keep = !found;
                 found = true;
                 keep
             });
-        } else if files.iter().any(|id| id == self.target) {
-            return Err(Invalid("Media already linked"));
         } else {
-            files.push(self.target.to_owned());
+            let target = self.target.ok_or(Invalid("Expected media to attach"))?;
+            if files.iter().any(|id| id == target) {
+                return Err(Invalid("Media already linked"));
+            }
+            files.push(target.to_owned());
         }
         Ok(())
     }
@@ -110,7 +116,7 @@ impl Edit<'_> {
         if let Some(source) = self.source {
             let primary = cover.as_deref() == Some(source);
             if primary {
-                *cover = Some(self.target.to_owned());
+                *cover = self.target.map(str::to_owned);
             }
             if let Some(ids) = files
                 && (!primary || ids.iter().any(|id| id == source))
@@ -120,7 +126,7 @@ impl Edit<'_> {
                 return Err(Invalid("Media reference has changed"));
             }
         } else {
-            if cover.as_deref() == Some(self.target) {
+            if cover.as_deref() == self.target {
                 return Err(Invalid("Media already linked"));
             }
             self.gallery(files.get_or_insert_default())?;
@@ -132,7 +138,7 @@ impl Edit<'_> {
         if self.source.is_none() || slot.as_deref() != self.source {
             return Err(Invalid("Media reference has changed"));
         }
-        *slot = Some(self.target.to_owned());
+        *slot = self.target.map(str::to_owned);
         Ok(())
     }
 }
@@ -145,7 +151,7 @@ pub(super) fn apply(request: Request) -> Result<Value> {
         links,
     } = request;
     project.validate()?;
-    let mut batch = Batch::new(&project, source.as_deref(), &target, &links)?;
+    let mut batch = Batch::new(&project, source.as_deref(), Some(&target), &links)?;
     batch.header(&mut project)?;
     for scene in &mut project.scenes {
         batch.scene(scene)?;
@@ -167,7 +173,7 @@ impl<'a> Batch<'a> {
     pub fn new(
         project: &Project,
         source: Option<&'a str>,
-        target: &'a str,
+        target: Option<&'a str>,
         links: &'a [Link],
     ) -> Result<Self> {
         let assets = project.assets.as_deref().unwrap_or_default();
@@ -178,18 +184,22 @@ impl<'a> Batch<'a> {
                 .map(|a| a.mime.starts_with("image/"))
                 .ok_or(Invalid("Unknown asset"))
         };
-        let image = media_type(target)?;
-        if let Some(old) = source
-            && (old == target || media_type(old)? != image)
-        {
-            return Err(Invalid("Choose a different file of the same media type"));
+        let removing = target.is_none();
+        let image = target.map(media_type).transpose()?;
+        if let Some(old) = source {
+            let old_image = media_type(old)?;
+            if target == Some(old) || image.is_some_and(|new| old_image != new) {
+                return Err(Invalid("Choose a different file of the same media type"));
+            }
+        } else if removing {
+            return Err(Invalid("Missing media to detach"));
         }
         let indices: HashMap<_, _> = links
             .iter()
             .enumerate()
             .map(|(i, r)| (r.key(), i))
             .collect();
-        if indices.is_empty() || indices.len() != links.len() {
+        if (indices.is_empty() && !removing) || indices.len() != links.len() {
             return Err(Invalid("Select distinct media uses"));
         }
 
@@ -228,7 +238,7 @@ impl<'a> Batch<'a> {
                 if self.take((Kind::Entry, e.id.as_str(), None)) {
                     self.edit.gallery(&mut e.asset_ids)?;
                     if e.cover.is_some() && e.cover.as_deref() == self.edit.source {
-                        e.cover = Some(self.edit.target.to_owned());
+                        e.cover = self.edit.target.map(str::to_owned);
                     }
                 }
             }
@@ -253,6 +263,12 @@ impl<'a> Batch<'a> {
             if self.take((Kind::Cue, b.id.as_str(), parent)) {
                 let timing = b.timing.as_mut().ok_or(Invalid("Missing timing"))?;
                 self.edit.slot(&mut timing.audio_id)?;
+                if timing.audio_id.is_none() {
+                    timing.offset_ms = None;
+                    if *timing == Default::default() {
+                        b.timing = None;
+                    }
+                }
             }
         }
         for panel in scene.shots.iter_mut().flat_map(|s| &mut s.panels) {

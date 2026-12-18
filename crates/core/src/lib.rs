@@ -546,6 +546,7 @@ impl Store {
             "twineBuild" => interchange::twine::build(parse(payload)?),
             "sheetBuild" => interchange::sheet::build::prepare(parse(payload)?),
             "sheetRead" => interchange::sheet::read(parse(payload)?),
+            "inspectFdx" => interchange::inspect_fdx(parse(payload)?),
             "import" => {
                 let import: Import = parse(payload)?;
                 let project = interchange::import(&import.text, &import.format, import.title)?;

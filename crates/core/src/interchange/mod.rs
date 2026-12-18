@@ -28,11 +28,16 @@ fn id() -> String {
     Uuid::new_v4().to_string()
 }
 
-pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
+fn import_source(text: &str) -> Result<&str> {
     let text = text.trim_start_matches('\u{feff}');
     if text.len() > MAX_BYTES || text.trim().is_empty() || text.contains('\0') {
         return Err(Invalid("Expected nonempty text up to 8 MiB"));
     }
+    Ok(text)
+}
+
+pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
+    let text = import_source(text)?;
     if format == "json" {
         let mut project: Project =
             serde_json::from_str(text).map_err(|_| Invalid("Invalid Plotema JSON"))?;
@@ -41,11 +46,30 @@ pub fn import(text: &str, format: &str, title: String) -> Result<Project> {
         project.revision = 0;
         return Ok(project);
     }
-    let mut script = screenplay(text, format, title, None)?;
+    Ok(imported_script(screenplay(text, format, title, None)?))
+}
+
+fn imported_script(mut script: Script) -> Project {
     if script.project.title.trim().is_empty() {
         script.project.title = "Untitled".into();
     }
-    Ok(script.project)
+    script.project
+}
+
+pub(crate) fn inspect_fdx(input: crate::Import) -> Result<serde_json::Value> {
+    if input.format != "fdx" {
+        return Err(Invalid("Expected an FDX file"));
+    }
+    let source = import_source(&input.text)?;
+    let mut script = blank_script(input.title, false);
+    let mut review = fdx::Review::default();
+    fdx::read(source, &mut script, Some(&mut review))?;
+    for scene in &mut script.project.scenes {
+        retain_pairs(scene);
+    }
+    let project = imported_script(script);
+    project.validate()?;
+    Ok(serde_json::json!({"project":project, "issues":review.finish(source)}))
 }
 
 fn blank_script(title: String, pasting: bool) -> Script {
@@ -105,7 +129,7 @@ fn screenplay(
     script.keep_cue_extensions = paste_inline.unwrap_or(true);
     match format {
         "fountain" => fountain::read(text, &mut script)?,
-        "fdx" => fdx::read(text, &mut script)?,
+        "fdx" => fdx::read(text, &mut script, None)?,
         "plain" if pasting => paste::plain(text, &mut script)?,
         _ => return Err(Invalid("Unknown import format")),
     }

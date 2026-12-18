@@ -218,6 +218,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `storyTestSuggest` | `id`, `revision`, `sceneId`, optional `choiceId` | Shortest path from project start, including the requested choice, or null with a `complete` search flag |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
+| `inspectFdx` | `format: "fdx"`, `text`, optional fallback `title` | Unsaved `project` and grouped `issues` from the same parse |
 | `chronology` | `project` | Continuity findings and truncation flag |
 | `eventReview` | `project`, `changes` | Proposed events and continuity before and after the edit |
 | `eventShift` | `project`, `ids`, `delta`, `cascade` | Proposed event starts in minutes |
@@ -1483,6 +1484,13 @@ The first dialogue block of a right-hand speech can carry `dualWith`, the ID of 
 Fountain writes a trailing `^` on the second cue. FDX groups the paragraphs inside `DualDialogue`. Both formats include only active pairs. A selected passage needs both anchors and spoken text on both sides. A plain transcript cannot encode the pair, so its round-trip check returns `pasteable: false`. Page layout wraps and continues the columns independently. A change to an active pairing is a production change in line history. Pairing alone leaves recording approvals and explicit timing intact.
 
 The two screenplay formats use editorial notes for branches. Import links scenes sequentially. Original working notes stay out of these exports. Keep a JSON copy for round trips. The formats carry title fields, production numbers, omitted headings and manual page breaks. Fountain uses standalone `===` lines. FDX uses `StartsNewPage` on paragraphs. Unlabelled FDX title fields are inferred from alignment and common credit lines. Advanced typography, automatic pagination, production revisions and exact title page positioning are outside the interchange subset. Review the [Fountain syntax](https://fountain.io/syntax/) and [Final Draft's compatibility guidance](https://kb.finaldraft.com/hc/en-us/articles/15575076862228-Can-Final-Draft-import-a-file-written-in-a-Fountain-based-screenwriting-program). The test suite verifies the parser and writer together. Interoperability with a running Final Draft installation remains unverified.
+
+Use `inspectFdx` to review the conversion before saving. Each present key in `issues` has a total `count` and up to 100 example `items`. An example has the one-based XML source `line`, an optional zero-based `scene` index in the returned project, a short `detail` such as the original paragraph type, a `text` excerpt up to 320 Unicode characters and a `truncated` flag. Counts refer to occurrences, including individual text runs. Multiple findings can point to the same source line.
+
+- `skipped`, `omitted`, `alternates` and `notes` identify text outside the supported script, omitted scene material, alternate collections and unanchored script notes.
+- `action`, `revision`, `style` and `production` identify custom paragraph types converted to action, revision marks, unsupported inline styles and selected production features such as locks, tags and images.
+
+The response can contain private text that is absent from the project. Keep it separate from the project and shared exports. An empty report only rules out the patterns checked by the importer. It does not certify visual or semantic equivalence with Final Draft.
 
 For a contiguous range without production numbers in Fountain or FDX, pass a valid project containing just those scenes and set `firstSceneNumber` to the original starting ordinal, an integer from 1 through 10,000. For example, a value of 9 gives the first two headings [Fountain numbers](https://fountain.io/syntax/#scene-headings) `#09#` and `#10#` or [FDX paragraph attributes](https://pkg.go.dev/github.com/LaPingvino/lexington/fdx#Paragraph) `Number="09"` and `Number="10"`. This replaces an existing Fountain number at the end of the heading in the exported text. Omit the option to keep the original heading text without adding numbers.
 

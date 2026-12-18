@@ -1,5 +1,7 @@
+mod review;
 use super::*;
 use crate::emphasis::{push, runs as text_runs};
+pub(super) use review::Review;
 use roxmltree::{Document, Node, ParsingOptions};
 use std::fmt::Write;
 
@@ -231,7 +233,11 @@ fn read_paragraph(
     Ok(())
 }
 
-pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
+pub(super) fn read(
+    input: &str,
+    script: &mut Script,
+    mut review: Option<&mut Review>,
+) -> Result<()> {
     let doc = Document::parse_with_options(
         input,
         ParsingOptions {
@@ -251,6 +257,9 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
         .find(|n| n.has_tag_name("Content"))
         .ok_or(Invalid("Missing FDX content"))?;
     let mut speaker = String::new();
+    if let Some(report) = &mut review {
+        report.document(root, content);
+    }
     let mut sections = sections::Sections::default();
     let mut after_section = false;
     let mut pending = Vec::new();
@@ -259,6 +268,11 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
         let dual = if p.has_tag_name("DualDialogue") {
             Some(p)
         } else if !p.has_tag_name("Paragraph") {
+            if p.is_element()
+                && let Some(report) = &mut review
+            {
+                report.extension(p, script, after_section);
+            }
             continue;
         } else if matches!(
             kind,
@@ -301,6 +315,9 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
             _ => {
                 let heading = matches!(kind, Some("Scene Heading" | "Omitted Scene"));
                 if !heading && dual.is_none() && value.trim().is_empty() && after_section {
+                    if let Some(report) = &mut review {
+                        report.extension(p, script, true);
+                    }
                     continue;
                 }
                 script.page_break |= enabled(p.attribute("StartsNewPage"));
@@ -323,6 +340,9 @@ pub(super) fn read(input: &str, script: &mut Script) -> Result<()> {
                     }
                 }
             }
+        }
+        if let Some(report) = &mut review {
+            report.paragraph(p, dual, script, after_section);
         }
         if after_section || script.project.scenes.is_empty() {
             pending.extend(notes(p));

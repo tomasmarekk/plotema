@@ -342,6 +342,13 @@ test("paged references follow drafts, preserve old wording and swap without losi
   const results = chooser.locator(".sw-ref-results button")
   await expect(results).toHaveCount(project.scenes.length)
   const search = chooser.getByRole("searchbox")
+  // Measure filtering after the entrance transform has settled. A quick
+  // result can arrive while the dialog is still moving into position.
+  await chooser.evaluate(async (dialog) => {
+    const overlay = dialog.closest(".modal__container")
+    await Promise.all(overlay?.getAnimations().map((animation) => animation.finished) ?? [])
+  })
+
   const before = await search.evaluate((e) => e.getBoundingClientRect().top)
   await search.fill("Night Watch")
   await expect(results).toHaveCount(1)

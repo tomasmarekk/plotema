@@ -295,7 +295,11 @@
   position: absolute;
   inset: 0 -7px;
 }
+.ar-open > span > small:first-child {
+  white-space: normal;
+}
 .ar-cue-time {
+  display: inline-block;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

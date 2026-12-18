@@ -180,6 +180,22 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
   const t = useT()
   const [selection, select] = useState<Selection & { filter: AssetFilter }>({ ...start, filter: "all" })
   const [active, pick] = useState("")
+  const [detail, showDetail] = useState(false)
+  const workbench = useRef<HTMLElement>(null)
+  const moveFocus = useRef(false)
+  function switchPane(open: boolean) {
+    moveFocus.current = true
+    showDetail(open)
+  }
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return
+    moveFocus.current = false
+    const root = workbench.current
+    if (!root || !window.matchMedia("(max-width: 640px)").matches) return
+    const target = detail ? root.querySelector(".pg-media-back") :
+      root.querySelector('.ar-file[aria-pressed="true"]') ?? root.querySelector(".media-index input")
+    if (target instanceof HTMLElement) target.focus()
+  })
   const [checking, check] = useState(false)
   const [editing, edit] = useState<"details" | "reverse">()
   const [last, remember] = useState<Change>()
@@ -191,6 +207,7 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
   const update = (patch: Partial<typeof selection>) => {
     select({ ...selection, offset: 0, ...patch })
     pick("")
+    showDetail(false)
   }
   return (
     <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled={checking || !!editing}
@@ -208,7 +225,7 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
             </Button>
             <Icon label={t("close")} run={close}><X /></Icon>
           </header>
-          <section className="media-workbench" data-detail={!!active}>
+          <section ref={workbench} className="media-workbench" data-detail={detail}>
             <aside className="media-index">
               <div className="asset-list">
                 <WorldSearch label={t("arSearch")} value={selection.query} update={(s) => update({ query: searchTerm(s) })} />
@@ -220,7 +237,10 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
                 <div className="ar-list" key={JSON.stringify(selection)}>
                   {error ? <p role="alert">{failure(t, error)}</p> : !page ? <Spinner size="sm" aria-label={t("loading")} /> :
                     page.matches ? (
-                      <AssetResults paged matches={page.rows} selected={asset?.id} select={(a) => pick(a.id)} />
+                      <AssetResults paged matches={page.rows} selected={asset?.id} select={(a) => {
+                        pick(a.id)
+                        switchPane(true)
+                      }} />
                     ) : (
                       <div className="ar-none">
                         <small>{t("noResults")}</small>
@@ -242,7 +262,7 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
               <>
                 <div className="media-stage">
                   <div className="row">
-                    <Button className="pg-media-back" size="sm" variant="ghost" onPress={() => pick("")}>
+                    <Button className="pg-media-back" size="sm" variant="ghost" onPress={() => switchPane(false)}>
                       <ArrowLeft />{t("back")}
                     </Button>
                     <strong className="ellipsis" dir="auto" title={asset.name}>{asset.name}</strong>

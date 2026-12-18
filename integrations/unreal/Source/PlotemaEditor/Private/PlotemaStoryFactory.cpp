@@ -1,4 +1,7 @@
 #include "PlotemaStoryFactory.h"
+#include "HAL/FileManager.h"
+#include "Misc/FeedbackContext.h"
+#include "Misc/Paths.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Modules/ModuleManager.h"
 #include "PlotemaStory.h"

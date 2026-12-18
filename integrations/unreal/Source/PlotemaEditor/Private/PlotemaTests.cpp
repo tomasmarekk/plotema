@@ -1,5 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "PlotemaComponent.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "UObject/StrongObjectPtr.h"
 #include "PlotemaStory.h"
 #include "PlotemaStoryFactory.h"
 #include "EdGraph/EdGraph.h"

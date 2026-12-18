@@ -1,4 +1,8 @@
 #include "PlotemaSession.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/Paths.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonWriter.h"
 #include "Dom/JsonObject.h"
 #include "Interfaces/IPluginManager.h"
 #include "JsonObjectConverter.h"

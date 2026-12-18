@@ -1,5 +1,6 @@
 //! Editable JSON is the lossless format. Screenplays project the outline into
 //! reading order. Branches become editorial notes, never executable code.
+pub(crate) mod articy;
 mod fdx;
 mod fountain;
 pub(crate) mod html;

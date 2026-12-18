@@ -235,3 +235,54 @@ fn record(input: &mut &str, delimiter: char) -> Result<Vec<Option<String>>> {
         }
     }
 }
+
+pub(super) fn articy_strings(
+    books: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>> {
+    let mut strings = std::collections::HashMap::new();
+    let mut bytes = 0;
+    let invalid = Invalid("Expected an articy LocaID workbook");
+    for data in books {
+        let grid = Source {
+            data,
+            format: Format::Xlsx,
+            sheet: None,
+        }
+        .load()?;
+        bytes += grid.bytes;
+        if bytes > MAX_BYTES || grid.sheets.len() != 1 || grid.hidden_columns.iter().any(|&n| n < 2)
+        {
+            return Err(invalid);
+        }
+        let mut rows = grid.rows.into_iter();
+        let Some(header) = rows.next() else {
+            return Err(invalid);
+        };
+        if !matches!(&header.cells[..], [Some(a),Some(b),..] if a=="LocaID" && b=="Value") {
+            return Err(invalid);
+        }
+        for row in rows {
+            let mut cells = row.cells.into_iter();
+            let Some(Some(key)) = cells.next() else {
+                return Err(invalid);
+            };
+            if key.trim().is_empty() {
+                continue;
+            }
+            let Some(value) = cells.next().unwrap_or_else(|| Some(String::new())) else {
+                return Err(invalid);
+            };
+            if let Some(previous) = strings.get(&key) {
+                if previous != &value {
+                    return Err(Invalid("Conflicting articy translations"));
+                }
+            } else {
+                strings.insert(key, value);
+            }
+            if strings.len() > MAX_LINES {
+                return Err(Invalid(LIMIT));
+            }
+        }
+    }
+    Ok(strings)
+}

@@ -158,3 +158,44 @@ fn rejects_aliases_misplaced_rows_bogus_indexes_and_huge_sparse_columns() {
         );
     }
 }
+
+#[test]
+fn articy_joins_distinct_key_tables_and_rejects_conflicts_and_formulas() {
+    let book = |id: &str, cell: &str| {
+        let mut zip = Archive::new(PACKAGE, XML, "Bad fixture");
+        for (file, data) in [
+            (
+                "xl/workbook.xml",
+                format!(
+                    r#"<workbook xmlns="{S}" xmlns:r="{R}"><sheets><sheet name="ArticyStrings" r:id="r1"/></sheets></workbook>"#
+                ),
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                format!(
+                    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="{R}/worksheet" Target="worksheets/a.xml"/></Relationships>"#
+                ),
+            ),
+            (
+                "xl/worksheets/a.xml",
+                format!(
+                    r#"<worksheet xmlns="{S}"><sheetData>
+                <row r="1"><c r="A1" t="inlineStr"><is><t>LocaID</t></is></c><c r="B1" t="inlineStr"><is><t>Value</t></is></c></row>
+                <row r="2"><c r="A2" t="inlineStr"><is><t>{id}</t></is></c><c r="B2" {cell}</c></row>
+            </sheetData></worksheet>"#
+                ),
+            ),
+        ] {
+            zip.part(file, |p| p.write(&data)).unwrap();
+        }
+        STANDARD.encode(zip.finish().unwrap())
+    };
+    let a = book("a.Text", r#"t="inlineStr"><is><t>Ferry</t></is>"#);
+    let b = book("b.Text", r#"t="inlineStr"><is><t>Harbour</t></is>"#);
+    let texts = articy_strings(vec![a.clone(), b]).unwrap();
+    assert_eq!(texts["a.Text"], "Ferry");
+    assert_eq!(texts["b.Text"], "Harbour");
+    let other = book("a.Text", r#"t="inlineStr"><is><t>Boat</t></is>"#);
+    assert!(articy_strings(vec![a, other]).is_err());
+    assert!(articy_strings(vec![book("a.Text", r#"t="str"><f>1+1</f><v>2</v>"#)]).is_err());
+}

@@ -516,7 +516,8 @@ impl Store {
                 }
                 return self.get_asset(request);
             }
-            "import" | "inspectFdx" | "sheetRead" | "sheetBuild" | "twineRead" | "twineBuild" => {
+            "import" | "articyRead" | "inspectFdx" | "sheetRead" | "sheetBuild" | "twineRead"
+            | "twineBuild" => {
                 return self.dispatch(action, payload, Caller::Managed(actor));
             }
             action if crate::project_templates::library::personal(action) => {

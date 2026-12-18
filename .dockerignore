@@ -96,6 +96,8 @@
 !crates/core/src/graph/visit_state.rs
 !crates/core/src/graph/world_continuity.rs
 !crates/core/src/history.rs
+!crates/core/src/interchange/articy/mod.rs
+!crates/core/src/interchange/articy/routes.rs
 !crates/core/src/interchange/fdx.rs
 !crates/core/src/interchange/fdx/review.rs
 !crates/core/src/interchange/fountain.rs
@@ -337,6 +339,7 @@
 !crates/core/tests/timing.rs
 !crates/core/tests/topics.rs
 !crates/core/tests/translations.rs
+!crates/core/tests/articy.rs
 !crates/core/tests/twine.rs
 !crates/core/tests/views.rs
 !crates/core/tests/word_review.rs

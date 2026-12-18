@@ -542,6 +542,7 @@ impl Store {
                 project.revision = revision;
                 self.write(project, mode, caller)
             }
+            "articyRead" => interchange::articy::read(parse(payload)?),
             "twineRead" => interchange::twine::preview(parse(payload)?),
             "twineBuild" => interchange::twine::build(parse(payload)?),
             "sheetBuild" => interchange::sheet::build::prepare(parse(payload)?),

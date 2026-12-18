@@ -177,7 +177,7 @@
   border-radius: 5px;
   font-size: 13px;
 }
-.mw-update p[role="alert"] {
+.fields .mw-update p[role="alert"] {
   color: var(--foreground);
   flex: 1 1 185px;
   margin: 0;

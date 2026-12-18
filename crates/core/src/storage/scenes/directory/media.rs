@@ -592,7 +592,7 @@ impl Store {
         project: &Project,
         read: impl FnOnce(&Index) -> Result<T>,
     ) -> Result<T> {
-        self.with_media_index(directory, |cache| {
+        self.with_media_index(directory, |cache, proof| {
             if let Some(index) = cache.as_ref() {
                 return read(index);
             }
@@ -608,15 +608,16 @@ impl Store {
                     .map(|c| (c.id.as_str(), c.name.as_str()))
                     .collect();
                 let mut position = 0;
-                manifest.visit(&self.0, &project.id, &mut HashMap::new(), |_, bytes| {
+                let checked = manifest.index_scenes(&self.0, &project.id, |bytes| {
                     let scene: MediaScene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
                     index.scene(scene, position, &cast);
                     position += 1;
-                    Ok(false)
+                    Ok(())
                 })?;
                 if position != directory.count() {
                     return Err(Corrupt);
                 }
+                *proof = checked;
             }
             read(cache.insert(index))
         })

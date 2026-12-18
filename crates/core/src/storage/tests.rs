@@ -1586,3 +1586,138 @@ fn verified_line_lookup_follows_reordering_but_never_shadows_history_or_an_exter
     assert_eq!(latest.examined, 182);
     assert_eq!(latest.scene.blocks[0].text, "Walk away.");
 }
+
+// A second team can save on the writer connection while three WAL readers
+// keep different projections of the same script. Exercise those connections
+// independently, including a write that changes no visible revision number.
+fn other_project_write(action: &str, request: Value, on_writer: bool) {
+    use super::scenes::{GROUP_DECODES, GROUP_READS};
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
+    let mut reader = store.script_reader().unwrap().unwrap();
+    let mut draft = script();
+    let mut file = store
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":"UklGRgAAAABXQVZF"}),
+        )
+        .unwrap();
+    file["id"] = json!("take");
+    file["name"] = json!("Station");
+    file["description"] = json!("");
+    draft["assets"] = json!([file]);
+    draft["scenes"][96]["blocks"][0]["timing"] = json!({"audioId":"take"});
+    store
+        .call("createPagedScript", json!({"project":draft}))
+        .unwrap();
+    let query = |store: &mut Store, reader: &mut Store| {
+        let db = if on_writer { store } else { reader };
+        db.call(action, request.clone())
+    };
+    let expected = query(&mut store, &mut reader).unwrap();
+    match action {
+        "scriptAssets" => assert_eq!(expected["rows"][0]["usage"], 1),
+        "recordingQueue" => assert_eq!(expected["total"], 97),
+        "scriptPage" => assert_eq!(expected["located"], "s96"),
+        "referenceRead" => assert_eq!(expected["context"]["labels"][0]["targetId"], "s96"),
+        _ => unreachable!(),
+    }
+    let mut other = script();
+    other["id"] = json!("south");
+    other["scenes"][96]["blocks"][0]["text"] = json!("A different train.");
+    store.call("save", json!({"project":other})).unwrap();
+    GROUP_READS.set(0);
+    GROUP_DECODES.set(0);
+    assert_eq!(query(&mut store, &mut reader).unwrap(), expected);
+    // Caret navigation must still open the hinted scene and the destination.
+    let selected = if action == "scriptPage" { 2 } else { 0 };
+    assert_eq!(
+        GROUP_READS.get(),
+        97 + selected,
+        "recheck the compressed rows once"
+    );
+    assert_eq!(
+        GROUP_DECODES.get(),
+        selected,
+        "avoid reconstructing unchanged scenes"
+    );
+    GROUP_READS.set(0);
+    assert_eq!(query(&mut store, &mut reader).unwrap(), expected);
+    assert_eq!(GROUP_READS.get(), selected);
+    // A changed backing row must never inherit the old proof, even with
+    // the same project ID, revision and manifest and after a failed retry.
+    let (key, original): (Vec<u8>, Vec<u8>) = store
+        .0
+        .query_row(
+            "SELECT digest,content FROM scene_versions
+             WHERE project_id='p' ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    store
+        .0
+        .execute(
+            "UPDATE scene_versions SET content=x'00' WHERE project_id='p' AND digest=?1",
+            [&key],
+        )
+        .unwrap();
+    for _ in 0..2 {
+        assert!(matches!(
+            query(&mut store, &mut reader),
+            Err(Error::Corrupt)
+        ));
+    }
+    store
+        .0
+        .execute(
+            "UPDATE scene_versions SET content=?2 WHERE project_id='p' AND digest=?1",
+            rusqlite::params![key, original],
+        )
+        .unwrap();
+    assert_eq!(query(&mut store, &mut reader).unwrap(), expected);
+    store
+        .0
+        .execute(
+            "DELETE FROM scene_versions WHERE project_id='p' AND digest=?1",
+            [&key],
+        )
+        .unwrap();
+    assert!(matches!(
+        query(&mut store, &mut reader),
+        Err(Error::Corrupt)
+    ));
+}
+
+#[test]
+fn other_project_writes_preserve_the_recording_queue() {
+    other_project_write(
+        "recordingQueue",
+        json!({"id":"p","revision":1,
+        "selection":{"speaker":"lee","locale":"","query":"","limit":20,"offset":0}}),
+        true,
+    );
+}
+
+#[test]
+fn other_project_writes_preserve_asset_usage() {
+    other_project_write("scriptAssets", json!({"id":"p","revision":1}), false);
+}
+
+#[test]
+fn other_project_writes_preserve_the_position_of_a_moved_line() {
+    other_project_write(
+        "scriptPage",
+        json!({"id":"p","revision":1,"locate":"s0","locateBlock":"b96"}),
+        false,
+    );
+}
+
+#[test]
+fn other_project_writes_preserve_recording_backlinks() {
+    other_project_write(
+        "referenceRead",
+        json!({"id":"p","revision":1,"kind":"asset","targetId":"take"}),
+        false,
+    );
+}

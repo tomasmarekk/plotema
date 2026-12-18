@@ -360,19 +360,18 @@ impl TextIndex {
         let db = &store.0;
         let local = store.script_changes();
         let external = db.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0))?;
-        if self.project != id
-            || self.locale != locale
-            || (self.revision == revision && self.local != local)
-        {
+        if self.project != id || self.locale != locale {
             self.groups.clear();
         }
         let keys: HashSet<_> = manifest.keys().collect();
         self.groups.retain(|key, _| keys.contains(key));
-        // A save on the server's writer connection changes data_version
-        // for this reader. Recheck every referenced row in this snapshot.
-        // Only identical bytes under an already verified key may skip
-        // decompression and parsing. A missing row is still corruption.
-        let mut lengths = if self.external == external {
+        // A write to another project on this connection can change the
+        // local counter without advancing this script. Recheck stored bytes
+        // just as for an external commit. Keep the existing fast path for
+        // immutable groups reused across a local revision change.
+        let recheck =
+            self.external != external || (self.revision == revision && self.local != local);
+        let mut lengths = if !recheck {
             self.groups.iter().map(|(k, g)| (*k, g.bytes)).collect()
         } else {
             HashMap::new()

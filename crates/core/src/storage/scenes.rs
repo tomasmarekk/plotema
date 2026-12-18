@@ -60,6 +60,55 @@ thread_local! {
     pub(super) static GROUP_DECODES: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
 }
 
+// A read projection can outlive a SQLite data_version change. Preserve it
+// only after checking all backing rows again in the current transaction.
+// Include keys and byte lengths so neither reordered nor re-framed rows
+// can inherit this in-memory digest. Never use it to authorize an edit.
+#[derive(Default)]
+struct StoredPrefix {
+    digest: Sha256,
+    count: usize,
+    stale: bool,
+}
+
+impl StoredPrefix {
+    fn push(&mut self, key: &Key, stored: &[u8]) {
+        self.digest.update(key);
+        self.digest.update(stored.len().to_le_bytes());
+        self.digest.update(stored);
+        self.count += 1;
+    }
+
+    fn recheck<'a>(
+        &mut self,
+        db: &Connection,
+        id: &str,
+        keys: impl Iterator<Item = &'a Key>,
+    ) -> Result<bool> {
+        if !self.stale {
+            return Ok(true);
+        }
+        let mut current = Self::default();
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        for key in keys.take(self.count) {
+            with_group(&mut lookup, id, key, |bytes| {
+                current.push(key, bytes);
+                Ok(())
+            })?
+            .ok_or(Corrupt)?;
+        }
+        // A valid scene may have been recompressed. Let the usual decoder
+        // authenticate a replacement and apply all size and format checks.
+        if current.count != self.count
+            || current.digest.finalize() != self.digest.clone().finalize()
+        {
+            return Ok(false);
+        }
+        self.stale = false;
+        Ok(true)
+    }
+}
+
 fn read_scene(
     stmt: &mut rusqlite::Statement<'_>,
     id: &str,
@@ -164,6 +213,24 @@ impl Manifest {
             count,
             bytes,
         })
+    }
+
+    // Build a disposable proof only for complete, successfully authenticated
+    // scans. Keep the existing per-scene and aggregate size checks.
+    fn index_scenes(
+        &self,
+        db: &Connection,
+        id: &str,
+        mut inspect: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<StoredPrefix> {
+        let mut proof = StoredPrefix::default();
+        self.visit_stored(db, id, &mut HashMap::new(), |key, stored, limit| {
+            let bytes = decode_scene(stored, key, limit)?;
+            inspect(&bytes)?;
+            proof.push(key, stored);
+            Ok((bytes.len(), false))
+        })?;
+        Ok(proof)
     }
 
     // A caller can mark a group fully examined for the rest of this

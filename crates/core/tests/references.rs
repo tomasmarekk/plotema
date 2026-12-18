@@ -639,6 +639,12 @@ fn asset_links_continue_past_a_truncated_gallery_and_keep_script_order() {
     )
     .unwrap();
     for (id, context) in ids.into_iter().zip(expected) {
+        if id == "portrait" {
+            // Resume the partially indexed gallery after an unrelated write.
+            let mut other = script();
+            other["id"] = json!("short");
+            db.call("save", json!({"project":other})).unwrap();
+        }
         assert_eq!(read(&mut db, "asset", id)["context"], context, "{id}");
     }
 }

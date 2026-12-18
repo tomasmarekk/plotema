@@ -6,7 +6,11 @@ use crate::{
     Error::Corrupt,
     Result, Store,
     model::{PAGED_LINES, Project, valid_id},
-    storage::{decode, incremental::Stamp, scenes::parts},
+    storage::{
+        decode,
+        incremental::Stamp,
+        scenes::{StoredPrefix, parts},
+    },
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -16,8 +20,25 @@ pub(in crate::storage) struct Cached {
     stamp: Stamp,
     directory: Arc<Directory>,
     project: Option<Arc<Project>>,
+    proof: StoredPrefix,
     media: Option<super::media::Index>,
     lines: Option<HashMap<Box<str>, usize>>,
+}
+
+impl Cached {
+    fn check_indexes(&mut self, store: &Store) -> Result<()> {
+        if self.proof.stale {
+            let Directory::Shared { manifest, .. } = self.directory.as_ref() else {
+                return Err(Corrupt);
+            };
+            if !self.proof.recheck(&store.0, &self.id, manifest.keys())? {
+                self.media = None;
+                self.lines = None;
+                self.proof = StoredPrefix::default();
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn decode_header(id: &str, revision: i64, manifest: &Manifest) -> Result<Project> {
@@ -51,17 +72,33 @@ impl Store {
         {
             return Ok(hit.directory.clone());
         }
-        *cache = None;
+        // A commit on a different connection may also change a manifest
+        // part. Always reopen it before carrying over derived indexes. Defer
+        // checking scene bytes until an operation actually needs an index.
+        let prior = cache.take();
         let directory = Arc::new(Directory::open(&self.0, id, revision, blob)?);
-        *cache = Some(Cached {
+        let mut next = Cached {
             id: id.to_owned(),
             revision,
             stamp,
             directory: directory.clone(),
             project: None,
+            proof: StoredPrefix::default(),
             media: None,
             lines: None,
-        });
+        };
+        if let Some(old) = prior
+            && old.id == id
+            && old.revision == revision
+            && old.stamp.same_manifest(&next.stamp)
+            && old.directory.count() == directory.count()
+        {
+            next.media = old.media;
+            next.lines = old.lines;
+            next.proof = old.proof;
+            next.proof.stale = true;
+        }
+        *cache = Some(next);
         Ok(directory)
     }
 
@@ -69,16 +106,19 @@ impl Store {
     pub(super) fn with_media_index<T>(
         &self,
         directory: &Arc<Directory>,
-        read: impl FnOnce(&mut Option<super::media::Index>) -> Result<T>,
+        read: impl FnOnce(&mut Option<super::media::Index>, &mut StoredPrefix) -> Result<T>,
     ) -> Result<T> {
         let mut cache = self.1.directory.borrow_mut();
         if let Some(entry) = cache
             .as_mut()
             .filter(|c| Arc::ptr_eq(&c.directory, directory))
         {
-            return read(&mut entry.media);
+            if entry.media.is_some() {
+                entry.check_indexes(self)?;
+            }
+            return read(&mut entry.media, &mut entry.proof);
         }
-        read(&mut None)
+        read(&mut None, &mut StoredPrefix::default())
     }
 
     // The server's read-only connection has no prepared editor snapshot.
@@ -108,11 +148,16 @@ impl Store {
             return Ok(value);
         }
         let mut cache = self.1.directory.borrow_mut();
-        let entry = cache
+        let mut entry = cache
             .as_mut()
             .filter(|c| Arc::ptr_eq(&c.directory, directory));
-        if let Some(index) = entry.as_ref().and_then(|c| c.lines.as_ref()) {
-            return Ok(read(&|line| index.get(line).copied()));
+        if let Some(hit) = entry.as_mut()
+            && hit.lines.is_some()
+        {
+            hit.check_indexes(self)?;
+            if let Some(index) = hit.lines.as_ref() {
+                return Ok(read(&|line| index.get(line).copied()));
+            }
         }
         let Directory::Shared { manifest, .. } = directory.as_ref() else {
             return Err(Corrupt);
@@ -128,7 +173,7 @@ impl Store {
         }
         let mut index = HashMap::new();
         let mut position = 0;
-        manifest.visit(&self.0, id, &mut HashMap::new(), |_, bytes| {
+        let proof = manifest.index_scenes(&self.0, id, |bytes| {
             let scene: SceneLines = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
             for item in scene.blocks.into_iter().chain(scene.choices) {
                 if index.len() >= PAGED_LINES
@@ -139,13 +184,14 @@ impl Store {
                 }
             }
             position += 1;
-            Ok(false)
+            Ok(())
         })?;
         if position != directory.count() {
             return Err(Corrupt);
         }
         let found = read(&|line| index.get(line).copied());
         if let Some(entry) = entry {
+            entry.proof = proof;
             entry.lines = Some(index);
         }
         Ok(found)

@@ -8,7 +8,11 @@ use crate::{
     model::{MAX_BYTES, Project, Scene, valid_id},
     parse,
     references::{self, Kind, SceneSource},
-    storage::{Commit, incremental::Stamp},
+    storage::{
+        Commit,
+        incremental::Stamp,
+        scenes::{StoredPrefix, decode_scene, with_group},
+    },
 };
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
@@ -41,6 +45,7 @@ struct Selection {
     scene_id: String,
 }
 
+#[derive(PartialEq)]
 struct Row {
     entry: Entry,
     digest: Key,
@@ -63,12 +68,12 @@ pub(in crate::storage) struct Index {
 struct AssetScenes {
     positions: HashMap<Box<str>, Vec<usize>>,
     links: usize,
-    scanned: usize,
+    proof: StoredPrefix,
 }
 
 impl AssetScenes {
-    fn extend(&mut self, position: usize, scene: &Scene) {
-        if self.scanned != position {
+    fn extend(&mut self, position: usize, scene: &Scene, key: &Key, stored: &[u8]) {
+        if self.proof.count != position {
             return;
         }
         let ids = references::scene_assets(scene);
@@ -89,7 +94,7 @@ impl AssetScenes {
                 self.links += 1;
             }
         }
-        self.scanned += 1;
+        self.proof.push(key, stored);
     }
 }
 
@@ -175,23 +180,31 @@ impl SceneSource for ReferencePages<'_> {
 
     fn asset_scenes(&self, id: &str, mut inspect: impl FnMut(&str, &str) -> bool) -> Result<()> {
         let mut assets = self.index.assets.lock().map_err(|_| Corrupt)?;
+        let keys = self.index.rows.iter().map(|row| &row.digest);
+        if !assets.proof.recheck(&self.store.0, &self.index.id, keys)? {
+            *assets = AssetScenes::default();
+        }
         for &position in assets.positions.get(id).into_iter().flatten() {
             let entry = &self.index.rows[position].entry;
             if inspect(&entry.id, &entry.title) {
                 return Ok(());
             }
         }
-        if assets.scanned < self.index.rows.len() {
+        let start = assets.proof.count;
+        if start < self.index.rows.len() {
             let mut lookup = self.store.0.prepare_cached(LOOKUP)?;
-            for (position, row) in self.index.rows.iter().enumerate().skip(assets.scanned) {
-                let scene = self.scene(&mut lookup, row)?;
-                if scene.title != row.entry.title {
-                    return Err(Corrupt);
-                }
-                assets.extend(position, &scene);
-                if references::scene_assets(&scene).any(|key| key == id)
-                    && inspect(&scene.id, &scene.title)
-                {
+            for (position, row) in self.index.rows.iter().enumerate().skip(start) {
+                let matched = with_group(&mut lookup, &self.index.id, &row.digest, |stored| {
+                    let bytes = decode_scene(stored, &row.digest, paged::SCENE)?;
+                    let scene: Scene = serde_json::from_slice(&bytes).map_err(|_| Corrupt)?;
+                    if scene.id != row.entry.id || scene.title != row.entry.title {
+                        return Err(Corrupt);
+                    }
+                    assets.extend(position, &scene, &row.digest, stored);
+                    Ok(references::scene_assets(&scene).any(|key| key == id))
+                })?
+                .ok_or(Corrupt)?;
+                if matched && inspect(&row.entry.id, &row.entry.title) {
                     break;
                 }
             }
@@ -353,6 +366,20 @@ impl Store {
         if positions.len() != rows.len() {
             return Err(Corrupt);
         }
+        // A new connection stamp invalidates all saved tab projections.
+        // Transfer only the reverse lookup for identical rows and require
+        // a byte check of its entire indexed prefix before the first use.
+        let mut assets = AssetScenes::default();
+        if let Some(i) = cache
+            .iter()
+            .position(|v| v.id == id && v.revision == revision)
+            && let Some(previous) = Arc::into_inner(cache.remove(i))
+            && previous.stamp.same_manifest(&stamp)
+            && previous.rows == rows
+        {
+            assets = previous.assets.into_inner().map_err(|_| Corrupt)?;
+            assets.proof.stale = true;
+        }
         let index = Arc::new(Index {
             id: id.into(),
             revision,
@@ -360,7 +387,7 @@ impl Store {
             rows,
             positions,
             fields: fields(&header)?,
-            assets: Mutex::default(),
+            assets: Mutex::new(assets),
         });
         if cache.len() == 2 {
             cache.remove(0);

@@ -35,6 +35,10 @@ pub(super) struct Stamp {
 }
 
 impl Stamp {
+    pub(super) fn same_manifest(&self, other: &Self) -> bool {
+        self.manifest == other.manifest
+    }
+
     pub(super) fn read(store: &Store, blob: &[u8]) -> Result<Self> {
         // Called inside the transaction containing the head read or write.
         Ok(Self {

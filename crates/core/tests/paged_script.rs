@@ -909,6 +909,22 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("scriptCast", location.clone()),
             ("scriptCharacters", json!({"id":"harbor","revision":1})),
             (
+                "scriptCharacters",
+                json!({"id":"harbor","revision":1,"view":{"kind":"page"}}),
+            ),
+            (
+                "scriptCharacters",
+                json!({"id":"harbor","revision":1,"view":{"kind":"profile","characterId":"ren"}}),
+            ),
+            (
+                "scriptCharacters",
+                json!({"id":"harbor","revision":1,"view":{"kind":"files"}}),
+            ),
+            (
+                "scriptRelationships",
+                json!({"id":"harbor","revision":1,"characterId":"ren","picker":{"only":true}}),
+            ),
+            (
                 "scriptAppearances",
                 json!({"id":"harbor","revision":1,"characterId":"ren"}),
             ),
@@ -3293,4 +3309,165 @@ fn repeated_directory_reads_observe_other_writers_and_detect_damaged_metadata() 
     ] {
         assert!(matches!(reader.call(action, payload), Err(Error::Corrupt)));
     }
+}
+
+#[test]
+fn cast_pages_find_profiles_across_the_whole_script_and_only_return_the_requested_detail() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    let cast = rows[0]["project"]["characters"].as_array_mut().unwrap();
+    for i in 1..=88 {
+        cast.push(
+            json!({"id":format!("a{i}"),"name":format!("Player {i}"),"color":"#0422aa",
+        "description":"not in any list".repeat(300),"profile":{"backstory":"Private biography"}}),
+        );
+    }
+    cast[83]["profile"] = json!({"aliases":"Mélodie","role":"Captain","actor":"Kāi","occupation":"Pilot","goals":"Escape"});
+    cast[84]["name"] = json!("Mélodie");
+    rows[1]["blocks"][0]["meta"]["listener"] = json!("a83");
+    rows[1]["castIds"] = json!(["a81"]);
+    store.import_paged(stream(&rows)).unwrap();
+    let view = |v: Value| json!({"id":"harbor","revision":1,"view":v});
+    let action = "scriptCharacters";
+    let result = store
+        .call(action, view(json!({"kind":"page","offset":40})))
+        .unwrap();
+    assert_eq!(result["rows"].as_array().unwrap().len(), 40);
+    assert_eq!(result["rows"][0]["id"], "a40");
+    assert_eq!(result["matches"], 89);
+    assert!(result.to_string().len() < 8000);
+    assert!(!result.to_string().contains("biography"));
+    let q = store
+        .call(
+            action,
+            view(json!({"kind":"page","query":"pilot kai MELODIE"})),
+        )
+        .unwrap();
+    assert_eq!(q["matches"], 1);
+    assert_eq!(q["rows"][0]["detail"], "Captain");
+    assert_eq!(q["rows"][0]["hasActor"], true);
+    let local = store
+        .call(
+            action,
+            view(json!({"kind":"page","filter":"scene","scene":{"sceneId":"pier","position":0}})),
+        )
+        .unwrap();
+    assert_eq!(
+        local["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["ren", "a81", "a83"]
+    );
+    assert_eq!(
+        store
+            .call(action, view(json!({"kind":"page","filter":"noActor"})))
+            .unwrap()["matches"],
+        88
+    );
+    assert_eq!(
+        store
+            .call(
+                action,
+                view(json!({"kind":"name","name":"MELODIE","characterId":"ren"}))
+            )
+            .unwrap()["duplicate"],
+        true
+    );
+    let detail = store
+        .call(action, view(json!({"kind":"profile","characterId":"a83"})))
+        .unwrap();
+    assert_eq!(detail["offset"], 80);
+    assert_eq!(detail["character"], rows[0]["project"]["characters"][83]);
+    assert!(!detail.to_string().contains("Private biography"));
+    let peers = |picker: Value| json!({"id":"harbor","revision":1,"characterId":"ren","peerId":"a83","picker":picker});
+    let pair = store.call("scriptRelationships", peers(json!({}))).unwrap();
+    assert_eq!(pair["peer"]["name"], "Player 83");
+    assert_eq!(pair["shared"], 1);
+    assert_eq!(pair["options"]["matches"], 88);
+    assert_eq!(pair["options"]["rows"].as_array().unwrap().len(), 40);
+    assert!(pair.get("peers").is_none());
+    assert!(!pair.to_string().contains("Escape"));
+    let found = store
+        .call(
+            "scriptRelationships",
+            peers(json!({"only":true,"query":"pilot kai"})),
+        )
+        .unwrap();
+    assert_eq!(found["options"]["rows"][0]["id"], "a83");
+    assert!(found.get("relationships").is_none());
+    for bad in [
+        json!({"kind":"page","offset":3}),
+        json!({"kind":"page","query":"a".repeat(161)}),
+        json!({"kind":"page","filter":"scene"}),
+        json!({"kind":"page","filter":"scene","scene":{"sceneId":"inn","position":0}}),
+        json!({"kind":"profile","characterId":"missing"}),
+        json!({"kind":"file","hash":"bad"}),
+        json!({"kind":"files","offset":9}),
+        json!({"kind":"page","extra":true}),
+    ] {
+        assert!(store.call(action, view(bad)).is_err());
+    }
+    store.call("saveParagraph", edit()).unwrap();
+    assert!(matches!(
+        store.call(action, view(json!({"kind":"page"}))),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
+fn roster_files_keep_portraits_and_exclude_unrelated_metadata_and_existing_links() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    let mut asset=store.call("putAsset",json!({"mime":"image/png",
+        "base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="})).unwrap();
+    asset["name"] = json!("Portrait.png");
+    asset["description"] = json!("Unused private notes");
+    rows[0]["project"]["assets"] = Value::Array(
+        (0..45)
+            .map(|i| {
+                let mut a = asset.clone();
+                a["id"] = json!(format!("file{i}"));
+                if i == 43 {
+                    a["description"] = json!("Novelty hat");
+                }
+                a
+            })
+            .collect(),
+    );
+    rows[0]["project"]["characters"][0]["profile"] =
+        json!({"portrait":"file2","assetIds":["file2","file4"]});
+    store.import_paged(stream(&rows)).unwrap();
+    let mut pick = |view: Value| {
+        store
+            .call(
+                "scriptCharacters",
+                json!({"id":"harbor","revision":1,"view":view}),
+            )
+            .unwrap()
+    };
+    let selected = pick(json!({"kind":"profile"}));
+    assert_eq!(selected["assets"].as_array().unwrap().len(), 2);
+    assert_eq!(selected["assets"][0]["id"], "file2");
+    assert!(!selected.to_string().contains("private notes"));
+    assert_eq!(
+        pick(json!({"kind":"page","filter":"noPortrait"}))["matches"],
+        0
+    );
+    assert_eq!(pick(json!({"kind":"create"}))["assets"], json!([]));
+    assert_eq!(
+        pick(json!({"kind":"files","query":"novelty hat"}))["rows"][0]["id"],
+        "file43"
+    );
+    assert_eq!(
+        pick(json!({"kind":"files","exclude":["file2","file4"],"offset":40}))["rows"][0]["id"],
+        "file42"
+    );
+    assert_eq!(
+        pick(json!({"kind":"file","hash":asset["hash"]}))["asset"]["id"],
+        "file0"
+    );
+    assert_eq!(export(&store), rows);
 }

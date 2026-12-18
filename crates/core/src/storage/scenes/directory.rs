@@ -11,6 +11,7 @@ mod paragraph;
 mod playback;
 mod reading;
 mod relationships;
+mod roster;
 mod screenplay_edit;
 mod storylines;
 mod structure;

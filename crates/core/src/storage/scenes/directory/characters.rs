@@ -18,13 +18,6 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Roster {
-    id: String,
-    revision: i64,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Appearances {
     id: String,
@@ -87,15 +80,6 @@ fn attach(project: &mut Project, person: &Character, new: Vec<Asset>) -> Result<
 }
 
 impl Store {
-    pub(crate) fn script_characters(&self, payload: Value) -> Result<Value> {
-        let Roster { id, revision } = parse(payload)?;
-        let (_, _, project) = self.read_script_metadata(&id, revision)?;
-        Ok(
-            json!({"id":id,"title":project.title,"revision":revision,"updatedAt":project.updated_at,
-            "characters":project.characters,"assets":project.assets.as_deref().unwrap_or_default()}),
-        )
-    }
-
     pub(crate) fn script_appearances(&self, payload: Value) -> Result<Value> {
         let Appearances {
             id,

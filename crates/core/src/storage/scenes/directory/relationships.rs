@@ -1,7 +1,7 @@
 //! A pair is addressed from either character. Read only its history and
 //! linked scene headings. The cast index counts each shared scene once,
 //! regardless of the number of lines or whether anyone speaks.
-use super::metadata::MetadataChange;
+use super::{PAGE, metadata::MetadataChange, roster};
 use crate::{
     Caller,
     Error::{Invalid, NotFound},
@@ -23,8 +23,20 @@ struct Query {
     revision: i64,
     character_id: String,
     peer_id: Option<String>,
+    picker: Option<Picker>,
     #[serde(default)]
     background: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Picker {
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    only: bool,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +211,7 @@ impl Store {
             revision,
             character_id,
             peer_id,
+            picker,
             background,
         } = parse(payload)?;
         let (head, directory, project) = self.read_script_metadata(&id, revision)?;
@@ -228,11 +241,55 @@ impl Store {
                     .appearances(&c.id)
                     .filter(|(s, _)| verified.cast.present(&character_id, s))
                     .count();
-                (c.id.as_str(), count, shared)
+                (c, count, shared)
             })
             .collect();
         peers.sort_by_key(|&(_, count, shared)| (count == 0, std::cmp::Reverse(shared)));
-        let peer = peer_id.as_deref().or_else(|| peers.first().map(|p| p.0));
+        let selected = match peer_id.as_deref() {
+            Some(id) => peers.iter().find(|p| p.0.id == id),
+            None => peers.first(),
+        };
+        let peer = selected.map(|p| p.0.id.as_str());
+        let mut result =
+            json!({"id":id,"revision":revision,"characterId":character_id,"peerId":peer});
+        if let Some(picker) = picker {
+            let search = roster::Search::new(&picker.query, picker.offset)?;
+            let mut matches = 0;
+            let mut rows = Vec::new();
+            for (c, links, shared) in &peers {
+                if !search.matches(c) {
+                    continue;
+                }
+                if matches >= picker.offset && rows.len() < PAGE {
+                    rows.push(json!({"id":c.id,"name":c.name,"color":c.color,
+                        "detail":roster::subtitle(c),"links":links,"shared":shared}));
+                }
+                matches += 1;
+            }
+            result["options"] = json!({"rows":rows,"matches":matches,"offset":picker.offset});
+            if picker.only {
+                return Ok(result);
+            }
+            if let Some((c, _, shared)) = selected {
+                let portrait = roster::portrait(c);
+                result["peer"] = json!({"id":c.id,"name":c.name,"description":"","color":c.color,
+                    "profile":{"portrait":portrait.unwrap_or_default()}});
+                result["shared"] = json!(shared);
+                if let Some(key) = portrait
+                    && let Some(asset) = project.assets.iter().flatten().find(|a| a.id == key)
+                {
+                    result["portrait"] = roster::brief(asset);
+                }
+            }
+        } else {
+            result["peers"] = Value::Array(
+                peers
+                    .iter()
+                    .filter(|&&(_, n, s)| n > 0 || s > 0)
+                    .map(|(c, links, shared)| json!({"id":c.id,"links":links,"shared":shared}))
+                    .collect(),
+            );
+        }
         let links = peer.and_then(|p| linked.remove(p)).unwrap_or_default();
         let places = links
             .iter()
@@ -240,15 +297,9 @@ impl Store {
             .filter_map(|t| t.scene_id.as_deref());
         let scenes:Vec<_>=directory.selected(&self.0,&id,&verified.positions,places)?.into_iter()
             .map(|row|json!({"id":row.id,"title":row.title,"position":verified.positions[&row.id],"number":row.number,"omitted":row.omitted})).collect();
-        let peers: Vec<_> = peers
-            .into_iter()
-            .filter(|&(_, n, s)| n > 0 || s > 0)
-            .map(|(id, links, shared)| json!({"id":id,"links":links,"shared":shared}))
-            .collect();
-        Ok(
-            json!({"id":id,"revision":revision,"characterId":character_id,"peerId":peer,
-            "peers":peers,"relationships":links,"scenes":scenes}),
-        )
+        result["relationships"] = json!(links);
+        result["scenes"] = Value::Array(scenes);
+        Ok(result)
     }
 
     pub(crate) fn save_script_relationship(

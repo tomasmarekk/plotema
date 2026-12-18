@@ -222,6 +222,14 @@ For a package with objectives, `validate` reports `objectives` and `stages` coun
 - With objectives or tracked selections, the save's `journal` field stores the initial scene and up to 100,000 accepted choice indices in the current run. Each index refers to the full choice list of its scene. Resume verifies the route, history predicates and destination and reconstructs both the journal and selection history. Host code can override flags or variables between decisions, so resume validates their final domains without rechecking historical flag or variable tests. Packages without objectives or tracked selections retain no route in the save.
 - The package contains player-visible text and story logic. Treat the full file as readable by anyone receiving it.
 
+## Migrating a saved position
+
+Keep the exact previous export with each save. First call `previous.resume(&bytes)?`, then explicitly call `player.migrate(&next)?`. Persist the returned player's new save under the new build only after success. A failed conversion leaves the previous player and save untouched. Checkpoint or authenticate user-supplied saves separately in the host.
+
+The target must be an export of the same project at an equal or higher revision. Existing variables must keep their IDs and types. Numeric values must still fit. An enum selection follows its exact option name across reordering. Added variables start at their declared defaults. Active flags must still exist. The locale is carried forward, with the usual fallback behavior.
+
+When a route is present, migration maps each accepted choice by stable ID, verifies its source, target and history guards, then rebuilds the journal. Previously recorded objective IDs, stage IDs, outcomes and steps must survive. Title, dialogue, translation and ordering changes can be compatible. Game state is carried forward without running choice effects twice. Migration refuses to invent or discard route history. A save without a route can move only to another build without a route, using its current scene ID.
+
 ## Verification
 
 ```sh

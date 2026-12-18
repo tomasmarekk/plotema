@@ -277,6 +277,90 @@ impl<'a> Player<'a> {
         self.current = self.story.scenes[&choice.target];
         Ok(())
     }
+    /// Move an existing player position into another export of this project.
+    /// Resolve the old route against stable IDs before accepting any new indexes.
+    /// Ordinary resume remains byte-exact and never calls this implicitly.
+    pub fn migrate<'next>(&self, next: &'next Story) -> Result<Player<'next>> {
+        let previous = self.story;
+        if previous.project_id() != next.project_id() || next.revision() < previous.revision() {
+            return Err(Error::WrongPackage);
+        }
+        if previous.needs_trail() != next.needs_trail() {
+            return Err(Error::Invalid(
+                "Cannot add or discard route history during migration",
+            ));
+        }
+
+        let mut migrated = if let Some((_, trail)) = &self.progress {
+            let mut player = next.start_at(&trail.start_scene_id)?;
+            let mut source = previous
+                .scene(&trail.start_scene_id)
+                .ok_or(Error::InvalidState)?;
+            for &index in &trail.choices {
+                let old = source.choices.get(index).ok_or(Error::InvalidState)?;
+                let &(scene, position) = next.choices.get(&old.id).ok_or(Error::UnknownChoice)?;
+                if scene != player.current {
+                    return Err(Error::Invalid(
+                        "A visited choice moved to a different scene",
+                    ));
+                }
+                let choice = &player.scene().choices[position];
+                if choice.target != old.target || !player.history_allows(choice) {
+                    return Err(Error::Invalid("Incompatible choice route"));
+                }
+                // The game can supply values between steps. Neither re-test
+                // historical game state nor apply the new build's effects.
+                player.arrive(position, choice)?;
+                source = previous.scene(&old.target).ok_or(Error::InvalidState)?;
+            }
+            if player.scene().id != self.scene().id {
+                return Err(Error::InvalidState);
+            }
+            let events: BTreeSet<_> = player
+                .journal()
+                .into_iter()
+                .map(|e| (e.objective_id, e.stage_id, e.step, e.outcome.as_str()))
+                .collect();
+            if self.journal().into_iter().any(|e| {
+                !events.contains(&(e.objective_id, e.stage_id, e.step, e.outcome.as_str()))
+            }) {
+                return Err(Error::Invalid(
+                    "A recorded objective changed or disappeared",
+                ));
+            }
+            for id in &self.taken {
+                if !player.taken.contains(id) {
+                    return Err(Error::Invalid("A remembered choice is no longer tracked"));
+                }
+            }
+            player
+        } else {
+            next.start_at(&self.scene().id)?
+        };
+        migrated.set_locale(&self.locale)?;
+        for flag in &self.flags {
+            migrated.set_flag(flag, true)?;
+        }
+        for old in previous.variables() {
+            let new = next.variable(&old.id).ok_or(Error::UnknownVariable)?;
+            if new.kind != old.kind {
+                return Err(Error::Invalid("Variable type changed"));
+            }
+            let mut value = self.values[&old.id];
+            if let (Some(from), Some(to)) = (&old.options, &new.options) {
+                // Enum options have names, but no persistent IDs. Never
+                // silently reinterpret a selected option after a reorder.
+                value = to
+                    .iter()
+                    .position(|v| *v == from[value as usize])
+                    .ok_or(Error::Invalid("Selected enum option is missing"))?
+                    as i32;
+            }
+            migrated.set_variable(&old.id, value)?;
+        }
+        Ok(migrated)
+    }
+
     pub fn save(&self) -> Result<Vec<u8>> {
         let mut state = serde_json::json!({
             "format":SAVE,"fingerprint":self.story.fingerprint(),"sceneId":self.scene().id,

@@ -367,3 +367,76 @@ fn malformed_root_and_oversized_sequences_are_refused() {
     save["flags"] = json!(vec!["ready"; 200001]);
     assert!(story.resume(&serde_json::to_vec(&save).unwrap()).is_err());
 }
+
+#[test]
+fn migration_remaps_enum_labels_and_retains_host_state_without_replaying_effects() {
+    let old = Story::from_json(SAMPLE).unwrap();
+    let mut player = old.start();
+    player.set_locale("fr").unwrap();
+    player.choose("light").unwrap();
+    player.set_variable("charge", 4).unwrap();
+    let save = player.save().unwrap();
+
+    let mut pkg = package();
+    pkg["revision"] = json!(5);
+    pkg["translations"]["fr"]["greeting"] = json!("Bonsoir.");
+    pkg["variables"][2]["options"] = json!(["West", "East"]);
+    pkg["variables"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"heard","name":"Heard bell","kind":"switch","initial":1}));
+    let next = read(&pkg).unwrap();
+    assert!(matches!(next.resume(&save), Err(Error::WrongPackage)));
+    let moved = old.resume(&save).unwrap().migrate(&next).unwrap();
+    assert_eq!(moved.text("greeting"), Some("Bonsoir."));
+    assert_eq!(moved.values()["side"], 1);
+    assert_eq!(moved.values()["charge"], 4);
+    assert_eq!(moved.values()["heard"], 1);
+    assert!(moved.flags().contains("ready"));
+    let updated = moved.save().unwrap();
+    assert_eq!(next.resume(&updated).unwrap().values(), moved.values());
+    assert!(matches!(old.resume(&updated), Err(Error::WrongPackage)));
+    assert_eq!(player.save().unwrap(), save);
+}
+
+#[test]
+fn migration_rejects_incompatible_revisions_without_touching_the_live_player() {
+    let old = Story::from_json(SAMPLE).unwrap();
+    let mut player = old.start();
+    player.choose("light").unwrap();
+    player.set_variable("charge", 5).unwrap();
+    let save = player.save().unwrap();
+    for (pointer, value) in [
+        ("/projectId", json!("elsewhere")),
+        ("/revision", json!(3)),
+        ("/variables/0/max", json!(4)),
+        ("/variables/2/options/0", json!("North")),
+        (
+            "/variables/2",
+            json!({"id":"side","name":"Bank","kind":"switch","initial":0}),
+        ),
+    ] {
+        let mut pkg = package();
+        *pkg.pointer_mut(pointer).unwrap() = value;
+        if pointer == "/variables/2" {
+            pkg["scenes"][0]["choices"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("logic");
+        }
+        assert!(player.migrate(&read(&pkg).unwrap()).is_err(), "{pointer}");
+        assert_eq!(player.save().unwrap(), save);
+    }
+    let mut pkg = package();
+    pkg["scenes"][0]["choices"][0]["once"] = json!(true);
+    assert!(player.migrate(&read(&pkg).unwrap()).is_err());
+    let mut pkg = package();
+    for choice in pkg["scenes"][0]["choices"].as_array_mut().unwrap() {
+        choice["condition"] = json!("");
+        choice["effect"] = json!("");
+    }
+    assert!(matches!(
+        player.migrate(&read(&pkg).unwrap()),
+        Err(Error::UnknownFlag)
+    ));
+}

@@ -178,3 +178,39 @@ fn a_large_localized_title_cannot_expand_without_bound() {
         .collect();
     assert!(read(&p).is_err());
 }
+
+#[test]
+fn migration_rebuilds_journal_and_consumed_choices_by_identity_in_the_new_order() {
+    let mut pkg = package();
+    pkg["scenes"][0]["choices"][0]["once"] = json!(true);
+    let old = read(&pkg).unwrap();
+    let mut player = old.start();
+    player.choose("light").unwrap();
+    player.set_flag("ready", false).unwrap();
+    let original = player.save().unwrap();
+    pkg["scenes"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    pkg["scenes"].as_array_mut().unwrap().reverse();
+    pkg["objectives"][0]["stages"][2]["text"] = json!("Light restored.");
+    pkg["revision"] = json!(5);
+    let next = read(&pkg).unwrap();
+    let migrated = player.migrate(&next).unwrap();
+    assert_eq!(migrated.journal()[2].text, "Light restored.");
+    assert!(!migrated.can_choose("light"));
+    assert_eq!(migrated.values()["charge"], 1);
+    let saved = migrated.save().unwrap();
+    let mut resumed = next.resume(&saved).unwrap();
+    assert_eq!(resumed.taken(), migrated.taken());
+    assert_eq!(resumed.journal(), migrated.journal());
+    resumed.set_flag("ready", true).unwrap();
+    resumed.choose("cross").unwrap();
+    assert_eq!(resumed.scene().id, "west");
+    let mut changed = pkg.clone();
+    changed["scenes"][1]["choices"][1]["target"] = json!("west");
+    assert!(player.migrate(&read(&changed).unwrap()).is_err());
+    pkg["objectives"][1]["stages"][0]["outcome"] = json!("completed");
+    assert!(player.migrate(&read(&pkg).unwrap()).is_err());
+    assert_eq!(player.save().unwrap(), original);
+}

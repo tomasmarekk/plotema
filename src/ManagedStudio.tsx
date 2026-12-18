@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react"
 import { Button, Input, Pagination, Spinner, Table } from "@heroui/react"
 import {
   Archive,
@@ -28,12 +28,14 @@ import { CopyProject } from "./ScriptFormat"
 import { roleKey, type Access, type Entry, type Opened } from "./projectAccess"
 import { ProjectAccessDialog } from "./ProjectAccessDialog"
 import { Reviewer } from "./Reviewer"
+import { paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Icon, Menu, Popup } from "./ui"
 import { Workspace } from "./Workspace"
 import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
-type View = Opened & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
+type Destination = Opened & { palette?: PaletteShortcut }
+type View = Destination & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
 type Board = {
   paged?: Entry
   view?: View
@@ -57,7 +59,7 @@ export function ManagedStudio({ user, settings }: Props) {
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
   }, [recovery, edits, comments, wording])
-  function enter(next: Opened, sceneId?: string, origin?: View["origin"]) {
+  function enter(next: Destination, sceneId?: string, origin?: View["origin"]) {
     set({ view: { ...next, sceneId, origin, instance: ++counter.current } })
   }
   if (!view)
@@ -154,6 +156,7 @@ export function ManagedStudio({ user, settings }: Props) {
       settings={settings}
       initialScene={view.sceneId}
       initialReview={view.origin}
+      initialPalette={view.palette}
       open={(p, sceneId, granted, origin) =>
         p
           ? enter(
@@ -190,7 +193,7 @@ function Projects({
 }: Props & {
   initialPreview?: Entry
   lost: (comments: string, edits?: string) => void
-  enter: (next: Opened, sceneId?: string, origin?: View["origin"]) => void
+  enter: (next: Destination, sceneId?: string, origin?: View["origin"]) => void
   notice?: Key
   dismiss: () => void
 }) {
@@ -216,6 +219,24 @@ function Projects({
   const [page, go] = useState(0)
   const [error, fail] = useState<unknown>()
   const [pending, wait] = useState(false)
+  const opening = useRef<{ palette?: PaletteShortcut } | null>(null)
+  useLayoutEffect(() => {
+    if (!pending || !opening.current) return
+    // In WebKit the disabled project button can retain focus and swallow
+    // bubbling key events. Capture only palette requests during this open.
+    const remember = (e: KeyboardEvent) => {
+      if (!opening.current || e.repeat || e.defaultPrevented || e.isComposing) return
+      if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *)')) return
+      if (e.key === "Escape") opening.current.palette = undefined
+      const palette = paletteShortcut(e)
+      if (!palette) return
+      e.preventDefault()
+      opening.current.palette = palette
+    }
+    window.addEventListener("keydown", remember, true)
+    return () => window.removeEventListener("keydown", remember, true)
+  }, [pending])
   const [reload, retry] = useState(0)
   const refresh = () => retry((x) => x + 1)
   const close = () => show(undefined)
@@ -305,10 +326,14 @@ function Projects({
         else read(p)
         return
       }
-      if (archive) {
-        await call("unarchive", { id: p.id, revision: p.revision })
+      opening.current = p.access === "reviewer" ? null : {}
+      try {
+        if (archive) await call("unarchive", { id: p.id, revision: p.revision })
+        const loaded = await call<Opened>("openProject", { id: p.id })
+        enter({ ...loaded, palette: opening.current?.palette })
+      } finally {
+        opening.current = null
       }
-      enter(await call<Opened>("openProject", { id: p.id }))
     })
   const sample = () => {
     const p = example()

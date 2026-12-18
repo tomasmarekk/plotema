@@ -55,6 +55,51 @@ async function add(page: Page, label: string, note: string, folder?: string) {
   await done(page)
 }
 
+for (const [key, tabName, action] of [
+  ["Control+g", "All", "open"],
+  ["Meta+Shift+p", "Commands", "open"],
+  ["Control+g", null, "cancel"],
+  ["Control+g", null, "retry"],
+] as const) {
+  test(`project navigation handles ${key} during loading (${action})`, async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const project = await invoke(page, "save", { project: example() })
+    await button(page, "Refresh projects").click()
+    const ready = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    let first = true
+    await page.route("**/api/call", async (route) => {
+      if (route.request().postDataJSON().action === "openProject" && first) {
+        first = false
+        ready.resolve()
+        await resume.promise
+        if (action === "retry") return route.fulfill({ status: 403, json: { code: "forbidden" } })
+      }
+      await route.continue()
+    })
+    try {
+      await button(page, project.title).click()
+      await ready.promise
+      await page.keyboard.press(key)
+      if (action === "cancel") await page.keyboard.press("Escape")
+    } finally {
+      resume.resolve()
+    }
+    if (action === "retry") {
+      await expect(page.getByRole("alert")).toBeVisible()
+      await button(page, project.title).click()
+    }
+    if (tabName) {
+      await expect(field(page)).toBeFocused()
+      const selected = dialog(page).getByRole("tab", { name: tabName, exact: true })
+      await expect(selected).toHaveAttribute("aria-selected", "true")
+      await page.keyboard.press("Escape")
+    }
+    await expect(title(page)).toHaveText("The Night Watch")
+    await done(page)
+  })
+}
+
 test("navigation restores the selection after visiting a character and distinguishes history from script undo", async ({
   page,
   signIn,

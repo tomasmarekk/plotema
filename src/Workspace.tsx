@@ -120,7 +120,7 @@ import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
 import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { call, desktop, download } from "./api"
-import { commandKey, keys, mac, matchesShortcut } from "./shortcuts"
+import { commandKey, keys, mac, matchesShortcut, paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Language, useT, failure, type Key } from "./i18n"
 import { ShortcutGuide } from "./ShortcutGuide"
 import {
@@ -285,6 +285,7 @@ type Props = {
   initial: Project
   initialScene?: string
   initialReview?: ReviewOrigin
+  initialPalette?: PaletteShortcut
   open: (p: Project | null, sceneId?: string, granted?: Access, origin?: ReviewOrigin) => void
   settings: Omit<ComponentProps<typeof Settings>, "close">
 }
@@ -312,7 +313,7 @@ function estimatedWords(block: { text: string }) {
   counts.set(block, value)
   return value
 }
-export function Workspace({ initial, initialScene, initialReview, open, settings, managed }: Props) {
+export function Workspace({ initial, initialScene, initialReview, initialPalette, open, settings, managed }: Props) {
   const t = useT()
   const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
@@ -441,7 +442,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   }, [pinnedCast, project.characters, details])
   const [page, setPage] = useState<Page>("script"),
     [dialog, setDialog] = useState<Dialog | undefined>(
-      initialReview ? { kind: "inboxReview", origin: initialReview } : undefined,
+      initialReview ? { kind: "inboxReview", origin: initialReview } : initialPalette,
     )
   const [recent, remember] = useState<Recent[]>([])
   const [jumpTo, revealMatch] = useState<{ page: Page; hit: Jump; serial: number }>()
@@ -1195,6 +1196,9 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       ? project.relationships?.find((r) => r.id === (found.parentId || found.id))
       : undefined
   const books = useBookmarks(project, flush)
+  useEffect(() => {
+    if (initialPalette && !initialReview) void books.reload().catch(() => {})
+  }, [initialPalette, initialReview, books.reload])
   const showingPalette =
     dialog === "navAll" || dialog === "navCommands" || dialog === "navRecent" || dialog === "refChoose"
   const browsing = typeof dialog === "object" && dialog.kind === "bookmarks"
@@ -1552,9 +1556,10 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
         e.preventDefault()
         return
       }
-      if ((!e.altKey && !e.shiftKey && k === "g") || (!e.altKey && e.shiftKey && k === "p")) {
+      const palette = paletteShortcut(e)
+      if (palette) {
         e.preventDefault()
-        launch(e.shiftKey ? "navCommands" : "navAll")
+        launch(palette)
         return
       }
       if (!e.shiftKey && e.altKey && k === "b") {

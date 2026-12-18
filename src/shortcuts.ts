@@ -38,6 +38,15 @@ export function commandKey(e: KeyEvent) {
   return e.key.toLowerCase()
 }
 
+export type PaletteShortcut = "navAll" | "navCommands"
+export function paletteShortcut(e: KeyboardEvent): PaletteShortcut | undefined {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey === e.metaKey || e.altKey) return
+  if (!mac && e.getModifierState("AltGraph")) return
+  const key = commandKey(e)
+  if (key === "g" && !e.shiftKey) return "navAll"
+  if (key === "p" && e.shiftKey) return "navCommands"
+}
+
 function binding(action: keyof typeof control) {
   const { key, modifier } = (mac ? command : control)[action]
   return accelerator(key, modifier)

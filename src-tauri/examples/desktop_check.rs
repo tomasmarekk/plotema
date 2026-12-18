@@ -130,6 +130,35 @@ fn browse(window: &WebviewWindow) {
     );
 }
 
+fn check_engine_menu(window: &WebviewWindow) {
+    // Exercise the embedded build and its Rust-backed report without opening
+    // a native Save As dialog in a headless test.
+    assert!(evaluate(
+        window,
+        r#"(() => {
+            const tab = [...document.querySelectorAll('[role=tab]')]
+                .find(el => (el.getAttribute('aria-label') || el.textContent.trim()) === 'Delivery')
+            if (!tab) return false
+            tab.click()
+            return true
+        })()"#
+    ));
+    wait(
+        window,
+        "document.querySelector('.dl-hash code')?.textContent.length === 64",
+    );
+    click(window, ".dl-actions button[aria-label='Game engine']");
+    wait(
+        window,
+        r#"(() => {
+            const items = [...document.querySelectorAll('[role=menuitem]')]
+                .filter(el => el.getAttribute('aria-disabled') !== 'true')
+                .map(el => el.textContent.trim())
+            return items.includes('Unreal Engine (.plotemastory)') && items.includes('Unity (.json)')
+        })()"#,
+    );
+}
+
 fn correct_paragraph(window: &WebviewWindow, paged: bool) {
     if paged {
         click(window, ".library-item button.project-row");
@@ -1009,6 +1038,7 @@ fn exercise(window: WebviewWindow, stage: &str) {
     );
     if stage == "browse" {
         browse(&window);
+        check_engine_menu(&window);
         window.close().unwrap();
         return;
     }

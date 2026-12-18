@@ -8,7 +8,7 @@ use crate::{
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
     asset_links::Kind,
-    model::{Project, Scene, check_name, valid_id},
+    model::{Project, SceneData, check_name, valid_id},
     parse,
     storage::decode,
 };
@@ -16,6 +16,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
 use unicode_normalization::UnicodeNormalization;
+
+// Only the source cue describes a linked recording. Skip translation maps
+// while decoding each authenticated scene, including translated choices.
+type MediaScene = SceneData<serde::de::IgnoredAny>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -254,7 +258,7 @@ impl Index {
         }
     }
 
-    fn scene(&mut self, scene: Scene, position: usize, cast: &HashMap<&str, &str>) {
+    fn scene(&mut self, scene: MediaScene, position: usize, cast: &HashMap<&str, &str>) {
         let number = scene
             .production_number
             .as_ref()
@@ -605,7 +609,7 @@ impl Store {
                     .collect();
                 let mut position = 0;
                 manifest.visit(&self.0, &project.id, &mut HashMap::new(), |_, bytes| {
-                    let scene: Scene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+                    let scene: MediaScene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
                     index.scene(scene, position, &cast);
                     position += 1;
                     Ok(false)

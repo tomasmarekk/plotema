@@ -5143,6 +5143,16 @@ fn media_usage_is_paginated_by_record_searches_cues_and_follows_the_verified_rev
             count
         );
     }
+    // Translated dialogue and choice text are not labels for the source take.
+    for text in ["Aspetta.", "Entra"] {
+        let page = store
+            .call(
+                "scriptAssets",
+                query(json!({"query":text,"filter":"audio"})),
+            )
+            .unwrap();
+        assert_eq!(page["matches"], 0);
+    }
     for text in ["Ren", "CAFÉ", "Dockside", "Wait here."] {
         let page = store
             .call(

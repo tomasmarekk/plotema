@@ -694,6 +694,7 @@
 !src/script-choice.css
 !src/ScriptPlacement.tsx
 !src/ScriptThreads.tsx
+!src/ScriptTranslations.tsx
 !src/ScriptRewrite.tsx
 !src/SceneUpdates.tsx
 !src/SceneWriter.tsx
@@ -1018,6 +1019,7 @@
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
 !src/script-browser.css
+!src/script-translations.css
 !src/script-flow.css
 !src/script-path.css
 !src/script-playback.css
@@ -1313,6 +1315,7 @@
 !tests/scriptBeats.spec.ts
 !tests/scriptBeats.test.mjs
 !tests/scriptBrowser.spec.ts
+!tests/scriptTranslations.spec.ts
 !tests/pagedScene.spec.ts
 !tests/sceneDraft.test.mjs
 !tests/scriptFlow.spec.ts

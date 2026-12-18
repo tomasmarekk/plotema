@@ -10,6 +10,7 @@ import {
   ChevronRight,
   ClipboardList,
   Download,
+  Languages,
   Layers3,
   ListOrdered,
   MessagesSquare,
@@ -38,11 +39,26 @@ import {
   RecordingStatus,
   RecordingReview,
   useLineLabel,
+  progressKey,
   lineRequest,
   type LineFilter,
 } from "./ScriptLineFilters"
 import { Icon, Menu, Popup, StatusIcon } from "./ui"
 import "./script-browser.css"
+
+type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
+
+function Snippet({ value }: { value: Excerpt }) {
+  return (
+    <bdi dir="auto">
+      {value.left && "…"}
+      {value.before}
+      {value.match && <mark>{value.match}</mark>}
+      {value.after}
+      {value.right && "…"}
+    </bdi>
+  )
+}
 
 type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
   position: number
@@ -52,7 +68,9 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
     index: number
     name?: string
     voice?: import("./model").Voice
-    excerpt: { before: string; match: string; after: string; left: boolean; right: boolean }
+    choice?: boolean
+    translation?: { status: Status; excerpt: Excerpt }
+    excerpt: Excerpt
   }
 }
 type Page = {
@@ -96,6 +114,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
@@ -123,6 +142,9 @@ export default function ScriptBrowser({
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const [taking, record] = useState(false)
+  const [translating, translate] = useState(false)
+  const [lastLocale, rememberLocale] = useState<string>()
+  const language = place.lineFilter?.locale
   const filterLabel = useLineLabel(place.lineFilter)
   const [trail, remember] = useState<Place[]>([])
   const [page, setPage] = useState<Page>()
@@ -338,18 +360,19 @@ export default function ScriptBrowser({
     updated?.(pending.previous, { ...current, id })
     if (pending.insert) write(true)
   }, [id, current, updated])
+  const choiceFocus = row?.line?.choice ? row.line.id : row?.id === place.locate ? place.choice : undefined
   const focus = row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
   useLayoutEffect(() => {
     if (current && focus && !listOnly) {
       sheet.current?.querySelector('[data-current-line="true"]')?.scrollIntoView({ block: "center" })
     }
-    if (current && place.choice && row?.id === place.locate && !listOnly) {
+    if (current && choiceFocus && !listOnly) {
       const choices = sheet.current?.querySelector(".pg-choices")
       const selected = choices?.querySelector('[data-selected-choice="true"]')
       const destination = selected ?? choices
       destination?.scrollIntoView({ block: "nearest" })
     }
-  }, [current, focus, listOnly, place, row?.id])
+  }, [current, focus, listOnly, choiceFocus])
 
   const canBranch = entry.paged && !readOnly
   const hit = row?.line && current?.scene.blocks[row.line.index]
@@ -376,6 +399,16 @@ export default function ScriptBrowser({
     rewrite(undefined)
     if (row?.line || place.query || place.status) remember([...trail.slice(-31), { ...place, index }])
     visit({ ...start, locate: receipt.scene.id, focus: target, choice })
+  }
+
+  // Completed entries can disappear. Resume from the first affected result
+  // so a multi-line edit never skips the next item in the queue.
+  function refreshQueue(previous: Content, receipt: SavedParagraph, startIndex: number) {
+    updated?.(previous.revision, receipt)
+    revision.current = receipt.revision
+    setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
+    committed.current = { ...receipt, speakers: previous.speakers }
+    visit({ ...place, index: startIndex })
   }
 
   async function edit() {
@@ -457,6 +490,7 @@ export default function ScriptBrowser({
         busy ||
         filtering ||
         taking ||
+        translating ||
         !!editing ||
         writing ||
         !!placing ||
@@ -473,6 +507,7 @@ export default function ScriptBrowser({
           !busy &&
           !filtering &&
           !taking &&
+          !translating &&
           !editing &&
           !writing &&
           !placing &&
@@ -672,7 +707,7 @@ export default function ScriptBrowser({
                 ) : (
                   <>
                     <SearchField
-                      aria-label={t(textScope ? "findQuery" : "spSearch")}
+                      aria-label={t(language ? "pgSearchPair" : textScope ? "findQuery" : "spSearch")}
                       isDisabled={busy}
                       value={place.query}
                       onChange={(q) => filter(q, place.status)}
@@ -681,14 +716,14 @@ export default function ScriptBrowser({
                         <SearchField.SearchIcon />
                         <SearchField.Input
                           maxLength={160}
-                          placeholder={t(textScope ? "findQuery" : "spSearch")}
+                          placeholder={t(language ? "pgSearchPair" : textScope ? "findQuery" : "spSearch")}
                         />
                         <SearchField.ClearButton aria-label={t("clear")} />
                       </SearchField.Group>
                     </SearchField>
                     <div className="row pg-filters">
                       <strong className="ellipsis">
-                        {t(textScope && (place.query.trim() || place.lineFilter) ? "pgHits" : "scenes")}
+                        {t(language ? "locMatching" : textScope && (place.query.trim() || place.lineFilter) ? "pgHits" : "scenes")}
                       </strong>
                       <div className="spacer" />
                       <Menu
@@ -756,7 +791,7 @@ export default function ScriptBrowser({
                                 ? [
                                     r.title,
                                     ...(r.line.name ? [r.line.name] : []),
-                                    r.line.index + 1,
+                                    r.line.choice ? t("objChoice") + " " + (r.line.index + 1) : r.line.index + 1,
                                     r.line.excerpt.before + r.line.excerpt.match + r.line.excerpt.after,
                                   ].join(" · ")
                                 : r.title
@@ -772,7 +807,11 @@ export default function ScriptBrowser({
                             </span>
                             <span className="pg-title">
                               <strong className="ellipsis">
-                                {r.line && <span className="pg-line-no">¶ {r.line.index + 1}</span>}
+                                {r.line && (
+                                  <span className="pg-line-no">
+                                    {r.line.choice ? t("objChoice") : "¶"} {r.line.index + 1}
+                                  </span>
+                                )}
                                 {r.omitted ? t("spOmitted") : r.title}
                               </strong>
                               {r.line?.voice && (
@@ -783,14 +822,16 @@ export default function ScriptBrowser({
                               )}
                               {r.line ? (
                                 <small className="pg-excerpt">
-                                  {r.line.excerpt.left && "…"}
-                                  {r.line.excerpt.before}
-                                  {r.line.excerpt.match && <mark>{r.line.excerpt.match}</mark>}
-                                  {r.line.excerpt.after}
-                                  {r.line.excerpt.right && "…"}
+                                  <Snippet value={r.line.excerpt} />
                                 </small>
                               ) : (
                                 r.heading && !r.omitted && <small className="ellipsis">{r.heading}</small>
+                              )}
+                              {language && r.line && (
+                                <small className="pg-excerpt pg-target-result">
+                                  <strong>{t(progressKey(r.line.translation?.status ?? "missing"))}</strong>
+                                  {r.line.translation && <Snippet value={r.line.translation.excerpt} />}
+                                </small>
                               )}
                             </span>
                             <StatusIcon status={r.status} />
@@ -844,6 +885,19 @@ export default function ScriptBrowser({
                     </>
                   )}
                   <span className="spacer" />
+                  {!readOnly && current && row && !row.omitted && (
+                    <Button
+                      size="sm"
+                      variant={language ? "secondary" : "ghost"}
+                      aria-label={t("pgTranslate")}
+                      className="pg-translate"
+                      isDisabled={busy}
+                      onPress={() => translate(true)}
+                    >
+                      <Languages size={15} />
+                      <span>{t("pgTranslate")}</span>
+                    </Button>
+                  )}
                   <Icon
                     disabled={busy || !page || page.offset + index === 0}
                     label={t(row?.line ? "findPrev" : "previous")}
@@ -930,7 +984,7 @@ export default function ScriptBrowser({
                             )}
                           </div>
                           {current.scene.choices.map((c) => (
-                            <div className="row" key={c.id} data-selected-choice={c.id === place.choice}>
+                            <div className="row" key={c.id} data-selected-choice={c.id === choiceFocus}>
                               <Button
                                 variant="secondary"
                                 className="pg-follow"
@@ -966,10 +1020,40 @@ export default function ScriptBrowser({
           {filtering && page && (
             <ScriptLineFilters
               source={readOnly ? undefined : { id, revision: page.revision }}
+              scene={current?.scene}
               initial={place.lineFilter}
               apply={applyLines}
               close={() => setFiltering(false)}
             />
+          )}
+          {translating && !readOnly && current && row && (
+            <Suspense>
+              <ScriptTranslations
+                id={id}
+                position={row.position}
+                current={current}
+                paged={entry.paged}
+                initial={language ?? lastLocale}
+                focus={choiceFocus ?? focus}
+                unsentEdits={unsentEdits}
+                close={() => translate(false)}
+                search={(locale, query, translation) => {
+                  translate(false)
+                  rememberLocale(locale)
+                  setThreadMode(false)
+                  remember([...trail.slice(-31), { ...place, index }])
+                  visit({ text: true, query, offset: 0, lineFilter: { locale, translation } })
+                }}
+                saved={(locale, receipt) => {
+                  translate(false)
+                  rememberLocale(locale)
+                  if (language) {
+                    const first = page!.rows.findIndex((r) => r.id === row.id)
+                    refreshQueue(current, receipt, first)
+                  } else saved(current.revision, receipt, current.speakers, focus, choiceFocus)
+                }}
+              />
+            </Suspense>
           )}
           {taking && !readOnly && dialogue && current && row && (
             <RecordingReview
@@ -990,13 +1074,7 @@ export default function ScriptBrowser({
                   })
                   if (!mounted.current) return
                   record(false)
-                  updated?.(current.revision, receipt)
-                  revision.current = receipt.revision
-                  setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
-                  committed.current = { ...receipt, speakers: current.speakers }
-                  // A completed take drops out of a pending queue. Keep its
-                  // ordinal so the next match becomes the current paragraph.
-                  visit({ ...place, index })
+                  refreshQueue(current, receipt, index)
                 } catch (error) {
                   if ((error as { code?: string })?.code !== "conflict") throw error
                   record(false)

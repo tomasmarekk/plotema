@@ -341,6 +341,105 @@
       "ja": "対応する変数が 1,000 個以下のパッケージを選択してください。",
       "ko": "지원되는 변수가 1,000개 이하인 패키지를 선택하세요."
     },
+    "pgTranslate": {
+      "en": "Translate scene",
+      "cs": "Přeložit scénu",
+      "de": "Szene übersetzen",
+      "es": "Traducir escena",
+      "fr": "Traduire la scène",
+      "pt-BR": "Traduzir cena",
+      "zh-CN": "翻译场景",
+      "ja": "シーンを翻訳",
+      "ko": "장면 번역"
+    },
+    "pgTargetState": {
+      "en": "Translation status",
+      "cs": "Stav překladu",
+      "de": "Übersetzungsstatus",
+      "es": "Estado de la traducción",
+      "fr": "État de la traduction",
+      "pt-BR": "Status da tradução",
+      "zh-CN": "翻译状态",
+      "ja": "翻訳ステータス",
+      "ko": "번역 상태"
+    },
+    "pgLanguageHint": {
+      "en": "Enter a language tag such as fr or pt-BR.",
+      "cs": "Zadejte jazykový kód, např. fr nebo pt-BR.",
+      "de": "Sprachcode wie fr oder pt-BR eingeben.",
+      "es": "Introduce un código de idioma como fr o pt-BR.",
+      "fr": "Saisissez un code de langue tel que fr ou pt-BR.",
+      "pt-BR": "Insira um código de idioma como fr ou pt-BR.",
+      "zh-CN": "输入语言标签，例如 fr 或 pt-BR。",
+      "ja": "fr、pt-BR などの言語タグを入力してください。",
+      "ko": "fr 또는 pt-BR 같은 언어 태그를 입력하세요."
+    },
+    "pgSearchPair": {
+      "en": "Search original or translation",
+      "cs": "Hledat v originálu i překladu",
+      "de": "Original oder Übersetzung suchen",
+      "es": "Buscar en original o traducción",
+      "fr": "Rechercher dans l’original ou la traduction",
+      "pt-BR": "Buscar no original ou na tradução",
+      "zh-CN": "搜索原文或译文",
+      "ja": "原文または訳文を検索",
+      "ko": "원문 또는 번역 검색"
+    },
+    "pgWholeQueue": {
+      "en": "Find across script",
+      "cs": "Najít v celém scénáři",
+      "de": "Im ganzen Skript suchen",
+      "es": "Buscar en todo el guion",
+      "fr": "Rechercher dans tout le scénario",
+      "pt-BR": "Buscar em todo o roteiro",
+      "zh-CN": "搜索整个剧本",
+      "ja": "脚本全体を検索",
+      "ko": "전체 대본에서 찾기"
+    },
+    "pgCopyChanges": {
+      "en": "Copy changes",
+      "cs": "Zkopírovat změny",
+      "de": "Änderungen kopieren",
+      "es": "Copiar cambios",
+      "fr": "Copier les modifications",
+      "pt-BR": "Copiar alterações",
+      "zh-CN": "复制更改",
+      "ja": "変更をコピー",
+      "ko": "변경 사항 복사"
+    },
+    "pgChangedTranslation": {
+      "en": "The scene changed. Copy your edits before reopening the latest version.",
+      "cs": "Scéna se změnila. Před otevřením nejnovější verze si zkopírujte změny.",
+      "de": "Die Szene wurde geändert. Kopiere deine Änderungen, bevor du die neueste Version öffnest.",
+      "es": "La escena ha cambiado. Copia tus cambios antes de abrir la última versión.",
+      "fr": "La scène a changé. Copiez vos modifications avant de rouvrir la dernière version.",
+      "pt-BR": "A cena mudou. Copie suas alterações antes de reabrir a versão mais recente.",
+      "zh-CN": "场景已更改。请先复制编辑内容，再重新打开最新版本。",
+      "ja": "シーンが変更されました。最新版を開き直す前に編集内容をコピーしてください。",
+      "ko": "장면이 변경되었습니다. 최신 버전을 다시 열기 전에 편집 내용을 복사하세요."
+    },
+    "pgLocPrev": {
+      "en": "Previous page",
+      "cs": "Předchozí stránka",
+      "de": "Vorherige Seite",
+      "es": "Página anterior",
+      "fr": "Page précédente",
+      "pt-BR": "Página anterior",
+      "zh-CN": "上一页",
+      "ja": "前のページ",
+      "ko": "이전 페이지"
+    },
+    "pgLocNext": {
+      "en": "Next page",
+      "cs": "Další stránka",
+      "de": "Nächste Seite",
+      "es": "Página siguiente",
+      "fr": "Page suivante",
+      "pt-BR": "Próxima página",
+      "zh-CN": "下一页",
+      "ja": "次のページ",
+      "ko": "다음 페이지"
+    },
     "pgFullEditor": {
       "en": "Full editor",
       "cs": "Plný editor",

@@ -33,7 +33,7 @@ function translations(entry: Entry) {
   return "label" in entry ? entry.translations : entry.meta?.translations
 }
 
-export function runtimeLocales(project: Project) {
+export function runtimeLocales(project: Pick<Project, "scenes" | "objectives">) {
   const tags = new Map<string, string>()
   function collect(entry: Entry) {
     add(translations(entry))
@@ -80,7 +80,7 @@ function tagFor(values: Translations | undefined, locale: string) {
   return Object.keys(values).find((key) => key.toLowerCase() === normalized) ?? locale
 }
 
-export function runtimeRows(project: Project, language: string) {
+export function runtimeRows(project: Pick<Project, "scenes" | "characters">, language: string) {
   const rows: RuntimeRow[] = []
   const scenes = new Map(project.scenes.map((s) => [s.id, s]))
   const cast = new Map(project.characters.map((c) => [c.id, c]))

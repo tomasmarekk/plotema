@@ -1,14 +1,19 @@
 import { useState } from "react"
-import { Button, Checkbox, Label, ListBox, SearchField, Spinner } from "@heroui/react"
-import { ChevronRight, Mic, UserRound, X } from "lucide-react"
-import { failure, useT } from "./i18n"
+import { Button, Checkbox, ComboBox, Label, ListBox, SearchField, Spinner } from "@heroui/react"
+import { ChevronDown, ChevronRight, Mic, UserRound, X } from "lucide-react"
+import { failure, languages, useT } from "./i18n"
 import { useSpeakerSearch, type SpeakerSource } from "./useSpeakerSearch"
-import { Icon, Picker, Popup } from "./ui"
-import type { Kind, Voice } from "./model"
+import { Icon, LookupInput, Picker, Popup } from "./ui"
+import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
+import type { Kind, Scene, Status, Voice } from "./model"
 
 type Person = { id: string; name: string }
 type Role = "speaker" | "listener"
+export type Progress = Status | "unfinished" | "missing"
 export type LineFilter = {
+  locale?: string
+  translation?: Progress
+  choicesOnly?: boolean
   kind?: Kind
   speaker?: Person
   listener?: Person
@@ -29,7 +34,82 @@ export function useLineLabel(filter?: LineFilter) {
   const pair = listener
     ? [speaker?.name, bothWays ? "↔" : "→", listener.name].filter(Boolean).join(" ")
     : speaker?.name
-  return [pair || t(kind ?? "all"), voice && t(voice)].filter(Boolean).join(" · ")
+  const scope = filter.choicesOnly ? t("locChoice") : pair || t(kind ?? "all")
+  return [filter.locale, filter.translation && t(progressKey(filter.translation)), scope, voice && t(voice)]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+export function progressKey(value: Progress) {
+  return value === "unfinished" ? "axOpen" : value === "missing" ? "locMissing" : value
+}
+
+export function ProgressPicker({ value, change }: { value?: Progress; change: (v?: Progress) => void }) {
+  const t = useT()
+  return (
+    <Picker
+      label={t("pgTargetState")}
+      value={value ?? "all"}
+      options={{
+        all: t("all"),
+        unfinished: t("axOpen"),
+        missing: t("locMissing"),
+        draft: t("draft"),
+        review: t("review"),
+        final: t("final"),
+      }}
+      change={(id) => change(id === "all" ? undefined : (id as Progress))}
+    />
+  )
+}
+
+export function TargetLanguage({
+  value,
+  change,
+  tags,
+  disabled,
+}: {
+  value: string
+  change: (v: string) => void
+  tags: string[]
+  disabled?: boolean
+}) {
+  const t = useT()
+  const options = new Map<string, string>()
+  for (const tag of [...tags, ...Object.keys(languages)]) {
+    if (!options.has(tag.toLowerCase())) options.set(tag.toLowerCase(), tag)
+  }
+  return (
+    <ComboBox
+      fullWidth
+      allowsCustomValue
+      isDisabled={disabled}
+      isInvalid={!!value && !validRuntimeLocale(value)}
+      inputValue={value}
+      onInputChange={change}
+      onChange={(key) => {
+        if (key) change(String(key))
+      }}
+    >
+      <Label>{t("locLanguage")}</Label>
+      <ComboBox.InputGroup>
+        <LookupInput placeholder="fr, pt-BR, ja…" maxLength={64} spellCheck={false} autoComplete="off" />
+        <ComboBox.Trigger>
+          <ChevronDown size={16} />
+        </ComboBox.Trigger>
+      </ComboBox.InputGroup>
+      <ComboBox.Popover>
+        <ListBox>
+          {Array.from(options.values(), (tag) => (
+            <ListBox.Item key={tag} id={tag} textValue={tag}>
+              {tag}
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+          ))}
+        </ListBox>
+      </ComboBox.Popover>
+    </ComboBox>
+  )
 }
 
 const noPriority: never[] = []
@@ -109,11 +189,13 @@ function FindPerson({
 
 export function ScriptLineFilters({
   initial,
+  scene,
   source,
   apply,
   close,
 }: {
   initial?: LineFilter
+  scene?: Scene
   source?: SpeakerSource
   apply: (filter?: LineFilter) => void
   close: () => void
@@ -122,7 +204,11 @@ export function ScriptLineFilters({
   const [draft, set] = useState<LineFilter>(initial ?? {})
   const [picking, pick] = useState<Role>()
   const { speaker, listener, voice, kind, bothWays } = draft
-  const dialogue = !kind || kind === "dialogue"
+  const [locale, setLocale] = useState(initial?.locale ?? "")
+  const [progress, setProgress] = useState(initial?.translation)
+  const language = locale.trim()
+  const invalid = !!language && !validRuntimeLocale(language)
+  const dialogue = !draft.choicesOnly && (!kind || kind === "dialogue")
   const title = (role: Role) => t(role === "speaker" ? "speakerLabel" : "listener")
   function assign(role: Role, person?: Person) {
     const next: LineFilter = { ...draft, [role]: person, kind: "dialogue" }
@@ -135,25 +221,45 @@ export function ScriptLineFilters({
       title={t("pgLineFilters")}
       close={picking ? undefined : close}
       button={t("findDisplay")}
-      submit={() => apply(draft)}
+      disabled={invalid}
+      submit={() =>
+        apply({ ...draft, locale: language || undefined, translation: language ? progress : undefined })
+      }
       leading={
         <Button variant="ghost" className="pg-filter-clear" onPress={() => apply()}>
           {t("findReset")}
         </Button>
       }
     >
+      <TargetLanguage
+        tags={scene ? runtimeLocales({ scenes: [scene] }) : []}
+        value={locale}
+        change={(tag) => {
+          setLocale(tag)
+          if (!tag.trim() && draft.choicesOnly) set({})
+        }}
+      />
+      {invalid && <small role="alert">{t("pgLanguageHint")}</small>}
+      {language && <ProgressPicker value={progress} change={setProgress} />}
       <Picker
         label={t("findType")}
-        value={kind ?? "all"}
+        value={draft.choicesOnly ? "choice" : (kind ?? "all")}
         options={{
           all: t("all"),
           dialogue: t("dialogue"),
           action: t("action"),
           parenthetical: t("parenthetical"),
           transition: t("transition"),
+          ...(language && { choice: t("locChoice") }),
         }}
         change={(id) =>
-          set(id === "dialogue" ? { ...draft, kind: id } : { kind: id === "all" ? undefined : (id as Kind) })
+          set(
+            id === "dialogue"
+              ? { ...draft, choicesOnly: false, kind: id }
+              : id === "choice"
+                ? { choicesOnly: true }
+                : { kind: id === "all" ? undefined : (id as Kind) },
+          )
         }
       />
       {dialogue && source && (

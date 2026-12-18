@@ -664,6 +664,7 @@
 !src/ScriptTests.tsx
 !src/SharedCursors.tsx
 !src/StoryTestForm.tsx
+!src/StoryUpdate.tsx
 !src/arcImpact.css
 !src/arcImpactModel.ts
 !src/checkpoint-list.css

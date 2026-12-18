@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import { gunzipSync } from "node:zlib"
 import { expect, type Page } from "@playwright/test"
+import { releaseDefaults } from "../src/deliveryModel"
 import { example } from "../src/example"
 import type { Project } from "../src/model"
 import { button, test, users } from "./accountServer"
@@ -66,6 +67,7 @@ test("resolve a delivery issue, verify exported bytes and play a localized route
   await engines.click()
   await expect(page.getByRole("menuitem", { name: /Unreal Engine/ })).toBeDisabled()
   await expect(page.getByRole("menuitem", { name: /Unity/ })).toBeDisabled()
+  await expect(page.getByRole("menuitem", { name: "Story update" })).toBeDisabled()
   await page.keyboard.press("Escape")
   await expect(button(page, "Download HTML")).toBeDisabled()
   await shot(page, "strict")
@@ -133,6 +135,10 @@ test("engine export stays reachable with a keyboard in the narrow build report",
   expect(left && right && Math.abs(left.y - right.y)).toBe(0)
   expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x)
   expect(right!.x + right!.width).toBeLessThanOrEqual(390)
+  await engines.click()
+  await page.getByRole("menuitem", { name: "Story update" }).click()
+  await expect(page.getByRole("dialog", { name: "Story update" })).toContainText("Export the full story first")
+  await expect(button(page, "Download update")).toHaveCount(0)
 })
 
 test("reuse build settings, change entry scene and protect against invalid imports", async ({
@@ -603,4 +609,57 @@ test("replaying a note returns to its page in a long scene and a new report rese
   await load("This needs a pause.")
   await expect(panel.getByRole("textbox")).toHaveValue("")
   await expect(panel).toContainText("This needs a pause.")
+})
+
+test("a story update rebuilds the exact engine export from a selected saved revision", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const first = await invoke(page, "save", { project: example() })
+  const { content } = await invoke<{ content: string }>(page, "runtimeBuild", {
+    project: first, options: releaseDefaults, emit: true,
+  })
+  const before = Buffer.from(content)
+  first.scenes[0].choices[0].label = "Walk to the lighthouse"
+  const middle = await invoke(page, "save", { project: first })
+  middle.scenes[0].choices[0].label = "Wait for the last ferry ⛴"
+  const latest = await enter(page, middle)
+  const after = await download(page, "Download JSON")
+  const open = async () => {
+    await button(page, "Game engine").click()
+    await page.getByRole("menuitem", { name: "Story update" }).click()
+    await expect(page.locator(".dl-update-head strong")).toHaveText("#2 #3")
+  }
+  await open()
+  const dialog = page.getByRole("dialog", { name: "Story update" })
+  const search = dialog.getByRole("combobox", { name: "Earlier revision" })
+  await search.fill("#1")
+  await page.getByRole("option").filter({ hasText: "#1" }).click()
+  await expect(dialog.locator(".dl-update-checks code")).toHaveText([before, after].map(
+    (data) => createHash("sha256").update(data).digest("hex"),
+  ))
+  await shot(page, "update")
+  await page.setViewportSize({ width: 390, height: 812 })
+  const save = button(dialog, "Download update")
+  await expect(save).toBeInViewport({ ratio: 1 })
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await shot(page, "update-narrow")
+  const request = page.waitForEvent("download")
+  await save.click()
+  const file = await request
+  expect(file.suggestedFilename()).toBe(latest.title + "-r1-r3.plotemaupdate")
+  const data = await readFile(await file.path())
+  expect(data.length).toBeLessThan(after.length)
+  const patch = JSON.parse(data.toString())
+  expect(patch.format).toBe("plotema-update-1")
+  const restored = Buffer.concat(patch.parts.map((part: { copy?: [number, number]; insert?: string }) =>
+    part.copy ? before.subarray(part.copy[0], part.copy[0] + part.copy[1]) : Buffer.from(part.insert!),
+  ))
+  expect(restored).toEqual(after)
+  await open()
+  latest.scenes[0].choices[0].label = "A concurrent change"
+  await invoke(page, "save", { project: latest })
+  await save.click()
+  await expect(dialog.getByRole("alert")).toBeVisible()
 })

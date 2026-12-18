@@ -2061,6 +2061,10 @@ In **Delivery → Build → Game engine**, select a target to download the valid
 | [Unreal Engine](integrations/unreal/README.md) | `npm run package:unreal` | Import the `.plotemastory` file and assign the asset to a Plotema Component. Use Blueprint events to render lines and choices. |
 | [Unity](integrations/unity/README.md) | `npm run package:unity` | Assign the `.json` TextAsset to a Story Player. Optionally follow reimports during Play Mode. |
 
+To update a game with a previously exported story, choose **Game engine → Story update**. Select the saved revision you shipped. Plotema uses the current build settings for both versions, so check the earlier SHA-256 against the file installed in the game. If it differs, [generate the update from the actual exports](crates/runtime/README.md#delivering-a-story-update). The editor offers a `.plotemaupdate` only when it is smaller than the full export. It includes story changes and references to external media. Distribute the media separately.
+
+The engine checks the original bytes, rebuilds the new story and attempts to carry over the player's position. If a state change is incompatible, the player can continue on the old version. After success, save the updated story and its checkpoint together. Keep the originals for recovery.
+
 Both packages include a ferry sample and use the same compiled story bytes, Rust player and save format. For other hosts, see the [native runtime interface](crates/native/README.md) and [C header](crates/native/plotema.h). The [Godot bridge](integrations/godot) consumes reactive response banks.
 
 ## Workspace backups

@@ -18931,6 +18931,94 @@
       "ja": "読者が保存したルートを開き、テストで選択を再現します。",
       "ko": "독자가 저장한 경로를 열어 테스트에서 선택을 재현합니다."
     },
+    "rtUpdate": {
+      "en": "Story update",
+      "cs": "Aktualizace příběhu",
+      "de": "Story-Update",
+      "es": "Actualización de la historia",
+      "fr": "Mise à jour du récit",
+      "pt-BR": "Atualização da história",
+      "zh-CN": "故事更新",
+      "ja": "ストーリーの更新",
+      "ko": "스토리 업데이트"
+    },
+    "rtGetUpdate": {
+      "en": "Download update",
+      "cs": "Stáhnout aktualizaci",
+      "de": "Update herunterladen",
+      "es": "Descargar actualización",
+      "fr": "Télécharger la mise à jour",
+      "pt-BR": "Baixar atualização",
+      "zh-CN": "下载更新",
+      "ja": "更新をダウンロード",
+      "ko": "업데이트 다운로드"
+    },
+    "rtUpdateHint": {
+      "en": "Both revisions use the current export settings. Check that the earlier SHA-256 matches the file in your game.",
+      "cs": "Obě revize se sestaví s aktuálním nastavením exportu. Ověřte, že SHA-256 starší revize odpovídá souboru ve hře.",
+      "de": "Beide Versionen verwenden die aktuellen Exporteinstellungen. Prüfe, ob der frühere SHA-256-Wert mit der Datei im Spiel übereinstimmt.",
+      "es": "Ambas revisiones usan la configuración de exportación actual. Comprueba que el SHA-256 anterior coincida con el archivo del juego.",
+      "fr": "Les deux révisions utilisent les réglages d’export actuels. Vérifiez que le SHA-256 de la révision précédente correspond au fichier du jeu.",
+      "pt-BR": "As duas revisões usam as configurações de exportação atuais. Confira se o SHA-256 anterior corresponde ao arquivo do jogo.",
+      "zh-CN": "两个版本均使用当前导出设置。请确认旧版本的 SHA-256 与游戏中的文件一致。",
+      "ja": "どちらの版にも現在の書き出し設定を使います。旧版の SHA-256 がゲーム内のファイルと一致することを確認してください。",
+      "ko": "두 버전 모두 현재 내보내기 설정을 사용합니다. 이전 버전의 SHA-256이 게임 파일과 일치하는지 확인하세요."
+    },
+    "rtFirstUpdate": {
+      "en": "Export the full story first. Save another revision to create an update.",
+      "cs": "Nejdřív exportujte celý příběh. Po uložení další revize můžete vytvořit aktualizaci.",
+      "de": "Exportiere zuerst die ganze Story. Speichere eine weitere Version, um ein Update zu erstellen.",
+      "es": "Exporta la historia completa. Guarda otra revisión para crear una actualización.",
+      "fr": "Exportez d’abord le récit complet. Enregistrez une autre révision pour créer une mise à jour.",
+      "pt-BR": "Exporte a história completa primeiro. Salve outra revisão para criar uma atualização.",
+      "zh-CN": "请先导出完整故事。保存新版本后即可创建更新。",
+      "ja": "まずストーリー全体を書き出してください。次の版を保存すると更新を作成できます。",
+      "ko": "먼저 전체 스토리를 내보내세요. 다음 버전을 저장하면 업데이트를 만들 수 있습니다."
+    },
+    "rtUpdateBlocked": {
+      "en": "This revision cannot use the current export settings. Choose another revision or review the entry scene and languages.",
+      "cs": "Tuto revizi nelze s aktuálním nastavením exportovat. Vyberte jinou nebo zkontrolujte úvodní scénu a jazyky.",
+      "de": "Diese Version lässt sich mit den aktuellen Einstellungen nicht exportieren. Wähle eine andere oder prüfe Startszene und Sprachen.",
+      "es": "Esta revisión no admite la configuración actual. Elige otra o revisa la escena inicial y los idiomas.",
+      "fr": "Impossible d’exporter cette révision avec ces réglages. Choisissez une autre révision ou vérifiez la scène de départ et les langues.",
+      "pt-BR": "Esta revisão não aceita as configurações atuais. Escolha outra ou confira a cena inicial e os idiomas.",
+      "zh-CN": "当前设置无法导出此版本。请选择其他版本，或检查起始场景和语言。",
+      "ja": "現在の設定ではこの版を書き出せません。別の版を選ぶか、開始シーンと言語を確認してください。",
+      "ko": "현재 설정으로 이 버전을 내보낼 수 없습니다. 다른 버전을 선택하거나 시작 장면과 언어를 확인하세요."
+    },
+    "rtSavedBytes": {
+      "en": "Size reduction",
+      "cs": "Úspora místa",
+      "de": "Größenersparnis",
+      "es": "Reducción de tamaño",
+      "fr": "Gain de taille",
+      "pt-BR": "Redução de tamanho",
+      "zh-CN": "节省空间",
+      "ja": "削減率",
+      "ko": "크기 감소"
+    },
+    "rtFullSize": {
+      "en": "Full export",
+      "cs": "Celý export",
+      "de": "Vollständiger Export",
+      "es": "Exportación completa",
+      "fr": "Export complet",
+      "pt-BR": "Exportação completa",
+      "zh-CN": "完整导出",
+      "ja": "全体の書き出し",
+      "ko": "전체 내보내기"
+    },
+    "rtPreferFull": {
+      "en": "Use the full export for this revision. A smaller update is unavailable.",
+      "cs": "Použijte celý export této revize. Menší aktualizaci nelze vytvořit.",
+      "de": "Verwende den vollständigen Export. Ein kleineres Update ist für diese Version nicht verfügbar.",
+      "es": "Usa la exportación completa. No hay una actualización más pequeña para esta revisión.",
+      "fr": "Utilisez l’export complet. Aucune mise à jour plus petite n’est disponible pour cette révision.",
+      "pt-BR": "Use a exportação completa. Não há uma atualização menor para esta revisão.",
+      "zh-CN": "请使用完整导出。此版本无法生成更小的更新。",
+      "ja": "全体を書き出してください。この版にはより小さな更新を作成できません。",
+      "ko": "전체 내보내기를 사용하세요. 이 버전은 더 작은 업데이트를 만들 수 없습니다."
+    },
     "rtEngineExport": {
       "en": "Game engine",
       "cs": "Herní engine",

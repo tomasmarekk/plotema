@@ -147,6 +147,25 @@ fn check_engine_menu(window: &WebviewWindow) {
         window,
         "document.querySelector('.dl-hash code')?.textContent.length === 64",
     );
+    // The large script consists entirely of action lines in disconnected
+    // scenes. Include them so this checks the full export on both fixtures.
+    assert!(evaluate(
+        window,
+        r#"(() => {
+            const all = [...document.querySelectorAll('.dl-workspace button')]
+                .find(el => el.textContent.trim() === 'All scenes')
+            if (!all) return false
+            all.click()
+            return true
+        })()"#
+    ));
+    click(window, "[title='Include action and directions']");
+    wait(
+        window,
+        r#"document.querySelector('.dl-hash code')?.textContent.length === 64 &&
+            [...document.querySelectorAll('.dl-workspace button')].some(el =>
+                el.textContent.trim() === 'All scenes' && el.getAttribute('aria-pressed') === 'true')"#,
+    );
     click(window, ".dl-actions button[aria-label='Game engine']");
     wait(
         window,
@@ -155,6 +174,26 @@ fn check_engine_menu(window: &WebviewWindow) {
                 .filter(el => el.getAttribute('aria-disabled') !== 'true')
                 .map(el => el.textContent.trim())
             return items.includes('Unreal Engine (.plotemastory)') && items.includes('Unity (.json)')
+                && items.includes('Story update')
+        })()"#,
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+            const item = [...document.querySelectorAll('[role=menuitem]')]
+                .find(el => el.textContent.trim() === 'Story update')
+            if (!item) return false
+            item.click()
+            return true
+        })()"#
+    ));
+    wait(
+        window,
+        r#"(() => {
+            const digest = document.querySelector('.dl-hash code')?.textContent
+            const hashes = document.querySelectorAll('.dl-update-checks code')
+            return hashes.length === 2 && hashes[0].textContent.length === 64 &&
+                hashes[1].textContent === digest && hashes[0].textContent !== digest
         })()"#,
     );
 }

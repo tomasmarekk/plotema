@@ -106,6 +106,7 @@ export async function download(
     | "plotema"
     | "plotema-template.json"
     | "plotemastory"
+    | "plotemaupdate"
     | "html"
     | "svg"
     | "pdf"

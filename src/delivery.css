@@ -652,3 +652,65 @@
   outline-offset: 5px;
   border-radius: 6px;
 }
+
+.dl-update {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.dl-update p {
+  margin: 0;
+  color: color-mix(in srgb, var(--foreground) 30%, var(--muted));
+}
+.dl-update-head,
+.dl-update-head strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dl-update-head {
+  justify-content: space-between;
+}
+.dl-update-head span {
+  color: color-mix(in srgb, var(--foreground) 50%, var(--success));
+  font-weight: 550;
+}
+.dl-update-sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--separator);
+  border-radius: 10px;
+  background: var(--surface-secondary);
+}
+.dl-update-sizes dt,
+.dl-update-checks span {
+  font-size: 12px;
+  color: color-mix(in srgb, var(--foreground) 30%, var(--muted));
+}
+.dl-update-sizes dd {
+  color: var(--foreground);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  font-weight: 580;
+  margin: 2px 0 0;
+}
+.dl-update-checks .dl-row + .dl-row {
+  border-top: 1px solid var(--separator);
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.dl-update-checks code {
+  flex: 1;
+  min-width: 0;
+  text-wrap: balance;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}

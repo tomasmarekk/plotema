@@ -28,6 +28,7 @@ import { Windowed } from "./Windowed"
 import { RuntimeStrings } from "./RuntimeStrings"
 import { RuntimeTest } from "./RuntimeTest"
 import type { ReturnedPlaytest, StartDiscussion } from "./PlaytestFeedback"
+import { StoryUpdate } from "./StoryUpdate"
 import { BuildReport } from "./BuildReport"
 import { runtimeLocales } from "./runtimeText"
 import {
@@ -133,6 +134,7 @@ export function Delivery({
   const language = useContext(Language)
   const [locale, setLocale] = useState(initial?.locale ?? settings?.locales[0] ?? "")
   const [focus, reveal] = useState(initial?.id ?? "")
+  const [showUpdate, setShowUpdate] = useState(false)
   const [entry, choose] = useState(false),
     [busy, wait] = useState(false)
   const [error, fail] = useState<unknown>()
@@ -461,8 +463,12 @@ export function Delivery({
                     items={[
                       { id: "unreal", label: "Unreal Engine (.plotemastory)", disabled: busy || report.blocked },
                       { id: "unity", label: "Unity (.json)", disabled: busy || report.blocked },
+                      { id: "update", label: t("rtUpdate"), disabled: busy || report.blocked },
                     ]}
-                    select={(id) => void exportPackage(id === "unreal" ? "unreal" : "unity")}
+                    select={(id) => {
+                      if (id === "update") setShowUpdate(true)
+                      else void exportPackage(id === "unreal" ? "unreal" : "unity")
+                    }}
                   >
                     <Boxes />
                     {t("rtEngineExport")}
@@ -497,6 +503,14 @@ export function Delivery({
                   {t("rdExport")}
                 </Button>
               </section>
+              {showUpdate && !report.blocked && (
+                <StoryUpdate
+                  key={report.sha256}
+                  {...{ project, options }}
+                  sha256={report.sha256}
+                  close={() => setShowUpdate(false)}
+                />
+              )}
               <BuildReport
                 index={index}
                 options={options}

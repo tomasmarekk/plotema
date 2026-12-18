@@ -2344,6 +2344,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "plotema-native"
+version = "0.1.0"
+dependencies = [
+ "plotema-runtime",
+ "serde",
+ "serde_json",
+ "yoke",
+]
+
+[[package]]
 name = "plotema-reader"
 version = "0.1.0"
 dependencies = [

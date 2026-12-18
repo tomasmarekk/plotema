@@ -344,6 +344,13 @@
 !crates/core/tests/world_copy.rs
 !crates/core/tests/writing_terms.rs
 !crates/core/tests/xliff.rs
+!crates/native/Cargo.toml
+!crates/native/README.md
+!crates/native/plotema.h
+!crates/native/src/frame.rs
+!crates/native/src/lib.rs
+!crates/native/src/session.rs
+!crates/native/src/tests.rs
 !crates/reader/Cargo.toml
 !crates/reader/README.md
 !crates/reader/src/browser.rs
@@ -1143,6 +1150,7 @@
 !tests/editions.test.mjs
 !tests/emphasis.spec.ts
 !tests/emphasis.test.mjs
+!tests/engine/host.cpp
 !tests/floorModel.test.mjs
 !tests/fountainOutline.spec.ts
 !tests/grid.test.mjs

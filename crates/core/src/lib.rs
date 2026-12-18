@@ -398,6 +398,9 @@ impl Store {
             "scriptAppearances" => self.script_appearances(payload),
             "scriptCopyInfo" => self.script_copy_info(payload),
             "createPagedScript" => self.create_paged_script(payload, caller),
+            "alternateApply" if payload["paged"] == true => {
+                self.commit_script_revision(action, payload, caller)
+            }
             "expandScript"
             | "compactScript"
             | "restoreScriptRevision"

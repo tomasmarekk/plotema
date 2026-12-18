@@ -1112,3 +1112,65 @@ fn unscoped_proposals_resolve_the_current_paged_source_after_reopening_and_editi
         assert_eq!(saved["revision"], 2);
     }
 }
+
+#[test]
+fn retry_after_reopening_replays_only_the_same_writers_exact_current_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("receipts.sqlite");
+    let mut store = Store::open(&file).unwrap();
+    let accounts = users();
+    let [_, writer, reader, peer] = &accounts;
+    let mut p = project();
+    p["scenes"][1]["blocks"] = json!([{"id":"other","kind":"action","speaker":"","text":"Dawn."}]);
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let mut create = |line: &str, text: &str| {
+        store
+            .workspace_call(Some(writer), "alternateSave", input(line, text, true))
+            .unwrap()
+    };
+    let a = create("go", "Leave");
+    let b = create("other", "Dusk.");
+    let mut request = batch(1, &[&a, &b]);
+    request["paged"] = json!(true);
+    request["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    let saved = store
+        .workspace_call(Some(writer), "alternateApply", request.clone())
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(&file).unwrap();
+    let mut retry =
+        |actor: &Account, body: Value| store.workspace_call(Some(actor), "alternateApply", body);
+    assert_eq!(retry(writer, request.clone()).unwrap(), saved);
+    assert_eq!(retry(peer, request.clone()).unwrap_err().code(), "conflict");
+    assert_eq!(
+        retry(reader, request.clone()).unwrap_err().code(),
+        "forbidden"
+    );
+    let mut changed = request.clone();
+    changed["picks"].as_array_mut().unwrap().pop();
+    assert_eq!(retry(writer, changed).unwrap_err().code(), "conflict");
+    let all = store
+        .workspace_call(Some(writer), "alternatePage", id())
+        .unwrap();
+    assert_eq!(all["items"].as_array().unwrap().len(), 4);
+    let mut next = input("go", "Hold", false);
+    next["revision"] = json!(2);
+    let fresh = store
+        .workspace_call(Some(peer), "alternateSave", next)
+        .unwrap();
+    let mut apply = batch(2, &[&fresh]);
+    apply["paged"] = json!(true);
+    store
+        .workspace_call(Some(peer), "alternateApply", apply)
+        .unwrap();
+    assert_eq!(
+        store
+            .workspace_call(Some(writer), "alternateApply", request)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(store.call("history", id()).unwrap()[0]["revision"], 3);
+}

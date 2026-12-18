@@ -303,6 +303,7 @@ impl Store {
     ) -> Result<Value> {
         let paged_result = action != "compactScript";
         let apply = |payload| match action {
+            "alternateApply" => self.alternates(action, payload, caller),
             "expandScript" => self.expand_script(payload, caller),
             "compactScript" => self.compact_script(payload, caller),
             "restoreScriptRevision" => self.restore_script_revision(payload, caller),
@@ -352,11 +353,15 @@ impl Store {
             if actor != principal || stored != digest || revision < committed {
                 return Err(Conflict);
             }
-            // The media editor keeps the unchanged script open and can undo
-            // exactly its own edit. Never let a retry adopt a colleague's head.
+            // The reader can undo exactly its own edit. Never let a retry
+            // claim a colleague's later revision as the one to undo.
             if matches!(
                 action,
-                "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset"
+                "alternateApply"
+                    | "saveScriptAsset"
+                    | "saveScriptLinks"
+                    | "addScriptAssets"
+                    | "removeScriptAsset"
             ) && revision != committed
             {
                 return Err(Conflict);
@@ -371,6 +376,11 @@ impl Store {
             }
             if paged_result {
                 let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
+                if action == "alternateApply" {
+                    return Ok(
+                        json!({"id":id, "revision":revision, "updatedAt":project.updated_at}),
+                    );
+                }
                 return Ok(summary(&project, true));
             }
             return Ok(json!(self.read(&id, None)?));

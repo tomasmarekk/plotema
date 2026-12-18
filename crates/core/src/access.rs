@@ -737,7 +737,7 @@ impl Store {
                 return Ok(json!({"project": self.open_scene_review(payload)?, "access":access}));
             }
             "openAssignment" if access != Access::Reviewer => {
-                return Ok(json!({"project": self.open_assignment(payload)?, "access":access}));
+                return self.open_assignment(payload, access);
             }
             "openProject" => {
                 let request: Id = parse(payload)?;

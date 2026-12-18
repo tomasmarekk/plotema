@@ -3,6 +3,7 @@
 //! second editor with an older copy cannot accidentally restore it.
 mod deadlines;
 mod inbox;
+mod pages;
 use crate::{
     Caller,
     Error::{Conflict, Invalid},
@@ -52,6 +53,7 @@ struct Request {
     id: String,
     revision: i64,
     edit: Option<Edit>,
+    view: Option<pages::View>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -155,6 +157,9 @@ impl Assignment {
 
 impl Store {
     fn require_active_scene(&self, id: &str, scene: &str, revision: i64) -> Result<()> {
+        if self.paged_schedule(id, revision)? {
+            return self.active_assignment_target(id, scene);
+        }
         let head = self.active_snapshot(id, false)?;
         if head.revision != revision {
             return Err(Conflict);
@@ -268,7 +273,12 @@ impl Store {
         if !payload.is_object() {
             return Err(Invalid("Expected assignment request"));
         }
-        let Request { id, revision, edit } = parse(payload)?;
+        let Request {
+            id,
+            revision,
+            edit,
+            view,
+        } = parse(payload)?;
         let preview = action == "planDeadlines";
         if (action == "sceneAssignments") != edit.is_none() {
             return Err(Invalid("Expected scene assignments"));
@@ -276,20 +286,50 @@ impl Store {
         if let Some(change) = &edit {
             change.validate(preview)?;
         }
-        let project = self.active_snapshot(&id, false)?;
-        if project.revision != revision {
-            return Err(Conflict);
+        let paged = self.paged_schedule(&id, revision)?;
+        if let Some(view) = view {
+            if !paged || edit.is_some() {
+                return Err(Invalid("Expected a paged schedule read"));
+            }
+            return self.assignment_page(&id, revision, view, caller);
         }
-        // A removed or omitted scene can return through undo or restoration.
-        // Keep its last assignment in storage but leave it off the active list.
-        let active: HashSet<_> = project
-            .scenes
-            .iter()
-            .filter(|s| !s.omitted)
-            .map(|s| s.id.as_str())
-            .collect();
+        // Keep removed scenes' assignments for a future restore. A paged
+        // batch only needs the selected rows and returns those entries.
         let mut entries = HashMap::new();
-        {
+        let project = if paged {
+            let change = edit.as_ref().ok_or(Invalid("Expected a schedule page"))?;
+            if change.plan.is_some() {
+                return Err(Invalid("Expected assignment fields"));
+            }
+            let mut read = self.0.prepare_cached(
+                "SELECT version,writer,deadline,urgent,brief,author FROM scene_assignments
+                 WHERE project_id=?1 AND scene_id=?2",
+            )?;
+            for target in &change.scenes {
+                self.active_assignment_target(&id, &target.id)?;
+                if let Some(row) = read
+                    .query_row(params![id, target.id], Assignment::read)
+                    .optional()?
+                {
+                    entries.insert(target.id.clone(), row);
+                }
+            }
+            None
+        } else {
+            let project = self.active_snapshot(&id, false)?;
+            let active: HashSet<_> = project
+                .scenes
+                .iter()
+                .filter(|s| !s.omitted)
+                .map(|s| s.id.as_str())
+                .collect();
+            if let Some(change) = &edit {
+                for target in &change.scenes {
+                    if !active.contains(target.id.as_str()) {
+                        return Err(Invalid("Assignment requires an active scene"));
+                    }
+                }
+            }
             let mut query = self.0.prepare(
                 "SELECT scene_id,version,writer,deadline,urgent,brief,author
                 FROM scene_assignments WHERE project_id=?1",
@@ -301,20 +341,22 @@ impl Store {
                     entries.insert(scene, Assignment::read(row)?);
                 }
             }
-        }
+            Some(project)
+        };
         if let Some(change) = edit {
             // The command runs inside one immediate transaction. Only compare
             // selected versions so separate writers can schedule different scenes.
             for target in &change.scenes {
-                if !active.contains(target.id.as_str()) {
-                    return Err(Invalid("Assignment requires an active scene"));
-                }
                 if entries.get(&target.id).map_or(0, |row| row.version) != target.version {
                     return Err(Conflict);
                 }
             }
             let deadlines = if let Some(plan) = &change.plan {
-                let proposed = plan.schedule(&project, &entries, &change.scenes)?;
+                let proposed = plan.schedule(
+                    project.as_ref().ok_or(Invalid("Expected a full project"))?,
+                    &entries,
+                    &change.scenes,
+                )?;
                 if preview {
                     return Ok(json!({"deadlines":proposed}));
                 }

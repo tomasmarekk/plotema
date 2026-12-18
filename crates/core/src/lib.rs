@@ -473,9 +473,7 @@ impl Store {
                 Ok(json!({"project":self.open_scene_review(payload)?,"access":"owner"}))
             }
             "writingInbox" => self.writing_inbox(payload, caller),
-            "openAssignment" => {
-                Ok(json!({"project":self.open_assignment(payload)?,"access":"owner"}))
-            }
+            "openAssignment" => self.open_assignment(payload, "owner"),
             "sceneReviewQueue" => self.scene_review_queue(payload),
             "sceneReviewHistory" => self.scene_review_history(payload),
             "sceneReviewApply" => self.scene_review_apply(payload, caller),

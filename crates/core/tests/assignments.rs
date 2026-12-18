@@ -865,3 +865,202 @@ fn inbox_pagination_and_filters_are_bounded_and_named_scope_uses_the_session() {
         assert!(db.call("writingInbox", invalid).is_err());
     }
 }
+
+fn paged_book(db: &mut Store) {
+    let mut sample = project();
+    let mut scenes = sample["scenes"].take().as_array().unwrap().clone();
+    sample["scenes"] = json!([]);
+    sample["characters"] = json!([{"id":"porter","name":"Lee","color":"#117788","description":""}]);
+    scenes[1]["omitted"] = json!(true);
+    scenes[1]["productionNumber"] = json!("2");
+    scenes[2]["status"] = json!("final");
+    for i in 4..=96 {
+        scenes.push(json!({"id":format!("s{i}"),"title":format!("Train {i}"),"heading":"","synopsis":"","notes":"","status":"draft",
+            "blocks":[{"kind":"dialogue","id":format!("line{i}"),"speaker":"porter","text":"Watch the signal."}],"choices":[]}));
+    }
+    let mut lines = vec![json!({"format":"plotema-script/1","sceneCount":96,"project":sample})];
+    lines.extend(scenes);
+    db.import_paged(std::io::Cursor::new(
+        lines
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    ))
+    .unwrap();
+}
+fn page(view: Value) -> Value {
+    let mut command = request(1);
+    command["view"] = view;
+    command["view"]["today"] = json!("2028-02-25");
+    command
+}
+
+#[test]
+fn paged_schedule_resolves_positions_counts_and_only_commits_a_current_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("writing.sqlite3");
+    let mut a = Store::open(&path).unwrap();
+    paged_book(&mut a);
+    let mut b = Store::open(&path).unwrap();
+    let find = |db: &mut Store, v| db.call("sceneAssignments", page(v)).unwrap();
+    let last = find(&mut a, json!({"locate":"s96"}));
+    assert_eq!(last["matches"], 95);
+    assert_eq!(last["offset"], 80);
+    let task = &last["rows"][14];
+    assert_eq!(task["index"], 95);
+    assert_eq!(task["words"], 3);
+    assert_eq!(task["lines"], 1);
+    assert_eq!(task["version"], 0);
+    assert!(!last.to_string().contains("Watch the signal"));
+    for bad in [
+        json!({"offset":1}),
+        json!({"filter":"mine"}),
+        json!({"ids":["one","one"]}),
+        json!({"locate":"two"}),
+    ] {
+        assert!(a.call("sceneAssignments", page(bad)).is_err());
+    }
+    let assign = change(
+        &[("one", 0), ("s96", 0), ("three", 0)],
+        json!({"writer":"@kit","brief":"Rewrite the arrival","urgent":true,"deadline":"2028-02-24"}),
+    );
+    a.call("assignScenes", assign).unwrap();
+    assert_eq!(find(&mut b, json!({"filter":"late"}))["matches"], 2);
+    assert_eq!(find(&mut b, json!({"filter":"urgent"}))["matches"], 2);
+    assert_eq!(find(&mut b, json!({"filter":"unassigned"}))["matches"], 92);
+    assert_eq!(find(&mut b, json!({"query":"REWRITE"}))["matches"], 3);
+    let now = b.call("writingInbox", inbox()).unwrap();
+    assert_eq!(now["total"], 2);
+    assert_eq!(now["items"][1]["words"], 3);
+    assert_eq!(now["items"][1]["position"], 96);
+    b.call(
+        "assignScenes",
+        change(&[("s96", 1)], json!({"writer":"@alex"})),
+    )
+    .unwrap();
+    for (target, code) in [("s96", "conflict"), ("two", "invalid"), ("gone", "invalid")] {
+        let update = change(
+            &[("one", 1), (target, 1)],
+            json!({"brief":"New instruction"}),
+        );
+        assert_eq!(a.call("assignScenes", update).unwrap_err().code(), code);
+    }
+    assert_eq!(
+        a.call("sceneBrief", brief(1)).unwrap()["assignment"]["version"],
+        1
+    );
+    assert_eq!(
+        a.call("openAssignment", open_assigned("p", "s96", 1, 1))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let seen = a
+        .call("openAssignment", open_assigned("p", "s96", 1, 2))
+        .unwrap();
+    assert_eq!(seen["paged"]["initialScene"], "s96");
+    assert_eq!(seen["paged"]["access"], "owner");
+    assert!(seen.get("project").is_none());
+    assert!(
+        a.call("openAssignment", open_assigned("p", "three", 1, 1))
+            .is_err()
+    );
+    let history = a
+        .call("assignmentHistory", open_assigned("p", "s96", 1, 2))
+        .unwrap();
+    assert_eq!(history["entries"][0]["writer"], "@kit");
+    let selected = find(&mut a, json!({"ids":["s96","one"]}));
+    assert_eq!(selected["rows"][1]["writer"], "@alex");
+    let receipt = a
+        .call(
+            "assignScenes",
+            change(&[("one", 1)], json!({"urgent":false})),
+        )
+        .unwrap();
+    assert_eq!(receipt["entries"].as_object().unwrap().len(), 1);
+    b.call("saveParagraph",json!({"id":"p","revision":1,"sceneId":"s96","position":95,"lineId":"line96","text":"Stop."})).unwrap();
+    assert_eq!(
+        a.call("sceneAssignments", page(json!({})))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        a.call("writingInbox", inbox()).unwrap()["items"][0]["words"],
+        1
+    );
+    assert_eq!(
+        a.call("openAssignment", open_assigned("p", "s96", 2, 2))
+            .unwrap()["paged"]["revision"],
+        2
+    );
+}
+
+#[test]
+fn managed_paged_schedule_and_inbox_recheck_access_even_when_warm() {
+    let mut db = Store::open(":memory:").unwrap();
+    paged_book(&mut db);
+    let people = [("pat", Role::Admin), ("alex", Role::Editor)].map(|(username, role)| Account {
+        username: username.into(),
+        display_name: username.into(),
+        role,
+    });
+    db.enable_project_access().unwrap();
+    let mut run = |index: usize, action: &str, payload: Value| {
+        db.managed_call(&people[index], &people, action, payload)
+    };
+    let entry = run(0, "projectAccess", json!({"id":"p"})).unwrap();
+    let version = entry["version"].as_i64().unwrap();
+    let owner = entry["owner"].clone();
+    run(0,"updateProjectAccess",json!({"id":"p","version":version,"owner":owner,"members":[{"username":"alex","access":"editor"}]})).unwrap();
+    run(
+        0,
+        "assignScenes",
+        change(
+            &[("one", 0)],
+            json!({"writer":"@ALEX","brief":"See station map"}),
+        ),
+    )
+    .unwrap();
+    let mut mine = inbox();
+    mine["writer"] = json!("mine");
+    assert_eq!(run(1, "writingInbox", mine.clone()).unwrap()["total"], 1);
+    assert_eq!(
+        run(1, "sceneAssignments", page(json!({"filter":"mine"}))).unwrap()["matches"],
+        1
+    );
+    assert_eq!(
+        run(1, "openAssignment", open_assigned("p", "one", 1, 1)).unwrap()["paged"]["access"],
+        "editor"
+    );
+    run(
+        1,
+        "assignScenes",
+        change(&[("one", 1)], json!({"urgent":true})),
+    )
+    .unwrap();
+    assert_eq!(
+        run(0, "sceneBrief", brief(1)).unwrap()["assignment"]["author"],
+        "alex"
+    );
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"p","version":version+1,"owner":owner,"members":[]}),
+    )
+    .unwrap();
+    assert_eq!(run(1, "writingInbox", mine).unwrap()["total"], 0);
+    for (action, data) in [
+        ("sceneBrief", brief(1)),
+        ("sceneAssignments", page(json!({}))),
+        ("assignmentHistory", history(2)),
+        ("openAssignment", open_assigned("p", "one", 1, 2)),
+        (
+            "assignScenes",
+            change(&[("one", 2)], json!({"brief":"update"})),
+        ),
+    ] {
+        assert_eq!(run(1, action, data).unwrap_err().code(), "forbidden");
+    }
+}

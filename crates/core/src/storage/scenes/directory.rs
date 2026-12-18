@@ -534,6 +534,47 @@ impl Store {
         )
     }
 
+    // Build the writing queue from the immutable scene index. A scene's
+    // dialogue, translations and media are not needed to find its writer.
+    pub(crate) fn visit_schedule(
+        &self,
+        id: &str,
+        revision: i64,
+        mut visit: impl FnMut(usize, &str, &str, Status) -> Result<()>,
+    ) -> Result<()> {
+        let (head, blob) = self.revision_bytes(id, None, true)?;
+        if revision != head {
+            return Err(Conflict);
+        }
+        let directory = self.read_directory(id, revision, &blob)?;
+        for page in 0..directory.count().div_ceil(PAGE) {
+            for (i, entry) in directory.page(&self.0, id, page)?.into_iter().enumerate() {
+                if !entry.omitted {
+                    visit(page * PAGE + i, &entry.id, &entry.title, entry.status)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn assignment_size(
+        &self,
+        id: &str,
+        revision: i64,
+        scene_id: &str,
+        position: usize,
+    ) -> Result<Value> {
+        self.at_scene(
+            SceneRequest {
+                id: id.into(),
+                revision,
+                position,
+                scene_id: scene_id.into(),
+            },
+            |scene, _| json!(crate::writing_targets::measure(scene)),
+        )
+    }
+
     pub(crate) fn script_scene(&self, payload: Value) -> Result<Value> {
         self.at_scene(parse(payload)?, result)
     }

@@ -140,7 +140,7 @@ fn index(db: &Connection, project: &Project, agenda: Agenda) -> Result<()> {
 }
 
 impl Store {
-    fn inbox_books(&self, caller: Caller<'_>, agenda: Agenda) -> Result<Vec<Book>> {
+    fn init_inbox(&self) -> Result<()> {
         // This is a disposable projection of immutable script revisions.
         // Assignment edits, archive state and permissions are always read live.
         self.0.execute_batch(
@@ -153,6 +153,57 @@ impl Store {
                 PRIMARY KEY (project_id,scene_id)
              ) WITHOUT ROWID;"
         )?;
+        Ok(())
+    }
+
+    // Writing assignments are independent of script revisions. Reuse only
+    // the stable scene coordinates, never permissions, ownership or briefs.
+    pub(super) fn paged_schedule(&self, id: &str, revision: i64) -> Result<bool> {
+        let (head, marker) = self.0.query_row(
+            "SELECT revision,substr(document,1,8) FROM projects JOIN revisions USING(id,revision)
+             WHERE id=?1 AND archived=0", [id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))
+        ).optional()?.ok_or(Error::NotFound)?;
+        if revision != head {
+            return Err(Error::Conflict);
+        }
+        if !crate::storage::scenes::paged::is_paged(&marker) {
+            return Ok(false);
+        }
+        self.init_inbox()?;
+        if self
+            .0
+            .prepare_cached("SELECT 1 FROM temp.inbox_heads WHERE project_id=?1 AND revision=?2")?
+            .exists(params![id, revision])?
+        {
+            return Ok(true);
+        }
+        self.0
+            .execute("DELETE FROM temp.inbox_scenes WHERE project_id=?1", [id])?;
+        let mut write = self.0.prepare_cached(
+            "INSERT INTO temp.inbox_scenes (project_id,scene_id,position,title,status,words,lines)
+             VALUES (?1,?2,?3,?4,?5,-1,-1)",
+        )?;
+        self.visit_schedule(id, revision, |position, scene_id, title, status| {
+            write.execute(params![
+                id,
+                scene_id,
+                position as i64 + 1,
+                title,
+                status.label()
+            ])?;
+            Ok(())
+        })?;
+        self.0.execute(
+            "INSERT INTO temp.inbox_heads(project_id,revision,reviewed) VALUES(?1,?2,0)
+             ON CONFLICT(project_id) DO UPDATE SET revision=excluded.revision,reviewed=0",
+            params![id, revision],
+        )?;
+        Ok(true)
+    }
+
+    fn inbox_books(&self, caller: Caller<'_>, agenda: Agenda) -> Result<Vec<Book>> {
+        self.init_inbox()?;
         let condition = match agenda {
             Agenda::Assignments => {
                 format!("SELECT 1 FROM scene_assignments a WHERE a.project_id=p.id AND {ACTIVE}")
@@ -188,7 +239,10 @@ impl Store {
             {
                 continue;
             }
-            if cached != Some(book.revision) || (matches!(agenda, Agenda::Reviews) && !reviewed) {
+            if (cached != Some(book.revision) || (matches!(agenda, Agenda::Reviews) && !reviewed))
+                && !(matches!(agenda, Agenda::Assignments)
+                    && self.paged_schedule(&book.id, book.revision)?)
+            {
                 index(&self.0, &self.active_snapshot(&book.id, false)?, agenda)?;
             }
             books.push(book);
@@ -326,7 +380,7 @@ impl Store {
         let mut items = Vec::new();
         for item in results.into_iter().skip(page * PAGE).take(PAGE) {
             let book = &books[item.book];
-            items.push(detail.query_row(params![book.id, item.scene_id], |row| {
+            let mut value = detail.query_row(params![book.id, item.scene_id], |row| {
                 Ok(json!({
                     "id": book.id, "revision": book.revision, "project": book.title,
                     "sceneId": item.scene_id, "position": item.position,
@@ -336,7 +390,23 @@ impl Store {
                     "version": row.get::<_, i64>(4)?, "writer": row.get::<_, String>(5)?,
                     "brief": row.get::<_, String>(6)?
                 }))
-            })?);
+            })?;
+            // Paged projects defer measurement until an item is visible.
+            if value["words"] == -1 {
+                let size = self.assignment_size(
+                    &book.id,
+                    book.revision,
+                    &item.scene_id,
+                    item.position as usize - 1,
+                )?;
+                let words = size["words"].as_i64().ok_or(Error::Corrupt)?;
+                let lines = size["lines"].as_i64().ok_or(Error::Corrupt)?;
+                self.0.execute("UPDATE temp.inbox_scenes SET words=?3,lines=?4 WHERE project_id=?1 AND scene_id=?2",
+                    params![book.id,item.scene_id,words,lines])?;
+                value["words"] = json!(words);
+                value["lines"] = json!(lines);
+            }
+            items.push(value);
         }
         books.retain(|b| b.count > 0 || Some(&b.id) == req.project_id.as_ref());
         Ok(json!({
@@ -345,7 +415,7 @@ impl Store {
         }))
     }
 
-    pub(crate) fn open_assignment(&self, payload: Value) -> Result<Project> {
+    pub(crate) fn open_assignment(&self, payload: Value, access: impl Serialize) -> Result<Value> {
         if !payload.is_object() {
             return Err(Error::Invalid("Expected an assignment"));
         }
@@ -368,6 +438,15 @@ impl Store {
         if live != Some(version) {
             return Err(Error::Conflict);
         }
+        if self.paged_schedule(&id, revision)? {
+            return self.0.query_row(
+                "SELECT r.title,r.updated_at FROM temp.inbox_scenes s JOIN revisions r ON r.id=s.project_id
+                 WHERE s.project_id=?1 AND s.scene_id=?2 AND r.revision=?3 AND s.status<>'final'",
+                params![id,scene_id,revision],
+                |r|Ok(json!({"paged":{"id":id,"revision":revision,"title":r.get::<_,String>(0)?,
+                    "updatedAt":r.get::<_,i64>(1)?,"initialScene":scene_id,"paged":true,"access":access}}))
+            ).optional()?.ok_or(Error::Conflict);
+        }
         let project = self.active_snapshot(&id, false)?;
         if project.revision != revision
             || !project
@@ -377,6 +456,6 @@ impl Store {
         {
             return Err(Error::Conflict);
         }
-        Ok(project)
+        Ok(json!({"project":project,"access":access}))
     }
 }

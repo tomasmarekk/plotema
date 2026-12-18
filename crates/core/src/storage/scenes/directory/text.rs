@@ -445,6 +445,7 @@ impl TextIndex {
         let mut line_ids = Vec::new();
         let mut total = 0;
         let mut unapproved = 0;
+        let mut rows = Vec::new();
         let mut first = None;
         let mut last = None;
         for (position, key) in manifest.keys().enumerate() {
@@ -484,12 +485,23 @@ impl TextIndex {
                     first.get_or_insert(position);
                     last = Some(position);
                     line_ids.push(&line.id);
+                    // Bound the picker independently of the full source and
+                    // never mix a translation preview with its original text.
+                    let text = target.map_or(&*line.text, |t| &*t.text);
+                    let mut chars = text.chars();
+                    let mut sample: String = chars.by_ref().take(180).collect();
+                    if chars.next().is_some() {
+                        sample.push('…');
+                    }
+                    rows.push(
+                        json!({"scene":position+1, "text":sample, "voice":line.voice().label()}),
+                    );
                 }
                 total += 1;
             }
         }
         Ok(
-            json!({"lineIds":line_ids,"total":total,"unapproved":unapproved,"first":first,"last":last}),
+            json!({"lineIds":line_ids,"rows":rows,"total":total,"unapproved":unapproved,"first":first,"last":last}),
         )
     }
 

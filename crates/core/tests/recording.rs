@@ -1423,13 +1423,15 @@ fn recording_ranges_count_only_eligible_readings_and_can_start_in_later_scenes()
         json!({"speaker":"a","locale":"","query":"","voice":"pending","offset":81,"limit":2});
     assert_eq!(
         queue(&mut store, selection.clone()),
-        json!({"total":84,"unapproved":0,"first":81,"last":82,"lineIds":["early81","early82"]})
+        json!({"total":84,"unapproved":0,"first":81,"last":82,"lineIds":["early81","early82"],
+         "rows":[{"scene":82,"text":"Listen.","voice":"pending"},{"scene":83,"text":"Listen.","voice":"pending"}]})
     );
     selection["offset"] = json!(0);
     selection["locale"] = json!("FR");
     assert_eq!(
         queue(&mut store, selection.clone()),
-        json!({"total":1,"unapproved":83,"first":83,"last":83,"lineIds":["source_line"]})
+        json!({"total":1,"unapproved":83,"first":83,"last":83,"lineIds":["source_line"],
+         "rows":[{"scene":84,"text":"Presque.","voice":"pending"}]})
     );
     selection["query"] = json!("PRESQUE");
     assert_eq!(queue(&mut store, selection.clone())["total"], 1);

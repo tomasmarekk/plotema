@@ -186,6 +186,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `reviewReply` | Review identity, `threadId`, `body` | `threadId` |
 | `reviewBatchPreview` | Project `id`, saved `revision`, `items` of `{threadId,version}` | `revision` and proposed `lines` in script order |
 | `reviewUpdate` | Review identity, `action`, thread ID and version or a selection, and action arguments | First `threadId`, plus `project` on acceptance |
+| `recordingQueue` | Paged script `id`, current `revision`, `selection` with `speaker`, `locale` (empty for original), `query`, zero-based `offset`, `limit` (1–2,000), optional `sceneId` and `voice` | Ordered `lineIds`, parallel preview `rows` with one-based scene numbers and up to 180 characters of dialogue, eligible `total`, excluded `unapproved` count, zero-based `first` and `last` scene positions or null |
+| `recordingSource` | Paged script `id`, current `revision`, `lineIds` including cues, `locale`, optional `speaker` | Read-only selection of scenes, preceding context, cast and one language with original zero-based scene `positions` and paragraph `ordinals`. Never pass this projection to a save operation |
 | `recordingDraftList` | `id` | Recording drafts, most recently updated first |
 | `recordingDraftGet` | `id`, `draftId` | Draft `summary`, `speaker` and `plan` |
 | `recordingDraftSave` | `id`, `draftId`, `name`, draft `version`, current `revision`, `speaker`, `plan` | Saved draft |

@@ -293,6 +293,7 @@
 !crates/core/tests/editions.rs
 !crates/core/tests/emphasis_exchange.rs
 !crates/core/tests/emphasis_print.rs
+!crates/core/tests/fdx_review.rs
 !crates/core/tests/fountain_outline.rs
 !crates/core/tests/history.rs
 !crates/core/tests/knowledge.rs

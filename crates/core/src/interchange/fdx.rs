@@ -473,6 +473,52 @@ fn write_sections(
     Ok(())
 }
 
+fn write_body(out: &mut String, scene: &Scene, names: &Names) -> Result<()> {
+    let speeches = runs(scene);
+    let mut current = None;
+    for (i, run) in speeches.iter().enumerate() {
+        let left = speeches.get(i + 1).is_some_and(|next| next.right);
+        if left {
+            writeln!(
+                out,
+                "<Paragraph Type=\"General\"{}><DualDialogue>",
+                new_page(scene.blocks[run.range.start].page_break_before)
+            )
+            .unwrap();
+            current = None;
+        }
+        for index in run.range.clone() {
+            let block = &scene.blocks[index];
+            let mut page_break = block.page_break_before && !left;
+            if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
+                if (page_break || index == run.range.start)
+                    && (!run.speaker.is_empty() || current.is_some())
+                {
+                    paragraph(
+                        out,
+                        "Character",
+                        &crate::screenplay::cue_label(
+                            names.get(run.speaker).copied().unwrap_or_default(),
+                            run.extension,
+                        ),
+                        std::mem::take(&mut page_break),
+                    );
+                }
+                current = Some(run.speaker);
+            } else {
+                current = None;
+            }
+            write_block(out, block, page_break);
+            check_size(out)?;
+        }
+        if run.right {
+            out.push_str("</DualDialogue></Paragraph>\n");
+            current = None;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn write(
     project: &Project,
     names: &Names,
@@ -488,6 +534,31 @@ pub(super) fn write(
     let mut headings = sections::Headings::new(project, options)?;
     for (i, scene) in project.scenes.iter().enumerate() {
         write_sections(&mut out, &mut headings, i, options)?;
+        // The importer groups a cold open under an editable default title.
+        // Keep that placeholder off the page only when a heading carries
+        // nothing else and reading the opening will recreate the same scene.
+        if i == 0
+            && !scene.omitted
+            && scene.title == "Scene 1"
+            && scene.heading.is_empty()
+            && scene
+                .blocks
+                .iter()
+                .any(|block| !block.text.trim().is_empty())
+            && !scene.page_break_before
+            && first_scene_number.is_none()
+            && scene.production_number.is_none()
+            && (!options.summaries || scene.synopsis.trim().is_empty())
+            && (!options.sections || project.outline.is_none())
+            && (!options.branch_notes
+                || scene.choices.iter().all(|choice| {
+                    choice_note(choice, &titles, project.scenes.get(1), &variables, &labels)
+                        .is_none()
+                }))
+        {
+            write_body(&mut out, scene, names)?;
+            continue;
+        }
         out.push_str("<Paragraph Type=\"Scene Heading\"");
         let label = number(scene, first_scene_number, i);
         if let Some(label) = &label {
@@ -536,48 +607,7 @@ pub(super) fn write(
         )
         .unwrap();
         check_size(&out)?;
-        let speeches = runs(scene);
-        let mut current = None;
-        for (i, run) in speeches.iter().enumerate() {
-            let left = speeches.get(i + 1).is_some_and(|next| next.right);
-            if left {
-                writeln!(
-                    out,
-                    "<Paragraph Type=\"General\"{}><DualDialogue>",
-                    new_page(scene.blocks[run.range.start].page_break_before)
-                )
-                .unwrap();
-                current = None;
-            }
-            for index in run.range.clone() {
-                let block = &scene.blocks[index];
-                let mut page_break = block.page_break_before && !left;
-                if matches!(block.kind, Kind::Dialogue | Kind::Parenthetical) {
-                    if (page_break || index == run.range.start)
-                        && (!run.speaker.is_empty() || current.is_some())
-                    {
-                        paragraph(
-                            &mut out,
-                            "Character",
-                            &crate::screenplay::cue_label(
-                                names.get(run.speaker).copied().unwrap_or_default(),
-                                run.extension,
-                            ),
-                            std::mem::take(&mut page_break),
-                        );
-                    }
-                    current = Some(run.speaker);
-                } else {
-                    current = None;
-                }
-                write_block(&mut out, block, page_break);
-                check_size(&out)?;
-            }
-            if run.right {
-                out.push_str("</DualDialogue></Paragraph>\n");
-                current = None;
-            }
-        }
+        write_body(&mut out, scene, names)?;
     }
     write_sections(&mut out, &mut headings, project.scenes.len(), options)?;
     out.push_str("</Content>\n<TitlePage><Content>\n");

@@ -129,3 +129,76 @@ fn inspection_bounds_examples_but_counts_every_occurrence_and_rejects_unsafe_inp
         assert!(db.call("inspectFdx", bad).is_err());
     }
 }
+
+#[test]
+fn fdx_keeps_an_unheaded_opening_across_repeated_exchanges() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut xml = input(
+        r#"<Paragraph Type="Action"><Text Style="Italic">A bell.</Text></Paragraph>
+<Paragraph Type="Scene Heading"><Text>EXT. BAY</Text></Paragraph>
+<Paragraph Type="Action"><Text>Fog.</Text></Paragraph>"#,
+        "",
+    );
+    for _ in 0..3 {
+        let project = db.call("import", xml.clone()).unwrap();
+        assert_eq!(project["scenes"].as_array().unwrap().len(), 2);
+        assert_eq!(project["scenes"][0]["heading"], "");
+        assert_eq!(project["scenes"][0]["blocks"][0]["text"], "A bell.");
+        assert_eq!(
+            project["scenes"][0]["blocks"][0]["emphasis"][0]["italic"],
+            true
+        );
+        assert_eq!(project["scenes"][1]["heading"], "EXT. BAY");
+        xml["text"] = db
+            .call("export", json!({"project":project,"format":"fdx"}))
+            .unwrap();
+        assert_eq!(
+            xml["text"]
+                .as_str()
+                .unwrap()
+                .matches("Type=\"Scene Heading\"")
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn fdx_preserves_titles_numbers_breaks_and_choice_notes_on_a_first_scene() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = db
+        .call(
+            "import",
+            input(
+                r#"<Paragraph Type="Action"><Text>Lights.</Text></Paragraph>
+<Paragraph Type="Scene Heading"><Text>INT. HALL</Text></Paragraph>"#,
+                "",
+            ),
+        )
+        .unwrap();
+    for (field, value, expected) in [
+        ("title", json!("Prologue"), "Prologue"),
+        ("productionNumber", json!("1A"), "Number=\"1A\""),
+        ("pageBreakBefore", json!(true), "StartsNewPage=\"Yes\""),
+        ("synopsis", json!("Lights return."), "Lights return."),
+        ("heading", json!("EXT. DOCK"), "EXT. DOCK"),
+    ] {
+        let mut project = p.clone();
+        project["scenes"][0][field] = value;
+        let export = db
+            .call(
+                "export",
+                json!({"project":project,"format":"fdx","screenplay":{"summaries":true}}),
+            )
+            .unwrap();
+        let text = export.as_str().unwrap();
+        assert_eq!(text.matches("Type=\"Scene Heading\"").count(), 2, "{field}");
+        assert!(text.contains(expected));
+    }
+    let mut p = p;
+    p["scenes"][0]["choices"][0]["label"] = json!("Find a torch");
+    let export = db
+        .call("export", json!({"project":p,"format":"fdx"}))
+        .unwrap();
+    assert!(export.as_str().unwrap().contains("Find a torch"));
+}

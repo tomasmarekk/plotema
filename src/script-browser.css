@@ -615,12 +615,14 @@
   flex: 1;
 }
 @media (max-width: 1180px) {
+  .pg-head .pg-schedule span,
   .pg-head .pg-plan span,
   .pg-head .pg-cast span,
   .pg-head .pg-arrange span,
   .pg-head .pg-arrange svg:last-child {
     display: none;
   }
+  .pg-head .pg-schedule,
   .pg-head .pg-plan,
   .pg-head .pg-cast,
   .pg-head .pg-arrange {

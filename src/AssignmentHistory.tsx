@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react"
+import { useContext, useEffect, useEffectEvent, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import { ArrowLeft, ArrowRight, Check, History, X } from "lucide-react"
 import { call, type Failure } from "./api"
@@ -35,6 +35,26 @@ export function AssignmentHistory({ id, revision, row, patch, date, take, close 
   const [attempt, retry] = useState(0)
   const { id: sceneId, version } = row
   const before = cursors.at(-1)
+  const leave = useEffectEvent(close)
+  useEffect(() => {
+    // A tooltip from the underlying schedule can consume Escape before
+    // it reaches the dialog. Only handle keys focused inside this layer.
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        !(event.target instanceof Element) ||
+        !event.target.closest('[role="dialog"]')?.classList.contains("ax-history")
+      )
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      leave()
+    }
+    window.addEventListener("keydown", escape, true)
+    return () => window.removeEventListener("keydown", escape, true)
+  }, [])
+
   useEffect(() => {
     let live = true
     call<HistoryPage>("assignmentHistory", { id, revision, sceneId, version, before })
@@ -202,7 +222,7 @@ export function AssignmentHistory({ id, revision, row, patch, date, take, close 
           )}
           <Modal.Footer className="ax-footer">
             <span className="spacer" />
-            <Button variant="secondary" size="sm" onPress={close}>
+            <Button autoFocus variant="secondary" size="sm" onPress={close}>
               {t("cancel")}
             </Button>
             {item && (

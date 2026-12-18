@@ -66,8 +66,8 @@ type Props = {
   write: (ids: string[], title: string) => void
 }
 type Data = { book: Book; schedule: Schedule }
-type Edit = { ids: string[]; patch: Partial<Fields>; changed?: Set<string> }
-const filters = {
+export type Edit = { ids: string[]; patch: Partial<Fields>; changed?: Set<string> }
+export const filters = {
   all: "recAll",
   open: "axOpen",
   mine: "axMine",
@@ -576,71 +576,17 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                           )}
                         </div>
                       )}
-                      <Windowed
-                        items={list}
-                        label={t("scenes")}
-                        size={50}
-                        initialIndex={list.findIndex((r) => r.id === current)}
-                      >
-                        {(row) => (
-                          <div
-                            key={row.id}
-                            className="ax-line"
-                            data-selected={selected.has(row.id)}
-                            data-current={row.id === current}
-                          >
-                            <SelectionMark
-                              label={t("selection") + " · " + row.title}
-                              checked={selected.has(row.id)}
-                              set={(v) => pick([row.id], v)}
-                            />
-                            <Button
-                              variant="ghost"
-                              className="ax-columns ax-task"
-                              aria-label={row.title}
-                              onPress={() => start([row.id])}
-                              isDisabled={busy}
-                            >
-                              <span className="ax-scene">
-                                <StatusIcon status={row.status} />
-                                <small>{row.index + 1}</small>
-                                <span className="ax-pair">
-                                  <b className="ellipsis" dir="auto">
-                                    {row.title}
-                                  </b>
-                                  {row.brief && (
-                                    <small className="ellipsis" dir="auto">
-                                      {row.brief}
-                                    </small>
-                                  )}
-                                </span>
-                                {row.urgent && <Flag size={13} aria-label={t("notePriority")} />}
-                              </span>
-                              <span dir="auto" className="ellipsis" data-dim={!row.writer}>
-                                {row.writer || t("noteUnassigned")}
-                              </span>
-                              <span
-                                className="ellipsis"
-                                data-late={late(row, today)}
-                                data-dim={!row.deadline}
-                              >
-                                {row.deadline === today && row.status !== "final"
-                                  ? t("axToday")
-                                  : date(row.deadline)}
-                              </span>
-                              <span>{count(row.words)}</span>
-                              <span>{count(row.lines)}</span>
-                            </Button>
-                            <Icon
-                              label={t("objBack") + " · " + row.title}
-                              run={() => write([row.id], row.title)}
-                              disabled={busy}
-                            >
-                              <ArrowUpRight />
-                            </Icon>
-                          </div>
-                        )}
-                      </Windowed>
+                      <AssignmentRows
+                        list={list}
+                        current={current}
+                        selected={selected}
+                        pick={pick}
+                        start={start}
+                        write={write}
+                        today={today}
+                        date={date}
+                        busy={busy}
+                      />
                     </div>
                   </div>
                 </div>
@@ -756,7 +702,7 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
     </Modal.Backdrop>
   )
 }
-function EditForm({
+export function EditForm({
   project,
   edit,
   rows,
@@ -765,7 +711,7 @@ function EditForm({
   date,
   busy,
 }: {
-  project: Project
+  project: Pick<Project, "id" | "revision">
   edit: Edit
   rows: Task[]
   change: (next: Edit) => void
@@ -962,5 +908,92 @@ function EditForm({
         </Windowed>
       </div>
     </div>
+  )
+}
+
+export function AssignmentRows({
+  list,
+  current,
+  selected,
+  pick,
+  start,
+  write,
+  today,
+  date,
+  busy,
+}: {
+  list: Task[]
+  current?: string
+  selected: Pick<Set<string>, "has">
+  pick: (ids: string[], checked: boolean) => void
+  start: (ids: string[]) => void
+  write: Props["write"]
+  today: string
+  date: (value: string) => string
+  busy: boolean
+}) {
+  const t = useT()
+  const language = useContext(Language)
+  const count = (n: number) => n.toLocaleString(language)
+  return (
+    <Windowed
+      items={list}
+      label={t("scenes")}
+      size={50}
+      initialIndex={list.findIndex((r) => r.id === current)}
+    >
+      {(row) => (
+        <div
+          key={row.id}
+          className="ax-line"
+          data-selected={selected.has(row.id)}
+          data-current={row.id === current}
+        >
+          <SelectionMark
+            label={t("selection") + " · " + row.title}
+            checked={selected.has(row.id)}
+            set={(v) => pick([row.id], v)}
+          />
+          <Button
+            variant="ghost"
+            className="ax-columns ax-task"
+            aria-label={row.title}
+            onPress={() => start([row.id])}
+            isDisabled={busy}
+          >
+            <span className="ax-scene">
+              <StatusIcon status={row.status} />
+              <small>{row.index + 1}</small>
+              <span className="ax-pair">
+                <b className="ellipsis" dir="auto">
+                  {row.title}
+                </b>
+                {row.brief && (
+                  <small className="ellipsis" dir="auto">
+                    {row.brief}
+                  </small>
+                )}
+              </span>
+              {row.urgent && <Flag size={13} aria-label={t("notePriority")} />}
+            </span>
+            <span dir="auto" className="ellipsis" data-dim={!row.writer}>
+              {row.writer || t("noteUnassigned")}
+            </span>
+            <span className="ellipsis" data-late={late(row, today)} data-dim={!row.deadline}>
+              {row.deadline === today && row.status !== "final" ? t("axToday") : date(row.deadline)}
+            </span>
+            <span>{count(row.words)}</span>
+            <span>{count(row.lines)}</span>
+          </Button>
+          <Icon
+            label={t("objBack") + " · " + row.title}
+            run={() => write([row.id], row.title)}
+            disabled={busy}
+          >
+            <ArrowUpRight />
+          </Icon>
+        </div>
+      )}
+    </Windowed>
   )
 }

@@ -609,6 +609,10 @@ Both actions check project access, script revision, review version and writing a
 
 ## Assigning scenes to writers
 
+For a paged script, open **Scene assignments** in the reader. Search by scene title, position (for example, `#120`), writer, deadline or brief. Choose **Select this page** for up to 40 scenes. Selections stay checked across pages and searches. Review the number outside the current page before choosing **Edit assignments**. If another editor changed a selected brief, check the highlighted scenes at the top of the preview before saving again.
+
+Use the arrow on a row to jump to that scene. While editing a scene, use **Assign scene** or the pencil in the inspector to update a brief without saving your dialogue. **Writing inbox** opens the assigned scene directly. Calendar planning and schedule CSV export currently require a regular project.
+
 Open **Tools → Scene assignments**. To work from the wall, select cards in **Scene cards** and use the clipboard icon. Without a selection the icon opens the current scene. Omitted scenes stay off the schedule.
 
 1. Choose a chapter or storyline under **Part of script**. The sidebar counts scenes in that scope. Choose **Overdue**, **Due today**, a writer or another filter. Search within those results by scene title, writer, brief, date, scene ID or script position such as `#12`.

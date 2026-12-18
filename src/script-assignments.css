@@ -1,0 +1,59 @@
+.sa-paged.ax-dialog.modal__dialog {
+  width: min(1080px, 100%);
+}
+.sa-page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 16px;
+  gap: 10px;
+}
+.sa-page-tools .search-field {
+  flex: 0 1 330px;
+  min-width: 0;
+}
+.sa-page-tools .search-field__input {
+  min-width: 0;
+}
+.sa-page-tools .search-field__group > svg {
+  flex: none;
+}
+.sa-page-tools > .button {
+  max-width: 100%;
+  gap: 7px;
+}
+.sa-page-tools .sk-page {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  padding: 0;
+}
+.sa-page-tools .sk-page > small {
+  margin-inline-end: 8px;
+}
+.sa-page-tools .sk-page .spacer {
+  display: none;
+}
+.sa-selection {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .sa-page-tools {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .sa-page-tools .search-field {
+    flex-basis: 100%;
+  }
+  .sa-page-tools > .button {
+    max-width: 48%;
+  }
+  .sa-paged .ax-footer.modal__footer {
+    flex-wrap: wrap;
+  }
+  .sa-paged .sa-selection {
+    font-size: 12px;
+    flex: 1;
+  }
+}

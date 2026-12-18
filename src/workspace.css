@@ -1075,8 +1075,8 @@ button.project-select {
   }
 }
 
-.inspector .sb-brief,
-.inspector .sb-notice {
+:is(.inspector, .sw-main aside) .sb-brief,
+:is(.inspector, .sw-main aside) .sb-notice {
   margin: 11px 0 15px;
   background: var(--surface-secondary);
   border-radius: 8px;
@@ -1084,7 +1084,7 @@ button.project-select {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.inspector .sb-assign.button {
+:is(.inspector, .sw-main aside) .sb-assign.button {
   margin: 6px 0 8px -6px;
   color: var(--secondary-text);
   font-size: 12px;
@@ -1103,7 +1103,7 @@ button.project-select {
 .sb-brief .sb-head,
 .sb-brief .sb-by,
 .sb-brief time,
-.inspector .sb-notice {
+:is(.inspector, .sw-main aside) .sb-notice {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1119,7 +1119,7 @@ button.project-select {
 .sb-brief .sb-head > svg:first-child,
 .sb-brief .sb-by small,
 .sb-brief time,
-.inspector .sb-notice {
+:is(.inspector, .sw-main aside) .sb-notice {
   color: var(--secondary-text);
 }
 .sb-brief .sb-flag,
@@ -1130,7 +1130,7 @@ button.project-select {
   margin: 1px 0 4px;
   font-size: 11.5px;
 }
-.inspector .sb-brief p {
+:is(.inspector, .sw-main aside) .sb-brief p {
   line-height: 1.55;
   white-space: pre-wrap;
   margin: 6px 0;

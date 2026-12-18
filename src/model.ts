@@ -388,6 +388,7 @@ export interface Scene {
   choices: Choice[]
 }
 export interface Summary {
+  initialScene?: string
   paged?: boolean
   id: string
   title: string

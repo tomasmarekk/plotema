@@ -27,7 +27,7 @@ import { call, type Failure } from "./api"
 import { failure, Language, useT } from "./i18n"
 import { Lookup } from "./KnowledgeEditor"
 import { phases } from "./sceneReview"
-import type { Opened } from "./projectAccess"
+import type { Entry as PagedEntry, Opened } from "./projectAccess"
 import { useToday } from "./TargetForm"
 import { Icon, Menu, Popup, StatusIcon } from "./ui"
 import { WorldSearch } from "./WorldLinks"
@@ -113,6 +113,7 @@ type Page = {
 type Props = {
   username?: string
   close: () => void
+  openPaged: (entry: PagedEntry) => void
   open: (opened: Opened, sceneId: string, origin?: ReviewOrigin) => void
   resume?: ReviewOrigin
   confirmLeave?: (item: Scene) => boolean
@@ -206,7 +207,7 @@ function Pages({ data, go }: { data: Page; go: (page: number) => void }) {
   )
 }
 
-export default function WritingInbox({ username, close, open, confirmLeave, resume }: Props) {
+export default function WritingInbox({ username, close, open, openPaged, confirmLeave, resume }: Props) {
   const t = useT(),
     locale = useContext(Language),
     today = useToday()
@@ -314,9 +315,10 @@ export default function WritingInbox({ username, close, open, confirmLeave, resu
       const next =
         "phase" in scene
           ? await call<Opened>("openSceneReview", { ...ref, assignmentVersion: scene.assignmentVersion })
-          : await call<Opened>("openAssignment", ref)
-      if (alive.current)
-        open(next, sceneId, to === "review" ? { view, selection: identity(scene) } : undefined)
+          : await call<Opened | { paged: PagedEntry }>("openAssignment", ref)
+      if (!alive.current) return
+      if ("paged" in next) return openPaged(next.paged)
+      open(next, sceneId, to === "review" ? { view, selection: identity(scene) } : undefined)
     } catch (e) {
       if (!alive.current) return
       warn(e)

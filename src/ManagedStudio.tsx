@@ -163,7 +163,7 @@ export function ManagedStudio({ user, settings }: Props) {
             )
           : set({})
       }
-      managed={{ access, user, onAccess: check, openPaged: (entry) => set({ paged: { ...entry, access: "owner" } }) }}
+      managed={{ access, user, onAccess: check, openPaged: (entry) => set({ paged: { ...entry, access: entry.access ?? "owner" } }) }}
     />
   )
 }
@@ -601,7 +601,17 @@ function Projects({
           open={(project, sceneId, access) => enter({ project, access }, sceneId)}
         />
       )}
-      {dialog === "inbox" && <WritingInbox username={user.username} close={close} open={enter} />}
+      {dialog === "inbox" && (
+        <WritingInbox
+          username={user.username}
+          close={close}
+          open={enter}
+          openPaged={(entry) => {
+            close()
+            read(entry)
+          }}
+        />
+      )}
       {dialog === "settings" && <Settings {...settings} close={close} />}
       {dialog === "new" && <NewProject openPaged={created} save={save} close={close} />}
       {dialog === "import" && <ImportProject save={save} close={close} />}

@@ -56,8 +56,10 @@ import {
 import { keys } from "./shortcuts"
 import { Field, Icon, Menu, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
+import { SceneBrief } from "./SceneBrief"
 import "./scene-writer.css"
 
+const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Receipt = SavedParagraph & Content
@@ -68,6 +70,7 @@ type Props = {
   current: Content
   projectTitle: string
   resumed?: ResumedScene
+  account?: string
   unsentEdits?: UnsentEdits
   focus?: string
   close: (receipt?: Receipt, focus?: string, refresh?: boolean) => void
@@ -87,6 +90,7 @@ export default function SceneWriter({
   close,
   projectTitle,
   resumed,
+  account,
   unsentEdits,
 }: Props) {
   const t = useT()
@@ -134,6 +138,7 @@ export default function SceneWriter({
   )
   const [refresh, reload] = useState(false)
   const [picking, pick] = useState<{ anchor: HTMLElement; index: number }>()
+  const [assigning, assign] = useState(false)
   const [creating, create] = useState<{ name: string; line: string }>()
   const [cast, setCast] = useState<Map<string, Character>>()
   const [castError, report] = useState<unknown>()
@@ -223,7 +228,7 @@ export default function SceneWriter({
     if (!dirty && !saving && !closing) return
     function guard(e: Event) {
       e.preventDefault()
-      if (e.type === "plotema:before-close" && !saving && !remote && !closing && !creating) ask("exit")
+      if (e.type === "plotema:before-close" && !saving && !remote && !closing && !creating && !assigning) ask("exit")
     }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
@@ -231,7 +236,7 @@ export default function SceneWriter({
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, saving, remote, closing, creating])
+  }, [dirty, saving, remote, closing, creating, assigning])
 
   function go(id: string, offset?: number) {
     caret.current = { id, offset }
@@ -442,7 +447,7 @@ export default function SceneWriter({
     close(saved, active, refresh)
   }
   function dismiss() {
-    if (saving || picking || closing || creating) return
+    if (saving || picking || closing || creating || assigning) return
     if (confirm) ask(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
@@ -485,7 +490,7 @@ export default function SceneWriter({
       className="scene-writer-layer"
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={saving || !!picking || !!creating}
+      isKeyboardDismissDisabled={saving || !!picking || !!creating || assigning}
       onOpenChange={(open) => {
         if (!open) dismiss()
       }}
@@ -683,6 +688,17 @@ export default function SceneWriter({
                       <Download />
                     </Icon>
                   </div>
+                  {!scene.omitted && (
+                    <SceneBrief
+                      key={scene.id}
+                      id={id}
+                      sceneId={scene.id}
+                      revision={base.revision}
+                      paused={saving || assigning || !!remote}
+                      final={scene.status === "final"}
+                      edit={() => assign(true)}
+                    />
+                  )}
                   <Details
                     title={scene.title}
                     synopsis={scene.synopsis}
@@ -752,6 +768,19 @@ export default function SceneWriter({
               )}
             </div>
           </div>
+          {assigning && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptAssignments
+                id={id}
+                revision={base.revision}
+                title={projectTitle}
+                current={scene.id}
+                account={account}
+                unsentEdits={unsentEdits}
+                close={() => assign(false)}
+              />
+            </Suspense>
+          )}
           {creating && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptCast

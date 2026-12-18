@@ -277,7 +277,7 @@ type Props = {
   managed?: {
     access: Access
     user: TeamUser
-    openPaged: (entry: Summary) => void
+    openPaged: (entry: Summary & { access?: Access }) => void
     onAccess: (next: Access | null, local?: Project, comments?: string, wording?: string) => void
   }
   initial: Project
@@ -2898,6 +2898,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       )}
       {(dialog === "ibTitle" || (typeof dialog === "object" && dialog.kind === "resumeInbox")) && (
         <WritingInbox
+          openPaged={(entry) => managed ? managed.openPaged(entry) : setDialog({ kind: "paged", entry })}
           resume={typeof dialog === "object" ? dialog.origin : undefined}
           username={settings.user?.username}
           close={close}

@@ -22,7 +22,7 @@ type Props = {
   paused: boolean
   final: boolean
   edit: () => void
-  reviews: () => void
+  reviews?: () => void
 }
 type Result = { unchanged: true } | { assignment: Assignment | null }
 
@@ -106,9 +106,11 @@ export function SceneBrief({ id, sceneId, revision, paused, final, edit, reviews
           <ClipboardList />
           {t(row ? "axCleared" : "axAssignOne")}
         </Button>
-        <Icon label={t("sroTitle")} run={reviews}>
-          <ClipboardCheck />
-        </Icon>
+        {reviews && (
+          <Icon label={t("sroTitle")} run={reviews}>
+            <ClipboardCheck />
+          </Icon>
+        )}
       </div>
     )
   }
@@ -120,9 +122,11 @@ export function SceneBrief({ id, sceneId, revision, paused, final, edit, reviews
         <ClipboardList size={14} />
         <b dir="auto">{row.writer || t("noteUnassigned")}</b>
         {row.urgent && <Flag size={13} aria-label={t("notePriority")} className="sb-flag" />}
-        <Icon label={t("sroTitle")} run={reviews}>
-          <ClipboardCheck />
-        </Icon>
+        {reviews && (
+          <Icon label={t("sroTitle")} run={reviews}>
+            <ClipboardCheck />
+          </Icon>
+        )}
         <Icon label={t("axEditOne")} run={edit}>
           <Pencil />
         </Icon>

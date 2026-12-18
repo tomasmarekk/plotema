@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Download,
   Layers3,
   ListOrdered,
@@ -82,6 +83,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
@@ -102,8 +104,9 @@ export default function ScriptBrowser({
 }: Props) {
   const t = useT()
   const id = entry.id
-  const revision = useRef<number | undefined>(undefined)
-  const [place, setPlace] = useState(start)
+  const revision = useRef<number | undefined>(entry.initialScene ? entry.revision : undefined)
+  const [place, setPlace] = useState<Place>(() => ({ ...start, locate: entry.initialScene }))
+  const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
   const [trail, remember] = useState<Place[]>([])
   const [page, setPage] = useState<Page>()
@@ -378,7 +381,7 @@ export default function ScriptBrowser({
       isOpen
       isDismissable={false}
       isKeyboardDismissDisabled={
-        busy || !!editing || writing || !!placing || !!branch || playing || characters || planning || exporting
+        busy || !!editing || writing || !!placing || !!branch || playing || characters || planning || assigning || exporting
       }
       onOpenChange={(visible) => {
         if (
@@ -391,6 +394,7 @@ export default function ScriptBrowser({
           !playing &&
           !characters &&
           !planning &&
+          !assigning &&
           !exporting
         )
           close()
@@ -457,6 +461,19 @@ export default function ScriptBrowser({
               >
                 <Layers3 size={15} />
                 <span>{t("storylines")}</span>
+              </Button>
+            )}
+            {!issue && canBranch && (
+              <Button
+                className="pg-schedule"
+                size="sm"
+                variant="ghost"
+                aria-label={t("axTitle")}
+                isDisabled={busy || !page}
+                onPress={() => assign(true)}
+              >
+                <ClipboardList size={15} />
+                <span>{t("axTitle")}</span>
               </Button>
             )}
             {!issue && entry.paged && !readOnly && (
@@ -818,6 +835,25 @@ export default function ScriptBrowser({
               <p>{t("pgTransfer")}</p>
             </Popup>
           )}
+          {assigning && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptAssignments
+                id={id}
+                title={page.title}
+                revision={page.revision}
+                account={user?.username}
+                unsentEdits={unsentEdits}
+                current={row?.omitted ? undefined : row?.id}
+                close={() => assign(false)}
+                visit={(locate) => {
+                  assign(false)
+                  list(false)
+                  setThreadMode(false)
+                  visit({ ...start, locate })
+                }}
+              />
+            </Suspense>
+          )}
           {planning && current && row && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptStorylines
@@ -948,6 +984,7 @@ export default function ScriptBrowser({
           )}
           {writing && current && row && (
             <SceneWriter
+              account={user?.username}
               unsentEdits={unsentEdits}
               id={id}
               projectTitle={page?.title ?? entry.title}

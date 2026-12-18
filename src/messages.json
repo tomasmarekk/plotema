@@ -1969,6 +1969,28 @@
       "ja": "予定を CSV で書き出す",
       "ko": "일정을 CSV로 내보내기"
     },
+    "axOffPage": {
+      "en": "Outside this page",
+      "cs": "Mimo tuto stránku",
+      "de": "Außerhalb dieser Seite",
+      "es": "Fuera de esta página",
+      "fr": "Hors de cette page",
+      "pt-BR": "Fora desta página",
+      "zh-CN": "此页之外",
+      "ja": "このページ以外",
+      "ko": "이 페이지 외부"
+    },
+    "axPage": {
+      "en": "Select this page",
+      "cs": "Vybrat tuto stránku",
+      "de": "Diese Seite auswählen",
+      "es": "Seleccionar esta página",
+      "fr": "Sélectionner cette page",
+      "pt-BR": "Selecionar esta página",
+      "zh-CN": "选择此页",
+      "ja": "このページを選択",
+      "ko": "이 페이지 선택"
+    },
     "axAll": {
       "en": "Select all matches",
       "cs": "Vybrat všechny výsledky",

@@ -34,7 +34,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const files = sourceFiles(process.cwd())
   mkdirSync("target", { recursive: true })
   const temp = resolve("target", "source-" + randomUUID() + ".tar.gz")
-  execFileSync("tar", ["-czf", temp, ...files])
+  // A full checkout exceeds the Windows command-line limit. The manifest
+  // permits neither line breaks nor option-like names at the start of a path.
+  execFileSync("tar", ["-czf", temp, "-T", "-"], { input: files.join("\n") + "\n" })
   const entries = execFileSync("tar", ["-tzf", temp], { encoding: "utf8" }).trim().split(/\r?\n/)
   if (entries.length !== files.length || entries.some((name, i) => name !== files[i]))
     throw Error("Archive contents differ from the source manifest")

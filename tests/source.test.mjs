@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { sourceFiles } from "../scripts/source.mjs"
 
@@ -32,6 +33,17 @@ test("distribution includes build inputs and excludes workspace data", () => {
       (f) => !/^(.git\/|data\/|dist\/|target\/|node_modules\/)|\.(log|db|phc|sqlite3|key|pem)$/i.test(f),
     ),
   )
+})
+
+test("every tracked implementation and test file is reviewed for distribution", { skip: !existsSync(".git") }, () => {
+  const files = new Set(sourceFiles(process.cwd()))
+  const tracked = execFileSync(
+    "git",
+    ["ls-files", "-z", "--", "crates", "src", "src-tauri", "scripts", "tests"],
+    { encoding: "utf8" },
+  )
+  const missing = tracked.split("\0").filter((path) => path && !files.has(path))
+  assert.deepEqual(missing, [], "Review omitted source files individually before updating .dockerignore")
 })
 
 test("archives accept only named regular files and fail on broad rules", () => {

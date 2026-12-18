@@ -110,11 +110,21 @@ function active(scene: Scene, other: Scene) {
 
 // In the manuscript, reveal a single off-screen writing change. Project
 // operations and multi-scene edits have no unambiguous paragraph target.
-export function undoTarget(before: Project, after: Project, current: string) {
+export function undoTarget(
+  before: Project, after: Project, current: string, reference?: import("./referenceModel").ReferenceTab,
+) {
   const change = sceneChanges(before, after)
   if (change?.scenes.length !== 1) return
   const scene = change.scenes[0]
   if (scene.id === current || scene.omitted) return
+  // The live second pane already displays the affected scene. Jumping there
+  // would replace the main manuscript and steal focus from the working line.
+  if (reference && !reference.revision) {
+    const { kind, targetId } = reference
+    if ((kind === "scene" && targetId === scene.id) ||
+      (kind === "block" && scene.blocks.some((b) => b.id === targetId)) ||
+      (kind === "choice" && scene.choices.some((c) => c.id === targetId))) return
+  }
   const prior = before.scenes.find((s) => s.id === scene.id)
   if (!prior || sameDraft(prior, scene)) return
   return { sceneId: scene.id, blockId: active(scene, prior) }

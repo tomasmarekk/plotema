@@ -3,7 +3,7 @@ import test from "node:test"
 import { makeProject, makeBlock, makeScene } from "../src/model.ts"
 import { begin, change, travel, scenePayload } from "../src/sceneDraft.ts"
 import { trackChanges } from "../src/workflow.ts"
-import { afterSceneSave, compactHistory, expandHistory, rememberScene, reopenHistory, sceneHistory } from "../src/writingHistory.ts"
+import { afterSceneSave, compactHistory, expandHistory, rememberScene, reopenHistory, sceneHistory, undoTarget } from "../src/writingHistory.ts"
 
 function project() {
   const p = makeProject("Harbor", "North")
@@ -27,6 +27,20 @@ function wording(p, text) {
 }
 const text = (p) => p.scenes[0].blocks[0].text
 const frame = (p) => ({ scene: p.scenes[0], active: "voice" })
+
+test("undo follows a change only when it is outside both live writing panes", () => {
+  const before = project()
+  const after = wording(before, "Again?")
+  const [changed, current] = before.scenes
+  const scene = { kind: "scene", targetId: changed.id }
+  const cue = { kind: "block", targetId: changed.blocks[1].id }
+  const target = { sceneId: changed.id, blockId: "voice" }
+  assert.equal(undoTarget(before, after, current.id, scene), undefined)
+  assert.equal(undoTarget(after, before, current.id, cue), undefined)
+  assert.deepEqual(undoTarget(before, after, current.id, { ...scene, revision: 1 }), target)
+  assert.deepEqual(undoTarget(after, before, current.id), target)
+  assert.deepEqual(undoTarget(before, after, current.id, { kind: "character", targetId: "lead" }), target)
+})
 
 test("scene edit history travels in both directions and keeps current take and approval states", () => {
   const first = project()

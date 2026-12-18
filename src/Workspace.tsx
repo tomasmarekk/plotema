@@ -1059,7 +1059,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   function undo(redo = false) {
     const step = travelHistory(redo)
     if (!step || page !== "script" || pathEditor.active || dialog) return
-    const target = undoTarget(step.before, step.after, scene.id)
+    const target = undoTarget(step.before, step.after, scene.id, split && !cutsOpen ? selectedRef : undefined)
     if (!target) return
     const { sceneId, blockId } = target
     incomingFocus.current = blockId ? { kind: "block", sceneId, targetId: blockId }

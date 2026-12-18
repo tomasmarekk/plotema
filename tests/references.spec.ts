@@ -1457,3 +1457,69 @@ for (const mode of ["full", "paged"] as const) {
     await expect(field).not.toHaveValue("Follow the shore until the last buoy.")
   })
 }
+
+test("restoring a swapped scene never redirects typing from the other pane", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { writer, main, other, stored, project } = await paired(page)
+  const swap = button(side(page), "Swap views")
+  await swap.click()
+  await expect(other).toHaveValue("The lens freezes.")
+  // Move focus into the reference after the layout pass, before a queued
+  // animation frame can attempt to restore the previous text selection.
+  await page.evaluate((id) => {
+    function enterReference(event: FocusEvent) {
+      if (!(event.target instanceof HTMLTextAreaElement) || event.target.id !== id) return
+      document.removeEventListener("focusin", enterReference)
+      queueMicrotask(() => {
+        const field = document.querySelector<HTMLTextAreaElement>(".reference-pane .rsheet-line textarea")
+        field?.focus()
+        field?.select()
+      })
+    }
+    document.addEventListener("focusin", enterReference)
+  }, "scene-write-" + project.scenes[0].blocks[0].id)
+  await swap.click()
+  await expect(main).toHaveValue("The lens freezes.")
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  await expect(other).toBeFocused()
+  await page.keyboard.insertText("The beacon flickers.")
+  await expect(other).toHaveValue("The beacon flickers.")
+  await main.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  expect(await stored(0, 3)).toBe("The lens freezes.")
+  expect(await stored(4, 3)).toBe("The beacon flickers.")
+})
+
+test("a tall choice keeps the moving end of a selection in view across repeated pane changes", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  await enter(page, example())
+  await alongside(page, "#5")
+  await writeInPages(page)
+  const field = side(page).locator(".rsheet-choice textarea").first()
+  // Fixed short rows let us check the visible line without using the
+  // editor's caret measurement or depending on any specific font metrics.
+  const text = Array.from({ length: 85 }, (_, i) => "Take " + String(i).padStart(2, "0")).join("\n")
+  await field.fill(text)
+  for (const direction of ["backward", "forward"] as const) {
+    await field.evaluate((input: HTMLTextAreaElement, dir) => input.setSelectionRange(122, 562, dir), direction)
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 820 })
+      await expect.poll(() => side(page).evaluate((panel) => panel.getBoundingClientRect().top > 250))
+        .toBe(width === 390)
+      await expect(field).toBeFocused()
+      await expect.poll(() => field.evaluate((input: HTMLTextAreaElement) => {
+        const pane = input.closest(".reference-scroll")!.getBoundingClientRect()
+        const style = getComputedStyle(input)
+        const height = parseFloat(style.lineHeight)
+        const offset = input.selectionDirection === "backward" ? input.selectionStart : input.selectionEnd
+        const row = input.value.slice(0, offset).split("\n").length - 1
+        const top = input.getBoundingClientRect().top + parseFloat(style.borderTopWidth)
+          + parseFloat(style.paddingTop) + row * height - input.scrollTop
+        return [input.selectionStart, input.selectionEnd, input.selectionDirection,
+          top >= pane.top && top + height <= pane.bottom]
+      })).toEqual([122, 562, direction, true])
+    }
+  }
+})

@@ -300,9 +300,15 @@ export function ScriptReferencePane({
     height: window.innerHeight,
   }))
   useLayoutEffect(() => {
-    const onResize = () => measure({ width: window.innerWidth, height: window.innerHeight })
-    window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
+    // Rapid resize events can coalesce while the two panes change axes.
+    // Read the final layout size even if the last window event was skipped.
+    const observer = new ResizeObserver(() => {
+      const width = window.innerWidth
+      const height = window.innerHeight
+      measure((old) => old.width === width && old.height === height ? old : { width, height })
+    })
+    observer.observe(document.documentElement)
+    return () => observer.disconnect()
   }, [])
   const forceStack = room.width < 820
   const stacked = forceStack || layout.stacked

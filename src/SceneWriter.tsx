@@ -648,7 +648,13 @@ function SceneEditor({
       requestAnimationFrame(() => {
         if (events.signal.aborted) return
         events.abort()
-        if (input.isConnected && document.activeElement !== input) restore()
+        // A writer can already have focused the other pane before this
+        // frame, including through an assistive or programmatic action.
+        const focused = document.activeElement
+        if (!input.isConnected || focused === input) return
+        if (focused?.matches("textarea, input, [contenteditable=true]") && input.closest(".sw-root")?.contains(focused))
+          return
+        restore()
       })
     }
     const paragraph = input.closest(".paragraph") ?? input

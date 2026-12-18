@@ -315,6 +315,12 @@ function SceneEditor({
     const pane = point.input.closest(".page-scroll")
     if (pane) pane.scrollTop += point.input.getBoundingClientRect().top - point.top
   }, [base])
+  // A rejected write or receipt check can arrive before the next grant
+  // poll. Capture edits from both panes while the writer is still mounted.
+  function reportSceneError(error: unknown) {
+    if ((error as Failure | undefined)?.code === "forbidden") denied?.()
+    fail(error)
+  }
   const sync = useSceneFollow({
     id,
     position,
@@ -322,11 +328,10 @@ function SceneEditor({
     sceneId,
     enabled: canFollow && following,
     stop(error) {
-      if ((error as Failure)?.code === "forbidden") denied?.()
       notify(undefined)
       follow(false)
       reload(true)
-      fail(error)
+      reportSceneError(error)
     },
     paused: locked || saving || otherEdited || !!uncertain || assigning || reserving || !!creating || choosing || !!picking || !!notice?.held,
     receive(change) {
@@ -386,8 +391,7 @@ function SceneEditor({
         speakers: latest.speakers ?? base.speakers,
       })
     } catch (problem) {
-      if ((problem as Failure)?.code === "forbidden") denied?.()
-      fail(problem)
+      reportSceneError(problem)
     } finally {
       checkReview(false)
     }
@@ -690,7 +694,7 @@ function SceneEditor({
       unconfirmed(undefined)
     } catch (error) {
       unconfirmed(sent)
-      if ((error as Failure)?.code === "forbidden") fail(error)
+      if ((error as Failure)?.code === "forbidden") reportSceneError(error)
     }
   }
 
@@ -752,7 +756,7 @@ function SceneEditor({
         return
       }
       if (code !== "conflict") {
-        fail(error)
+        reportSceneError(error)
         return
       }
       reload(true)
@@ -760,7 +764,7 @@ function SceneEditor({
         if (other) await compareBoth(other.scene.id)
         else compare(await latestScene(id, sceneId))
       } catch (problem) {
-        fail(problem)
+        reportSceneError(problem)
       }
     } finally {
       wait(false)

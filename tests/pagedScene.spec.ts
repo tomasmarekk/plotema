@@ -4583,3 +4583,55 @@ test("following a missing scene stops checking and leaves the draft available fo
   await button(view.getByRole("alert"), "Export").click()
   expect(await readFile(await (await file).path(), "utf8")).toContain("Do you copy?")
 })
+
+for (const stage of ["save", "receipt"] as const) {
+  test("a forbidden scene " + stage + " immediately protects changes in both writing panes", async ({
+    page, browser, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await grant(page, "editor")
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "editor")
+      await open(peer)
+      const view = writer(peer)
+      const line = view.locator("#scene-write-radio")
+      await line.fill("I can hear you.")
+      await line.press("Control+Backslash")
+      const chooser = peer.getByRole("dialog", { name: "Add a reference" })
+      await chooser.getByRole("searchbox").fill("On deck")
+      await chooser.locator(".sw-ref-results button").filter({ hasText: "On deck" }).first().click()
+      const heading = view.locator(".sw-reference .rsheet-heading textarea")
+      await heading.fill("EXT. FERRY - DAWN")
+      await heading.press("Control+Backslash")
+      await expect(heading).toHaveCount(0)
+      if (stage === "receipt") {
+        await peer.route("**/api/call", (route) =>
+          route.request().postDataJSON().action === "saveScriptScene" ? route.abort() : route.continue(),
+        )
+      }
+      const action = stage === "save" ? "saveScriptScene" : "checkScriptSceneSave"
+      const rejected = peer.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === action,
+      )
+      await grant(page, "editor", false)
+      await line.press("Control+s")
+      expect((await rejected).status()).toBe(403)
+      await expect(view).toHaveCount(0)
+      const download = peer.waitForEvent("download")
+      await button(peer, "Download draft").click()
+      const patch = JSON.parse(await readFile(await (await download).path(), "utf8"))
+      expect(patch).toEqual({
+        ...location, revision: 1, fields: {}, removed: [],
+        changes: [{ id: "radio", line: 2, text: "I can hear you." }],
+        companion: {
+          id: "salt", sceneId: "deck", position: 1, revision: 1,
+          fields: { heading: "EXT. FERRY - DAWN" }, changes: [], removed: [],
+        },
+      })
+      expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+    } finally {
+      await peer.close()
+    }
+  })
+}

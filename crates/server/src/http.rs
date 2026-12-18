@@ -119,10 +119,13 @@ type CallSlot = Extension<Arc<OwnedSemaphorePermit>>;
 
 // A cold usage index can read every scene. Keep catalog requests off both
 // the manuscript reader and the writer serving edits and recording sessions.
+// Historical and reverse reference lookups can also scan immutable pages.
+// They must not serialize a media import or queue up behind the usage index.
 // In-memory and non-WAL workspaces still dispatch through their original store.
 struct Readers {
     script: Option<Mutex<Store>>,
     media: Option<Mutex<Store>>,
+    references: Option<Mutex<Store>>,
 }
 
 impl Readers {
@@ -130,6 +133,7 @@ impl Readers {
         Ok(Self {
             script: store.script_reader()?.map(Mutex::new),
             media: store.script_reader()?.map(Mutex::new),
+            references: store.script_reader()?.map(Mutex::new),
         })
     }
 
@@ -137,13 +141,12 @@ impl Readers {
         match action {
             "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
             | "scriptCharacters" | "reviewList" => self.script.as_ref(),
-            "scriptAssets"
-            | "scriptAsset"
-            | "scriptMediaPage"
-            | "scriptLinkPage"
-            | "scriptReferencePage"
-            | "referenceRead"
-            | "referenceVersions" => self.media.as_ref(),
+            "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
+                self.media.as_ref()
+            }
+            "scriptReferencePage" | "referenceRead" | "referenceVersions" => {
+                self.references.as_ref()
+            }
             _ => None,
         }
     }
@@ -618,14 +621,15 @@ mod capacity {
         let writer = Store::open(temp.path().join("workspace.sqlite3")).unwrap();
         let readers = Readers::open(&writer).unwrap();
         let catalog = readers.for_action("scriptAssets").unwrap().lock().unwrap();
-        for action in [
-            "scriptAsset",
-            "scriptMediaPage",
-            "scriptLinkPage",
-            "scriptReferencePage",
-            "referenceRead",
-            "referenceVersions",
-        ] {
+        for action in ["scriptAsset", "scriptMediaPage", "scriptLinkPage"] {
+            assert!(readers.for_action(action).unwrap().try_lock().is_err());
+        }
+        let reference = readers
+            .for_action("referenceRead")
+            .unwrap()
+            .try_lock()
+            .unwrap();
+        for action in ["scriptReferencePage", "referenceVersions"] {
             assert!(readers.for_action(action).unwrap().try_lock().is_err());
         }
         assert!(readers.for_action("scriptPage").unwrap().try_lock().is_ok());
@@ -646,8 +650,10 @@ mod capacity {
         ] {
             assert!(readers.for_action(action).is_none(), "{action}");
         }
+        drop(reference);
         drop(catalog);
         let local = Readers::open(&Store::open(":memory:").unwrap()).unwrap();
+        assert!(local.for_action("referenceRead").is_none());
         assert!(local.for_action("scriptAssets").is_none());
         assert!(local.for_action("scriptScene").is_none());
     }

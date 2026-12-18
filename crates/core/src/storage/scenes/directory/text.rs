@@ -2,9 +2,9 @@
 //! script. Only verified immutable groups can be reused after a scene save.
 use super::{Directory, Key, PAGE, PageRequest};
 use crate::{
-    Error::Corrupt,
+    Error::{Corrupt, Invalid},
     Result, Store,
-    model::{MAX_LINES, PAGED_LINES, Scene, Status},
+    model::{Kind, MAX_LINES, PAGED_LINES, Project, Scene, Status, Voice, valid_id},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,22 +25,105 @@ struct Group {
     scenes: Vec<Passage>,
 }
 
-// Skip production metadata, translations and attachments even on a cold read.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Filter {
+    kind: Option<Kind>,
+    speaker: Option<String>,
+    listener: Option<String>,
+    voice: Option<Voice>,
+    #[serde(default)]
+    both_ways: bool,
+}
+
+impl Filter {
+    pub(super) fn validate(&self) -> Result<()> {
+        for id in [&self.speaker, &self.listener].into_iter().flatten() {
+            valid_id(id)?;
+        }
+        if self.both_ways
+            && (self.speaker.is_none() || self.listener.is_none() || self.speaker == self.listener)
+        {
+            return Err(Invalid("A conversation requires two different characters"));
+        }
+        if (self.speaker.is_some() || self.listener.is_some() || self.voice.is_some())
+            && self.kind.is_some_and(|kind| kind != Kind::Dialogue)
+        {
+            return Err(Invalid(
+                "Speaker, listener and recording filters require dialogue",
+            ));
+        }
+        Ok(())
+    }
+
+    fn matches(&self, line: &Paragraph) -> bool {
+        if self.kind.is_some_and(|kind| kind != line.kind) {
+            return false;
+        }
+        if self.speaker.is_none() && self.listener.is_none() && self.voice.is_none() {
+            return true;
+        }
+        if line.kind != Kind::Dialogue
+            || self
+                .voice
+                .is_some_and(|v| v.label() != line.voice().label())
+        {
+            return false;
+        }
+        let speaker = line.speaker.as_ref();
+        let listener = line
+            .meta
+            .as_ref()
+            .and_then(|m| m.listener.as_deref())
+            .unwrap_or_default();
+        let pair = |a: &str, b: &str| {
+            self.speaker.as_deref().is_none_or(|id| id == a)
+                && self.listener.as_deref().is_none_or(|id| id == b)
+        };
+        pair(speaker, listener) || self.both_ways && pair(listener, speaker)
+    }
+}
+
+pub(super) fn add_speakers(rows: &mut [Value], project: &Project) {
+    let names: HashMap<_, _> = project
+        .characters
+        .iter()
+        .map(|person| (person.id.as_str(), person.name.as_str()))
+        .collect();
+    for row in rows {
+        if let Some(name) = row["line"]["speaker"].as_str().and_then(|id| names.get(id)) {
+            row["line"]["name"] = json!(name);
+        }
+    }
+}
+
+// Skip translations, production notes and attachments even on a cold read.
 #[derive(Deserialize)]
 struct Passage {
     id: String,
     status: Status,
     #[serde(default)]
     omitted: bool,
-    blocks: Vec<Paragraph>,
+    blocks: Box<[Paragraph]>,
+}
+
+#[derive(Deserialize)]
+struct Cue {
+    listener: Option<Box<str>>,
+    voice: Option<Voice>,
 }
 
 #[derive(Deserialize)]
 struct Paragraph {
-    id: String,
-    text: String,
+    // A cached group is immutable. Keep the exact slice sizes rather than
+    // spare capacity for three strings and a growable list per scene.
+    id: Box<str>,
+    kind: Kind,
+    speaker: Box<str>,
+    meta: Option<Cue>,
+    text: Box<str>,
     #[serde(skip)]
-    folded: String,
+    folded: Box<str>,
 }
 
 fn fold(text: &str) -> String {
@@ -57,9 +140,15 @@ impl Passage {
                 .blocks
                 .iter()
                 .map(|b| Paragraph {
-                    id: b.id.clone(),
-                    text: b.text.clone(),
-                    folded: String::new(),
+                    id: b.id.as_str().into(),
+                    kind: b.kind,
+                    speaker: b.speaker.as_str().into(),
+                    meta: b.meta.as_ref().map(|m| Cue {
+                        listener: m.listener.as_deref().map(Into::into),
+                        voice: m.voice,
+                    }),
+                    text: b.text.as_str().into(),
+                    folded: Box::default(),
                 })
                 .collect(),
         }
@@ -68,17 +157,33 @@ impl Passage {
     fn prepare(&mut self) {
         for line in &mut self.blocks {
             if line.text.is_ascii() {
-                line.folded = line.text.to_ascii_lowercase();
+                line.folded = line.text.to_ascii_lowercase().into_boxed_str();
             } else {
-                line.text = line.text.nfc().collect();
-                line.folded = fold(&line.text);
+                line.text = line.text.nfc().collect::<String>().into_boxed_str();
+                line.folded = fold(&line.text).into_boxed_str();
             }
         }
     }
 }
 
 impl Paragraph {
+    fn voice(&self) -> Voice {
+        self.meta
+            .as_ref()
+            .and_then(|m| m.voice)
+            .unwrap_or(Voice::Pending)
+    }
+
     fn excerpt(&self, at: usize, end: usize) -> Value {
+        if at == end {
+            let stop = self
+                .text
+                .char_indices()
+                .nth(76)
+                .map_or(self.text.len(), |(i, _)| i);
+            return json!({"before":"","match":"","after":&self.text[..stop],
+                "left":false,"right":stop != self.text.len()});
+        }
         // A lowercased scalar can expand. Locate its original byte range before
         // slicing so the snippet stays intact even around multi-byte characters.
         let mut offset = 0;
@@ -197,7 +302,14 @@ impl TextIndex {
                 continue;
             }
             for (index, line) in scene.blocks.iter().enumerate() {
-                let Some(at) = line.folded.find(&needle) else {
+                if req.line_filter.as_ref().is_some_and(|f| !f.matches(line)) {
+                    continue;
+                }
+                let at = if needle.is_empty() {
+                    0
+                } else if let Some(at) = line.folded.find(&needle) {
+                    at
+                } else {
                     continue;
                 };
                 if matches >= req.offset && rows.len() < PAGE {
@@ -215,6 +327,13 @@ impl TextIndex {
                     }
                     let mut row = entry.summary(position);
                     row["line"] = json!({"id":line.id, "index":index, "excerpt":line.excerpt(at,at+needle.len())});
+                    if req.line_filter.is_some() {
+                        row["line"]["kind"] = json!(line.kind);
+                        if line.kind == Kind::Dialogue {
+                            row["line"]["speaker"] = json!(line.speaker);
+                            row["line"]["voice"] = json!(line.voice());
+                        }
+                    }
                     rows.push(row);
                 }
                 matches += 1;

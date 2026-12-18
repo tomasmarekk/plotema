@@ -59,6 +59,19 @@ impl Store {
         Ok(directory)
     }
 
+    pub(super) fn with_directory_header<T>(
+        &self,
+        id: &str,
+        revision: i64,
+        directory: &Arc<Directory>,
+        read: impl FnOnce(&Project) -> Result<T>,
+    ) -> Result<T> {
+        match directory.as_ref() {
+            Directory::Inline(project) => read(project),
+            Directory::Shared { .. } => read(self.read_header(id, revision, directory)?.as_ref()),
+        }
+    }
+
     // Listing scenes only needs the directory. Decode the cast and outline
     // lazily, and only share them with this exact authenticated directory.
     pub(super) fn read_header(

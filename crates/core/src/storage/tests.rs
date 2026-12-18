@@ -227,6 +227,121 @@ fn anchor_removal_and_number_changes_are_validated_against_the_complete_script()
 }
 
 #[test]
+fn dialogue_filters_follow_cues_not_names_and_share_the_search_projection() {
+    use super::scenes::GROUP_READS;
+    for paged in [false, true] {
+        let mut store = Store::open(":memory:").unwrap();
+        let mut book = script();
+        book["characters"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"lee2","name":"Lee","description":"","color":"#996633"}));
+        for (n, scene) in book["scenes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            let line = &mut scene["blocks"][0];
+            line["meta"]["listener"] = json!("lee2");
+            if n == 1 {
+                line["speaker"] = json!("lee2");
+                line["meta"]["listener"] = json!("lee");
+                line["meta"]["voice"] = json!("pickup");
+                line["text"] = json!("İstanbul, café.");
+            } else if n == 2 {
+                line["meta"]["voice"] = json!("recorded");
+            } else if n == 3 {
+                line.as_object_mut().unwrap().remove("meta");
+            }
+        }
+        book["scenes"][0]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"aside","text":"Quiet","speaker":"","kind":"action"}));
+        if paged {
+            let scenes = book["scenes"].take();
+            book["scenes"] = json!([]);
+            let mut text =
+                json!({"format":"plotema-script/1","sceneCount":97,"project":book}).to_string();
+            for scene in scenes.as_array().unwrap() {
+                write!(&mut text, "\n{scene}").unwrap();
+            }
+            store.import_paged(text.as_bytes()).unwrap();
+        } else {
+            store.call("save", json!({"project":book})).unwrap();
+        }
+        let cues = store
+            .call(
+                "scriptCharacters",
+                json!({"id":"p","revision":1,"view":{"kind":"speakers","query":"lee"}}),
+            )
+            .unwrap();
+        assert_eq!(cues["matches"], 2);
+        assert_eq!(cues["rows"][1]["duplicate"], true);
+        let mut request = json!({"id":"p","revision":1,"text":true,"lineFilter":{"speaker":"lee","listener":"lee2"}});
+        let page = store.call("scriptPage", request.clone()).unwrap();
+        assert_eq!(page["matches"], 95);
+        assert_eq!(page["rows"][0]["line"]["name"], "Lee");
+        assert_eq!(page["rows"][0]["line"]["excerpt"]["match"], "");
+        assert_eq!(
+            page["rows"][0]["line"]["excerpt"]["after"],
+            "The train is here."
+        );
+        assert!(page["rows"][0]["line"].get("meta").is_none());
+        GROUP_READS.set(0);
+        request["lineFilter"]["bothWays"] = json!(true);
+        request["offset"] = json!(80);
+        let final_page = store.call("scriptPage", request.clone()).unwrap();
+        assert_eq!(final_page["matches"], 96);
+        assert_eq!(final_page["rows"][15]["line"]["id"], "b96");
+        request["offset"] = json!(0);
+        request["query"] = json!("CAFE\u{301}");
+        request["lineFilter"]["voice"] = json!("pickup");
+        let cafe = store.call("scriptPage", request.clone()).unwrap();
+        assert_eq!(cafe["matches"], 1);
+        assert_eq!(cafe["rows"][0]["line"]["speaker"], "lee2");
+        assert_eq!(cafe["rows"][0]["line"]["excerpt"]["match"], "café");
+        request["query"] = json!("");
+        for (filter, n) in [
+            (json!({"voice":"pending"}), 95),
+            (json!({"voice":"recorded"}), 1),
+            (json!({"listener":"lee"}), 1),
+            (json!({"kind":"action"}), 1),
+            (json!({"kind":"dialogue"}), 97),
+            (json!({"speaker":"missing"}), 0),
+        ] {
+            request["lineFilter"] = filter;
+            assert_eq!(
+                store.call("scriptPage", request.clone()).unwrap()["matches"],
+                n
+            );
+        }
+        assert_eq!(GROUP_READS.get(), 0);
+        for f in [
+            json!({"speaker":""}),
+            json!({"bothWays":true,"speaker":"lee"}),
+            json!({"kind":"action","voice":"pickup"}),
+            json!({"unknown":true}),
+        ] {
+            request["lineFilter"] = f;
+            assert!(store.call("scriptPage", request.clone()).is_err());
+        }
+        for extra in [
+            json!({"text":false}),
+            json!({"locate":"s0"}),
+            json!({"revision":0}),
+        ] {
+            let mut req = json!({"id":"p","text":true,"lineFilter":{"kind":"dialogue"}});
+            req.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            assert!(store.call("scriptPage", req).is_err());
+        }
+    }
+}
+
+#[test]
 fn first_paragraph_save_after_reopen_updates_only_its_directory_page() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reader.sqlite3");
@@ -612,6 +727,69 @@ fn patch_only_the_requested_paragraph_with_its_approval_context() {
         store.call("get", json!({"id":"p","revision":1})).unwrap(),
         original
     );
+}
+
+#[test]
+fn recording_a_filtered_line_requires_current_words_and_preserves_its_production_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("takes.sqlite3");
+    let mut store = Store::open(&path).unwrap();
+    let mut book = script();
+    let scene = book["scenes"][0].clone();
+    book["scenes"] = json!([]);
+    let header = json!({"format":"plotema-script/1","sceneCount":1,"project":book});
+    store
+        .import_paged(format!("{header}\n{scene}").as_bytes())
+        .unwrap();
+    let search = json!({"id":"p","text":true,"lineFilter":{"voice":"recorded"}});
+    assert_eq!(
+        store.call("scriptPage", search.clone()).unwrap()["matches"],
+        0
+    );
+    let mut patch = json!({"id":"p","position":0,"revision":1,"sceneId":"s0","lineId":"b0","text":"Other words.","recording":"recorded","reconcile":true});
+    assert!(matches!(
+        store.call("saveParagraph", patch.clone()),
+        Err(Error::Conflict)
+    ));
+    patch["text"] = scene["blocks"][0]["text"].clone();
+    let saved = store.call("saveParagraph", patch.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    let mut expected = scene.clone();
+    expected["blocks"][0]["meta"]["voice"] = json!("recorded");
+    assert_eq!(saved["scene"], expected);
+    assert_eq!(
+        store.call("scriptPage", search.clone()).unwrap()["matches"],
+        1
+    );
+    patch["revision"] = json!(2);
+    assert_eq!(store.call("saveParagraph", patch.clone()).unwrap(), saved);
+    let mut edit = patch.clone();
+    edit.as_object_mut().unwrap().remove("recording");
+    edit["text"] = json!("The last train left.");
+    let saved = store.call("saveParagraph", edit).unwrap();
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(saved["scene"]["blocks"][0]["meta"]["voice"], "pickup");
+    assert_eq!(
+        store.call("scriptPage", search.clone()).unwrap()["matches"],
+        0
+    );
+    assert!(matches!(
+        store.call("saveParagraph", patch),
+        Err(Error::Conflict)
+    ));
+    drop(store);
+    let mut reopened = Store::open(path).unwrap();
+    let page = reopened
+        .call(
+            "scriptPage",
+            json!({"id":"p","text":true,"lineFilter":{"voice":"pickup"}}),
+        )
+        .unwrap();
+    assert_eq!(page["matches"], 1);
+    assert_eq!(page["revision"], 3);
+    assert_eq!(page["rows"][0]["line"]["id"], "b0");
+    let mut other = paged_writer(&dir.path().join("action.sqlite3"));
+    assert!(matches!(other.call("saveParagraph",json!({"id":"coast","revision":1,"position":0,"sceneId":"s0","lineId":"b0","text":"Wait.","recording":"recorded"})),Err(Error::Invalid(_))));
 }
 
 fn paged_writer(path: &std::path::Path) -> Store {

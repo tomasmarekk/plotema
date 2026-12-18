@@ -371,6 +371,7 @@ struct PageRequest {
     query: String,
     #[serde(default)]
     text: bool,
+    line_filter: Option<text::Filter>,
     status: Option<Status>,
     locate: Option<String>,
 }
@@ -435,7 +436,13 @@ impl Store {
     pub(crate) fn script_page(&self, payload: Value) -> Result<Value> {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
-        let paragraphs = req.text && !req.query.trim().is_empty();
+        if let Some(filter) = &req.line_filter {
+            if !req.text || req.locate.is_some() {
+                return Err(Invalid("Line filters require script text search"));
+            }
+            filter.validate()?;
+        }
+        let paragraphs = req.text && (!req.query.trim().is_empty() || req.line_filter.is_some());
         let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
         let max = match (paged::is_paged(&blob), paragraphs) {
             (true, true) => PAGED_LINES,
@@ -528,6 +535,14 @@ impl Store {
                     matches += 1;
                 }
             }
+        }
+        // Resolve only the speakers in this page against this revision. Names
+        // can change without replacing any of the immutable scene groups.
+        if req.line_filter.is_some() && !rows.is_empty() {
+            self.with_directory_header(&req.id, revision, &directory, |project| {
+                text::add_speakers(&mut rows, project);
+                Ok(())
+            })?;
         }
         Ok(
             json!({"id":req.id,"title":title,"revision":revision,"total":total,"matches":matches,

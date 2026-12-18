@@ -6,7 +6,7 @@ use crate::{
     Error::{Invalid, NotFound},
     Result, Store, emphasis,
     merge::approvals::invalidate_words,
-    model::{Kind, valid_id},
+    model::{Kind, Voice, valid_id},
     parse,
 };
 use serde::Deserialize;
@@ -23,6 +23,7 @@ struct Edit {
     position: usize,
     line_id: String,
     text: String,
+    recording: Option<Voice>,
 }
 
 impl Store {
@@ -35,6 +36,7 @@ impl Store {
             scene_id,
             line_id,
             text,
+            recording,
         } = parse(payload)?;
         valid_id(&line_id)?;
         let mut request = SceneRequest {
@@ -53,7 +55,24 @@ impl Store {
             .position(|b| b.id == line_id)
             .ok_or(NotFound)?;
         let block = &mut scene.blocks[index];
-        if text != block.text {
+        if let Some(voice) = recording {
+            // Confirm the exact saved take. Never allow the same request to
+            // change its wording and bypass the automatic pickup review.
+            if block.kind != Kind::Dialogue || block.text.trim().is_empty() {
+                return Err(Invalid("Recording requires a spoken line"));
+            }
+            if text != block.text {
+                return Err(crate::Error::Conflict);
+            }
+            let current = block
+                .meta
+                .as_ref()
+                .and_then(|m| m.voice)
+                .unwrap_or(Voice::Pending);
+            if current.label() != voice.label() {
+                block.meta.get_or_insert_default().voice = Some(voice);
+            }
+        } else if text != block.text {
             let cue = block.kind == Kind::Parenthetical && text.trim() != block.text.trim();
             block.emphasis = emphasis::remap(&block.emphasis, &block.text, &text);
             block.text = text;

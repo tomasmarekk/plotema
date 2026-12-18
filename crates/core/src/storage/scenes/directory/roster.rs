@@ -224,6 +224,24 @@ fn page<T>(revision: i64, matches: Vec<&T>, start: usize, row: impl Fn(&T) -> Va
 impl Store {
     pub(crate) fn script_characters(&self, payload: Value) -> Result<Value> {
         let Roster { id, revision, view } = parse(payload)?;
+        // Script readers can filter dialogue in either storage format.
+        // Character profiles and production files remain paged-editor views.
+        if let Some(View::Speakers {
+            query,
+            offset,
+            priority,
+        }) = &view
+        {
+            crate::model::valid_id(&id)?;
+            let (head, blob) = self.revision_bytes(&id, None, true)?;
+            if head != revision {
+                return Err(crate::Error::Conflict);
+            }
+            let directory = self.read_directory(&id, revision, &blob)?;
+            return self.with_directory_header(&id, revision, &directory, |project| {
+                speakers::page(project, query, *offset, priority)
+            });
+        }
         let (_, _, project) = self.read_script_metadata(&id, revision)?;
         let files = project.assets.as_deref().unwrap_or_default();
         match view {
@@ -255,11 +273,7 @@ impl Store {
                     .collect();
                 Ok(Value::Array(rows))
             }
-            Some(View::Speakers {
-                query,
-                offset,
-                priority,
-            }) => speakers::page(&project, &query, offset, &priority),
+            Some(View::Speakers { .. }) => unreachable!(),
             Some(View::Create) => Ok(sheet(&project, None)),
             Some(View::Profile { character_id }) => {
                 let index = match character_id {

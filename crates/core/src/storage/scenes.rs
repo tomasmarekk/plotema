@@ -440,6 +440,8 @@ pub(crate) struct LineReader<'a> {
 
 pub(crate) struct LineContext {
     pub(crate) characters: Vec<Character>,
+    pub(crate) fields: Option<Vec<crate::production::Field>>,
+    pub(crate) assets: Option<Vec<Asset>>,
     pub(crate) scene: Scene,
     pub(crate) examined: usize,
 }
@@ -455,6 +457,10 @@ impl<'a> LineReader<'a> {
     }
 
     pub(crate) fn read(&mut self, revision: i64) -> Result<LineContext> {
+        self.find(revision)?.ok_or(Corrupt)
+    }
+
+    pub(crate) fn find(&mut self, revision: i64) -> Result<Option<LineContext>> {
         let (_, blob) = self.store.revision_bytes(self.id, Some(revision), true)?;
         let mut selected = None;
         let mut examined = 0;
@@ -473,31 +479,34 @@ impl<'a> LineReader<'a> {
             }
             Ok(absent)
         };
-        let characters = if let Some(manifest) = Manifest::open(&self.store.0, self.id, &blob)? {
-            let (prefix, suffix) = manifest.metadata();
-            let metadata = super::decode(self.id, revision, &[prefix, suffix].concat())?;
-            if !metadata.scenes.is_empty() {
-                return Err(Corrupt);
-            }
-            manifest.visit(&self.store.0, self.id, &mut self.absent, |_, bytes| {
-                let group = [b"[".as_slice(), bytes, b"]"].concat();
-                let scenes: Vec<Scene> = serde_json::from_slice(&group).map_err(|_| Corrupt)?;
-                if !(1..=GROUP_LIMIT).contains(&scenes.len()) {
+        let (characters, fields, assets) =
+            if let Some(manifest) = Manifest::open(&self.store.0, self.id, &blob)? {
+                let (prefix, suffix) = manifest.metadata();
+                let metadata = super::decode(self.id, revision, &[prefix, suffix].concat())?;
+                if !metadata.scenes.is_empty() {
                     return Err(Corrupt);
                 }
-                inspect(scenes)
-            })?;
-            metadata.characters
-        } else {
-            let project = super::decode(self.id, revision, &inflate(&blob, MAX_BYTES)?)?;
-            project.validate().map_err(|_| Corrupt)?;
-            inspect(project.scenes)?;
-            project.characters
-        };
-        Ok(LineContext {
+                manifest.visit(&self.store.0, self.id, &mut self.absent, |_, bytes| {
+                    let group = [b"[".as_slice(), bytes, b"]"].concat();
+                    let scenes: Vec<Scene> = serde_json::from_slice(&group).map_err(|_| Corrupt)?;
+                    if !(1..=GROUP_LIMIT).contains(&scenes.len()) {
+                        return Err(Corrupt);
+                    }
+                    inspect(scenes)
+                })?;
+                (metadata.characters, metadata.line_fields, metadata.assets)
+            } else {
+                let project = super::decode(self.id, revision, &inflate(&blob, MAX_BYTES)?)?;
+                project.validate().map_err(|_| Corrupt)?;
+                inspect(project.scenes)?;
+                (project.characters, project.line_fields, project.assets)
+            };
+        Ok(selected.map(|scene| LineContext {
+            fields,
+            assets,
             characters,
-            scene: selected.ok_or(Corrupt)?,
+            scene,
             examined,
-        })
+        }))
     }
 }

@@ -64,6 +64,9 @@ export type LineEvent = {
   line?: LineVersion | null
 }
 export type LinePage = { entries: LineEvent[]; nextBefore?: number | null }
+export type LineSource = Pick<Project, "id" | "revision" | "title" | "scenes" | "paged"> & {
+  characters: Pick<Project["characters"][number], "id" | "name">[]
+}
 export type LineTarget = { lineId: string; locale?: string; fromRevision?: number }
 export type RestoreText = (
   revision: number,
@@ -119,7 +122,7 @@ export function filterHistory(rows: Revision[], filter: typeof initialFilter, t:
   return filter.oldest ? results.reverse() : results
 }
 
-export function currentLine(project: Project, id: string): LineVersion | undefined {
+export function currentLine(project: LineSource, id: string): LineVersion | undefined {
   for (const scene of project.scenes) {
     const block = scene.blocks.find((b) => b.id === id)
     const location = { sceneId: scene.id, sceneTitle: scene.title }

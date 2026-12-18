@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import { AlertCircle } from "lucide-react"
 import { useT } from "./i18n"
-import type { Project } from "./model"
+import type { LineSource } from "./historyModel"
 import { affectedApprovals } from "./affectedApprovals"
 import "./approval-impact.css"
 
@@ -12,7 +12,7 @@ export function RestoreImpact({
   locale,
   kind,
 }: {
-  project: Project
+  project: LineSource
   lineId: string
   replacement: string
   locale: string

@@ -27,6 +27,85 @@ struct Edit {
 }
 
 impl Store {
+    // Recover only the selected wording. Source, emphasis and translation
+    // status come from immutable storage, never a client-provided scene.
+    pub(crate) fn restore_script_text(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+        use crate::storage::{
+            Commit,
+            incremental::{Attempt, Edit},
+            scenes::{LineReader, paged},
+        };
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Restore {
+            id: String,
+            revision: i64,
+            from_revision: i64,
+            position: usize,
+            scene_id: String,
+            line_id: String,
+            locale: Option<String>,
+        }
+        let Restore {
+            id,
+            revision,
+            from_revision,
+            position,
+            scene_id,
+            line_id,
+            locale,
+        } = parse(payload)?;
+        valid_id(&line_id)?;
+        if from_revision < 1 || from_revision >= revision {
+            return Err(Invalid("Select an earlier revision"));
+        }
+        let language = locale.as_deref().filter(|tag| !tag.is_empty());
+        if let Some(tag) = language {
+            crate::model::check_locale(tag)?;
+        }
+        let head = self
+            .load_head(&id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        if !paged::is_paged(&head.blob) {
+            return Err(Invalid("Expected a paged script"));
+        }
+        let mut request = SceneRequest {
+            id,
+            revision,
+            position,
+            scene_id,
+        };
+        let mut scene = self.select_scene(&mut request, false, |s, _| s.clone())?;
+        if scene.omitted {
+            return Err(Invalid("Cannot edit an omitted paragraph"));
+        }
+        let id = &request.id;
+        let past = LineReader::new(self, id, &line_id)
+            .find(from_revision)?
+            .ok_or(NotFound)?;
+        crate::line_history::restore(
+            std::slice::from_mut(&mut scene),
+            &[past.scene],
+            &line_id,
+            language,
+        )?;
+        let changes = std::collections::HashMap::from([(scene.id.clone(), scene)]);
+        let Attempt::Saved(mut saved) = self.try_scene_save(
+            id,
+            revision,
+            &head,
+            &changes,
+            caller,
+            Edit::RestoreText(from_revision),
+        )?
+        else {
+            return Err(Invalid("Cannot restore this line in the selected scene"));
+        };
+        request.revision = saved["revision"].as_i64().ok_or(crate::Error::Corrupt)?;
+        saved["scene"] = self.at_scene(request, |s, _| json!(s))?;
+        Ok(saved)
+    }
+
     pub(crate) fn save_paragraph(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
         let Edit {
             id,

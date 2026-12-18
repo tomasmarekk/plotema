@@ -7,14 +7,15 @@ import { Popup } from "./ui"
 import { Wording } from "./MergeComparison"
 import { Windowed } from "./Windowed"
 import { type Project } from "./model"
-import { inspectLine } from "./lineChanges"
+import type { LineSource } from "./historyModel"
+import { inspectLine, type LineSnapshot } from "./lineChanges"
 
 export function LineChange({
   project,
   lineId,
   revision,
 }: {
-  project: Project
+  project: LineSource
   lineId: string
   revision: number
 }) {
@@ -38,15 +39,18 @@ export function LineChange({
     </>
   )
 }
-function Details({ project, lineId, revision }: { project: Project; lineId: string; revision: number }) {
+function Details({ project, lineId, revision }: { project: LineSource; lineId: string; revision: number }) {
   const t = useT(),
     language = useContext(Language)
   const [changes, set] = useState<ReturnType<typeof inspectLine>>()
   const [error, fail] = useState<unknown>()
   useEffect(() => {
     let active = true
-    const fetch = (n: number) =>
-      n === project.revision ? project : call<Project>("get", { id: project.id, revision: n })
+    const fetch = (n: number): LineSnapshot | Promise<LineSnapshot> => {
+      if (project.paged)
+        return call<LineSnapshot>("scriptLineSnapshot", { id: project.id, revision: n, lineId })
+      return n === project.revision ? project : call<Project>("get", { id: project.id, revision: n })
+    }
     Promise.all([fetch(revision - 1), fetch(revision)])
       .then(([a, b]) => {
         if (active) set(inspectLine(a, b, lineId, t))

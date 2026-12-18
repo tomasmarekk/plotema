@@ -1,9 +1,10 @@
-import type { Block, Project } from "./model"
+import type { LineSource } from "./historyModel"
+import type { Block } from "./model"
 
 // Preview the affected current approvals. Rust repeats the check against the
 // exact saved head inside the write transaction.
 export function affectedApprovals(
-  project: Project,
+  project: LineSource,
   id: string,
   replacement: string,
   locale: string,

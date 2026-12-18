@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
 import { Button, Checkbox, Kbd, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
-import { Check, Save } from "lucide-react"
+import { Check, History as Clock, Save } from "lucide-react"
 import { call, latestScene, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Scene } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
 import { keys } from "./shortcuts"
+
+const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 
 type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
 export type SavedParagraph = {
@@ -46,6 +48,7 @@ export function ScriptRewrite({
   const [text, set] = useState(original.text)
   const [latest, compare] = useState<Content & { position: number }>()
   const [approved, allow] = useState(false)
+  const [history, inspect] = useState(false)
   const [confirm, ask] = useState(false)
   const [busy, wait] = useState(false)
   const [error, fail] = useState<unknown>()
@@ -128,6 +131,29 @@ export function ScriptRewrite({
       wait(false)
     }
   }
+  if (history && paged)
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        <History
+          project={{
+            id,
+            title: base.scene.title,
+            revision: base.revision,
+            scenes: [base.scene],
+            characters: Object.entries(base.speakers).map(([id, name]) => ({ id, name })),
+            paged: true,
+          }}
+          initial={{ lineId }}
+          close={() => inspect(false)}
+          restoreText={async (revision, lineId, fromRevision, locale) => {
+            const receipt = await call<SavedParagraph>("restoreScriptText", {
+              id, revision, fromRevision, sceneId, position: base.position, lineId, locale,
+            })
+            saved(revision, receipt, base.speakers)
+          }}
+        />
+      </Suspense>
+    )
   return (
     <Modal.Backdrop
       className="pg-rewrite-layer"
@@ -145,6 +171,12 @@ export function ScriptRewrite({
         <Modal.Dialog className="pg-rewrite" aria-label={t("pgRewrite")}>
           <Modal.Header>
             <Modal.Heading>{t("pgRewrite")}</Modal.Heading>
+            {paged && (
+              <Button size="sm" variant="ghost" isDisabled={busy || dirty} onPress={() => inspect(true)}>
+                <Clock size={14} />
+                {t("revLine")}
+              </Button>
+            )}
             <small>
               {t("revision")} {base.revision}
             </small>

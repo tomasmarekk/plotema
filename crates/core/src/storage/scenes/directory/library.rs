@@ -349,6 +349,36 @@ impl Store {
         self.store_paged(plan, caller, Some(&previous))
     }
 
+    // Only the current revision owns the scene directory. Reconstruct an older
+    // version directly from its immutable manifest, with the full-editor budget.
+    pub(in crate::storage) fn historical_script(
+        &self,
+        id: &str,
+        revision: i64,
+        blob: &[u8],
+    ) -> Result<Project> {
+        let manifest = Manifest::open(&self.0, id, blob)?
+            .filter(|m| m.paged)
+            .ok_or(Corrupt)?;
+        let limit = || Invalid("The script exceeds the full editor limits");
+        if manifest.count > MAX_SCENES {
+            return Err(limit());
+        }
+        let (prefix, suffix) = manifest.metadata();
+        let mut remaining = MAX_BYTES
+            .checked_sub(prefix.len() + suffix.len() + manifest.count - 1)
+            .ok_or_else(limit)?;
+        let mut project = super::reading::decode_header(id, revision, &manifest)?;
+        manifest.visit(&self.0, id, &mut Default::default(), |_, bytes| {
+            remaining = remaining.checked_sub(bytes.len()).ok_or_else(limit)?;
+            let scene: Scene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+            project.scenes.push(scene);
+            Ok(false)
+        })?;
+        project.validate()?;
+        Ok(project)
+    }
+
     // A script can return to the full editor when its verified content fits.
     // Bound the read before materializing any translated scenes.
     pub(crate) fn compact_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {

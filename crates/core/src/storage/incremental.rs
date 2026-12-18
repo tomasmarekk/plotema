@@ -146,6 +146,7 @@ pub(super) struct Verified {
 pub(super) enum Edit<'a> {
     Scene,
     Reconcile,
+    RestoreText(i64),
     Choice {
         added: &'a [crate::logic::Variable],
         stale: bool,
@@ -597,7 +598,7 @@ impl Store {
             // Paged scripts accept exactly one scene per edit.
             self.check_scene_writer(id, scene, caller)?;
         }
-        let mut base = if matches!(edit, Edit::Choice { .. }) {
+        let mut base = if matches!(edit, Edit::Choice { .. } | Edit::RestoreText(_)) {
             self.verified_paged(id, revision, head)?
         } else if let Some(base) = self.verified_base(id, revision, head)? {
             base
@@ -697,9 +698,13 @@ impl Store {
         } else {
             None
         };
-        self.publish_head(&after, Commit::Save)?;
+        let mode = match edit {
+            Edit::RestoreText(source) => Commit::RestoreText(source),
+            _ => Commit::Save,
+        };
+        self.publish_head(&after, mode)?;
         let blob = batch.publish(db, &after, &data)?;
-        self.record_revision(&after, Some(&before), Commit::Save, caller, &blob)?;
+        self.record_revision(&after, Some(&before), mode, caller, &blob)?;
         base.stamp = Stamp::read(self, &blob)?;
         base.revision = after.revision;
         base.size = total;

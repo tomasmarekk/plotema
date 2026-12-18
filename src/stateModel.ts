@@ -179,7 +179,7 @@ function shortName(text: string, limit: number) {
 
 // Different prompts can lead to the same reply. Name the originating scene,
 // and distinguish even identical prompts without exposing UUIDs in the script.
-export function choiceNames(project: Project, t?: Translate, caption?: (choice: Choice) => string) {
+export function choiceNames(project: Pick<Project, "scenes">, t?: Translate, caption?: (choice: Choice) => string) {
   const names = new Map<string, string>()
   const fallback = t ? t("continue") : "Continue"
   const seen = new Map<string, { first: string; count: number }>()

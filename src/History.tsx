@@ -4,22 +4,20 @@ import { ArrowLeft, Check, History as Clock, X } from "lucide-react"
 import { failure, useT } from "./i18n"
 import { call, type Failure } from "./api"
 import { Icon, Popup } from "./ui"
-import { markerColors, type LineTarget, type Marker, type RestoreText, type Revision } from "./historyModel"
+import { markerColors, type LineSource, type LineTarget, type Marker, type RestoreText, type Revision } from "./historyModel"
 import type { Project } from "./model"
 import { RevisionBrowser } from "./RevisionBrowser"
 import { LineHistory } from "./LineHistory"
 import "./merge.css"
 import "./history.css"
 
-type Props = {
-  project: Project
-  close: () => void
-  open: (p: Project) => void
-  initial?: LineTarget
-  restoreText: RestoreText
-}
+type Props = { close: () => void } & (
+  | { project: Project; open: (p: Project) => void; initial?: LineTarget; restoreText: RestoreText }
+  | { project: LineSource; open?: never; initial: LineTarget; restoreText: (...args: Parameters<RestoreText>) => Promise<void> }
+)
 
-export function History({ project, close, open, initial, restoreText }: Props) {
+export function History(props: Props) {
+  const { project, close, initial, restoreText } = props
   const t = useT()
   const [line, inspect] = useState(initial)
   const [rows, load] = useState<Revision[]>()
@@ -42,14 +40,13 @@ export function History({ project, close, open, initial, restoreText }: Props) {
   }, [id])
   const stale = (rows?.[0]?.revision ?? 0) > revision || (error as Failure)?.code === "conflict"
   const visible = useMemo(() => rows?.filter((r) => r.revision <= revision), [rows, revision])
-  async function save(fn: () => Promise<Project>, whole: boolean) {
+  async function save(fn: () => Promise<unknown>, whole: boolean) {
     if (stale || busy) return
     wait(true)
     fail(undefined)
     try {
-      const result = await fn()
-      if (whole) open(result)
-      else close()
+      await fn()
+      if (!whole) close()
     } catch (e) {
       fail(e)
       wait(false)
@@ -96,17 +93,17 @@ export function History({ project, close, open, initial, restoreText }: Props) {
           {!visible && !error && <Spinner className="rev-spinner" aria-label={t("loading")} />}
           {visible && (
             <>
-              {!initial && (
+              {props.open && !initial && (
                 <div className="rev-body" hidden={!!line}>
                   <RevisionBrowser
                     rows={visible}
-                    project={project}
+                    project={props.project}
                     inspect={inspect}
                     file={file}
                     busy={busy}
                     blocked={busy || stale}
                     restore={(fromRevision) =>
-                      save(() => call<Project>("restore", { id, revision, fromRevision }), true)
+                      save(async () => props.open(await call<Project>("restore", { id, revision, fromRevision })), true)
                     }
                   />
                 </div>

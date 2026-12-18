@@ -19,6 +19,7 @@ import {
   fullName,
   type Revision,
   type LineTarget,
+  type LineSource,
   type LineEvent,
   type LinePage,
   type LineVersion,
@@ -26,7 +27,7 @@ import {
 
 type Props = {
   rows: Revision[]
-  project: Project
+  project: LineSource
   target: LineTarget
   busy: boolean
   blocked: boolean
@@ -335,7 +336,7 @@ function Neighbors({
   today,
   locale,
 }: {
-  project: Project
+  project: LineSource
   lineId: string
   text?: string
   emphasis?: LineVersion["emphasis"]

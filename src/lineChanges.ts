@@ -6,6 +6,11 @@ import { priorLabel } from "./priorChoices.ts"
 import { dualLayout } from "./dualDialogue.ts"
 import { lineValueLabel, valueOfField } from "./lineFields.ts"
 
+export type LineSnapshot = Pick<Project, "scenes" | "variables" | "lineFields"> & {
+  characters: { id: string; name: string }[]
+  assets?: { id: string; name: string }[]
+}
+
 type Value = {
   emphasis?: Block["emphasis"]
   label: Key
@@ -17,7 +22,7 @@ type Value = {
 
 // Use the snapshot directly for inspection so that the sparse index does not
 // have to duplicate translated text, production data or rule definitions.
-function lineFields(project: Project, id: string, t: Translate) {
+function lineFields(project: LineSnapshot, id: string, t: Translate) {
   const values = new Map<string, Value>()
   const put = (label: Key, value?: string, ref?: string, locale?: string) => {
     if (!value && !ref) return
@@ -105,7 +110,7 @@ function lineFields(project: Project, id: string, t: Translate) {
   return values
 }
 
-export function inspectLine(before: Project, after: Project, id: string, t: Translate) {
+export function inspectLine(before: LineSnapshot, after: LineSnapshot, id: string, t: Translate) {
   const was = lineFields(before, id, t)
   const now = lineFields(after, id, t)
   return [...new Set([...was.keys(), ...now.keys()])].flatMap((key) => {

@@ -210,7 +210,23 @@ impl Store {
     }
 
     pub(super) fn read(&self, id: &str, revision: Option<i64>) -> Result<Project> {
-        self.snapshot(id, revision, false)
+        if let Some(version) = revision {
+            let (_, bytes) = self.revision_bytes(id, Some(version), false)?;
+            if scenes::paged::is_paged(&bytes) {
+                // An explicit historical read may cross a storage boundary.
+                // Never expose the paged head as an editable full document.
+                let (current, prefix) = self.0.query_row(
+                    "SELECT revision, substr(document,1,8) FROM projects JOIN revisions USING (id,revision) WHERE id=?1",
+                    [id], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,Vec<u8>>(1)?)),
+                )?;
+                if version < current && !scenes::paged::is_paged(&prefix) {
+                    return self.historical_script(id, version, &bytes);
+                }
+            }
+            let document = scenes::unpack(&self.0, id, &bytes)?;
+            return Ok(verified_snapshot(id, version, &document)?.0);
+        }
+        self.snapshot(id, None, false)
     }
 
     /// Only expose the active head to reviewers, even during an archive operation.

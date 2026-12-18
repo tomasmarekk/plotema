@@ -150,6 +150,58 @@ fn count(project: &Project) -> usize {
 }
 
 impl Store {
+    // Paragraph inspection compares one stored scene at a time. The caller
+    // needs speaker labels and the linked clip name, never the media library.
+    pub(super) fn script_line_snapshot(&self, payload: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Request {
+            id: String,
+            line_id: String,
+            revision: i64,
+        }
+        let Request {
+            id,
+            line_id,
+            revision,
+        } = parse(payload)?;
+        validate(&id, &line_id, revision)?;
+        let mut reader = crate::storage::scenes::LineReader::new(self, &id, &line_id);
+        let Some(context) = reader.find(revision)? else {
+            return Ok(json!({"scenes":[],"characters":[]}));
+        };
+        let scene = context.scene;
+        let mut speakers = HashSet::new();
+        for b in &scene.blocks {
+            speakers.insert(b.speaker.as_str());
+            speakers.extend(b.meta.as_ref().and_then(|m| m.listener.as_deref()));
+        }
+        let cast: Vec<_> = context
+            .characters
+            .iter()
+            .filter(|c| speakers.contains(c.id.as_str()))
+            .map(|c| json!({"id":c.id,"name":c.name}))
+            .collect();
+        let clip = scene
+            .blocks
+            .iter()
+            .find(|b| b.id == line_id)
+            .and_then(|b| b.timing.as_ref()?.audio_id.as_deref());
+        let assets: Vec<_> = context
+            .assets
+            .iter()
+            .flatten()
+            .filter(|a| Some(a.id.as_str()) == clip)
+            .map(|a| json!({"id":a.id,"name":a.name}))
+            .collect();
+        let snapshot =
+            json!({"scenes":[scene],"characters":cast,"assets":assets,"lineFields":context.fields});
+        if serde_json::to_vec(&snapshot).map_err(|_| Corrupt)?.len() > MAX_BYTES {
+            return Err(Invalid("Paragraph context exceeds 8 MiB"));
+        }
+        Ok(snapshot)
+    }
+
     pub(super) fn line_history(&self, payload: Value) -> Result<Value> {
         let Query {
             id,
@@ -296,8 +348,8 @@ impl Store {
         if let Some(tag) = language {
             check_locale(tag)?;
         }
-        let past = self.snapshot(&id, Some(from_revision), true)?;
-        restore(&mut current, &past, &line_id, language)?;
+        let past = self.read(&id, Some(from_revision))?;
+        restore(&mut current.scenes, &past.scenes, &line_id, language)?;
         current.validate()?;
         Ok((current, from_revision))
     }
@@ -359,14 +411,18 @@ pub(super) fn revise_choice(choice: &mut Choice, label: String) {
     }
 }
 
-fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>) -> Result<()> {
+pub(crate) fn restore(
+    current: &mut [Scene],
+    past: &[Scene],
+    id: &str,
+    locale: Option<&str>,
+) -> Result<()> {
     let missing = Invalid("The line must exist in both revisions and have the same kind");
     let unchanged = Invalid("The selected wording is already current");
-    for scene in &mut current.scenes {
+    for scene in current {
         if let Some(i) = scene.blocks.iter().position(|b| b.id == id) {
             let b = &mut scene.blocks[i];
             let from = past
-                .scenes
                 .iter()
                 .flat_map(|s| &s.blocks)
                 .find(|p| p.id == id && p.kind == b.kind)
@@ -391,7 +447,6 @@ fn restore(current: &mut Project, past: &Project, id: &str, locale: Option<&str>
         }
         if let Some(choice) = scene.choices.iter_mut().find(|c| c.id == id) {
             let from = past
-                .scenes
                 .iter()
                 .flat_map(|s| &s.choices)
                 .find(|c| c.id == id)

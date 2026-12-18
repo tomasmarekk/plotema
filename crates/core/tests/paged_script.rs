@@ -4274,6 +4274,22 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     }
     let result = run(1, "compactScript", third).unwrap();
     assert_eq!(result["revision"], 4);
+    assert!(matches!(
+        run(
+            2,
+            "scriptLineSnapshot",
+            json!({"id":"harbor","revision":2,"lineId":"one"})
+        ),
+        Err(Error::Forbidden)
+    ));
+    let old = run(1, "get", json!({"id":"harbor","revision":2})).unwrap();
+    // Editing the source also reopens an approved translation.
+    draft["scenes"][0]["blocks"][0]["meta"]["translations"]["it"]["status"] = json!("review");
+    assert_eq!(old["scenes"], draft["scenes"]);
+    assert!(matches!(
+        run(2, "get", json!({"id":"harbor","revision":2})),
+        Err(Error::Forbidden)
+    ));
     let full = run(1, "get", id.clone()).unwrap();
     assert_eq!(info["bytes"], serde_json::to_vec(&full).unwrap().len());
     assert_eq!(result, full);
@@ -4310,6 +4326,16 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
             .unwrap(),
         full
     );
+    let restored = reopened
+        .managed_call(
+            &accounts[1],
+            &accounts,
+            "restore",
+            json!({"id":"harbor","revision":4,"fromRevision":2}),
+        )
+        .unwrap();
+    assert_eq!(restored["revision"], 5);
+    assert_eq!(restored["scenes"], old["scenes"]);
 }
 
 #[test]
@@ -4354,4 +4380,63 @@ fn format_change_preserves_the_edit_that_crosses_the_full_save_limit() {
             .len(),
         2
     );
+}
+
+#[test]
+fn restore_text_across_formats_reads_stored_words_and_reopens_approvals() {
+    let mut db = Store::open(":memory:").unwrap();
+    let first = db.call("save", json!({"project":regular_story()})).unwrap();
+    db.call("expandScript", json!({"id":"harbor","revision":1}))
+        .unwrap();
+    let mut change = edit();
+    change["revision"] = json!(2);
+    db.call("saveParagraph", change).unwrap();
+    let inspect = db
+        .call(
+            "scriptLineSnapshot",
+            json!({"id":"harbor","revision":3,"lineId":"one"}),
+        )
+        .unwrap();
+    assert_eq!(inspect["scenes"].as_array().unwrap().len(), 1);
+    assert_eq!(inspect["scenes"][0]["blocks"][0]["text"], "Keep watch.");
+    assert_eq!(inspect["characters"], json!([{"id":"ren","name":"Ren"}]));
+    let restore = json!({"id":"harbor","revision":3,"fromRevision":1,"sceneId":"pier","position":0,"lineId":"one"});
+    for (key, value) in [
+        ("sceneId", json!("inn")),
+        ("fromRevision", json!(3)),
+        ("lineId", json!("two")),
+        ("text", json!("Rejected")),
+    ] {
+        let mut wrong = restore.clone();
+        wrong[key] = value;
+        assert!(db.call("restoreScriptText", wrong).is_err());
+    }
+    let receipt = db.call("restoreScriptText", restore.clone()).unwrap();
+    assert_eq!(receipt["revision"], 4);
+    assert_eq!(
+        receipt["scene"]["blocks"][0]["text"],
+        first["scenes"][0]["blocks"][0]["text"]
+    );
+    assert_eq!(
+        receipt["scene"]["blocks"][0]["meta"]["translations"]["it"]["status"],
+        "review"
+    );
+    assert!(matches!(
+        db.call("restoreScriptText", restore),
+        Err(Error::Conflict)
+    ));
+    let history = db.call("history", json!({"id":"harbor"})).unwrap();
+    assert_eq!(history[0]["operation"], "restoreText");
+    let full = db
+        .call("compactScript", json!({"id":"harbor","revision":4}))
+        .unwrap();
+    assert_eq!(full["scenes"][0], receipt["scene"]);
+    let result = db
+        .call(
+            "restoreText",
+            json!({"id":"harbor","revision":5,"lineId":"one","fromRevision":3}),
+        )
+        .unwrap();
+    assert_eq!(result["scenes"][0]["blocks"][0]["text"], "Keep watch.");
+    assert_eq!(result["revision"], 6);
 }

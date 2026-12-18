@@ -879,3 +879,50 @@ test("continue the unsaved boundary edit on the same project after reaching 8 Mi
   await button(page, "Tide Table").click()
   await expect(panel(page).locator(".read-chapter")).toContainText(phrase.trim())
 })
+
+test("inspect and restore a paragraph from before expansion without fetching the full document", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = await save(page)
+  const { origin } = new URL(page.url())
+  const expanded = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { action: "expandScript", payload: { id: p.id, revision: 1 }, username: users.editor.username },
+  })
+  expect(expanded.status()).toBe(200)
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  const requests: string[] = []
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) requests.push(r.postDataJSON().action)
+  })
+  const paragraph = button(panel(page), "Edit paragraph · 3")
+  await paragraph.click()
+  const editor = correction(page)
+  await editor.getByRole("textbox").fill("I have lost the signal.")
+  await expect(button(editor, "Line history")).toBeDisabled()
+  await button(editor, "Save changes").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("I have lost the signal.")
+  await paragraph.click()
+  await button(editor, "Line history").click()
+  const history = page.getByRole("dialog", { name: "Line history", exact: true })
+  const event = (n: number) =>
+    history.locator(".rev-row").filter({ has: page.getByText("#" + n, { exact: true }) })
+  await event(3).click()
+  await button(history, "Inspect changes").click()
+  const details = page.getByRole("dialog", { name: /Inspect changes/ })
+  await expect(details.locator(".rev-delta")).toContainText("I have lost the signal.")
+  await button(details, "Close").click()
+  await event(1).click()
+  await expect(history.locator(".rev-texts")).toContainText("Can you hear me on channel 1?")
+  await capture(page, "paged-line-history")
+  await button(history, "Restore wording").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("Can you hear me on channel 1?")
+  await expect(panel(page).locator(".pg-head")).toContainText("Revision 4")
+  expect(requests.filter((a) => a === "scriptLineSnapshot")).toHaveLength(2)
+  expect(requests).toContain("restoreScriptText")
+  expect(requests).not.toContain("get")
+  expect(requests).not.toContain("openProject")
+})

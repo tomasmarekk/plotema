@@ -4,6 +4,7 @@
 mod deadlines;
 mod inbox;
 mod pages;
+mod reservations;
 use crate::{
     Caller,
     Error::{Conflict, Invalid},
@@ -18,6 +19,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn init(db: &Connection) -> Result<()> {
+    reservations::init(db)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS scene_assignments (
         project_id TEXT NOT NULL REFERENCES projects(id),

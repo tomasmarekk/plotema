@@ -111,6 +111,10 @@ pub enum Error {
     MissingAsset,
     #[error("This project changed since it was opened")]
     Conflict,
+    #[error("Another writer has reserved a scene in this change")]
+    SceneReserved,
+    #[error("The scene reservation changed or expired")]
+    ReservationChanged,
     #[error("These bookmarks changed since they were opened")]
     BookmarkConflict,
     #[error("The saved comparison changed or was removed")]
@@ -153,6 +157,8 @@ impl Error {
             Self::DraftReviewConflict => "draftReviewConflict",
             Self::BookmarkConflict => "bookmarkConflict",
             Self::AlternateConflict => "alternateConflict",
+            Self::SceneReserved => "sceneReserved",
+            Self::ReservationChanged => "reservationChanged",
             Self::AlternateLimit => "alternateLimit",
             Self::Database(_)
             | Self::Corrupt
@@ -286,6 +292,7 @@ impl Store {
             | "viewDelete"
             | "targetSave"
             | "assignScenes"
+            | "updateSceneReservation"
             | "sceneReviewApply"
             | "targetDelete"
             | "castViewSave"
@@ -477,6 +484,12 @@ impl Store {
             "sceneReviewQueue" => self.scene_review_queue(payload),
             "sceneReviewHistory" => self.scene_review_history(payload),
             "sceneReviewApply" => self.scene_review_apply(payload, caller),
+            "sceneReservation" | "updateSceneReservation" => match caller {
+                Caller::Named(actor) => {
+                    self.reservation(action, payload, actor, actor.role == Role::Admin)
+                }
+                _ => Err(Error::Forbidden),
+            },
             "sceneBrief" => self.scene_brief(payload),
             "assignmentHistory" => self.assignment_history(payload),
             "sceneAssignments" | "assignScenes" | "planDeadlines" => {

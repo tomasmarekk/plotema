@@ -532,7 +532,8 @@ fn response(result: Result<Value, plotema_core::Error>) -> Response {
         Err(err) => {
             let status = match err.code() {
                 "forbidden" => StatusCode::FORBIDDEN,
-                "conflict" | "bookmarkConflict" | "alternateConflict" => StatusCode::CONFLICT,
+                "conflict" | "bookmarkConflict" | "alternateConflict" | "sceneReserved"
+                | "reservationChanged" => StatusCode::CONFLICT,
                 "not_found" => StatusCode::NOT_FOUND,
                 "invalid" | "spGlyphs" | "spTooLarge" | "alternateLimit" => StatusCode::BAD_REQUEST,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,

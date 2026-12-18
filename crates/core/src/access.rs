@@ -331,6 +331,7 @@ impl Store {
         {
             return Err(crate::Error::Corrupt);
         }
+        self.clear_revoked_reservations(&id, accounts, &actor.username)?;
         self.record_non_script_rows(changed);
         Ok(saved)
     }
@@ -407,6 +408,8 @@ impl Store {
         )? == 1
         {
             project_media::enable(&tx)?;
+            tx.execute("UPDATE scene_reservations SET ended=CAST(unixepoch('subsec')*1000 AS INTEGER), reason='revoked'
+                WHERE ended IS NULL AND expires>CAST(unixepoch('subsec')*1000 AS INTEGER)",[])?;
         }
         tx.commit()?;
         Ok(())
@@ -569,6 +572,8 @@ impl Store {
             | "viewSave"
             | "viewDelete"
             | "sceneBrief"
+            | "sceneReservation"
+            | "updateSceneReservation"
             | "assignmentHistory"
             | "sceneReviewQueue"
             | "sceneReviewHistory"
@@ -733,6 +738,9 @@ impl Store {
             return Err(Forbidden);
         }
         match action {
+            "sceneReservation" | "updateSceneReservation" if access != Access::Reviewer => {
+                return self.reservation(action, payload, actor, access == Access::Owner);
+            }
             "openSceneReview" if access != Access::Reviewer => {
                 return Ok(json!({"project": self.open_scene_review(payload)?, "access":access}));
             }

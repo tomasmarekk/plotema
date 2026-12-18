@@ -552,6 +552,9 @@ impl Store {
         caller: Caller<'_>,
         bytes: &[u8],
     ) -> Result<()> {
+        if let Some(base) = previous {
+            self.protect_scenes(base, project, mode, caller)?;
+        }
         let tx = &self.0;
         tx.execute(
             "INSERT INTO revisions(id, revision, title, updated_at, document)

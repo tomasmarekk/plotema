@@ -1064,3 +1064,279 @@ fn managed_paged_schedule_and_inbox_recheck_access_even_when_warm() {
         assert_eq!(run(1, action, data).unwrap_err().code(), "forbidden");
     }
 }
+
+fn team() -> [Account; 4] {
+    [
+        ("pat", Role::Admin),
+        ("alex", Role::Editor),
+        ("bea", Role::Editor),
+        ("sam", Role::Reviewer),
+    ]
+    .map(|(username, role)| Account {
+        username: username.into(),
+        display_name: username.into(),
+        role,
+    })
+}
+const READ_HOLD: &str = "sceneReservation";
+const UPDATE_HOLD: &str = "updateSceneReservation";
+fn reserve(scene: &str, revision: i64) -> Value {
+    json!({"id":"p","sceneId":scene,"edit":{"kind":"reserve","revision":revision}})
+}
+fn hold(scene: &str) -> Value {
+    json!({"id":"p","sceneId":scene,"history":true})
+}
+fn finish(scene: &str, token: &Value, kind: &str) -> Value {
+    json!({"id":"p","sceneId":scene,"history":true,"edit":{"kind":kind,"token":token}})
+}
+
+#[test]
+fn a_reserved_scene_rejects_cross_scene_batches_and_removal_but_not_independent_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live");
+    let mut db = Store::open(&path).unwrap();
+    let mut current = init(&mut db);
+    let mut other = Store::open(&path).unwrap();
+    let people = team();
+    for account in [None, Some(&people[3])] {
+        assert_eq!(
+            db.workspace_call(account, UPDATE_HOLD, reserve("one", 1))
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    assert_eq!(
+        db.call(READ_HOLD, hold("one")).unwrap_err().code(),
+        "forbidden"
+    );
+    for bad in [
+        json!({"id":"p","sceneId":"one","holder":"bea","edit":{"kind":"reserve","revision":1}}),
+        json!({"id":"p","sceneId":"one","edit":{"kind":"reserve","revision":1,"expires":9999999}}),
+        reserve("gone", 1),
+        reserve("one", 2),
+    ] {
+        assert!(
+            db.workspace_call(Some(&people[1]), UPDATE_HOLD, bad)
+                .is_err()
+        );
+    }
+    let lock = db
+        .workspace_call(Some(&people[1]), UPDATE_HOLD, reserve("one", 1))
+        .unwrap();
+    assert_eq!(lock["current"]["mine"], true);
+    assert_eq!(
+        lock["current"]["expires"].as_i64().unwrap() - lock["now"].as_i64().unwrap(),
+        1_800_000
+    );
+    let mut peer = |action: &str, data| other.workspace_call(Some(&people[2]), action, data);
+    let viewed = peer(READ_HOLD, hold("one")).unwrap();
+    assert_eq!(viewed["current"]["holder"], "alex");
+    assert_eq!(viewed["current"]["mayRelease"], false);
+    let token = &lock["current"]["token"];
+    for kind in ["release", "extend"] {
+        assert_eq!(
+            peer(UPDATE_HOLD, finish("one", token, kind))
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    assert_eq!(
+        peer(UPDATE_HOLD, reserve("one", 1)).unwrap_err().code(),
+        "reservationChanged"
+    );
+    let mut both = current.clone();
+    both["scenes"][0]["notes"] = json!("Do not commit");
+    both["scenes"][1]["notes"] = json!("Atomic");
+    for (action, input) in [
+        ("save", json!({"project":both})),
+        (
+            "saveScenes",
+            json!({"id":"p","revision":1,"scenes":&both["scenes"]}),
+        ),
+        ("save", {
+            let mut cut = current.clone();
+            cut["scenes"].as_array_mut().unwrap().remove(0);
+            json!({"project":cut})
+        }),
+    ] {
+        assert_eq!(
+            peer(action, input).unwrap_err().code(),
+            "sceneReserved",
+            "{action}"
+        );
+    }
+    assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), current);
+    current["scenes"][1]["notes"] = json!("Independent");
+    current = peer("save", json!({"project":current})).unwrap();
+    current["scenes"][0]["notes"] = json!("My scene");
+    assert_eq!(
+        db.workspace_call(Some(&people[1]), "save", json!({"project":current}))
+            .unwrap()["revision"],
+        3
+    );
+    let extended = db
+        .workspace_call(
+            Some(&people[1]),
+            UPDATE_HOLD,
+            finish("one", token, "extend"),
+        )
+        .unwrap();
+    let next = &extended["current"]["token"];
+    assert_ne!(next, token);
+    assert_eq!(extended["history"][1]["reason"], "extended");
+    assert_eq!(
+        db.workspace_call(
+            Some(&people[1]),
+            UPDATE_HOLD,
+            finish("one", token, "release")
+        )
+        .unwrap_err()
+        .code(),
+        "reservationChanged"
+    );
+    let report = db
+        .workspace_call(
+            Some(&people[0]),
+            UPDATE_HOLD,
+            finish("one", next, "release"),
+        )
+        .unwrap();
+    assert!(report["current"].is_null());
+    assert_eq!(report["history"][0]["by"], "pat");
+    assert_eq!(report["history"][0]["holder"], "alex");
+    assert_eq!(
+        peer(UPDATE_HOLD, reserve("one", 3)).unwrap()["current"]["mine"],
+        true
+    );
+}
+
+#[test]
+fn paged_reservations_check_the_live_editor_and_end_on_revocation() {
+    let mut db = Store::open(":memory:").unwrap();
+    paged_book(&mut db);
+    db.enable_project_access().unwrap();
+    let people = team();
+    let mut run = |index: usize, action: &str, payload| {
+        db.managed_call(&people[index], &people, action, payload)
+    };
+    let grant = |version: i64, access: &str| json!({"id":"p","version":version,"owner":"pat","members":[{"username":"alex","access":access},{"username":"bea","access":"editor"}]});
+    run(0, "updateProjectAccess", grant(0, "editor")).unwrap();
+    assert!(run(1, UPDATE_HOLD, reserve("two", 1)).is_err());
+    run(1, UPDATE_HOLD, reserve("s96", 1)).unwrap();
+    let edit = |revision, scene, line, position| json!({"id":"p","revision":revision,"sceneId":scene,"position":position,"lineId":line,"text":"Try again."});
+    for who in [0, 2] {
+        assert_eq!(
+            run(who, "saveParagraph", edit(1, "s96", "line96", 95))
+                .unwrap_err()
+                .code(),
+            "sceneReserved"
+        );
+    }
+    run(
+        2,
+        "assignScenes",
+        change(&[("s96", 0)], json!({"writer":"@bea"})),
+    )
+    .unwrap();
+    run(2, "saveParagraph", edit(1, "s95", "line95", 94)).unwrap();
+    assert_eq!(
+        run(2, "saveParagraph", edit(2, "s96", "line96", 95))
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    let info = run(0, READ_HOLD, hold("s96")).unwrap();
+    assert_eq!(info["current"]["mayRelease"], true);
+    run(0, "updateProjectAccess", grant(1, "reviewer")).unwrap();
+    for (action, payload) in [(READ_HOLD, hold("s96")), (UPDATE_HOLD, reserve("s96", 2))] {
+        assert_eq!(run(1, action, payload).unwrap_err().code(), "forbidden");
+    }
+    let report = run(2, READ_HOLD, hold("s96")).unwrap();
+    assert!(report["current"].is_null());
+    assert_eq!(report["history"][0]["reason"], "revoked");
+    assert_eq!(report["history"][0]["by"], "pat");
+    run(2, "saveParagraph", edit(2, "s96", "line96", 95)).unwrap();
+}
+
+#[test]
+fn reservation_expiry_and_backup_never_restore_a_live_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live");
+    let mut db = Store::open(&path).unwrap();
+    init(&mut db);
+    let people = team();
+    let held = db
+        .workspace_call(Some(&people[1]), UPDATE_HOLD, reserve("one", 1))
+        .unwrap();
+    let backup = dir.path().join("backup");
+    let copy = dir.path().join("copy");
+    let meta = backup::create(&path, &backup).unwrap();
+    backup::restore(&backup, &copy, Some(&meta.sha256), false).unwrap();
+    let mut restored = Store::open(&copy).unwrap();
+    let at = restored
+        .workspace_call(Some(&people[1]), READ_HOLD, hold("one"))
+        .unwrap();
+    assert!(at["current"].is_null());
+    assert_eq!(at["history"][0]["reason"], "snapshot");
+    assert_eq!(
+        db.workspace_call(Some(&people[1]), READ_HOLD, hold("one"))
+            .unwrap()["current"],
+        held["current"]
+    );
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE scene_reservations SET expires=1", [])
+        .unwrap();
+    let expired = db
+        .workspace_call(Some(&people[2]), READ_HOLD, hold("one"))
+        .unwrap();
+    assert!(expired["current"].is_null());
+    assert_eq!(expired["history"][0]["reason"], "expired");
+    let new = db
+        .workspace_call(Some(&people[2]), UPDATE_HOLD, reserve("one", 1))
+        .unwrap();
+    assert_ne!(new["current"]["token"], held["current"]["token"]);
+    assert_eq!(
+        db.workspace_call(
+            Some(&people[1]),
+            UPDATE_HOLD,
+            finish("one", &held["current"]["token"], "release")
+        )
+        .unwrap_err()
+        .code(),
+        "reservationChanged"
+    );
+}
+
+#[test]
+fn simultaneous_claims_on_two_connections_have_exactly_one_winner() {
+    use std::sync::{Arc, Barrier};
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("race");
+    let mut observer = Store::open(&file).unwrap();
+    init(&mut observer);
+    let gate = Arc::new(Barrier::new(2));
+    let writers = [1, 2].map(|i| {
+        let mut db = Store::open(&file).unwrap();
+        let gate = gate.clone();
+        std::thread::spawn(move || {
+            gate.wait();
+            db.workspace_call(Some(&team()[i]), UPDATE_HOLD, reserve("one", 1))
+                .map_err(|error| error.code().to_owned())
+        })
+    });
+    let results = writers.map(|handle| handle.join().unwrap());
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert_eq!(
+        results.iter().find_map(|r| r.as_ref().err()).unwrap(),
+        "reservationChanged"
+    );
+    let history = observer
+        .workspace_call(Some(&team()[0]), READ_HOLD, hold("one"))
+        .unwrap();
+    assert_eq!(history["history"].as_array().unwrap().len(), 1);
+    let winner = results.into_iter().find_map(Result::ok).unwrap();
+    assert_eq!(history["current"]["holder"], winner["current"]["holder"]);
+}

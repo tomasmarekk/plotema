@@ -22,6 +22,7 @@
 !crates/core/src/assignments/inbox.rs
 !crates/core/src/assignments/inbox/reviews.rs
 !crates/core/src/assignments/pages.rs
+!crates/core/src/assignments/reservations.rs
 !crates/core/src/backup.rs
 !crates/core/src/bible.rs
 !crates/core/src/bible/maps.rs

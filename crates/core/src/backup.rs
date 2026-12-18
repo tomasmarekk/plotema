@@ -188,6 +188,7 @@ fn schema(db: &Connection) -> Result<()> {
     let has_assignments = present.exists(["scene_assignments"])?;
     let has_assignment_history = present.exists(["assignment_history"])?;
     let has_scene_reviews = present.exists(["scene_reviews"])?;
+    let has_reservations = present.exists(["scene_reservations"])?;
     // Large snapshots add the whole scene table on first use. A workspace
     // containing only inline revisions retains its original schema.
     if present.exists(["scene_versions"])? {
@@ -236,6 +237,7 @@ fn schema(db: &Connection) -> Result<()> {
             Some("scene_assignments") if !has_assignments => continue,
             Some("assignment_history") if !has_assignment_history => continue,
             Some("scene_reviews") if !has_scene_reviews => continue,
+            Some("scene_reservations") if !has_reservations => continue,
             _ => {}
         }
         let row = actual.next()?.ok_or(BackupError::Invalid)?;
@@ -274,6 +276,14 @@ fn snapshot(source: &Path, image: &Path, allow_managed: bool) -> Result<()> {
         }
     }
     tx.commit()?;
+    // Restoring a snapshot must not revive another workspace's live holds.
+    if target
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name='scene_reservations'")?
+        .exists([])?
+    {
+        target.execute("UPDATE scene_reservations SET ended=CAST(unixepoch('subsec')*1000 AS INTEGER), reason='snapshot'
+            WHERE ended IS NULL AND expires>CAST(unixepoch('subsec')*1000 AS INTEGER)",[])?;
+    }
     target.close().map_err(|(_, e)| e)?;
     Ok(())
 }
